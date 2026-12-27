@@ -87,6 +87,9 @@ function evaluateLinuxSummaryCudaStatus({ gpus = [], probeError = null, checkedA
   const unknownOnOldDriver = supported ? null : gpus.find((gpu) => gpu.computeCapability == null
     && compareDriverVersions(gpu.driverVersion, LINUX_SUMMARY_CUDA13_MIN_DRIVER) < 0);
   if (!supported && !unknownOnOldDriver) {
+    if (gpus.some((gpu) => gpu.computeCapability == null)) {
+      return buildStatus('probeError', { error: 'nvidia-smi did not tell what the NVIDIA GPU supports.', checkedAt });
+    }
     const gpu = gpus[0];
     return buildStatus('unsupportedGpu', {
       deviceAvailable: true,
@@ -169,7 +172,13 @@ function evaluateLinuxSpeakrsGpuStatus(gpuStatus) {
   }
   const driverTooOld = !fields.driverVersion || compareDriverVersions(fields.driverVersion, LINUX_SPEAKRS_MIN_DRIVER) < 0;
   const capabilityUnknown = fields.computeCapability == null;
-  if (!(Number(fields.computeCapability) >= LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY) && !(capabilityUnknown && driverTooOld)) {
+  if (capabilityUnknown && !driverTooOld) {
+    return buildSpeakrsStatus('notChecked', {
+      ...fields,
+      error: `${fields.gpuName || 'The NVIDIA GPU'} could not be checked: nvidia-smi did not tell what it supports. Update the NVIDIA driver, then check again.`,
+    });
+  }
+  if (!capabilityUnknown && !(Number(fields.computeCapability) >= LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY)) {
     return buildSpeakrsStatus('unsupportedGpu', {
       ...fields,
       error: `${fields.gpuName || 'This NVIDIA GPU'} is older than Speaker Identification supports (needs compute capability ${LINUX_SPEAKRS_MIN_COMPUTE_CAPABILITY} or newer, Turing or later).`,

@@ -510,6 +510,18 @@ function resolveLinuxFeature({
         links: [DRIVER_LINK],
       });
     }
+    if (speakrs.statusCode === 'notChecked') {
+      return buildResult({
+        ready: false,
+        status: 'not_checked',
+        source: 'none',
+        action: 'recheck',
+        missingPiece: 'NVIDIA GPU check',
+        reason: speakrs.error,
+        guidance: 'Update your NVIDIA driver, then re-check.',
+        links: [DRIVER_LINK],
+      });
+    }
     return buildResult({
       ready: false,
       status: 'unsupported_gpu',

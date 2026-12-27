@@ -286,9 +286,12 @@
       const driverVersion = String((gpuInfo && gpuInfo.driverVersion) || (cudaInfo && cudaInfo.driverVersion) || '').trim();
       const { isDriverOlderThan, LINUX_CUDA13_MIN_DRIVER } = getCudaMigrationHelpers();
       if (isDriverOlderThan(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
-        const speakerNote = isDriverOlderThan(driverVersion, LINUX_SPEAKER_ID_MIN_DRIVER)
-          ? `Speaker Identification needs ${LINUX_SPEAKER_ID_MIN_DRIVER} or newer.`
-          : 'Speaker Identification works with this driver.';
+        let speakerNote = 'Speaker Identification works with this GPU and driver.';
+        if (isDriverOlderThan(driverVersion, LINUX_SPEAKER_ID_MIN_DRIVER)) {
+          speakerNote = `Speaker Identification needs ${LINUX_SPEAKER_ID_MIN_DRIVER} or newer.`;
+        } else if (!computeCap) {
+          speakerNote = 'Whether this GPU supports Speaker Identification could not be checked.';
+        }
         return {
           description: `${gpuName} detected, but the NVIDIA driver is too old for CUDA 13.`,
           statusLabel: 'Driver update needed',

@@ -304,6 +304,21 @@ test('a GPU with a name and a driver that could not be read offers Re-check and 
 
 const FAILED = { driver: { available: false, probeError: 'nvidia-smi timed out.' }, backends: {} };
 
+test('Speaker Identification is promised only for a GPU that is known to work, not for the driver alone', async () => {
+  const gpu = { hasGPU: true, gpuName: 'RTX', driverVersion: '550.54', statusCode: 'driverTooOld' };
+  for (const [computeCapability, note, title] of [
+    ['8.6', /Speaker Identification works with this GPU and driver\./, /ready/],
+    [null, /Whether this GPU supports Speaker Identification could not be checked\./, /^Could not check the NVIDIA GPU$/],
+  ]) {
+    const checkGPU = { ...gpu, computeCapability };
+    const { page, byId } = open({ getArch: 'x64', ...linux(checkGPU) }, { quiet: false });
+    await page.checkGPUStatus();
+    assert.match(byId('direct-gpu-guidance-body').textContent, note);
+    assert.equal(byId('direct-gpu-recheck-btn').hidden, false);
+    assert.match(page.gpuStatusHelpers.buildBackendGpuGuidance({ backend: 'speakrs', platform: 'linux', gpuInfo: checkGPU }).title, title);
+  }
+});
+
 test('Re-check on Windows is one scan, and the whole page shows its result, also when it failed', async () => {
   for (const [answer, gpu, driver, hasNvidiaGpu] of [
     [{ ...CUDA, driver: { ...DRIVER, gpuName: 'RTX' } }, 'RTX', '585.10', true],

@@ -829,6 +829,15 @@
     // Speaker ID and Summaries & Chat use the NVIDIA driver directly on
     // Linux (H-6, H-7); AvaNevis installs no CUDA runtime for them.
     if (normalizedBackend === 'speakrs') {
+      // An old nvidia-smi names the GPU but not what it supports.
+      if (hasGpu && !computeCap && gpuInfo.statusCode === 'driverTooOld') {
+        return {
+          title: 'Could not check the NVIDIA GPU',
+          message: 'The driver does not tell what this GPU supports. Update the NVIDIA driver, then select Re-check in Settings > GPU Acceleration.',
+          missingComponent: null,
+          links: [driverLink],
+        };
+      }
       if (!hasGpu || (availability && availability.supported === false)) {
         return {
           title: 'NVIDIA GPU and driver required for Speaker Identification',

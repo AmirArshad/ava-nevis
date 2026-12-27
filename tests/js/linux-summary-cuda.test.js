@@ -18,6 +18,8 @@ const {
   probeLinuxSummaryCudaStatus,
   verifyLinuxLlamaCudaMaps,
 } = require('../../src/main-process/linux-summary-cuda');
+const { getDiarizationAvailability } = require('../../src/ai-addon-state');
+const { resolveFeatureGpuRuntime } = require('../../src/main-process/gpu-runtime-resolver');
 const { isLinuxCudaStatusReadyForAdmission } = require('../../src/main-process/linux-cuda-runtime-helpers');
 
 // /proc maps are POSIX on every host; fixed POSIX paths keep these tests
@@ -252,6 +254,26 @@ test('an nvidia-smi that does not know compute_cap still tells an old driver', a
     const unknown = await probeLinuxSummaryCudaStatus({ spawnFn: second.spawnFn });
     assert.equal(unknown.statusCode, 'probeError');
     assert.equal(unknown.error, 'nvidia-smi exited with code 2.');
+  }
+
+  // Too old for CUDA 13, new enough for Speaker Identification: only the GPU itself is not known, so nothing starts.
+  const between = await probeLinuxSummaryCudaStatus({ spawnFn: answers('NVIDIA GeForce RTX 3060, 550.54\n').spawnFn });
+  assert.equal(between.statusCode, 'driverTooOld');
+  const verdict = evaluateLinuxSpeakrsGpuStatus(between);
+  assert.equal(verdict.statusCode, 'notChecked');
+  assert.match(verdict.error, /could not be checked/);
+  assert.doesNotMatch(verdict.error, /older than|too old/);
+  const runtime = resolveFeatureGpuRuntime({ platform: 'linux', arch: 'x64', feature: 'diarization', linuxGpuStatus: between });
+  assert.deepEqual([runtime.ready, runtime.status, runtime.action], [false, 'not_checked', 'recheck']);
+  const availability = getDiarizationAvailability('linux', 'x64', { summaryCudaStatus: between });
+  assert.equal(availability.supported, false, 'set-up stays closed');
+  assert.match(availability.reason, /could not be checked/);
+
+  // An nvidia-smi that answers with an empty field instead.
+  for (const feature of ['diarization', 'summaries']) {
+    const blank = evaluateLinuxSummaryCudaStatus({ gpus: parseNvidiaSmiSummaryQuery('NVIDIA GeForce RTX 3060, 590.10, [N/A]') });
+    const answer = resolveFeatureGpuRuntime({ platform: 'linux', arch: 'x64', feature, linuxGpuStatus: blank });
+    assert.deepEqual([answer.ready, answer.status], [false, 'not_checked'], feature);
   }
 
   const none = fakeSpawn({ stdout: 'No devices were found\n', code: 6 });
