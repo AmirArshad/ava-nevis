@@ -298,6 +298,29 @@ test('a stage that fails keeps the older install and removes the staging folder'
   }
 });
 
+test('a staging folder that cannot be removed changes nothing about the result of a set-up', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const boom = new Error('boom');
+  for (const kind of KINDS) {
+    for (const fails of [false, true]) {
+      const setup = createSetup(t, LINUX, kind);
+      const stage = stagingDir(setup.userDataDir, 'op-1');
+      const held = { ...fs, rmSync(target, options) {
+        if (target === stage && setup.log.includes('turn')) throw Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' });
+        fs.rmSync(target, options);
+      } };
+      const run = setup.run({ fsModule: held, ...(fails ? { probeDevice: async () => { throw boom; } } : {}) });
+      if (fails) {
+        await assert.rejects(run, (error) => error.code !== 'EBUSY');
+      } else {
+        assert.equal((await run).status, 'ready');
+        assert.equal(setup.status().status, 'ready');
+      }
+      assert.equal(fs.existsSync(stage), true, 'the folder really was held');
+    }
+  }
+});
+
 test('the model, the speech detector and the runtime move into place in that order, or not at all', async (t) => {
   for (const target of TARGETS) {
     for (const kind of KINDS) {

@@ -96,6 +96,15 @@ function assertWindowsRuntimePathLength(runtimeDestination, lock, { platform = p
   }
 }
 
+/** What is installed decides the result of a set-up. A leftover goes at the next set-up or start. */
+function removeStageBestEffort(stage, fsModule) {
+  try {
+    removeTree(stage, fsModule);
+  } catch (error) {
+    console.warn('Could not remove the Parakeet set-up folder:', error?.message || error);
+  }
+}
+
 function throwIfCanceled(cancelSignal) {
   if (cancelSignal && cancelSignal.aborted) {
     throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.', 'canceled');
@@ -898,11 +907,11 @@ async function setupParakeet({
       },
     });
   } catch (error) {
-    removeTree(stage, fsModule);
+    removeStageBestEffort(stage, fsModule);
     throwIfCanceled(cancelSignal);
     throw error;
   } finally {
-    removeTree(stage, fsModule);
+    removeStageBestEffort(stage, fsModule);
     invalidateStatusCache();
   }
 }
