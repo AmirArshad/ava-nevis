@@ -222,8 +222,11 @@ def _move_to_another_disk(src: Path, dst: Path) -> None:
         raise
 
 
-def copy_file_durable(src: Path, dst: Path) -> None:
-    """Copy ``src`` to ``dst`` via a flushed temp file, never overwriting an existing ``dst``."""
+def copy_file_durable(src: Path, dst: Path, *, compare: bool = False) -> None:
+    """Copy ``src`` to ``dst`` via a flushed temp file, never overwriting an existing ``dst``.
+
+    With ``compare`` the copy gets its name only after it was read again and is the same.
+    """
     if is_link(src):
         raise OSError(f"Refusing to copy link: {src}")
     if os.path.lexists(dst):
@@ -241,6 +244,8 @@ def copy_file_durable(src: Path, dst: Path) -> None:
             out_handle.flush()
             os.fsync(out_handle.fileno())
             flush_drive_cache(out_handle.fileno())
+        if compare and not same_bytes(src, temp_path):
+            raise OSError(f"The copy differs from {src.name}")
         if os.path.lexists(dst):
             raise FileExistsError(f"Target appeared during copy: {dst}")
         os.rename(temp_path, dst)

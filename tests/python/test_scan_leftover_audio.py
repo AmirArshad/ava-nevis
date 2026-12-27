@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from backend.meeting_manager import MeetingManager
-from meetings import scan_import
+from meetings import recently_deleted_io, scan_import
 
 STEM = "recording_2026-01-02T03-04-05"
 
@@ -136,7 +136,16 @@ def test_a_copy_that_is_not_the_same_as_the_raw_file_is_not_kept(folder, monkeyp
     raw.write_bytes(sound)
     with monkeypatch.context() as patch:
         refuse_replace(patch, raw)
-        patch.setattr(scan_import, "copy_file_durable", lambda source, target: target.write_bytes(sound[:-100]))
+        real_unlink = Path.unlink
+
+        def unlink(path, *args, **options):
+            if path != raw:
+                raise PermissionError(errno.EACCES, "in use")
+            return real_unlink(path, *args, **options)
+
+        # The copy differs, and nothing that was written can be removed again.
+        patch.setattr(recently_deleted_io, "same_bytes", lambda first, second: False)
+        patch.setattr(Path, "unlink", unlink)
         assert scan_import.recover_or_cleanup_recorder_temps(folder)["recovered"] == 0
     assert raw.read_bytes() == sound and not (folder / f"{STEM}.wav").exists()
 
@@ -183,10 +192,55 @@ def test_raw_audio_stays_beside_a_finished_file_that_does_not_hold_it(folder, na
 
 
 @pytest.mark.parametrize("ending", ["_temp.wav", ".temp.wav", ".pcm.tmp"])
-@pytest.mark.parametrize("raw_bytes", [wav_bytes(10), b"RIFF" + b"\1" * 5000], ids=["same length", "no length"])
-def test_raw_audio_goes_when_the_finished_recording_is_whole(folder, ending, raw_bytes):
+def test_raw_audio_goes_when_the_finished_recording_is_whole(folder, ending):
     raw = folder / f"{STEM}{ending}"
-    raw.write_bytes(raw_bytes)
+    raw.write_bytes(wav_bytes(10))
     (folder / f"{STEM}.wav").write_bytes(wav_bytes(10))
     assert scan_twice(folder) == [f"{STEM}.wav"]
     assert not raw.exists()
+
+
+def with_data_size(sound: bytes, size: int) -> bytes:
+    """The same file with another length of the audio in its header."""
+    return sound[:40] + size.to_bytes(4, "little") + sound[44:]
+
+
+@pytest.mark.parametrize("ending", ["_temp.wav", ".temp.wav", ".pcm.tmp"])
+@pytest.mark.parametrize(("raw_bytes", "finished"), [
+    (with_data_size(wav_bytes(10), 0), wav_bytes(1)),
+    (with_data_size(wav_bytes(11), 16000), wav_bytes(1)),
+    (b"RIFF" + b"\1" * 5000, wav_bytes(10)),
+    (wav_bytes(10), wav_bytes(10)[:-40]),
+], ids=["header says nothing", "header says less", "no header", "finished file lost its last bytes"])
+def test_raw_audio_stays_when_its_real_length_is_longer_or_not_known(folder, ending, raw_bytes, finished):
+    raw = folder / f"{STEM}{ending}"
+    raw.write_bytes(raw_bytes)
+    (folder / f"{STEM}.wav").write_bytes(finished)
+    scan_twice(folder)
+    assert raw.read_bytes() == raw_bytes
+    assert (folder / f"{STEM}.wav").read_bytes() == finished
+
+
+@pytest.mark.parametrize("beside", [None, wav_bytes(10)], ids=["alone", "beside a finished file"])
+def test_a_disk_error_removes_and_replaces_nothing(folder, monkeypatch, beside):
+    raw, final = folder / f"{STEM}.pcm.tmp", folder / f"{STEM}.wav"
+    raw.write_bytes(wav_bytes(4))
+    if beside:
+        final.write_bytes(beside)
+    real_stat, real_lstat = os.stat, os.lstat
+    # The listing still names the files, but nothing can be asked about them.
+    monkeypatch.setattr(scan_import, "iter_recorder_temp_audio_files", lambda _folder: [raw])
+
+    def broken(real):
+        def ask(path, *args, **options):
+            if isinstance(path, (str, os.PathLike)) and Path(path) in (raw, final):
+                raise OSError(errno.EIO, "disk error")
+            return real(path, *args, **options)
+        return ask
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "stat", broken(real_stat))
+        patch.setattr(os, "lstat", broken(real_lstat))
+        assert scan_import.recover_or_cleanup_recorder_temps(folder)["skipped"] == 1
+    assert raw.read_bytes() == wav_bytes(4)
+    assert final.exists() is bool(beside) and (not beside or final.read_bytes() == beside)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import struct
 import sys
@@ -28,7 +29,7 @@ from .capture_folders import (
     may_hold_audio,
     remove_emptied_capture_folder,
 )
-from .recently_deleted_io import copy_file_durable, same_bytes
+from .recently_deleted_io import copy_file_durable
 from .recording_file_names import LONGEST_SIDE_FILE, fits_on_disk, is_also_named, is_app_stem
 
 
@@ -273,6 +274,8 @@ _RECOVERY_STAGING_SUFFIXES = (".recovering.opus", ".recovering.wav")
 
 # RIFF/WAVE header is 44 bytes. Keep aligned with audio.recorder_temp_paths.
 _MIN_RECOVERABLE_PCM_BYTES = 44
+# PCM, 32-bit float, and either of them with a longer header.
+_UNCOMPRESSED_WAV = (1, 3, 0xFFFE)
 # How much shorter than its raw audio a finished file may be, as when a recording is saved.
 _LENGTH_SLACK_SECONDS = 0.1
 
@@ -473,24 +476,49 @@ def iter_recorder_temp_audio_files(recordings_dir: Path) -> List[Path]:
     return sorted(temps, key=lambda item: item.name)
 
 
-def _temp_byte_size(path: Path) -> int:
+def _exists(path: Path) -> bool:
+    """Whether the name is there. Raises when the disk cannot say, unlike ``Path.exists``."""
     try:
-        return path.stat().st_size
-    except OSError:
-        return -1
+        path.lstat()
+        return True
+    except FileNotFoundError:
+        return False
+
+
+def _wav_lengths(audio_file: Path) -> Optional[Tuple[float, float]]:
+    """The seconds that the header states, and those that the file really has from the start of the audio.
+
+    None when the file cannot be read, or is no uncompressed WAV. The header can be older than the audio: the
+    recorder that ended early did not write its last length.
+    """
+    try:
+        with audio_file.open("rb") as handle:
+            size = os.fstat(handle.fileno()).st_size
+            head = handle.read(12)
+            if head[:4] != b"RIFF" or head[8:] != b"WAVE":
+                return None
+            byte_rate = 0
+            while True:
+                name, length = struct.unpack("<4sI", handle.read(8))
+                if name == b"data":
+                    return (length / byte_rate, (size - handle.tell()) / byte_rate) if byte_rate else None
+                start = handle.tell()
+                if name == b"fmt ":
+                    kind, channels, rate, stated, frame, bits = struct.unpack("<HHIIHH", handle.read(16))
+                    if kind not in _UNCOMPRESSED_WAV or not stated or stated != rate * frame or frame != channels * bits // 8:
+                        return None
+                    byte_rate = stated
+                handle.seek(start + length + length % 2)
+    except (OSError, struct.error):
+        return None
 
 
 def _whole_length(audio_file: Path) -> Optional[float]:
     """The length in seconds, or None when it cannot be read or the file ends before it."""
-    length = probe_audio_duration_from_file(audio_file)
-    if length is None or audio_file.suffix.lower() != ".wav":
-        return length
-    try:
-        with wave.open(str(audio_file), "rb") as wav_file:
-            sound = wav_file.getnframes() * wav_file.getnchannels() * wav_file.getsampwidth()
-        return length if audio_file.stat().st_size >= sound else None
-    except (OSError, EOFError, wave.Error, ValueError):
-        return None
+    if audio_file.suffix.lower() != ".wav":
+        return probe_audio_duration_from_file(audio_file)
+    lengths = _wav_lengths(audio_file)
+    return lengths[0] if lengths and 0 < lengths[0] <= lengths[1] else None
 
 
 def _finished_audio_holds(stem: str, temp_path: Path, finished: Iterable[Path]) -> bool:
@@ -500,9 +528,11 @@ def _finished_audio_holds(stem: str, temp_path: Path, finished: Iterable[Path]) 
     """
     if not is_app_stem(stem):
         return False
-    raw_length = _probe_wav_duration(temp_path) or 0.0
-    lengths = [_whole_length(path) for path in finished if path.exists()]
-    return any(length is not None and length >= raw_length - _LENGTH_SLACK_SECONDS for length in lengths)
+    raw = _wav_lengths(temp_path)
+    if raw is None:
+        return False
+    lengths = [_whole_length(path) for path in finished]
+    return any(length is not None and length >= raw[1] - _LENGTH_SLACK_SECONDS for length in lengths)
 
 
 def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
@@ -513,7 +543,8 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
     - If a final ``.opus`` / ``.wav`` already exists for the same recording stem,
       delete the temp (cleanup after a successful compress that could not unlink).
       Only for a name that the recorder gives, and only when the final file is whole and
-      not shorter. In any other case both files stay.
+      not shorter than the audio in the temp. In any other case both files stay, also when a
+      length is not known.
     - If the temp is truncated (≤ WAV header size), delete it — do not import junk.
     - Otherwise promote the temp to ``{stem}.wav`` so the next scan can import
       a kill-mid-compress recording instead of leaving it orphaned.
@@ -537,7 +568,14 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
 
         final_opus = recordings_dir / f"{stem}.opus"
         final_wav = recordings_dir / f"{stem}.wav"
-        if final_opus.exists() or final_wav.exists():
+        try:
+            size = temp_path.stat().st_size
+            is_finished = _exists(final_opus) or _exists(final_wav)
+        except OSError as exc:
+            skipped += 1
+            print(f"Warning: Could not look at recorder temp {temp_path.name}: {exc}", file=sys.stderr)
+            continue
+        if is_finished:
             if not _finished_audio_holds(stem, temp_path, (final_opus, final_wav)):
                 skipped += 1
                 print(f"Kept {temp_path.name}: the file beside it does not surely hold its audio", file=sys.stderr)
@@ -551,7 +589,6 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
                 print(f"Warning: Could not remove recorder temp {temp_path.name}: {exc}", file=sys.stderr)
             continue
 
-        size = _temp_byte_size(temp_path)
         if size <= _MIN_RECOVERABLE_PCM_BYTES:
             try:
                 temp_path.unlink()
@@ -577,10 +614,7 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
         except OSError:
             try:
                 # Whole on disk under another name first: a file with this name counts as the recording.
-                copy_file_durable(temp_path, target_wav)
-                if not same_bytes(temp_path, target_wav):
-                    target_wav.unlink()
-                    raise OSError("the copy differs from the raw audio")
+                copy_file_durable(temp_path, target_wav, compare=True)
                 try:
                     temp_path.unlink()
                 except OSError:

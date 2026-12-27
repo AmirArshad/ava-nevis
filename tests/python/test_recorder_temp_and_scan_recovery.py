@@ -6,6 +6,7 @@ import json
 import sys
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -148,7 +149,11 @@ class ScanImportTempRecoveryTests(unittest.TestCase):
             stem = "recording_2026-01-01T12-00-00"
             (recordings_dir / f"{stem}.opus").write_bytes(_build_minimal_ogg_opus_bytes(duration_seconds=2))
             temp_pcm = recordings_dir / f"{stem}.pcm.tmp"
-            temp_pcm.write_bytes(_valid_temp_bytes())
+            with wave.open(str(temp_pcm), "wb") as raw:
+                raw.setnchannels(1)
+                raw.setsampwidth(2)
+                raw.setframerate(8000)
+                raw.writeframes(bytes(2 * 8000 * 2))
             result = recover_or_cleanup_recorder_temps(recordings_dir)
             self.assertEqual(result["cleaned"], 1)
             self.assertFalse(temp_pcm.exists())
