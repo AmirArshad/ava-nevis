@@ -434,3 +434,24 @@ def test_after_a_long_silence_the_queue_has_its_normal_limit_again(tmp_path):
         pause.set()
         spool.close()
         coordinator.close()
+
+
+@pytest.mark.parametrize("source", ["mic", "desktop"])
+def test_the_time_limit_of_a_disk_that_stands_still_does_not_count_sleep(tmp_path, monkeypatch, source):
+    """The disk may stand still for 30 seconds by the clock that stops while the computer sleeps."""
+    awake = [100.0]
+    monkeypatch.setattr(windows_mod, "awake_seconds", lambda: awake[0])
+    recorder = Recorder(tmp_path, monkeypatch).recorder
+    spool = getattr(recorder, f"_{source}_spool")
+    hold = spool._test_block_writer = threading.Event()
+    pcm = numbered(0, BLOCK).tobytes()
+    try:
+        assert spool.append(pcm)
+        awake[0] += 29
+        assert spool.append(pcm)
+        awake[0] += 2
+        assert not spool.append(pcm) and spool.fail_reason == "sustained no-progress"
+    finally:
+        hold.set()
+        recorder._close_spool_handles_for_discard()
+        recorder._capture_manifest.close()

@@ -698,7 +698,7 @@ class AudioRecorder:
             self._mic_spool = TrackSpool(
                 self._capture_manifest, self._capture_manifest.session_dir, "mic",
                 sample_rate=self.mic_sample_rate, channels=self.mic_channels, dtype="<i2",
-                max_silence_gap_s=None,
+                max_silence_gap_s=None, clock=awake_seconds,  # Sleep is not a disk that stands still.
             )
             self._mic_placement = TrackPlacement(self.mic_sample_rate, self.mic_channels, self._write_mic)
         if self.include_desktop:
@@ -715,7 +715,7 @@ class AudioRecorder:
                 sample_rate=self.loopback_sample_rate,
                 channels=self.loopback_channels,
                 dtype="<i2",
-                max_silence_gap_s=None,
+                max_silence_gap_s=None, clock=awake_seconds,  # Sleep is not a disk that stands still.
             )
             self._desktop_placement = LoopbackPlacement(
                 self.loopback_sample_rate, self.loopback_channels, self._write_desktop)
