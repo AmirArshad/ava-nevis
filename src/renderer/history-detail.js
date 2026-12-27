@@ -463,6 +463,7 @@ function drawMeetingDetails(targetId, fullMeeting) {
     renderHistorySpeakers(fullMeeting, segments);
     renderHistoryTranscriptMarkdown(transcriptEl, transcript, segments);
   } else {
+    historySpeakers?.reportLostNames();
     clearHistorySpeakers();
   }
   applyHistoryRetryButtonState(document.getElementById('retry-transcription-btn'), fullMeeting);
@@ -481,6 +482,7 @@ function drawMeetingDetails(targetId, fullMeeting) {
 }
 
 function drawUnreadableMeeting() {
+  historySpeakers?.reportLostNames();
   clearHistorySpeakers();
   const transcriptEl = clearTranscriptPlace();
   transcriptEl.dataset.unreadable = 'true';

@@ -602,11 +602,15 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
           if (historySpeakers && meetingIdsEqual(historySpeakers.meeting.id, updated.id)) {
             historySpeakers.names = updated.ai?.diarization?.speakerNames || {};
             for (const [speaker, field] of historySpeakers.fields) {
+              // A name that History could not store stays in its field, unless it was just saved here.
+              if (historySpeakers.failedSpeakers.has(speaker) && !(speaker in speakerNames)) continue;
+              historySpeakers.failedSpeakers.delete(speaker);
               field.value = historySpeakers.names[speaker] || '';
               historySpeakers.requestedNames.set(speaker, field.value);
             }
             updateHistorySpeakerLabels(historySpeakers, updated);
-            if (!hasUnnamedSpeakers(updated, historySpeakers.samples)) setHistorySpeakersExpanded(false);
+            historySpeakers.showSaveState();
+            if (!historySpeakers.failedSpeakers.size && !hasUnnamedSpeakers(updated, historySpeakers.samples)) setHistorySpeakersExpanded(false);
           }
           renderHistoryTagFilterBar();
           renderActivityList();

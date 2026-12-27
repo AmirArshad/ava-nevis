@@ -150,7 +150,7 @@ const {
   hasUnnamedSpeakers,
   normalizeSpeakerName,
   diffSpeakerNames,
-  describeLostSpeakerName,
+  describeLostSpeakerNames,
 } = window.speakerLabelHelpers;
 const {
   buildHighlightSegmentsFromParts,

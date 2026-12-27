@@ -198,6 +198,8 @@ function createPrepareSaveHarness(updateMeeting, withHistorySpeakers) {
       names: {},
       requestedNames: new Map([['Speaker 1', ''], ['Speaker 2', 'old draft']]),
       fields: historyFields,
+      failedSpeakers: new Set(),
+      showSaveState: () => {},
       samples: [{ speaker: 'Speaker 1' }, { speaker: 'Speaker 2' }],
     } : null,
     buildSpeakerRow: (prefix, sample) => {
@@ -264,6 +266,19 @@ test('Prepare summary retries a failed save and synchronizes History fields and 
     ['meeting', prepareMeeting.id], ['tag', null], ['speakers', names, prepareMeeting.id],
     ['expanded', false], ['filters'], ['activity'], ['scope'], ['clear', 9], ['search', 'Alice'],
   ]);
+});
+
+test('Prepare summary leaves a name that History could not store in its field, unless the same speaker is saved', async () => {
+  for (const [typed, shown, left] of [['', 'old draft', ['Speaker 2']], ['Bob', 'Bob', []]]) {
+    const { context, elements, pending, rows, historyFields } = createPrepareSaveHarness(async (id, { speakerNames }) => (
+      { id, tag: null, ai: { diarization: { speakerNames } } }), true);
+    context.historySpeakers.failedSpeakers.add('Speaker 2');
+    rows[0].field.value = 'Alice';
+    rows[1].field.value = typed;
+    await elements['summary-language-form'].dispatch('submit');
+    await pending;
+    assert.deepEqual([historyFields.get('Speaker 2').value, [...context.historySpeakers.failedSpeakers]], [shown, left]);
+  }
 });
 
 test('Prepare summary defaults to the recording tag and submits a format override without editing the recording', async () => {

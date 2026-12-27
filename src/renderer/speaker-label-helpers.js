@@ -107,16 +107,21 @@
     return patch;
   }
 
-  /** Says which name was not saved, for a panel that is no longer there to show it. */
-  function describeLostSpeakerName({ speaker, name, recordingTitle }) {
-    const where = recordingTitle ? `${speaker} in “${recordingTitle}”` : speaker;
+  /** Says which names were not saved, for a panel that is no longer there to show it. */
+  function describeLostSpeakerNames(lost, recordingTitle) {
+    const where = recordingTitle ? ` in “${recordingTitle}”` : '';
+    if (lost.length > 1) {
+      const list = lost.map(({ speaker, name }) => `${speaker} ${name ? `“${name}”` : '(no name)'}`).join(', ');
+      return `Could not save these speaker names${where}: ${list}. Open the recording and enter them again.`;
+    }
+    const [{ speaker, name }] = lost;
     return name
-      ? `Could not save the name “${name}” for ${where}. Open the recording and enter it again.`
-      : `Could not remove the name of ${where}. Open the recording and try again.`;
+      ? `Could not save the name “${name}” for ${speaker}${where}. Open the recording and enter it again.`
+      : `Could not remove the name of ${speaker}${where}. Open the recording and try again.`;
   }
 
   return {
-    describeLostSpeakerName,
+    describeLostSpeakerNames,
     isCanonicalSpeakerKey,
     extractSpeakerSamples,
     applySpeakerNameMapToSegments,

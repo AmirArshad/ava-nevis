@@ -292,6 +292,7 @@ function clearHistorySpeakers() {
 }
 
 function renderHistorySpeakers(meeting, segments) {
+  historySpeakers?.reportLostNames();
   clearHistorySpeakers();
   const bar = document.getElementById('history-speaker-bar');
   const samples = extractSpeakerSamples(segments);
@@ -305,18 +306,25 @@ function renderHistorySpeakers(meeting, segments) {
     meeting,
     samples,
     toneOf: (speaker) => tones?.get(speaker) || '',
-    hasSaveError: false,
+    /** The speakers whose typed name was not stored. Only a new save or Escape in their own field takes one out. */
+    failedSpeakers: new Set(),
     async flushPendingSaves() {
       while (pendingSaves.size) await Promise.all(pendingSaves);
     },
-    /** For when the panel goes away, with the names that it could not store. */
+    /** For when the panel goes away: one message with every name that it could not store. */
     reportLostNames() {
-      if (!state.hasSaveError) return;
-      for (const [speaker, field] of state.fields) {
-        const name = normalizeSpeakerName(field.value);
-        if (name === (state.names[speaker] || '')) continue;
-        showRecordingAlert(describeLostSpeakerName({ speaker, name, recordingTitle: meeting.title }));
-      }
+      const lost = [...state.failedSpeakers]
+        .map((speaker) => ({ speaker, name: normalizeSpeakerName(state.fields.get(speaker).value) }))
+        .filter(({ speaker, name }) => name !== (state.names[speaker] || ''));
+      state.failedSpeakers.clear();
+      if (lost.length) showRecordingAlert(describeLostSpeakerNames(lost, meeting.title));
+    },
+    /** The line under the names. A name that is not stored stays on it, whatever happens to the others. */
+    showSaveState(text = '') {
+      const failed = [...state.failedSpeakers];
+      status.classList?.[failed.length ? 'add' : 'remove']('is-error');
+      status.textContent = failed.length
+        ? `Could not save the name for ${failed.join(', ')}. Press Enter to try again or Escape to restore it.` : text;
     },
     names: meeting.ai?.diarization?.speakerNames || {},
     fields: new Map(),
@@ -325,8 +333,7 @@ function renderHistorySpeakers(meeting, segments) {
     transcriptHash: null,
   };
   historySpeakers = state;
-  status.textContent = '';
-  status.classList?.remove('is-error');
+  state.showSaveState();
   rows.replaceChildren();
   document.getElementById('history-speaker-heading').textContent = `Speakers (${samples.length})`;
   document.getElementById('history-speaker-toggle').onclick = () => (
@@ -336,7 +343,7 @@ function renderHistorySpeakers(meeting, segments) {
     const remainingPending = activePending && pendingSaves.has(activePending)
       ? pendingSaves.size - 1
       : pendingSaves.size;
-    if (historySpeakers === state && state.expanded && remainingPending === 0 && !state.hasSaveError
+    if (historySpeakers === state && state.expanded && remainingPending === 0 && !state.failedSpeakers.size
         && !(typeof stopSpeakerPreview === 'function') && !rows.contains(nextFocus)
         && !hasUnnamedSpeakers({ ai: { diarization: { speakerNames: state.names } } }, samples)) {
       setHistorySpeakersExpanded(false);
@@ -356,10 +363,9 @@ function renderHistorySpeakers(meeting, segments) {
         return;
       }
       state.requestedNames.set(speaker, name);
-      state.hasSaveError = false;
+      state.failedSpeakers.delete(speaker);
       field.value = name;
-      status.classList?.remove('is-error');
-      status.textContent = 'Saving speaker name…';
+      state.showSaveState('Saving speaker name…');
       try {
         const updated = await window.electronAPI.updateMeeting(meeting.id, {
           speakerNames: { [speaker]: name },
@@ -375,23 +381,16 @@ function renderHistorySpeakers(meeting, segments) {
         if (state.requestedNames.get(speaker) === name) {
           if (field.value === name) field.value = state.names[speaker] || '';
           state.requestedNames.set(speaker, state.names[speaker] || '');
-          status.classList?.remove('is-error');
-          status.textContent = 'Speaker name saved.';
+          state.showSaveState('Speaker name saved.');
         }
         updateHistorySpeakerLabels(state, updated);
         collapseIfNamed(document.activeElement, selfPromiseRef?.current || null);
         if (meetingSearchQueryNormalized) void runHistorySearch(meetingSearchQuery);
       } catch (error) {
         if (state.requestedNames.get(speaker) !== name) return;
-        if (historySpeakers !== state) {
-          showRecordingAlert(describeLostSpeakerName({ speaker, name, recordingTitle: meeting.title }));
-          console.warn('Speaker name update failed:', error.message);
-          return;
-        }
         state.requestedNames.set(speaker, state.names[speaker] || '');
-        state.hasSaveError = true;
-        status.classList?.add('is-error');
-        status.textContent = 'Could not save the name. Press Enter to try again or Escape to restore it.';
+        state.failedSpeakers.add(speaker);
+        if (historySpeakers === state) state.showSaveState();
         console.warn('Speaker name update failed:', error.message);
       }
     };
@@ -399,6 +398,8 @@ function renderHistorySpeakers(meeting, segments) {
       const ref = { current: null };
       const pending = save(nextFocus, ref).finally(() => {
         pendingSaves.delete(pending);
+        // The panel is gone, so its line cannot say it.
+        if (historySpeakers !== state && !pendingSaves.size) state.reportLostNames();
       });
       ref.current = pending;
       pendingSaves.add(pending);
@@ -412,11 +413,10 @@ function renderHistorySpeakers(meeting, segments) {
       } else if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
-        field.value = state.names[speaker] || '';
-        state.requestedNames.set(speaker, field.value);
-        state.hasSaveError = false;
-        status.classList?.remove('is-error');
-        status.textContent = '';
+        // While a save of this name runs, that name is the one that will be stored.
+        field.value = state.requestedNames.get(speaker);
+        state.failedSpeakers.delete(speaker);
+        state.showSaveState(pendingSaves.size ? 'Saving speaker name…' : '');
       }
     });
   }

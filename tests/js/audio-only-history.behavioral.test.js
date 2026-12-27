@@ -148,6 +148,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     applyTagPillView: noop,
     updateSummaryLanguageCaptions: noop,
     clearHistorySpeakers: noop,
+    historySpeakers: null,
     renderMeetingDiarizationStatus: noop,
     showSummaryMessage: noop,
     resolveEmptySummaryPlaceholderText: () => '',
