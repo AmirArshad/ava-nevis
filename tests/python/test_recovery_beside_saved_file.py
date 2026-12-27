@@ -9,12 +9,13 @@ from __future__ import annotations
 import errno
 import shutil
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from backend.audio import capture_recovery, streaming_post_processor as spp
+from backend.audio import capture_recovery, compressor, streaming_post_processor as spp
 from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_FILENAME
 from backend.audio.capture_recovery import (
     CaptureRecoveryError,
@@ -78,19 +79,31 @@ def test_a_file_with_a_hole_is_made_again(tmp_path, hole):
     assert seconds_of_sound(audio) == pytest.approx(whole, abs=0.05)
 
 
-def test_a_stop_does_not_accept_a_file_with_a_hole(tmp_path, monkeypatch):
+@pytest.mark.parametrize("probe", ["ffprobe", "ffmpeg only"])
+def test_a_stop_does_not_accept_a_file_with_a_hole(tmp_path, monkeypatch, probe):
+    """Without ffprobe, as in the installed app, the check decodes earlier. Both ways end without damage."""
+    if probe == "ffmpeg only":
+        monkeypatch.setattr(compressor, "resolve_ffprobe_path", lambda *_args: None)
     session = crashed_capture(tmp_path, mic_seconds=30.0)
-    real = spp.compress_and_report
+    real, damaged = subprocess.run, []
 
-    def damaged(*args, **options):
-        path, report = real(*args, **options)
-        make_hole(tmp_path / path, 16 * 1024)
-        return path, report
+    def run(cmd, *args, **options):
+        done = real(cmd, *args, **options)
+        if "libopus" in cmd:
+            make_hole(Path(cmd[-1]), 16 * 1024)
+            damaged.append(cmd[-1])
+        return done
 
-    monkeypatch.setattr(spp, "compress_and_report", damaged)
-    with pytest.raises(spp.FinalizationError):
-        spp.finalize_capture(session / MANIFEST_FILENAME, tmp_path / f"{STEM}.opus")
-    assert (session / "mic_0000.pcm.part").is_file() and (session / "desktop_0000.pcm.part").is_file()
+    monkeypatch.setattr(compressor.subprocess, "run", run)
+    try:
+        result = spp.finalize_capture(session / MANIFEST_FILENAME, tmp_path / f"{STEM}.opus")
+    except spp.FinalizationError:
+        assert (session / "mic_0000.pcm.part").is_file() and (session / "desktop_0000.pcm.part").is_file()
+    else:
+        assert Path(result.final_path).suffix == ".wav"
+        assert spp.ffmpeg_can_decode(result.final_path, "ffmpeg")
+        assert seconds_of_sound(result.final_path) == pytest.approx(30.0, abs=0.5)
+    assert len(damaged) == 1
 
 
 def test_a_whole_file_is_taken_and_leaves_the_request_behind(tmp_path):
