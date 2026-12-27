@@ -116,7 +116,7 @@ Deletes from History, restores, permanent deletes and the check by age are **lib
 - **`filesLeft`** counts files that were still in use at a permanent delete. Their entry is gone from the list, and later scans and checks remove them.
 - **Delete all** takes exactly the tokens that the question named, never what is there by now: an entry that came later stays, and so does every unreadable one. Main hands them to Python in runs of 500. After a run that broke off, an entry that still has its folder counts as kept and one without as gone; when nobody can tell, the call rejects. `failed` holds `{ token, code, message }`.
 - **The check by age** (`recently-deleted-clock-check.js`) runs 10 seconds after a scan that succeeded and then at most once in 24 hours, looked at every hour. The page gets no message about it and asks again when the list opens, after its own actions and when History is refreshed.
-- A restored recording that waits for its transcript is taken up like at a start. Known limit: one that was deleted while its job was queued and restored before that job had ended is taken up by the next scan or start only.
+- A restored recording that waits for its transcript is taken up like at a start. One that was deleted while its job was queued, and restored before that job had ended, is taken up when that job ends.
 
 `list-chat-threads` gives each chat `citedMeetingIds`, the recordings its answers quote. With `{ readOnly: true }` a damaged chat file is not repaired and `threads` is null. The delete question uses it: it names Chat unless it is known that Chat quotes nothing.
 

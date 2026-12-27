@@ -28,7 +28,7 @@ function createQueueJobs(context) {
     getRecordingsDir, terminateProcessBestEffort, sanitizeTranscriptionError, updateMeetingAiMetadata,
     isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction, runParakeetMeetingJob,
     runQwen3AsrMeetingJob, createRetiredWhisperError, snapshotTranscriptionRequest,
-    waitForLibraryCommands = async () => {},
+    waitForLibraryCommands = async () => {}, resumePendingTranscriptions = async () => {},
   } = context;
 
   // Serialize cancel/delete control ops per meeting so concurrent clears cannot
@@ -256,9 +256,11 @@ function createQueueJobs(context) {
       if (inFlightJobsByMeetingId.has(id)) {
         // Do not block delete IPC on FIFO wait — clear after the closure settles.
         void awaitInFlightJobSettlement(id).then(() => {
-          void enqueueMeetingControl(id, async () => {
-            finishClear();
-          });
+          void enqueueMeetingControl(id, async () => finishClear()).then((cleared) => {
+            // A recording that was restored meanwhile was passed over, because its old job was still in the queue.
+            if (cleared) return resumePendingTranscriptions({ reason: 'post-delete' });
+            return undefined;
+          }).catch((error) => console.warn('Auto-resume (post-delete) failed:', error?.message || error));
         });
         return { cleared: false, deferred: true, generation: generationToClear };
       }

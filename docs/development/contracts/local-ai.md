@@ -352,6 +352,8 @@ If the outer wall clock still rejects during metadata (hung `update-ai`), clear 
 
 The recording-quit path also notifies the renderer on the same `app-quit-progress` channel: `code: 'QUIT_RECORDING'` closes renderer recording admission for the async stop/dialog flow, and `code: 'QUIT_CANCELLED'` (no log message) reopens it when the user keeps the app open. Emission lives in `handleQuitDuringRecording` (`src/main/recorder/quit-during-recording.js`) so the behavioral quit harness executes it.
 
+When a quit is cancelled or an update is not installed, `clearQuitCommitted` starts the same resume as a start does: a job whose turn came during the quit has left the queue, although its recording still waits.
+
 ### Transcription model cache and offline runtime
 
 Whisper and its packages were removed in v0.5.0 (H-3), and its Windows managed

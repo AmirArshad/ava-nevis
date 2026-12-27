@@ -476,6 +476,7 @@ const {
     whenSettled: () => libraryActions.whenSettled(),
   },
   libraryChanges,
+  onQuitCancelled: () => resumeWaitingTranscriptions('quit-cancelled'),
 });
 
 const { getSummaryDeviceMemory } = createSummaryDeviceMemory({

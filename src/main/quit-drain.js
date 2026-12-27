@@ -21,6 +21,7 @@ function createQuitDrain(context) {
     storageExportService,
     libraryActions,
     libraryChanges = null,
+    onQuitCancelled,
   } = context;
 
   function hasInFlightAiWork() {
@@ -55,11 +56,14 @@ function createQuitDrain(context) {
   }
 
   function clearQuitCommitted() {
+    const wasQuitting = appState.quitCommitted;
     appState.quitCommitted = false;
     appState.pendingUpdateInstall = false;
     if (appState.updaterService && typeof appState.updaterService.cancelPendingInstall === 'function') {
       appState.updaterService.cancelPendingInstall();
     }
+    // Work that had its turn during the quit was passed over.
+    if (wasQuitting) onQuitCancelled?.();
   }
 
   function abortInFlightAiSetup() {

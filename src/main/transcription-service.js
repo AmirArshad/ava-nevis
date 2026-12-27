@@ -215,6 +215,7 @@ function createTranscriptionService(deps) {
     runQwen3AsrMeetingJob: (options) => runQwen3AsrMeetingJob(options),
     snapshotTranscriptionRequest: (request) => snapshotTranscriptionRequest(request),
     createRetiredWhisperError: () => createRetiredWhisperError(),
+    resumePendingTranscriptions: (options) => resumePendingTranscriptions(options),
   });
 
   const {
