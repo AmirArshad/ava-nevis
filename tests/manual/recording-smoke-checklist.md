@@ -24,7 +24,7 @@ Evidence recorded 2026-07-13 on Windows (`feature/recording-awareness-r1`). Diff
 
 ### Gate B — Windows recording close (locked)
 
-While capture state is `starting` | `recording` | `stopping`, Windows close default is **Minimize** (`mainWindow.minimize()`), not `hide()`, so the taskbar button and overlay remain. Idle/generic close may still hide to tray. Dialog buttons: `Keep Recording Minimized`, `Stop and Quit`, `Cancel`.
+While capture state is `starting` | `recording` | `stopping`, Windows close default is **Minimize** (`mainWindow.minimize()`), not `hide()`, so the taskbar button and overlay remain. Idle/generic close may still hide to tray. Dialog buttons: `Keep Recording Minimized`, `Stop and Quit`, `Cancel`. While a recording is saved or discarded: `Keep Open Minimized`, `Quit When Finished`, `Cancel`.
 
 ### Gate C — Windows packaged / overlay spike (2026-07-13)
 

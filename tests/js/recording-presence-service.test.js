@@ -438,6 +438,26 @@ test('Windows recording close dialog minimizes; macOS hides; idle preserves Gate
   assert.equal(idle.keepRecordingAction, 'hide');
 });
 
+test('closing the window during a save or a discard does not say that a recording runs, and does the same as before', () => {
+  for (const [platform, trayAvailable, keep] of [
+    ['win32', true, 'Keep Open Minimized'], ['darwin', true, 'Keep Open in Menu Bar'],
+    ['linux', true, 'Keep Open in Tray'], ['linux', false, 'Keep Open Minimized'],
+  ]) {
+    const build = (state) => buildWindowCloseDialogOptions({ state, sessionId: 1, startedAt: 1 }, platform, { trayAvailable });
+    const running = build('recording');
+    for (const [state, message] of [
+      ['stopping', 'AvaNevis is still saving the recording.'], ['cancelling', 'AvaNevis is discarding the recording.'],
+    ]) {
+      const dialog = build(state);
+      assert.equal(dialog.message, message);
+      assert.deepEqual(dialog.buttons, [keep, 'Quit When Finished', 'Cancel']);
+      assert.doesNotMatch(JSON.stringify(dialog), /still recording|keep recording/i);
+      const action = ({ type, defaultId, cancelId, keepRecordingAction }) => ({ type, defaultId, cancelId, keepRecordingAction });
+      assert.deepEqual(action(dialog), action(running));
+    }
+  }
+});
+
 test('Linux tray uses context menu only and survives a missing SNI host', () => {
   const harness = createDeps({ platform: 'linux' });
   const service = createRecordingPresenceService(harness.deps);

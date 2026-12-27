@@ -117,6 +117,31 @@ function isActiveCaptureState(state) {
     || state === 'cancelling';
 }
 
+/** The close question while a recording is saved or discarded: nothing is recorded any more, and a quit waits for the end. */
+function buildFinishingCloseDialogOptions(state, platform, trayAvailable) {
+  const doing = state === 'cancelling' ? 'AvaNevis is discarding the recording' : 'AvaNevis is still saving the recording';
+  const isMinimized = platform === 'win32' || (platform === 'linux' && !trayAvailable);
+  let place = { button: 'in Menu Bar', detail: 'Keep AvaNevis open in the menu bar, or quit when it has finished.' };
+  if (isMinimized) {
+    place = { button: 'Minimized', detail: 'Minimize to keep AvaNevis in the taskbar, or quit when it has finished.' };
+  } else if (platform === 'linux') {
+    place = {
+      button: 'in Tray',
+      detail: 'Keep AvaNevis open in the system tray, or quit when it has finished. If no tray icon is visible, AvaNevis is still open in the background.',
+    };
+  }
+  return {
+    type: 'question',
+    title: doing,
+    message: `${doing}.`,
+    detail: place.detail,
+    buttons: [`Keep Open ${place.button}`, 'Quit When Finished', 'Cancel'],
+    defaultId: 0,
+    cancelId: 2,
+    keepRecordingAction: isMinimized ? 'minimize' : 'hide',
+  };
+}
+
 /**
  * @returns {{
  *   type: string,
@@ -135,6 +160,10 @@ function buildWindowCloseDialogOptions(
   { pendingTranscriptionCount = 0, trayAvailable = true } = {},
 ) {
   const state = captureState?.state || 'idle';
+
+  if (state === 'stopping' || state === 'cancelling') {
+    return buildFinishingCloseDialogOptions(state, platform, trayAvailable);
+  }
 
   if (isActiveCaptureState(state)) {
     if (platform === 'win32') {
