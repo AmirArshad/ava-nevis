@@ -254,7 +254,7 @@ def test_finalize_complete_capture_with_caller_coordinator_marks_held_rest_disca
     capture.set_final_relative_path("recording_1.opus")
     capture.set_state("complete")
     monkeypatch.setattr(spp, "probe_audio_duration_seconds", lambda *_a, **_kw: 0.02)
-    monkeypatch.setattr(spp, "ffmpeg_can_decode", lambda *_a, **_kw: True)
+    monkeypatch.setattr(spp, "look_at_finished_file", lambda *_a, **_kw: "sound")
     monkeypatch.setattr(spp, "sync_saved_file", lambda *_a, **_kw: None)
 
     with held_by_another_program(session / MIC[0], monkeypatch):
