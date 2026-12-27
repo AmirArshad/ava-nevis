@@ -21,12 +21,12 @@ const INSTALLER_NAME_TOKEN = 'AvaNevis-Setup-';
  *
  * @returns {Promise<Object|null>} Update info or null if no update
  */
-async function checkForUpdates({ throwOnError = false } = {}) {
+async function checkForUpdates({ throwOnError = false, limits } = {}) {
   try {
     console.log('Checking for updates...');
     const currentVersion = app.getVersion(); // From package.json
 
-    const releaseInfo = await fetchLatestRelease();
+    const releaseInfo = await fetchLatestRelease(limits);
 
     if (!releaseInfo) {
       console.log('No release information available');
@@ -67,21 +67,25 @@ async function checkForUpdates({ throwOnError = false } = {}) {
   }
 }
 
+/** How long the server may be silent, and how long the whole answer may take. */
+const REQUEST_LIMITS = { silentMs: 30 * 1000, totalMs: 60 * 1000 };
+
 /**
  * Fetch latest release info from GitHub API
  *
  * @returns {Promise<Object>} Release data
  */
-function fetchLatestRelease() {
+function fetchLatestRelease({ silentMs, totalMs } = REQUEST_LIMITS) {
   return new Promise((resolve, reject) => {
     const options = {
+      timeout: silentMs,
       headers: {
         'User-Agent': 'AvaNevis-App',
         'Accept': 'application/vnd.github.v3+json'
       }
     };
 
-    https.get(GITHUB_API, options, (res) => {
+    const req = https.get(GITHUB_API, options, (res) => {
       res.setEncoding('utf8');
       let data = '';
 
@@ -93,7 +97,12 @@ function fetchLatestRelease() {
         data += chunk.slice(0, remaining);
       });
 
+      // A connection that breaks in the middle of the answer has no `end`.
+      res.on('error', fail);
+      res.on('aborted', () => fail(new Error('ECONNRESET')));
+
       res.on('end', () => {
+        clearTimeout(totalTimer);
         if (res.statusCode === 200) {
           try {
             const release = JSON.parse(data);
@@ -108,10 +117,19 @@ function fetchLatestRelease() {
           reject(new Error(`GitHub API returned ${res.statusCode}: ${data}`));
         }
       });
-
-    }).on('error', (err) => {
-      reject(err);
     });
+    const giveUp = () => {
+      fail(new Error('ETIMEDOUT'));
+      req.destroy();
+    };
+    const totalTimer = setTimeout(giveUp, totalMs);
+    req.on('timeout', giveUp);
+    req.on('error', fail);
+
+    function fail(error) {
+      clearTimeout(totalTimer);
+      reject(error);
+    }
   });
 }
 

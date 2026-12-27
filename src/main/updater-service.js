@@ -232,15 +232,9 @@ function buildReleaseTagUrl(version) {
 }
 
 function isCancellationError(error) {
-  if (!error) return false;
-  const name = String(error.name || '');
-  const code = String(error.code || '');
-  const message = String(error.message || '');
-  return name === 'CancellationError'
-    || code === 'ERR_UPDATER_CANCELLED'
-    || code === 'ERR_ABORTED'
-    || code === 'ECONNABORTED'
-    || /\b(cancell?ed|aborted)\b/i.test(message);
+  // The exact text of electron-updater. Others say "aborted" or "cancelled" when the server or the system broke off.
+  return Boolean(error)
+    && (error.name === 'CancellationError' || error.code === 'ERR_UPDATER_CANCELLED' || error.message === 'cancelled');
 }
 
 const UPDATE_STEP_FAILED_MESSAGES = {
@@ -259,7 +253,7 @@ function describeUpdaterError(error, step) {
   const rawCode = String((error && error.code) || '').trim();
   const combined = `${rawCode} ${rawMessage}`;
 
-  if (/(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_TIMED_OUT|ERR_NETWORK_CHANGED|net::ERR_)/i.test(combined)) {
+  if (/(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION_TIMED_OUT|ERR_NETWORK_CHANGED|net::ERR_|aborted by the server)/i.test(combined)) {
     return {
       code: 'UPDATE_NETWORK_ERROR',
       message: 'Could not reach the update server. Check your internet connection and try again.',
@@ -669,7 +663,9 @@ function createUpdaterService(deps = {}) {
     });
 
     addUpdaterListener('error', (err) => {
-      if (downloadCancelledByUser || isCancellationError(err)) {
+      // Only a download can be cancelled by a person. A check and an install must end with a state.
+      if (state.status !== 'installing'
+        && (isCancellationError(err) || (downloadCancelledByUser && !checkInFlightPromise))) {
         return;
       }
       // Do not allow a late error event to clobber an already downloaded update
@@ -742,6 +738,7 @@ function createUpdaterService(deps = {}) {
       return checkInFlightPromise;
     }
 
+    downloadCancelledByUser = false;
     emitState({
       status: 'checking',
       manualCheck: Boolean(manual),
@@ -825,9 +822,6 @@ function createUpdaterService(deps = {}) {
           error: null,
         });
       } catch (error) {
-        if (downloadCancelledByUser || isCancellationError(error)) {
-          return cloneState();
-        }
         if (log && typeof log.warn === 'function') {
           log.warn('Update check failed:', (error && error.message) || error);
         }
