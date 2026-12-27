@@ -16,12 +16,16 @@ function unfinishedNameOf(noteName) {
 }
 
 /** Gives the note its name, but only when no other file has it: that can be a transcript. */
-async function publishIfAbsent(fs, unfinished, notePath) {
+async function publishIfAbsent(fs, unfinished, notePath, removeUnfinished) {
   try {
     await fs.promises.link(unfinished, notePath);
+    await removeUnfinished();
     return;
   } catch (error) {
-    if (error.code === 'EEXIST') return;
+    if (error.code === 'EEXIST') {
+      await removeUnfinished();
+      return;
+    }
   }
   // Not every disk has links. Then a look right before the rename has to do.
   try {
@@ -29,7 +33,9 @@ async function publishIfAbsent(fs, unfinished, notePath) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     await fs.promises.rename(unfinished, notePath);
+    return;
   }
+  await removeUnfinished();
 }
 
 /**
@@ -41,12 +47,14 @@ async function publishIfAbsent(fs, unfinished, notePath) {
  */
 async function writeTranscriptNote(fs, notePath, text, { keepExisting = false } = {}) {
   const unfinished = path.join(path.dirname(notePath), unfinishedNameOf(path.basename(notePath)));
+  const removeUnfinished = () => fs.promises.rm(unfinished, { force: true }).catch(() => {});
   try {
     await fs.promises.writeFile(unfinished, text, 'utf8');
-    if (keepExisting) await publishIfAbsent(fs, unfinished, notePath);
+    if (keepExisting) await publishIfAbsent(fs, unfinished, notePath, removeUnfinished);
     else await fs.promises.rename(unfinished, notePath);
-  } finally {
-    await fs.promises.rm(unfinished, { force: true }).catch(() => {});
+  } catch (error) {
+    await removeUnfinished();
+    throw error;
   }
 }
 
