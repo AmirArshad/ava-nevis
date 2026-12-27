@@ -208,9 +208,9 @@
    * list names, so the test looks for that one by its name.
    */
   function isAnotherDefaultNow(inputs, selectedMicLabel) {
-    const current = normalizeDeviceLabelForComparison(inputs.find((device) => device.deviceId === 'default')?.label);
-    const selected = normalizeDeviceLabelForComparison(selectedMicLabel);
-    return Boolean(current && selected && current !== selected);
+    const current = inputs.find((device) => device.deviceId === 'default')?.label;
+    if (!current || !selectedMicLabel) return false;
+    return normalizeDeviceLabelForComparison(current) !== normalizeDeviceLabelForComparison(selectedMicLabel);
   }
 
   function resolveMicPreflightTarget({
@@ -295,9 +295,6 @@
       }
     }
 
-    if (isDefault) {
-      return { constraints: buildAudioConstraints('default'), match: MIC_PREFLIGHT_MATCH.DEFAULT, matchedDeviceId: 'default' };
-    }
     return {
       constraints: buildAudioConstraints(),
       match: MIC_PREFLIGHT_MATCH.FALLBACK,
@@ -761,6 +758,10 @@
       stream, isSpecificDevice, currentMatch, currentMatchedDeviceId, selectedMicLabel, browserAudioInputs,
     }) {
       const openedTrack = getStreamAudioTrack(stream);
+      // The browser calls it "default" whichever it is, so here only the names tell.
+      if (currentMatch === MIC_PREFLIGHT_MATCH.DEFAULT && selectedMicLabel && !doesTrackMatchSelection(openedTrack, selectedMicLabel)) {
+        currentMatch = MIC_PREFLIGHT_MATCH.FALLBACK;
+      }
       if (isSpecificDevice && (currentMatch === MIC_PREFLIGHT_MATCH.DEVICE || currentMatch === MIC_PREFLIGHT_MATCH.LABEL)) {
         if (openedTrack && !doesTrackMatchSelection(openedTrack, selectedMicLabel, currentMatchedDeviceId)) {
           currentMatch = MIC_PREFLIGHT_MATCH.FALLBACK;
@@ -918,9 +919,10 @@
         return { started: false, reason: 'cancelled' };
       }
 
-      // Post-permission re-enumeration for blank pre-permission labels on specific mics.
+      // Post-permission re-enumeration for blank pre-permission labels. A default with a name can be another one now.
       const isSpecificDevice = !isSystemDefault && !isSyntheticBrowserDeviceId(trimmedSelectedId);
-      if (isSpecificDevice && currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK && hadBlankLabels && typeof enumerateDevices === 'function') {
+      const isUnverified = isSpecificDevice ? currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK : Boolean(selectedMicLabel);
+      if (isUnverified && hadBlankLabels && typeof enumerateDevices === 'function') {
         let postInputs = [];
         try {
           const enumerated = await enumerateDevices();
@@ -939,13 +941,13 @@
         const retryTarget = resolveMicPreflightTarget({
           selectedMicId: trimmedSelectedId,
           selectedMicLabel,
-          isSystemDefault: false,
+          isSystemDefault: Boolean(isSystemDefault),
           browserAudioInputs: postInputs,
         });
 
         if (retryTarget.match === MIC_PREFLIGHT_MATCH.DEVICE || retryTarget.match === MIC_PREFLIGHT_MATCH.LABEL) {
           const initialTrack = getStreamAudioTrack(stream);
-          const alreadyMatches = initialTrack
+          const alreadyMatches = isSpecificDevice && initialTrack
             && doesTrackMatchSelection(initialTrack, selectedMicLabel, retryTarget.matchedDeviceId);
           if (alreadyMatches) {
             currentMatch = retryTarget.match;
@@ -978,6 +980,8 @@
             currentMatchedDeviceId = retryTarget.matchedDeviceId || null;
           }
           browserAudioInputs = postInputs;
+        } else {
+          currentMatch = retryTarget.match;
         }
       }
 

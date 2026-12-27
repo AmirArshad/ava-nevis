@@ -827,7 +827,51 @@ test('the mic test follows the shown microphone when the system has another defa
   const nowDefault = (label) => ({ kind: 'audioinput', deviceId: 'default', label });
   assert.deepEqual(target([nowDefault('Default - USB Mic'), usb]), ['default', 'default']);
   assert.deepEqual(target([nowDefault('Default - Webcam'), usb]), ['label', 'usb-1']);
-  assert.deepEqual(target([nowDefault('Default - Webcam')]), ['default', 'default'], 'without a match by name it stays the default');
+  assert.deepEqual(target([nowDefault('Default - Webcam')]), ['fallback', null], 'another one is not called the default');
+});
+
+test('Test mic opens the shown default by its name, or says that it could not', async () => {
+  const input = (deviceId, label) => ({ kind: 'audioinput', deviceId, label });
+  const USB = input('usb-1', 'USB Mic');
+  const CAM = input('cam-1', 'Webcam');
+  const CAM_IS_DEFAULT = [input('default', 'Default - Webcam'), CAM];
+  const BLANK = [input('', '')];
+  for (const [title, name, before, after, opened, match] of [
+    ['the same default', 'USB Mic', [input('default', 'Default - USB Mic'), USB], null, ['default'], 'default'],
+    ['the same default, named after permission', 'USB Mic', BLANK, [input('default', 'Default - USB Mic'), USB], ['default'], 'default'],
+    ['another default', 'USB Mic', [...CAM_IS_DEFAULT, USB], null, ['usb-1'], 'label'],
+    ['another default, named after permission', 'USB Mic', BLANK, [...CAM_IS_DEFAULT, USB], ['default', 'usb-1'], 'label'],
+    ['another default with a longer name', 'USB Mic', BLANK, [input('default', 'Default - USB Mic Pro'), input('pro-1', 'USB Mic Pro'), USB], ['default', 'usb-1'], 'label'],
+    ['two with that name', 'USB Mic', [...CAM_IS_DEFAULT, USB, input('usb-2', 'USB Mic')], null, [null], 'fallback'],
+    ['two with that name, named after permission', 'USB Mic', BLANK, [...CAM_IS_DEFAULT, USB, input('usb-2', 'USB Mic')], ['default'], 'fallback'],
+    ['two with that name beside a longer default', 'USB Mic', BLANK, [input('default', 'Default - USB Mic Pro'), USB, input('usb-2', 'USB Mic')], ['default'], 'fallback'],
+    ['only the opened microphone tells', 'USB Mic', BLANK, BLANK, ['default'], 'fallback'],
+    ['no name at all', '', BLANK, CAM_IS_DEFAULT, ['default'], 'default'],
+  ]) {
+    const asked = [];
+    let lists = 0;
+    let stopped = 0;
+    const known = after || before;
+    const controller = createMicPreflightController({
+      enumerateDevices: async () => { lists += 1; return lists === 1 ? before : known; },
+      getUserMedia: async ({ audio }) => {
+        const wanted = audio.deviceId?.ideal ?? null;
+        asked.push(wanted);
+        const label = known.find(({ deviceId }) => deviceId === (wanted || 'default'))?.label || CAM.label;
+        return { getAudioTracks: () => [{ label, getSettings: () => ({ deviceId: wanted || 'default' }) }], getTracks: () => [{ stop() { stopped += 1; } }] };
+      },
+      createAudioContext: () => ({
+        state: 'running', close: async () => {},
+        createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+        createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData: (buffer) => buffer.fill(0) }),
+      }),
+      setTimer: () => 1, clearTimer() {},
+    });
+    await controller.start({ captureMode: 'mic-only', selectedMicId: '0', selectedMicLabel: name, isSystemDefault: true });
+    assert.deepEqual([asked, controller.getState().deviceMatch, stopped], [opened, match, opened.length - 1], title);
+    if (match === 'fallback') assert.match(controller.getState().detailMessage, /^Couldn’t verify the selected mic\. Testing (Webcam|USB Mic Pro) instead/, title);
+    await controller.stop();
+  }
 });
 
 test('a part of a name that fits several microphones chooses none of them', () => {
