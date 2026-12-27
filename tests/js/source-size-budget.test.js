@@ -16,6 +16,38 @@ test('no source file is over 1,500 lines or over its recorded ceiling', () => {
   assert.deepEqual(problems, [], `\n${problems.join('\n')}`);
 });
 
+// The files that were too long when the rule began, with the size they had. Only a file that leaves the list, or
+// a smaller number, may change this: a new long file or function is split instead.
+const HIGHEST = {
+  'build/prepare-resources.js': 1631,
+  'scripts/benchmarks/v0_5_performance_baseline.js': 2226,
+  'scripts/build-msix.js': 1555,
+  'src/renderer/index.html': 2544,
+  'swift/AudioCaptureHelper/Sources/main.swift': 2038,
+};
+
+test('the recorded exceptions only shrink, and no function has one', () => {
+  const recorded = budgets.readBudgetFiles(ROOT);
+  for (const [file, ceiling] of budgets.joinSection(recorded, 'files')) {
+    assert.ok(ceiling <= HIGHEST[file], `${file} is recorded with ${ceiling} lines and may have ${HIGHEST[file] ?? 'no exception'}`);
+  }
+  for (const section of ['functions', 'pythonFunctions']) {
+    assert.deepEqual([...budgets.joinSection(recorded, section).keys()], [], `${section} have no exceptions`);
+  }
+});
+
+test('a long file is found in every source folder, and not among built files', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-budget-dirs-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const long = ['src/a.js', 'backend/audio/a.py', 'scripts/a.ps1', 'swift/Helper/Sources/main.swift', 'native/cli/src/main.rs', 'build/a.js'];
+  for (const file of [...long, 'build/resources/python/a.py', 'native/cli/target/a.rs', 'swift/Helper/.build/a.swift']) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), 'x\n'.repeat(1501));
+  }
+  const problems = budgets.compareFiles(budgets.measureFiles(root), new Map());
+  assert.deepEqual(problems.map((line) => line.split(' ')[0]).sort(), [...long].sort());
+});
+
 test('a ceiling fails in both directions and when its file is gone or small enough', () => {
   const compare = (size, ceiling) => budgets.compareFiles(
     new Map(size === null ? [] : [['src/a.js', size]]),

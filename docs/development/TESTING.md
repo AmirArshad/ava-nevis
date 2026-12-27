@@ -9,9 +9,9 @@ The current test setup is intentionally small and fast. It focuses on high-value
 It includes:
 
 - JavaScript tests for main-process helpers, Pattern C service behavioral/deps tests (recorder, transcription, audio import, summary, History search, History Q&A, chat thread store, model library & single-slot process runner, auto-updater), renderer helper suites (tags, speaker labels, chat, subtitle exports, model library UI), IPC/compute-queue source-scan characterization, and facade export snapshots
-- JavaScript syntax checks for **all** `.js` files under `src/` (recursive glob via `scripts/check-js-syntax.js`)
+- JavaScript syntax checks for **all** `.js` files under `src/`, `scripts/` and `build/` (recursive glob via `scripts/check-js-syntax.js`)
 - Python unit tests for backend modules (`meeting_manager` / `meetings/`, SQLite FTS5 `history_index`, `history_qa` retrieval & citation verifier, tag-aware summary templates & language checks, sensitive-text redaction, recorder & spool recovery helpers, captions, diarization/Speakrs utilities)
-- Recursive Python syntax checks under `backend/` (`npm run test:python-syntax`)
+- Recursive Python syntax checks under `backend/`, `scripts/` and `build/` (`npm run test:python-syntax`)
 - Manual checklists for hardware-dependent recording and local AI flows
 
 It does not yet include full end-to-end recorder automation with real audio devices.
@@ -250,8 +250,8 @@ This is especially important for:
 
 ## Code-size guard rails
 
-- **Size.** No source file under `src/`, `backend/` or `scripts/` may pass 1,500 lines, and no function under `src/` or `backend/` may pass 250 lines of its own (nested functions not counted). The exceptions are in `tests/js/budgets/`, one file per area. A recorded number must equal the current size: after you shrink one, run `node scripts/update-source-budgets.js`. It never raises a number.
-- **Lost names.** `node scripts/check-free-identifiers.js` checks that every name under `src/` resolves. It runs in the suite.
+- **Size.** No source file under `src/`, `backend/`, `scripts/`, `build/`, `swift/` or `native/` may pass 1,500 lines, and no function under `src/` or `backend/` may pass 250 lines of its own (nested functions not counted). The exceptions are in `tests/js/budgets/`, one file per area. A recorded number must equal the current size: after you shrink one, run `node scripts/update-source-budgets.js`. It never raises a number, and `tests/js/source-size-budget.test.js` holds the files that may have one and their highest sizes.
+- **Lost names.** `node scripts/check-free-identifiers.js` checks that every name under `src/` resolves and that no function is written twice in one place. It runs in the suite.
 - **Start-up smoke.** `tests/js/renderer-startup-smoke.test.js` opens the real page with stubbed IPC, visits every tab and the setup wizard, and fails on any renderer error or missing script tag. A new IPC channel that the page calls needs an answer in `tests/fixtures/electron/renderer-smoke-ipc.js`.
 - **Main process start-up.** `tests/js/main-startup.test.js` runs the real `src/main.js` in plain Node with a stub in place of Electron. It checks the registered channels, the window's paths, the names each service gets, and that quit waits for AI work. If it reports a name `main.js` does not pass, pass it, or add it to `tests/fixtures/main-startup/names-main-does-not-pass.json` when the service has its own default.
 - **Shared state objects.** `tests/js/shared-state-objects.test.js` fails when one of the state objects listed at its top (`appState`, `recorderState`, `chatTurn` and others) is copied, renamed or unpacked. Add a new one to that list.

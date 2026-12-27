@@ -31,7 +31,9 @@ const FILE_LINE_LIMIT = 1500;
 const FUNCTION_LINE_LIMIT = 250;
 const BUDGET_DIR = 'tests/js/budgets';
 const LOWER_COMMAND = 'node scripts/update-source-budgets.js';
-const SOURCE_DIRS = ['src', 'backend', 'scripts'];
+const SOURCE_DIRS = ['src', 'backend', 'scripts', 'swift', 'native', 'build'];
+/** Made by the build, not written here. */
+const GENERATED_DIRS = ['build/resources'];
 const SOURCE_EXTENSIONS = new Set([
   '.js', '.cjs', '.mjs', '.css', '.html', '.py', '.swift', '.rs', '.sh', '.ps1',
 ]);
@@ -85,7 +87,7 @@ function joinSection(budgetFiles, section) {
 function measureFiles(root) {
   const sizes = new Map();
   for (const dir of SOURCE_DIRS) {
-    for (const file of collectFiles(root, dir, SOURCE_EXTENSIONS)) {
+    for (const file of collectFiles(root, dir, SOURCE_EXTENSIONS, GENERATED_DIRS)) {
       sizes.set(file, countLines(fs.readFileSync(path.join(root, file), 'utf8'), file));
     }
   }
