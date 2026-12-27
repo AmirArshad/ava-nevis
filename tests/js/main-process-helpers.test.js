@@ -2012,6 +2012,16 @@ test('buildQuitRecordingDialogOptions turns known stop faults into plain sentenc
 });
 
 
+test('buildQuitRecordingDialogOptions says that audio is kept only when the answer of the recorder says so', () => {
+  const build = (stopResult) => buildQuitRecordingDialogOptions({ quitState: 'notSaved', stopErrorMessage: 'raw text', stopResult });
+  assert.match(build({ storageFull: true, audioSafe: true }).detail, /^Storage is full\.\n\nThe captured audio is kept/);
+  for (const answer of [{ storageFull: true, audioSafe: false }, { success: false }, null]) {
+    assert.doesNotMatch(build(answer).detail, /is kept|raw text/);
+  }
+  assert.deepEqual([build(null).buttons, build(null).defaultId, build(null).cancelId], [['Keep App Open', 'Quit Anyway'], 0, 0]);
+});
+
+
 test('buildPermissionErrorMessage includes error and help details', () => {
   assert.equal(
     buildPermissionErrorMessage('Screen Recording', {

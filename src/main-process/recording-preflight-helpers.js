@@ -26,8 +26,9 @@ function describeQuitStopError(stopErrorMessage) {
   return known ? message : '';
 }
 
-function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage }) {
-  const plainStopError = describeQuitStopError(stopErrorMessage);
+/** `stopResult` is the recorder's answer, when it gave one. Only its `audioSafe` promises that audio is kept. */
+function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage, stopResult = null }) {
+  const plainStopError = stopResult?.storageFull === true ? QUIT_STOP_FAULTS.full : describeQuitStopError(stopErrorMessage);
   const errorDetail = plainStopError ? `${plainStopError}\n\n` : '';
 
   let title = 'Recorder Still Busy';
@@ -50,6 +51,16 @@ function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage }) {
     title = 'Recording Not In History Yet';
     message = 'The recording was saved, but it could not be added to History.';
     detail = 'Keep the app open to try again. If you quit, the audio file is kept and AvaNevis looks for it the next time it opens.';
+  } else if (quitState === 'notDiscarded') {
+    title = 'Recording Not Fully Discarded';
+    message = 'The recording could not be fully deleted.';
+    detail = 'Part of its audio may still be on this computer.';
+  } else if (quitState === 'notSaved') {
+    title = 'Recording Not Saved';
+    message = 'The recording could not be saved.';
+    detail = stopResult?.audioSafe === true
+      ? 'The captured audio is kept, and AvaNevis offers to recover it. Keep the app open to recover it now, or quit and recover it the next time it opens.'
+      : 'AvaNevis checks whether its audio can be recovered. Keep the app open to see the result. If you quit, it checks again the next time it opens.';
   }
 
   return {

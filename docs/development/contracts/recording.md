@@ -240,6 +240,8 @@ older versions could leave such a file.
 recorder that was told to stop, and never ends it. Every later quit during that wait asks again, one question at
 a time, so a recorder that hangs cannot keep the app open. Only "Quit Anyway" ends the recorder. If it
 finished while the question was open, "Quit Anyway" is a normal quit, which stops and saves a newer recording.
+The question says what is true at that moment: still recording, saving or discarding, not saved, not fully
+discarded, or not in History. It says that audio is kept only when the recorder's answer does (`audioSafe`).
 
 When scan/import creates a meeting without a transcript for a recovered capture, preserve
 the positive finite duration from its matching durable recovery handoff. Check

@@ -506,10 +506,11 @@ function createRecorderService(deps) {
     }), selection, audioOnly);
   }
 
-  async function promptForForcedQuit(quitState, stopError) {
+  async function promptForForcedQuit(quitState, stopError, stopResult) {
     const options = buildQuitRecordingDialogOptions({
       quitState,
       stopErrorMessage: stopError?.message,
+      stopResult,
     });
 
     const quitPromptWindow = getMainWindow();

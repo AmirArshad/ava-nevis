@@ -440,3 +440,61 @@ test('a stop after three hours has its long limit also when the clock of the com
   await h.wait(2 * 60 * 1000);
   assert.deepEqual(ended, [1]);
 });
+
+test('the question after a recorder that saved nothing does not say that a recording runs', async (t) => {
+  for (const [name, message, code] of [
+    ['answered', { success: false, code: 'CAPTURE_FINALIZE_FAILED', message: 'No audio.' }, 1],
+    ['ended without a word', null, 3],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const { h, dialogs, quit } = openQuit(t2);
+      await h.record();
+      const done = quit();
+      if (message) await h.write(message);
+      await h.close(code);
+      await done;
+      assert.deepEqual([dialogs.length, dialogs[0].title], [1, 'Recording Not Saved']);
+      assert.doesNotMatch(`${dialogs[0].message} ${dialogs[0].detail}`, /in-progress|stop it manually|audio is kept/i);
+    });
+  }
+});
+
+test('a quit that is called off during a discard speaks of the discard, and its failure is told once', async (t) => {
+  await t.test('it goes on', async (t2) => {
+    const { h, dialogs, quit } = openQuit(t2);
+    await h.record();
+    const cancel = h.cancel();
+    const done = quit();
+    await h.wait(41_000);
+    assert.equal(dialogs[0].title, 'Still Discarding Recording');
+    const messages = () => h.payloads('recording-progress').map((payload) => payload.message).filter(Boolean);
+    assert.equal(messages().at(-1), 'Quit cancelled. Still discarding the recording…');
+    await h.write({ success: true, cancelled: true });
+    await h.close(0);
+    await done;
+    assert.equal(messages().at(-1), 'Quit cancelled. No recording was saved.');
+    assert.deepEqual([cancel.value, h.payloads('recording-failed')], [{ success: true, cancelled: true }, []]);
+  });
+  await t.test('it fails', async (t2) => {
+    const { h, dialogs, quit, codes } = openQuit(t2);
+    await h.record();
+    const cancel = h.cancel();
+    const done = quit();
+    await h.write({ success: false, code: 'RECORDING_CANCEL_FAILED', message: 'It could not be deleted.' });
+    await h.close(1);
+    await done;
+    assert.equal(cancel.error.code, 'RECORDING_CANCEL_FAILED');
+    assert.equal(dialogs[0].title, 'Recording Not Fully Discarded');
+    assert.deepEqual([codes(), h.payloads('recording-warning'), h.payloads('recording-failed')], [['QUIT_CANCELED_STOP_IN_PROGRESS'], [], []]);
+  });
+});
+
+test('a quit whose recording History refused says that the file is kept, and the failure is told once', async (t) => {
+  const { h, dialogs, finishSave, codes } = await quitDuringEndedSave(t);
+  finishSave.reject(new Error('locked'));
+  await flush();
+  assert.equal(dialogs[0].title, 'Recording Not In History Yet');
+  assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS']);
+  assert.deepEqual(h.payloads('recording-failed').map((payload) => payload.code), ['RECORDING_HISTORY_SAVE_FAILED']);
+});

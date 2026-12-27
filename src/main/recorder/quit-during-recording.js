@@ -96,11 +96,20 @@ function createQuitDuringRecording(context) {
     reportEndedRecording({ sessionId, code: 'QUIT_CANCEL_STOP_FAILED', message: error.message, shortage: getStorageShortage(error.result) });
   }
 
-  async function recoverRecordingAfterQuitCanceled({ outstandingStopPromise, stopped, sessionId }) {
+  /** What the question before a forced quit is about. A recorder that is gone neither records nor saves any more. */
+  function describeFailedQuit(quitState, { result, saved }) {
+    if (result?.audioPath && !saved) return 'unsaved';
+    if (result?.code === 'RECORDING_HISTORY_SAVE_FAILED') return 'unsaved';
+    if (recorderState.pythonProcess || recorderState.pendingEndedSave) return quitState;
+    return quitState === 'cancelling' ? 'notDiscarded' : 'notSaved';
+  }
+
+  async function recoverRecordingAfterQuitCanceled({ outstandingStopPromise, stopped, sessionId, isDiscard }) {
     // Stop was already sent (or the recorder finished while the dialog was open).
     // Do not claim recording continues — await the outstanding stop and persist.
+    const work = isDiscard ? 'Still discarding the recording…' : 'Finishing the recording that was already stopping…';
     sendToRenderer('recording-progress', {
-      message: 'Quit cancelled. Finishing the recording that was already stopping…',
+      message: stopped.result && !stopped.result.audioPath ? 'Quit cancelled.' : `Quit cancelled. ${work}`,
       code: 'QUIT_CANCELED_STOP_IN_PROGRESS',
     });
 
@@ -161,6 +170,9 @@ function createQuitDuringRecording(context) {
         return;
       }
 
+      // Told already: by the discard itself, or when History refused a recording that had ended by itself.
+      if (isDiscard || stopped.result?.code === 'RECORDING_HISTORY_SAVE_FAILED') return;
+
       const message = 'Recording stop finished but no audio file was found.';
       sendToRenderer('recording-progress', { message, code: 'RECORDING_STOP_NO_AUDIO' });
       reportEndedRecording({
@@ -175,7 +187,8 @@ function createQuitDuringRecording(context) {
     try {
       await recoveryWork;
     } catch (recoverError) {
-      if (!quitForced) reportFailedQuitRecovery(recoverError, stopped, sessionId);
+      // The call of the discard reports its own failure.
+      if (!quitForced && !isDiscard) reportFailedQuitRecovery(recoverError, stopped, sessionId);
     } finally {
       if (recorderState.quitStopRecoveryPromise === recoveryWork) {
         recorderState.quitStopRecoveryPromise = null;
@@ -248,7 +261,8 @@ function createQuitDuringRecording(context) {
       // Captured across the dialog so F7 still recovers if closeHandler clears
       // stopCommandSent / recordingStopPromise while the dialog is open.
       let stopWasAttempted = Boolean(recorderState.stopCommandSent || recorderState.recordingStopPromise);
-      let outstandingStopPromise = recorderState.recordingStopPromise || recorderState.settlingStopPromise;
+      let outstandingStopPromise = recorderState.recordingStopPromise || recorderState.settlingStopPromise
+        || recorderState.recordingCancelPromise;
       const stopped = { sessionId: recorderState.activeRecordingSessionId, result: null, saved: false };
       // Only a recording that the renderer shows, and that no stop call of its own is waiting for.
       const sessionId = recorderState.recordingStartTime && !outstandingStopPromise
@@ -276,8 +290,9 @@ function createQuitDuringRecording(context) {
 
         console.warn('Graceful quit stop failed:', error.message);
         const response = await promptForForcedQuit(
-          stopped.result?.audioPath && !stopped.saved ? 'unsaved' : quitState.state,
+          describeFailedQuit(quitState.state, stopped),
           error,
+          stopped.result,
         );
 
         if (response.response === 1) {
@@ -290,7 +305,9 @@ function createQuitDuringRecording(context) {
         // F1/F7: stop was already sent (or may have completed while the dialog
         // was open). Never claim "recording continues" in that case.
         if (stopWasAttempted) {
-          await recoverRecordingAfterQuitCanceled({ outstandingStopPromise, stopped, sessionId });
+          await recoverRecordingAfterQuitCanceled({
+            outstandingStopPromise, stopped, sessionId, isDiscard: quitState.state === 'cancelling',
+          });
           if (quitForced) {
             return;
           }
