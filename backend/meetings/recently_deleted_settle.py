@@ -218,7 +218,7 @@ def _put_in_place(places: Places, on_step: Step, *, copy: bool = False) -> None:
         if copy:
             copy_file_durable(stored, target)
         else:
-            rename_with_retry(stored, target, allow_overwrite=False)
+            rename_with_retry(stored, target)
         emit(on_step, "put_back_file")
 
 
@@ -261,7 +261,7 @@ def _undo_restore(
             if listed.refers_to(rec_root, target):
                 copy_file_durable(target, stored)
             else:
-                rename_with_retry(target, stored, allow_overwrite=False)
+                rename_with_retry(target, stored)
         elif same_bytes(stored, target) and not listed.refers_to(rec_root, target):
             unlink_with_retry(target)  # A copy that the restore made.
         else:

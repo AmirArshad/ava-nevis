@@ -102,17 +102,6 @@ def test_removed_only_after_30_days_and_second_check_24h_later(tmp_path):
     assert rd.list_recently_deleted(trash, clock=clock_at(t3))["totalBytes"] == 0
 
 
-def test_purge_does_nothing_while_recording_is_active(tmp_path):
-    mgr, _rec, trash, _tok = setup_deleted(tmp_path)
-    t1 = T0 + timedelta(days=35)
-    rd.purge_due_entries(mgr, trash, clock=clock_at(t1))
-    t2 = t1 + timedelta(hours=30)
-
-    res = rd.purge_due_entries(mgr, trash, clock=clock_at(t2), recording_active=True)
-    assert res == {"ran": False, "purged": [], "filesLeft": 0}
-    assert len(rd.list_recently_deleted(trash, clock=clock_at(t2))["entries"]) == 1
-
-
 def test_clock_set_back_removes_nothing_and_begins_the_24_hours_again(tmp_path):
     mgr, _rec, trash, tok = setup_deleted(tmp_path)
 

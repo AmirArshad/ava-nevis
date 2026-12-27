@@ -264,26 +264,22 @@ def rename_with_retry(
     *,
     max_retries: int = RETRIES["max_retries"],
     retry_delay: float = RETRIES["retry_delay"],
-    allow_overwrite: bool = False,
 ) -> None:
-    """Move ``src`` to ``dst`` with Windows-lock retries. Refuses to overwrite unless allowed.
+    """Move ``src`` to ``dst`` with Windows-lock retries. Refuses to overwrite.
 
     Between two disks a rename is impossible: then the file is copied, and both are there for a moment.
     """
-    if not allow_overwrite and os.path.lexists(dst):
+    if os.path.lexists(dst):
         raise FileExistsError(f"Target already exists: {dst}")
     time_mod = _time_mod()
     for attempt in range(max_retries):
         try:
-            if allow_overwrite:
-                os.replace(src, dst)
-            else:
-                try:
-                    os.rename(src, dst)
-                except OSError as error:
-                    if error.errno != errno.EXDEV or not src.is_file():
-                        raise
-                    _move_to_another_disk(src, dst)
+            try:
+                os.rename(src, dst)
+            except OSError as error:
+                if error.errno != errno.EXDEV or not src.is_file():
+                    raise
+                _move_to_another_disk(src, dst)
             return
         except PermissionError:
             if attempt < max_retries - 1:
@@ -322,7 +318,7 @@ def mark_dir_removing(entry_dir: Path) -> Path:
     while os.path.lexists(candidate):
         candidate = parent / f"{base}.{counter}"
         counter += 1
-    rename_with_retry(entry_dir, candidate, allow_overwrite=False)
+    rename_with_retry(entry_dir, candidate)
     sync_folder(parent)
     return candidate
 

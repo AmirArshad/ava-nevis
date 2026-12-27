@@ -192,7 +192,7 @@ class PreparedMove:
         for stored_path, original_path in reversed(self.moved_pairs):
             try:
                 if os.path.lexists(stored_path):
-                    rename_with_retry(stored_path, original_path, allow_overwrite=False)
+                    rename_with_retry(stored_path, original_path)
             except OSError as error:
                 print(f"Warning: Could not put {original_path.name} back yet: {error}", file=sys.stderr)
                 all_back = False
@@ -313,7 +313,7 @@ def prepare_move_to_recently_deleted(
             emit(on_step, "shared_copied")
 
         for src, dst in planned_moves:
-            rename_with_retry(src, dst, allow_overwrite=False)
+            rename_with_retry(src, dst)
             moved_pairs.append((dst, src))
             emit(on_step, "file_moved")
 
@@ -778,7 +778,7 @@ def restore_recently_deleted(
                     copy_file_durable(stored, target)
                     copied_targets.append(target)
                 else:
-                    rename_with_retry(stored, target, allow_overwrite=False)
+                    rename_with_retry(stored, target)
                     moved_back.append((target, stored))
                 emit(on_step, "file_restored")
 
@@ -792,7 +792,7 @@ def restore_recently_deleted(
             all_undone = True
             for target_path, stored_path in reversed(moved_back):
                 try:
-                    rename_with_retry(target_path, stored_path, allow_overwrite=False)
+                    rename_with_retry(target_path, stored_path)
                 except OSError:
                     all_undone = False
             for target_path in reversed(copied_targets):
@@ -1130,17 +1130,12 @@ def purge_due_entries(
     recently_deleted_dir: Path,
     *,
     clock: Optional[Callable[[], datetime]] = None,
-    recording_active: bool = False,
     on_step: Optional[Callable[[str], None]] = None,
 ) -> Dict[str, Any]:
     """Run the 30-day + 24-hour retention purge under the library lock.
 
-    Does nothing when ``recording_active`` is True. Never removes unreadable entries, entries of
-    newer schema versions, or entries whose recording is still listed in History.
+    Never removes unreadable entries, entries of newer schema versions, or entries whose recording is still listed in History.
     """
-    if recording_active:
-        return {"ran": False, "purged": [], "filesLeft": 0}
-
     with manager._metadata_guard():
         rd_dir = Path(recently_deleted_dir)
         if not os.path.lexists(rd_dir):
