@@ -691,6 +691,9 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       'src/main/distribution-mode.js',
       'build/café-helper.js',
       'scripts/lib/model-download.js',
+      'scripts/lib/packaged-app-code.js',
+      'scripts/verify-packaged-app-code.js',
+      'scripts/probe-packaged-backend.py',
     ]) {
       assert.deepEqual(runClassifier([sharedFile]), {
         docs_only: 'false',

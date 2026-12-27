@@ -126,6 +126,7 @@ test('verify-parakeet-base-runtime validates macOS base runtime with codesigned 
     adapterId: 'parakeet-mlx-metal-v1',
     lock,
     allowSignedMachO: true,
+    signatureProblem: () => null,
   });
   assert.equal(ok.fileCount, 2);
   assert.equal(ok.hashedFileCount, 1);
@@ -135,7 +136,7 @@ test('verify-parakeet-base-runtime validates macOS base runtime with codesigned 
   fs.writeFileSync(path.join(runtimeDir, 'mlx', 'lib', 'libmlx.dylib'), Buffer.from([0xcf, 0xfa, 0xed, 0xfe]));
   assert.equal(isMachOFile(path.join(runtimeDir, 'mlx', 'lib', 'libmlx.dylib')), false);
   assert.throws(
-    () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true }),
+    () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true, signatureProblem: () => null }),
     /SHA-256|size/i,
   );
   fs.writeFileSync(path.join(runtimeDir, 'mlx', 'lib', 'libmlx.dylib'), signedMachO);
@@ -143,14 +144,14 @@ test('verify-parakeet-base-runtime validates macOS base runtime with codesigned 
   // Tampering a non-Mach-O Python file with a valid 32-byte Mach-O header MUST fail closed (no bypass!)
   fs.writeFileSync(path.join(runtimeDir, 'parakeet_mlx', '__init__.py'), signedMachO);
   assert.throws(
-    () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true }),
+    () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true, signatureProblem: () => null }),
     /SHA-256|size/i,
   );
 
   // Tampering a non-Mach-O Python file with plain text still fails closed
   fs.writeFileSync(path.join(runtimeDir, 'parakeet_mlx', '__init__.py'), Buffer.from('import bad\n'));
   assert.throws(
-    () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true }),
+    () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId: 'parakeet-mlx-metal-v1', lock, allowSignedMachO: true, signatureProblem: () => null }),
     /SHA-256|size/i,
   );
 
@@ -158,6 +159,24 @@ test('verify-parakeet-base-runtime validates macOS base runtime with codesigned 
   assert.throws(() => parseCliArgs(['--unknown-flag']), /Unknown CLI argument/i);
   assert.throws(() => parseCliArgs(['--resources']), /Missing value/i);
   assert.throws(() => parseCliArgs(['--platform', '--arch', 'arm64']), /Missing value/i);
+});
+
+test('a library whose signature does not fit its bytes fails the macOS check', {
+  skip: process.platform === 'darwin' ? false : 'only macOS can check a signature',
+}, (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-pb-sign-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const adapterId = 'parakeet-mlx-metal-v1';
+  const files = [{ path: 'mlx/lib/libmlx.dylib', content: Buffer.from('the unsigned file of the wheel') }];
+  const lock = makeFakeLock(adapterId, files);
+  const library = path.join(writeTree(root, adapterId, FAKE_DIGEST, files), 'mlx', 'lib', 'libmlx.dylib');
+  const check = () => assertParakeetBaseRuntime(root, { platform: 'darwin', arch: 'arm64', adapterId, lock });
+
+  // Any signed program of the system will do: it has the right first bytes and a signature.
+  fs.copyFileSync('/usr/bin/true', library);
+  assert.equal(check().signedMachOCount, 1);
+  fs.truncateSync(library, 4096);
+  assert.throws(check, /no valid signature: mlx\/lib\/libmlx\.dylib/);
 });
 
 test('macOS and Windows packaging verifiers invoke verify-parakeet-base-runtime.js', () => {

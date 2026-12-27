@@ -51,6 +51,13 @@ if [[ "$REQUIRE_SIGNED_RAW" == "1" || "$REQUIRE_SIGNED_RAW" == "true" ]]; then
 fi
 
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$APP_PATH/Contents/Info.plist")" = "15.0"
+# Without its text macOS ends the app when it asks for that access.
+for usage_text in NSMicrophoneUsageDescription NSAudioCaptureUsageDescription; do
+  if [[ -z "$(/usr/libexec/PlistBuddy -c "Print :$usage_text" "$APP_PATH/Contents/Info.plist" 2>/dev/null)" ]]; then
+    echo "ERROR: Packaged app has no $usage_text in its Info.plist" >&2
+    exit 1
+  fi
+done
 
 test -f "$HELPER_PATH"
 test -x "$HELPER_PATH"

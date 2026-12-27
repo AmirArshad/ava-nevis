@@ -179,6 +179,23 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
   }
 });
 
+test('the macOS build keeps the hardened runtime, the rights of its helpers and the texts for microphone and system audio', () => {
+  const { mac } = require('../../package.json').build;
+  // Apple does not check an app without the hardened runtime.
+  assert.equal(mac.hardenedRuntime, true);
+  const rights = (file) => new Set([...fs.readFileSync(path.join(__dirname, '..', '..', file), 'utf8')
+    .matchAll(/<key>([^<]+)<\/key>\s*<true\/>/g)].map((match) => match[1]));
+  const helper = rights(mac.entitlementsInherit);
+  assert.ok(helper.has('com.apple.security.inherit'));
+  assert.equal(rights(mac.entitlements).has('com.apple.security.inherit'), false);
+  for (const file of [mac.entitlements, mac.entitlementsInherit]) {
+    assert.ok(rights(file).has('com.apple.security.device.audio-input'), file);
+  }
+  for (const key of ['NSMicrophoneUsageDescription', 'NSAudioCaptureUsageDescription']) {
+    assert.ok(mac.extendInfo[key]?.trim(), key);
+  }
+});
+
 test('mac-sign builds outer non-deep reseal args and refreshes Speakrs integrity after codesign', () => {
   const devArgs = buildOuterBundleResealArgs({
     app: '/tmp/AvaNevis.app',

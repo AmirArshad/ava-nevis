@@ -16,9 +16,11 @@
  *   3. Exact file tree matches the lock (no missing/extra files or dirs, no symlinks).
  *   4. Every regular file matches pinned sizeBytes and SHA-256 (on signed macOS
  *      bundles, Mach-O binaries rewritten by codesign are verified as non-empty
- *      regular non-symlink files while all non-Mach-O files are full-hashed).
+ *      regular non-symlink files with a valid signature while all non-Mach-O files are
+ *      full-hashed). The signature covers the bytes, so a cut-off library fails.
  */
 
+const { spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -95,6 +97,12 @@ function isMachOFile(filePath, fsModule = fs) {
   }
 }
 
+/** Null when macOS accepts the signature of the file, otherwise what codesign says. */
+function codesignProblem(filePath) {
+  const result = spawnSync('/usr/bin/codesign', ['--verify', '--strict', filePath], { encoding: 'utf8' });
+  return result.status === 0 ? null : String(result.stderr || result.error || 'codesign failed').trim();
+}
+
 function allowedRuntimeDirectories(relativePaths) {
   const dirs = new Set(['']);
   for (const relativePath of relativePaths) {
@@ -140,6 +148,8 @@ function assertParakeetBaseRuntime(resourcesRoot, {
   lock = null,
   allowSignedMachO = platform === 'darwin',
   fsModule = fs,
+  // Only macOS can check a signature; elsewhere the header is all there is to look at.
+  signatureProblem = process.platform === 'darwin' ? codesignProblem : () => null,
 } = {}) {
   if (!resourcesRoot || !isRealDirectory(resourcesRoot, fsModule)) {
     fail(`Resources root is missing or a symlink: ${resourcesRoot}`);
@@ -212,6 +222,10 @@ function assertParakeetBaseRuntime(resourcesRoot, {
     if (machOSignedExempt) {
       if (!Number.isFinite(entry.stat.size) || entry.stat.size <= 0) {
         fail(`Bundled Parakeet base Mach-O file is empty: ${relativePath}`);
+      }
+      const problem = signatureProblem(entry.fullPath);
+      if (problem) {
+        fail(`Bundled Parakeet base library has no valid signature: ${relativePath}: ${problem}`);
       }
       signedMachOCount += 1;
     } else {
