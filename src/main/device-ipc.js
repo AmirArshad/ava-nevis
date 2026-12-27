@@ -170,11 +170,16 @@ function createDeviceIpc(deps) {
         return;
       }
 
-      python.stdout.on('data', (data) => {
+      // A process that could not start has no stdout, and only this event.
+      python.on('error', (processError) => {
+        finish({ ok: false, processError, errorOutput });
+      });
+
+      python.stdout?.on('data', (data) => {
         output = appendSpawnLogBuffer(output, data);
       });
 
-      python.stderr.on('data', (data) => {
+      python.stderr?.on('data', (data) => {
         errorOutput = appendSpawnLogBuffer(errorOutput, data);
       });
 
@@ -190,10 +195,6 @@ function createDeviceIpc(deps) {
         } catch (parseError) {
           finish({ ok: false, parseError, errorOutput });
         }
-      });
-
-      python.on('error', (processError) => {
-        finish({ ok: false, processError, errorOutput });
       });
     }).finally(() => {
       if (inFlightDeviceEnumeration === probe) {
@@ -419,7 +420,15 @@ function createDeviceIpc(deps) {
         return;
       }
 
-      proc.stdout.on('data', (data) => { output = appendSpawnLogBuffer(output, data); });
+      proc.on('error', (err) => {
+        if (resolved) return;
+        resolved = true;
+        clearTimeout(timeout);
+        console.error('check-audio-output error:', err);
+        resolve({ supported: true, warning: null });
+      });
+
+      proc.stdout?.on('data', (data) => { output = appendSpawnLogBuffer(output, data); });
 
       proc.on('close', (code) => {
         if (resolved) return;
@@ -460,14 +469,6 @@ function createDeviceIpc(deps) {
         } catch (e) {
           resolve({ supported: true, warning: null }); // Parse error, assume OK
         }
-      });
-
-      proc.on('error', (err) => {
-        if (resolved) return;
-        resolved = true;
-        clearTimeout(timeout);
-        console.error('check-audio-output error:', err);
-        resolve({ supported: true, warning: null });
       });
     }).finally(() => {
       if (inFlightAudioOutputProbe === probe) {
@@ -551,11 +552,20 @@ function createDeviceIpc(deps) {
         settle(buildMacOSPermissionCheckFailureStatus('macOS permission checks timed out before recording.'));
       }, MACOS_PERMISSION_CHECK_TIMEOUT_MS);
 
-      proc.stdout.on('data', (data) => {
+      proc.on('error', (error) => {
+        if (settled) {
+          return;
+        }
+
+        console.warn('Permission status check failed:', error.message);
+        settle(buildMacOSPermissionCheckFailureStatus('Could not run macOS permission checks before recording.'));
+      });
+
+      proc.stdout?.on('data', (data) => {
         stdout = appendSpawnLogBuffer(stdout, data);
       });
 
-      proc.stderr.on('data', (data) => {
+      proc.stderr?.on('data', (data) => {
         stderr = appendSpawnLogBuffer(stderr, data);
       });
 
@@ -573,15 +583,6 @@ function createDeviceIpc(deps) {
           }
           settle(buildMacOSPermissionCheckFailureStatus('Could not verify macOS permissions before recording.'));
         }
-      });
-
-      proc.on('error', (error) => {
-        if (settled) {
-          return;
-        }
-
-        console.warn('Permission status check failed:', error.message);
-        settle(buildMacOSPermissionCheckFailureStatus('Could not run macOS permission checks before recording.'));
       });
     }).finally(() => {
       if (inFlightMacOSPermissionProbes.get(probeKey) === probe) {

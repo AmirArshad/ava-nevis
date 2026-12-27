@@ -129,9 +129,9 @@ function createCaptureRecovery(context) {
     ]);
     const python = spawnTrackedPython(args, { cwd: pythonConfig.backendPath });
     recorderState.recoveryProcess = python;
-    const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
 
     return new Promise((resolve, reject) => {
+      let processOutput = null;
       let settled = false;
       let timedOut = false;
       let timeoutHandle = null;
@@ -179,6 +179,8 @@ function createCaptureRecovery(context) {
         }
         finish(reject, error);
       });
+      // A process that could not start has no stdout, and only the error above.
+      if (python.stdout) processOutput = collectPythonProcessOutput(python, { jsonResult: true });
 
       if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
         timeoutHandle = setTimeout(() => {

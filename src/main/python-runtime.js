@@ -360,12 +360,19 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
     proc.avanevisProcessGroup = usePosixProcessGroup;
     activeProcesses.push(proc);
 
-    // Auto-remove from tracking when process exits
-    proc.on('close', () => {
+    const forget = () => {
       const index = activeProcesses.indexOf(proc);
       if (index > -1) {
         activeProcesses.splice(index, 1);
       }
+    };
+    // Auto-remove from tracking when process exits
+    proc.on('close', forget);
+    // A caller may listen too late: without any listener this event ends in an error window.
+    proc.on('error', (error) => {
+      console.warn('A Python process reported an error:', error?.message || error);
+      // It never ran, so it may never close.
+      if (!proc.pid) forget();
     });
 
     return proc;
