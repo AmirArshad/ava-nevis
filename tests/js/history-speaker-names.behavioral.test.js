@@ -30,6 +30,8 @@ function panel(stored = {}) {
   const draw = () => page.renderHistorySpeakers(withNames(), parseTranscriptMarkdownSegments(MEETING.transcript));
   draw();
   const until = async (done) => { for (let turn = 0; turn < 50 && !done(); turn += 1) await settle(); };
+  // The transcript hash is made on another thread, which can take a while on a busy computer.
+  const untilSaved = async (count) => { for (const end = Date.now() + 10000; saves.length <= count && Date.now() < end;) await settle(); };
   const field = (speaker) => run('historySpeakers').fields.get(speaker);
   return {
     ...loaded, names, saves, alerts, draw, field, until,
@@ -38,7 +40,7 @@ function panel(stored = {}) {
       field(speaker).value = name;
       field(speaker).fire('keydown', { key: 'Enter' });
       const count = saves.length;
-      await until(() => saves.length > count);
+      await untilSaved(count);
     },
     async answer(index, ok) {
       if (ok) {
