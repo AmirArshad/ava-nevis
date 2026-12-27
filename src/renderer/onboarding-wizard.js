@@ -541,7 +541,7 @@ function setupOnboardingWizardControls() {
       micSelect.value = nextMicId;
       syncDeviceSelectTitle(micSelect);
     }
-    saveSettings({ micId: nextMicId });
+    saveDeviceChoice('mic');
     if (typeof stopMicPreflight === 'function') {
       void stopMicPreflight({ retainResult: false });
     }

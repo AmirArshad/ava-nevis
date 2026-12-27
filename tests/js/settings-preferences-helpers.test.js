@@ -94,6 +94,8 @@ test('buildPortableSettingsSnapshot strips secrets, tokens, paths, and local dev
     exportIncludeSpeakers: true,
     summaryProfile: 'concise',
     micId: 'alsa_input.pci-0000',
+    micDevice: { id: '3', name: 'Mina’s headset', hostApi: 'Core Audio' },
+    desktopDevice: { id: '-1', name: 'System Audio' },
     desktopId: 'alsa_output.pci-0000.monitor',
     hfToken: 'hf_secret_123',
     apiSecret: 'top-secret',
@@ -114,6 +116,8 @@ test('buildPortableSettingsSnapshot strips secrets, tokens, paths, and local dev
   assert.equal(snapshot.exportIncludeSpeakers, true);
   assert.equal(snapshot.summaryProfile, 'concise');
   assert.equal(snapshot.micId, undefined);
+  assert.equal(snapshot.micDevice, undefined);
+  assert.equal(snapshot.desktopDevice, undefined);
   assert.equal(snapshot.desktopId, undefined);
   assert.equal(snapshot.hfToken, undefined);
   assert.equal(snapshot.apiSecret, undefined);

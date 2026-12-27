@@ -78,6 +78,7 @@ function populateSelect(select, placeholder, devices, { defaultId = null } = {})
     option.textContent = displayLabel;
     if (option.dataset) {
       option.dataset.deviceName = String(device.name || '');
+      option.dataset.hostApi = String(device.host_api || '');
       option.dataset.isDefault = String(isDefault);
     }
     select.appendChild(option);

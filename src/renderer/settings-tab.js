@@ -136,23 +136,10 @@ function syncDeviceSelectTitle(selectEl) {
   selectEl.title = selected ? String(selected.textContent || '').trim() : '';
 }
 
-// Apply saved settings to UI controls
-function applySavedSettings(devices = {}, hostFamily = 'unknown') {
+// Apply saved settings to UI controls, after the device lists were filled
+function applySavedSettings() {
   const settings = loadSettings();
 
-  micSelect.value = resolveInitialDeviceSelection({
-    savedId: settings.micId,
-    defaultId: devices.defaults?.default_input,
-    devices: devices.inputs,
-  });
-  syncDeviceSelectTitle(micSelect);
-  desktopSelect.value = resolveInitialDesktopSelection({
-    savedId: settings.desktopId,
-    defaultId: devices.defaults?.default_output,
-    devices: decorateDesktopDevices(devices.loopbacks, hostFamily),
-    hostFamily,
-  });
-  syncDeviceSelectTitle(desktopSelect);
   if (typeof refreshTimeLeftForChoice === 'function') refreshTimeLeftForChoice();
 
   syncTranscriptionLanguageControls();

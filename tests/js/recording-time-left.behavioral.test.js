@@ -424,7 +424,7 @@ test('the alert, the loss of a source and the result stand beside each other', a
   await page.answer(during(200, 'critical'));
   const { sourceLoss, storage, result } = page.lines();
   assert.deepEqual([sourceLoss.textContent, storage.textContent, Boolean(result.textContent)], ['No audio.', ALERT('About 3 minutes left'), true]);
-  assert.deepEqual(storage.parentElement.children.slice(0, 3), [sourceLoss, storage, result]);
+  assert.deepEqual(storage.parentElement.children.slice(1, 4), [sourceLoss, storage, result]);
   await page.tick();
   await page.answer(during(9000));
   assert.deepEqual([sourceLoss.textContent, storage.textContent, Boolean(result.textContent)], ['No audio.', '', true]);

@@ -78,6 +78,26 @@ Without it, the channel may return the snapshot left by
 `warm-up-audio-system` once, within 5 seconds, and the macOS output check may be
 reused for 15 seconds. **Refresh Devices** sends `refresh: true`, which always probes again.
 
+**The chosen devices (`src/renderer/device-choice.js`).** On Windows and macOS an ID is only the place of a device in a
+list that moves. So the page keeps the name and the `host_api` beside the ID (`micId` with `micDevice`, `desktopId`
+with `desktopDevice`, each `{ id, name, hostApi }`), and `resolveInitialDeviceSelection` compares them with every new
+list:
+
+- The device at the saved ID has the saved name: it is kept. Otherwise the one device with that name and `host_api` is
+  selected and its new ID is stored. None or several: nothing is selected, the settings stay, and a line on the Record
+  card says so. Nothing else is ever selected in its place.
+- Without a saved name (settings of `v0.5.4`) the ID is accepted once and its name is stored. The `id` in `micDevice`
+  says which ID the name belongs to: when `v0.5.4` saved another ID later, the name is ignored.
+- An ID that is not a plain number (Linux, the macOS source `-1`) stays with its device. It is compared as text and
+  never by name.
+- The names stay on the computer: `buildPortableSettingsSnapshot` leaves them out of the export.
+
+A start reads the list again (`askRecordingPreflight`) and applies the same rule to what the lists show, also to a
+default that was never saved. The request goes out just before `run-recording-preflight`, whose device check joins the
+same reading, so a start takes no longer. When a device has another ID now, the checks are asked again for it. When the
+list is late, fails, or is empty for a source, the choice stays and the checks decide. Main and the recorders do not
+compare names yet.
+
 ### Recording time left, storage and levels
 
 - `get-recording-time-left` only reads. It takes `{ captureMode, micId, loopbackId }`, the capture mode and devices chosen on the page now, and answers `{ success: true, secondsLeft, level, sessionId }`. `secondsLeft` is a whole number of 0 or more, or `null` when it is not known; `level` is `critical`, `warning` or `null` and is set only with a known time; for a running recording it is the level that main holds (see `recording.md`, Storage). While a recording runs the answer is for that recording, `sessionId` is its id and all three are ignored; otherwise it is for a recording that would start now and `sessionId` is `null`. Device ids are opaque; one that is not in the device list counts as not chosen, so the largest listed format is taken. The page asks again when the capture mode or a device changes while idle, also when the device lists are filled by code. An unknown capture mode without a running recording answers `success: false` with `INVALID_CAPTURE_MODE`. It asks the file system only and starts no process.

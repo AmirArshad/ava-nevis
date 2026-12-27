@@ -37,8 +37,9 @@ test('the lines stand under the controls, in one order, and the time left leads 
   assert.deepEqual(card.children.map((child) => child.className || child.id), [
     'recording-header-right', 'recording-controls-row', 'record-card-lines',
   ]);
-  assert.deepEqual(container.children, [built.sourceLoss, built.storage, built.result, built.nextStop]);
+  assert.deepEqual(container.children, [built.devices, built.sourceLoss, built.storage, built.result, built.nextStop]);
   assert.deepEqual(container.children.map((line) => [line.className, line.getAttribute('role')]), [
+    ['record-card-line record-device-missing', 'alert'],
     ['record-card-line record-source-loss', 'alert'],
     ['record-card-line record-storage-notice', 'alert'],
     ['record-card-line record-result', 'status'],
@@ -47,7 +48,7 @@ test('the lines stand under the controls, in one order, and the time left leads 
   assert.equal(headRight.children[0], built.timeLeft);
   assert.deepEqual([built.timeLeft.className, built.timeLeft.getAttribute('role')], ['recording-time-left', null]);
   // Every line starts empty, and a second call builds nothing new.
-  assert.deepEqual(Object.values(built).map((line) => line.childNodes.length), [0, 0, 0, 0, 0]);
+  assert.deepEqual(Object.values(built).map((line) => line.childNodes.length), [0, 0, 0, 0, 0, 0]);
   assert.equal(lines(), built);
   assert.equal(card.children.length, 3);
 });

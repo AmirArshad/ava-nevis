@@ -496,7 +496,8 @@
   display: none;
 }
 
-/* A source that delivers no audio. */
+/* A chosen device that was not found, and a source that delivers no audio. */
+.record-device-missing,
 .record-source-loss {
   color: var(--amber);
 }

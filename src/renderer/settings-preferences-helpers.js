@@ -187,6 +187,8 @@
     // Strip machine-local audio device IDs and what this user has already been shown; keep portable user preferences.
     delete cleaned.micId;
     delete cleaned.desktopId;
+    delete cleaned.micDevice;
+    delete cleaned.desktopDevice;
     delete cleaned.onboardingCompleted;
     delete cleaned.onboardingVersion;
     delete cleaned.recordingReminderSeen;

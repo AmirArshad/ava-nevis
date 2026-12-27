@@ -416,3 +416,24 @@ test('the devices of the newest list stay known when a later list fails', async 
   await service.validateSelectedDevices({ micId: 0, loopbackId: 1 });
   assert.deepEqual(service.getKnownDevices(), known);
 });
+
+test('a new device list and the check of a start that follows it use one reading, and the list answers first', async () => {
+  const spawned = [];
+  const listing = { input_devices: [{ id: 1, name: 'USB Mic' }], loopback_devices: [], defaults: {} };
+  for (const failing of [false, true]) {
+    const service = createService({
+      platform: 'win32',
+      spawnImpl: () => { spawned.push(failing); return createFakePython(failing ? { code: 1 } : { stdout: JSON.stringify(listing) }); },
+    });
+    const handlers = new Map();
+    service.registerIpc({ handle: (name, handler) => handlers.set(name, handler) });
+    const order = [];
+    const answers = [
+      handlers.get('get-audio-devices')({}, { refresh: true }).then(() => order.push('list'), () => order.push('list')),
+      service.validateSelectedDevices({ micId: 1, loopbackId: 2, captureMode: 'mic-only' }).then(({ valid }) => order.push(valid)),
+    ];
+    await Promise.all(answers);
+    assert.deepEqual(order, ['list', true]);
+  }
+  assert.deepEqual(spawned, [false, true]);
+});

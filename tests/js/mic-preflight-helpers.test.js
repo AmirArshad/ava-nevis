@@ -815,3 +815,17 @@ test('a Parakeet status check that hangs or fails never blocks Start', async () 
     assert.equal(ctx.parakeetPreRecordCheckInFlight, false, label);
   }
 });
+
+test('the mic test follows the shown microphone when the system has another default now', () => {
+  const target = (inputs, isSystemDefault = true) => {
+    const { match, matchedDeviceId } = resolveMicPreflightTarget({
+      selectedMicId: '0', selectedMicLabel: 'USB Mic', isSystemDefault, browserAudioInputs: inputs,
+    });
+    return [match, matchedDeviceId];
+  };
+  const usb = { kind: 'audioinput', deviceId: 'usb-1', label: 'USB Mic' };
+  const nowDefault = (label) => ({ kind: 'audioinput', deviceId: 'default', label });
+  assert.deepEqual(target([nowDefault('Default - USB Mic'), usb]), ['default', 'default']);
+  assert.deepEqual(target([nowDefault('Default - Webcam'), usb]), ['label', 'usb-1']);
+  assert.deepEqual(target([nowDefault('Default - Webcam')]), ['default', 'default'], 'without a match by name it stays the default');
+});

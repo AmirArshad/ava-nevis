@@ -610,9 +610,11 @@ async function init() {
 
 // Load audio devices
 async function loadAudioDevices({ refresh = false } = {}) {
+  const request = ++deviceListRequest;
   try {
     addLog('Loading audio devices…');
     const devices = await window.electronAPI.getAudioDevices(refresh ? { refresh: true } : undefined);
+    if (request !== deviceListRequest) return;
     const hostFamily = inferRendererHostFamily(navigator.platform);
 
     // Check if no input devices found (likely permission issue on macOS)
@@ -628,28 +630,11 @@ async function loadAudioDevices({ refresh = false } = {}) {
       }
     }
 
-    // Cache the current default input ID (string-normalized, preserving "0" and opaque Linux IDs).
-    lastDefaultInputId = normalizeDefaultInputId(devices.defaults?.default_input);
-
-    // Populate microphone dropdown with raw device name & default identity on each option
-    populateSelect(micSelect, 'Select microphone…', devices.inputs, { defaultId: lastDefaultInputId });
-    populateSelect(
-      desktopSelect,
-      'Select desktop audio…',
-      decorateDesktopDevices(devices.loopbacks, hostFamily),
-    );
-
-    addLog(`Found ${devices.inputs.length} microphones and ${devices.loopbacks.length} loopback devices`);
-
     // Restore a persisted choice when present; otherwise initialize from the
     // host default only if that exact device is available in this refresh.
-    applySavedSettings(devices, hostFamily);
-    if (typeof updateMicPreflightControlsVisibility === 'function') {
-      updateMicPreflightControlsVisibility();
-    }
-    if (typeof syncOnboardingAudioDevices === 'function') {
-      syncOnboardingAudioDevices();
-    }
+    showDeviceLists(devices, hostFamily);
+    addLog(`Found ${devices.inputs.length} microphones and ${devices.loopbacks.length} loopback devices`);
+    applySavedSettings();
   } catch (error) {
     console.error('Failed to load devices:', error);
     addLog(`Error: ${error.message}`, 'error');
@@ -671,7 +656,7 @@ function setupDeviceSelectListeners() {
   // Save settings when selections change
   micSelect.addEventListener('change', () => {
     syncDeviceSelectTitle(micSelect);
-    saveSettings({ micId: micSelect.value });
+    saveDeviceChoice('mic');
     if (typeof stopMicPreflight === 'function') {
       void stopMicPreflight();
     }
@@ -685,7 +670,7 @@ function setupDeviceSelectListeners() {
 
   desktopSelect.addEventListener('change', () => {
     syncDeviceSelectTitle(desktopSelect);
-    saveSettings({ desktopId: desktopSelect.value });
+    saveDeviceChoice('desktop');
   });
 
   languageSelect.addEventListener('change', () => {

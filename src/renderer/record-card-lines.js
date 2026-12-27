@@ -1,5 +1,6 @@
 /**
- * The lines of the Record card that index.html does not hold. Under the controls, in this order:
+ * The lines of the Record card that index.html does not hold. Under the controls, in this order: a chosen device that
+ * was not found,
  * the sentence about a source that delivers no audio, the storage notice, the result of the last
  * recording, and what the next Stop leads to. In the head of the card: the recording time left.
  *
@@ -10,6 +11,7 @@
 
 /** The lines under the controls, in their order on the screen: class and role. */
 const RECORD_CARD_LINES = {
+  devices: { className: 'record-card-line record-device-missing', role: 'alert' },
   sourceLoss: { className: 'record-card-line record-source-loss', role: 'alert' },
   storage: { className: 'record-card-line record-storage-notice', role: 'alert' },
   result: { className: 'record-card-line record-result', role: 'status' },

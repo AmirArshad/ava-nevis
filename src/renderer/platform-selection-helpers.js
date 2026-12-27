@@ -96,14 +96,33 @@
     return String(id) !== '-1';
   }
 
-  function resolveInitialDeviceSelection({ savedId, defaultId, devices }) {
-    const availableIds = new Set(
-      (Array.isArray(devices) ? devices : []).map((device) => String(device?.id ?? '')),
-    );
-    const isAvailable = (id) => availableIds.has(String(id ?? ''));
+  /** Windows and macOS number the devices by their place in the list. Every other ID stays with its device. */
+  function isPlaceInDeviceList(id) {
+    return /^\d+$/.test(toOpaqueDeviceId(id));
+  }
+
+  /**
+   * The ID that a chosen device has in this list, or ''. An ID that is only a place counts when the device there
+   * still has the name; otherwise the one device with that name. Two of them are not told apart by a guess.
+   * Without a saved name the ID is all there is.
+   */
+  function findChosenDeviceId({ savedId, savedDevice, devices }) {
+    const atId = devices.find((device) => toOpaqueDeviceId(device?.id) === toOpaqueDeviceId(savedId));
+    if (!savedDevice?.name || !isPlaceInDeviceList(savedId)) return toOpaqueDeviceId(atId?.id);
+    const isSame = (device) => String(device?.name ?? '') === savedDevice.name
+      && (!savedDevice.hostApi || String(device?.host_api ?? '') === savedDevice.hostApi);
+    if (atId && isSame(atId)) return toOpaqueDeviceId(atId.id);
+    const sameName = devices.filter(isSame);
+    return sameName.length === 1 ? toOpaqueDeviceId(sameName[0].id) : '';
+  }
+
+  /** `savedDevice` is `{ name, hostApi }` of the device that had `savedId` when it was chosen, or nothing. */
+  function resolveInitialDeviceSelection({ savedId, savedDevice = null, defaultId, devices }) {
+    const list = Array.isArray(devices) ? devices : [];
+    const isAvailable = (id) => list.some((device) => toOpaqueDeviceId(device?.id) === toOpaqueDeviceId(id));
 
     if (savedId !== undefined && savedId !== null) {
-      return isAvailable(savedId) ? String(savedId) : '';
+      return findChosenDeviceId({ savedId, savedDevice, devices: list });
     }
     if (!isUsableDefaultDeviceId(defaultId)) {
       return '';
@@ -116,7 +135,7 @@
    * output id never matches it. Select it when no choice was saved; otherwise a
    * new profile cannot start a recording that includes desktop audio.
    */
-  function resolveInitialDesktopSelection({ savedId, defaultId, devices, hostFamily }) {
+  function resolveInitialDesktopSelection({ savedId, savedDevice = null, defaultId, devices, hostFamily }) {
     if (
       hostFamily === 'darwin'
       && (savedId === undefined || savedId === null)
@@ -125,7 +144,7 @@
     ) {
       return toOpaqueDeviceId(devices[0]?.id);
     }
-    return resolveInitialDeviceSelection({ savedId, defaultId, devices });
+    return resolveInitialDeviceSelection({ savedId, savedDevice, defaultId, devices });
   }
 
   return {

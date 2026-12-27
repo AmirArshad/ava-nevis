@@ -101,6 +101,7 @@ function syncOnboardingAudioDevices() {
     clone.value = String(opt.value);
     clone.textContent = opt.textContent;
     if (opt.dataset?.deviceName) clone.dataset.deviceName = opt.dataset.deviceName;
+    if (opt.dataset?.hostApi) clone.dataset.hostApi = opt.dataset.hostApi;
     if (opt.dataset?.isDefault) clone.dataset.isDefault = opt.dataset.isDefault;
     fragment.appendChild(clone);
   }

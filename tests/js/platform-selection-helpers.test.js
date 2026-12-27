@@ -174,3 +174,37 @@ test('resolveInitialDesktopSelection picks the macOS System Audio source only wh
     );
   }
 });
+
+test('a saved device is found by its name when its place in the list moved, and never guessed', () => {
+  const { resolveInitialDeviceSelection, resolveInitialDesktopSelection } = require('../../src/renderer/platform-selection-helpers');
+  const usb = { name: 'USB Mic', hostApi: 'Core Audio' };
+  const device = (id, name, host_api = 'Core Audio') => ({ id, name, host_api });
+  const find = (devices, savedDevice = usb, savedId = '1') => (
+    resolveInitialDeviceSelection({ savedId, savedDevice, defaultId: 0, devices }));
+
+  assert.equal(find([device(0, 'Built-in'), device(1, 'USB Mic')]), '1');
+  assert.equal(find([device(0, 'Headset'), device(1, 'Built-in'), device(2, 'USB Mic')]), '2', 'moved');
+  assert.equal(find([device(1, 'USB Mic')], usb, 1), '1', 'an ID that was saved as a number');
+  assert.equal(find([device(0, 'Built-in'), device(1, 'Webcam')]), '', 'gone, and another one stands in its place');
+  assert.equal(find([device(0, 'Built-in')]), '', 'gone');
+  assert.equal(find([device(0, 'USB Mic'), device(1, 'Built-in'), device(2, 'USB Mic')]), '', 'two with one name');
+  assert.equal(find([device(1, 'USB Mic'), device(2, 'USB Mic')]), '1', 'two with one name, and one in its old place');
+  // The same name in another part of the Windows list is another device.
+  assert.equal(find([device(1, 'USB Mic', 'MME'), device(4, 'USB Mic')]), '4');
+  assert.equal(find([device(1, 'USB Mic', 'MME')]), '');
+  assert.equal(find([device(3, 'USB Mic', 'MME')], { name: 'USB Mic', hostApi: '' }), '3');
+
+  for (const unnamed of [null, {}, { name: '' }]) {
+    assert.equal(find([device(1, 'Webcam')], unnamed), '1', 'without a saved name the ID is all there is');
+  }
+  // These IDs stay with their device. A changed name, as after a change of the system language, says nothing.
+  const linux = [device('pulse-source:7', 'Eingebautes Audio'), device('7', 'USB Mic')];
+  assert.equal(find(linux, usb, 'pulse-source:7'), 'pulse-source:7');
+  assert.equal(find(linux, usb, 'pulse-source:8'), '', 'and a missing one is not looked for by name');
+  assert.equal(resolveInitialDesktopSelection({
+    savedId: '-1', savedDevice: { name: 'System Audio (old name)', hostApi: 'x' }, devices: [device(-1, 'System Audio')], hostFamily: 'darwin',
+  }), '-1');
+  assert.equal(resolveInitialDesktopSelection({
+    savedId: '5', savedDevice: { name: 'Speakers', hostApi: '' }, devices: [device(5, 'Headphones'), device(6, 'Speakers')], hostFamily: 'win32',
+  }), '6');
+});

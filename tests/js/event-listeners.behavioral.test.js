@@ -148,8 +148,8 @@ test('each button does its one thing', async () => {
     ['mic-mute-btn', ['toggleRecordingSourceMute', 'mic']], ['desktop-mute-btn', ['toggleRecordingSourceMute', 'desktop']],
   ]) assert.deepEqual(fire(id), [expected], id);
   for (const [id, value, expected] of [
-    ['mic-select', 'm1', [['syncDeviceSelectTitle', '#mic-select'], ['saveSettings', { micId: 'm1' }], ['stopMicPreflight'], ['updateMicPreflightControlsVisibility'], ['syncOnboardingAudioDevices']]],
-    ['desktop-select', 'd1', [['syncDeviceSelectTitle', '#desktop-select'], ['saveSettings', { desktopId: 'd1' }]]],
+    ['mic-select', 'm1', [['syncDeviceSelectTitle', '#mic-select'], ['saveSettings', { micId: 'm1', micDevice: { id: 'm1', name: '', hostApi: '' } }], ['stopMicPreflight'], ['updateMicPreflightControlsVisibility'], ['syncOnboardingAudioDevices']]],
+    ['desktop-select', 'd1', [['syncDeviceSelectTitle', '#desktop-select'], ['saveSettings', { desktopId: 'd1', desktopDevice: { id: 'd1', name: '', hostApi: '' } }]]],
     ['language-select', 'en', [['persistTranscriptionEnginePreferences', { transcriptionLanguage: 'en' }]]],
   ]) {
     byId(id).value = value;

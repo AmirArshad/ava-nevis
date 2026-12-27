@@ -203,6 +203,16 @@
     };
   }
 
+  /**
+   * Whether the system has another default microphone since the list was filled. The recording keeps the one that the
+   * list names, so the test looks for that one by its name.
+   */
+  function isAnotherDefaultNow(inputs, selectedMicLabel) {
+    const current = normalizeDeviceLabelForComparison(inputs.find((device) => device.deviceId === 'default')?.label);
+    const selected = normalizeDeviceLabelForComparison(selectedMicLabel);
+    return Boolean(current && selected && current !== selected);
+  }
+
   function resolveMicPreflightTarget({
     selectedMicId = '',
     selectedMicLabel = '',
@@ -221,7 +231,8 @@
 
     const trimmedId = String(selectedMicId == null ? '' : selectedMicId).trim();
     const isGenericId = trimmedId === 'default' || trimmedId === 'communications';
-    if (Boolean(isSystemDefault) || isGenericId || !trimmedId) {
+    const isDefault = Boolean(isSystemDefault) || isGenericId || !trimmedId;
+    if (isDefault && !isAnotherDefaultNow(inputs, selectedMicLabel)) {
       return {
         constraints: buildAudioConstraints('default'),
         match: MIC_PREFLIGHT_MATCH.DEFAULT,
@@ -284,6 +295,9 @@
       }
     }
 
+    if (isDefault) {
+      return { constraints: buildAudioConstraints('default'), match: MIC_PREFLIGHT_MATCH.DEFAULT, matchedDeviceId: 'default' };
+    }
     return {
       constraints: buildAudioConstraints(),
       match: MIC_PREFLIGHT_MATCH.FALLBACK,

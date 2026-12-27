@@ -118,6 +118,7 @@ const APP_SCRIPTS = [
   'recording-menu.js',
   'navigation.js',
   'home-prompts.js',
+  'device-choice.js',
   'settings-tab.js',
   'history-tags.js',
   'recording-recovery.js',

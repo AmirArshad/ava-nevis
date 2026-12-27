@@ -22,12 +22,31 @@ const COUNTDOWN_SECONDS = 3;
 let currentAudioFile = null;
 let currentRecordingDurationSeconds = 0;
 
-async function runRecordingPreflightChecks({ micId, desktopId, captureMode }) {
-  const report = await window.electronAPI.runRecordingPreflight({
+/**
+ * Reads the devices again and lets main check them. Main uses one reading for both, so a start does not wait longer
+ * for the first; when it is late or fails, the start goes on without it. The lists hold the devices to record then.
+ */
+async function askRecordingPreflight(devices) {
+  const ask = ({ micId, desktopId, captureMode }) => window.electronAPI.runRecordingPreflight({
     micId: toOpaqueDeviceId(micId),
     loopbackId: toOpaqueDeviceId(desktopId),
     captureMode,
   });
+  const refreshed = refreshDevicesBeforeStart();
+  const request = deviceListRequest;
+  const asked = ask(devices);
+  await Promise.race([refreshed, asked]);
+  // A list that comes later would change the choice under a running start.
+  if (request === deviceListRequest) deviceListRequest += 1;
+  const current = { ...devices, micId: micSelect.value, desktopId: desktopSelect.value };
+  if (current.micId === devices.micId && current.desktopId === devices.desktopId) return asked;
+  asked.catch(() => {}); // It was about a device that has another ID now, or is gone.
+  return validateStartSources({ ...getCaptureModeSources(devices.captureMode), ...current }) ? ask(current) : null;
+}
+
+async function runRecordingPreflightChecks(devices) {
+  const report = await askRecordingPreflight(devices);
+  if (!report) return false;
 
   report.errors.forEach((message) => addLog(`Preflight error: ${message}`, 'error'));
   report.warnings.forEach((message) => addLog(`Preflight warning: ${message}`, 'warning'));
@@ -151,10 +170,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   // same explicit closed value. Main normalizes and validates again.
   const captureMode = normalizeCaptureMode(requestedCaptureMode);
   const { includeMic, includeDesktop } = getCaptureModeSources(captureMode);
-  const micId = micSelect.value;
-  const desktopId = desktopSelect.value;
-
-  if (!validateStartSources({ includeMic, includeDesktop, micId, desktopId })) return;
+  const readSources = () => ({ includeMic, includeDesktop, micId: micSelect.value, desktopId: desktopSelect.value });
+  if (!validateStartSources(readSources())) return;
 
   // Check the chosen engine before leaving idle. If it is not ready,
   // offer Settings setup or recording audio only without auto-downloading.
@@ -211,6 +228,9 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   // The last question. Nothing of the start has begun before its answer.
   if (!hasSeenRecordingReminder() && !await askRecordingReminder(startControl)) return;
 
+  // The lists could be changed while the start waited for a check or an answer.
+  if (!validateStartSources(readSources())) return;
+
   activeCaptureMode = captureMode;
   activeRecordingTag = selectedRecordingTag;
   activeRecordingAudioOnly = recordAudioOnly;
@@ -231,7 +251,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       setIdleIfCurrentStart();
       return;
     }
-    const preflightPassed = await runRecordingPreflightChecks({ micId, desktopId, captureMode });
+    const preflightPassed = await runRecordingPreflightChecks({ micId: micSelect.value, desktopId: desktopSelect.value, captureMode });
     if (startWasDiscarded()) {
       addLog('Recording discarded during startup checks.', 'warning');
       setIdleIfCurrentStart();
@@ -258,6 +278,9 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
     setIdleIfCurrentStart();
     return;
   }
+
+  // What the checks left in the lists, which are locked from here on.
+  const { micId, desktopId } = readSources();
 
   // Try up to 2 times with exponential backoff
   const maxAttempts = 2;
@@ -373,12 +396,12 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
 /** Whether the devices that the capture mode needs are selected. Tells the user when one is not. */
 function validateStartSources({ includeMic, includeDesktop, micId, desktopId }) {
   if (includeMic && !micId) {
-    alert('Please select a microphone');
+    alert(missingDevices.has('mic') ? DEVICE_CHOICES.mic.missing : 'Please select a microphone');
     return false;
   }
 
   if (includeDesktop && !desktopId) {
-    alert('Please select a desktop audio source');
+    alert(missingDevices.has('desktop') ? DEVICE_CHOICES.desktop.missing : 'Please select a desktop audio source');
     return false;
   }
 
