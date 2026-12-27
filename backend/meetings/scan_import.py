@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 import re
-import shutil
 import struct
 import sys
 import wave
@@ -28,6 +27,7 @@ from .capture_folders import (
     may_hold_audio,
     remove_emptied_capture_folder,
 )
+from .recently_deleted_io import copy_file_durable, same_bytes
 from .recording_file_names import is_also_named
 
 
@@ -524,7 +524,11 @@ def recover_or_cleanup_recorder_temps(recordings_dir: Path) -> Dict[str, int]:
             )
         except OSError:
             try:
-                shutil.copy2(temp_path, target_wav)
+                # Whole on disk under another name first: a file with this name counts as the recording.
+                copy_file_durable(temp_path, target_wav)
+                if not same_bytes(temp_path, target_wav):
+                    target_wav.unlink()
+                    raise OSError("the copy differs from the raw audio")
                 try:
                     temp_path.unlink()
                 except OSError:

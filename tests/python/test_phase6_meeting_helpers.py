@@ -144,7 +144,7 @@ class MeetingScanImportTests(unittest.TestCase):
                 return real_rmtree(path, *args, **kwargs)
 
             with mock.patch("meetings.scan_import.FileLock", WindowsStyleLock), mock.patch(
-                "meetings.scan_import.shutil.rmtree",
+                "shutil.rmtree",
                 side_effect=windows_style_rmtree,
             ):
                 cleaned = cleanup_orphan_capture_sessions(recordings_dir)
