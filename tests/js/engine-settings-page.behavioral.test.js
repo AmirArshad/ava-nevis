@@ -12,8 +12,9 @@ const settled = async () => { for (let i = 0; i < 30; i += 1) await new Promise(
 
 function deferred() {
   let resolve;
-  const promise = new Promise((done) => { resolve = done; });
-  return { promise, resolve };
+  let reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 const QWEN_READY = {
@@ -227,6 +228,35 @@ test('an add-on status read from before a removal does not replace the one after
   assert.equal(run('aiAddonStatusSnapshot.tag'), 'removed');
 });
 
+test('an add-on status that Home read before a removal does not replace the one after it, nor does its failure', async () => {
+  for (const [late, shown] of [[{ tag: 'ready' }, 'removed'], [null, 'removed'], [{ tag: 'ready' }, null]]) {
+    const reads = [];
+    const badges = [];
+    const { page, run, document } = loadRendererPage({ electronAPI: {
+      getAiAddonStatus: () => { const read = deferred(); reads.push(read); return read.promise; },
+      getTranscriptionEngineStatus: async () => ({}),
+    } });
+    muteAddonViews(page);
+    page.updateHomeAiAddonCTA = (status) => { badges.push(status?.tag || null); };
+    const home = page.refreshHomeAiAddonPrompt();
+    await settled();
+    const removal = page.withAiAddonAction(document.createElement('button'), 'Removing…', async () => ({ tag: 'removed' }));
+    await settled();
+    // Home answers first, while the newer read still runs, or last.
+    const [homeRead, newer] = reads;
+    const answerHome = () => (late ? homeRead.resolve(late) : homeRead.reject(new Error('busy')));
+    if (shown) { newer.resolve({ tag: shown }); await removal; answerHome(); } else { answerHome(); await settled(); newer.resolve({ tag: 'removed' }); await removal; }
+    await home;
+    assert.equal(run('aiAddonStatusSnapshot.tag'), 'removed');
+    assert.ok(badges.length && badges.every((tag) => tag === 'removed'), badges.join());
+  }
+  // Without a newer read Home shows its own.
+  const { page, run } = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => ({ tag: 'home' }), getTranscriptionEngineStatus: async () => ({}) } });
+  muteAddonViews(page);
+  await page.refreshHomeAiAddonPrompt();
+  assert.equal(run('aiAddonStatusSnapshot.tag'), 'home');
+});
+
 test('the Parakeet status read for Home does not replace a newer one from Settings, nor one during a set-up', async () => {
   for (const interrupt of ['device', 'setup']) {
     const reads = [];
@@ -248,6 +278,45 @@ test('the Parakeet status read for Home does not replace a newer one from Settin
     reads[0].resolve({ status: 'ready', device: 'cpu' });
     await home;
     assert.equal(run('parakeetEngineStatus.device'), 'cuda', interrupt);
+  }
+});
+
+test('an engine set-up whose cancel fails can be cancelled again, and its success counts', async () => {
+  for (const engine of ['qwen3-asr', 'parakeet']) {
+    for (const from of ['downloads list', 'wizard or card']) {
+      const isQwen = engine === 'qwen3-asr';
+      const setup = deferred();
+      const cancels = [];
+      const toasts = [];
+      const item = { source: engine, engine, operationId: 'op-1', operation: 'install', status: 'active', phase: 'downloading', percent: 10, modelId: isQwen ? 'qwen3-asr-0.6b' : null };
+      const { page, run, entries } = openEngineSettings({ parakeet: { ok: true, status: 'not-installed' }, electronAPI: {
+        setupTranscriptionEngine: () => setup.promise,
+        cancelTranscriptionEngineSetup: async (request) => { cancels.push(plain(request).operationId); throw new Error('no answer'); },
+        getActiveDownloadsState: async () => ({ items: [item] }),
+      } });
+      page.showAppToast = (message) => { toasts.push(message); };
+      const progress = (percent) => page.handleParakeetSetupProgress({ engine, operationId: 'op-1', operation: 'install', modelId: item.modelId, phase: 'downloading', percent });
+      const running = isQwen ? page.setupQwen3AsrModel('qwen3-asr-0.6b', { activateOnSuccess: true }) : page.setupParakeetEngine('install', { skipConfirm: true });
+      await settled();
+      progress(10);
+      const cancel = async () => {
+        if (from === 'downloads list') await page.cancelDownloadFromIndicator(engine);
+        else await (isQwen ? page.cancelQwen3AsrSetup() : page.cancelParakeetSetup());
+        await settled();
+      };
+      for (const attempt of [1, 2]) {
+        await cancel();
+        for (const when of ['at once', 'with the next progress']) {
+          assert.deepEqual([cancels.length, toasts.length, entries()[0].status, entries()[0].cancellable], [attempt, attempt, 'active', true], `${engine}, ${from}, ${when}`);
+          progress(10 + attempt);
+        }
+      }
+      assert.match(toasts[0], /could not be cancelled and goes on/);
+      setup.resolve({ ok: true, status: 'ready' });
+      await running;
+      if (isQwen) assert.equal(run('transcriptionEnginePreferences.activeEngine'), 'qwen3-asr', from);
+      assert.equal(run(isQwen ? 'qwenEngineOperationError' : 'parakeetEngineOperationError'), '');
+    }
   }
 });
 

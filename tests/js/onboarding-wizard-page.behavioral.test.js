@@ -37,15 +37,30 @@ function openPage({ electronAPI = {}, ...options } = {}) {
   return { ...loaded, changes: () => asked.filter((name) => CHANGES_SOMETHING.test(name)) };
 }
 
+/** A new user on the Record page, whose first-run setup opens by itself. */
+async function openFirstLaunch({ page, document, byId, run, set }) {
+  byId('onboarding-wizard-modal').classList.add('hidden');
+  run('recordModeMenu.hidden = true');
+  byId('record-tab').classList.add('active');
+  document.querySelector('.tab-pane.active').id = 'record-tab';
+  set({ recordingState: 'idle', meetings: [], recoveryPromptOpen: false });
+  assert.deepEqual(Object.keys(page.loadSettings()).filter((name) => name.startsWith('onboarding')), [], 'a fresh profile');
+  assert.equal(await page.openOnboardingWizardAfterDeviceCheck({ attempts: 0 }), true);
+}
+
 const RUNNING = { active: true, terminal: false, cancelling: false, percent: 40, message: 'Downloading…' };
 
 test('going through all steps and closing starts no download and cancels none', async () => {
-  for (const [state, download] of [['nothing runs', null], ['a download runs', RUNNING]]) {
+  // With a download under way the setup does not open by itself.
+  for (const [state, download, launch] of [['nothing runs', null], ['a download runs', RUNNING], ['it is the first launch', null, true]]) {
     for (const button of ['close', 'skip', 'finish']) {
-      const { page, run, set, byId, changes } = openPage();
+      const view = openPage();
+      const { page, run, set, byId, changes } = view;
       set({ parakeetEngineStatus: { status: 'not-installed', supported: true }, ...(download ? { parakeetEngineOperation: 'install' } : {}) });
       if (download) run('aiAddonDownloadState').summary = { ...download };
-      page.openOnboardingWizard({ mode: 'rerun' });
+      if (launch) await openFirstLaunch(view);
+      else page.openOnboardingWizard({ mode: 'rerun' });
+      assert.equal(run('onboardingWizardMode'), launch ? 'first-launch' : 'rerun');
       const steps = run('onboardingWizardSteps.map((step) => step.id)');
       assert.ok(['languages', 'transcription', 'settings', 'addons', 'finish'].every((id) => steps.includes(id)), String(steps));
       for (let index = 0; index < steps.length; index += 1) {
@@ -161,4 +176,31 @@ test('devices that are found while the last step is open appear in it', () => {
   page.populateSelect = () => {};
   page.showDeviceLists({ inputs: [], loopbacks: [], defaults: {} }, 'mme');
   assert.equal(renders, 1);
+});
+
+test('a Qwen3-ASR status that could not be read offers another check in the setup, not a download', async () => {
+  let broken = true;
+  const ready = { ok: true, engine: 'qwen3-asr', status: 'not-installed', supported: true, models: [] };
+  const { page, run, byId, changes } = openPage({ electronAPI: {
+    getTranscriptionEngineStatus: async (request) => { if (request?.engine === 'qwen3-asr' && broken) throw new Error('no answer'); return ready; },
+  } });
+  run("transcriptionEnginePreferences.activeEngine = 'qwen3-asr'");
+  page.openOnboardingWizard({ mode: 'rerun' });
+  await settle();
+  page.goToOnboardingStep(run("onboardingWizardSteps.findIndex((step) => step.id === 'transcription')"));
+  const button = byId('onboarding-qwen-setup-btn');
+  const parts = () => [button.textContent, button.hidden, byId('onboarding-qwen-badge').textContent, byId('onboarding-qwen-error').textContent, byId('onboarding-qwen-download-summary').hidden];
+  assert.deepEqual(parts(), ['Check again', false, 'Could not check', 'no answer', true]);
+  page.goToOnboardingStep(run('onboardingWizardSteps.length') - 1);
+  assert.match(byId('onboarding-finish-summary-list').textContent, /Transcription \(Qwen3-ASR 0\.6B\)Check Qwen3-ASR in Settings > Transcription\. You can still record audio\.Not checked/);
+
+  page.goToOnboardingStep(run("onboardingWizardSteps.findIndex((step) => step.id === 'transcription')"));
+  button.click();
+  await settle();
+  assert.deepEqual(parts().slice(0, 1), ['Check again']);
+  broken = false;
+  button.click();
+  await settle();
+  assert.deepEqual([parts()[0], parts()[3]], ['Set up Qwen3-ASR', '']);
+  assert.deepEqual(changes(), []);
 });

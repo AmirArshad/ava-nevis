@@ -824,6 +824,9 @@ async function refreshAiAddonSettings() {
 
 async function refreshHomeAiAddonPrompt() {
   const generation = summaryDeviceCheckGeneration;
+  // Settings may have read the status again meanwhile, for example after a removal. Then that one counts.
+  const epoch = refreshAiAddonSettings._epoch;
+  const isReplaced = () => epoch !== refreshAiAddonSettings._epoch;
   try {
     if (typeof getCachedDistributionMode === 'function') {
       await getCachedDistributionMode();
@@ -842,7 +845,7 @@ async function refreshHomeAiAddonPrompt() {
           : { engine: 'parakeet', includeStorage: false },
       ).catch(() => null)
       : Promise.resolve(null);
-    const [status, nextParakeetStatus] = await Promise.all([
+    const [readStatus, nextParakeetStatus] = await Promise.all([
       window.electronAPI.getAiAddonStatus({ includeStorageSizes: false }),
       parakeetPromise,
     ]);
@@ -858,7 +861,11 @@ async function refreshHomeAiAddonPrompt() {
     ) {
       parakeetEngineStatus = nextParakeetStatus;
     }
-    aiAddonStatusSnapshot = status;
+    let status = readStatus;
+    if (isReplaced()) {
+      status = await (aiAddonStatusRefreshPromise || aiAddonStatusSnapshot);
+      if (generation !== summaryDeviceCheckGeneration) return null;
+    } else aiAddonStatusSnapshot = status;
     if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(status);
     if (typeof renderSummaryModelLibrary === 'function') renderSummaryModelLibrary(status?.summaryLibrary);
     if (typeof renderChatOnboardingAndComposer === 'function') renderChatOnboardingAndComposer();
@@ -876,6 +883,7 @@ async function refreshHomeAiAddonPrompt() {
     return status;
   } catch (error) {
     if (generation !== summaryDeviceCheckGeneration) return null;
+    if (isReplaced()) return aiAddonStatusRefreshPromise || aiAddonStatusSnapshot;
     if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(null);
     console.warn('Could not refresh home AI add-on prompt:', error);
     updateHomeAiAddonCTA(null);

@@ -520,7 +520,7 @@ function renderOnboardingQwenDrawer(effectiveQwen) {
   const qwenDownloadEl = document.getElementById('onboarding-qwen-download-summary');
   syncWizardDownloadFacts(qwenDownloadEl, 'onboarding-qwen-setup-btn', {
     key: 'onboarding-qwen', name: `Qwen3-ASR ${effectiveQwen.selectedShortLabel || ''}`.trim(), facts: effectiveQwen.downloadFacts,
-    offered: Boolean(effectiveQwen.canSetup),
+    offered: effectiveQwen.canSetup && effectiveQwen.setupOperation !== 'recheck',
   });
   if (qwenDownloadEl) {
     qwenDownloadEl.textContent = effectiveQwen.downloadSummary || '';

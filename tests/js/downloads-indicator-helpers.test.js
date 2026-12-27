@@ -1441,6 +1441,8 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
     extractBalanced('function removeGlobalDownloadEntry('),
     extractBalanced('function navigateToDownloadSettings('),
     extractBalanced('async function cancelDownloadFromIndicator('),
+    extractBalanced('async function cancelQwen3AsrSetup() {'),
+    extractBalanced('async function sendQwen3AsrSetupCancellation() {'),
     extractBalanced('function openDownloadsPopover() {'),
     extractBalanced('function closeDownloadsPopover('),
     extractBalanced('function createDownloadsItemNode('),

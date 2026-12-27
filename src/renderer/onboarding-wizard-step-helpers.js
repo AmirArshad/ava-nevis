@@ -723,6 +723,8 @@
     const models = settingsView ? settingsView.models : [];
     const isUnsupported = settingsView ? !settingsView.supported : false;
     const isChecking = settingsView ? settingsView.checking : true;
+    // The status could not be read. Then only another check is offered, as in Settings.
+    const isUnknown = String(qwenStatus?.status || '').toLowerCase() === 'unknown';
     const isBusy = Boolean(
       operation === 'install'
       || operation === 'repair'
@@ -781,7 +783,7 @@
     const requiredFreeNote = chosenModel && chosenModel.requiredFreeBytes
       ? ` · Needs ${fmt(chosenModel.requiredFreeBytes)} free`
       : '';
-    const downloadSummary = isUnsupported
+    const downloadSummary = isUnsupported || isUnknown
       ? ''
       : (selectedReady
         ? 'Ready to transcribe on this device.'
@@ -803,7 +805,7 @@
 
     const statusBadge = anyReady && !isBusy
       ? 'Ready'
-      : (isBusy ? 'Setting up' : (isUnsupported ? 'Unavailable' : (selectedRepair ? 'Repair needed' : 'Not set up')));
+      : (isBusy ? 'Setting up' : (isUnsupported ? 'Unavailable' : (isUnknown ? 'Could not check' : (selectedRepair ? 'Repair needed' : 'Not set up'))));
 
     return {
       engine: 'qwen3-asr',
@@ -820,12 +822,12 @@
       selectedShortLabel: effectiveShortLabel,
       variants,
       fitNote,
-      downloadFacts: chosenModel?.downloadFacts || null,
+      downloadFacts: (!isUnknown && chosenModel?.downloadFacts) || null,
       downloadSummary,
       statusBadge,
       statusTone: anyReady && !isBusy ? 'ready' : (isBusy ? 'active' : (selectedRepair ? 'warning' : 'muted')),
-      setupButtonLabel: selectedRepair ? 'Repair Qwen3-ASR' : 'Set up Qwen3-ASR',
-      setupOperation: selectedRepair ? 'repair' : 'install',
+      setupButtonLabel: isUnknown ? 'Check again' : (selectedRepair ? 'Repair Qwen3-ASR' : 'Set up Qwen3-ASR'),
+      setupOperation: isUnknown ? 'recheck' : (selectedRepair ? 'repair' : 'install'),
       cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
       errorText: String(error || '').trim(),
       progress: activeProgress,
@@ -1254,10 +1256,10 @@
         tone: 'warning',
       };
     }
-    if (view.errorText) {
+    if (view.errorText && view.setupOperation !== 'recheck') {
       return { status: 'Setup failed', detail: `Try setting up ${engineName} again in Settings > Transcription. You can still record audio.`, tone: 'warning' };
     }
-    if (!view.canSetup) {
+    if (!view.canSetup || view.setupOperation === 'recheck') {
       return { status: 'Not checked', detail: `Check ${engineName} in Settings > Transcription. You can still record audio.`, tone: 'muted' };
     }
     return { status: view.statusBadge, detail: `You can record now and set up ${engineName} later in Settings > Transcription.`, tone: 'muted' };
@@ -1266,7 +1268,7 @@
   /** The transcription row of the last step. Without a choice it names an engine only once one was set up. */
   function buildFinishTranscriptionItem(parakeet, qwen, selectedEngine) {
     // Set up, being set up, or broken: anything but untouched.
-    const isStarted = (view) => Boolean(view && !view.isUnsupported && (view.statusBadge !== 'Not set up' || view.errorText));
+    const isStarted = (view) => Boolean(view && !view.isUnsupported && view.setupOperation !== 'recheck' && (view.statusBadge !== 'Not set up' || view.errorText));
     if (parakeet.isReady && qwen?.anyReady) {
       return { label: 'Transcription (Parakeet v3 & Qwen3-ASR)', ...buildFinishTranscriptionStatus(parakeet) };
     }

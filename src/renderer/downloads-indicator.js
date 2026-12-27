@@ -166,20 +166,10 @@ async function cancelDownloadFromIndicator(id) {
     }
 
     if (entry.source === 'qwen3-asr' || entry.engine === 'qwen3-asr' || String(entry.id || '').startsWith('qwen3-asr')) {
-      const opId = entry.operationId || (typeof qwenSetupOperationId !== 'undefined' ? qwenSetupOperationId : null);
-      if (typeof qwenSetupCancelRequested !== 'undefined') {
-        qwenSetupCancelRequested = true;
-      }
-      if (opId && typeof window.electronAPI?.cancelTranscriptionEngineSetup === 'function') {
-        if (typeof qwenSetupCancelSent !== 'undefined') {
-          qwenSetupCancelSent = true;
-        }
-        await window.electronAPI.cancelTranscriptionEngineSetup({
-          engine: 'qwen3-asr',
-          operationId: opId,
-        });
-      } else if (typeof qwenEngineSettingsBusy !== 'undefined' && qwenEngineSettingsBusy && typeof cancelQwen3AsrSetup === 'function') {
+      if (qwenEngineSettingsBusy) {
         await cancelQwen3AsrSetup();
+      } else if (entry.operationId) {
+        await window.electronAPI.cancelTranscriptionEngineSetup({ engine: 'qwen3-asr', operationId: entry.operationId });
       } else {
         await hydrateActiveDownloadsIndicator();
       }

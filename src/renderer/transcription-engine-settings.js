@@ -5,6 +5,7 @@ let settingsTranscriptionActiveTab = 'parakeet';
 let parakeetSetupProgress = null;
 let parakeetSetupOperationId = null;
 let parakeetSetupCancelRequested = false;
+const SETUP_CANCEL_FAILED = 'The setup could not be cancelled and goes on. Try again.';
 let parakeetSetupCancelSent = false;
 let transcriptionEngineSettingsListenersBound = false;
 let parakeetSetupProgressListenerBound = false;
@@ -636,15 +637,21 @@ function handleQwen3AsrSetupProgress(event) {
 
 async function sendQwen3AsrSetupCancellation() {
   if (!qwenSetupOperationId || qwenSetupCancelSent) return;
+  const operationId = qwenSetupOperationId;
   qwenSetupCancelSent = true;
   try {
     await window.electronAPI.cancelTranscriptionEngineSetup({
       engine: 'qwen3-asr',
-      operationId: qwenSetupOperationId,
+      operationId,
     });
   } catch (error) {
-    qwenEngineOperationError = error?.message || 'Could not cancel Qwen3-ASR setup.';
-    qwenEngineOperationErrorModelId = qwenEngineOperationModelId;
+    addLog(`Could not cancel Qwen3-ASR setup: ${error?.message || error}`, 'error');
+    if (operationId !== qwenSetupOperationId) return;
+    // The set-up goes on, so Cancel can be tried again and a success counts as one.
+    qwenSetupCancelRequested = false;
+    qwenSetupCancelSent = false;
+    updateQwenDownloadsIndicator({ ...qwenSetupProgress });
+    showAppToast(SETUP_CANCEL_FAILED, 'error');
     renderTranscriptionEngineSettings();
   }
 }
@@ -870,13 +877,19 @@ async function refreshTranscriptionEngineStatus(overrideOptions = null, { allowW
 
 async function sendParakeetSetupCancellation() {
   if (!parakeetSetupOperationId || parakeetSetupCancelSent) return;
+  const operationId = parakeetSetupOperationId;
   parakeetSetupCancelSent = true;
   try {
     await window.electronAPI.cancelTranscriptionEngineSetup(
-      buildSetupCancellationOptions(parakeetSetupOperationId),
+      buildSetupCancellationOptions(operationId),
     );
   } catch (error) {
-    parakeetEngineOperationError = error.message || 'Could not cancel Parakeet v3 setup.';
+    addLog(`Could not cancel Parakeet v3 setup: ${error?.message || error}`, 'error');
+    if (operationId !== parakeetSetupOperationId) return;
+    parakeetSetupCancelRequested = false;
+    parakeetSetupCancelSent = false;
+    await hydrateActiveDownloadsIndicator();
+    showAppToast(SETUP_CANCEL_FAILED, 'error');
     renderTranscriptionEngineSettings();
   }
 }

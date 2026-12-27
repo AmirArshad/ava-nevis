@@ -275,6 +275,10 @@ async function startOnboardingParakeetSetup() {
 async function startOnboardingQwenSetup() {
   if (isQwenActionBlocked()) return;
   const setupBtn = document.getElementById('onboarding-qwen-setup-btn');
+  if (setupBtn?.dataset?.operation === 'recheck') {
+    await refreshQwen3AsrEngineStatus();
+    return;
+  }
   const repair = setupBtn?.dataset?.operation === 'repair';
   const modelId = setupBtn?.dataset?.modelId || onboardingSelectedQwenModelId || 'qwen3-asr-0.6b';
   onboardingSelectedEngineId = 'qwen3-asr';
