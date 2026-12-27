@@ -59,11 +59,16 @@ function parseLinuxCpuinfoAvx2(content) {
   return false;
 }
 
+/** What the Windows check printed, or null when it is no answer. */
+function parseWindowsAvx2Answer(stdout) {
+  return { 1: true, 0: false }[String(stdout || '').trim()] ?? null;
+}
+
 /**
  * Safely inspect whether the host x64 CPU supports AVX2.
  * Always defaults conservatively to `false` (AVX1-safe legacy binary) on error,
  * timeout, or unknown environments so Ivy Bridge / non-AVX2 CPUs never receive
- * an AVX2 binary.
+ * an AVX2 binary. Only an answer that the check gave is kept; after a failure the next call asks again.
  */
 function detectCpuAvx2Support({
   platform = process.platform,
@@ -87,7 +92,7 @@ function detectCpuAvx2Support({
     return cachedSystemAvx2;
   }
 
-  let supported = false;
+  let supported = null;
   try {
     if (platform === 'linux') {
       const reader = fsModule || fs;
@@ -105,16 +110,16 @@ function detectCpuAvx2Support({
           stdio: ['ignore', 'pipe', 'ignore'],
         },
       );
-      supported = String(out || '').trim() === '1';
+      supported = parseWindowsAvx2Answer(out);
     }
   } catch (_error) {
-    supported = false;
+    supported = null;
   }
 
   if (useCache) {
     cachedSystemAvx2 = supported;
   }
-  return supported;
+  return supported === true;
 }
 
 /**
@@ -148,7 +153,7 @@ async function detectCpuAvx2SupportAsync({
   }
 
   const runProbe = async () => {
-    let supported = false;
+    let supported = null;
     try {
       if (platform === 'linux') {
         const reader = fsModule || fs;
@@ -179,15 +184,15 @@ async function detectCpuAvx2SupportAsync({
             },
           );
         });
-        supported = String(out || '').trim() === '1';
+        supported = parseWindowsAvx2Answer(out);
       }
     } catch (_error) {
-      supported = false;
+      supported = null;
     }
     if (useCache) {
       cachedSystemAvx2 = supported;
     }
-    return supported;
+    return supported === true;
   };
 
   if (useCache) {

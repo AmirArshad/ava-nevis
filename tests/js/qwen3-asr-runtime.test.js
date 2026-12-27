@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const childProcess = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
@@ -70,6 +71,43 @@ test('detectCpuAvx2Support handles injectable probe, Linux cpuinfo, Windows prob
     arch: 'x64',
     execFileSync: () => { throw new Error('timeout'); },
   }), false);
+});
+
+/** Run as if on Windows x64, where the check starts PowerShell. `answers` are what it says, one for each start. */
+async function onWindows(t, answers, run) {
+  const real = { platform: Object.getOwnPropertyDescriptor(process, 'platform'), arch: Object.getOwnPropertyDescriptor(process, 'arch') };
+  Object.defineProperty(process, 'platform', { ...real.platform, value: 'win32' });
+  Object.defineProperty(process, 'arch', { ...real.arch, value: 'x64' });
+  const next = () => {
+    const answer = answers.shift();
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  t.mock.method(childProcess, 'execFileSync', next);
+  t.mock.method(childProcess, 'execFile', (_file, _args, _options, done) => {
+    try { done(null, next()); } catch (error) { done(error); }
+  });
+  runtime.resetCpuAvx2Cache();
+  try {
+    return await run();
+  } finally {
+    runtime.resetCpuAvx2Cache();
+    Object.defineProperty(process, 'platform', real.platform);
+    Object.defineProperty(process, 'arch', real.arch);
+  }
+}
+
+test('a check of the processor that gave no answer is asked again, and an answer is kept', async (t) => {
+  for (const check of [runtime.detectCpuAvx2Support, runtime.detectCpuAvx2SupportAsync]) {
+    for (const none of [new Error('timeout'), '']) {
+      const answers = [none, '1\r\n', '0\r\n'];
+      const seen = await onWindows(t, answers, async () => [await check(), await check(), await check()]);
+      assert.deepEqual([seen, answers.length], [[false, true, true], 1], `${check.name} after ${none}`);
+    }
+    const answers = ['0\r\n', '1\r\n'];
+    const seen = await onWindows(t, answers, async () => [await check(), await check()]);
+    assert.deepEqual([seen, answers.length], [[false, false], 1], check.name);
+  }
 });
 
 test('runtime and model path resolution stays under userData/ai-addons', () => {
