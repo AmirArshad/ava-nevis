@@ -1,7 +1,9 @@
 """What the recorder makes of the macOS helper's messages, with a script as the helper."""
 
 import os
+import subprocess
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -52,3 +54,29 @@ def test_a_recording_without_desktop_audio_is_not_promised_a_microphone_track(st
     (warning,) = capture.drain_warnings()
     assert warning["code"] == "NO_DESKTOP_AUDIO_CAPTURED"
     assert "microphone" not in warning["message"].lower()
+
+
+@pytest.mark.parametrize("script, reason", [
+    ('echo \'{"type":"error","code":"permission_denied","error":"Not allowed"}\' >&2\nexit 1\n', "PERMISSION_DENIED: Not allowed"),
+    ('echo \'{"type":"error","code":"tap_failed","error":"No tap"}\' >&2\nread line\n', "No tap"),
+    ("exit 6\n", "The helper exited with code 6"),
+], ids=["denied and gone", "failed and waiting", "gone without a word"])
+def test_a_helper_that_fails_at_the_start_is_reported_at_once_with_its_reason(tmp_path, script, reason):
+    helper = tmp_path / "helper"
+    helper.write_text(f"#!/bin/sh\n{script}")
+    helper.chmod(0o755)
+    capture = SwiftAudioCapture(helper_path=helper, audio_sink=lambda _chunk: True)
+    began = time.monotonic()
+    assert capture.start_recording() is False
+    assert time.monotonic() - began < 5  # The wait for a helper that says nothing is 15 seconds.
+    assert (capture.last_error, capture.process) == (reason, None)
+
+
+def test_a_helper_that_does_not_end_after_a_kill_does_not_stop_the_clean_up():
+    def wait(timeout):
+        raise subprocess.TimeoutExpired("helper", timeout)
+
+    capture = SwiftAudioCapture(helper_path="helper")
+    capture.process = SimpleNamespace(poll=lambda: None, terminate=lambda: None, kill=lambda: None, wait=wait, stdin=None)
+    capture.cleanup()
+    assert capture.process is None

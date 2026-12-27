@@ -444,6 +444,7 @@ class SwiftAudioCapture:
                     stderr=subprocess.PIPE,
                     bufsize=0  # Unbuffered for real-time audio
                 )
+                process = self.process  # abandon() can clear the field at any time.
 
             print(f"  Swift helper process started (PID: {self.process.pid})", file=sys.stderr)
 
@@ -459,7 +460,8 @@ class SwiftAudioCapture:
 
             # Wait for ready signal (covers Gatekeeper + first TCC registration)
             if wait_until_ready(
-                self._ready_event, SWIFT_HELPER_READY_TIMEOUT_SECONDS, lambda: self._abandoned
+                self._ready_event, SWIFT_HELPER_READY_TIMEOUT_SECONDS,
+                lambda: self._abandoned or self.error_event.is_set() or process.poll() is not None,
             ):
                 print("Swift audio capture ready!", file=sys.stderr)
                 return True
@@ -467,22 +469,24 @@ class SwiftAudioCapture:
             if self._abandoned:
                 return False
 
+            exit_code = process.poll()
+            if exit_code is not None:
+                # Its last line can say why, and may not be read yet.
+                self._stderr_thread.join(timeout=2.0)
+
             if self.error_event.is_set():
                 error_message = self.last_error or "Swift helper reported an error before becoming ready"
                 print(f"ERROR: {error_message}", file=sys.stderr)
                 self.cleanup()
                 return False
 
-            # Check if process exited during wait
-            if self.process.poll() is not None:
-                print("ERROR: Swift helper exited unexpectedly", file=sys.stderr)
-                self.cleanup()
-                return False
-
-            self.last_error = (
-                f"Swift helper did not send ready signal within "
-                f"{SWIFT_HELPER_READY_TIMEOUT_SECONDS:g} seconds"
-            )
+            if exit_code is not None:
+                self.last_error = f"The helper exited with code {exit_code}"
+            else:
+                self.last_error = (
+                    f"Swift helper did not send ready signal within "
+                    f"{SWIFT_HELPER_READY_TIMEOUT_SECONDS:g} seconds"
+                )
             self.error_event.set()
             print(f"ERROR: {self.last_error}", file=sys.stderr)
             self.cleanup()
@@ -1058,8 +1062,8 @@ class SwiftAudioCapture:
                 try:
                     self.process.kill()
                     self.process.wait(timeout=0.5)
-                except OSError:
-                    pass  # Process already dead
+                except (subprocess.TimeoutExpired, OSError):
+                    pass  # Already dead, or hung in the system. The rest is still cleaned up.
 
         # Await readers so startup abort cannot race a live sink callback.
         if self._stdout_thread and self._stdout_thread.is_alive():
