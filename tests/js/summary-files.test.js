@@ -60,3 +60,47 @@ test('a rename that never works leaves only the old summary', async () => {
   await assert.rejects(start(h), /locked/);
   assert.deepEqual(summaries(h), OLD);
 });
+
+/** Ends `update-ai` with an error, after `change` did to the row of the library what it had done until then. */
+const failedUpdate = (change = () => {}) => (proc, { meeting, committed }) => {
+  change(meeting, committed);
+  proc.stderr.emit('data', Buffer.from('the pipe is broken'));
+  proc.emit('close', 1);
+};
+
+test('a summary that the library names is kept and reported, although the save ended with an error', async () => {
+  const h = createHarness({ onUpdate: failedUpdate((meeting, committed) => {
+    // The library stores the path of the folder behind a link.
+    meeting.ai = { summary: { ...committed, jsonPath: path.join('/other/disk', path.basename(committed.jsonPath)) } };
+  }) });
+  writeOld(h);
+  const result = await start(h);
+  assert.equal(result.meeting.ai.summary.markdownPath, result.markdownPath);
+  assert.deepEqual(summaries(h), [result.jsonPath, result.markdownPath].map((file) => path.basename(file)).sort());
+});
+
+test('a summary that the library did not take is an error, and only the old one stays', async () => {
+  const h = createHarness({ onUpdate: failedUpdate() });
+  writeOld(h);
+  await assert.rejects(start(h), /the pipe is broken/);
+  assert.deepEqual(summaries(h), OLD);
+
+  // The recording was deleted meanwhile, so nothing may stay of its text.
+  const deleted = createHarness({ onUpdate: failedUpdate(), getAfterUpdate: { stderr: 'Meeting not found: meeting_1\n', code: 1 } });
+  await assert.rejects(start(deleted), /the pipe is broken/);
+  assert.deepEqual(summaries(deleted), []);
+});
+
+test('the files stay when nobody can tell whether the library took them', async () => {
+  for (const [why, answer] of Object.entries({
+    'the library is locked': { stderr: 'Could not lock the library', code: 1 },
+    'the list was damaged': { stderr: 'Warning: meetings metadata was corrupt\nMeeting not found: meeting_1\n', code: 1 },
+    'half an answer': { stdout: '{"id": "meet', code: 0 },
+  })) {
+    const h = createHarness({ onUpdate: failedUpdate(), getAfterUpdate: answer });
+    writeOld(h);
+    await assert.rejects(start(h), /the pipe is broken/, why);
+    const { outputJson, outputMarkdown } = h.getGeneratedPaths();
+    assert.deepEqual(summaries(h), [outputJson, outputMarkdown].map((file) => path.basename(file)).concat(OLD).sort(), why);
+  }
+});

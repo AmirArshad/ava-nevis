@@ -209,6 +209,33 @@ function createSummaryService(deps) {
     )));
   }
 
+  /**
+   * What the library holds of a recording now: its row, `null` when it holds none, `undefined` when nobody can tell.
+   * Any other line than the one for a recording that is not there, such as one about a damaged list, is no answer.
+   */
+  async function readSavedMeeting(meetingId) {
+    await waitForLibraryCommands();
+    return new Promise((resolve) => {
+      const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
+        '--recordings-dir', path.join(app.getPath('userData'), 'recordings'), 'get', meetingId,
+      ]), { cwd: pythonConfig.backendPath });
+      const answer = collectPythonProcessOutput(python, { jsonResult: true });
+      python.on('error', () => resolve(undefined));
+      python.on('close', (code) => {
+        if (code !== 0) {
+          resolve(answer.getStderr().trim() === `Meeting not found: ${meetingId}` ? null : undefined);
+          return;
+        }
+        try {
+          answer.assertStdoutWithinLimit();
+          resolve(JSON.parse(answer.getStdout()));
+        } catch (_error) {
+          resolve(undefined);
+        }
+      });
+    });
+  }
+
   function canAbortActiveSummaryGeneration() {
     return Boolean(
       activeSummaryGeneration?.controller
@@ -895,7 +922,8 @@ function createSummaryService(deps) {
           const stderrTail = stderrRemainder + stderrDecoder.end();
           stderrRemainder = '';
           if (stderrTail) handleSummaryStderrLines([stderrTail]);
-          let metadataCommitted = false;
+          // The library names the files of this attempt, or nobody can tell.
+          let keepAttemptFiles = false;
           await cleanupJobTempDir();
           const cleanupTempFiles = () => removeSummarySidecarFiles([
             outputJsonTemp,
@@ -1026,7 +1054,7 @@ function createSummaryService(deps) {
                 // Once update-ai exits 0, meetings.json already references the
                 // sidecars — never treat a late abort as failure that deletes them.
                 if (updateCode === 0) {
-                  metadataCommitted = true;
+                  keepAttemptFiles = true;
                   if (metadataStdoutOverflow.overflowed) {
                     metadataResolve({
                       ...meeting,
@@ -1057,6 +1085,13 @@ function createSummaryService(deps) {
                 }
                 metadataReject(error);
               });
+            }).catch(async (error) => {
+              // It can have saved the library before it failed.
+              const saved = await readSavedMeeting(normalizedMeetingId).catch(() => undefined);
+              const isSaved = path.basename(String(saved?.ai?.summary?.jsonPath || '')) === path.basename(outputJson);
+              keepAttemptFiles = isSaved || saved === undefined;
+              if (!isSaved) throw error;
+              return saved;
             });
 
             const recordingsDir = path.join(app.getPath('userData'), 'recordings');
@@ -1114,9 +1149,7 @@ function createSummaryService(deps) {
               meeting: updatedMeeting,
             });
           } catch (error) {
-            await (metadataCommitted ? cleanupTempFiles() : cleanupAttemptFiles());
-            // After update-ai exits 0, metadata references this attempt's unique
-            // paths. Never remove those files because of a later parse/cleanup error.
+            await (keepAttemptFiles ? cleanupTempFiles() : cleanupAttemptFiles());
             finish(reject, error);
           }
         });

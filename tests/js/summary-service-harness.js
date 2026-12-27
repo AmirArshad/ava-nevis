@@ -47,6 +47,8 @@ function createHarness({
   onSpawn = () => {},
   // What `update-ai` does in place of saving. `meeting` is the row that the library holds from then on.
   onUpdate = null,
+  // What a read of the row answers after the save, in place of the row.
+  getAfterUpdate = null,
   fsModule = fs,
   linkedStore = null,
   waitForLibraryCommands,
@@ -112,9 +114,12 @@ function createHarness({
       const proc = createProcess();
       const joined = args.join(' ');
       if (joined.includes('meeting_manager') && joined.includes(' get ')) {
+        const saved = spawnedArgs.some((earlier) => earlier.includes('update-ai'));
+        const { stdout = '', stderr = '', code } = (saved && getAfterUpdate) || { stdout: JSON.stringify(meeting), code: 0 };
         setImmediate(() => {
-          proc.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
-          proc.emit('close', 0);
+          proc.stdout.emit('data', Buffer.from(stdout));
+          proc.stderr.emit('data', Buffer.from(stderr));
+          proc.emit('close', code);
         });
       } else if (joined.includes('update-ai') && onUpdate) {
         setImmediate(() => onUpdate(proc, { meeting, committed: JSON.parse(args[args.indexOf('--summary-json') + 1]) }));
