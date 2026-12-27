@@ -1,9 +1,10 @@
 const test = require('node:test');
+const { describe } = test;
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFile, execFileSync } = require('node:child_process');
 
 const {
   DEFAULT_REPORTER_ARGS,
@@ -11,7 +12,10 @@ const {
   buildTestEnv,
   collectTestFiles,
   testConcurrencyArgs,
+  timeLimits,
 } = require('../../scripts/run-js-tests');
+const { listProcessTree } = require('../../scripts/lib/js-test-watchdog');
+const { isPidAlive } = require('../../scripts/run-with-test-tmp');
 
 test('collectTestFiles discovers tests/js files deterministically and ignores logs/', () => {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-run-js-tests-'));
@@ -133,4 +137,83 @@ test('a Node process that a test starts has the memory limit too', () => {
   assert.ok(limited >= 2048 && limited < 2400, `${limited} MB`);
   assert.equal(buildTestEnv({ NODE_OPTIONS: '--no-warnings' }).NODE_OPTIONS, '--no-warnings --max-old-space-size=2048');
   assert.equal(buildTestEnv({ NODE_OPTIONS: '--max-old-space-size=512' }).NODE_OPTIONS, '--max-old-space-size=512');
+});
+
+test('one test has a time limit, and a run may be quiet for longer than that', () => {
+  assert.deepEqual(timeLimits([]), { args: ['--test-timeout=180000'], quietLimitMs: 300_000 });
+  assert.deepEqual(timeLimits(['--test-timeout=600000']), { args: [], quietLimitMs: 720_000 });
+  assert.deepEqual(timeLimits(['--test-timeout', '600000']), { args: [], quietLimitMs: 720_000 });
+  assert.deepEqual(timeLimits(['--test-timeout=0']), { args: [], quietLimitMs: 0 });
+  assert.deepEqual(timeLimits(['--watch']), { args: [], quietLimitMs: 0 });
+  assert.deepEqual(timeLimits(['--inspect-brk']), { args: [], quietLimitMs: 0 });
+});
+
+/** The real runner on test files made here, with a short limit for a quiet run. */
+async function runOnFiles(t, files, { quietLimitMs, args = [] }) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-run-js-tests-hang-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const paths = Object.entries(files).map(([name, source]) => {
+    fs.writeFileSync(path.join(folder, name), `const test = require('node:test');\n${source}`);
+    return path.join(folder, name);
+  });
+  const start = 'const [limit, ...args] = JSON.parse(process.argv[1]);'
+    + `require(${JSON.stringify(require.resolve('../../scripts/run-js-tests'))})`
+    + '.runTests(args, { quietLimitMs: limit }).then((code) => process.exit(code));';
+  // Without these the inner run believes that it is a file of this run, or marks its failures on the pull request.
+  const { NODE_TEST_CONTEXT: _context, GITHUB_ACTIONS: _actions, ...env } = process.env;
+  return new Promise((resolve) => {
+    execFile(process.execPath, ['-e', start, JSON.stringify([quietLimitMs, ...args, ...paths])], {
+      env: { ...env, TEST_FOLDER: folder }, encoding: 'utf8', timeout: 90_000,
+    }, (error, stdout, stderr) => resolve({ status: error ? error.code : 0, folder, output: stdout + stderr }));
+  });
+}
+
+// These mostly wait, so they run side by side.
+describe('a run with a hung or a slow test', { concurrency: true }, () => {
+  test('a test that waits for ever fails with its name, and the run goes on', async (t) => {
+    const { status, output } = await runOnFiles(t, {
+      'a.test.js': "test('waits for ever', () => new Promise(() => {}));\ntest('keeps it alive', () => new Promise((r) => { setTimeout(r, 3000); }));",
+      'b.test.js': "test('comes after', () => {});",
+    }, { quietLimitMs: 60_000, args: ['--test-timeout=1000'] });
+    assert.equal(status, 1, output);
+    assert.match(output, /✖ waits for ever/);
+    assert.match(output, /✔ comes after/);
+  });
+
+  test('a run that a file keeps open ends, names the file and leaves no program behind', async (t) => {
+    const { status, output, folder } = await runOnFiles(t, {
+      'a.test.js': `
+        const { spawn } = require('node:child_process');
+        test('starts a program', () => {
+          // Its own process group, as the app gives its helpers.
+          const program = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: process.platform !== 'win32' });
+          require('node:fs').writeFileSync(require('node:path').join(process.env.TEST_FOLDER, 'pid'), String(program.pid));
+        });`,
+      'b.test.js': "setInterval(() => {}, 1000);\ntest('hangs', () => new Promise(() => {}));",
+      'c.test.js': "test('is wrong', () => { throw new Error('no'); });",
+    }, { quietLimitMs: 6000, args: ['--test-concurrency=3', '--test-timeout=0'] });
+    assert.equal(status, 1, output);
+    assert.match(output, /No test started or ended for 6 seconds/);
+    assert.match(output, /still open: .*a\.test\.js/);
+    assert.match(output, /still running: .*b\.test\.js: hangs/);
+    assert.match(output, /failed before that: .*c\.test\.js: is wrong/);
+    assert.doesNotMatch(output, /still \w+: .*c\.test\.js/);
+
+    const pid = Number(fs.readFileSync(path.join(folder, 'pid'), 'utf8'));
+    for (let tries = 0; tries < 50 && isPidAlive(pid); tries += 1) await new Promise((resolve) => { setTimeout(resolve, 100); });
+    assert.equal(isPidAlive(pid), false);
+  });
+
+  test('a slow run that prints nothing for longer than the limit is not stopped while its tests end', async (t) => {
+    // The results of b are held back until a has ended, and a takes longer than the limit.
+    const slow = (name) => `for (let i = 0; i < 8; i += 1) test('${name} ' + i, () => new Promise((r) => { setTimeout(r, 1000); }));`;
+    const { status, output } = await runOnFiles(t, { 'a.test.js': slow('a'), 'b.test.js': slow('b') }, { quietLimitMs: 6000 });
+    assert.equal(status, 0, output);
+    assert.match(output, /pass 16/);
+  });
+});
+
+test('the process tree has the children of children, and nothing else', () => {
+  assert.deepEqual(listProcessTree(10, '    1     0\n   10     1\n   11    10\n   12    11\n   20     1\n   21    20\n'), [10, 11, 12]);
+  assert.deepEqual(listProcessTree(10, ''), [10]);
 });

@@ -14,12 +14,17 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { escapeAnnotation } = require('./github-test-reporter');
+const { createProgress, killProcessTree, watchForQuiet } = require('./lib/js-test-watchdog');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_TEST_DIR = path.join(ROOT, 'tests', 'js');
 
 const MAX_TEST_FILES_AT_ONCE = 4;
 const NODE_HEAP_LIMIT_MB = 2048;
+const TEST_TIMEOUT_MS = 3 * 60 * 1000;
+/** So much longer than one test may take can nothing happen before the run is ended. */
+const QUIET_MARGIN_MS = 2 * 60 * 1000;
 
 const FLAGS_WITH_SEPARATE_VALUE = new Set([
   '--test-name-pattern',
@@ -147,6 +152,19 @@ function testConcurrencyArgs(userArgs = [], processors = os.availableParallelism
   return [`--test-concurrency=${Math.max(1, Math.min(MAX_TEST_FILES_AT_ONCE, processors - 1))}`];
 }
 
+/** The time limit of one test, and how long nothing may happen (0: no end). A given limit wins, and 0 turns both off. */
+function timeLimits(userArgs = []) {
+  const at = userArgs.findLastIndex((arg) => /^--test-timeout(=|$)/.test(arg));
+  const given = at === -1 ? null : Number(userArgs[at].split('=')[1] ?? userArgs[at + 1]);
+  const testTimeoutMs = given ?? TEST_TIMEOUT_MS;
+  // A run that watches files or waits for a debugger is quiet for as long as a person thinks.
+  const mayWait = userArgs.some((arg) => /^--(watch|inspect)/.test(arg));
+  return {
+    args: given === null && !mayWait ? [`--test-timeout=${testTimeoutMs}`] : [],
+    quietLimitMs: testTimeoutMs > 0 && !mayWait ? testTimeoutMs + QUIET_MARGIN_MS : 0,
+  };
+}
+
 /** Every Node process of a run, also one that a test starts, fails at the limit instead of filling the memory. */
 function buildTestEnv(baseEnv = process.env) {
   const current = baseEnv.NODE_OPTIONS || '';
@@ -167,13 +185,13 @@ function signalExitCode(code, signal, platform = process.platform) {
   return 1;
 }
 
-function main() {
-  const userArgs = process.argv.slice(2);
-  const args = [...testConcurrencyArgs(userArgs), ...buildNodeTestArgs(userArgs)];
+/** Runs the tests and gives the exit code. `quietLimitMs` is only for the tests of this file. */
+function runTests(userArgs, { quietLimitMs = timeLimits(userArgs).quietLimitMs } = {}) {
+  const args = [...testConcurrencyArgs(userArgs), ...timeLimits(userArgs).args, ...buildNodeTestArgs(userArgs)];
   const child = spawn(process.execPath, args, {
     cwd: ROOT,
     env: buildTestEnv(),
-    stdio: 'inherit',
+    stdio: ['inherit', 'inherit', 'inherit', 'ipc'],
     shell: false,
   });
 
@@ -190,18 +208,35 @@ function main() {
     });
   }
 
-  child.on('error', (error) => {
-    console.error(`[test:js] failed to start node --test: ${error.message}`);
-    process.exit(1);
-  });
+  return new Promise((resolve) => {
+    let stopped = false;
+    child.on('error', (error) => {
+      console.error(`[test:js] failed to start node --test: ${error.message}`);
+      resolve(1);
+    });
+    child.on('exit', (code, signal) => {
+      if (!stopped) resolve(signalExitCode(code, signal));
+    });
 
-  child.on('exit', (code, signal) => {
-    process.exit(signalExitCode(code, signal));
+    const progress = createProgress(ROOT);
+    child.on('message', progress.record);
+    if (quietLimitMs > 0) {
+      watchForQuiet(child, quietLimitMs, async () => {
+        stopped = true;
+        const lines = [`No test started or ended for ${quietLimitMs / 1000} seconds, so the run was stopped.`, ...progress.describe()];
+        console.error(`\n[test:js] ${lines.join('\n')}`);
+        if (process.env.GITHUB_ACTIONS === 'true') {
+          console.error(`::error title=JavaScript tests stopped::${escapeAnnotation(lines.join('\n'))}`);
+        }
+        await killProcessTree(child);
+        resolve(1);
+      });
+    }
   });
 }
 
 if (require.main === module) {
-  main();
+  runTests(process.argv.slice(2)).then((code) => process.exit(code));
 }
 
 module.exports = {
@@ -210,6 +245,8 @@ module.exports = {
   buildNodeTestArgs,
   buildTestEnv,
   collectTestFiles,
+  runTests,
   signalExitCode,
   testConcurrencyArgs,
+  timeLimits,
 };

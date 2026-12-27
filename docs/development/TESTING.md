@@ -170,10 +170,14 @@ npm run test:all
 
 ### Platform differences in the suites
 
-- `pytest.ini` stops the Python run when one test takes longer than 120 seconds and prints every thread's stack, so a blocked test fails instead of hanging.
 - The Swift helper tests that read real pipes skip on Windows, where `select()` works on sockets only. The helper ships only on macOS. They run on macOS and Linux.
 - Renderer layout tests run with motion reduced and with motion allowed on every host. CI's Windows and macOS runners report reduced motion and most desktops do not.
 - Source-scan tests read files through `readUtf8` in `tests/js/source-scan-helpers.js`, which accepts Windows line endings.
+
+### Time limits
+
+- Python: `pytest.ini` stops the Python run when one test takes longer than 120 seconds and prints every thread's stack.
+- JavaScript: `npm run test:js` fails a test that waits longer than three minutes, and the run goes on. When no test starts or ends for five minutes, for example because a test file left a timer or a child process open, it ends the run with everything that the run started. It then names the files and tests that are still open and those that failed before. Another `--test-timeout=<ms>` moves both limits, and `--test-timeout=0`, `--watch` and `--inspect` turn them off. A bare `node --test` has neither limit.
 
 ### Memory limits
 
