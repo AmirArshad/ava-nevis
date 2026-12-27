@@ -8,7 +8,7 @@ on:
   workflow_dispatch: # Allows manual trigger from GitHub UI
     inputs:
       require_signed_release:
-        description: "Require signed Windows installer and signed/notarized macOS DMG (keep false for unsigned dry-runs)"
+        description: "Stop unless Windows and macOS are both signed. Leave off: there is no Windows certificate, and macOS is signed and notarized whenever its secrets are set"
         required: false
         default: false
         type: boolean
@@ -53,6 +53,10 @@ jobs:
           notes_file="docs/releases/v${tag_version}.md"
           if [ ! -s "$notes_file" ]; then
             echo "Missing release notes file: $notes_file" >&2
+            exit 1
+          fi
+          if grep -nE '\*\*DRAFT|Checks:(\*\*)? *pending' "$notes_file" >&2; then
+            echo "The release notes are still a draft (see the lines above): $notes_file" >&2
             exit 1
           fi
 
@@ -328,7 +332,8 @@ jobs:
         with:
           name: ${{ matrix.artifact-name }}
           path: ${{ matrix.artifact-path }}
-          retention-days: 1
+          # A manual run is for checks on several computers, which must all test the same build.
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 14 || 1 }}
           if-no-files-found: error
 
   stage-release-legal:

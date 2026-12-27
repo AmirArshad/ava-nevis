@@ -560,6 +560,47 @@ test('release keeps the installer and updater inventory, verified legal assets, 
   assert.match(tagPreflight.run, /docs\/releases\/v\$\{tag_version\}\.md/);
 });
 
+test('installers of a manual run stay long enough to try them on several computers', () => {
+  const days = getStep(release.jobs['build-installer'], 'Upload installer artifacts').with['retention-days'];
+  assert.equal(evaluateWorkflowText(days, { event_name: 'workflow_dispatch' }), '14');
+  assert.equal(evaluateWorkflowText(days, { event_name: 'push' }), '1');
+});
+
+test('a version tag does not build while its release notes are missing or still a draft', (t) => {
+  if (process.platform === 'win32') {
+    t.skip('the step is a bash script of a Linux job');
+    return;
+  }
+  const os = require('node:os');
+  const { spawnSync } = require('node:child_process');
+  const step = getStep(release.jobs['verify-speakrs-release-artifacts'], 'Verify tag version parity and release notes');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-tag-check-'));
+  try {
+    const packageInfo = { version: '1.2.3' };
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify(packageInfo));
+    fs.writeFileSync(path.join(root, 'package-lock.json'), JSON.stringify({ ...packageInfo, packages: { '': packageInfo } }));
+    fs.mkdirSync(path.join(root, 'docs', 'releases'), { recursive: true });
+    const run = (notes) => {
+      if (notes) fs.writeFileSync(path.join(root, 'docs', 'releases', 'v1.2.3.md'), notes);
+      return spawnSync('bash', ['--norc', '-c', step.run], {
+        cwd: root,
+        env: { PATH: `${path.dirname(process.execPath)}:${process.env.PATH}`, HOME: root, GITHUB_REF: 'refs/tags/v1.2.3' },
+        encoding: 'utf8',
+      });
+    };
+    assert.match(run(null).stderr, /Missing release notes file/);
+    for (const left of ['> **DRAFT — v1.2.3 is not released yet.**', '- **Checks: pending.** Not tried yet.', '- **Checks:** pending']) {
+      const result = run(`# AvaNevis v1.2.3\n\n${left}\n`);
+      assert.equal(result.status, 1, left);
+      assert.match(result.stderr, /still a draft/);
+    }
+    const ready = run('# AvaNevis v1.2.3\n\n- **Checks:** tried on three computers. Drafts of a pending export stay.\n');
+    assert.equal(ready.status, 0, ready.stderr);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('ci.yml Classify changed files executes accurately on real git diffs and fail-open cases', (t) => {
   if (process.platform === 'win32') {
     t.skip('bash git-diff execution test runs on POSIX hosts');
