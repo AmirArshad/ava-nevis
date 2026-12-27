@@ -149,7 +149,7 @@
 
   function applySpeakerNamesToMarkdown(markdown, names) {
     const pattern = new RegExp(
-      `^(\\s*(?:(?:\\*\\*)?\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\s+-\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\](?:\\*\\*)?\\s*)?)\\*\\*(${SPEAKER_LABEL_PATTERN_SOURCE}):\\*\\*`,
+      `^(\\s*(?:(?:\\*\\*)?\\[\\d{1,3}:\\d{2}(?::\\d{2})?\\s+-\\s+\\d{1,3}:\\d{2}(?::\\d{2})?\\](?:\\*\\*)?\\s*)?)\\*\\*(${SPEAKER_LABEL_PATTERN_SOURCE}):\\*\\*`,
       'gm',
     );
     return String(markdown || '').replace(pattern, (match, prefix, speaker) => {
@@ -161,7 +161,7 @@
 
   function stripSpeakerPrefixesFromMarkdown(markdown) {
     const pattern = new RegExp(
-      `^([ \\t]*(?:(?:\\*\\*)?\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\s+-\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\](?:\\*\\*)?[ \\t]*)?)\\*\\*${SPEAKER_LABEL_PATTERN_SOURCE}:\\*\\*[ \\t]*([^\\r\\n]*)`,
+      `^([ \\t]*(?:(?:\\*\\*)?\\[\\d{1,3}:\\d{2}(?::\\d{2})?\\s+-\\s+\\d{1,3}:\\d{2}(?::\\d{2})?\\](?:\\*\\*)?[ \\t]*)?)\\*\\*${SPEAKER_LABEL_PATTERN_SOURCE}:\\*\\*[ \\t]*([^\\r\\n]*)`,
       'gm',
     );
     return String(markdown || '').replace(pattern, (_match, prefix, rest) => {
@@ -206,7 +206,7 @@
     return `WEBVTT\n\n${blocks.join('\n\n')}\n`;
   }
 
-  const TIMESTAMP_MARKER_SOURCE = '(?:\\*\\*)?\\[\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*-\\s*\\d{1,2}:\\d{2}(?::\\d{2})?)?\\](?:\\*\\*)?';
+  const TIMESTAMP_MARKER_SOURCE = '(?:\\*\\*)?\\[\\d{1,3}:\\d{2}(?::\\d{2})?(?:\\s*-\\s*\\d{1,3}:\\d{2}(?::\\d{2})?)?\\](?:\\*\\*)?';
   const STANDALONE_TIMESTAMP_LINE_RE = new RegExp(`^[ \\t]*${TIMESTAMP_MARKER_SOURCE}[ \\t]*$`);
   const LEADING_TIMESTAMP_RE = new RegExp(`^([ \\t]*)${TIMESTAMP_MARKER_SOURCE}[ \\t]+`);
   // Only the markers AvaNevis writes are removed: a timestamp at the start of a
@@ -254,7 +254,7 @@
         output.push(headingMatch[1].trim());
         continue;
       }
-      const tsMatch = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?(?:\s*-\s*\d{1,2}:\d{2}(?::\d{2})?)?)\](?:\*\*)?\s*(.*)$/.exec(trimmed);
+      const tsMatch = /^(?:\*\*)?\[(\d{1,3}:\d{2}(?::\d{2})?(?:\s*-\s*\d{1,3}:\d{2}(?::\d{2})?)?)\](?:\*\*)?\s*(.*)$/.exec(trimmed);
       if (tsMatch) {
         const rest = tsMatch[2].replace(/\*\*([^*]+)\*\*/g, '$1').trim();
         if (includeTimestamps === false) {
@@ -465,7 +465,7 @@
   function extractDistinctSpeakerLabelsFromMarkdown(markdown) {
     const labels = new Set();
     const pattern = new RegExp(
-      `^(\\s*(?:(?:\\*\\*)?\\[\\d{1,2}:\\d{2}(?::\\d{2})?\\s+-\\s+\\d{1,2}:\\d{2}(?::\\d{2})?\\](?:\\*\\*)?\\s*)?)\\*\\*(${SPEAKER_LABEL_PATTERN_SOURCE}):\\*\\*`,
+      `^(\\s*(?:(?:\\*\\*)?\\[\\d{1,3}:\\d{2}(?::\\d{2})?\\s+-\\s+\\d{1,3}:\\d{2}(?::\\d{2})?\\](?:\\*\\*)?\\s*)?)\\*\\*(${SPEAKER_LABEL_PATTERN_SOURCE}):\\*\\*`,
       'gm',
     );
     for (const match of String(markdown || '').matchAll(pattern)) {

@@ -35,8 +35,11 @@ async function lookUpCitedInChat(ids) {
   }
 }
 
-/** `recordings` is `[{ id, title }]`. The caller deletes exactly these when the answer is true. */
-async function askBeforeDelete(recordings) {
+/**
+ * `recordings` is `[{ id, title }]`. The caller deletes exactly these when the answer is true. `hidden` is how
+ * many of them the list does not show at the moment.
+ */
+async function askBeforeDelete(recordings, { hidden = 0 } = {}) {
   // A second click waits for the first question, and no other question is closed by this one.
   if (deleteQuestionPending || isQuestionDialogOpen()) return false;
   if (recordings.some(({ id }) => deletingMeetingIds.has(String(id)))) return false;
@@ -47,7 +50,7 @@ async function askBeforeDelete(recordings) {
     const citedInChat = await lookUpCitedInChat(recordings.map(({ id }) => id));
     if (isQuestionDialogOpen()) return false;
     const answer = await showQuestionDialog(window.deleteQuestionHelpers.describeDeleteQuestion({
-      titles: recordings.map(({ title }) => title), citedInChat,
+      titles: recordings.map(({ title }) => title), citedInChat, hidden,
     }));
     // The list hands the focus on when the row of the focused button goes, or was built again meanwhile.
     if (trigger?.isConnected) trigger.focus?.({ preventScroll: true });

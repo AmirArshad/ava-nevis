@@ -69,6 +69,13 @@ No label here.
   ]);
 });
 
+test('segments from 100 hours on keep their time and speaker', () => {
+  assert.deepEqual(parseTranscriptMarkdownSegments('**[99:59:58 - 100:00:01]** **Speaker 1:**\nA.\n\n**[100:00:01 - 100:00:04]** **Speaker 2:**\nB.\n'), [
+    { start: '99:59:58', end: '100:00:01', speaker: 'Speaker 1', text: 'A.' },
+    { start: '100:00:01', end: '100:00:04', speaker: 'Speaker 2', text: 'B.' },
+  ]);
+});
+
 test('normalizeHistoryDetailTab falls back to transcript', () => {
   assert.equal(normalizeHistoryDetailTab('summary'), 'summary');
   assert.equal(normalizeHistoryDetailTab('transcript'), 'transcript');

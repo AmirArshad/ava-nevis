@@ -82,6 +82,14 @@ test('formatRelativeDate leaves the year out for the current year', (t) => {
   assert.equal(formatRelativeDate(new Date(2026, 2, 5, 9)), '5 Mar');
 });
 
+test('formatRelativeDate shows a date that lies ahead, and forgives a clock that is a little behind', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 22, 12) });
+  assert.equal(formatRelativeDate(new Date(2026, 11, 22, 12, 0, 59)), 'just now');
+  assert.equal(formatRelativeDate(new Date(2026, 11, 22, 12, 2)), '22 Dec');
+  assert.equal(formatRelativeDate(new Date(2026, 11, 23, 12)), '23 Dec');
+  assert.equal(formatRelativeDate(new Date(2027, 0, 2, 9)), '2 Jan 2027');
+});
+
 test('formatRelativeDate returns relative labels and empty for invalid input', () => {
   assert.equal(formatRelativeDate('not-a-date'), '');
   assert.equal(formatRelativeDate(new Date().toISOString()), 'just now');

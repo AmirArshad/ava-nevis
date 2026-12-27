@@ -249,6 +249,7 @@ test('loadMeetingHistory coalesces concurrent caller with an in-flight queue-eve
     meetingHistoryRequestEpoch: 0,
     meetingListChanges: 0,
     resolveLoadedList: require('../../src/renderer/meeting-helpers').resolveLoadedList,
+    dropUnlistedChecks() {},
     inFlightQueueHistoryRefreshPromise: null,
     meetingSearchQueryNormalized: '',
     currentMeetingId: null,

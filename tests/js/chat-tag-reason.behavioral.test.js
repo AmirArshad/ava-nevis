@@ -136,3 +136,21 @@ test('a tag that cannot be saved says so in plain words', async () => {
     assert.ok(view.said.log.includes(`${sentence} (${details})`));
   }
 });
+
+test('after two quick tag changes of which the second fails, the page shows the tag that is stored', async () => {
+  const stored = { id: '1', title: 'A', tag: 'meeting', transcriptionStatus: 'completed' };
+  const answers = [];
+  const view = open({
+    updateMeeting: (id, { tag }) => new Promise((resolve, reject) => { answers.push({ tag, resolve, reject }); }),
+    listMeetings: async () => [{ ...stored }],
+  });
+  view.set({ meetings: [{ ...stored }], currentMeetingId: '1' });
+  const changes = ['lecture', 'interview'].map((tag) => view.page.commitMeetingTagChange('1', tag));
+  stored.tag = 'lecture';
+  answers[0].resolve({ ...stored });
+  answers[1].reject(fromMain('update-meeting', PYTHON));
+  await Promise.all(changes);
+  await settle();
+  assert.deepEqual([view.run('meetings')[0].tag, view.byId('meeting-tag-btn-label').textContent], ['lecture', 'Lecture / Study']);
+  assert.equal(view.said.toasts.length, 1);
+});

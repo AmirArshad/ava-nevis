@@ -284,6 +284,18 @@ test('validateCaptionsSidecar validates schema-v1 payloads and reports exact fai
     }, expectedHash).code,
     'CAPTIONS_INVALID',
   );
+  for (const [name, cue] of [
+    ['it ends before it starts', { startMs: 2000, endMs: 1000, text: 'A' }],
+    ['it has no length', { startMs: 1000, endMs: 1000, text: 'A' }],
+    ['it starts between two milliseconds', { startMs: 0.5, endMs: 1000, text: 'A' }],
+    ['it ends between two milliseconds', { startMs: 0, endMs: 1000.5, text: 'A' }],
+    ['a time is text', { startMs: '0', endMs: 1000, text: 'A' }],
+    ['the entry is empty', null],
+    ['the entry is a list', []],
+  ]) {
+    const result = validateCaptionsSidecar({ ...validPayload, cues: [cue] }, expectedHash);
+    assert.deepEqual([result.valid, result.code, result.cues], [false, 'CAPTIONS_INVALID', []], name);
+  }
   assert.equal(
     validateCaptionsSidecar({
       ...validPayload,
@@ -417,6 +429,17 @@ test('speaker exports handle unbolded timestamps, nested arrows and inherited na
   assert.match(serializeCuesToVtt(cues, { useVoiceTags: true, speakerNames: { 'Speaker 1': 'A--->->B' } }), /<v AB>Hi/);
   assert.match(serializeCuesToSrt(cues, { speakerNames: Object.create({ 'Speaker 1': 'Inherited' }) }), /Speaker 1: Hi/);
   assert.match(serializeCuesToVtt([{ ...cues[0], speaker: 'A--->->B' }], { useVoiceTags: true }), /<v A-&gt;-&gt;B>Hi/);
+});
+
+test('exports read the times of a recording of 100 hours and more', () => {
+  const helpers = require('../../src/renderer/subtitle-export-helpers');
+  const source = '**[100:00:01 - 100:00:04]** **Speaker 1:** Hello';
+  assert.equal(helpers.applySpeakerNamesToMarkdown(source, { 'Speaker 1': 'Mina' }), '**[100:00:01 - 100:00:04]** **Mina:** Hello');
+  assert.equal(JSON.parse(serializeTranscriptToJson({ transcriptMarkdown: source })).speakers.count, 1);
+  assert.equal(stripSpeakerPrefixesFromMarkdown(source), '**[100:00:01 - 100:00:04]** Hello');
+  assert.equal(stripTimestampsFromTranscriptMarkdown(source), '**Speaker 1:** Hello');
+  assert.equal(convertTranscriptMarkdownToPlainText(source), '[100:00:01 - 100:00:04] Speaker 1: Hello\n');
+  assert.equal(convertTranscriptMarkdownToPlainText(source, { includeTimestamps: false }), 'Speaker 1: Hello\n');
 });
 
 test('stripSpeakerPrefixesFromMarkdown removes speaker labels without touching header metadata or speech', () => {

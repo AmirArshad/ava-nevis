@@ -232,6 +232,7 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
   });
 
   if (heldTranscriptId !== targetId) heldTranscriptId = null;
+  const wasOpen = currentMeetingId !== null && String(currentMeetingId) === targetId;
   currentMeetingId = targetId;
   markOpenActivityRow();
   updateSummaryLanguageCaptions(meeting);
@@ -254,7 +255,8 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
     formId: 'meeting-title-edit-form',
   });
 
-  setMeetingAudioSource(meeting.audioPath);
+  // A click on the recording that is open already leaves its sound alone.
+  if (!wasOpen || !isAudioLoaded(meeting.audioPath)) setMeetingAudioSource(meeting.audioPath);
 
   // Show details panel immediately while transcript loads in the background
   setRecordingViewOpen(true);

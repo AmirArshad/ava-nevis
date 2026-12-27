@@ -445,6 +445,7 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
       } while (next === 'ask-again');
       if (next === 'drop') return outcome;
       meetings = loadedMeetings;
+      dropUnlistedChecks();
       if (typeof noteHistoryForRecentlyDeleted === 'function') noteHistoryForRecentlyDeleted();
       if (meetingSearchQueryNormalized) {
         void runHistorySearch(meetingSearchQuery);
@@ -682,6 +683,12 @@ function toggleMeetingChecked(meetingId) {
   updateSelectionToolbar();
 }
 
+/** A check mark belongs to a row. A recording that left the list has none that could be taken off. */
+function dropUnlistedChecks() {
+  const listed = new Set(meetings.map(({ id }) => String(id)));
+  for (const id of checkedMeetingIds) if (!listed.has(id)) checkedMeetingIds.delete(id);
+}
+
 function clearMeetingSelection() {
   checkedMeetingIds.clear();
   meetingList.querySelectorAll('.meeting-item.checked').forEach((el) => {
@@ -712,7 +719,10 @@ async function deleteCheckedMeetings() {
   const ids = [...checkedMeetingIds];
   // A recording that is gone afterwards has no title to look up any more.
   const listed = new Map(ids.map((id) => [id, findMeetingById(id)]));
-  if (!await askBeforeDelete(ids.map((id) => ({ id, title: listed.get(id)?.title })))) return;
+  const shown = new Set([...meetingList.querySelectorAll('.meeting-item')].map((row) => row.dataset.id));
+  const isNarrowed = Boolean(meetingSearchQueryNormalized || activeHistoryTagFilter);
+  const hidden = isNarrowed ? ids.filter((id) => !shown.has(id)).length : 0;
+  if (!await askBeforeDelete(ids.map((id) => ({ id, title: listed.get(id)?.title })), { hidden })) return;
   await whileDeleting(ids, () => deleteAgreedMeetings(ids, listed));
 }
 

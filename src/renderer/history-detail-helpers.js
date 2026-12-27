@@ -18,7 +18,7 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, gpuStatusHelpersOrGetter, getTranscriptHeaderHelpers, getDownloadFactsHelpers) {
   const HISTORY_DETAIL_TABS = new Set(['transcript', 'summary']);
   const SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY = 'avanevis-summary-setup-prompts-dismissed';
-  const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
+  const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,3}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,3}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
   const SPEAKER_PREFIX_RE = /^(Speaker\s+\d+|SPEAKER_\d{2}|Unknown):\s*(.*)$/i;
   const UNTIMED_SPEAKER_RE = /^\*\*([^*\n:]{1,64}):\*\*\s*(.*)$/;
   // Underscore emphasis (_x_, __x__, ___x___) only counts outside a word, so file names and

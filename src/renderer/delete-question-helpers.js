@@ -19,15 +19,22 @@
     several: 'If answers in Chat quoted these recordings, they keep those words.',
   };
 
+  function describeHidden(hidden, count) {
+    if (!hidden) return [];
+    if (count === 1) return ['It is hidden by the search or tag.'];
+    if (hidden === count) return ['All of them are hidden by the search or tag.'];
+    return [`${hidden} of them ${hidden === 1 ? 'is' : 'are'} hidden by the search or tag.`];
+  }
+
   const titleOf = (title) => String(title || '').trim() || 'Recording without a title';
 
   /** `titles` are those of the recordings that the answer is about. `citedInChat` is null when it is not known. */
-  function describeDeleteQuestion({ titles, citedInChat = null }) {
+  function describeDeleteQuestion({ titles, citedInChat = null, hidden = 0 }) {
     const count = titles.length === 1 ? 'one' : 'several';
     const chat = citedInChat ? CHAT_KEEPS_WORDS : CHAT_MAY_KEEP_WORDS[count];
     return {
       title: count === 'one' ? `Delete "${titleOf(titles[0])}"?` : `Delete ${titles.length} recordings?`,
-      message: [MOVED[count], ...(citedInChat === false ? [] : [chat])],
+      message: [...describeHidden(hidden, titles.length), MOVED[count], ...(citedInChat === false ? [] : [chat])],
       actions: [{ id: 'cancel', label: 'Cancel', kind: 'secondary' }, { id: 'delete', label: 'Delete', kind: 'danger' }],
       cancelId: 'cancel',
     };

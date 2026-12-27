@@ -231,6 +231,52 @@ test('one checked recording is named too, and several are counted', async () => 
   assert.deepEqual(plain(questions).map(({ title }) => title), ['Delete "C"?', 'Delete 2 recordings?']);
 });
 
+test('the question says how many of the recordings the list does not show', async () => {
+  const { page, check, questions, set } = history({ answer: () => 'cancel' });
+  check('a', 'b', 'c');
+  const ask = async (words) => {
+    set({ meetingSearchQueryNormalized: words, meetingSearchResults: null });
+    page.renderMeetingList();
+    await page.deleteCheckedMeetings();
+    return plain(questions.at(-1).message)[0];
+  };
+  assert.equal(await ask('b'), '2 of them are hidden by the search or tag.');
+  assert.equal(await ask('no title'), 'All of them are hidden by the search or tag.');
+  assert.match(await ask(''), /^They move to Recently Deleted/);
+  check('a', 'b');
+  assert.equal(await ask('b'), 'It is hidden by the search or tag.');
+});
+
+test('a recording that left the list has no check mark any more, and the others keep theirs', async () => {
+  const { page, check, checked, set, byId } = history();
+  check('a', 'x');
+  assert.equal(byId('selection-count-text').textContent, '2 selected');
+  await page.loadMeetingHistory();
+  assert.deepEqual([checked(), byId('selection-count-text').textContent], [['a'], '1 selected']);
+  // A search hides rows, and their recordings are still there.
+  set({ meetingSearchQueryNormalized: 'b', meetingSearchResults: null });
+  await page.loadMeetingHistory();
+  assert.deepEqual(checked(), ['a']);
+});
+
+test('a click on the recording that is open already leaves its sound alone', async () => {
+  const { page, player, set, run } = history();
+  await page.selectMeeting('b');
+  await settle();
+  assert.deepEqual([player.paused, player.currentTime], [false, 42]);
+  // A file that could not be played is loaded again, and so is one that has another path now.
+  player.error = { code: 4 };
+  await page.selectMeeting('b');
+  assert.equal(player.currentTime, 0);
+  Object.assign(player, { error: null, currentTime: 42 });
+  set({ meetings: run('meetings').map((meeting) => ({ ...meeting, audioPath: `new-${meeting.audioPath}` })) });
+  await page.selectMeeting('b');
+  assert.deepEqual([player.src, player.currentTime], ['file:///new-b.opus', 0]);
+  player.currentTime = 42;
+  await page.selectMeeting('c');
+  assert.deepEqual([player.src, player.currentTime], ['file:///new-c.opus', 0]);
+});
+
 test('the question says that Chat keeps its quotes when citations are present or unknown', async () => {
   const cited = async (options, ...checked) => {
     const { page, check, questions } = history({ answer: () => 'cancel', ...options });

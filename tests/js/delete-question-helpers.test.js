@@ -27,6 +27,13 @@ test('several recordings are counted', () => {
   assert.deepEqual(message, [SEVERAL]);
 });
 
+test('hidden recordings are counted before anything else is said', () => {
+  const first = (titles, hidden) => describeDeleteQuestion({ titles, hidden }).message[0];
+  assert.equal(first(['A', 'B', 'C'], 1), '1 of them is hidden by the search or tag.');
+  assert.equal(first(['A', 'B', 'C'], 2), '2 of them are hidden by the search or tag.');
+  assert.equal(first(['A', 'B', 'C'], 0), SEVERAL);
+});
+
 test('Chat is mentioned unless it is known to have no quotes', () => {
   for (const citedInChat of [null, undefined]) {
     assert.deepEqual(describeDeleteQuestion({ titles: ['A'], citedInChat }).message, [ONE, 'If answers in Chat quoted this recording, they keep those words.']);

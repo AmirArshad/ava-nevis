@@ -275,6 +275,13 @@ async function commitMeetingTagChange(meetingId, nextTag) {
     });
     addLog(joinErrorDetails(message, details), 'error');
     showAppToast(message, 'error', undefined, { details });
+    // An older change can have been stored meanwhile, and its answer was dropped for this one.
+    if (typeof invalidateMeetingDetailCache === 'function') invalidateMeetingDetailCache(targetId);
+    await reloadHistoryAfterFailure();
+    const stored = findMeetingById(targetId);
+    if (!stored || meetingTagMutationVersions.get(targetId) !== version || !meetingIdsEqual(currentMeetingId, targetId)) return;
+    applyTagPillView(document.getElementById('meeting-tag-btn'), document.getElementById('meeting-tag-btn-label'), normalizeTag(stored.tag));
+    updateSummaryTagMismatchBanner(stored);
   }
 }
 

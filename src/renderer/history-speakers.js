@@ -2,6 +2,12 @@
 
 let pendingAudioSeekCleanup = null;
 
+/** Whether the player holds this file and can play it. */
+function isAudioLoaded(audioPath) {
+  const player = document.getElementById('audio-player');
+  return Boolean(audioPath) && !player.error && player.getAttribute('src') === window.electronAPI.buildFileUrl(audioPath);
+}
+
 function setMeetingAudioSource(audioPath) {
   stopSpeakerPreview?.();
   if (typeof pendingAudioSeekCleanup === 'function') {

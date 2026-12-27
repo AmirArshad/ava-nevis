@@ -5,7 +5,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { readAppSource } = require('./renderer-source-helpers');
-const { loadRendererPage } = require('./renderer-page-helpers');
+const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { parseTranscriptMarkdownSegments } = require('../../src/renderer/history-detail-helpers');
 const { resolveLoadedList } = require('../../src/renderer/meeting-helpers');
 
 const appSource = readAppSource();
@@ -28,6 +29,7 @@ test('only the latest History refresh can update History and Activity', async (t
         meetingHistoryRequestEpoch: 0,
         meetingListChanges: 0,
         resolveLoadedList,
+        dropUnlistedChecks() {},
         meetingSearchQueryNormalized: '',
         currentMeetingId: null,
         meetingList: {},
@@ -70,7 +72,7 @@ test('only the latest History refresh can update History and Activity', async (t
   }
 });
 
-test('L8: caption re-transcribe and speaker-name edits clear in-flight queue history refresh before reloading', async () => {
+test('L8: caption re-transcribe and the names of Prepare summary clear in-flight queue history refresh before reloading', async () => {
   let clearedCount = 0;
   const requests = [];
   const context = vm.createContext({
@@ -86,6 +88,7 @@ test('L8: caption re-transcribe and speaker-name edits clear in-flight queue his
     meetingHistoryRequestEpoch: 0,
     meetingListChanges: 0,
     resolveLoadedList,
+    dropUnlistedChecks() {},
     meetingSearchQueryNormalized: '',
     currentMeetingId: null,
     meetingList: {},
@@ -128,16 +131,74 @@ test('L8: caption re-transcribe and speaker-name edits clear in-flight queue his
   await Promise.all([queueRefresh, retranscribePromise]);
   assert.equal(context.meetings[0].title, 'Fresh after retranscribe');
 
-  // Verify speaker-name edit paths in app.js also call clearInFlightQueueHistoryRefresh().
-  const speakerEditIdx = appSource.indexOf('speakerNames: { [speaker]: name }');
-  assert.ok(speakerEditIdx > 0);
-  const inlineBlock = appSource.slice(speakerEditIdx, speakerEditIdx + 450);
-  assert.ok(inlineBlock.includes('clearInFlightQueueHistoryRefresh()'), 'inline speaker-name edit must clear in-flight queue refresh');
-
   const modalEditIdx = appSource.indexOf('updates.speakerNames = speakerNames;');
   assert.ok(modalEditIdx > 0);
   const modalBlock = appSource.slice(modalEditIdx, modalEditIdx + 650);
   assert.ok(modalBlock.includes('clearInFlightQueueHistoryRefresh()'), 'Prepare Summary speaker-name edit must clear in-flight queue refresh');
+});
+
+const NAMED = {
+  id: '1', title: 'A', transcriptionStatus: 'completed', transcriptionResult: { attemptId: 'attempt-1' },
+  transcript: '**[00:00 - 00:02]** **Speaker 1:**\nHi.\n',
+};
+const withName = { ...NAMED, ai: { diarization: { status: 'completed', speakerNames: { 'Speaker 1': 'Mina' } } } };
+const FRESH = { id: '5', title: 'New', audioPath: '/r/new.opus', transcriptionStatus: 'pending' };
+
+/** Each change with what it leaves in the library, and what the page must then show of recording 1 and of the list. */
+const CHANGES_OF_THE_LIST = [
+  ['a tag', [{ ...NAMED, tag: 'lecture' }], (page) => page.commitMeetingTagChange('1', 'lecture')],
+  ['a speaker name', [withName], async (page, run) => {
+    page.renderHistorySpeakers(NAMED, parseTranscriptMarkdownSegments(NAMED.transcript));
+    const field = run('historySpeakers').fields.get('Speaker 1');
+    field.value = 'Mina';
+    field.fire('keydown', { key: 'Enter' });
+    await run('historySpeakers').flushPendingSaves();
+  }],
+  ['a restore', [FRESH, NAMED], (page) => page.restoreFromRecentlyDeleted({ token: 't5', title: 'New' }, page.document.createElement('button'))],
+  ['an import', [FRESH, NAMED], async (page, run, byId) => {
+    page.setupAudioImport();
+    byId('import-audio-button').fire('click');
+    await settle();
+    byId('import-audio-form').fire('submit');
+    await settle();
+  }],
+  ['a stop', [FRESH, NAMED], (page) => page.transcribeAudio()],
+];
+
+test('a list that was asked for before a change does not take the change back when it comes after it', async () => {
+  for (const [name, after, change] of CHANGES_OF_THE_LIST) {
+    const older = [];
+    let library = null;
+    const answer = async () => after[0];
+    const { page, set, run, byId, document } = loadRendererPage({
+      globals: { crypto: globalThis.crypto, TextEncoder },
+      electronAPI: {
+        // The first answer is late. Every later one is what the library holds then.
+        listMeetings: () => (older.length ? Promise.resolve(library) : new Promise((resolve) => { older.push(resolve); })),
+        updateMeeting: answer,
+        restoreRecentlyDeleted: async () => ({ success: true, token: 't5', meetingId: '5', title: 'New' }),
+        listRecentlyDeleted: async () => ({ success: true, entries: [], unreadable: [] }),
+        selectImportAudio: async () => ({ success: true, name: 'talk.mp3' }),
+        startImportAudio: async () => ({ success: true, meeting: FRESH }),
+        finalizeRecordingTranscription: async () => ({ success: true, enqueued: true, meeting: FRESH }),
+      },
+    });
+    for (const part of ['button-icon', 'button-text']) byId('record-btn').append(Object.assign(document.createElement('span'), { className: part }));
+    set({
+      meetings: [{ ...NAMED }], currentMeetingId: '1', parakeetEngineStatus: { status: 'ready' }, currentAudioFile: '/r/new.opus',
+      transcriptionEnginePreferences: { activeEngine: 'parakeet', transcriptionLanguage: 'auto' }, activeRecordingTranscriptionSelection: { engine: 'parakeet', language: 'auto' },
+    });
+    const refresh = page.loadMeetingHistory({ fromQueueEvent: true });
+    await settle();
+    assert.equal(older.length, 1, name);
+    library = after;
+    await change(page, run, byId);
+    older[0]([{ ...NAMED }]);
+    await refresh;
+    await settle();
+    const shown = plain(run('meetings')).map(({ id, tag, ai }) => [id, tag, ai?.diarization?.speakerNames]);
+    assert.deepEqual(shown, plain(after).map(({ id, tag, ai }) => [id, tag, ai?.diarization?.speakerNames]), name);
+  }
 });
 
 /** History with rows on the page. `focus(id, control)` puts the keyboard focus on a control of a row. */
