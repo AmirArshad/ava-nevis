@@ -414,15 +414,14 @@ function createStopCancel(context) {
       });
 
       if (timeoutAction.shouldKillProcess) {
-        try {
-          // Keep recordingStopPromise set so the subsequent close is classified as
-          // stop_in_progress (not unexpected_exit). Also arm an explicit suppress
-          // flag in case close ordering clears the stop promise first.
-          recorderState.suppressUnexpectedExitAfterStopTimeout = true;
-          proc.kill();
-        } catch (killError) {
-          console.warn('Failed to kill recorder after timeout:', killError.message);
-        }
+        // Keep recordingStopPromise set so the subsequent close is classified as
+        // stop_in_progress (not unexpected_exit). Also arm an explicit suppress
+        // flag in case close ordering clears the stop promise first.
+        recorderState.suppressUnexpectedExitAfterStopTimeout = true;
+        // Ends the FFmpeg that it started too. The answer does not wait for that.
+        void Promise.resolve().then(() => terminateProcessBestEffort(proc)).catch((killError) => {
+          console.warn('Failed to kill recorder after timeout:', killError?.message || killError);
+        });
       }
 
       throw error;

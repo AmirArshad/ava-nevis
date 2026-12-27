@@ -414,3 +414,13 @@ test('a full disk leaves no empty note beside a recording that ended by itself',
   assert.deepEqual(h.payloads('recording-failed').map((payload) => payload.code), ['RECORDING_HISTORY_SAVE_FAILED']);
   assert.deepEqual(fs.readdirSync(h.recordingsDir), ['ended.opus']);
 });
+
+test('a stop that runs out of time ends the recorder once, with everything that it started', async (t) => {
+  const ended = [];
+  const h = createStartHarness(t, { overrides: { terminateProcessBestEffort: async (proc) => { ended.push(proc.number); } } });
+  await h.record();
+  const stop = h.stop();
+  await h.wait(60_000);
+  assert.match(stop.error.message, /took too long/);
+  assert.deepEqual([ended, h.log.filter((line) => line.startsWith('kill'))], [[1], []]);
+});
