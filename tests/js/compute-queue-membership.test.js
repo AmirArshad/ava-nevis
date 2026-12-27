@@ -8,6 +8,7 @@ const path = require('node:path');
 const {
   readCombinedMainProcessSource,
   extractIpcHandlerSource,
+  hasIpcHandler,
   handlerEnqueuesComputeAction,
   extractTopLevelFunctionSource,
 } = require('./source-scan-helpers');
@@ -66,7 +67,7 @@ test('AI add-on setup handlers stay off the compute queue and Whisper model IPC 
   );
   for (const channel of ['download-model', 'cancel-download-model', 'check-model-downloaded',
     'transcribe-audio', 'transcribe-audio-with-speakers']) {
-    assert.equal(extractIpcHandlerSource(combined, channel), null, `${channel} IPC must be removed with Whisper`);
+    assert.equal(hasIpcHandler(combined, channel), false, `${channel} IPC must be removed with Whisper`);
   }
 });
 

@@ -7,6 +7,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const { parseJs, walk } = require('../../scripts/lib/js-source');
 
 const ROOT = path.resolve(__dirname, '../..');
 const SRC_ROOT = path.join(ROOT, 'src');
@@ -140,104 +141,38 @@ function extractPreloadListenerChannels(preloadSource) {
   );
 }
 
-/**
- * Extract the source body of an ipcMain.handle('channel', ...) callback.
- * Scans until the matching closing paren/brace for the handle call.
- * Tolerates whitespace after `handle(` so Phase 3 reformats do not spuriously fail.
- */
+/** The files of a joined source (`readCombinedMainProcessSource`), or the one source that was given. */
+const splitFiles = (source) => source.split(/^(?=\/\* FILE: )/m);
+
+const parsedSources = new Map();
+
+/** The text of the first node that `matches`, in the files that hold `word`. Null when there is none. */
+function findNodeSource(source, word, matches) {
+  for (const text of splitFiles(source)) {
+    if (!text.includes(word)) continue;
+    if (!parsedSources.has(text)) parsedSources.set(text, parseJs(text));
+    let found = null;
+    walk(parsedSources.get(text), (node) => {
+      if (!found && matches(node)) found = node;
+      return !found;
+    });
+    if (found) return text.slice(found.start, found.end);
+  }
+  return null;
+}
+
+/** Whether a handler for the channel is registered in the source. */
+function hasIpcHandler(source, channel) {
+  return extractIpcMainHandleChannels(source).includes(channel);
+}
+
+/** The whole `ipcMain.handle('channel', ...)` call. Throws when the source has none. */
 function extractIpcHandlerSource(combinedSource, channel) {
-  const escapedChannel = channel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const match = new RegExp(
-    `ipcMain\\.handle\\(\\s*['"]${escapedChannel}['"]`,
-  ).exec(combinedSource);
-  if (!match) {
-    return null;
-  }
-
-  const start = match.index;
-  const openParen = combinedSource.indexOf('(', start);
-  if (openParen < 0) {
-    return null;
-  }
-
-  let depth = 0;
-  let inSingle = false;
-  let inDouble = false;
-  let inTemplate = false;
-  let inLineComment = false;
-  let inBlockComment = false;
-  let escaped = false;
-
-  for (let i = openParen; i < combinedSource.length; i += 1) {
-    const ch = combinedSource[i];
-    const next = combinedSource[i + 1];
-
-    if (inLineComment) {
-      if (ch === '\n') {
-        inLineComment = false;
-      }
-      continue;
-    }
-    if (inBlockComment) {
-      if (ch === '*' && next === '/') {
-        inBlockComment = false;
-        i += 1;
-      }
-      continue;
-    }
-    if (inSingle || inDouble || inTemplate) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (ch === '\\') {
-        escaped = true;
-        continue;
-      }
-      if (inSingle && ch === "'") {
-        inSingle = false;
-      } else if (inDouble && ch === '"') {
-        inDouble = false;
-      } else if (inTemplate && ch === '`') {
-        inTemplate = false;
-      }
-      continue;
-    }
-
-    if (ch === '/' && next === '/') {
-      inLineComment = true;
-      i += 1;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      inBlockComment = true;
-      i += 1;
-      continue;
-    }
-    if (ch === "'") {
-      inSingle = true;
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = true;
-      continue;
-    }
-    if (ch === '`') {
-      inTemplate = true;
-      continue;
-    }
-
-    if (ch === '(') {
-      depth += 1;
-    } else if (ch === ')') {
-      depth -= 1;
-      if (depth === 0) {
-        return combinedSource.slice(start, i + 1);
-      }
-    }
-  }
-
-  return combinedSource.slice(start);
+  const found = findNodeSource(combinedSource, channel, (node) => node.type === 'CallExpression'
+    && node.callee.type === 'MemberExpression' && node.callee.object.name === 'ipcMain' && node.callee.property.name === 'handle'
+    && node.arguments[0]?.value === channel);
+  if (!found) throw new Error(`No ipcMain.handle('${channel}') in this source`);
+  return found;
 }
 
 function handlerEnqueuesComputeAction(handlerSource) {
@@ -248,128 +183,17 @@ function handlerEnqueuesComputeAction(handlerSource) {
     || /\baiComputeActionQueue\.enqueue\s*\(/.test(handlerSource);
 }
 
-/**
- * Extract a top-level `function name(...) { ... }` body from renderer app.js.
- * Used only for Phase 0.3 characterization before Pattern B extraction.
- */
+/** The source of the first `function name(...) { ... }`, also one inside another function. Throws when there is none. */
 function extractTopLevelFunctionSource(source, functionName) {
-  // Also matches indented and `async` declarations so service-internal
-  // functions (e.g. runMeetingTranscriptionJob) can be scanned brace-balanced.
-  const pattern = new RegExp(`^[ \\t]*(?:async\\s+)?function ${functionName}\\s*\\(`, 'm');
-  const match = pattern.exec(source);
-  if (!match) {
-    return null;
-  }
-
-  const start = match.index;
-  // Find the BODY brace: the first `{` after the parameter parens balance.
-  // A naive indexOf('{') grabs a destructured-parameter brace (e.g.
-  // `function job({ meetingId })`) and truncates the extraction at the
-  // parameter list, silently weakening any assertion on the body.
-  let openBrace = -1;
-  let parenDepth = 0;
-  for (let i = start; i < source.length; i += 1) {
-    const ch = source[i];
-    if (ch === '(') {
-      parenDepth += 1;
-    } else if (ch === ')') {
-      parenDepth -= 1;
-    } else if (ch === '{' && parenDepth === 0) {
-      openBrace = i;
-      break;
-    }
-  }
-  if (openBrace < 0) {
-    return null;
-  }
-
-  let depth = 0;
-  let inSingle = false;
-  let inDouble = false;
-  let inTemplate = false;
-  let inLineComment = false;
-  let inBlockComment = false;
-  let escaped = false;
-
-  for (let i = openBrace; i < source.length; i += 1) {
-    const ch = source[i];
-    const next = source[i + 1];
-
-    if (inLineComment) {
-      if (ch === '\n') {
-        inLineComment = false;
-      }
-      continue;
-    }
-    if (inBlockComment) {
-      if (ch === '*' && next === '/') {
-        inBlockComment = false;
-        i += 1;
-      }
-      continue;
-    }
-    if (inSingle || inDouble || inTemplate) {
-      if (escaped) {
-        escaped = false;
-        continue;
-      }
-      if (ch === '\\') {
-        escaped = true;
-        continue;
-      }
-      if (inSingle && ch === "'") {
-        inSingle = false;
-      } else if (inDouble && ch === '"') {
-        inDouble = false;
-      } else if (inTemplate && ch === '`') {
-        inTemplate = false;
-      }
-      continue;
-    }
-
-    if (ch === '/' && next === '/') {
-      inLineComment = true;
-      i += 1;
-      continue;
-    }
-    if (ch === '/' && next === '*') {
-      inBlockComment = true;
-      i += 1;
-      continue;
-    }
-    if (ch === "'") {
-      inSingle = true;
-      continue;
-    }
-    if (ch === '"') {
-      inDouble = true;
-      continue;
-    }
-    if (ch === '`') {
-      inTemplate = true;
-      continue;
-    }
-
-    if (ch === '{') {
-      depth += 1;
-    } else if (ch === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        return source.slice(start, i + 1);
-      }
-    }
-  }
-
-  return null;
+  const found = findNodeSource(source, functionName, (node) => node.type === 'FunctionDeclaration' && node.id?.name === functionName);
+  if (!found) throw new Error(`No function ${functionName} in this source`);
+  return found;
 }
 
 function loadExtractedFunctions(appSource, functionNames) {
   const parts = [];
   for (const name of functionNames) {
     const fnSource = extractTopLevelFunctionSource(appSource, name);
-    if (!fnSource) {
-      throw new Error(`Could not extract function ${name} from app.js`);
-    }
     if (/\bdocument\./.test(fnSource) || /\bwindow\./.test(fnSource)) {
       throw new Error(`Refusing to characterize non-pure helper ${name} (touches document/window)`);
     }
@@ -436,6 +260,7 @@ module.exports = {
   extractPreloadListenerChannels,
   extractIpcHandlerSource,
   handlerEnqueuesComputeAction,
+  hasIpcHandler,
   extractTopLevelFunctionSource,
   loadExtractedFunctions,
   toPosix,
