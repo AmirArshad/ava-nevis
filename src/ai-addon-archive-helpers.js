@@ -89,6 +89,11 @@ function parseTarListingLine(line) {
     return null;
   }
 
+  if (text.includes(' link to ')) {
+    // The tar of macOS and Windows lists a hard link as a normal file with this text behind its name.
+    throw new Error('Archive contains an unsupported file type.');
+  }
+
   const mode = text.slice(0, 10);
   const type = mode[0];
   const tokens = text.split(/\s+/);

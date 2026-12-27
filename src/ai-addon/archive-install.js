@@ -140,7 +140,8 @@ function extractTarGzArchiveInWorker(archivePath, destinationDir, options = {}) 
 
 function runTarCommand(args) {
   return new Promise((resolve, reject) => {
-    const tar = spawn(resolvePreferredTarExecutable(), args, { windowsHide: true });
+    // The listing is read by its English month names, and tar writes them in the language of the user.
+    const tar = spawn(resolvePreferredTarExecutable(), args, { windowsHide: true, env: { ...process.env, LC_ALL: 'C' } });
     tar.stdout?.setEncoding?.('utf8');
     tar.stderr?.setEncoding?.('utf8');
     let stdout = '';
