@@ -20,7 +20,7 @@ _fake_pyaudio.paComplete = 1
 sys.modules.setdefault("pyaudiowpatch", _fake_pyaudio)
 
 from backend.audio.swift_audio_capture import SwiftAudioCapture
-from backend.audio.capture_spool_runtime import load_track_pcm_array, load_track_segment_bytes
+from capture_reference import load_track_pcm_array, load_track_segment_bytes
 import backend.audio.macos_recorder as macos_mod
 import backend.audio.windows_recorder as windows_mod
 
@@ -663,7 +663,6 @@ def test_swift_sink_counters_exclude_rejected_chunks():
     capture.audio_sink = sink
     capture.audio_buffer = []
     capture.buffer_lock = threading.Lock()
-    capture._latest_chunk = None
     capture._sink_chunk_count = 0
     capture._sink_sample_count = 0
     capture.first_audio_time = None
@@ -690,7 +689,6 @@ def test_swift_reject_first_chunk_keeps_sink_counters_zero():
     capture.audio_sink = lambda _c: False
     capture.audio_buffer = []
     capture.buffer_lock = threading.Lock()
-    capture._latest_chunk = None
     capture._sink_chunk_count = 0
     capture._sink_sample_count = 0
     capture.first_audio_time = None

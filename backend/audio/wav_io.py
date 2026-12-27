@@ -1,4 +1,4 @@
-"""Shared WAV writing helpers for recorder post-processing."""
+"""Reading the shape of a WAV file."""
 
 from __future__ import annotations
 
@@ -7,40 +7,14 @@ import wave
 from pathlib import Path
 from typing import Dict, Optional, Union
 
-import numpy as np
-
 from .constants import FINAL_CAPTURE_PCM_NAME
 
 PathLike = Union[str, Path]
 
 __all__ = [
     "FINAL_CAPTURE_PCM_NAME",
-    "write_int16_pcm_wav",
     "probe_wav_pcm_geometry",
 ]
-
-
-def write_int16_pcm_wav(
-    path: PathLike,
-    pcm: np.ndarray | bytes,
-    *,
-    channels: int,
-    sample_rate: int,
-    sample_width: int = 2,
-) -> str:
-    """
-    Write already-encoded int16 PCM to a WAV file.
-
-    ``pcm`` may be a flat/interleaved int16 ndarray (Windows mix output) or raw bytes.
-    """
-    output = str(path)
-    frames = pcm.tobytes() if isinstance(pcm, np.ndarray) else pcm
-    with wave.open(output, 'wb') as wf:
-        wf.setnchannels(channels)
-        wf.setsampwidth(sample_width)
-        wf.setframerate(sample_rate)
-        wf.writeframes(frames)
-    return output
 
 
 def probe_wav_pcm_geometry(path: PathLike) -> Optional[Dict[str, int]]:

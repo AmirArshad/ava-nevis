@@ -19,7 +19,7 @@ sys.modules.setdefault("pyaudiowpatch", _fake_pyaudio)
 import backend.audio.windows_recorder as windows_mod
 from backend.audio import track_spool
 from backend.audio.capture_manifest import CaptureManifestCoordinator
-from backend.audio.capture_spool_runtime import load_track_pcm_array
+from capture_reference import load_track_pcm_array
 from backend.audio.track_placement import TrackPlacement
 
 RATE = 1000

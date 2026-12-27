@@ -15,7 +15,7 @@ from windows_sound_system import (
 
 from backend.audio import track_spool
 from backend.audio.capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE
-from backend.audio.capture_spool_runtime import load_track_pcm_array
+from capture_reference import load_track_pcm_array
 from backend.audio.track_placement import PAUSE_SECONDS
 from backend.audio.windows_silent_output import LoopbackPlacement, is_silence
 

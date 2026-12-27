@@ -342,12 +342,6 @@ def _apply_one_sided(frames: np.ndarray, decision: _OneSidedDecision) -> np.ndar
     return np.column_stack([dominant, dominant])
 
 
-def _write_float32_chunk(path: Path, frames: np.ndarray, *, append: bool) -> None:
-    mode = "ab" if append else "wb"
-    with open(path, mode) as handle:
-        handle.write(np.ascontiguousarray(frames, dtype=np.float32).tobytes())
-
-
 def _read_float32_stereo_chunk(source: Any, start_frame: int, frame_count: int) -> np.ndarray:
     if frame_count <= 0:
         return np.zeros((0, 2), dtype=np.float32)

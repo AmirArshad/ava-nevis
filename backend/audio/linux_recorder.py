@@ -34,7 +34,7 @@ from .capture_manifest import (
 from .capture_desktop_mix import alignment_from_start_times, install_live_mix
 from .capture_recovery import recorder_handoff_hook
 from .capture_spool_runtime import with_transcription_selection
-from .compressor import log_recorder_ffmpeg_path, verify_recording_integrity
+from .compressor import log_recorder_ffmpeg_path
 from .constants import (
     DEFAULT_CHANNELS,
     DEFAULT_SAMPLE_RATE,
@@ -1122,9 +1122,6 @@ class LinuxAudioRecorder(SourceLoss, LinuxMonitorWatch):
 
         print("Recording complete!", file=sys.stderr)
 
-    def _verify_recording_integrity(self, file_path):
-        return verify_recording_integrity(file_path)
-
     def get_audio_levels(self):
         mute_ctrl = self._get_mute_controller()
         with self.level_lock:
@@ -1186,8 +1183,6 @@ def main() -> None:
     from .capture_discard import cancel_failure_message
     from .recorder_stdin import (
         RECORDER_STDIN_CANCEL,
-        parse_recorder_stdin_command,
-        parse_recorder_stdin_control,
         resolve_post_exception_capture_action,
     )
 

@@ -32,7 +32,6 @@ from .capture_desktop_mix import (
 )
 from .capture_manifest import (
     CaptureManifestCoordinator,
-    CaptureManifestError,
     MANIFEST_FILENAME,
     VALID_PROCESSING_PROFILES,
     discard_capture_session,
@@ -47,12 +46,10 @@ from .capture_tracks import (  # noqa: F401 - some names are only imported from 
     _accumulate_stereo_stats,
     _apply_one_sided,
     _decide_one_sided,
-    _float_stereo_to_int16_interleaved,
     _normalize_track_to_stereo_file,
     _plan_stereo_enhance_from_stats,
     _profile_requires_native_48k,
     _read_float32_stereo_chunk,
-    _write_float32_chunk,
 )
 from .compressor import compress_and_report, find_decode_fault, look_at_finished_file
 from .constants import (
@@ -63,12 +60,9 @@ from .constants import (
     NORMALIZED_MIC_NAME,
 )
 from .disk_sync import sync_saved_file
-from .macos_stereo_repair import repair_one_sided_stereo
 from .processor import (
     ChannelEnhancePlan,
     apply_stereo_enhance_inplace,
-    downmix_macos_frames_to_stereo,
-    plan_stereo_enhance,
 )
 from .wav_io import probe_wav_pcm_geometry
 from .whole_copy import copy_whole_wav
@@ -643,106 +637,6 @@ def remove_completed_capture(
             (Path(session_dir) / name).unlink(missing_ok=True)
         except OSError:
             pass
-
-
-def reference_windows_v1_process(
-    mic: np.ndarray,
-    desktop: Optional[np.ndarray],
-    *,
-    mic_rate: int,
-    mic_channels: int,
-    desktop_rate: int = TARGET_RATE,
-    desktop_channels: int = 2,
-    mic_volume: float = 1.0,
-    desktop_volume: float = 1.0,
-    mic_boost: float = MIC_BOOST_LINEAR,
-) -> np.ndarray:
-    """Whole-array Windows profile used only for characterization fixtures."""
-    from .processor import enhance_microphone, mix_audio, mono_to_stereo, resample, downmix_to_stereo, align_audio_lengths
-
-    mic_i16 = mic
-    if mic.dtype != np.int16:
-        mic_i16 = np.clip(mic * 32767.0, -32768, 32767).astype(np.int16).reshape(-1)
-
-    if mic_rate != TARGET_RATE:
-        mic_i16 = resample(
-            mic_i16, mic_rate, TARGET_RATE, num_channels=mic_channels, quality="HQ"
-        )
-    if mic_channels > 2:
-        mic_i16 = downmix_to_stereo(mic_i16, mic_channels)
-    elif mic_channels == 1:
-        mic_i16 = mono_to_stereo(mic_i16)
-
-    mic_i16 = enhance_microphone(mic_i16, TARGET_RATE, 2)
-
-    if desktop is None or desktop.size == 0:
-        return mic_i16
-
-    desk_i16 = desktop
-    if desktop.dtype != np.int16:
-        desk_i16 = np.clip(desktop * 32767.0, -32768, 32767).astype(np.int16).reshape(-1)
-    if desktop_rate != TARGET_RATE:
-        desk_i16 = resample(desk_i16, desktop_rate, TARGET_RATE, num_channels=desktop_channels)
-    if desktop_channels > 2:
-        desk_i16 = downmix_to_stereo(desk_i16, desktop_channels)
-    elif desktop_channels == 1:
-        desk_i16 = mono_to_stereo(desk_i16)
-
-    mic_i16, desk_i16 = align_audio_lengths(mic_i16, desk_i16)
-    return mix_audio(
-        mic_i16,
-        desk_i16,
-        mic_volume=mic_volume,
-        desktop_volume=desktop_volume,
-        mic_boost=mic_boost,
-    )
-
-
-def reference_macos_v1_process(
-    mic: np.ndarray,
-    desktop: Optional[np.ndarray],
-    *,
-    mic_channels: int,
-    desktop_channels: int = 2,
-    mic_volume: float = 1.0,
-    desktop_volume: float = 1.0,
-    mic_boost: float = MIC_BOOST_LINEAR,
-) -> np.ndarray:
-    """Whole-array macOS profile used only for characterization fixtures."""
-    mic_f = np.asarray(mic, dtype=np.float32)
-    if mic_f.ndim == 1:
-        mic_f = mic_f.reshape(-1, mic_channels)
-    mic_f = downmix_macos_frames_to_stereo(mic_f, mic_channels)
-
-    if desktop is None or desktop.size == 0:
-        final = repair_one_sided_stereo(mic_f, "microphone")
-        final = final * mic_volume
-    else:
-        desk_f = np.asarray(desktop, dtype=np.float32)
-        if desk_f.ndim == 1:
-            desk_f = desk_f.reshape(-1, desktop_channels)
-        desk_f = downmix_macos_frames_to_stereo(desk_f, desktop_channels)
-        mic_f = repair_one_sided_stereo(mic_f, "microphone")
-        desk_f = repair_one_sided_stereo(desk_f, "desktop")
-        target = max(len(mic_f), len(desk_f))
-        if len(mic_f) < target:
-            mic_f = np.concatenate(
-                [mic_f, np.zeros((target - len(mic_f), 2), dtype=np.float32)], axis=0
-            )
-        if len(desk_f) < target:
-            desk_f = np.concatenate(
-                [desk_f, np.zeros((target - len(desk_f), 2), dtype=np.float32)], axis=0
-            )
-        final = mic_f * (mic_volume * mic_boost)
-        final = final + desk_f * desktop_volume
-        max_val = max(abs(float(final.min())), abs(float(final.max()))) if final.size else 0.0
-        if max_val > 1.0:
-            final = final * 0.85
-            np.tanh(final, out=final)
-
-    left_plan, right_plan = plan_stereo_enhance(final)
-    apply_stereo_enhance_inplace(final, left_plan, right_plan)
-    return _float_stereo_to_int16_interleaved(final)
 
 
 FINALIZE_STAGE_NAMES = (

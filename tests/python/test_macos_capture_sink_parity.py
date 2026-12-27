@@ -24,7 +24,6 @@ def test_swift_ingest_sink_mode_keeps_float32_and_skips_session_buffer():
     capture.audio_sink = sink
     capture.audio_buffer = []
     capture.buffer_lock = threading.Lock()
-    capture._latest_chunk = None
     capture._sink_chunk_count = 0
     capture._sink_sample_count = 0
     capture.first_audio_time = None
@@ -47,8 +46,7 @@ def test_swift_ingest_sink_mode_keeps_float32_and_skips_session_buffer():
     assert chunks[0].dtype == np.float32
     assert chunks[0].shape == (8, 2)
     assert capture._sink_sample_count == 8
-    assert capture.latest_audio_chunk is not None
-    assert np.allclose(capture.latest_audio_chunk, payload)
+    assert np.allclose(chunks[0], payload)
 
 
 def test_swift_ingest_sink_rejection_sets_helper_error_event():
@@ -57,7 +55,6 @@ def test_swift_ingest_sink_rejection_sets_helper_error_event():
     capture.audio_sink = lambda _chunk: False
     capture.audio_buffer = []
     capture.buffer_lock = threading.Lock()
-    capture._latest_chunk = None
     capture._sink_chunk_count = 0
     capture._sink_sample_count = 0
     capture.first_audio_time = None

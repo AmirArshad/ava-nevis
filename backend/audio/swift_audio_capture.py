@@ -191,7 +191,6 @@ class SwiftAudioCapture:
         self._stop_requested = False
         self.audio_buffer: list = []
         self.buffer_lock = threading.Lock()
-        self._latest_chunk: Optional[np.ndarray] = None
         self._sink_chunk_count = 0
         self._sink_sample_count = 0
 
@@ -1005,7 +1004,6 @@ class SwiftAudioCapture:
             self.read_chunk_count += 1
             self.read_sample_count += len(audio_data)
             self.read_peak_level = max(self.read_peak_level, chunk_peak)
-            self._latest_chunk = audio_data
 
             if self.audio_sink is None:
                 self.audio_buffer.append(audio_data)
@@ -1027,11 +1025,6 @@ class SwiftAudioCapture:
                 self._sink_chunk_count += 1
                 self._sink_sample_count += len(audio_data)
         return True
-
-    @property
-    def latest_audio_chunk(self) -> Optional[np.ndarray]:
-        with self.buffer_lock:
-            return None if self._latest_chunk is None else self._latest_chunk
 
     def drain_warnings(self) -> list[dict]:
         """Return and clear any queued helper warnings."""

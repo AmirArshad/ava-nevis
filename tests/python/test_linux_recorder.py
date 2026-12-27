@@ -272,7 +272,7 @@ def _patch_finalize_io(monkeypatch):
     staying runnable on hosts without ffmpeg.
     """
     import backend.audio.streaming_post_processor as spp
-    from backend.audio.wav_io import write_int16_pcm_wav
+    from capture_reference import write_int16_pcm_wav
 
     def fake_finalize_ffmpeg(*, ffmpeg_path, output_path, frame_iter, sample_rate=48000):
         frames = [chunk for chunk in frame_iter if chunk.size]

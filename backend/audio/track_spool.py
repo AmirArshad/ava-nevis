@@ -161,8 +161,6 @@ class TrackSpool:
         self._current_segment_bytes = 0
         self._handle_dirty = False
         self._segment_index = 0
-        # Advances only when committedFrames increase (or forced commit).
-        self._last_commit_advance_at = self._clock()
         # Advances on every executed flush — used for interval_due so idle tracks
         # do not fsync+rewrite the manifest on every Empty poll.
         self._last_flush_at = self._clock()
@@ -600,7 +598,6 @@ class TrackSpool:
             self._handle_dirty = False
 
         with self._commit_lock:
-            previous = self._committed_frames
             segments_snapshot = list(self._segments)
             try:
                 self._coordinator.commit_track(
@@ -616,5 +613,3 @@ class TrackSpool:
             self._committed_frames = self._written_frames
             self._committed_segments = segments_snapshot
             self._last_flush_at = self._clock()
-            if self._committed_frames != previous or force:
-                self._last_commit_advance_at = self._last_flush_at

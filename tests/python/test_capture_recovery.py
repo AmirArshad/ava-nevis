@@ -82,7 +82,7 @@ def _build_interrupted_session(
 
 def _patch_finalize_io(monkeypatch):
     def fake_finalize_ffmpeg(*, ffmpeg_path, output_path, frame_iter, sample_rate=48000):
-        from backend.audio.wav_io import write_int16_pcm_wav
+        from capture_reference import write_int16_pcm_wav
 
         frames = [chunk for chunk in frame_iter if chunk.size]
         audio = np.concatenate(frames, axis=0) if frames else np.zeros((0, 2), dtype=np.float32)

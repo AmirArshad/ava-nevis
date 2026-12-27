@@ -277,6 +277,5 @@ test('source_mute_changed stdout event parses as structured event without spammi
     const source = readUtf8(filePath);
     assert.match(source, /def set_source_muted/);
     assert.match(source, /source_mute_changed/);
-    assert.match(source, /parse_recorder_stdin_control/);
   }
 });

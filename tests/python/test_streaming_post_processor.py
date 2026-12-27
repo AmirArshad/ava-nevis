@@ -19,11 +19,15 @@ from backend.audio.processor import (
 from backend.audio.streaming_post_processor import (
     TrackFrameReader,
     finalize_capture,
-    reference_macos_v1_process,
-    reference_windows_v1_process,
     _stream_final_wav_via_ffmpeg,
 )
-from backend.audio.wav_io import probe_wav_pcm_geometry, write_int16_pcm_wav
+from backend.audio.wav_io import probe_wav_pcm_geometry
+from capture_reference import (
+    reference_macos_v1_process,
+    reference_windows_v1_process,
+    write_float32_chunk,
+    write_int16_pcm_wav,
+)
 import backend.audio.capture_tracks as capture_tracks
 import backend.audio.streaming_post_processor as spp
 
@@ -793,8 +797,8 @@ def test_windows_enhance_skips_alignment_silence(tmp_path):
     desk = np.full((200, 2), 0.05, dtype=np.float32)
     mic_path = tmp_path / "norm_mic.f32"
     desk_path = tmp_path / "norm_desk.f32"
-    spp._write_float32_chunk(mic_path, mic, append=False)
-    spp._write_float32_chunk(desk_path, desk, append=False)
+    write_float32_chunk(mic_path, mic, append=False)
+    write_float32_chunk(desk_path, desk, append=False)
     left = plan_channel_enhance(mic[:, 0])
     right = plan_channel_enhance(mic[:, 1])
     assert abs(left.mean - 0.2) < 1e-5
@@ -981,8 +985,8 @@ def test_aligned_mix_opens_each_normalized_input_once_per_pass(tmp_path, monkeyp
 
     mic_path = tmp_path / "mic.f32"
     desk_path = tmp_path / "desk.f32"
-    spp._write_float32_chunk(mic_path, np.full((65, 2), 0.1, dtype=np.float32), append=False)
-    spp._write_float32_chunk(desk_path, np.full((65, 2), 0.2, dtype=np.float32), append=False)
+    write_float32_chunk(mic_path, np.full((65, 2), 0.1, dtype=np.float32), append=False)
+    write_float32_chunk(desk_path, np.full((65, 2), 0.2, dtype=np.float32), append=False)
     real_open = open
     open_counts = {mic_path: 0, desk_path: 0}
 

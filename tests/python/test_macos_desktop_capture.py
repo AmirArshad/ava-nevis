@@ -1,6 +1,7 @@
 import backend.audio.macos_recorder as macos_recorder_module
 import backend.audio.swift_audio_capture as swift_capture_module
 import backend.check_permissions as check_permissions_module
+from backend.audio.macos_stereo_repair import repair_one_sided_stereo
 from pathlib import Path
 from types import SimpleNamespace
 import subprocess
@@ -467,7 +468,7 @@ def test_macos_one_sided_stereo_repair_preserves_mono_transcription_energy():
         np.zeros(4, dtype=np.float64),
     ])
 
-    repaired = macos_recorder_module._repair_one_sided_stereo(audio, 'desktop')
+    repaired = repair_one_sided_stereo(audio, 'desktop')
 
     assert np.allclose(repaired[:, 0], audio[:, 0])
     assert np.allclose(repaired[:, 1], audio[:, 0])
@@ -481,7 +482,7 @@ def test_macos_one_sided_stereo_repair_keeps_balanced_stereo_unchanged():
         np.array([0.1, -0.4, 0.4, -0.2], dtype=np.float64),
     ])
 
-    repaired = macos_recorder_module._repair_one_sided_stereo(audio, 'desktop')
+    repaired = repair_one_sided_stereo(audio, 'desktop')
 
     assert np.allclose(repaired, audio)
 
@@ -494,7 +495,7 @@ def test_macos_one_sided_stereo_repair_preserves_float32_desktop_frames():
         np.zeros(4, dtype=np.float32),
     ])
 
-    repaired = macos_recorder_module._repair_one_sided_stereo(audio, 'desktop')
+    repaired = repair_one_sided_stereo(audio, 'desktop')
 
     assert repaired.dtype == np.float32
     assert np.allclose(repaired[:, 0], audio[:, 0])
@@ -509,7 +510,7 @@ def test_macos_one_sided_stereo_repair_keeps_balanced_float32_unchanged():
         np.array([0.1, -0.4, 0.4, -0.2], dtype=np.float32),
     ])
 
-    repaired = macos_recorder_module._repair_one_sided_stereo(audio, 'desktop')
+    repaired = repair_one_sided_stereo(audio, 'desktop')
 
     assert repaired.dtype == np.float32
     assert np.allclose(repaired, audio)

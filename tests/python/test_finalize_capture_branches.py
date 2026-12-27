@@ -29,7 +29,7 @@ from backend.audio.constants import (
     NORMALIZED_DESKTOP_NAME,
     NORMALIZED_MIC_NAME,
 )
-from backend.audio.wav_io import write_int16_pcm_wav
+from capture_reference import write_int16_pcm_wav
 
 FRAMES = 4800
 MIC, DESKTOP = "mic_0000.pcm.part", "desktop_0000.pcm.part"

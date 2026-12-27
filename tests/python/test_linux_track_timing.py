@@ -21,7 +21,7 @@ import pytest
 import backend.audio.linux_recorder as linux_mod
 from backend.audio.capture_hold import NOT_HELD, CaptureHold
 from backend.audio.capture_recovery import recover_capture
-from backend.audio.capture_spool_runtime import load_track_pcm_array
+from capture_reference import load_track_pcm_array
 from backend.audio.track_spool import TrackSpool
 from test_linux_recorder import (
     MIC_ID, MIC_NAME, MONITOR_ID, MONITOR_NAME, FakePulse, _patch_finalize_io, _stdout_payloads, _wait_until,

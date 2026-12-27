@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from pathlib import Path
 from typing import Any, Optional
 
-from .compressor import log_recorder_ffmpeg_path, verify_recording_integrity
+from .compressor import log_recorder_ffmpeg_path
 from .audio_arrival import ArrivalWatch
 from .capture_hold import NOT_HELD, CaptureHold
 from .capture_manifest import (
@@ -39,7 +39,6 @@ from .macos_desktop_diagnostics import (
     format_desktop_diagnostics_summary,
 )
 from .macos_pcm import _compute_subsampled_peak, _float32_to_pcm_bytes
-from .macos_stereo_repair import repair_one_sided_stereo
 from .recorder_cli import (
     add_capture_arguments,
     exit_after_failed_start,
@@ -53,9 +52,6 @@ from .recorder_temp_paths import (
     promote_recorder_temp_to_wav,
 )
 from . import recorder_stdout as _recorder_stdout
-
-# Re-export for characterization tests that import macos_recorder._repair_one_sided_stereo
-_repair_one_sided_stereo = repair_one_sided_stereo
 
 # Desktop helper ready budget must cover Gatekeeper + first TCC registration.
 # Outer wait exceeds the inner Swift ready wait so a boundary race still surfaces
@@ -264,7 +260,6 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
         # PRODUCTION FIX: In the real app, the 3-second countdown handles warm-up
         # so we can skip preroll entirely. For direct API usage (tests), we still need it.
         self.preroll_seconds = 1.5 if preroll_seconds is None else preroll_seconds
-        self.preroll_frames = int(self.preroll_seconds * sample_rate / chunk_size)
 
         # Time-based synchronization - SINGLE reference point set at recording start
         # Both streams use the same reference to ensure they stay in sync
@@ -1045,18 +1040,6 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
 
         return getattr(self.desktop_capture, 'last_audio_time', None)
 
-    def _verify_recording_integrity(self, file_path):
-        """
-        Verify the recording file is valid and playable.
-
-        Uses ffprobe to check file integrity.
-
-        Returns:
-            True if file is valid, False otherwise.
-        """
-        return verify_recording_integrity(file_path)
-
-
 # CLI interface (same as Windows for consistency)
 def main():
     """CLI for the macOS audio recorder."""
@@ -1110,8 +1093,6 @@ def main():
     from .capture_discard import cancel_failure_message
     from .recorder_stdin import (
         RECORDER_STDIN_CANCEL,
-        parse_recorder_stdin_command,
-        parse_recorder_stdin_control,
         resolve_post_exception_capture_action,
     )
 

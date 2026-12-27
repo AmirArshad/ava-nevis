@@ -1232,8 +1232,6 @@ def main():
     from .capture_discard import cancel_failure_message
     from .recorder_stdin import (
         RECORDER_STDIN_CANCEL,
-        parse_recorder_stdin_command,
-        parse_recorder_stdin_control,
         resolve_post_exception_capture_action,
     )
 
