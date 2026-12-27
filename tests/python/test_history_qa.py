@@ -1141,6 +1141,16 @@ def test_targeted_diversity_cap_prevents_noisy_recording_from_crowding_others(tm
     assert represented_ids == {"m_noisy", "m_other_1", "m_other_2", "m_other_3", "m_other_4"}
 
 
+@pytest.mark.parametrize(("length", "status"), [(200, "answered"), (201, "verification_failed")])
+def test_only_a_short_line_can_introduce_a_list_without_a_source(length, status):
+    evidence = [{"evidenceId": "E1", "meetingId": "m1", "meetingTitle": "Planning"}]
+    line = "The budget was approved by all of them ".ljust(length - 1, "x") + ":"
+    assert len(line) == length
+    answer = f"{line}\n\n- Ship it [E1]."
+    verified = verify_grounded_response(json.dumps({"answerMarkdown": answer}), evidence)
+    assert (line in verified["answerMarkdown"]) is (status == "answered")
+
+
 def test_citation_verifier_preserves_indentation_bold_leadins_nested_lists_and_short_tables():
     evidence = [
         {"evidenceId": "E1", "meetingId": "m1", "meetingTitle": "Planning"},
