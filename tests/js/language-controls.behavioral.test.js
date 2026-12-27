@@ -114,6 +114,58 @@ test('Prepare summary offers a different model for one summary, leaving settings
   assert.equal(await next, null);
 });
 
+test('the summary language is saved from Settings and from the set-up, and an unticked language is gone', () => {
+  const loaded = loadRendererPage();
+  const { page, set, byId } = loaded;
+  const { list, check } = picker(loaded, 'settings-language-picker');
+  set({ transcriptionEnginePreferences: page.transcriptionEngineHelpers.normalizeTranscriptionEnginePreferences({}) });
+  page.renderTranscriptionEngineSettings = () => {};
+  page.setupLanguageSettings();
+  const inSettings = byId('settings-summary-language');
+  inSettings.value = 'fa';
+  inSettings.onchange({ target: inSettings });
+  assert.equal(page.loadSettings().summaryLanguage, 'fa');
+
+  byId('settings-languages-toggle').onclick();
+  check('it');
+  check('fa');
+  const box = list.querySelectorAll('input').find((item) => item.value === 'it');
+  box.checked = false;
+  box.fire('change');
+  assert.deepEqual(plain(page.loadSettings().recordingLanguages), ['fa']);
+
+  let draws = 0;
+  page.renderOnboardingWizard = () => { draws += 1; };
+  page.summaryLibrary = () => ({ defaultModelId: null, models: [] });
+  const field = page.document.createElement('div');
+  field.append(byId('onboarding-summary-model-picker'));
+  const model = byId('onboarding-summary-model-picker');
+  page.renderSetupModelChoice({ modelOptions: [], selectedModelId: '', showModelPicker: true, showSetupButton: true, isBusy: false });
+  const inSetup = byId('onboarding-summary-language');
+  assert.equal(inSetup.value, 'fa', 'it starts with the saved one');
+  inSetup.value = 'it';
+  inSetup.onchange();
+  assert.deepEqual([page.loadSettings().summaryLanguage, inSettings.value, draws], ['it', 'it', 1]);
+  model.value = 'Large';
+  model.onchange();
+  assert.deepEqual([loaded.run('onboardingSelectedSummaryModelId'), draws], ['Large', 2]);
+});
+
+test('the set-up that is opened again keeps the saved languages, whatever the computer speaks', async () => {
+  for (const saved of [['fa', 'en'], []]) {
+    const loaded = loadRendererPage({ electronAPI: { getSystemInfo: async () => ({ systemLanguages: ['it-IT'] }) } });
+    const { page, set, run } = loaded;
+    const { list } = picker(loaded, 'onboarding-language-picker');
+    page.saveSettings({ recordingLanguages: saved });
+    set({ onboardingWizardOpen: true, onboardingWizardSteps: [{}], onboardingWizardStepIndex: 0 });
+    page.renderOnboardingWizard = () => {};
+    page.beginSetupLanguages();
+    await settle();
+    assert.deepEqual(plain(run('setupLanguageDraft.codes')).sort(), [...saved].sort());
+    assert.deepEqual(list.querySelectorAll('input').filter((box) => box.checked).map((box) => box.value).sort(), [...saved].sort());
+  }
+});
+
 test('typing Farsi selects Persian without changing the visible names or order', () => {
   const { page, byId } = loadRendererPage({ globals: { Event: class {} } });
   const select = byId('settings-summary-language');

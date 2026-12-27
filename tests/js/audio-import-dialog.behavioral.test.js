@@ -230,6 +230,55 @@ test('the import buttons name audio and video, without a list of types', () => {
   }
 });
 
+test('the language and tag of this import go to main, and Settings keeps its own', async () => {
+  const { part, calls, submit, run } = await open({ start: [{ success: true, meeting: { id: 5 } }], language: 'en' });
+  part('language').value = 'it';
+  part('language').fire('change');
+  part('tag').value = 'lecture';
+  await submit();
+  const [, request] = calls.find(([name]) => name === 'start');
+  assert.deepEqual([request.language, request.transcriptionSelection.language, request.tag], ['it', 'it', 'lecture']);
+  assert.equal(run('transcriptionEnginePreferences.transcriptionLanguage'), 'en');
+});
+
+test('Cancel tells main while the audio is prepared, and the window stays until it has answered and while it is saved', async () => {
+  const cancels = (calls) => calls.filter((call) => call === 'cancel').length;
+  const shut = ({ part }) => part('modal').classList.contains('hidden');
+  const reply = later();
+  const preparing = await open({ start: [reply.promise] });
+  await preparing.submit();
+  await preparing.press('cancel');
+  await preparing.press('close');
+  assert.deepEqual([cancels(preparing.calls), shut(preparing)], [1, false]);
+  await reply.answer({ success: false, code: 'IMPORT_CANCELLED' });
+  assert.equal(shut(preparing), true);
+
+  const saving = await open({ start: [later().promise] });
+  await saving.submit();
+  saving.push.progress({ phase: 'saving' });
+  await saving.press('cancel');
+  await saving.press('close');
+  assert.deepEqual([cancels(saving.calls), shut(saving)], [0, false]);
+
+  // Main holds the chosen file until it is told that nobody imports it.
+  const chosen = await open();
+  await chosen.press('cancel');
+  assert.deepEqual([cancels(chosen.calls), shut(chosen)], [1, true]);
+});
+
+test('another file after an error keeps the language and tag that were chosen', async () => {
+  const { part, press, submit, calls } = await open({ files: [AUDIO, VIDEO], start: [{ success: false, code: 'IMPORT_UNSUPPORTED_TYPE' }, { success: true, meeting: { id: 5 } }] });
+  part('language').value = 'it';
+  part('language').fire('change');
+  part('tag').value = 'lecture';
+  await submit();
+  assert.equal(part('retry').textContent, 'Choose another file');
+  await press('retry');
+  assert.deepEqual([part('name').title, part('language').value, part('tag').value], ['holiday.mp4', 'it', 'lecture']);
+  await submit();
+  assert.deepEqual(calls.filter(([name]) => name === 'start').map(([, { language, tag }]) => [language, tag]), [['it', 'lecture'], ['it', 'lecture']]);
+});
+
 test('the window is named for audio and video, and says what happens to the file that was chosen', async () => {
   for (const [file, sentence] of [[VIDEO, VIDEO_LINE], [AUDIO, AUDIO_LINE], [{ success: true, name: 'talk.mp3' }, AUDIO_LINE]]) {
     const { part, line } = await open({ files: [file] });

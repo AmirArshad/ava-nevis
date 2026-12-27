@@ -829,3 +829,29 @@ test('the mic test follows the shown microphone when the system has another defa
   assert.deepEqual(target([nowDefault('Default - Webcam'), usb]), ['label', 'usb-1']);
   assert.deepEqual(target([nowDefault('Default - Webcam')]), ['default', 'default'], 'without a match by name it stays the default');
 });
+
+test('a part of a name that fits several microphones chooses none of them', () => {
+  const target = (labels) => resolveMicPreflightTarget({
+    selectedMicId: 'opaque-1', selectedMicLabel: 'USB Audio', isSystemDefault: false,
+    browserAudioInputs: labels.map((label, index) => ({ kind: 'audioinput', deviceId: `d${index}`, label })),
+  });
+  const one = target(['USB Audio Front', 'Built-in']);
+  assert.deepEqual([one.match, one.matchedDeviceId], [MIC_PREFLIGHT_MATCH.LABEL, 'd0']);
+  const two = target(['USB Audio Front', 'USB Audio Rear']);
+  assert.deepEqual([two.match, two.matchedDeviceId], [MIC_PREFLIGHT_MATCH.FALLBACK, null]);
+});
+
+test('a microphone that is not allowed is told as that, and another error as a general one', async () => {
+  for (const [name, message] of [
+    ['NotAllowedError', 'Microphone blocked · Allow access in system settings'],
+    ['PermissionDeniedError', 'Microphone blocked · Allow access in system settings'],
+    ['NotReadableError', 'Microphone unavailable · Try again'],
+  ]) {
+    const controller = createMicPreflightController({
+      enumerateDevices: async () => [], createAudioContext: () => ({}), setTimer: () => 1, clearTimer() {},
+      getUserMedia: async () => { throw Object.assign(new Error('refused'), { name }); },
+    });
+    await controller.start({ captureMode: 'mic-only', selectedMicId: '1', selectedMicLabel: 'USB Mic', isSystemDefault: false });
+    assert.deepEqual([controller.getState().state, controller.getState().message], [MIC_PREFLIGHT_STATES.ERROR, message], name);
+  }
+});
