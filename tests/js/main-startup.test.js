@@ -86,10 +86,25 @@ function checkQuit({ quit, askedForStorageWork }) {
   }, 'quit has to wait for the AI work, then quit once, then go through');
 }
 
+function checkStayingOpen({ resumes }) {
+  assert.deepEqual(resumes, {
+    withoutQuit: [],
+    quitCancelled: [{ reason: 'quit-cancelled', quitting: false }],
+  }, 'waiting transcriptions go on once after a quit that was cancelled');
+}
+
+function checkSystemInfo({ systemInfo, errors }) {
+  assert.deepEqual(errors, []);
+  assert.equal(systemInfo.python, 'unavailable', 'a Python that could not start gives an answer');
+  assert.equal(systemInfo.app, '0.0.0');
+}
+
 test('main.js starts, registers every channel, opens the window and waits for AI work before it quits', async (t) => {
   const report = await startMain(t);
   checkStartup(report);
   checkQuit(report);
+  checkStayingOpen(report);
+  checkSystemInfo(report);
 });
 
 const BROKEN = [
@@ -98,6 +113,7 @@ const BROKEN = [
   ['a service used before it exists', checkStartup, 'ensureUpdaterService: () => ensureUpdaterService(),', 'ensureUpdaterService,'],
   ['a wrong folder for the window', checkStartup, 'dirname: __dirname', "dirname: path.join(__dirname, 'main')", '= createAppWindow({'],
   ['a copy of the app state in the quit code', checkQuit, '  appState, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, sendToRenderer,', '  appState: { ...appState }, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, sendToRenderer,'],
+  ['no resume after a cancelled quit', checkStayingOpen, "onQuitCancelled: () => resumeWaitingTranscriptions('quit-cancelled'),", 'onQuitCancelled: () => {},'],
   ['a forwarded call that drops its promise', checkQuit, 'stopForQuit: () => storageExportService.stopForQuit(),', 'stopForQuit: () => { storageExportService.stopForQuit(); },'],
   ['a quit that does not wait for a delete', checkQuit, 'whenSettled: () => libraryActions.whenSettled(),', 'whenSettled: () => { libraryActions.whenSettled(); },'],
   ['a quit that does not wait for a title that is being saved', checkQuit, 'libraryChanges', '', '} = createQuitDrain({'],

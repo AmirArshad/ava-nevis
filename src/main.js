@@ -1308,11 +1308,17 @@ ipcMain.handle('get-system-info', async (event) => {
       resolve(describe(version));
     };
 
-    python.stdout.on('data', (data) => {
+    python.on('error', (error) => {
+      console.warn('Python version unavailable:', error.message);
+      finish('unavailable');
+    });
+
+    // A process that could not start has no streams.
+    python.stdout?.on('data', (data) => {
       pythonVersion += data.toString();
     });
 
-    python.stderr.on('data', (data) => {
+    python.stderr?.on('data', (data) => {
       pythonVersion += data.toString();
     });
 
@@ -1322,10 +1328,6 @@ ipcMain.handle('get-system-info', async (event) => {
         appState.cachedPythonVersionOutput = trimmed;
       }
       finish(trimmed.replace('Python ', '').trim() || 'unavailable');
-    });
-    python.on('error', (error) => {
-      console.warn('Python version unavailable:', error.message);
-      finish('unavailable');
     });
   });
 });

@@ -22,7 +22,7 @@ const mainFactoryDir = path.join(path.dirname(mainFile), 'main') + path.sep;
 process.resourcesPath = path.join(home, 'resources');
 
 const handlers = new Map();
-const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, errors: [] };
+const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, systemInfo: null, errors: [] };
 const REFUSAL = 'Untrusted IPC sender.';
 const appEvents = new EventEmitter();
 let quitCalls = 0;
@@ -108,18 +108,20 @@ const electron = {
   net: stub({ fetch: async () => { throw new Error('no network in this test'); } }),
 };
 
+let noFileHandles = false;
 /** Every command fails as if the program were not installed. */
 function failedChild(...args) {
   const child = new EventEmitter();
   const error = Object.assign(new Error('no processes in this test'), { code: 'ENOENT' });
-  Object.assign(child, {
+  // Without file handles Node gives a child that has no streams.
+  Object.assign(child, noFileHandles ? { kill: () => false } : {
     stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), exitCode: null, kill: () => true,
   });
   const callback = args.find((item) => typeof item === 'function');
   setImmediate(() => {
     if (callback) callback(error, '', '');
     if (child.listenerCount('error') > 0) child.emit('error', error);
-    child.emit('close', 1, null);
+    if (!noFileHandles) child.emit('close', 1, null);
   });
   return child;
 }
@@ -137,7 +139,12 @@ function heldWait(name) {
   // Several are held at the same time, so a call alone proves nothing: somebody has to wait for the result.
   return () => ({ then: (...handlers) => { waits[name].waitedFor = true; return promise.then(...handlers); } });
 }
+const quitCode = {};
+const resumes = [];
 const serviceOverrides = {
+  createTranscriptionService: {
+    resumePendingTranscriptions: async ({ reason }) => { resumes.push({ reason, quitting: quitCode.isQuitCommitted() }); },
+  },
   createAiAddonIpc: { hasInFlightAiAddonSetup: () => true },
   createAudioImportService: { drain: heldWait('audioImport') },
   createLibraryActions: { whenSettled: heldWait('libraryAction') },
@@ -168,6 +175,7 @@ function wrapFactories(exported) {
         args[last] = watchContext(name, args[last]);
       }
       const service = factory(...args);
+      if (name === 'createQuitDrain') Object.assign(quitCode, service);
       return serviceOverrides[name] ? Object.assign(service, serviceOverrides[name]) : service;
     };
   }
@@ -202,6 +210,22 @@ async function run() {
     ]);
     if (refusal !== REFUSAL) report.answeredStranger.push(`${channel}: ${refusal}`);
   }
+
+  noFileHandles = true;
+  report.systemInfo = await handlers.get('get-system-info')({ sender: BrowserWindow.all[0].webContents });
+  noFileHandles = false;
+
+  // The app stays open: once without a quit under way, then after a quit that was cancelled.
+  const resumesAfter = async (step) => {
+    resumes.length = 0;
+    step();
+    await settle();
+    return [...resumes];
+  };
+  report.resumes = {
+    withoutQuit: await resumesAfter(() => quitCode.clearQuitCommitted()),
+    quitCancelled: await resumesAfter(() => { quitCode.markQuitCommitted(); quitCode.clearQuitCommitted(); quitCode.clearQuitCommitted(); }),
+  };
 
   const requestQuit = async () => {
     let prevented = false;
