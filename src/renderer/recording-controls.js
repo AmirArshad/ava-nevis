@@ -261,26 +261,30 @@ async function toggleRecordingSourceMute(source) {
       activeDesktopDegraded = true;
       activeRecordingMutedSources = { ...activeRecordingMutedSources, desktop: false };
     }
-    const label = source === 'mic' ? 'microphone' : 'desktop audio';
-    addLog(
-      `Could not update ${label} mute: ${result?.message || 'request rejected'}`,
-      'warning',
-    );
+    tellMuteFailed(source, nextMuted, result?.message || '');
   } catch (error) {
     if (activeRecordingSessionId !== sessionId || recordingState !== 'recording') {
       return;
     }
-    const label = source === 'mic' ? 'microphone' : 'desktop audio';
-    addLog(
-      `Could not update ${label} mute: ${error?.message || error}`,
-      'warning',
-    );
+    tellMuteFailed(source, nextMuted, stripIpcErrorPrefix(String(error?.message || error)));
   } finally {
     if (activeRecordingSessionId === sessionId && muteToggleInFlight[source]) {
       muteToggleInFlight[source] = false;
       syncSourceMuteControlsUI();
     }
   }
+}
+
+/** Main refused a mute or did not answer. The button jumps back, and that alone could be missed. */
+function tellMuteFailed(source, muted, reason) {
+  const name = source === 'mic' ? 'The microphone' : 'Desktop audio';
+  if (source === 'desktop' && activeDesktopDegraded) {
+    setTranscriptMessage('Desktop audio is no longer being recorded.', true, reason);
+    return;
+  }
+  setTranscriptMessage(muted
+    ? `${name} could not be muted and may still be recorded. Try again.`
+    : `${name} could not be unmuted and may still be silent. Try again.`, true, reason);
 }
 
 function setPausedWarning(shown) {
@@ -304,6 +308,7 @@ function setRecordingState(state) {
     frozenPresenceElapsedText = null;
     resetActiveRecordingMuteState();
     stopTimer();
+    stopRecordingPresencePoll();
     if (timer) {
       timer.textContent = '00:00';
     }
@@ -345,7 +350,7 @@ function updateRecordingPresenceUI(elapsedTextOverride = null) {
       // so hydration does not invent a cosmetic 00:00.
       elapsedText = frozenPresenceElapsedText || null;
     } else if (recordingState === 'recording' && Number.isFinite(recordingStartTime)) {
-      elapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
+      elapsedText = formatElapsedDuration(getRecordingElapsedMs() / 1000);
     } else if (recordingState === 'recording') {
       elapsedText = '00:00';
     } else {
@@ -368,7 +373,8 @@ function updateRecordingPresenceUI(elapsedTextOverride = null) {
   if (view.modifier === 'recording-muted') {
     recordingPresenceEl.classList.add('is-all-muted');
   }
-  if (recordingPresenceLabel) {
+  // It is a live region, and this runs every second.
+  if (recordingPresenceLabel && recordingPresenceLabel.textContent !== view.label) {
     recordingPresenceLabel.textContent = view.label;
   }
   if (recordingPresenceTime) {
@@ -562,12 +568,28 @@ function updateControlsState() {
   }
 }
 
+/** When the page learned the start of the running recording: its length then, and a clock that nobody can set. */
+let recordingClock = null;
+
+/** How long the recording runs. A computer clock that is set meanwhile does not change it. */
+function getRecordingElapsedMs() {
+  if (!Number.isFinite(recordingStartTime)) return 0;
+  if (recordingClock?.startedAt !== recordingStartTime) {
+    recordingClock = { startedAt: recordingStartTime, elapsedMs: Math.max(0, Date.now() - recordingStartTime), at: performance.now() };
+  }
+  return recordingClock.elapsedMs + performance.now() - recordingClock.at;
+}
+
+/** The length that stays in sight while the recording is saved or discarded. */
+function freezePresenceClock() {
+  if (Number.isFinite(recordingStartTime)) frozenPresenceElapsedText = formatElapsedDuration(getRecordingElapsedMs() / 1000);
+}
+
 // Timer functions
 function startTimer() {
   stopTimer();
   const renderElapsed = () => {
-    const elapsedMs = Math.max(0, Date.now() - (recordingStartTime || Date.now()));
-    const elapsedText = formatElapsedDuration(elapsedMs / 1000);
+    const elapsedText = formatElapsedDuration(getRecordingElapsedMs() / 1000);
     if (timer) {
       timer.textContent = elapsedText;
     }
@@ -592,6 +614,8 @@ function stopRecordingPresencePoll() {
     recordingPresencePollTimer = null;
   }
 }
+
+const HYDRATION_RETRY_MS = 5000;
 
 // Runs the shipped init hydration composition: one-shot guard, capture probe,
 // recovery discovery (never gating), admission flag, and control refresh.
@@ -618,10 +642,13 @@ async function ensureRecordingHydration() {
     }
     if (!captureHydrated) {
       hydratedCaptureState = false;
+      if (!recordingHydrationFailed) {
+        addLog('Could not confirm whether a recording is in progress. Recording stays unavailable until the state can be confirmed.', 'error');
+      }
       recordingHydrationFailed = true;
-      addLog('Could not confirm whether a recording is in progress. Recording stays unavailable until the state can be confirmed.', 'error');
+      setTimeout(() => { void ensureRecordingHydration(); }, HYDRATION_RETRY_MS);
       if (typeof statusText !== 'undefined' && statusText) {
-        statusText.textContent = 'Could not confirm recording state. Reload to retry.';
+        statusText.textContent = 'Recording state not known. Restart AvaNevis.';
       }
       return;
     }
@@ -666,12 +693,7 @@ async function hydrateRecordingStateFromMain() {
   if (mainState.state === 'starting' || mainState.state === 'stopping' || mainState.state === 'cancelling') {
     activeRecordingSessionId = Number.isInteger(mainState.sessionId) ? mainState.sessionId : null;
     recordingStartTime = Number.isFinite(mainState.startedAt) ? mainState.startedAt : null;
-    if (
-      (mainState.state === 'stopping' || mainState.state === 'cancelling')
-      && Number.isFinite(recordingStartTime)
-    ) {
-      frozenPresenceElapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
-    }
+    if (mainState.state !== 'starting') freezePresenceClock();
     activeCaptureMode = normalizeCaptureMode(mainState.captureMode);
     setRecordingState(mainState.state);
     startRecordingPresencePoll();

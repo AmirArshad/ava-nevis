@@ -139,6 +139,11 @@ function promptParakeetBeforeRecording(status) {
         finish('cancel', { restoreFocus: true });
         return;
       }
+      if (event.key === 'Enter' && event.repeat) {
+        // The key that pressed Start is still held. It answers nothing.
+        event.preventDefault();
+        return;
+      }
       if (event.key === 'Tab') {
         const focusables = getFocusableButtons();
         if (!focusables.length) return;
@@ -585,9 +590,7 @@ async function stopRecording() {
     addLog('Stopping recording…');
 
     // Immediately update UI to show we're stopping
-    if (!isCaptureEnded() && Number.isFinite(recordingStartTime)) {
-      frozenPresenceElapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
-    }
+    if (!isCaptureEnded()) freezePresenceClock();
     setRecordingState('stopping');
     stopTimer(); // Stop timer immediately
     audioVisualizer.stop();
@@ -739,9 +742,7 @@ async function lookForUnsavedRecording() {
  */
 function showCaptureEnded() {
   captureEndedEpoch = startRecordingEpoch;
-  if (Number.isFinite(recordingStartTime)) {
-    frozenPresenceElapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
-  }
+  freezePresenceClock();
   stopTimer();
   audioVisualizer?.stop();
   stopAskingTimeLeft();
@@ -861,9 +862,7 @@ async function discardRecording() {
     discardRequestedForStart = true;
     startRecordingEpoch += 1;
     cancelActiveCountdown();
-    if (Number.isFinite(recordingStartTime)) {
-      frozenPresenceElapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
-    }
+    freezePresenceClock();
     setRecordingState('cancelling');
     stopTimer();
     if (audioVisualizer) {
@@ -893,9 +892,7 @@ async function discardRecording() {
     if (isRecordingStopInProgressError(error)) {
       setTranscriptMessage('The recording is already stopping and cannot be discarded.', true);
       // First-wins: stop owns the UI — move to stopping and poll until idle.
-      if (Number.isFinite(recordingStartTime)) {
-        frozenPresenceElapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
-      }
+      freezePresenceClock();
       setRecordingState('stopping');
       startRecordingPresencePoll();
       return;
@@ -1181,7 +1178,7 @@ function setupRecordingProgressEvents() {
         ? payload.message
         : 'Recording saved during quit attempt. Open History to continue.';
       addLog(message, 'warning');
-      if (recordingState === 'starting' || recordingState === 'countdown' || isOlderRecording(payload?.sessionId)) {
+      if (isStartingRecording() || isOlderRecording(payload?.sessionId)) {
         // An older recording: the one on the screen has not begun yet, goes on, or has a line of its own.
         if (payload?.alert) showRecordingAlert(message, 'warning');
         void loadMeetingHistory({ scan: true });
@@ -1207,8 +1204,17 @@ function setupRecordingProgressEvents() {
 
     // Show detailed progress during recording initialization
     addLog(progress.message);
-    statusText.textContent = progress.message;
+    if (isStartingRecording()) statusText.textContent = progress.message;
   }));
+}
+
+function isStartingRecording() {
+  return recordingState === 'starting' || recordingState === 'countdown';
+}
+
+/** Whether main speaks of a recording before the one that is starting. It must not end or change that start. */
+function isBeforeThisStart(sessionId) {
+  return isStartingRecording() && isOlderRecording(sessionId);
 }
 
 /** Levels, mutes, warnings and failures of the running recording. */
@@ -1244,6 +1250,10 @@ function setupCaptureEvents() {
   registerCleanup(window.electronAPI.onRecordingWarning((warning) => {
     if (warning?.sessionId != null && activeRecordingSessionId != null && warning.sessionId !== activeRecordingSessionId) {
       console.warn('Ignoring stale recording warning:', warning);
+      return;
+    }
+    if (isBeforeThisStart(warning?.sessionId)) {
+      addLog(`From the recording before: ${warning.message}`, 'warning');
       return;
     }
     console.error('Recording warning:', warning);
@@ -1285,6 +1295,10 @@ function setupCaptureEvents() {
   registerCleanup(window.electronAPI.onRecordingFailed((failure) => {
     if (failure?.sessionId != null && activeRecordingSessionId != null && failure.sessionId !== activeRecordingSessionId) {
       console.warn('Ignoring stale recording failure:', failure);
+      return;
+    }
+    if (isBeforeThisStart(failure?.sessionId)) {
+      addLog(`From the recording before: ${failure.message}`, 'warning');
       return;
     }
 

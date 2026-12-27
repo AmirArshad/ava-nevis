@@ -223,7 +223,7 @@ function loadRendererPage({ electronAPI = {}, globals = {}, readScript = readRen
     setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     alert() {}, confirm: () => false,
     CSS: { escape: String }, console: { log() {}, info() {}, warn() {}, error() {}, debug() {} },
-    URL, AbortController, structuredClone, queueMicrotask,
+    URL, AbortController, structuredClone, queueMicrotask, performance: { now: () => page.Date?.now?.() ?? Date.now() },
     ...globals,
   };
   fake.makeTarget(page, () => 'window');

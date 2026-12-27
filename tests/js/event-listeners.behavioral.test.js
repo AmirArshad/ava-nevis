@@ -268,7 +268,12 @@ test('messages about the recorder reach the log and the status line', () => {
   assert.deepEqual([send('onRecordingProgress', { message: 'Mixing…' }), status.textContent, label.textContent], [[['addLog', 'Mixing…']], 'Mixing…', 'Mixing…']);
   for (const payload of [null, '', {}]) assert.deepEqual(send('onRecordingProgress', payload), []);
   assert.deepEqual([send('onRecordingInitProgress', { stage: 'started', message: 'x' }), status.textContent], [[], 'Mixing…']);
-  assert.deepEqual([send('onRecordingInitProgress', { stage: 'mic', message: 'Opening…' }), status.textContent], [[['addLog', 'Opening…']], 'Opening…']);
+  for (const [state, shown] of [['starting', 'Opening…'], ['countdown', 'Opening…'], ['cancelling', 'Discarding…'], ['recording', 'Discarding…']]) {
+    set({ recordingState: state });
+    status.textContent = 'Discarding…';
+    assert.deepEqual([send('onRecordingInitProgress', { stage: 'mic', message: 'Opening…' }), status.textContent], [[['addLog', 'Opening…']], shown], state);
+  }
+  set({ recordingState: 'stopping' });
   assert.deepEqual(send('onTranscriptionProgress', 'Line'), [['addLog', 'Line']]);
   set({ transcriptionQueueState: { activeMeetingId: '7', jobs: [] } });
   assert.deepEqual(send('onTranscriptionProgress', 'Line'), [['addLog', '[7] Line']]);

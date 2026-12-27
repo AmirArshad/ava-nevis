@@ -638,7 +638,8 @@ async function loadAudioDevices({ refresh = false } = {}) {
     applySavedSettings();
   } catch (error) {
     console.error('Failed to load devices:', error);
-    addLog(`Error: ${error.message}`, 'error');
+    if (request !== deviceListRequest) return;
+    setTranscriptMessage('The audio devices could not be read. Select Refresh Devices to try again.', true, stripIpcErrorPrefix(error.message));
   }
 }
 

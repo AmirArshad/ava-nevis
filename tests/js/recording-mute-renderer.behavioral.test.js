@@ -103,6 +103,7 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
   const muteCalls = [];
   const visualizerMuteCalls = [];
   const logs = [];
+  const messages = [];
 
   const micMuteBtn = makeMuteButton();
   const desktopMuteBtn = makeMuteButton();
@@ -189,6 +190,11 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
     },
     cancelActiveCountdown: () => {},
     stopTimer: () => {},
+    stopRecordingPresencePoll: () => {},
+    getRecordingElapsedMs: () => 5000,
+    freezePresenceClock: () => {},
+    stripIpcErrorPrefix: String,
+    setTranscriptMessage: (msg, isError) => messages.push([msg, isError]),
     startTimer: () => {},
     startRecordingPresencePoll: () => {},
     updateControlsState: () => {},
@@ -208,6 +214,7 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
     extractFn('syncSourceMuteControlsUI'),
     extractFn('applyAuthoritativeMuteState'),
     extractFn('toggleRecordingSourceMute'),
+    extractFn('tellMuteFailed'),
     extractFn('setPausedWarning'),
     extractFn('setRecordingState'),
     extractFn('updateRecordingPresenceUI'),
@@ -222,6 +229,7 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
     muteCalls,
     visualizerMuteCalls,
     logs,
+    messages,
     micMuteBtn,
     desktopMuteBtn,
     micVisualizerTrackEl,
@@ -318,7 +326,7 @@ test('rejected mute IPC keeps authoritative state and marks degraded desktop una
   assert.equal(h.desktopMuteBtn.actionSpan.textContent, 'Desktop unavailable');
   assert.equal(h.desktopMuteBtn.getAttribute('aria-pressed'), 'false');
   assert.equal(h.desktopMuteBtn.getAttribute('aria-label'), 'Desktop audio unavailable');
-  assert.ok(h.logs.some((l) => l.level === 'warning' && /Could not update desktop audio mute/.test(l.msg)));
+  assert.deepEqual(h.messages, [['Desktop audio is no longer being recorded.', true]]);
 });
 
 test('hydrateRecordingStateFromMain restores mutedSources and desktopDegraded after reload', async () => {

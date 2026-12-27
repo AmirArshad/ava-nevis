@@ -120,9 +120,8 @@ function updateResumePendingBanner() {
     resumePendingBannerText.textContent = view.label;
   }
   resumePendingBtn.textContent = view.buttonLabel || 'Resume pending transcriptions';
-  resumePendingBtn.disabled = !view.visible || recordingState === 'recording'
-    || recordingState === 'starting' || recordingState === 'stopping'
-    || recordingState === 'cancelling';
+  resumePendingBtn.disabled = !view.visible
+    || ['starting', 'countdown', 'recording', 'stopping', 'cancelling'].includes(recordingState);
 }
 
 function createActivityEmptyNodes() {
@@ -603,6 +602,8 @@ async function openHistorySpeakerNames(meetingId) {
   if (speaker) focusHistorySpeaker(speaker.speaker);
 }
 
+const CANCEL_FAILED = 'The transcription could not be cancelled. Try again.';
+
 async function cancelActivityTranscription(meetingId) {
   const id = String(meetingId || '').trim();
   if (!id || activityActionBusyMeetingId) {
@@ -614,7 +615,7 @@ async function cancelActivityTranscription(meetingId) {
   try {
     const result = await window.electronAPI.cancelPendingTranscription({ meetingId: id });
     if (!result || result.success === false) {
-      addLog((result && result.message) || 'Could not cancel transcription.', 'warning');
+      setTranscriptMessage(CANCEL_FAILED, true, result?.message || '');
     } else {
       addLog('Transcription cancelled.', 'warning');
     }
@@ -623,7 +624,7 @@ async function cancelActivityTranscription(meetingId) {
     // A recording that only waited has no job whose end would be shown.
     if (String(currentMeetingId) === id) await refreshMeetingDetails(id);
   } catch (error) {
-    addLog(`Cancel failed: ${error.message}`, 'error');
+    setTranscriptMessage(CANCEL_FAILED, true, stripIpcErrorPrefix(error.message));
   } finally {
     activityActionBusyMeetingId = null;
     renderActivityList();
@@ -694,7 +695,7 @@ async function resumePendingTranscriptionsFromBanner() {
     }
     await loadMeetingHistory();
   } catch (error) {
-    addLog(`Resume failed: ${error.message}`, 'error');
+    setTranscriptMessage('The waiting transcriptions could not be started. Try again.', true, stripIpcErrorPrefix(error.message));
   } finally {
     updateResumePendingBanner();
   }
