@@ -766,7 +766,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **Smaller:** a row says "Awaiting transcription" while its recording is being transcribed; one failure can be read out twice on the Record screen (the result line and the error); the status of a recording has no live region yet; if the engine check asks for a second press after the export window was closed, only the log says so.
 - [ ] **"More details" leaves out what the record holds and a person could read but did not ask to see there:** the words typed as vocabulary for Qwen3-ASR. Decide whether they belong in the panel.
 - [ ] **A delete that fails because the list of recordings is locked** gets the sentence for an unknown reason; only a rename names the list.
-- [ ] **Left in the code:** an `outline` with a missing colour in `src/renderer/styles/03-recording.css`, an unused `.cap-message:focus` rule in `styles/04-history.css`, and `formatTranscriptLanguageCaption`, which only tests use.
+- [x] **Left in the code:** an `outline` with a missing colour, an unused `.cap-message:focus` rule and `formatTranscriptLanguageCaption`. Removed on `2026-12-27`: `3779ad15`, with other functions, buttons and styles that nothing used.
 - [ ] **Plain reasons everywhere else.** Added on `2026-12-26`. Built the same day for recording, recovery, Settings, storage, tags, Chat and summaries: from `2dd2d1f6` to `2b98cd7b`, `064f2b4c`, `8a732599`, `ba1887ae`, `c3ecd54b` and from `15825009` to `41d0b3a3`, and `85990e54`. **Open:** the status and set-up errors of the engines and models, which can still show raw text (`src/renderer/transcription-engine-settings.js`, `transcription-engine-helpers.js`, `summary-model-library.js`, `gpu-settings.js`, `onboarding-wizard.js`, `update-notification-helpers.js`). Some of these are refusals of main that must keep their own words. The item above covers transcription, rename, delete and export. This takes the rest: start, stop, save and recovery of a recording first, then setup, Settings, storage, tags, Chat and summaries. No recorder log, Python exception, error number or home path reaches a message, a toast or a dialog; all of it stays in the log and, where the page has it, behind Details. The cause is decided by its code and never guessed: today a failed start gives permission advice for any message that contains "device" or "access", and a device that is gone is named by its ID in a system message box. A full disk, a denied file and a missing file each get a sentence, everything else one general sentence. Never lost: whether the audio is safe, where it is and what to do next. Stored codes, channel names and texts that are stored or matched stay. It extends the error helper of the item above and stores nothing.
 
 **Import**
@@ -791,6 +791,21 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **A set-up of an engine whose cancel failed** could not be cancelled again, and its success did not count. Done `2026-12-27`: `243b140f`.
 - [x] **An older failure of an update** could hide a newer one. Done `2026-12-27`: `75ca775e`.
 - [x] **The export window lost Escape and Tab** after a click on plain text. Done `2026-12-27`: `2e48b543`.
+
+**Build, checks and unused code, on `2026-12-27`.** Nothing here was tried in a workflow run or on Windows or Linux yet.
+
+- [x] **Every push to a branch gets its own run of the checks,** a tag stops while the notes are a draft, and installers of a manual run stay for 14 days. Done: `d3fc5a03`, `98820c73`, `02c863bb`.
+- [x] **The package checks look at the app's own code.** They compare the packaged files with the repository, load every backend module with the packaged Python, and check the Windows update file and the signatures of the macOS engine libraries. Half a signing set-up stops the build. Done: `30f28ab7`, `759a2537`, `8e9d4799`.
+- [x] **The npm packages inside the app are named in the notices.** Done: `87585004`.
+- [x] **Tests that could pass without checking anything** now fail or count as skipped, and size limits cover all source folders. Done: from `baa9aed4` to `7adba868`.
+- [x] **Unused code is gone.** Done: from `9794c07b` to `be1329fa`. A failed GPU set-up of an older version left a note that nothing read; the start removes it.
+- [ ] **The new steps of the workflows and of the package checks** need one full run with installers on all systems (see the release checklist).
+- [ ] **The release workflow does not run the full check of the Windows installer.** It cannot be tried before a tag; decide it for a later release.
+- [ ] **`npm run clean:windows-dev -- -Apply` can remove a temporary folder that a job still uses,** when nothing at its top level changed for an hour. Only developers run it, and the fix needs Windows.
+- [ ] **The macOS app may accept `DYLD_` settings from outside.** Taking that right away needs a try with a signed build on a Mac.
+- [ ] **Loading MLX in the packaged app** is not part of the macOS check, because a hosted Mac may have no GPU.
+- [ ] **Going from this version back to `v0.5.4` and forward again** with one library was not tried.
+- [ ] **Left for after the release,** because they are channels, export names or the library code: `diarize-transcript`, `install-gpu`, `ensure-compatible-gpu-runtime`, `classifyRecorderStdoutChunk`, unused export names of `src/ai-addon-state.js`, and `_add_meeting_direct`, `delete_permanently` and `list_captures_without_manifest`, which only tests call. Three page scripts still have their own format for size, speed and time.
 
 **Downloads**
 
