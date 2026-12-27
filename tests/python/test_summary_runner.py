@@ -323,29 +323,36 @@ def test_save_summary_outputs_writes_json_and_markdown(tmp_path):
     assert '# Summary' in markdown_path.read_text(encoding='utf-8')
 
 
-def test_save_summary_outputs_uses_unique_temp_names(monkeypatch, tmp_path):
-    json_path = tmp_path / 'meeting.summary.json'
-    markdown_path = tmp_path / 'meeting.summary.md'
-    observed = []
-    original_write_text = type(json_path).write_text
+def test_summary_files_are_on_disk_before_they_get_their_names(monkeypatch, tmp_path):
+    """The old summary is removed next, so a power cut must not find the new one empty."""
+    targets = [tmp_path / 'meeting.summary.json', tmp_path / 'meeting.summary.md']
+    for target in targets:
+        target.write_text('old', encoding='utf-8')
+    steps = []
+    real_fsync, real_replace = os.fsync, os.replace
 
-    def capture_write_text(self, *args, **kwargs):
-        observed.append(self.name)
-        return original_write_text(self, *args, **kwargs)
+    def fsync(descriptor):
+        steps.append(('flushed', os.fstat(descriptor).st_ino, os.fstat(descriptor).st_size > 0))
+        real_fsync(descriptor)
 
-    monkeypatch.setattr(type(json_path), 'write_text', capture_write_text)
+    def replace(source, target, *args, **kwargs):
+        steps.append(('renamed', os.stat(source).st_ino, Path(target).name))
+        assert Path(source).parent == tmp_path and Path(source).name.endswith('.tmp')
+        real_replace(source, target, *args, **kwargs)
 
+    monkeypatch.setattr(os, 'fsync', fsync)
+    monkeypatch.setattr(os, 'replace', replace)
     save_summary_outputs(
         summary={'summary': 'Saved summary', 'topics': []},
         metadata={'profile': 'balanced', 'model': 'Qwen3.5-9B'},
-        json_path=str(json_path),
-        markdown_path=str(markdown_path),
+        json_path=str(targets[0]),
+        markdown_path=str(targets[1]),
     )
 
-    temp_names = [name for name in observed if name.startswith('.meeting.summary')]
-    assert len(temp_names) == 2
-    assert all(name.endswith('.tmp') for name in temp_names)
-    assert all(name.count('.') >= 5 for name in temp_names)
+    files = [target.stat().st_ino for target in targets]
+    assert steps == [('flushed', files[0], True), ('renamed', files[0], targets[0].name),
+                     ('flushed', files[1], True), ('renamed', files[1], targets[1].name)]
+    assert sorted(tmp_path.iterdir()) == targets
 
 
 def test_validate_summary_runtime_smoke_tests_resolved_runtime(monkeypatch, tmp_path):
