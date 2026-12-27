@@ -311,39 +311,6 @@ function createSummaryService(deps) {
         throw new Error('Summary generation is already running. Cancel it or wait for it to finish.');
       }
 
-      // Unsupported platforms must fail closed before the meeting-manager
-      // preflight. Keep the established Windows/macOS meeting-first ordering so
-      // their error precedence, cancellation, and checksum timing do not change.
-      if (platform !== 'win32' && platform !== 'darwin') {
-        // Linux: the authoritative gate is the live CUDA check at queued job
-        // start (CUDA 13, or the managed CUDA 12 gate for a legacy CUDA 12
-        // install). A cold CUDA cache reports 'unsupported', so an installed
-        // and verified model and runtime may continue to that gate; anything
-        // else fails closed here, before the meeting preflight spawns.
-        {
-          const platformStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions());
-          const unsupportedSummary = platformStatus && platformStatus.features && platformStatus.features.summary;
-          const linuxInstalled = platform === 'linux'
-            && unsupportedSummary?.cache?.valid === true
-            && unsupportedSummary?.runtimeCache?.valid === true;
-          if (unsupportedSummary && unsupportedSummary.status === 'unsupported' && !linuxInstalled) {
-            throw new Error(
-              (unsupportedSummary.availability && unsupportedSummary.availability.reason)
-              || unsupportedSummary.error
-              || 'Local summaries are not supported on this platform.',
-            );
-          }
-        }
-        // The status probe is async. Close a future supported non-Windows/non-macOS
-        // concurrent-start race before claiming the active slot.
-        if (isQuitCommitted()) {
-          throw new Error('Cannot generate a summary while the app is quitting.');
-        }
-        if (activeSummaryGeneration) {
-          throw new Error('Summary generation is already running. Cancel it or wait for it to finish.');
-        }
-      }
-
       const controller = new AbortController();
       activeSummaryGeneration = {
         meetingId: normalizedMeetingId,
@@ -357,6 +324,39 @@ function createSummaryService(deps) {
           activeSummaryGeneration = null;
         }
       };
+
+      // Unsupported platforms must fail closed before the meeting-manager
+      // preflight. Keep the established Windows/macOS meeting-first ordering so
+      // their error precedence, cancellation, and checksum timing do not change.
+      if (platform !== 'win32' && platform !== 'darwin') {
+        // Linux: the authoritative gate is the live CUDA check at queued job
+        // start (CUDA 13, or the managed CUDA 12 gate for a legacy CUDA 12
+        // install). A cold CUDA cache reports 'unsupported', so an installed
+        // and verified model and runtime may continue to that gate; anything
+        // else fails closed here, before the meeting preflight spawns.
+        try {
+          const platformStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions());
+          const unsupportedSummary = platformStatus && platformStatus.features && platformStatus.features.summary;
+          const linuxInstalled = platform === 'linux'
+            && unsupportedSummary?.cache?.valid === true
+            && unsupportedSummary?.runtimeCache?.valid === true;
+          if (unsupportedSummary && unsupportedSummary.status === 'unsupported' && !linuxInstalled) {
+            throw new Error(
+              (unsupportedSummary.availability && unsupportedSummary.availability.reason)
+              || unsupportedSummary.error
+              || 'Local summaries are not supported on this platform.',
+            );
+          }
+          // A cancel or a quit can come during the check.
+          if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was cancelled.');
+          if (isQuitCommitted()) {
+            throw new Error('Cannot generate a summary while the app is quitting.');
+          }
+        } catch (error) {
+          clearActiveSummaryGeneration();
+          throw error;
+        }
+      }
 
       const meeting = await new Promise((resolve, reject) => {
         let preflightSettled = false;

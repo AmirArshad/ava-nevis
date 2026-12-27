@@ -12,6 +12,7 @@ const { confirmedHash, confirmedOptions, createHarness, createProcess } = requir
 const { makeTempDir } = require('./temp-dir');
 const { createSummaryService } = require('../../src/main/summary-service');
 const { createAiAddonCancelErrorStandalone } = require('../../src/main/ai-addon-ipc');
+const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon-setup');
 
 test('generate-summary stays fail-closed before spawning preflight when the feature is unsupported', async () => {
   const { handlers, getSpawnedArgs } = createHarness({
@@ -63,6 +64,33 @@ test('Linux summary generation fails closed when the live CUDA resolver is unava
     /live CUDA runtime resolver/,
   );
   assert.equal(legacy.getSpawnedArgs().some((args) => args.includes('summaries.summary_runner')), false);
+});
+
+test('a cancel or a quit during the first set-up check on Linux ends the summary before a program starts', async () => {
+  for (const way of ['cancel', 'quit']) {
+    let answer;
+    const h = createHarness({ platform: 'linux', checkAiAddonSetupStatus: () => new Promise((resolve) => { answer = resolve; }) });
+    const run = h.handlers['generate-summary']({ sender: {} }, confirmedOptions);
+    run.catch(() => {});
+    await assert.rejects(h.handlers['generate-summary']({ sender: {} }, confirmedOptions), /already running/);
+    assert.equal(h.service.hasActiveSummaryGeneration(), true);
+    if (way === 'quit') h.service.abortActiveSummaryForQuit();
+    else assert.deepEqual(await h.handlers['cancel-summary-generation']({ sender: {} }, { meetingId: 'meeting_1' }), { canceled: true });
+    answer(await linuxInstalledStatus(LINUX_CUDA13_RUNTIME)());
+    await assert.rejects(run, { code: AI_ADDON_CANCEL_CODE });
+    assert.deepEqual([h.getSpawnedArgs(), h.service.hasActiveSummaryGeneration()], [[], false], way);
+  }
+});
+
+test('a set-up check on Linux that fails or refuses leaves room for the next summary', async () => {
+  for (const [check, message] of [
+    [async () => { throw new Error('unreadable'); }, /unreadable/],
+    [async () => ({ features: { summary: { status: 'unsupported', error: 'not here' } } }), /not here/],
+  ]) {
+    const h = createHarness({ platform: 'linux', checkAiAddonSetupStatus: check });
+    await assert.rejects(h.handlers['generate-summary']({ sender: {} }, confirmedOptions), message);
+    assert.equal(h.service.hasActiveSummaryGeneration(), false);
+  }
 });
 
 test('Linux summary admission uses the live CUDA 13 result when the cache is cold', async (t) => {

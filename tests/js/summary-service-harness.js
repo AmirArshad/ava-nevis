@@ -210,6 +210,7 @@ function createHarness({
   service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
   return {
     handlers,
+    service,
     recordingsDir,
     transcriptPath,
     outputJson: previousOutputJson,
