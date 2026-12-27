@@ -601,6 +601,12 @@ test('a version tag does not build while its release notes are missing or still 
   }
 });
 
+test('a broken link to a file of the repo fails the documentation job', () => {
+  const step = getStep(ci.jobs['validate-docs'], 'Check links to files of the repo');
+  assert.equal(step.run, 'node scripts/check-doc-links.js');
+  assert.equal('continue-on-error' in step, false);
+});
+
 test('ci.yml Classify changed files executes accurately on real git diffs and fail-open cases', (t) => {
   if (process.platform === 'win32') {
     t.skip('bash git-diff execution test runs on POSIX hosts');

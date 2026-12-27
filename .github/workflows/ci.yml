@@ -962,8 +962,12 @@ jobs:
           docs/**/*.md
       continue-on-error: true
 
-    - name: Check for broken links
+    # Only a warning: a web site can be down for a moment.
+    - name: Check web links
       uses: gaurav-nelson/github-action-markdown-link-check@3c3b66f1f7d0900e37b71eca45b63ea9eedfce31 # 1.0.17
       with:
         config-file: '.github/markdown-link-config.json'
       continue-on-error: true
+
+    - name: Check links to files of the repo
+      run: node scripts/check-doc-links.js

@@ -267,7 +267,7 @@ Superpowers workflows, large-context/parallel-work amplification and the limits
 of token counters. Six core skills are now concise, verification reuses unchanged
 inputs, and setup checks enforce instruction budgets and real invocation-policy
 semantics. The ignored local Codex configuration disables the duplicate plugin;
-the [setup guide](../../../.agents/README.md) and tracked example cover other machines.
+the setup guide and tracked example cover other machines.
 Setup/link tests pass (17); confirm plugin discovery after restarting Codex.
 
 ### Historical v2.11 proposal — 2026-11-10

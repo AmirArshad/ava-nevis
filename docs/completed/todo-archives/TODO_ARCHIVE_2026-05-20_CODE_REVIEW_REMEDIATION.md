@@ -2,7 +2,7 @@
 
 **Status:** Merged to `master` on 2026-05-20 (branch `chore/code-review-remediation`, including follow-up commit `4632565`).
 
-**Summary for readers:** Phases 1–6 are complete. Phase 7 remains backlog. For current behavior and invariants, see root [`AGENTS.md`](../../../AGENTS.md) (GPU compute serialization, recorder stdout contract, path guards) and [`CODE_REVIEW_REMEDIATION_2026-05.md`](../CODE_REVIEW_REMEDIATION_2026-05.md).
+**Summary for readers:** Phases 1–6 are complete. Phase 7 remains backlog. For current behavior and invariants, see root `AGENTS.md` (GPU compute serialization, recorder stdout contract, path guards) and [`CODE_REVIEW_REMEDIATION_2026-05.md`](../CODE_REVIEW_REMEDIATION_2026-05.md).
 
 ---
 
