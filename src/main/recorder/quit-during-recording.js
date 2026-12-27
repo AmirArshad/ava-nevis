@@ -198,6 +198,7 @@ function createQuitDuringRecording(context) {
     // again and strand the app after the dialog closes.
     forceKillRecordingOnShutdown();
     clearRecordingRuntimeState('forced quit');
+    recorderState.pendingEndedSave = null;
     setAllowImmediateQuit(true);
     setIsQuitting(true);
     app.quit();

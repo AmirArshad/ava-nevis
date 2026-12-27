@@ -108,7 +108,7 @@ function createStartExit(context) {
         // Do not mark quitPersistedAudioPaths here — no stop IPC is waiting
         // to consume the flag (that Set is only for quit-cancel ↔ stop races).
         // A stop that comes from now on has no recorder to ask. It gets the result of this, until the next recording starts.
-        recorderState.endedRecordingSave = Promise.resolve()
+        const save = Promise.resolve()
           .then(() => persistRecoveredRecordingAfterUnexpectedExit(recovered))
           .then(() => {
             sendToRenderer('recording-saved-during-quit', {
@@ -134,6 +134,12 @@ function createStartExit(context) {
             failActiveRecording({ code, message: refusal, help: `${reason}AvaNevis looks for it again when History loads.` });
             return { success: false, code, message: refusal };
           });
+        recorderState.endedRecordingSave = save;
+        // A quit waits for this one, but not for what comes after it.
+        recorderState.pendingEndedSave = save;
+        void save.then(() => {
+          if (recorderState.pendingEndedSave === save) recorderState.pendingEndedSave = null;
+        });
         startAttempt.startupSettled = true;
         return;
       }

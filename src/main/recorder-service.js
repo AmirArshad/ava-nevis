@@ -141,6 +141,7 @@ function createRecorderState() {
     // alreadyPersistedForQuit flag is visible (avoids double transcribe/save).
     quitStopRecoveryPromise: null,
     endedRecordingSave: null, // Of a recording that ended without a stop, until the next start: its save to History, or its failure.
+    pendingEndedSave: null, // The same save to History, only until it has its answer or a new start.
     /** The capture folder of the newest recorder, and the bytes per second of each source that it said. */
     activeCaptureDir: null,
     activeTrackRates: null,
@@ -559,7 +560,7 @@ function createRecorderService(deps) {
   }
 
   function getQuitInterceptInputs() {
-    const isStopSettling = Boolean(recorderState.settlingStopPromise);
+    const isStopSettling = Boolean(recorderState.settlingStopPromise || recorderState.pendingEndedSave);
     return {
       hasRecordingProcess: Boolean(recorderState.pythonProcess) || isStopSettling,
       recordingStartTime: recorderState.recordingStartTime,

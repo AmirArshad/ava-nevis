@@ -8,7 +8,7 @@ const { getQuitInterceptState } = require('../../src/main-process-helpers');
 const { createStartHarness, flush } = require('./recorder-start-harness');
 
 /** A quit while the first recorder records. `answers` holds the choice of each dialog, `saves` the result of each save. */
-function openQuit(t, { answers = [0], saves = [] } = {}) {
+function openQuit(t, { answers = [0], saves = [], ...overrides } = {}) {
   let workflow = null;
   const dialogs = [];
   const h = createStartHarness(t, {
@@ -23,11 +23,13 @@ function openQuit(t, { answers = [0], saves = [] } = {}) {
         harness.meetings.push(meeting);
         return { id: 'meeting-1', ...meeting };
       },
+      ...overrides,
     }),
   });
-  const quit = () => h.service.handleQuitDuringRecording(getQuitInterceptState(h.service.getQuitInterceptInputs()));
+  const quitState = () => getQuitInterceptState(h.service.getQuitInterceptInputs());
+  const quit = () => h.service.handleQuitDuringRecording(quitState());
   const codes = () => h.payloads('recording-progress').map((payload) => payload.code).filter(Boolean);
-  return { h, dialogs, quit, codes };
+  return { h, dialogs, quit, codes, state: () => quitState().state };
 }
 
 test('a recording that History refused during a quit is saved again when the user keeps the app open', async (t) => {
@@ -358,4 +360,33 @@ test('"Quit Anyway" after the recorder did finish is a normal quit that ends not
   await flush();
   assert.deepEqual(h.log, ['app.quit']);
   assert.equal(h.state().published, 'recording');
+});
+
+/** A recording that ended by itself, while History has not answered yet. */
+async function quitDuringEndedSave(t, answers) {
+  let finishSave;
+  const opened = openQuit(t, { answers, addMeetingToHistory: () => new Promise((resolve, reject) => { finishSave = { resolve, reject }; }) });
+  const { h } = opened;
+  await h.record({ captureMode: 'desktop-only' });
+  await h.write({ success: true, outputPath: h.audioFile('ended.opus'), duration: 12, endReason: 'desktop_lost' });
+  await h.close(0);
+  assert.equal(opened.state(), 'stopping');
+  h.restart();
+  opened.quit();
+  await flush();
+  assert.deepEqual(h.log.filter((line) => line === 'app.quit'), []);
+  return { ...opened, finishSave };
+}
+
+test('a quit waits while a recording that ended by itself is added to History, and later quits are not held', async (t) => {
+  const { h, dialogs, finishSave, state } = await quitDuringEndedSave(t);
+  finishSave.resolve({ id: 'meeting-1' });
+  await flush();
+  assert.deepEqual([h.log.at(-1), state(), dialogs.length], ['app.quit', 'idle', 0]);
+});
+
+test('"Quit Anyway" closes the app also when History never answers for a recording that ended by itself', async (t) => {
+  const { h, dialogs, state } = await quitDuringEndedSave(t, [1]);
+  await h.wait(60_000);
+  assert.deepEqual([h.log.at(-1), state(), dialogs.length], ['app.quit', 'idle', 1]);
 });
