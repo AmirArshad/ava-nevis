@@ -7,6 +7,8 @@ import json
 import os
 import subprocess
 import sys
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +22,7 @@ from backend.audio.capture_manifest import (
     mark_capture_discarded_and_cleanup,
 )
 from backend.audio.capture_recovery import list_interrupted_captures, recover_captures
+from backend.meetings.attention import library_attention
 from backend.meetings.scan_import import cleanup_discarded_capture_sessions, select_scannable_audio_files
 
 FRAMES = 4800
@@ -217,6 +220,12 @@ def test_a_manifest_that_can_neither_be_deleted_nor_marked_is_not_offered(captur
     assert state_of(capture.session_dir) == "recording"
     assert not list(capture.session_dir.glob("*.part"))
     capture.close()
+    assert nothing_is_offered(recordings)
+    # For a day it could also be a capture whose audio is still being copied back.
+    assert capture.session_dir.exists()
+    assert library_attention(recordings, datetime.now(timezone.utc))["captures"] == []
+    a_day_later = time.time() + 25 * 3600
+    monkeypatch.setattr(time, "time", lambda: a_day_later)
     assert nothing_is_offered(recordings)
     assert not capture.session_dir.exists()
 

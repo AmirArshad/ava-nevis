@@ -297,6 +297,8 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
     Also best-effort sweeps discarded sessions and folders without any audio (never promotes).
     A folder that holds audio but no manifest is neither removed nor offered.
     """
+    from meetings.scan_import import has_nothing_to_recover
+
     root = resolve_recordings_root(recordings_dir)
     candidates: List[Dict[str, Any]] = []
 
@@ -333,6 +335,8 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
             continue
         if is_saved_without_its_desktop_audio(data):
             continue
+        if has_nothing_to_recover(resolved):
+            continue  # The clean-up keeps it for a day, because its audio may still be copied back.
         # Complete sessions with a missing directory are already cleaned; a
         # remaining complete dir is still recoverable (idempotent finalize).
         candidates.append(candidate_from_manifest(resolved, data))

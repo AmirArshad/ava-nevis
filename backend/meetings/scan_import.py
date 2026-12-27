@@ -7,6 +7,7 @@ import math
 import re
 import struct
 import sys
+import time
 import wave
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -356,6 +357,23 @@ def _remove_capture_if(session_dir: Path, may_go: Callable[[Path], bool]) -> boo
     return remove_emptied_capture_folder(session_dir)
 
 
+# How long a capture may wait for its audio while a person copies it back from a backup, manifest first.
+_AUDIO_MAY_ARRIVE_SECONDS = 24 * 60 * 60
+
+
+def _waits_for_its_audio(session_dir: Path) -> bool:
+    """Whether the manifest came less than a day ago and names audio that is not there.
+
+    A discard that could write no mark leaves the same, so nobody is told of it meanwhile. The time of
+    change is that of this disk: a copy keeps the older time of modification.
+    """
+    manifest = session_dir / CAPTURE_MANIFEST
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    if data["state"] == "discarded" or not any(track["committedFrames"] for track in data["tracks"].values()):
+        return False
+    return time.time() - manifest.stat().st_ctime < _AUDIO_MAY_ARRIVE_SECONDS
+
+
 def has_nothing_to_recover(session_dir: Path) -> bool:
     """A discarded capture, or one in which no track holds audio, committed or on disk.
 
@@ -372,7 +390,7 @@ def has_nothing_to_recover(session_dir: Path) -> bool:
             return False
         own = (CAPTURE_MANIFEST, f"{CAPTURE_MANIFEST}.tmp", CAPTURE_LOCK)
         entries = list(session_dir.iterdir())
-        # A discard that could write no mark leaves this: the manifest names audio, and no file is there.
+        # The manifest can name audio, and no file is there: a discard that could write no mark leaves this.
         if all(path.name in own for path in entries):
             return True
         if any(counts):
@@ -384,7 +402,8 @@ def has_nothing_to_recover(session_dir: Path) -> bool:
 
 def remove_capture_with_nothing_to_recover(session_dir: Path) -> bool:
     """True when the folder is gone. A recorder that still holds the capture keeps it."""
-    return _remove_capture_if(session_dir, has_nothing_to_recover)
+    return _remove_capture_if(
+        session_dir, lambda folder: has_nothing_to_recover(folder) and not _waits_for_its_audio(folder))
 
 
 def cleanup_discarded_capture_sessions(recordings_dir: Path) -> int:

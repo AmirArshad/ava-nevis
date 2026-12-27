@@ -612,7 +612,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **Closing the window during a discard asked as if a recording were still running.** Done `2026-12-27`: `e57a9228`, also for a save.
 - [x] **Three names for one action:** History said "Retry transcription", the export window "Re-transcribe from audio", and the messages "Select Retry". Done `2026-12-26`: `5692271d`. The action was first named "Transcribe again"; the owner then chose **Retry transcription**, which is on every button, with "Transcribing…" while it runs and "retry the transcription" in messages. Texts that are stored or matched keep their old words; see the gate of the Interface group.
 - [ ] **The History button reads "Export (TXT, MD, SRT, VTT)"** and leaves out JSON, which the window offers.
-- [ ] **A capture folder that is being copied back from a backup, manifest first,** could be removed by a scan in that moment, since a folder with a manifest and no audio file now counts as the rest of a discard. Not seen; from reading. The other order, audio first, is safe since `587c2fff`.
+- [x] **A capture folder that is being copied back from a backup, manifest first,** could be removed by a scan in that moment. Done on `2026-12-27`: it stays for a day after its manifest came to the disk. A discard that could not be finished leaves the same folder, so it is shown nowhere meanwhile.
 
 **Recently Deleted and Needs attention**
 

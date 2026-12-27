@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -22,6 +24,7 @@ from backend.audio.capture_recovery import (
     recover_capture,
     write_recovery_handoff,
 )
+from backend.meetings.attention import library_attention
 from backend.meetings.scan_import import recover_or_cleanup_recorder_temps
 from recorder_process import PLATFORMS, SELECTION, RecorderProcess
 
@@ -258,3 +261,33 @@ def test_a_recording_starts_even_when_the_creation_lock_cannot_be_had(tmp_path, 
         coordinator = make_capture(tmp_path)
     assert (coordinator.session_dir / MANIFEST_FILENAME).is_file()
     coordinator.close()
+
+
+# --- a capture that is being copied back ------------------------------------------------------------
+
+
+def test_a_manifest_whose_audio_is_still_being_copied_back_stays_for_a_day(tmp_path, clean, monkeypatch):
+    coordinator = make_capture(tmp_path, committed=4800, state="error")
+    session = coordinator.session_dir
+    coordinator.close()
+    audio = (session / "mic_0000.pcm.part").read_bytes()
+    (session / "mic_0000.pcm.part").unlink()
+    clean(tmp_path)
+    assert (session / MANIFEST_FILENAME).is_file()
+    # Nobody is told of it meanwhile: a discard that could not be finished looks the same.
+    now = datetime.now(timezone.utc)
+    assert list_interrupted_captures(tmp_path) == []
+    assert library_attention(tmp_path, now)["captures"] == []
+
+    (session / "mic_0000.pcm.part").write_bytes(audio)
+    assert [Path(item["captureDir"]).name for item in list_interrupted_captures(tmp_path)] == [session.name]
+    assert [item["kind"] for item in library_attention(tmp_path, now)["captures"]] == ["recoverable"]
+
+    (session / "mic_0000.pcm.part").unlink()
+    real = time.time
+    monkeypatch.setattr(time, "time", lambda: real() + 23 * 3600)
+    clean(tmp_path)
+    assert session.exists()
+    monkeypatch.setattr(time, "time", lambda: real() + 25 * 3600)
+    clean(tmp_path)
+    assert not session.exists()
