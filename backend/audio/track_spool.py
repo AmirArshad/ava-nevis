@@ -11,6 +11,7 @@ writer exception. It never blocks and never silently drops the chunk.
 
 from __future__ import annotations
 
+import math
 import os
 import queue
 import threading
@@ -26,6 +27,7 @@ from .disk_sync import sync_handle
 
 PathLike = Union[str, Path]
 
+# The least room of a queue. A format with more bytes per second gets room until the stall limit.
 DEFAULT_MAX_QUEUE_BYTES = 8 * 1024 * 1024
 DEFAULT_SEGMENT_BYTES = 64 * 1024 * 1024
 DEFAULT_SEGMENT_BUFFER_BYTES = 256 * 1024
@@ -89,7 +91,7 @@ class TrackSpool:
         channels: int,
         dtype: str,
         *,
-        max_queue_bytes: int = DEFAULT_MAX_QUEUE_BYTES,
+        max_queue_bytes: Optional[int] = None,
         segment_bytes: int = DEFAULT_SEGMENT_BYTES,
         stall_timeout_s: float = DEFAULT_STALL_TIMEOUT_S,
         flush_interval_s: float = DEFAULT_FLUSH_INTERVAL_S,
@@ -100,7 +102,7 @@ class TrackSpool:
         close_join_timeout_s: Optional[float] = None,
         idle_poll_timeout_s: Optional[float] = None,
     ) -> None:
-        if max_queue_bytes <= 0:
+        if max_queue_bytes is not None and max_queue_bytes <= 0:
             raise ValueError("max_queue_bytes must be positive")
         if segment_bytes <= 0:
             raise ValueError("segment_bytes must be positive")
@@ -118,6 +120,10 @@ class TrackSpool:
         self._channels = channels
         self._dtype = dtype
         self._frame_bytes = frame_byte_size(channels, dtype)
+        if max_queue_bytes is None:
+            max_queue_bytes = max(
+                DEFAULT_MAX_QUEUE_BYTES, math.ceil(stall_timeout_s * sample_rate) * self._frame_bytes
+            )
         self._max_queue_bytes = int(max_queue_bytes)
         self._queue_limit_bytes = self._max_queue_bytes
         self._segment_bytes = int(segment_bytes)
@@ -480,7 +486,11 @@ class TrackSpool:
         max_chunk_frames = max(1, MAX_SILENCE_CHUNK_BYTES // self._frame_bytes)
         remaining = frame_count
         with self._queued_lock:
-            self._queue_limit_bytes = self._max_queue_bytes * SILENCE_QUEUE_FACTOR
+            # Not more for a large queue, which already has room for the stall limit.
+            self._queue_limit_bytes = max(
+                self._max_queue_bytes,
+                min(self._max_queue_bytes, DEFAULT_MAX_QUEUE_BYTES) * SILENCE_QUEUE_FACTOR,
+            )
         while remaining > 0 and not self._commit_failed:
             chunk_frames = min(remaining, max_chunk_frames)
             self._write_bytes(b"\x00" * (chunk_frames * self._frame_bytes))

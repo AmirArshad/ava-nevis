@@ -97,6 +97,27 @@ class TrackSpoolTests(unittest.TestCase):
         )
         self.assertAlmostEqual(seconds, (8 * 1024 * 1024) / (48000 * 2 * 2), places=6)
 
+    def test_a_track_of_any_format_has_room_until_the_stall_limit(self):
+        """A disk may stand still for 30 seconds, also with many channels."""
+        for channels, rate, dtype in ((2, 48000, "<i2"), (18, 48000, "<i2"), (2, 96000, "<f4")):
+            with self.subTest(channels=channels, rate=rate), tempfile.TemporaryDirectory() as temp_dir:
+                coordinator = CaptureManifestCoordinator.create(
+                    Path(temp_dir) / "meeting.opus", started_at_ns=1, started_at_iso="2026-07-13T12:00:00.000Z")
+                coordinator.add_track("mic", sample_rate=rate, channels=channels, dtype=dtype)
+                hold = threading.Event()
+                spool = TrackSpool(
+                    coordinator, coordinator.session_dir, "mic", rate, channels, dtype, pause_writer=hold)
+                try:
+                    second = bytes(rate * channels * np.dtype(dtype).itemsize)
+                    self.assertTrue(all(spool.append(second) for _ in range(29)), spool.fail_reason)
+                    self.assertGreaterEqual(spool.queue_headroom_seconds, 30)
+                    # A small format keeps the room it always had.
+                    self.assertGreaterEqual(spool._max_queue_bytes, 8 * 1024 * 1024)
+                finally:
+                    hold.set()
+                    spool.close(discard=True)
+                    coordinator.close()
+
     def test_sequential_writes_and_close_commit_frames(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             recordings_dir = Path(temp_dir)
