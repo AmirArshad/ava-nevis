@@ -137,6 +137,8 @@ npm run test:python
 
 Arguments after `--` go to pytest: `npm run test:python -- tests/python/test_x.py`, `npm run test:python -- -k name`. `npm run test:js` takes the arguments of `node --test` in the same way.
 
+A full run uses up to eight processes (pytest-xdist): not more than the processors, and one for each 1.5 GB of memory. A run with a path, `-n` or `--dist` takes only what you give it, so `npm run test:python -- -n 0` runs everything in one process. Without pytest-xdist the run says how to install it and uses one process. Tests of one file can run at the same time as each other: a test may not use a fixed port, a fixed path outside `tmp_path`, or a file that another test wrote.
+
 Recursive Python syntax check (all packages under `backend/`, including `meetings/`, `summaries/`, `diarization/`, `common/`):
 
 ```bash
@@ -178,12 +180,12 @@ npm run test:all
 
 ### Time limits
 
-- Python: `pytest.ini` stops the Python run when one test takes longer than 120 seconds and prints every thread's stack.
+- Python: `pytest.ini` stops the run when one test takes longer than 120 seconds and prints every thread's stack. With several processes only that process ends by itself, and `tests/python/conftest.py` then ends the run and names the test.
 - JavaScript: `npm run test:js` fails a test that waits longer than three minutes, and the run goes on. When no test starts or ends for five minutes, for example because a test file left a timer or a child process open, it ends the run with everything that the run started. It then names the files and tests that are still open and those that failed before. Another `--test-timeout=<ms>` moves both limits, and `--test-timeout=0`, `--watch` and `--inspect` turn them off. A bare `node --test` has neither limit.
 
 ### Memory limits
 
-`npm run test:js` runs at most four test files at once (fewer with fewer processors) and gives every Node process 2 GB of heap, also those that a test starts. A leak then ends as one failed file instead of a frozen computer. `--test-concurrency` and `NODE_OPTIONS=--max-old-space-size=<MB>` override it. A bare `node --test` has neither limit, and memory outside the heap, such as buffers, is not limited. The Python tests run one after another.
+`npm run test:js` runs at most four test files at once (fewer with fewer processors) and gives every Node process 2 GB of heap, also those that a test starts. A leak then ends as one failed file instead of a frozen computer. `--test-concurrency` and `NODE_OPTIONS=--max-old-space-size=<MB>` override it. A bare `node --test` has neither limit, and memory outside the heap, such as buffers, is not limited.
 
 A fake page element that links to its parent and its children goes through `hideLinks` in `tests/js/fake-element-links.js`, as the shared page of `renderer-page-helpers.js` does. When an assertion fails, Node prints both values nearly without a depth limit, and with visible links that took gigabytes for one failed `assert.equal`. Prefer the shared page to a new fake.
 

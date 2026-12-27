@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 /**
- * Run the Python test suite with the interpreter of `.venv`, or else an installed one.
- * Arguments go to pytest: `npm run test:python -- tests/python/test_x.py`, `-- -k name`.
+ * Run the Python test suite with the interpreter of `.venv`, or else an installed one. A full run uses
+ * several processes (pytest-xdist) as the processors and the memory allow. Arguments go to pytest:
+ * `npm run test:python -- tests/python/test_x.py`, `-- -k name`, `-- -n 0` for one process.
  */
 
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULT_TEST_DIR = 'tests/python';
+
+const MAX_WORKERS = 8;
+const MEMORY_PER_WORKER = 1.5 * 1024 ** 3;
 
 const OPTIONS_WITH_SEPARATE_VALUE = new Set([
   '-k', '-m', '-p', '-c', '-o', '-r', '-W', '-n',
@@ -20,13 +25,47 @@ const OPTIONS_WITH_SEPARATE_VALUE = new Set([
   '--tb', '--tx', '--verbosity',
 ]);
 
-/** What pytest gets: the whole suite, unless the caller names a path. */
-function buildPytestArgs(userArgs) {
+/** Whether the caller names what to run, and whether the caller chose the processes. */
+function readArguments(userArgs) {
+  let namesPath = false;
+  let choosesProcesses = false;
   for (let i = 0; i < userArgs.length; i += 1) {
-    if (userArgs[i] === '--' ? i + 1 < userArgs.length : !userArgs[i].startsWith('-')) return [...userArgs];
-    if (OPTIONS_WITH_SEPARATE_VALUE.has(userArgs[i])) i += 1;
+    const arg = userArgs[i];
+    if (arg === '--') {
+      namesPath ||= i + 1 < userArgs.length;
+      break;
+    }
+    if (!arg.startsWith('-')) {
+      namesPath = true;
+    } else {
+      choosesProcesses ||= /^(-n|--(numprocesses|dist)(=|$))/.test(arg);
+      if (OPTIONS_WITH_SEPARATE_VALUE.has(arg)) i += 1;
+    }
   }
-  return [DEFAULT_TEST_DIR, ...userArgs];
+  return { namesPath, choosesProcesses };
+}
+
+/**
+ * How many processes a full run uses. `memoryLimit` is that of a container, 0 or huge without one.
+ * What the system does not tell counts as small.
+ */
+function pythonWorkerCount({ processors, totalMemory, memoryLimit }) {
+  const memory = Math.min(...[totalMemory, memoryLimit].filter((bytes) => bytes > 0));
+  const byMemory = Number.isFinite(memory) ? Math.floor(memory / MEMORY_PER_WORKER) : 1;
+  return Math.max(1, Math.min(MAX_WORKERS, Math.floor(processors) || 1, byMemory));
+}
+
+/** What pytest gets. `workers` 1 is a run in one process, without pytest-xdist. */
+function buildPytestArgs(userArgs, workers) {
+  const { namesPath, choosesProcesses } = readArguments(userArgs);
+  return [
+    ...(workers > 1 && !namesPath && !choosesProcesses
+      // A worker that dies, also one that the time limit of pytest.ini ended, ends the run. A new one would hide it.
+      ? ['-n', String(workers), '--dist', 'worksteal', '--max-worker-restart=0']
+      : []),
+    ...(namesPath ? [] : [DEFAULT_TEST_DIR]),
+    ...userArgs,
+  ];
 }
 
 function interpreters(platform = process.platform, exists = fs.existsSync) {
@@ -49,6 +88,22 @@ function whyNot({ command, args }, code) {
   return probe.status === 0 ? null : new Error(`${[command, ...args].join(' ')} could not start`);
 }
 
+function workersFor(interpreter, userArgs) {
+  const { namesPath, choosesProcesses } = readArguments(userArgs);
+  if (namesPath || choosesProcesses) return 1;
+  const workers = pythonWorkerCount({
+    processors: os.availableParallelism(),
+    totalMemory: os.totalmem(),
+    memoryLimit: process.constrainedMemory(),
+  });
+  if (workers > 1 && whyNot(interpreter, 'import xdist')) {
+    const python = [interpreter.command, ...interpreter.args].join(' ');
+    console.error(`[test:python] pytest-xdist is missing, so the tests run in one process. To install it: ${python} -m pip install -r requirements-dev.txt`);
+    return 1;
+  }
+  return workers;
+}
+
 function main(userArgs) {
   let lastFailure = null;
   for (const interpreter of interpreters()) {
@@ -56,7 +111,7 @@ function main(userArgs) {
     if (lastFailure) continue;
 
     const { command, args } = interpreter;
-    const result = spawnSync(command, [...args, '-m', 'pytest', ...buildPytestArgs(userArgs)], {
+    const result = spawnSync(command, [...args, '-m', 'pytest', ...buildPytestArgs(userArgs, workersFor(interpreter, userArgs))], {
       stdio: 'inherit',
       shell: false,
     });
@@ -72,4 +127,4 @@ if (require.main === module) {
   process.exit(main(process.argv.slice(2)));
 }
 
-module.exports = { buildPytestArgs, interpreters };
+module.exports = { buildPytestArgs, interpreters, pythonWorkerCount };
