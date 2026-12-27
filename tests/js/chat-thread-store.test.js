@@ -396,3 +396,125 @@ test('the list of chats says which recordings each one cites', async () => {
   const listed = Object.fromEntries((await store.listThreads()).map((thread) => [thread.id, thread.citedMeetingIds]));
   assert.deepEqual(listed, { [cited.id]: ['m1', 'm2'], [asked.id]: [] });
 });
+
+/** A file system whose calls can be replaced one by one, on the real one. */
+function changedFs(changes, promises = {}) {
+  return { ...fs, ...changes, promises: { ...fs.promises, ...promises } };
+}
+
+function storeOn(t, fsModule) {
+  const dir = makeTempDir('avanevis-chat-save-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const make = (usedFs) => createChatThreadStore({ app: { getPath: () => dir }, path, fs: usedFs });
+  return { chatDir: path.join(dir, 'chat'), store: make(fsModule), plainStore: make(fs) };
+}
+
+test('a short lock on the chat file loses no answer', async (t) => {
+  let locks = 0;
+  const lockedFs = changedFs({
+    renameSync(from, to) {
+      if (locks > 0) {
+        locks -= 1;
+        throw Object.assign(new Error('locked'), { code: 'EPERM' });
+      }
+      fs.renameSync(from, to);
+    },
+  });
+  const { chatDir, store } = storeOn(t, lockedFs);
+  locks = 2;
+  const thread = await store.createThread();
+  locks = 2;
+  await store.appendTurn(thread.id, { question: 'q', answerMarkdown: 'the answer' }, { beforeCommit() {} });
+  assert.equal(locks, 0);
+  assert.equal((await store.getThread(thread.id)).messages[1].content, 'the answer');
+  assert.deepEqual(fs.readdirSync(chatDir), ['threads.json']);
+});
+
+test('nothing runs between the last check of an answer and its save, also while the file is locked', async (t) => {
+  let locks = 0;
+  const events = [];
+  const { store } = storeOn(t, changedFs({
+    renameSync(from, to) {
+      events.push(locks > 0 ? 'locked' : 'saved');
+      if (locks > 0) {
+        locks -= 1;
+        throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+      }
+      fs.renameSync(from, to);
+    },
+  }));
+  const thread = await store.createThread();
+  events.length = 0;
+  locks = 1;
+  await store.appendTurn(thread.id, { question: 'q', answerMarkdown: 'a' }, {
+    beforeCommit() {
+      events.push('checked');
+      queueMicrotask(() => events.push('something else'));
+      setImmediate(() => events.push('something else'));
+    },
+  });
+  assert.deepEqual(events.slice(0, 3), ['checked', 'locked', 'saved']);
+});
+
+test('a save that fails leaves no text of the chats behind', async (t) => {
+  const { chatDir, store } = storeOn(t, changedFs({}, {
+    async open(...args) {
+      const handle = await fs.promises.open(...args);
+      return {
+        async writeFile(body) {
+          await handle.writeFile(body.slice(0, 20));
+          throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+        },
+        sync: () => handle.sync(),
+        close: () => handle.close(),
+      };
+    },
+  }));
+  await assert.rejects(store.createThread(), /no space/);
+  assert.deepEqual(fs.readdirSync(chatDir), []);
+});
+
+test('the first save after a start removes what a stopped save left, and nothing else', async (t) => {
+  const { chatDir, plainStore: store } = storeOn(t, fs);
+  fs.mkdirSync(chatDir);
+  const others = ['.threads.1.tmp', 'threads.corrupt.5.json', 'notes.tmp', '.threads.12.99.tmp.txt'];
+  for (const name of ['.threads.12.99.tmp', '.threads.7.100.tmp', ...others]) fs.writeFileSync(path.join(chatDir, name), 'text');
+  await store.listThreads();
+  assert.equal(fs.readdirSync(chatDir).length, 6);
+  await store.createThread();
+  assert.deepEqual(fs.readdirSync(chatDir).sort(), [...others, 'threads.json'].sort());
+});
+
+test('the chats are on the disk before they replace the old file, and only the owner can read them', async (t) => {
+  const events = [];
+  const { store } = storeOn(t, changedFs({
+    renameSync(from, to) {
+      events.push('rename');
+      if (process.platform !== 'win32') assert.equal(fs.statSync(from).mode & 0o777, 0o600);
+      fs.renameSync(from, to);
+    },
+  }, {
+    async open(...args) {
+      const handle = await fs.promises.open(...args);
+      return {
+        writeFile: async (...rest) => { await handle.writeFile(...rest); events.push('write'); },
+        sync: async () => { await handle.sync(); events.push('sync'); },
+        close: () => handle.close(),
+      };
+    },
+  }));
+  await store.createThread();
+  assert.deepEqual(events, ['write', 'sync', 'rename']);
+});
+
+test('a chat keeps every selected recording, and refuses more than it can use', async (t) => {
+  const { store } = storeOn(t, fs);
+  const ids = Array.from({ length: 5001 }, (_, index) => `recording_${index}`);
+  const scope = { type: 'selected_meetings', meetingIds: ids.slice(0, 5000) };
+  const thread = await store.createThread({ scope });
+  assert.deepEqual((await store.getThread(thread.id)).scope.meetingIds, scope.meetingIds);
+  await assert.rejects(
+    async () => store.updateThreadScope(thread.id, { type: 'selected_meetings', meetingIds: ids }),
+    /^Error: A chat can use at most 5,000 selected recordings\./,
+  );
+});

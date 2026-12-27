@@ -8,9 +8,12 @@ const crypto = require('crypto');
 const { normalizeTagsFilter } = require('../renderer/tag-helpers');
 const { MODEL_LANGUAGE_HINTS } = require('./history-qa/answer-language');
 const { RECORDINGS_LANGUAGE_HINT, readHintLanguages } = require('./history-qa/search-words');
+const { renameWithRetry, renameWithRetrySync } = require('../main-process/rename-retry');
 
 const SCHEMA_VERSION = 1;
 const DEFAULT_THREAD_TITLE = 'New chat';
+const MAX_SELECTED_RECORDINGS = 5000;
+const TEMP_FILE_RE = /^\.threads\.\d+\.\d+\.tmp$/;
 // What the user asked for, or `auto` for the language of each message again.
 const LANGUAGE_REQUEST_RE = /^(?:auto|[a-z]{2,3})$/;
 const VALID_ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?Z?)?$/;
@@ -107,7 +110,10 @@ function sanitizeScope(rawScope) {
           .map((item) => String(item == null ? '' : item).trim().slice(0, 120))
           .filter(Boolean),
       ),
-    ].slice(0, 200);
+    ];
+    if (meetingIds.length > MAX_SELECTED_RECORDINGS) {
+      throw new Error(`A chat can use at most ${MAX_SELECTED_RECORDINGS.toLocaleString('en-US')} selected recordings. Choose fewer, or choose all recordings.`);
+    }
   }
 
   return {
@@ -288,6 +294,7 @@ function sortThreadsNewestFirst(threads) {
 function createChatThreadStore(deps) {
   const { app, path, fs } = deps;
   let queueTail = Promise.resolve();
+  let leftoversRemoved = false;
 
   function getChatDir() {
     return path.join(app.getPath('userData'), 'chat');
@@ -303,10 +310,20 @@ function createChatThreadStore(deps) {
     return run;
   }
 
+  /** A save that was stopped leaves the text of all chats behind, also of a chat deleted later. */
+  async function removeLeftovers(chatDir) {
+    if (leftoversRemoved) return;
+    leftoversRemoved = true;
+    const names = await fs.promises.readdir(chatDir).catch(() => []);
+    await Promise.all(names.filter((name) => TEMP_FILE_RE.test(name))
+      .map((name) => fs.promises.unlink(path.join(chatDir, name)).catch(() => {})));
+  }
+
   async function writeStoreAtomic(payload, beforeCommit = null) {
     const chatDir = getChatDir();
     const targetPath = getThreadsPath();
     await fs.promises.mkdir(chatDir, { recursive: true });
+    await removeLeftovers(chatDir);
     const tmpPath = path.join(chatDir, `.threads.${process.pid}.${Date.now()}.tmp`);
     const body = JSON.stringify(
       {
@@ -316,20 +333,20 @@ function createChatThreadStore(deps) {
       null,
       2,
     );
-    const handle = await fs.promises.open(tmpPath, 'w', 0o600);
     try {
-      await handle.writeFile(body, 'utf8');
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    try {
+      const handle = await fs.promises.open(tmpPath, 'w', 0o600);
+      try {
+        await handle.writeFile(body, 'utf8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
       if (beforeCommit) {
         beforeCommit();
         // No event-loop turn may interleave invalidation and the commit.
-        fs.renameSync(tmpPath, targetPath);
+        renameWithRetrySync(tmpPath, targetPath, fs);
       } else {
-        await fs.promises.rename(tmpPath, targetPath);
+        await renameWithRetry(tmpPath, targetPath, fs);
       }
     } catch (error) {
       await fs.promises.unlink(tmpPath).catch(() => {});

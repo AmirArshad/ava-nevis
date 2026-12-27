@@ -100,10 +100,14 @@ test('a question that fails does not show the raw text, and keeps what main refu
   await settle();
   assert.deepEqual(only(view), ['error', 'Chat could not answer. Ask again.', SHOWN]);
 
-  text = 'A recording used for this answer changed. Please ask again.';
-  await view.page.sendChatQuestionText('What was decided?');
-  await settle();
-  assert.deepEqual(only(view), ['error', text, '']);
+  for (text of [
+    'A recording used for this answer changed. Please ask again.',
+    'A chat can use at most 5,000 selected recordings. Choose fewer, or choose all recordings.',
+  ]) {
+    await view.page.sendChatQuestionText('What was decided?');
+    await settle();
+    assert.deepEqual(only(view), ['error', text, '']);
+  }
 });
 
 test('the error that the progress of a question carries is not shown while it waits', async () => {

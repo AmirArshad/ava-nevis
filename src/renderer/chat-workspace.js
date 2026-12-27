@@ -8,6 +8,7 @@ const CHAT_FILE_FAULTS = {
 };
 /** What main refuses in words for a person, which stay. */
 const CHAT_REFUSALS = [
+  [/^A chat can use at most/],
   [/^A local Q&A response is already being generated/],
   [/^A recording used for this answer changed/],
   [/^Cannot answer questions while the app is quitting/],
