@@ -15,6 +15,9 @@ const {
 const { createStorageShortage } = require('./storage-shortage');
 const { describeStorageAlert, formatTimeLeft } = require('../../renderer/recording-time-left-helpers');
 
+/** Nobody waits longer for the length of the running recording. The free space has the same limit. */
+const READ_LIMIT_MS = 2000;
+
 const SEVERITY = { warning: 1, critical: 2 };
 const severityOf = (level) => SEVERITY[level] || 0;
 
@@ -70,18 +73,10 @@ function createRecordingSpace(context) {
     return Object.values(planRates(plan)).map((bytesPerSecond) => ({ bytesPerSecond, writtenBytes: 0 }));
   }
 
-  /**
-   * The running recording. Its length comes from its files and not from the clock, which also counts
-   * the hours in which the computer slept.
-   */
-  async function readRunningTracks() {
-    const captureDir = recorderState.activeCaptureDir;
-    const isDesktopLost = recorderState.activeDesktopDegraded;
-    const rates = recorderState.activeTrackRates || planRates({
-      captureMode: recorderState.activeCaptureMode,
-      micId: recorderState.chosenDevices.mic,
-      loopbackId: recorderState.chosenDevices.desktop,
-    });
+  /** The read of the capture files that has no answer yet. */
+  let runningRead = { captureDir: null, promise: null };
+
+  async function sumWrittenBytes(captureDir) {
     const written = { mic: 0, desktop: 0 };
     try {
       const names = await fs.promises.readdir(captureDir);
@@ -94,6 +89,41 @@ function createRecordingSpace(context) {
     } catch (_) {
       return null; // Not known.
     }
+    return written;
+  }
+
+  /** One read at a time for each capture: on a volume that hangs, every further one would hold a thread too. */
+  async function readWrittenBytes(captureDir) {
+    if (!runningRead.promise || runningRead.captureDir !== captureDir) {
+      const read = { captureDir, promise: null };
+      read.promise = sumWrittenBytes(captureDir).finally(() => { read.promise = null; });
+      runningRead = read;
+    }
+    let timer;
+    try {
+      return await Promise.race([
+        runningRead.promise,
+        new Promise((resolve) => { timer = setTimeout(() => resolve(null), READ_LIMIT_MS); }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * The running recording. Its length comes from its files and not from the clock, which also counts
+   * the hours in which the computer slept.
+   */
+  async function readRunningTracks() {
+    const captureDir = recorderState.activeCaptureDir;
+    const isDesktopLost = recorderState.activeDesktopDegraded;
+    const rates = recorderState.activeTrackRates || planRates({
+      captureMode: recorderState.activeCaptureMode,
+      micId: recorderState.chosenDevices.mic,
+      loopbackId: recorderState.chosenDevices.desktop,
+    });
+    const written = await readWrittenBytes(captureDir);
+    if (!written) return null;
     return Object.entries(rates).map(([source, bytesPerSecond]) => ({
       bytesPerSecond, writtenBytes: written[source], ended: source === 'desktop' && isDesktopLost,
     }));

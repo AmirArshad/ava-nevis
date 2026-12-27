@@ -495,3 +495,29 @@ test('the checks before a start warn by the time left, and never refuse the star
   Object.assign(h.space, { level: null, warning: null, availableGB: null });
   assert.deepEqual(await warned(-1), []);
 });
+
+test('a volume that stops answering while recording holds one read of the capture files, and every question is answered', async (t) => {
+  const waiting = [];
+  let hangs = true;
+  const readdir = (...args) => (hangs ? new Promise((resolve) => { waiting.push(resolve); }) : fs.promises.readdir(...args));
+  const h = createHarness(t, { overrides: { fs: { ...fs, promises: { ...fs.promises, readdir } } } });
+  await record(h);
+  for (let asked = 0; asked < 6; asked += 1) {
+    let answer = null;
+    h.ask().then((value) => { answer = value; });
+    // eslint-disable-next-line no-await-in-loop
+    await flush();
+    // eslint-disable-next-line no-await-in-loop
+    await h.tick(2000);
+    assert.deepEqual(answer, { ...NOT_KNOWN, sessionId: 1 });
+  }
+  await h.tick(30 * 1000);
+  await h.tick(2000);
+  await Promise.all(h.checksWhileRecording);
+  assert.deepEqual([waiting.length, h.state().published], [1, 'recording']);
+  assert.deepEqual(h.log.filter((line) => /kill|stdin/.test(line)), []);
+  hangs = false;
+  waiting[0]([]);
+  await flush();
+  assert.ok((await h.ask()).secondsLeft > 0, 'it is known again when the volume answers');
+});
