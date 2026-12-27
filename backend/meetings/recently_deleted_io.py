@@ -21,6 +21,8 @@ from typing import Any, Callable, Dict, Optional, Tuple
 from audio.disk_sync import flush_drive_cache, sync_folder
 from transcription import captions as transcript_captions
 
+from .store import json_bytes
+
 ENTRY_SCHEMA_VERSION = 1
 ENTRY_FILENAME = "entry.json"
 RESTORE_FILENAME = "restore.json"
@@ -173,7 +175,7 @@ def sha256_file(path: Path) -> str:
 
 def atomic_write_json(folder: Path, target: Path, data: Any) -> None:
     """Write JSON to a temp file in ``folder``, flush to disk, rename to ``target`` and sync folder."""
-    payload = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False).encode("utf-8")
+    payload = json_bytes(data, allow_nan=False)
     temp_fd, temp_name = tempfile.mkstemp(prefix=".rd.", suffix=".tmp", dir=str(folder))
     temp_path = Path(temp_name)
     try:

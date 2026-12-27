@@ -337,13 +337,21 @@ def remove_unfinished_saves(manager) -> None:
             pass  # The next scan tries again.
 
 
+def json_bytes(data, *, allow_nan: bool = True) -> bytes:
+    """The text of a file of the library. Half an emoji, as a program that cuts text can leave it, stays as it is."""
+    try:
+        return json.dumps(data, indent=2, ensure_ascii=False, allow_nan=allow_nan).encode('utf-8')
+    except UnicodeEncodeError:
+        return json.dumps(data, indent=2, allow_nan=allow_nan).encode('utf-8')
+
+
 def save_meetings_unlocked(manager, meetings: List[Dict]):
     """Atomically save meetings without acquiring the metadata guard."""
     if manager._unsecured_damage is not None:
         _secure_damage(manager)
     elif not manager.metadata_file.exists():
         manager._record_leftovers_in_doubt(library_missing=True)
-    payload = json.dumps(meetings, indent=2, ensure_ascii=False).encode('utf-8')
+    payload = json_bytes(meetings)
     manager._meetings_raw_cache = None
     write_atomically(manager.recordings_dir, manager.metadata_file, payload)
     new_sig = _metadata_stat_signature(manager.metadata_file)

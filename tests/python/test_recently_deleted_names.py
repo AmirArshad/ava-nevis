@@ -219,3 +219,31 @@ def test_two_long_names_of_two_folders_get_a_number_that_fits(folder):
     assert manager_of(folder).restore_recently_deleted(token)["success"] is True
     assert (folder / f"{stem}.wav").read_bytes() == b"another"
     assert Path(the_row(folder)["captionsPath"]).read_bytes() == b"{}"
+
+
+HALF = "bad \\ud83d"
+
+
+def test_half_a_letter_in_the_list_stops_no_change_of_the_library(folder):
+    first, second = row(folder, ID, title="Ann"), row(folder, OTHER)
+    text = json.dumps([first, second]).replace("Ann", HALF)
+    (folder / "meetings.json").write_text(text, encoding="utf-8")
+    title = json.loads(f'"{HALF}"')
+    manager = manager_of(folder)
+    assert manager.update_meeting(OTHER, title="Gr\u00fc\u00dfe")["title"] == "Gr\u00fc\u00dfe"
+    assert {item["id"]: item["title"] for item in manager_of(folder).list_meetings()} == {ID: title, OTHER: "Gr\u00fc\u00dfe"}
+    assert manager_of(folder).delete_recording(OTHER) is not None
+    before = sound_files(folder)
+
+    token = manager_of(folder).delete_recording(ID)["token"]
+    assert manager_of(folder).list_meetings() == []
+    scan(folder)
+    assert manager_of(folder).restore_recently_deleted(token)["success"] is True
+    assert [item["title"] for item in manager_of(folder).list_meetings()] == [title]
+    assert sound_files(folder) == before
+    assert not list(folder.glob("meetings.corrupt.*"))
+
+
+def test_a_list_of_whole_letters_is_stored_as_before(folder):
+    manager_of(folder).update_meeting(ID, title="Gr\u00fc\u00dfe \U0001f600")
+    assert "Gr\u00fc\u00dfe \U0001f600".encode() in (folder / "meetings.json").read_bytes()

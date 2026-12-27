@@ -149,7 +149,7 @@ def folder_beside(recordings_dir: Path) -> Path:
 
 
 def _row_fingerprint(row: Dict[str, Any]) -> str:
-    canonical = json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    canonical = json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8", "surrogatepass")
     return f"sha256:{hashlib.sha256(canonical).hexdigest()}"
 
 
