@@ -201,6 +201,24 @@ class TrackFrameReader:
 _LOST_TAIL_LIMIT_S = 5.0
 
 
+def _full_segment_bytes(track: Dict[str, Any]) -> int:
+    frame_bytes = frame_byte_size(int(track["channels"]), str(track["dtype"]))
+    return DEFAULT_SEGMENT_BYTES // frame_bytes * frame_bytes
+
+
+def damaged_earlier_segment(session_dir: Path, track: Dict[str, Any]) -> Optional[str]:
+    """The first segment before the last one that is not full, or None.
+
+    Every recorder since v0.5.0 fills a segment before it opens the next. What was recorded behind a
+    short one would move, and more audio in the last segment can hide that in the total.
+    """
+    full_segment = _full_segment_bytes(track)
+    for name in (track.get("segments") or [])[:-1]:
+        if (session_dir / name).stat().st_size != full_segment:
+            return name
+    return None
+
+
 def frames_without_lost_tail(session_dir: Path, track: Dict[str, Any]) -> Optional[int]:
     """How many frames a track holds when only the end of its last segment is missing, else None.
 
@@ -212,9 +230,8 @@ def frames_without_lost_tail(session_dir: Path, track: Dict[str, Any]) -> Option
     if committed <= 0 or not segments:
         return None
     frame_bytes = frame_byte_size(int(track["channels"]), str(track["dtype"]))
-    full_segment = DEFAULT_SEGMENT_BYTES // frame_bytes * frame_bytes
     try:
-        if any((session_dir / name).stat().st_size != full_segment for name in segments[:-1]):
+        if damaged_earlier_segment(session_dir, track):
             return None
         try:
             last_bytes = (session_dir / segments[-1]).stat().st_size
@@ -222,7 +239,7 @@ def frames_without_lost_tail(session_dir: Path, track: Dict[str, Any]) -> Option
             last_bytes = 0
     except OSError:
         return None
-    frames = (full_segment * (len(segments) - 1) + last_bytes) // frame_bytes
+    frames = (_full_segment_bytes(track) * (len(segments) - 1) + last_bytes) // frame_bytes
     missing = committed - frames
     if frames <= 0 or missing <= 0 or missing > _LOST_TAIL_LIMIT_S * int(track["sampleRate"]):
         return None
@@ -397,6 +414,9 @@ def _normalize_track_to_stereo_file(
         else downmix_macos_frames_to_stereo
     )
     committed = int(track.get("committedFrames") or 0)
+    damaged = damaged_earlier_segment(session_dir, track)
+    if damaged:
+        raise FinalizationError(f"A segment inside the {track_role} track has the wrong size: {damaged}")
     on_disk = frames_without_lost_tail(session_dir, track) if recovered else None
     if on_disk is None:
         on_disk = committed

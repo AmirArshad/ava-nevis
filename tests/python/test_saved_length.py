@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import time
 from pathlib import Path
 
 import numpy as np
@@ -17,6 +18,7 @@ import backend.audio.compressor as compressor
 import backend.audio.streaming_post_processor as spp
 from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_FILENAME
 from backend.audio.capture_recovery import recover_captures
+from backend.audio.track_spool import TrackSpool
 from backend.audio.wav_io import probe_wav_pcm_geometry
 
 FFMPEG = shutil.which("ffmpeg")
@@ -304,7 +306,8 @@ def test_a_stop_never_accepts_a_short_track(tmp_path):
     assert (session / "mic_0000.pcm.part").is_file()
 
 
-@pytest.mark.parametrize("damage", ["short middle", "missing middle", "short last", "empty last", "missing last"])
+@pytest.mark.parametrize(
+    "damage", ["short middle", "missing middle", "short middle, longer last", "short last", "empty last", "missing last"])
 def test_only_the_last_of_several_segments_may_be_short(tmp_path, monkeypatch, damage):
     """Audio behind a short segment in the middle would move, so that still fails."""
     segment_bytes = 6 * 48000 * 2
@@ -324,9 +327,40 @@ def test_only_the_last_of_several_segments_may_be_short(tmp_path, monkeypatch, d
         (session / hurt).unlink()
     else:
         cut_segment(session, hurt, (session / hurt).stat().st_size if "empty" in damage else 4096)
+    if "longer last" in damage:  # The recorder writes ahead of the manifest, so the total can still fit.
+        with open(session / names[2], "ab") as handle:
+            handle.write(bytes(8192))
     result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
-    assert result["success"] is ("last" in damage), result
+    assert result["success"] is ("middle" not in damage), result
     assert session.exists() is ("middle" in damage)
-    if "last" in damage:
+    if "middle" not in damage:
         assert result["recovered"][0]["duration"] == 14
         assert seconds_with_sound(tmp_path / "meeting.opus") == pytest.approx(14 if "short" in damage else 12, abs=0.11)
+
+
+def test_every_segment_before_the_last_that_the_recorder_writes_is_full(tmp_path):
+    """The recovery refuses a track in which one is not. 12 bytes a frame do not divide 64 MiB."""
+    coordinator = CaptureManifestCoordinator.create(
+        tmp_path / "meeting.opus", started_at_ns=1, started_at_iso="2026-07-13T12:00:00.000Z")
+    coordinator.set_processing_profile("windows-v1")
+    coordinator.set_mix_params()
+    coordinator.add_track("mic", sample_rate=48000, channels=3, dtype="<f4")
+    coordinator.set_primary_track("mic")
+    coordinator.set_include_desktop(False)
+    spool = TrackSpool(coordinator, coordinator.session_dir, "mic", 48000, 3, "<f4")
+    block = bytes(12 * 1024 * 1024 // 2)
+    frames = 0
+    while frames * 12 < 70 * 1024 * 1024:
+        while spool._queued_bytes:
+            time.sleep(0.005)
+        assert spool.append(block)
+        frames += len(block) // 12
+    assert spool.close().committed_frames == frames
+    track = coordinator.get_track("mic")
+    session = coordinator.session_dir
+    coordinator.close()
+    assert [(session / name).stat().st_size for name in track["segments"]] == [
+        64 * 1024 * 1024 // 12 * 12, frames * 12 - 64 * 1024 * 1024 // 12 * 12]
+    assert capture_tracks.damaged_earlier_segment(session, track) is None
+    os.truncate(session / track["segments"][0], 64 * 1024 * 1024 // 12 * 12 - 12)
+    assert capture_tracks.damaged_earlier_segment(session, track) == track["segments"][0]

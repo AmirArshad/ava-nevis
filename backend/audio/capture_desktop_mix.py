@@ -15,7 +15,7 @@ from typing import Any, Dict, Optional
 import numpy as np
 
 from .capture_alignment import compute_capture_alignment_frames
-from .capture_tracks import FinalizationError, TARGET_RATE
+from .capture_tracks import FinalizationError, TARGET_RATE, damaged_earlier_segment
 
 # Windows places desktop audio on the microphone timeline while it records.
 _PROFILES_ALIGNED_AT_MIX = ("macos-v1", "linux-v1")
@@ -122,6 +122,8 @@ def segments_hold_committed_audio(session_dir: Path, data: Dict[str, Any]) -> bo
     """True when every track still has all the audio its manifest promises."""
     try:
         for track in data["tracks"].values():
+            if damaged_earlier_segment(session_dir, track):
+                return False
             size = sum((session_dir / name).stat().st_size for name in track["segments"])
             if size < track["committedFrames"] * track["channels"] * np.dtype(track["dtype"]).itemsize:
                 return False

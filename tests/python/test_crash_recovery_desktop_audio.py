@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from backend.audio import streaming_post_processor as spp
+from backend.audio import capture_tracks, streaming_post_processor as spp
 from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_FILENAME
 from backend.audio.capture_recovery import (
     list_interrupted_captures,
@@ -273,6 +273,21 @@ def test_a_desktop_track_that_cannot_be_read_never_costs_the_microphone(tmp_path
     session = crashed_capture(tmp_path, mic_seconds=10.0)
     segment = session / "desktop_0000.pcm.part"
     segment.write_bytes(segment.read_bytes()[: RATE * 8])
+    assert_kept(tmp_path, session, recover_capture(tmp_path, session))
+
+
+def test_a_desktop_track_with_a_short_segment_inside_is_kept_and_not_mixed(tmp_path, monkeypatch):
+    """The last segment is ahead of the manifest, so the total fits although later audio would move."""
+    monkeypatch.setattr(capture_tracks, "DEFAULT_SEGMENT_BYTES", 6 * RATE * 8)
+    session = crashed_capture(tmp_path, mic_seconds=6.0, desktop_after=0.0, desktop_seconds=10.0)
+    first, second = (session / f"desktop_000{index}.pcm.part" for index in range(2))
+    sound = first.read_bytes()
+    first.write_bytes(sound[: 6 * RATE * 8 - 4096])
+    second.write_bytes(sound[6 * RATE * 8:] + bytes(8192))
+    manifest = session / MANIFEST_FILENAME
+    data = json.loads(manifest.read_text())
+    data["tracks"]["desktop"]["segments"] = [first.name, second.name]
+    manifest.write_text(json.dumps(data))
     assert_kept(tmp_path, session, recover_capture(tmp_path, session))
 
 
