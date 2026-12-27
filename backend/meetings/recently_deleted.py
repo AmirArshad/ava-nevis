@@ -437,10 +437,10 @@ def _next_free_id(
         counter += 1
 
 
-def _next_free_stem(base_stem: str, existing_names_cf: Set[str]) -> str:
+def _next_free_stem(base_stem: str, longest_rest: str, existing_names_cf: Set[str]) -> str:
     counter = 1
     while True:
-        candidate = f"{base_stem}_{counter}"
+        candidate = file_names.numbered(base_stem, counter, longest_rest)
         prefix = f"{candidate}.".casefold()
         if not any(name.startswith(prefix) or name == candidate.casefold() for name in existing_names_cf):
             return candidate
@@ -500,7 +500,7 @@ def _rewrite_row_paths(
             rest, counter = base[len(old_stem):], 1
             renamed = f"{new_stem}{rest}"
             while renamed.casefold() in taken:
-                renamed = f"{new_stem}_{counter}{rest}"
+                renamed = f"{file_names.numbered(new_stem, counter, rest)}{rest}"
                 counter += 1
             return str(listed_dir / renamed)
         return raw
@@ -608,7 +608,12 @@ def _plan_restore(
         target_id = old_id
         id_changed = False
         files_renamed = True
-        new_stem = _next_free_stem(old_stem or f"meeting_{old_id}", existing_names_cf)
+        base_stem = old_stem or f"meeting_{old_id}"
+        rests = [
+            _rename_filename_for_stem(item["realName"], old_stem, "") for item in entry["files"]
+        ]
+        new_stem = _next_free_stem(
+            base_stem, max(rests, key=lambda rest: len(os.fsencode(rest)), default=""), existing_names_cf)
     else:
         target_id = old_id
         id_changed = False
@@ -637,7 +642,7 @@ def _plan_restore(
             base_path = Path(candidate_name)
             counter = 1
             while candidate_name.casefold() in planned_targets_cf:
-                candidate_name = f"{base_path.stem}_{counter}{base_path.suffix}"
+                candidate_name = f"{file_names.numbered(base_path.stem, counter, base_path.suffix)}{base_path.suffix}"
                 counter += 1
             target_rel = candidate_name
         else:

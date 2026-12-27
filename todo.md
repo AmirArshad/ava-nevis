@@ -581,7 +581,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 **One more review on `2026-12-27`,** of recording and of the library, by two reviewers that had not seen the work. Neither found a way to lose audio, text or names. Two small faults are fixed with a test each: a quit closed without a word when the recorder answered that nothing was saved, and a restore wrote the paths behind a linked `recordings/` folder, which broke when that folder moved. Open, from reading:
 
 - [x] **A volume that stops answering while recording** could collect file requests for up to 90 seconds. Done `2026-12-27`: `6f6a3e27`. One read runs at a time, and nobody waits longer than 2 seconds for it.
-- [ ] **A restore of a file whose name is near the limit of 255 bytes** may fail when it needs a new name. The recording then stays in Recently Deleted.
+- [x] **A restore of a file whose name is near the limit of 255 bytes** failed when it needed a new name. Done on `2026-12-27`: the new name is cut by whole letters until the longest file of the recording fits.
 
 **Nothing is lost silently**
 

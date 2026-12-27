@@ -145,3 +145,10 @@ def is_utf8(name: str) -> bool:
     except UnicodeEncodeError:
         return False
     return True
+
+
+def numbered(stem: str, number: int, rest: str) -> str:
+    """The stem with a number, so short that the disk takes the name with ``rest`` behind it. No letter is cut."""
+    while stem and not fits_on_disk(f"{stem}_{number}{rest}"):
+        stem = stem[:-1]
+    return f"{stem}_{number}"

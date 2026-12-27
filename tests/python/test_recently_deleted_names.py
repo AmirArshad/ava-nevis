@@ -160,3 +160,62 @@ def test_a_file_that_is_gone_does_not_stop_a_delete(folder, monkeypatch):
     monkeypatch.setattr(rd, "owned_files", owned)
     assert manager_of(folder).delete_recording(ID)["deleted"] is True
     assert not os.path.lexists(folder / f"meeting_{ID}.opus")
+
+
+ATTEMPT = "00000000-0000-4000-8000-000000000000"
+
+
+def long_recording(folder: Path, stem: str, *more_audio: str):
+    """A recording whose longest file, the captions of an attempt, has 62 bytes behind the stem."""
+    transcript, captions = f"{stem}.transcript-{ATTEMPT}.md", f"{stem}.transcript-{ATTEMPT}.captions.json"
+    try:
+        for name, content in ((f"{stem}.wav", b"R" * 9), (transcript, b"words"), (captions, b"{}")):
+            (folder / name).write_bytes(content)
+    except OSError:
+        pytest.skip("this system takes no path of that length")
+    listed = dict(row(folder, ID), audioPath=str(folder / f"{stem}.wav"),
+                  transcriptPath=str(folder / transcript), captionsPath=str(folder / captions))
+    for path in folder.glob("meeting_*"):
+        path.unlink()
+    write_list(folder, listed)
+
+
+@pytest.mark.parametrize("stem", ["\u0633" * 96, "x" * 193, "x" + "\U0001f600" * 48, "x" * 180],
+                         ids=["Persian", "Latin", "emoji", "shorter"])
+def test_a_long_name_that_is_taken_gets_a_shorter_one_that_fits(folder, stem):
+    long_recording(folder, stem)
+    token = manager_of(folder).delete_recording(ID)["token"]
+    taken = [f"{stem}.wav", f"{stem[:-1]}_1.wav", f"{stem[:-2]}_1.wav"]
+    for name in taken:
+        (folder / name).write_bytes(b"another")
+    reply = manager_of(folder).restore_recently_deleted(token)
+    assert reply["success"] is True and reply["filesRenamed"] is True, reply
+    restored = the_row(folder)
+    places = [Path(restored[key]) for key in ("audioPath", "transcriptPath", "captionsPath")]
+    assert [place.read_bytes() for place in places] == [b"R" * 9, b"words", b"{}"]
+    new_stem = places[0].stem
+    assert all(place.name.startswith(f"{new_stem}.") for place in places), "they belong together by name too"
+    base, _, number = new_stem.rpartition("_")
+    assert stem.startswith(base) and number.isdigit(), "no letter is cut in half"
+    if len(stem) == 180:
+        assert base == stem, "a name that fits stays whole"
+    assert all((folder / name).read_bytes() == b"another" for name in taken)
+    assert not (folder.parent / "recently-deleted" / token).exists()
+
+
+@not_on_windows
+def test_two_long_names_of_two_folders_get_a_number_that_fits(folder):
+    stem = "x" * 193
+    long_recording(folder, stem)
+    inner = folder / "inner"
+    inner.mkdir()
+    twin = inner / f"{stem}.transcript-{ATTEMPT}.captions.json"
+    twin.write_bytes(b"twin")
+    listed = the_row(folder)
+    listed["ai"] = {"summary": {"path": "", "otherPath": str(twin)}}
+    write_list(folder, listed)
+    token = manager_of(folder).delete_recording(ID)["token"]
+    (folder / f"{stem}.wav").write_bytes(b"another")
+    assert manager_of(folder).restore_recently_deleted(token)["success"] is True
+    assert (folder / f"{stem}.wav").read_bytes() == b"another"
+    assert Path(the_row(folder)["captionsPath"]).read_bytes() == b"{}"
