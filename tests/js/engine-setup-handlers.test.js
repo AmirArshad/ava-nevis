@@ -392,7 +392,6 @@ test('a Parakeet device check that hangs is stopped and ends with an error', asy
       resolveParakeetBundledSitePackages: () => null,
       getParakeetSystemCudaDirs: async () => [],
       requiresStoreParakeetCuda: () => false,
-      recordVerifiedParakeetProbe: () => {},
       spawnParakeetPython: () => {},
       spawnParakeetWithStoreCache: () => {
         const child = Object.assign(new EventEmitter(), { exitCode: null, kill: () => {} });

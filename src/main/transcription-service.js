@@ -297,7 +297,7 @@ function createTranscriptionService(deps) {
       setupQwen3AsrImplementation, validateQwen3AsrImplementation, removeQwen3AsrImplementation,
       getParakeetSystemCudaDirs, requiresStoreParakeetCuda, isStoreDistributionMode,
       spawnParakeetWithStoreCache, parakeetSetupControllers, parakeetSetupSnapshots,
-      invalidateParakeetProbeCache, recordVerifiedParakeetProbe, resolveParakeetBundledSitePackages,
+      invalidateParakeetProbeCache, resolveParakeetBundledSitePackages,
       createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
       getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
       parakeetTargetOptions,

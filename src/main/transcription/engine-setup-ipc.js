@@ -38,7 +38,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     setupQwen3AsrImplementation, validateQwen3AsrImplementation, removeQwen3AsrImplementation,
     getParakeetSystemCudaDirs, requiresStoreParakeetCuda, isStoreDistributionMode,
     spawnParakeetWithStoreCache, parakeetSetupControllers, parakeetSetupSnapshots,
-    invalidateParakeetProbeCache, recordVerifiedParakeetProbe, resolveParakeetBundledSitePackages,
+    invalidateParakeetProbeCache, resolveParakeetBundledSitePackages,
     createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
     getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
     parakeetTargetOptions,
@@ -187,9 +187,8 @@ function registerEngineSetupIpc(ipcMain, context) {
         { adapterId, registerProcess },
       );
       const parsed = parseDeviceProbeStdout(stdout);
-      if (parsed && parsed.deviceAvailable === true && parsed.device === expectedDevice) {
-        recordVerifiedParakeetProbe({ runtimePath: runtimeDir, expectedDevice, adapterId, windowsSystemCudaDirs });
-      } else {
+      // Every set-up and check ends with an empty cache, so a good answer is not kept for a job.
+      if (!parsed || parsed.deviceAvailable !== true || parsed.device !== expectedDevice) {
         invalidateParakeetProbeCache();
       }
       return parsed;
