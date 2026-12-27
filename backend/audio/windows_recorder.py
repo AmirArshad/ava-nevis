@@ -309,7 +309,7 @@ class AudioRecorder:
         self.last_mic_callback_time = None
         self.last_desktop_callback_time = None
         self.callback_watchdog = None
-        self.watchdog_running = False
+        self._watchdog_stop = threading.Event()
         self.mic_watchdog_warning_shown = False
         self.desktop_watchdog_warning_shown = False
 
@@ -917,13 +917,17 @@ class AudioRecorder:
         self._mic_spool = None
         self._desktop_spool = None
 
+    def _end_watchdog(self) -> None:
+        """Wake the watchdog out of its wait, so nobody waits for its next check."""
+        self._watchdog_stop.set()
+        if self.callback_watchdog and self.callback_watchdog.is_alive():
+            self.callback_watchdog.join(timeout=1.0)
+
     def cancel_recording(self) -> None:
         """Stop capture, skip Stage A, tombstone-discard spools (no meeting audio)."""
         print("Cancelling recording (discard)...", file=sys.stderr)
         self.is_recording = False
-        self.watchdog_running = False
-        if self.callback_watchdog:
-            self.callback_watchdog.join(timeout=1.0)
+        self._end_watchdog()
         self._close_streams()
         self._close_spool_handles_for_discard()
         mark_capture_discarded_and_cleanup(self._capture_manifest)
@@ -933,9 +937,7 @@ class AudioRecorder:
     def _abort_start_recording(self):
         """Reset recording state and close any streams opened during a failed start."""
         self.is_recording = False
-        self.watchdog_running = False
-        if self.callback_watchdog and self.callback_watchdog.is_alive():
-            self.callback_watchdog.join(timeout=1.0)
+        self._end_watchdog()
         # Stop streams before releasing writers so callbacks cannot race discard.
         self._close_streams()
         self._release_and_discard_startup_capture()
@@ -1068,11 +1070,7 @@ class AudioRecorder:
         # Start watchdog thread to detect callback stalls
         def watchdog():
             """Monitor audio callback health and warn if stalled."""
-            self.watchdog_running = True
-
-            while self.is_recording and self.watchdog_running:
-                time.sleep(WATCHDOG_CHECK_INTERVAL)
-
+            while self.is_recording and not self._watchdog_stop.wait(WATCHDOG_CHECK_INTERVAL):
                 if self.is_recording:
                     now = self.capture_clock()
                     self._settle_placements(now)
@@ -1124,6 +1122,7 @@ class AudioRecorder:
                         )
                         self.desktop_watchdog_warning_shown = True
 
+        self._watchdog_stop.clear()
         self.callback_watchdog = threading.Thread(target=watchdog, daemon=True)
         self.callback_watchdog.start()
 
@@ -1142,11 +1141,7 @@ class AudioRecorder:
         print("Stopping recording...", file=sys.stderr)
         self.is_recording = False
 
-        # FIX 6: Stop watchdog thread
-        self.watchdog_running = False
-        if self.callback_watchdog:
-            # Give it a moment to finish
-            self.callback_watchdog.join(timeout=1.0)
+        self._end_watchdog()
 
         # Stop streams
         self._close_streams()
@@ -1196,9 +1191,7 @@ class AudioRecorder:
     def cleanup(self):
         """Clean up resources."""
         self.is_recording = False
-        self.watchdog_running = False
-        if self.callback_watchdog and self.callback_watchdog.is_alive():
-            self.callback_watchdog.join(timeout=1.0)
+        self._end_watchdog()
         self._close_streams()
         # Safety net when stop_recording did not run (should be rare after CLI fix).
         if self._mic_spool is not None or self._desktop_spool is not None or self._capture_manifest is not None:

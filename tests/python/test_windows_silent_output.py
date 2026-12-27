@@ -473,3 +473,20 @@ def test_a_failed_start_leaves_no_stream(tmp_path, monkeypatch):
         run_main(monkeypatch, system, tmp_path / "meeting.opus", lambda: iter(()))
     assert ("answer", False) in system.log and ("silence", "open") not in system.log
     assert system.log[-1] == ("library", "terminate") and system.streams == []
+
+
+# --- the end of a recording ------------------------------------------------------------------------
+
+
+def test_a_discard_does_not_wait_for_the_next_check_of_the_callbacks(recording, monkeypatch):
+    made = recording()
+    monkeypatch.setattr(windows_mod, "WATCHDOG_CHECK_INTERVAL", 60)
+    recorder = made.start().recorder
+    watchdog = recorder.callback_watchdog
+    assert watchdog.is_alive()
+    recorder.cancel_recording()
+    assert not watchdog.is_alive()
+
+    # The next recording is watched again.
+    made.start()
+    assert recorder.callback_watchdog is not watchdog and recorder.callback_watchdog.is_alive()

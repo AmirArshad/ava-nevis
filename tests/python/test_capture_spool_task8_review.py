@@ -67,7 +67,7 @@ def _make_windows_spool_recorder(tmp_path, *, sample_rate=4, channels=2):
     recorder.last_mic_callback_time = None
     recorder.last_desktop_callback_time = None
     recorder.callback_watchdog = None
-    recorder.watchdog_running = False
+    recorder._watchdog_stop = threading.Event()
     recorder.mic_stream = None
     recorder.desktop_stream = None
     recorder.pa = None
@@ -900,7 +900,7 @@ def test_windows_start_recording_opens_spools_after_sample_rate_fallback(tmp_pat
     recorder.mic_stream = None
     recorder.desktop_stream = None
     recorder.callback_watchdog = None
-    recorder.watchdog_running = False
+    recorder._watchdog_stop = threading.Event()
     recorder._capture_manifest = None
     recorder._mic_spool = None
     recorder._desktop_spool = None
