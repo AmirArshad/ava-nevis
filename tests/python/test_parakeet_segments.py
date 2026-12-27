@@ -52,11 +52,21 @@ def test_empty_token_does_not_split_word_and_trailing_space_breaks_next_word():
     [{'text': ' hi', 'start': math.nan, 'duration': .1}],
     [{'text': ' hi', 'start': 20, 'duration': .1}],
     [{'text': ' hi', 'start': .5, 'duration': -.2}],
+    [{'text': ' hi', 'start': .5, 'duration': 18.2}],
+    [{'text': ' hi', 'start': .5, 'duration': math.inf}],
     [{'text': ' hi', 'start': .8, 'duration': .1}, {'text': ' there', 'start': .2, 'duration': .1}],
 ])
 def test_invalid_token_times_fail(tokens):
     with pytest.raises(InvalidParakeetOutput):
         token_words(tokens, input_start=0, input_end=18)
+
+
+@pytest.mark.parametrize('duration', [.08, .16, .24, .32])
+def test_a_long_last_token_ends_with_its_window(duration):
+    # The Metal engine counts a length in steps of 80 ms and does not limit it to the audio it was given.
+    words = token_words([{'text': ' end', 'start': 18.24, 'duration': duration}], input_start=18, input_end=36.35)
+    assert [(w['text'], w['start']) for w in words] == [('end', pytest.approx(36.24))]
+    assert words[0]['end'] == pytest.approx(min(36.35, 36.24 + duration))
 
 
 def test_multiword_seam_only_and_real_repetition():

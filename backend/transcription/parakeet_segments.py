@@ -74,7 +74,8 @@ def token_words(tokens: list[dict], *, input_start: float, input_end: float,
             absolute_end = absolute_start
         else:
             duration = _time(token.get('duration'), 0, vad_end - segment_start)
-            absolute_end = _time(absolute_start + duration, absolute_start, input_end)
+            # A last token in the middle of speech can be longer than what is left of its window.
+            absolute_end = min(input_end, absolute_start + duration)
         if not piece.strip():
             if piece:
                 boundary_pending = True
