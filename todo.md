@@ -784,8 +784,13 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **Buttons and status lines of the engines and add-ons** followed old news after a cancel, a failed read or a removal. Done `2026-12-27`: `f4bc4f25`.
 - [x] **The set-up window** closed an open microphone list at each progress message and called audio ready without a microphone. Done `2026-12-27`: `3963f072`.
 - [x] **Storage sizes stayed on "Calculating…" after a failure,** and an old error stayed under good numbers. Done `2026-12-27`: `3963f072`. The total says when Recently Deleted is missing in it.
-- [ ] **The add-on status that Home reads** can replace a newer one from Settings (from reading).
-- [ ] **The set-up window still offers Set up for Qwen3-ASR** when its status could not be read (from reading).
+- [x] **The add-on status that Home reads** could replace a newer one from Settings. Done `2026-12-27`: `243b140f`.
+- [x] **The set-up window still offered Set up for Qwen3-ASR** when its status could not be read. Done `2026-12-27`: `243b140f`. It offers **Check again**, as Settings does.
+- [x] **New chat could leave a failed question out of reach,** or send it again to all recordings. A question over 2,000 characters was cut without a word. Done `2026-12-27`: `51b9b8eb`.
+- [x] **A summary that came back empty** right after it was made read "No summary generated yet". Done `2026-12-27`: `043bce9f`.
+- [x] **A set-up of an engine whose cancel failed** could not be cancelled again, and its success did not count. Done `2026-12-27`: `243b140f`.
+- [x] **An older failure of an update** could hide a newer one. Done `2026-12-27`: `75ca775e`.
+- [x] **The export window lost Escape and Tab** after a click on plain text. Done `2026-12-27`: `2e48b543`.
 
 **Downloads**
 
