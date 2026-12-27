@@ -516,7 +516,8 @@ function createQwen3AsrJob(context) {
       }
     }
     if (safeToRemove) {
-      await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, jobState: qwen3AsrJobState });
+      await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, candidatePath: qwen3AsrJobState.candidatePath,
+        captionsCandidatePath: qwen3AsrJobState.captionsCandidatePath, commitDispatched: qwen3AsrJobState.commitDispatched });
     }
     if (userCancelled) {
       if (!superseded) {

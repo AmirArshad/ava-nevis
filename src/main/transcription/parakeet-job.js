@@ -793,7 +793,10 @@ function createParakeetJob(context) {
   async function settleFailedParakeetJob({ error, meetingId, jobRequest, epoch, attemptToken, parakeetJobState }) {
     // Once the commit was sent, Python may have saved this transcript and deleted the old one,
     // even if its reply was lost. Then only a recorded failure proves that nothing was saved.
-    if (!parakeetJobState.commitDispatched) await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, jobState: parakeetJobState });
+    if (!parakeetJobState.commitDispatched) {
+      await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, candidatePath: parakeetJobState.candidatePath,
+        captionsCandidatePath: parakeetJobState.captionsCandidatePath, commitDispatched: false });
+    }
     const deleted = error?.code === 'TRANSCRIPTION_DELETED'
       || isTranscriptionJobDeleted(transcriptionQueueState, meetingId);
     const currentAttemptToken = inFlightAttemptTokenByMeetingId.get(meetingId);
@@ -818,7 +821,8 @@ function createParakeetJob(context) {
             : sanitizeTranscriptionError(error.code === 'PARAKEET_OUT_OF_MEMORY' || error.code === TRANSCRIPT_CHANGED
               ? error.message : error.code || error.message));
         if (parakeetJobState.commitDispatched && failed?.transcriptionStatus === 'failed') {
-          await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, jobState: parakeetJobState });
+          await removeAttemptFiles({ fs, cleanupAttemptCaptionsSidecar, candidatePath: parakeetJobState.candidatePath,
+            captionsCandidatePath: parakeetJobState.captionsCandidatePath, commitDispatched: parakeetJobState.commitDispatched });
         }
       } catch (_) { /* Already saved, stale or deleted attempt, or no answer: keep the files. */ }
     }
