@@ -181,6 +181,18 @@ describe('a run with a hung or a slow test', { concurrency: true }, () => {
     assert.match(output, /✔ comes after/);
   });
 
+  test('process.exit in a test file fails the run, also when the error is caught', async (t) => {
+    const { status, output } = await runOnFiles(t, {
+      'a.test.js': "test('leaves early', () => { process.exit(0); });\ntest('comes after', () => {});",
+      'b.test.js': "test('catches it', () => { try { process.exit(0); } catch {} });",
+    }, { quietLimitMs: 60_000 });
+    assert.equal(status, 1, output);
+    assert.match(output, /✖ leaves early/);
+    assert.match(output, /process\.exit\(0\) was called in a test process/);
+    assert.match(output, /✔ comes after/);
+    assert.match(output, /✖ .*b\.test\.js/);
+  });
+
   test('a run that a file keeps open ends, names the file and leaves no program behind', async (t) => {
     const { status, output, folder } = await runOnFiles(t, {
       'a.test.js': `

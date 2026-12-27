@@ -53,6 +53,9 @@ const FLAGS_WITH_SEPARATE_VALUE = new Set([
   '--env-file-if-exists',
 ]);
 
+/** Loaded into each test process. */
+const NO_EXIT = ['--require', path.join(__dirname, 'lib', 'no-exit-in-tests.js')];
+
 const DEFAULT_REPORTER_ARGS = [
   '--test',
   '--test-reporter=spec',
@@ -187,7 +190,7 @@ function signalExitCode(code, signal, platform = process.platform) {
 
 /** Runs the tests and gives the exit code. `quietLimitMs` is only for the tests of this file. */
 function runTests(userArgs, { quietLimitMs = timeLimits(userArgs).quietLimitMs } = {}) {
-  const args = [...testConcurrencyArgs(userArgs), ...timeLimits(userArgs).args, ...buildNodeTestArgs(userArgs)];
+  const args = [...NO_EXIT, ...testConcurrencyArgs(userArgs), ...timeLimits(userArgs).args, ...buildNodeTestArgs(userArgs)];
   const child = spawn(process.execPath, args, {
     cwd: ROOT,
     env: buildTestEnv(),
