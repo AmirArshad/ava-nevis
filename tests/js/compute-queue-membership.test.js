@@ -2,6 +2,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 
 const {
   readCombinedMainProcessSource,
@@ -174,6 +176,18 @@ test('post-refactor GPU resource gate covers compute and GPU runtime actions', (
     /gpuRuntimeActionPromise\s*=\s*enqueueGpuResourceAction/,
     'GPU runtime mutation must share the GPU resource queue',
   );
+});
+
+test('main.js gives transcriptions, speakers, summaries and add-on checks the queue that fits them', () => {
+  const main = fs.readFileSync(path.join(__dirname, '../../src/main.js'), 'utf8');
+  const given = (factory) => {
+    const from = main.indexOf(`${factory}({`);
+    assert.notEqual(from, -1, `missing ${factory}`);
+    return main.slice(from, main.indexOf('\n});', from));
+  };
+  assert.match(given('createTranscriptionService'), /\n {2}enqueueAiComputeAction: enqueueGpuExclusiveComputeAction,/);
+  assert.match(given('createSummaryService'), /\n {2}enqueueAiComputeAction: enqueueSummaryCompatibleComputeAction,/);
+  assert.match(main, /\n {2}createAbortableComputeAction: createGpuExclusiveAbortableComputeAction,/);
 });
 
 test('parked GPU runtime actions re-check quit at resource admission', () => {

@@ -157,16 +157,6 @@ function createAiComputeQueue(deps = {}) {
     });
   }
 
-  function createAbortableComputeAction({ cancelSignal, cancelMessage, action }) {
-    return waitForAiComputeQueueIdle({ cancelSignal, cancelMessage })
-      .then(() => {
-        if (cancelSignal && cancelSignal.aborted) {
-          throw createAiAddonCancelError(cancelMessage);
-        }
-        return enqueueAiComputeAction(() => action());
-      });
-  }
-
   /**
    * Convenience: enqueue a wall-clock-bounded compute job on the shared queue.
    * Transcription/summary handlers may call this or the lower-level pair
@@ -185,12 +175,94 @@ function createAiComputeQueue(deps = {}) {
     aiComputeActionQueue,
     enqueueAiComputeAction,
     waitForAiComputeQueueIdle,
-    createAbortableComputeAction,
     enqueueWallClockComputeAction,
+  };
+}
+
+/**
+ * The queue for the graphics card, and how each kind of work uses the two queues together, so that only one
+ * model is loaded at a time.
+ *
+ * GPU package mutation touches CUDA/loaded model state but deliberately stays outside the compute queue.
+ * GPU-exclusive compute also passes through this resource queue so runtime install/removal cannot race a
+ * loaded model.
+ *
+ * @param {object} deps
+ * @param {object} deps.aiComputeQueue - The result of `createAiComputeQueue`.
+ * @param {(reason: string) => Promise<void>} deps.releaseSummaryModel - Unloads the resident summary model.
+ * @param {() => boolean} deps.isQuitCommitted
+ * @param {Function} deps.createAiAddonCancelError
+ */
+function createGpuResourceQueue({ aiComputeQueue, releaseSummaryModel, isQuitCommitted, createAiAddonCancelError }) {
+  const { aiComputeActionQueue, enqueueAiComputeAction, waitForAiComputeQueueIdle } = aiComputeQueue;
+  const gpuResourceActionQueue = createAsyncActionQueue();
+
+  const enqueueGpuResourceActionWithUnload = (action) => (
+    gpuResourceActionQueue.enqueue(async () => {
+      await releaseSummaryModel('gpu_resource_action');
+      return action();
+    })
+  );
+
+  const enqueueGpuExclusiveComputeAction = (action) => (
+    enqueueAiComputeAction(() => gpuResourceActionQueue.enqueue(async () => {
+      await releaseSummaryModel('competing_compute');
+      return action();
+    }))
+  );
+
+  // Summaries share the resident llama-server slot with Chat when model/artifact/
+  // runtime match, and release/confirm exit internally on model switch or CLI fallback (M1).
+  const enqueueSummaryCompatibleComputeAction = (action) => (
+    enqueueAiComputeAction(() => gpuResourceActionQueue.enqueue(action))
+  );
+
+  const createGpuExclusiveAbortableComputeAction = ({ cancelSignal, cancelMessage, onWaiting, action }) => (
+    waitForAiComputeQueueIdle({ cancelSignal, cancelMessage, onWaiting })
+      .then(() => {
+        if (cancelSignal && cancelSignal.aborted) {
+          throw createAiAddonCancelError(cancelMessage);
+        }
+        return enqueueGpuExclusiveComputeAction(action);
+      })
+  );
+
+  function throwIfQuitting() {
+    if (isQuitCommitted()) {
+      const error = new Error('Cannot remove local AI files while the app is quitting.');
+      error.code = 'QUIT_IN_PROGRESS';
+      throw error;
+    }
+  }
+
+  const enqueueGpuExclusiveRemovalAction = (action) => {
+    throwIfQuitting();
+    if (aiComputeActionQueue.hasPendingWork() || gpuResourceActionQueue.hasPendingWork()) {
+      const error = new Error('Wait for local AI work to finish before removing local AI files.');
+      error.code = 'AI_ADDON_REMOVE_COMPUTE_BUSY';
+      throw error;
+    }
+    // Reserve the resource queue synchronously. New compute/preload/runtime work
+    // queues behind this deletion instead of racing files that are being removed.
+    return gpuResourceActionQueue.enqueue(async () => {
+      throwIfQuitting();
+      await releaseSummaryModel('addon_removal');
+      return action();
+    });
+  };
+
+  return {
+    gpuResourceActionQueue,
+    enqueueGpuResourceActionWithUnload,
+    enqueueGpuExclusiveComputeAction,
+    enqueueSummaryCompatibleComputeAction,
+    createGpuExclusiveAbortableComputeAction,
+    enqueueGpuExclusiveRemovalAction,
   };
 }
 
 module.exports = {
   createAsyncActionQueue,
+  createGpuResourceQueue,
   createAiComputeQueue,
 };

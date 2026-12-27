@@ -1,11 +1,8 @@
 'use strict';
 
 /**
- * Phase 3b behavioral compute-queue membership test.
- *
- * Supplements (does not replace) the Phase 0.2 source-scan in
- * compute-queue-membership.test.js. Uses an injected fake queue so we can
- * assert enqueue membership without loading Electron `src/main.js`.
+ * The two queues of `src/main.js` and how each kind of work uses them.
+ * Supplements (does not replace) the source-scan in compute-queue-membership.test.js.
  */
 
 const test = require('node:test');
@@ -13,156 +10,9 @@ const assert = require('node:assert/strict');
 
 const {
   createAsyncActionQueue,
+  createGpuResourceQueue,
   createAiComputeQueue,
 } = require('../../src/main/ai-compute-queue');
-
-/** Mirrors docs/development/contracts/local-ai.md / Phase 0.2: handlers that MUST use the compute queue. */
-const COMPUTE_QUEUE_ACTIONS = [
-  'transcribe-audio',
-  'transcribe-audio-with-speakers',
-  'diarize-transcript',
-  'generate-summary',
-];
-
-/** Must stay OFF the compute queue (downloads / add-on setup). */
-const NON_COMPUTE_QUEUE_ACTIONS = [
-  'download-model',
-  'setup-diarization',
-  'setup-summary-model',
-];
-
-function createFakeQueue() {
-  const enqueuedLabels = [];
-  const real = createAsyncActionQueue();
-
-  return {
-    enqueuedLabels,
-    enqueue(action) {
-      // Labels are attached by the test harness via action.__computeLabel.
-      if (action && action.__computeLabel) {
-        enqueuedLabels.push(action.__computeLabel);
-      }
-      return real.enqueue(action);
-    },
-    drain: real.drain,
-    hasPendingWork: real.hasPendingWork,
-  };
-}
-
-function labeledAction(label, fn = async () => label) {
-  const action = () => fn();
-  action.__computeLabel = label;
-  return action;
-}
-
-/**
- * Stand-in for how main.js transcription/summary handlers enqueue work:
- * `enqueueAiComputeAction(() => runWallClockComputeAction(...))`.
- */
-function simulateComputeHandler(enqueueAiComputeAction, label) {
-  return enqueueAiComputeAction(labeledAction(label));
-}
-
-/**
- * Stand-in for download-model / AI add-on setup: they must NOT call
- * enqueueAiComputeAction (they use aiAddonActionQueue or no queue).
- */
-function simulateNonComputeHandler(_enqueueAiComputeAction, label, addonEnqueue) {
-  return addonEnqueue(labeledAction(label));
-}
-
-test('behavioral: compute handlers enqueue on the injected aiComputeActionQueue', async () => {
-  const fakeQueue = createFakeQueue();
-  const cancelErrors = [];
-  const queue = createAiComputeQueue({
-    createAiAddonCancelError: (message) => {
-      const error = new Error(message || 'canceled');
-      error.name = 'AbortError';
-      cancelErrors.push(error);
-      return error;
-    },
-    actionQueue: fakeQueue,
-  });
-
-  for (const label of COMPUTE_QUEUE_ACTIONS) {
-    await simulateComputeHandler(queue.enqueueAiComputeAction, label);
-  }
-
-  assert.deepEqual(fakeQueue.enqueuedLabels, COMPUTE_QUEUE_ACTIONS);
-});
-
-test('behavioral: download-model and AI add-on setup stay off the compute queue', async () => {
-  const fakeComputeQueue = createFakeQueue();
-  const fakeAddonQueue = createFakeQueue();
-  const queue = createAiComputeQueue({
-    createAiAddonCancelError: (message) => {
-      const error = new Error(message || 'canceled');
-      error.name = 'AbortError';
-      return error;
-    },
-    actionQueue: fakeComputeQueue,
-  });
-
-  for (const label of NON_COMPUTE_QUEUE_ACTIONS) {
-    await simulateNonComputeHandler(
-      queue.enqueueAiComputeAction,
-      label,
-      fakeAddonQueue.enqueue,
-    );
-  }
-
-  assert.deepEqual(fakeComputeQueue.enqueuedLabels, []);
-  assert.deepEqual(fakeAddonQueue.enqueuedLabels, NON_COMPUTE_QUEUE_ACTIONS);
-});
-
-test('behavioral: createAbortableComputeAction enqueues when the compute queue is idle', async () => {
-  const fakeQueue = createFakeQueue();
-  const queue = createAiComputeQueue({
-    createAiAddonCancelError: (message) => {
-      const error = new Error(message || 'canceled');
-      error.name = 'AbortError';
-      return error;
-    },
-    actionQueue: fakeQueue,
-  });
-
-  const result = await queue.createAbortableComputeAction({
-    cancelMessage: 'canceled',
-    action: async () => {
-      fakeQueue.enqueuedLabels.push('abortable-action');
-      return 'ok';
-    },
-  });
-
-  assert.equal(result, 'ok');
-  assert.deepEqual(fakeQueue.enqueuedLabels, ['abortable-action']);
-});
-
-test('behavioral: createAbortableComputeAction rejects when cancelSignal is already aborted', async () => {
-  const fakeQueue = createFakeQueue();
-  const queue = createAiComputeQueue({
-    createAiAddonCancelError: (message) => {
-      const error = new Error(message || 'canceled');
-      error.name = 'AbortError';
-      error.code = 'AI_ADDON_CANCELLED';
-      return error;
-    },
-    actionQueue: fakeQueue,
-  });
-
-  const controller = new AbortController();
-  controller.abort();
-
-  await assert.rejects(
-    () => queue.createAbortableComputeAction({
-      cancelSignal: controller.signal,
-      cancelMessage: 'Speaker Identification setup was cancelled.',
-      action: async () => 'should-not-run',
-    }),
-    (error) => error && error.name === 'AbortError',
-  );
-  assert.deepEqual(fakeQueue.enqueuedLabels, []);
-});
 
 test('behavioral: createAsyncActionQueue serializes work', async () => {
   const q = createAsyncActionQueue();
@@ -185,38 +35,8 @@ test('behavioral: createAsyncActionQueue serializes work', async () => {
   assert.equal(q.hasPendingWork(), false);
 });
 
-test('behavioral: shared GPU resource queue prevents preload, runtime mutation, and compute overlap', async () => {
-  const computeQueue = createAsyncActionQueue();
-  const resourceQueue = createAsyncActionQueue();
-  const active = new Set();
-  const observed = [];
-
-  const runExclusive = (label, delayMs) => resourceQueue.enqueue(async () => {
-    active.add(label);
-    observed.push({ label, active: [...active] });
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
-    active.delete(label);
-  });
-  const enqueueCompute = (label) => computeQueue.enqueue(() => runExclusive(label, 5));
-
-  await Promise.all([
-    runExclusive('preload', 15),
-    runExclusive('gpu-runtime', 10),
-    enqueueCompute('transcription'),
-  ]);
-
-  assert.deepEqual(observed.map((entry) => entry.label), [
-    'preload',
-    'gpu-runtime',
-    'transcription',
-  ]);
-  assert.ok(observed.every((entry) => entry.active.length === 1));
-  assert.equal(resourceQueue.hasPendingWork(), false);
-  assert.equal(computeQueue.hasPendingWork(), false);
-});
-
 test('behavioral: waitForAiComputeQueueIdle times out and notifies onWaiting', async () => {
-  const fakeQueue = createFakeQueue();
+  const fakeQueue = createAsyncActionQueue();
   const queue = createAiComputeQueue({
     createAiAddonCancelError: (message) => {
       const error = new Error(message || 'canceled');
@@ -243,4 +63,127 @@ test('behavioral: waitForAiComputeQueueIdle times out and notifies onWaiting', a
   );
   assert.ok(waitingCalls >= 1);
   await blocker;
+});
+
+/** The real queues around a resident summary model. `log` has every start and end, in order. */
+function createQueues() {
+  const log = [];
+  const state = { quit: false };
+  const createAiAddonCancelError = (message) => Object.assign(new Error(message), { name: 'AbortError' });
+  const aiComputeQueue = createAiComputeQueue({ createAiAddonCancelError });
+  const queues = createGpuResourceQueue({
+    aiComputeQueue,
+    createAiAddonCancelError,
+    isQuitCommitted: () => state.quit,
+    releaseSummaryModel: async (reason) => { await Promise.resolve(); log.push(`unload ${reason}`); },
+  });
+  /** An action that goes on until `end` is called. */
+  const work = (name) => {
+    let end;
+    const ended = new Promise((resolve) => { end = resolve; });
+    const action = async () => { log.push(`${name} starts`); await ended; log.push(`${name} ends`); return name; };
+    return { action, end };
+  };
+  return { ...aiComputeQueue, ...queues, log, state, work };
+}
+
+const settle = () => new Promise((resolve) => { setTimeout(resolve, 10); });
+const ENTRIES = {
+  'a transcription': ['enqueueGpuExclusiveComputeAction', 'unload competing_compute'],
+  'a summary': ['enqueueSummaryCompatibleComputeAction', null],
+  'the installation of GPU files': ['enqueueGpuResourceActionWithUnload', 'unload gpu_resource_action'],
+};
+
+test('only one kind of model work runs at a time, and other work unloads the summary model first', async () => {
+  for (const [firstName, [first, firstUnload]] of Object.entries(ENTRIES)) {
+    for (const [secondName, [second, secondUnload]] of Object.entries(ENTRIES)) {
+      const queues = createQueues();
+      const [one, two] = [queues.work('one'), queues.work('two')];
+      const results = [queues[first](one.action)];
+      await settle();
+      results.push(queues[second](two.action));
+      two.end();
+      await settle();
+      const label = `${firstName}, then ${secondName}`;
+      const started = [firstUnload, 'one starts'].filter(Boolean);
+      assert.deepEqual(queues.log, started, label);
+      one.end();
+      assert.deepEqual(await Promise.all(results), ['one', 'two'], label);
+      assert.deepEqual(queues.log, [...started, 'one ends', secondUnload, 'two starts', 'two ends'].filter(Boolean), label);
+    }
+  }
+});
+
+test('transcriptions and summaries count as AI work, the installation of GPU files does not', async () => {
+  for (const [name, [entry]] of Object.entries(ENTRIES)) {
+    const queues = createQueues();
+    const { action, end } = queues.work('one');
+    const result = queues[entry](action);
+    await settle();
+    assert.equal(queues.aiComputeActionQueue.hasPendingWork(), name !== 'the installation of GPU files', name);
+    assert.equal(queues.gpuResourceActionQueue.hasPendingWork(), true, name);
+    end();
+    await result;
+  }
+});
+
+test('AI files are not removed while a model works or waits, or while the app quits', async () => {
+  for (const [name, [entry]] of Object.entries(ENTRIES)) {
+    const queues = createQueues();
+    const { action, end } = queues.work('one');
+    const result = queues[entry](action);
+    assert.throws(() => queues.enqueueGpuExclusiveRemovalAction(() => queues.log.push('removed')), { code: 'AI_ADDON_REMOVE_COMPUTE_BUSY' }, name);
+    end();
+    await result;
+    assert.equal(queues.log.includes('removed'), false);
+  }
+
+  const queues = createQueues();
+  const removal = queues.work('removal');
+  const removed = queues.enqueueGpuExclusiveRemovalAction(removal.action);
+  const next = queues.enqueueGpuExclusiveComputeAction(async () => queues.log.push('transcription'));
+  await settle();
+  assert.deepEqual(queues.log, ['unload addon_removal', 'removal starts'], 'a new job waits for the removal');
+  removal.end();
+  await Promise.all([removed, next]);
+
+  queues.state.quit = true;
+  assert.throws(() => queues.enqueueGpuExclusiveRemovalAction(async () => 'removed'), { code: 'QUIT_IN_PROGRESS' });
+  queues.state.quit = false;
+  const late = queues.enqueueGpuExclusiveRemovalAction(async () => queues.log.push('removed'));
+  queues.state.quit = true;
+  await assert.rejects(late, { code: 'QUIT_IN_PROGRESS' });
+  assert.equal(queues.log.includes('removed'), false);
+});
+
+test('the check of an add-on waits for the AI work, and a cancel while it waits ends it', async () => {
+  const queues = createQueues();
+  const job = queues.work('job');
+  const running = queues.enqueueGpuExclusiveComputeAction(job.action);
+  const controller = new AbortController();
+  let waiting = 0;
+  const check = (cancelSignal) => queues.createGpuExclusiveAbortableComputeAction({
+    cancelSignal, cancelMessage: 'cancelled', onWaiting: () => { waiting += 1; }, action: async () => { queues.log.push('check'); return 'checked'; },
+  });
+  const cancelled = check(controller.signal);
+  const kept = check(new AbortController().signal);
+  await settle();
+  assert.equal(waiting, 2);
+  controller.abort();
+  await assert.rejects(cancelled, { name: 'AbortError' });
+  await assert.rejects(check(controller.signal), { name: 'AbortError' });
+  assert.equal(queues.log.includes('check'), false);
+  job.end();
+  await running;
+  assert.equal(await kept, 'checked');
+  assert.deepEqual(queues.log.slice(-2), ['unload competing_compute', 'check']);
+});
+
+test('a job that fails does not stop the jobs behind it', async () => {
+  const queues = createQueues();
+  const failed = queues.enqueueGpuExclusiveComputeAction(async () => { throw new Error('failed'); });
+  const next = queues.enqueueGpuExclusiveComputeAction(async () => 'next');
+  await assert.rejects(failed, /failed/);
+  assert.equal(await next, 'next');
+  assert.equal(queues.aiComputeActionQueue.hasPendingWork() || queues.gpuResourceActionQueue.hasPendingWork(), false);
 });

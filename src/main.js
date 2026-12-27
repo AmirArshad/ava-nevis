@@ -84,7 +84,7 @@ const { registerMeetingManagerClient } = require('./main/meeting-manager-client'
 const { registerDeviceIpc } = require('./main/device-ipc');
 const { registerFileExportIpc } = require('./main/file-export-ipc');
 const {
-  createAsyncActionQueue,
+  createGpuResourceQueue,
   createAiComputeQueue,
 } = require('./main/ai-compute-queue');
 const { createGpuRuntimeService } = require('./main/gpu-runtime-service');
@@ -259,64 +259,20 @@ const aiComputeQueue = createAiComputeQueue({
   createAiAddonCancelError: createAiAddonCancelErrorStandalone,
   runWallClockComputeAction,
 });
+const { aiComputeActionQueue, enqueueAiComputeAction, waitForAiComputeQueueIdle } = aiComputeQueue;
 const {
-  aiComputeActionQueue,
-  enqueueAiComputeAction,
-  waitForAiComputeQueueIdle,
-} = aiComputeQueue;
-// GPU package mutation touches CUDA/loaded model state but deliberately stays
-// outside the compute queue. GPU-exclusive compute also passes through this
-// resource queue so runtime install/removal cannot race a loaded model.
-const gpuResourceActionQueue = createAsyncActionQueue();
-const enqueueGpuResourceActionWithUnload = (action) => (
-  gpuResourceActionQueue.enqueue(async () => {
-    await releaseSummaryModel('gpu_resource_action');
-    return action();
-  })
-);
-const enqueueGpuExclusiveComputeAction = (action) => (
-  enqueueAiComputeAction(() => gpuResourceActionQueue.enqueue(async () => {
-    await releaseSummaryModel('competing_compute');
-    return action();
-  }))
-);
-// Summaries share the resident llama-server slot with Chat when model/artifact/
-// runtime match, and release/confirm exit internally on model switch or CLI fallback (M1).
-const enqueueSummaryCompatibleComputeAction = (action) => (
-  enqueueAiComputeAction(() => gpuResourceActionQueue.enqueue(action))
-);
-const createGpuExclusiveAbortableComputeAction = ({ cancelSignal, cancelMessage, onWaiting, action }) => (
-  waitForAiComputeQueueIdle({ cancelSignal, cancelMessage, onWaiting })
-    .then(() => {
-      if (cancelSignal && cancelSignal.aborted) {
-        throw createAiAddonCancelErrorStandalone(cancelMessage);
-      }
-      return enqueueGpuExclusiveComputeAction(action);
-    })
-);
-const enqueueGpuExclusiveRemovalAction = (action) => {
-  if (appState.quitCommitted) {
-    const error = new Error('Cannot remove local AI files while the app is quitting.');
-    error.code = 'QUIT_IN_PROGRESS';
-    throw error;
-  }
-  if (aiComputeActionQueue.hasPendingWork() || gpuResourceActionQueue.hasPendingWork()) {
-    const error = new Error('Wait for local AI work to finish before removing local AI files.');
-    error.code = 'AI_ADDON_REMOVE_COMPUTE_BUSY';
-    throw error;
-  }
-  // Reserve the resource queue synchronously. New compute/preload/runtime work
-  // queues behind this deletion instead of racing files that are being removed.
-  return gpuResourceActionQueue.enqueue(async () => {
-    if (appState.quitCommitted) {
-      const error = new Error('Cannot remove local AI files while the app is quitting.');
-      error.code = 'QUIT_IN_PROGRESS';
-      throw error;
-    }
-    await releaseSummaryModel('addon_removal');
-    return action();
-  });
-};
+  gpuResourceActionQueue,
+  enqueueGpuResourceActionWithUnload,
+  enqueueGpuExclusiveComputeAction,
+  enqueueSummaryCompatibleComputeAction,
+  createGpuExclusiveAbortableComputeAction,
+  enqueueGpuExclusiveRemovalAction,
+} = createGpuResourceQueue({
+  aiComputeQueue,
+  releaseSummaryModel,
+  isQuitCommitted: () => appState.quitCommitted,
+  createAiAddonCancelError: createAiAddonCancelErrorStandalone,
+});
 
 function getSafeStorage() {
   // On macOS, Electron safeStorage can prompt Keychain access. Keep this lazy
