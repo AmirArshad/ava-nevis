@@ -156,8 +156,11 @@ test('late cancel cannot interrupt the commit', async (t) => {
     finalizeRecordingTranscription: async () => { entered(); await gate; return { success: true, meeting: { id: 'saved' } }; },
   });
   await service.select();
+  assert.equal(service.isSaving(), false);
   const started = service.start({});
+  assert.equal(service.isSaving(), false);
   await inCommit;
+  assert.equal(service.isSaving(), true, 'a quit gives the save its long time limit');
   assert.equal((await service.cancel()).code, 'IMPORT_COMMITTING');
   release();
   assert.equal((await started).meeting.id, 'saved');

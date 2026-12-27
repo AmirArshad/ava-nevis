@@ -175,6 +175,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
     ipcMain.handle('start-import-audio', (event, options) => { assertTrustedRendererSender(event); return start(options); });
     ipcMain.handle('cancel-import-audio', (event) => { assertTrustedRendererSender(event); return cancel(); });
   }
-  return { registerIpc, cleanupStaging, select, start, cancel, drain, hasActive: () => Boolean(active) };
+  return { registerIpc, cleanupStaging, select, start, cancel, drain,
+    hasActive: () => Boolean(active), isSaving: () => active?.phase === 'saving' };
 }
 module.exports = { createAudioImportService };

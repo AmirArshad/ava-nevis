@@ -348,7 +348,7 @@ If the outer wall clock still rejects during metadata (hung `update-ai`), clear 
 
 ### Quit drain
 
-`drainAiWorkBeforeQuit` sets `quitCommitted` (which rejects new `start-recording` / `generate-summary`), notifies the renderer via `app-quit-progress`, **terminates** non-abortable transcription-class compute jobs rather than merely skipping the wait, and arms `allowImmediateQuit` inside `finally`.
+`drainAiWorkBeforeQuit` sets `quitCommitted` (which rejects new `start-recording` / `generate-summary`), notifies the renderer via `app-quit-progress`, **terminates** non-abortable transcription-class compute jobs rather than merely skipping the wait, and arms `allowImmediateQuit` inside `finally`. An audio import is stopped with the rest and waited for within the same limit: 30 seconds, or 90 while it is being saved.
 
 **Gotcha:** the armed `before-quit` pass re-checks **recording only**. Remaining AI/GPU work deliberately falls through to force-kill — re-draining there previously looped forever. Decision helper: `resolveBeforeQuitAction` in `src/main-process/quit-lifecycle-helpers.js`.
 

@@ -91,9 +91,10 @@ function createQuitDrain(context) {
 
   async function drainAiWorkBeforeQuit() {
     markQuitCommitted();
-    // The export stops at once. It is waited for below, within the time limit.
+    // The export and the import stop at once. They are waited for below, within the time limit.
     const storageStopped = storageExportService ? storageExportService.stopForQuit() : null;
-    if (audioImportService) await audioImportService.drain();
+    const importSaving = Boolean(audioImportService?.isSaving?.());
+    const importStopped = audioImportService ? audioImportService.drain() : null;
     const busyTranscriptionCount = appState.transcriptionService
       && typeof appState.transcriptionService.getBusyTranscriptionJobCount === 'function'
       ? appState.transcriptionService.getBusyTranscriptionJobCount()
@@ -136,8 +137,8 @@ function createQuitDrain(context) {
       await terminateNonAbortableQuitComputeJobs();
     }
 
-    // Metadata writes and GPU pip installs need longer than cancelable compute jobs.
-    const drainTimeoutMs = metadataPhaseActive || gpuRuntimeBusy ? 90000 : 30000;
+    // Metadata writes, an import that is being saved and GPU pip installs need longer than cancelable compute jobs.
+    const drainTimeoutMs = metadataPhaseActive || importSaving || gpuRuntimeBusy ? 90000 : 30000;
     try {
       const drains = [];
       if (appState.historyQaService) {
@@ -154,6 +155,9 @@ function createQuitDrain(context) {
       }
       if (storageStopped) {
         drains.push(storageStopped);
+      }
+      if (importStopped) {
+        drains.push(importStopped);
       }
       if (libraryActions) {
         // A delete or a restore is not stopped half way. One that takes too long is settled by the next scan.

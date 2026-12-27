@@ -423,6 +423,7 @@ const {
   appState, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, sendToRenderer,
   audioImportService: {
     hasActive: () => audioImportService.hasActive(),
+    isSaving: () => audioImportService.isSaving(),
     drain: () => audioImportService.drain(),
   },
   storageExportService: {
