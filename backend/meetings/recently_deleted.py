@@ -451,11 +451,16 @@ def _rename_filename_for_stem(real_name: str, old_stem: Optional[str], new_stem:
 def _rewrite_row_paths(
     row: Dict[str, Any],
     recordings_dir: Path,
+    listed_dir: Path,
     name_map: Dict[str, str],
     old_stem: Optional[str],
     new_stem: Optional[str],
 ) -> Dict[str, Any]:
-    """Rewrite every path string in ``row`` (including nested dicts/lists) while preserving all keys."""
+    """Rewrite every path string in ``row`` (including nested dicts/lists) while preserving all keys.
+
+    ``listed_dir`` is the recordings folder as the app names it. It may be a link to ``recordings_dir``, and
+    the new paths go through the link, so that they still hold when the folder behind it moves.
+    """
     updated = copy.deepcopy(row)
     new_by_old = {old.casefold(): new for old, new in name_map.items()}
     taken = {new.casefold() for new in name_map.values()}
@@ -480,7 +485,7 @@ def _rewrite_row_paths(
         base = file_names.file_name_of(raw)
         place = new_place(raw)
         if place is not None:
-            return str(recordings_dir / place)
+            return str(listed_dir / place)
         if old_stem and new_stem and base.casefold().startswith(old_stem.casefold()):
             # No file came with it. So its new name is none that a file of the restore gets.
             rest, counter = base[len(old_stem):], 1
@@ -488,7 +493,7 @@ def _rewrite_row_paths(
             while renamed.casefold() in taken:
                 renamed = f"{new_stem}_{counter}{rest}"
                 counter += 1
-            return str(recordings_dir / renamed)
+            return str(listed_dir / renamed)
         return raw
 
     def walk(obj: Any) -> Any:
@@ -532,6 +537,7 @@ def _plan_restore(
     entry: Dict[str, Any],
     entry_dir: Path,
     recordings_dir: Path,
+    listed_dir: Path,
     meetings: List[Dict[str, Any]],
     reserved_ids: Set[str],
 ) -> Tuple[str, bool, bool, Dict[str, Any], List[Dict[str, Any]]]:
@@ -640,6 +646,7 @@ def _plan_restore(
     restored_row = _rewrite_row_paths(
         entry["row"],
         recordings_dir,
+        listed_dir,
         name_map,
         old_stem if files_renamed else None,
         new_stem if files_renamed else None,
@@ -710,7 +717,7 @@ def restore_recently_deleted(
         meetings = manager._list_meetings_locked()
         reserved = reserved_recording_ids(rd_root)
         target_id, id_changed, files_renamed, restored_row, file_map = _plan_restore(
-            entry, entry_dir, rec_root, meetings, reserved
+            entry, entry_dir, rec_root, Path(manager.recordings_dir).absolute(), meetings, reserved
         )
 
         marker = {

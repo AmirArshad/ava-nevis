@@ -207,6 +207,19 @@ def test_a_library_whose_recordings_folder_is_a_link(folder, tmp_path):
     assert media(folder) == before
 
 
+def test_a_restored_recording_plays_after_the_linked_folder_moves(folder, tmp_path):
+    home = tmp_path / "profile"
+    home.mkdir()
+    linked = home / "recordings"
+    link_folder(linked, folder)
+    write_list(folder, row(linked, ID), row(linked, OTHER))
+    token = manager_of(linked).delete_recording(ID)["token"]
+    assert manager_of(linked).restore_recently_deleted(token)["success"] is True
+    restored = next(item for item in json.loads((folder / "meetings.json").read_text(encoding="utf-8")) if item["id"] == ID)
+    assert restored["audioPath"] == str(linked / AUDIO)
+    assert restored["transcriptPath"] == str(linked / TRANSCRIPT)
+
+
 @pytest.fixture
 def two_disks(monkeypatch):
     """No rename between the recordings and Recently Deleted, as between two disks."""
