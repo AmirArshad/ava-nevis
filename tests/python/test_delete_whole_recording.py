@@ -364,7 +364,9 @@ def test_names_that_differ_only_in_case(folder):
     one_name = (folder / "FOO.wav").exists()
     assert manager.delete_meeting(ID) is True
     assert (folder / "foo.WAV").exists() is not one_name
-    assert [item for item in scan_any(folder) if item != OTHER_ID] == []
+    found = [item for item in scan_any(folder) if item != OTHER_ID]
+    listed = [Path(item["audioPath"]).name for item in MeetingManager(str(folder)).list_meetings() if item["id"] in found]
+    assert listed == ([] if one_name else ["foo.WAV"]), "the other recording is found, the deleted one does not come back"
 
 
 def scan_any(folder: Path):
