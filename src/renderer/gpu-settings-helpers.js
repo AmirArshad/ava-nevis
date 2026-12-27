@@ -52,31 +52,6 @@
     );
   }
 
-  function resolveGpuSettingsSurface(platform, arch) {
-    if (platform === 'darwin') {
-      return arch === 'arm64' ? 'macos-metal' : 'macos-intel-cpu';
-    }
-    if (platform === 'win32') {
-      return 'windows-driver';
-    }
-    return 'unsupported';
-  }
-
-  function isLinuxCudaSettingsOffered(platform, cudaInfo) {
-    return platform === 'linux'
-      && Boolean(cudaInfo)
-      && typeof cudaInfo.statusCode === 'string'
-      && cudaInfo.statusCode.trim() !== ''
-      && cudaInfo.statusCode !== 'unsupportedPlatform';
-  }
-
-  // AvaNevis installs no CUDA runtime on any platform (Windows since H-4, Linux
-  // since H-7). The only CUDA runtime surface left is a leftover Linux managed
-  // CUDA 12 tree from an earlier version, which Settings can uninstall.
-  function isCudaRuntimeSettingsSurface(platform, cudaInfo) {
-    return isLinuxCudaSettingsOffered(platform, cudaInfo) && hasLinuxManagedCudaRuntime(cudaInfo);
-  }
-
   function getUnsupportedGpuSettingsCopy(platform) {
     if (platform === 'linux') {
       return {
@@ -340,9 +315,6 @@
     createNewestCheck,
     isGpuRuntimeActionBusyError,
     formatGpuRuntimeBusyAlertMessage,
-    resolveGpuSettingsSurface,
-    isLinuxCudaSettingsOffered,
-    isCudaRuntimeSettingsSurface,
     getUnsupportedGpuSettingsCopy,
     getLinuxCudaSettingsDescription,
     getLinuxLegacyCudaRuntimeCopy,

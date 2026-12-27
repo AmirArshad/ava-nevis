@@ -219,15 +219,6 @@
     return name;
   }
 
-  function formatTranscriptLanguageCaption(language) {
-    const name = resolveLanguageDisplayName(language);
-    return {
-      visible: true,
-      label: 'Language',
-      value: name || 'Not identified',
-    };
-  }
-
   function summaryOutputExists(meeting) {
     if (!meeting || typeof meeting !== 'object') return false;
     if (typeof meeting.summary === 'string' && meeting.summary.trim()) return true;
@@ -260,7 +251,6 @@
     describeSummaryModelLanguages,
     resolveRecordingLanguage,
     resolveLanguageDisplayName,
-    formatTranscriptLanguageCaption,
     formatSummaryLanguageCaption,
   };
 }));

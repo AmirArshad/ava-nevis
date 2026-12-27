@@ -1156,10 +1156,6 @@
   min-width: 160px;
 }
 
-.cap-message:focus {
-  outline: none;
-}
-
 .cap-retry-btn[hidden] {
   display: none;
 }

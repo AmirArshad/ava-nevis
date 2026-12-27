@@ -120,7 +120,6 @@ function renderScopePopover(focusedTag) {
   const selPanel = document.getElementById('chat-scope-selected-panel');
   const tagsSection = document.getElementById('chat-scope-tags-section');
   const datesRow = document.getElementById('chat-scope-dates-row');
-  const clearContextBtn = document.getElementById('chat-scope-clear-context-btn');
   const listEl = document.getElementById('chat-scope-meetings-list');
   const tagsRow = document.getElementById('chat-scope-tags-row');
   const tagsToggleBtn = document.getElementById('chat-scope-tags-toggle-btn');
@@ -137,7 +136,6 @@ function renderScopePopover(focusedTag) {
   if (selPanel) selPanel.hidden = draft.type !== 'selected_meetings';
   if (tagsSection) tagsSection.hidden = isNone;
   if (datesRow) datesRow.hidden = isNone;
-  if (clearContextBtn) clearContextBtn.hidden = true;
   if (fromEl) fromEl.value = draft.dateFrom ? String(draft.dateFrom).slice(0, 10) : '';
   if (toEl) toEl.value = draft.dateTo ? String(draft.dateTo).slice(0, 10) : '';
 
@@ -866,10 +864,6 @@ function setupChatScopeListeners() {
     if (!chatState.scopeDraft) return;
     chatState.scopeDraft = { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
     renderScopePopover();
-  });
-
-  document.getElementById('chat-scope-clear-context-btn')?.addEventListener('click', async () => {
-    await applyChatScope({ type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] });
   });
 
   document.getElementById('chat-scope-meeting-filter')?.addEventListener('input', (e) => {

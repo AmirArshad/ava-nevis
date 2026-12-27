@@ -23,7 +23,6 @@ let recoveryState = {
 };
 let recoveryQueryPromise = null;
 let recoveryQueryNeedsRefresh = false;
-let recoveryPromptQueued = false;
 let recoveryPromptClaimHeld = false;
 let recoveryFocusRestoreEl = null;
 let recoveryActionBusy = false;
@@ -83,15 +82,14 @@ function applyRecoveryPromptView() {
   const view = getRecoveryPromptView(recoveryState, formatBytes);
   if (!view.visible) {
     if (recoveryPromptOpen) {
-      closeRecoveryPrompt({ deferred: false });
+      closeRecoveryPrompt();
     }
     return;
   }
   // Queue behind live capture — do not burn/show a blocking modal mid-recording.
   if (recordingState !== 'idle') {
-    recoveryPromptQueued = true;
     if (recoveryPromptOpen) {
-      closeRecoveryPrompt({ deferred: true });
+      closeRecoveryPrompt();
     }
     return;
   }
@@ -108,7 +106,6 @@ function openRecoveryPrompt(view) {
   if (!recoveryModalEl || recoveryPromptOpen) {
     return;
   }
-  recoveryPromptQueued = false;
   recoveryPromptOpen = true;
   recoveryFocusRestoreEl = document.activeElement;
   if (recoveryModalTitle) recoveryModalTitle.textContent = view.title || '';
@@ -162,15 +159,12 @@ function trapRecoveryModalFocus(event) {
   }
 }
 
-function closeRecoveryPrompt({ deferred = false } = {}) {
+function closeRecoveryPrompt() {
   if (!recoveryModalEl) {
     return;
   }
   recoveryModalEl.classList.add('hidden');
   recoveryPromptOpen = false;
-  if (!deferred) {
-    recoveryPromptQueued = false;
-  }
   const restore = recoveryFocusRestoreEl;
   recoveryFocusRestoreEl = null;
   if (restore && typeof restore.focus === 'function') {

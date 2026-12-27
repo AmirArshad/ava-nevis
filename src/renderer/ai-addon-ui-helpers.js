@@ -44,10 +44,6 @@
     return featureStatus !== 'ready' && featureStatus !== 'error';
   }
 
-  function resolveSelectedDiarizationEngine() {
-    return 'speakrs';
-  }
-
   function getDiarizationSetupButtonLabel() {
     return 'Set up Speaker Identification';
   }
@@ -238,10 +234,6 @@
     return ready && !outdated ? { ok: true, cancelled: false, message: '' } : failed(message);
   }
 
-  function resolveDiarizationSetupSource(buttonId) {
-    return buttonId === 'home-setup-diarization-btn' ? 'home' : 'settings';
-  }
-
   function getAiAddonPrerequisitePrompt({
     featureType = 'diarization',
     feature = null,
@@ -322,7 +314,5 @@
     isSetupCancelError,
     isSpeakrsPackagedCliMissingMessage,
     resolveAiAddonSetupOutcome,
-    resolveDiarizationSetupSource,
-    resolveSelectedDiarizationEngine,
   };
 }));

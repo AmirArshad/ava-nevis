@@ -201,21 +201,13 @@ function getGpuStatusElements() {
     gpuLabel4: document.getElementById('gpu-label-4'),
     gpuValue4: document.getElementById('gpu-value-4'),
     gpuRow4: document.getElementById('gpu-row-4'),
-    installBtn: document.getElementById('install-gpu-btn'),
     uninstallBtn: document.getElementById('uninstall-gpu-btn'),
     gpuActions: document.getElementById('gpu-actions'),
   };
 }
 
 function resetGpuStatusCard(elements) {
-  const { statusBadge, gpuValue3, gpuRow3, gpuValue4, gpuRow4, installBtn } = elements;
-  const resetInstallButton = () => {
-    installBtn.textContent = 'Install GPU acceleration';
-    installBtn.dataset.mode = 'install';
-    installBtn.title = 'Install CUDA libraries needed by AvaNevis';
-  };
-  resetInstallButton();
-
+  const { statusBadge, gpuValue3, gpuRow3, gpuValue4, gpuRow4 } = elements;
   statusBadge.textContent = 'Checking…';
   statusBadge.className = 'setting-badge';
   if (gpuRow3) {
@@ -296,7 +288,7 @@ function renderMacGpuStatus(elements, isAppleSilicon) {
 function renderWindowsGpuStatus(elements, platform, gpuInfo) {
   const {
     statusBadge, gpuDescription, gpuLabel1, gpuValue1, gpuLabel2, gpuValue2, gpuLabel3, gpuValue3, gpuRow3, gpuLabel4, gpuValue4,
-    gpuRow4, installBtn, gpuActions,
+    gpuRow4, gpuActions,
   } = elements;
   const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
   const systemCuda = (gpuInfo && gpuInfo.systemCuda) || null;
@@ -372,13 +364,12 @@ function renderWindowsGpuStatus(elements, platform, gpuInfo) {
   statusBadge.textContent = badgeLabel;
   statusBadge.classList.add(!isDirectCpuOnly && !isDirectDriverTooOld ? 'enabled' : 'disabled');
   gpuActions.style.display = 'none';
-  installBtn.disabled = true;
 }
 
 function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
   const {
     statusBadge, gpuDescription, gpuLabel1, gpuValue1, gpuLabel2, gpuValue2, gpuLabel3, gpuValue3, gpuRow3, gpuLabel4, gpuValue4,
-    gpuRow4, installBtn, uninstallBtn, gpuActions,
+    gpuRow4, uninstallBtn, gpuActions,
   } = elements;
   const hasGpu = Boolean(gpuInfo && gpuInfo.hasGPU);
   const isUnchecked = Boolean(gpuInfo && gpuInfo.probeError);
@@ -439,8 +430,6 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
   statusBadge.textContent = (directGuidance && directGuidance.statusLabel)
     || (hasGpu && !isPreTuring ? 'Driver detected' : unsupportedCopy.statusLabel);
   statusBadge.classList.add(hasGpu && !isPreTuring && !isDriverTooOld && !isUnchecked ? 'enabled' : 'disabled');
-  installBtn.style.display = 'none';
-  installBtn.disabled = true;
   uninstallBtn.style.display = legacyRuntime ? 'block' : 'none';
   gpuActions.style.display = legacyRuntime ? 'flex' : 'none';
 }
@@ -448,7 +437,7 @@ function renderLinuxGpuStatus(elements, platform, gpuInfo, cudaInfo) {
 function renderUnsupportedGpuStatus(elements, platform) {
   const {
     statusBadge, gpuDescription, gpuLabel1, gpuValue1, gpuLabel2, gpuValue2, gpuLabel3, gpuValue3, gpuRow3, gpuLabel4, gpuValue4,
-    gpuRow4, installBtn, gpuActions,
+    gpuRow4, gpuActions,
   } = elements;
   const copy = getUnsupportedGpuSettingsCopy(platform);
   gpuDescription.textContent = copy.description;
@@ -471,7 +460,6 @@ function renderUnsupportedGpuStatus(elements, platform) {
   statusBadge.textContent = copy.statusLabel;
   statusBadge.classList.add('disabled');
   gpuActions.style.display = 'none';
-  installBtn.disabled = true;
 }
 
 function renderFailedGpuStatus(elements) {
@@ -645,8 +633,6 @@ async function runGpuStatusCheck(scan) {
     console.error('Failed to check GPU status:', error);
     if (isNewest()) renderFailedGpuStatus(elements);
   } finally {
-    updateGPUCTA(ctaState);
-    updateCudaRuntimeWarning(ctaState);
     let arch = homePromptContext.arch;
     try {
       arch = await window.electronAPI.getArch();
@@ -663,35 +649,6 @@ async function runGpuStatusCheck(scan) {
     lastGpuCheckInfo = ctaState.gpuInfo || lastGpuCheckInfo;
     lastCudaCheckInfo = ctaState.cudaInfo || lastCudaCheckInfo;
     refreshGpuDependentViews(ctaState, arch, checkFailed);
-  }
-}
-
-// The Record-tab "set up GPU runtime" CTA and the CUDA runtime warning only
-// ever served the Linux managed CUDA 12 install, which was retired in H-7.
-// Nothing installs a CUDA runtime now, so both stay hidden.
-function updateGPUCTA() {
-  const cta = document.getElementById('gpu-cta');
-  if (cta) cta.style.display = 'none';
-}
-
-function updateCudaRuntimeWarning() {
-  const warning = document.getElementById('cuda-runtime-warning');
-  if (warning) warning.style.display = 'none';
-}
-
-function setupGPUCTA() {
-  const cta = document.getElementById('gpu-cta');
-  if (cta) {
-    cta.addEventListener('click', () => {
-      activateTab('settings');
-    });
-  }
-
-  const warningAction = document.getElementById('cuda-runtime-warning-action');
-  if (warningAction) {
-    warningAction.addEventListener('click', () => {
-      activateTab('settings');
-    });
   }
 }
 
@@ -740,12 +697,6 @@ async function uninstallGPUAcceleration() {
       );
     }
   }
-}
-
-function appendGPULog(text) {
-  const logOutput = document.getElementById('gpu-log-output');
-  logOutput.textContent += text;
-  logOutput.scrollTop = logOutput.scrollHeight;
 }
 
 // ============================================================================

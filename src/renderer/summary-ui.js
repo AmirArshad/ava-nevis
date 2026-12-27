@@ -701,11 +701,7 @@ async function generateSummaryForMeeting(meetingId) {
     return;
   }
 
-  if (shouldAbortSummaryGenerationAfterPreflight({
-    requestedMeetingId: normalizedMeetingId,
-    activeMeetingId: summaryGenerationMeetingId,
-    cancelling: summaryGenerationCancelling,
-  })) {
+  if (summaryGenerationCancelling) {
     addLog('Summary cancelled. Your transcript is unchanged.', 'warning');
     await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.');
     summaryGenerationMeetingId = null;

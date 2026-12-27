@@ -20,7 +20,6 @@ const {
   buildOnboardingCudaStepView,
   buildOnboardingTranscriptionStepView,
   buildOnboardingQwenStepView,
-  buildOnboardingSettingsStepView,
   buildOnboardingAddonsStepView,
   buildOnboardingFinishStepView,
   selectOnboardingSummaryModel,
@@ -731,35 +730,6 @@ test('buildOnboardingAddonsStepView exposes inline Summaries model picker, disab
 // ============================================================================
 // 5. Preferred Settings (Opaque Linux Device IDs) & Finish Summary
 // ============================================================================
-
-test('buildOnboardingSettingsStepView preserves opaque Linux device IDs without parseInt', () => {
-  const opaqueId = 'pulse-source:alsa_input.usb-046d_C920-02.analog-stereo';
-  const view = buildOnboardingSettingsStepView({
-    devices: [
-      { id: opaqueId, name: 'USB Mic' },
-      { id: '0', name: 'Built-in Mic' },
-    ],
-    selectedMicId: opaqueId,
-    defaultCaptureMode: 'mic-only',
-    language: 'fr',
-  });
-  assert.equal(view.selectedMicId, opaqueId);
-  assert.equal(typeof view.selectedMicId, 'string');
-  assert.equal(view.micOptions[0].id, opaqueId);
-  assert.equal(view.micOptions[1].id, '0');
-  assert.equal(view.defaultCaptureMode, 'mic-only');
-  assert.equal('language' in view, false);
-  assert.equal(view.canTestMic, true);
-  assert.equal('languageNote' in view, false);
-
-  const desktopOnly = buildOnboardingSettingsStepView({
-    devices: [{ id: opaqueId, name: 'USB Mic' }],
-    selectedMicId: opaqueId,
-    defaultCaptureMode: 'desktop-only',
-    language: 'auto',
-  });
-  assert.equal(desktopOnly.canTestMic, false);
-});
 
 /** The rules inside the reduced-motion blocks, and nothing that comes after them. */
 function readReducedMotionRules(css) {
@@ -1678,14 +1648,6 @@ test('Slice 4: collapsible onboarding Qwen3-ASR step, primary button rule, Finis
   assert.equal(isOnboardingSetupPrimary('transcription', parakeetView, { expandedEngineId: 'qwen3-asr', qwenView }), true);
   // Expanded Parakeet drawer with canSetup -> Set up Parakeet is primary
   assert.equal(isOnboardingSetupPrimary('transcription', parakeetView, { expandedEngineId: 'parakeet', qwenView }), true);
-
-  // The audio step no longer asks for a language
-  const settingsView = buildOnboardingSettingsStepView({
-    activeEngine: 'qwen3-asr',
-    language: 'fa',
-  });
-  assert.equal('language' in settingsView, false);
-  assert.equal('languageNote' in settingsView, false);
 
   // Finish step names Qwen3-ASR and variant
   const finish = buildOnboardingFinishStepView({

@@ -1,62 +1,6 @@
 (function attachUpdateNotificationHelpers(root) {
-  const TRUSTED_GITHUB_REPO_PATH_PREFIX = '/AmirArshad/ava-nevis';
   const RAIL_UPDATE_RING_RADIUS = 15;
   const RAIL_UPDATE_RING_CIRCUMFERENCE = 2 * Math.PI * RAIL_UPDATE_RING_RADIUS;
-
-  function hasUnsafeUpdateUrlPath(rawUrl, parsedUrl) {
-    const str = String(rawUrl || '').trim();
-    const schemeMatch = str.match(/^https:\/\/[^/?#]+(\/[^?#]*)?/i);
-    const rawPath = (schemeMatch && schemeMatch[1]) ? schemeMatch[1] : '';
-    const pathname = String((parsedUrl && parsedUrl.pathname) || '');
-
-    if (/%2f|%5c|\\/i.test(rawPath) || /%2f|%5c|\\/i.test(pathname)) {
-      return true;
-    }
-
-    let decodedRawPath;
-    let decodedPathname;
-    try {
-      decodedRawPath = decodeURIComponent(rawPath);
-      decodedPathname = decodeURIComponent(pathname);
-    } catch (_error) {
-      return true;
-    }
-
-    if (
-      decodedRawPath.includes('\\')
-      || decodedRawPath.includes('\0')
-      || decodedPathname.includes('\\')
-      || decodedPathname.includes('\0')
-    ) {
-      return true;
-    }
-
-    if (decodedRawPath.split('/').some((seg) => seg === '.' || seg === '..')) {
-      return true;
-    }
-
-    return decodedPathname.split('/').some((seg) => seg === '.' || seg === '..');
-  }
-
-  function isTrustedUpdateDownloadUrl(url) {
-    try {
-      const parsedUrl = new URL(String(url || ''));
-      if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== 'github.com') {
-        return false;
-      }
-      if (parsedUrl.username || parsedUrl.password || parsedUrl.port) {
-        return false;
-      }
-      if (hasUnsafeUpdateUrlPath(url, parsedUrl)) {
-        return false;
-      }
-
-      return parsedUrl.pathname === TRUSTED_GITHUB_REPO_PATH_PREFIX
-        || parsedUrl.pathname.startsWith(`${TRUSTED_GITHUB_REPO_PATH_PREFIX}/`);
-    } catch (_error) {
-      return false;
-    }
-  }
 
   function shouldAcceptUpdateState(currentSeq, nextState) {
     if (!nextState || typeof nextState !== 'object') {
@@ -995,7 +939,6 @@
   const helpers = {
     RAIL_UPDATE_RING_RADIUS,
     RAIL_UPDATE_RING_CIRCUMFERENCE,
-    isTrustedUpdateDownloadUrl,
     shouldAcceptUpdateState,
     formatUpdateBytes,
     formatUpdateSpeed,

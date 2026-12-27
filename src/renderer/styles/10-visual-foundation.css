@@ -145,8 +145,7 @@ h5 {
   letter-spacing: 0.08em;
 }
 
-select.device-select,
-.settings-input {
+select.device-select {
   min-height: 36px;
   background-color: var(--surface-2);
   border-color: var(--hairline-strong);

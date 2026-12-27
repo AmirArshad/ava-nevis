@@ -1019,8 +1019,7 @@
       } else if (hasDownloadProgress) {
         progressText = `${formatBytes(downloadedBytes)} of ${formatBytes(totalBytes)} downloaded (${progressPercent}%)`;
       }
-      // Parakeet v3 is the only engine (T1), so any settled state other than
-      // ready means new recordings cannot be transcribed yet.
+      // Any settled state other than ready means that Parakeet cannot transcribe new recordings yet.
       const activeUnavailable = state !== 'ready'
         && state !== 'checking'
         && !ACTIVE_SETUP_STATES.has(state)

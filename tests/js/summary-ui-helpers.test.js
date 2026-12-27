@@ -15,7 +15,6 @@ const {
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
   isMeetingTranscriptionRetryable,
-  shouldAbortSummaryGenerationAfterPreflight,
   SUMMARY_FAILURE_CODES,
   SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE,
   formatSummaryFailureDetails,
@@ -133,25 +132,6 @@ test('only a failure has details', () => {
     assert.doesNotMatch(view.message, /AUDIO_ONLY|PARAKEET_/);
   }
 });
-
-test('shouldAbortSummaryGenerationAfterPreflight keeps a local cancel across status checks', () => {
-  assert.equal(shouldAbortSummaryGenerationAfterPreflight({
-    requestedMeetingId: 'meeting-1',
-    activeMeetingId: 'meeting-1',
-    cancelling: true,
-  }), true);
-  assert.equal(shouldAbortSummaryGenerationAfterPreflight({
-    requestedMeetingId: 'meeting-1',
-    activeMeetingId: 'meeting-2',
-    cancelling: false,
-  }), true);
-  assert.equal(shouldAbortSummaryGenerationAfterPreflight({
-    requestedMeetingId: 'meeting-1',
-    activeMeetingId: 'meeting-1',
-    cancelling: false,
-  }), false);
-});
-
 
 test('speaker prompt uses canonical samples and existing overrides', () => {
   const meeting = { ai: { diarization: { speakerNames: { 'Speaker 1': 'Alice' } } } };

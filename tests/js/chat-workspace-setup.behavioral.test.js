@@ -50,7 +50,7 @@ const LISTENERS = [
   '#chat-new-thread-btn click', '#chat-sidebar-toggle click', '#chat-sidebar-open-btn click', '#chat-sidebar-scrim click', 'document keydown',
   'media (max-width: 900px) change', '#chat-thread-search input', '#chat-unload-model-btn click', '#chat-open-ai-settings-btn click', '#chat-search-history-btn click',
   '#chat-onboarding-dismiss-btn click', '#ask-meeting-in-chat-btn click', '#chat-input input', '#chat-input keydown', '#chat-send-btn click', '#chat-send-btn keydown', '#chat-scope-btn click',
-  '#chat-scope-all-btn click', '#chat-scope-selected-btn click', '#chat-scope-none-btn click', '#chat-scope-clear-context-btn click', '#chat-scope-meeting-filter input',
+  '#chat-scope-all-btn click', '#chat-scope-selected-btn click', '#chat-scope-none-btn click', '#chat-scope-meeting-filter input',
   '#chat-scope-date-from input', '#chat-scope-date-from change', '#chat-scope-date-to input', '#chat-scope-date-to change', '#chat-scope-tags-toggle-btn click',
   '#chat-scope-clear-btn click', '#chat-scope-apply-btn click', 'document keydown', 'document pointerdown',
 ];
@@ -292,7 +292,6 @@ test('the source picker changes its draft and hands over one scope', async () =>
   absent.add('chat-scope-meeting-filter');
   assert.doesNotThrow(() => fire('chat-scope-clear-btn'));
 
-  assert.deepEqual(fire('chat-scope-clear-context-btn'), [['applyChatScope', NONE]]);
   byId('chat-scope-date-from').value = '2026-11-02';
   byId('chat-scope-date-to').value = '2026-11-03';
   const dates = { dateFrom: '2026-11-02', dateTo: '2026-11-03' };

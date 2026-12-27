@@ -227,13 +227,6 @@
   margin: var(--space-3) 0 0;
 }
 
-#gpu-settings .gpu-progress,
-#gpu-settings .gpu-log {
-  margin: var(--space-3) 0 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--r-sm);
-}
-
 #about-settings > .gpu-info {
   margin: var(--space-3) 0 0;
 }
@@ -1012,12 +1005,6 @@
   overflow-wrap: anywhere;
 }
 
-.transcription-defaults-grid .setting-description {
-  margin: 4px 0 0;
-  font-size: 11px;
-}
-
-.transcription-engine-description,
 .transcription-engine-status,
 .transcription-engine-evidence,
 .transcription-engine-download,

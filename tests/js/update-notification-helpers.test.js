@@ -15,17 +15,10 @@ const {
   formatUpdateModeLabel,
   UPDATE_SWITCH_TEXTS,
   formatUpdateSpeed,
-  isTrustedUpdateDownloadUrl,
   renderSafeReleaseNotes,
   shouldAcceptUpdateState,
   shouldAutoSurfaceUpdatePopover,
 } = require('../../src/renderer/update-notification-helpers');
-
-const UPDATE_DOWNLOAD_BASE = 'https://github.com/AmirArshad/ava-nevis/releases/download';
-
-function avanevisInstallerUrl(version) {
-  return `${UPDATE_DOWNLOAD_BASE}/v${version}/AvaNevis-Setup-${version}.exe`;
-}
 
 function makeBaseState(overrides = {}) {
   return {
@@ -50,26 +43,6 @@ function makeBaseState(overrides = {}) {
     ...overrides,
   };
 }
-
-test('isTrustedUpdateDownloadUrl accepts only trusted GitHub repo release links', () => {
-  assert.equal(isTrustedUpdateDownloadUrl(avanevisInstallerUrl('3.0.0')), true);
-  assert.equal(
-    isTrustedUpdateDownloadUrl('https://github.com/AmirArshad/ava-nevis/releases/latest'),
-    true,
-  );
-  assert.equal(isTrustedUpdateDownloadUrl('http://example.com/installer.exe'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://example.com/AvaNevis-Setup-3.0.0.exe'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://github.com/electron/electron/releases/latest'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://github.com/AmirArshad/ava-nevis-malicious/releases/latest'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://github.com.evil.tld/AmirArshad/ava-nevis/releases/latest'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://github.com/AmirArshad/ava-nevis/..'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://github.com/AmirArshad/ava-nevis/..%2fevil/repo'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://github.com/AmirArshad/ava-nevis/%2e%2e%2fevil/repo'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://evil:pass@github.com/AmirArshad/ava-nevis/releases/latest'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('https://github.com:8443/AmirArshad/ava-nevis/releases/latest'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('mailto:updates@example.com'), false);
-  assert.equal(isTrustedUpdateDownloadUrl('/local/installer.exe'), false);
-});
 
 test('shouldAcceptUpdateState enforces strictly monotonic seq numbers', () => {
   assert.equal(shouldAcceptUpdateState(-1, { seq: 0 }), true);

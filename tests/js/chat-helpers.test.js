@@ -23,7 +23,6 @@ const {
   formatScopeMeetingDateTooltip,
   groupThreadsByRecency,
   resolveChatSubmitAction,
-  isCitedMeetingAvailable,
   isScopeFiltered,
   resolveNoticeActionScope,
   shouldShowChatProgressBanner,
@@ -176,9 +175,6 @@ test('filterChatThreads, formatChatScopeLabel, and buildModelMemoryPillView prod
   assert.equal(scopedPrompts.length, 3);
   // The signs keep a right-to-left title in its own order inside the English line.
   assert.match(scopedPrompts[0], /"\u2068Q4 Launch\u2069"/);
-
-  assert.equal(isCitedMeetingAvailable({ meetingId: 'm1' }, [{ id: 'm1' }]), true);
-  assert.equal(isCitedMeetingAvailable({ meetingId: 'gone' }, [{ id: 'm1' }]), false);
 });
 
 test('real Chromium strict CSP loads bundled marked + DOMPurify, strips XSS & forged buttons, and builds verified citation pills', { timeout: 60000 }, async (t) => {

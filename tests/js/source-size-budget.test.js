@@ -22,7 +22,7 @@ const HIGHEST = {
   'build/prepare-resources.js': 1631,
   'scripts/benchmarks/v0_5_performance_baseline.js': 2226,
   'scripts/build-msix.js': 1555,
-  'src/renderer/index.html': 2544,
+  'src/renderer/index.html': 2484,
   'swift/AudioCaptureHelper/Sources/main.swift': 2038,
 };
 

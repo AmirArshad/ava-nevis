@@ -152,6 +152,11 @@ test('the microphone list keeps its entries until the devices change, and follow
   assert.ok(own.children.length === 2 && own.children.every((option, index) => option === before[index]), 'the same entries');
   assert.equal(own.value, '');
 
+  // On Linux an ID is text.
+  show([['', 'Select microphone…'], ['pulse-source:usb.analog-stereo', 'USB mic']], 'pulse-source:usb.analog-stereo');
+  page.syncOnboardingAudioDevices();
+  assert.deepEqual([own.children[1].value, own.value], ['pulse-source:usb.analog-stereo', 'pulse-source:usb.analog-stereo']);
+
   show([['', 'Select microphone…'], ['0', 'Headset']], '0');
   page.syncOnboardingAudioDevices();
   assert.deepEqual([own.children[1].textContent, own.value], ['Headset', '0']);

@@ -2,7 +2,6 @@
 (function initOnboardingWizardStepHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(
-      require('./settings-preferences-helpers'),
       require('./record-banner-helpers'),
       require('./history-detail-helpers'),
       require('./gpu-status-helpers'),
@@ -14,7 +13,6 @@
   }
 
   root.onboardingWizardStepHelpers = factory(
-    root.settingsPreferencesHelpers,
     root.recordBannerHelpers,
     root.historyDetailHelpers,
     root.gpuStatusHelpers,
@@ -23,7 +21,6 @@
     root.appRepairHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildOnboardingWizardStepHelpers(
-  settingsPreferencesHelpers,
   recordBannerHelpers,
   historyDetailHelpers,
   gpuStatusHelpers,
@@ -853,36 +850,6 @@
   // Step 3: Preferred Settings (Audio & Capture) View
   // ==========================================================================
 
-  function buildOnboardingSettingsStepView({
-    devices = [],
-    selectedMicId = '',
-    defaultCaptureMode = 'mic-and-desktop',
-  } = {}) {
-    // Preserve opaque string device IDs (e.g. Linux pulse-source:...) — NEVER parseInt.
-    const micOptions = Array.isArray(devices)
-      ? devices
-        .filter((d) => d && d.id != null && String(d.id) !== '')
-        .map((d) => ({
-          id: String(d.id),
-          name: String(d.name || d.label || d.id),
-          isDefault: Boolean(d.isDefault),
-        }))
-      : [];
-
-    const normalizedMicId = selectedMicId != null ? String(selectedMicId) : '';
-    const normalizedMode = settingsPreferencesHelpers && typeof settingsPreferencesHelpers.normalizeSettingsPreferences === 'function'
-      ? settingsPreferencesHelpers.normalizeSettingsPreferences({ defaultCaptureMode }).defaultCaptureMode
-      : (CAPTURE_MODE_OPTIONS.some((opt) => opt.value === defaultCaptureMode) ? defaultCaptureMode : 'mic-and-desktop');
-
-    return {
-      micOptions,
-      selectedMicId: normalizedMicId,
-      captureModes: CAPTURE_MODE_OPTIONS,
-      defaultCaptureMode: normalizedMode,
-      canTestMic: normalizedMode !== 'desktop-only' && Boolean(normalizedMicId),
-    };
-  }
-
   // ==========================================================================
   // Step 4: Optional AI Add-ons & Inline Summaries Model Picker
   // ==========================================================================
@@ -1365,7 +1332,6 @@
     buildOnboardingTranscriptionStepView,
     buildOnboardingQwenStepView,
     buildOnboardingEngineBadge,
-    buildOnboardingSettingsStepView,
     buildOnboardingAddonsStepView,
     buildOnboardingFinishStepView,
     selectOnboardingSummaryModel,

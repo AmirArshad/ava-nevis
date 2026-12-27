@@ -292,7 +292,7 @@ test('Store-mode Parakeet status copy and removal confirmation omit runtime down
   assert.equal(storeNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model to use it on this device.');
 
   await storeCtx.removeParakeetEngine();
-  assert.equal(storePrompts[0], "Remove the downloaded Parakeet v3 model from this device? Your recordings and transcripts will be kept. New recordings can't be transcribed until you download the model again.");
+  assert.equal(storePrompts[0], "Remove the downloaded Parakeet v3 model from this device? Your recordings and transcripts will be kept. Parakeet v3 can't transcribe new recordings until you download the model again.");
 
   // Direct mode preserves original wording
   const directNodes = makeNodes();
@@ -326,7 +326,7 @@ test('Store-mode Parakeet status copy and removal confirmation omit runtime down
   assert.deepEqual(blockRequests.at(-1), ['not-installed', true]);
   assert.equal(directNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model and runtime to use it on this device.');
   await directCtx.removeParakeetEngine();
-  assert.equal(directPrompts[0], "Remove Parakeet v3 and its GPU runtime from this device? Your recordings and transcripts will be kept. New recordings can't be transcribed until you download the model again.");
+  assert.equal(directPrompts[0], "Remove Parakeet v3 and its GPU runtime from this device? Your recordings and transcripts will be kept. Parakeet v3 can't transcribe new recordings until you download the model again.");
   assert.doesNotMatch(directPrompts[0], /Whisper/);
 });
 

@@ -117,7 +117,6 @@ const {
   buildOnboardingCudaStepView,
   buildOnboardingTranscriptionStepView,
   buildOnboardingQwenStepView,
-  buildOnboardingSettingsStepView,
   buildOnboardingAddonsStepView,
   buildOnboardingFinishStepView,
   resolveOnboardingFocusTrapAction,
@@ -194,7 +193,6 @@ const {
   hasMeetingTranscript,
   getTranscriptActionGate,
   getTranscriptPlaceView,
-  shouldAbortSummaryGenerationAfterPreflight,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
   formatSummaryFailureView,
@@ -778,7 +776,6 @@ setupKeyboardShortcuts();
 setupDevConsole();
 setupCustomAudioPlayer();
 setupTitleEditors();
-setupGPUCTA();
 setupHomeAiAddonCTA();
 setupDownloadsIndicator();
 setupAudioImport();

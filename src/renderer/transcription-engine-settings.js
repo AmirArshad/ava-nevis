@@ -1084,7 +1084,7 @@ async function removeParakeetEngine() {
     || (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild),
   );
   const isCpuParakeet = parakeetEngineStatus?.device === 'cpu';
-  const keepNote = 'Your recordings and transcripts will be kept. New recordings can\'t be transcribed until you download the model again.';
+  const keepNote = 'Your recordings and transcripts will be kept. Parakeet v3 can\'t transcribe new recordings until you download the model again.';
   const confirmed = confirm(
     isStoreBuild
       ? `Remove the downloaded Parakeet v3 model from this device? ${keepNote}`

@@ -1038,27 +1038,6 @@
         <div class="tab-content">
           <!-- Record Tab -->
           <div class="tab-pane active" id="record-tab">
-            <!-- GPU Acceleration CTA (Linux direct builds, hidden by default) -->
-            <button
-              type="button"
-              id="gpu-cta"
-              class="gpu-cta"
-              style="display: none"
-              title="Open GPU Acceleration settings for Speaker Identification and Summaries &amp; Chat"
-              aria-label="Open GPU Acceleration settings for Speaker Identification and Summaries &amp; Chat"
-            >
-              <span class="gpu-cta-icon" aria-hidden="true">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-                </svg>
-              </span>
-              <span class="gpu-cta-text">
-                <strong>GPU Acceleration settings</strong>
-                <span class="gpu-cta-sub">NVIDIA GPU detected. View GPU status in Settings for Speaker Identification and Summaries &amp; Chat</span>
-              </span>
-              <span class="gpu-cta-arrow" aria-hidden="true">→</span>
-            </button>
-
             <section
               id="parakeet-setup-banner"
               class="diarization-setup-prompt parakeet-setup-banner"
@@ -1142,16 +1121,6 @@
                 <p class="progress-text" id="home-diarization-progress-text">Starting&hellip;</p>
               </div>
             </section>
-
-            <div id="cuda-runtime-warning" class="cuda-runtime-warning" style="display: none;" role="status" aria-live="polite">
-              <div class="cuda-runtime-warning-text">
-                <strong>CUDA runtime issue detected</strong>
-                <span id="cuda-runtime-warning-sub">GPU runtime libraries are missing. Open GPU settings to check your setup.</span>
-              </div>
-              <button type="button" id="cuda-runtime-warning-action" class="btn btn-small">
-                Open GPU settings
-              </button>
-            </div>
 
             <section class="card recording-section">
               <h2 class="sr-only">Record Audio</h2>
@@ -1870,7 +1839,6 @@
                       </label>
                     </div>
                     <div class="chat-scope-popover-actions">
-                      <button type="button" id="chat-scope-clear-context-btn" class="btn btn-small btn-secondary chat-scope-clear-context-btn" hidden>Clear recording context</button>
                       <button type="button" id="chat-scope-clear-btn" class="btn btn-small btn-secondary">Reset filters</button>
                       <button type="button" id="chat-scope-apply-btn" class="btn btn-small btn-primary">Apply scope</button>
                     </div>
@@ -2171,40 +2139,12 @@
 
                   <div class="gpu-actions" id="gpu-actions">
                     <button
-                      id="install-gpu-btn"
-                      class="btn btn-primary"
-                      disabled
-                      style="display: none"
-                    >
-                      Install GPU acceleration
-                    </button>
-                    <button
                       id="uninstall-gpu-btn"
                       class="btn btn-secondary"
                       style="display: none"
                     >
                       Uninstall GPU libraries
                     </button>
-                  </div>
-
-                  <!-- Progress indicator -->
-                  <div
-                    class="gpu-progress"
-                    id="gpu-progress"
-                    style="display: none"
-                  >
-                    <div class="progress-bar-container">
-                      <div class="progress-bar" id="gpu-progress-bar"></div>
-                    </div>
-                    <p class="progress-text" id="gpu-progress-text">
-                      Initializing&hellip;
-                    </p>
-                  </div>
-
-                  <!-- Logs -->
-                  <div class="gpu-log" id="gpu-log" style="display: none">
-                    <h4>Installation Log</h4>
-                    <div class="log-output" id="gpu-log-output"></div>
                   </div>
                 </div>
 

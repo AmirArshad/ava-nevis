@@ -93,25 +93,6 @@
   gap: var(--space-2);
 }
 
-.transcription-defaults-grid {
-  margin: 0;
-  align-items: start;
-}
-
-.transcription-defaults-grid > .ai-addon-field,
-#transcription-settings .transcription-defaults-grid .device-select {
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-}
-
-@media (max-width: 860px) {
-  .transcription-defaults-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-}
-
 .settings-checkbox-group {
   display: flex;
   flex-direction: column;

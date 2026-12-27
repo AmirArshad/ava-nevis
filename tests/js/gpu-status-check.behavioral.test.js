@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
-const TOPICS = ['updateGPUCTA', 'updateCudaRuntimeWarning', 'renderDirectGpuSettingsGuidance', 'renderStoreGpuStatusPanel', 'syncActivityPacingState', 'renderActivityList',
+const TOPICS = ['renderDirectGpuSettingsGuidance', 'renderStoreGpuStatusPanel', 'syncActivityPacingState', 'renderActivityList',
   'updateHomeAiAddonCTA', 'renderChatOnboardingAndComposer', 'refreshCurrentMeetingEmptySummaryPlaceholder', 'updateAiAddonSettings', 'renderCudaMigrationCard'];
 
 /** The GPU settings of a page. An Error in `answers` rejects that call; `calls` holds each question and each view that is told. */
@@ -29,7 +29,7 @@ function open(answers, { isStoreBuild = false, missing, quiet = true } = {}) {
     ...loaded, calls, answers,
     rows: () => [1, 2, 3, 4].filter((n) => !byId(`gpu-row-${n}`).hidden).map(row),
     badge: () => `${byId('gpu-status-badge').textContent}|${byId('gpu-status-badge').className.replace(/setting-badge ?/, '')}`,
-    buttons: () => ['gpu-actions', 'install-gpu-btn', 'uninstall-gpu-btn'].map((id) => byId(id).style.display ?? '').concat(byId('install-gpu-btn').disabled),
+    buttons: () => ['gpu-actions', 'uninstall-gpu-btn'].map((id) => byId(id).style.display ?? ''),
   };
 }
 
@@ -39,17 +39,17 @@ const win = (systemCuda, gpuInfo = {}) => ({ getPlatform: 'win32', checkGPU: { h
 const linux = (checkGPU, checkCUDA = {}) => ({ getPlatform: 'linux', checkGPU, checkCUDA });
 const NO_GPU = ['GPU detected: No NVIDIA GPU detected|warning', 'NVIDIA driver: Not detected|warning', 'GPU setup: CPU (int8) transcription|'];
 const UNCHECKED = ['GPU detected: Could not check|warning', 'NVIDIA driver: Could not check|warning', 'GPU setup: CPU (int8) transcription|'];
-const OFF = ['none', '', '', true];
-const LINUX_OFF = ['none', 'none', 'none', true];
+const OFF = ['none', ''];
+const LINUX_OFF = ['none', 'none'];
 
 test('each platform and GPU shows its rows, its badge and its buttons', async () => {
   const windows = 'Speaker Identification uses your NVIDIA driver directly.';
   const table = [
     ['Apple Silicon', { getPlatform: 'darwin', getArch: 'arm64' }, 'Enabled (Metal)|enabled', 'Uses Apple Silicon GPU',
-      ['GPU: Apple Silicon (Metal)|success', 'Framework: MLX (Metal acceleration)|success', 'Status: Enabled by default|success', 'Diagnostics: Built in on Apple Silicon. No extra setup needed.|'], ['none', '', '', false]],
+      ['GPU: Apple Silicon (Metal)|success', 'Framework: MLX (Metal acceleration)|success', 'Status: Enabled by default|success', 'Diagnostics: Built in on Apple Silicon. No extra setup needed.|'], ['none', '']],
     ['Intel Mac', { getPlatform: 'darwin', getArch: 'x64' }, 'Apple Silicon required|disabled', 'Uses Apple Silicon GPU',
       ['Chip: Intel (x64)|', 'Acceleration: Unsupported on macOS (requires Apple Silicon)|warning', 'Framework: Apple Silicon required (Parakeet v3 / MLX / CoreML)|',
-        'Diagnostics: Apple Silicon (arm64) is required on macOS for Parakeet v3 and local AI.|'], ['none', '', '', false]],
+        'Diagnostics: Apple Silicon (arm64) is required on macOS for Parakeet v3 and local AI.|'], ['none', '']],
     ['another system', { getPlatform: 'freebsd' }, 'Unsupported|disabled', 'GPU acceleration is not supported on this platform.',
       ['Platform: freebsd|', 'Acceleration: CPU only|', 'GPU setup: Unsupported|warning', 'Diagnostics: No GPU runtime is configured for this operating system.|'], OFF],
     ['no system name', { getPlatform: '' }, 'Unsupported|disabled', 'GPU acceleration is not supported on this platform.',
@@ -80,13 +80,12 @@ test('each platform and GPU shows its rows, its badge and its buttons', async ()
       ['GPU detected: GTX|warning', 'NVIDIA driver: Detected|', 'GPU setup: CPU (int8) transcription|'], LINUX_OFF],
     ['Linux without a GPU', linux({ hasGPU: false }), 'CPU transcription|disabled', 'No NVIDIA GPU was detected.', NO_GPU, LINUX_OFF],
     ['Linux with the older runtime', linux({ hasGPU: true, gpuName: 'RTX' }, { managedRuntimePresent: true }), 'Driver detected|enabled', windows,
-      ['GPU detected: RTX|success', 'NVIDIA driver: Detected|', 'GPU setup: Older CUDA 12 runtime installed|warning'], ['flex', 'none', 'block', true]],
+      ['GPU detected: RTX|success', 'NVIDIA driver: Detected|', 'GPU setup: Older CUDA 12 runtime installed|warning'], ['flex', 'block']],
   ];
   // One page goes through all of them, so nothing of the state before may stay.
   const page = open({});
   for (const [name, answers, badge, description, rows, buttons] of table) {
-    for (const button of ['gpu-actions', 'install-gpu-btn', 'uninstall-gpu-btn']) page.byId(button).style.display = '';
-    page.byId('install-gpu-btn').disabled = false;
+    for (const button of ['gpu-actions', 'uninstall-gpu-btn']) page.byId(button).style.display = '';
     page.byId('store-gpu-panel').hidden = false;
     page.byId('gpu-info').style.display = 'none';
     Object.assign(page.answers, { getArch: 'x64' }, answers);
@@ -109,8 +108,6 @@ test('a check starts from an empty card', async () => {
   assert.equal(badge(), 'Checking…|');
   assert.deepEqual(rows().slice(2), [': |']);
   assert.deepEqual([byId('gpu-row-3').style.display, byId('gpu-row-4').style.display, byId('gpu-row-4').hidden, byId('gpu-value-4').className, byId('gpu-value-4').textContent], ['', '', true, 'info-value', '']);
-  const { textContent, title, dataset } = byId('install-gpu-btn');
-  assert.deepEqual([textContent, title, dataset.mode], ['Install GPU acceleration', 'Install CUDA libraries needed by AvaNevis', 'install']);
   release('freebsd');
   await checking;
 });
@@ -120,8 +117,8 @@ test('after a check every view that depends on the GPU is told once, in the same
   const { page, calls, run, set } = open({ ...linux(gpuInfo, { installed: true }), getArch: 'arm64' });
   const status = { features: {} };
   set({ aiAddonStatusSnapshot: status, transcriptionQueueState: { jobs: [{ meetingId: '1' }] } });
-  const state = { platform: 'linux', gpuInfo, cudaInfo: { installed: true }, distributionMode: { isStoreBuild: false } };
-  const told = (arch) => [['updateGPUCTA', state], ['updateCudaRuntimeWarning', state], 'getArch',
+  const state = { cudaInfo: { installed: true } };
+  const told = (arch) => ['getArch',
     ['renderDirectGpuSettingsGuidance', { platform: 'linux', arch, gpuInfo, cudaInfo: state.cudaInfo, systemCuda: null, isStoreBuild: false }],
     ['syncActivityPacingState', [{ meetingId: '1' }]], ['renderActivityList'], ['updateHomeAiAddonCTA', status], ['renderChatOnboardingAndComposer'],
     ['refreshCurrentMeetingEmptySummaryPlaceholder'], ['updateAiAddonSettings', status], ['renderCudaMigrationCard']];

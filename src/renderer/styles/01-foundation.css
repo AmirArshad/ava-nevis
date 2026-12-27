@@ -56,7 +56,6 @@
   --surface-2: #202428;
   --surface-3: #252a2e;
   --surface-4: #2b3136;
-  --surface-glass: rgba(23, 26, 29, 0.94);
 
   /* ---- Hairlines (low-opacity separation, no heavy borders) ---- */
   --hairline: #343a40;
@@ -116,8 +115,6 @@
   --shadow-1: 0 1px 1px rgba(0, 0, 0, 0.28);
   --shadow-2: 0 6px 18px rgba(0, 0, 0, 0.24);
   --shadow-3: 0 16px 36px rgba(0, 0, 0, 0.3);
-  --shadow-glow-accent: 0 0 0 1px var(--accent-line),
-    0 6px 18px -10px var(--accent-glow);
 
   /* ---- Type ---- */
   --font-display: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", system-ui, sans-serif;

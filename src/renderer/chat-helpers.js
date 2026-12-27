@@ -218,14 +218,6 @@
     ];
   }
 
-  function isCitedMeetingAvailable(citation, meetings) {
-    if (!citation || !citation.meetingId) {
-      return false;
-    }
-    const targetId = String(citation.meetingId);
-    return (Array.isArray(meetings) ? meetings : []).some((m) => m && String(m.id) === targetId);
-  }
-
   function isScopeFiltered(scope) {
     if (!scope || typeof scope !== 'object' || scope.type === 'none') {
       return false;
@@ -612,7 +604,6 @@
     formatScopeMeetingDate,
     formatScopeMeetingDateTooltip,
     groupThreadsByRecency,
-    isCitedMeetingAvailable,
     isScopeFiltered,
     resolveChatSubmitAction,
     resolveNoticeActionScope,

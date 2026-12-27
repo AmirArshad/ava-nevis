@@ -244,20 +244,6 @@
     return ordinaryView;
   }
 
-  function shouldAbortSummaryGenerationAfterPreflight({
-    requestedMeetingId,
-    activeMeetingId,
-    cancelling = false,
-  } = {}) {
-    if (cancelling) {
-      return true;
-    }
-    if (!requestedMeetingId || !activeMeetingId) {
-      return true;
-    }
-    return String(activeMeetingId) !== String(requestedMeetingId);
-  }
-
   function shouldPromptSpeakerNamesBeforeSummary(meeting, samples = []) {
     return hasUnnamedSpeakers(meeting, samples);
   }
@@ -385,6 +371,5 @@
     TRANSCRIPT_GATES,
     getTranscriptActionGate,
     getTranscriptPlaceView,
-    shouldAbortSummaryGenerationAfterPreflight,
   };
 }));

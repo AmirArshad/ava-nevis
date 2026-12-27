@@ -80,7 +80,7 @@ function createGpuRendererHarness({
     'gpu-label-1', 'gpu-value-1', 'gpu-label-2', 'gpu-value-2',
     'gpu-label-3', 'gpu-value-3', 'gpu-row-3',
     'gpu-label-4', 'gpu-value-4', 'gpu-row-4',
-    'install-gpu-btn', 'uninstall-gpu-btn', 'gpu-actions',
+    'uninstall-gpu-btn', 'gpu-actions',
     'direct-gpu-guidance', 'direct-gpu-guidance-title', 'direct-gpu-guidance-body', 'direct-gpu-guidance-links',
     'store-gpu-components', 'store-gpu-feature-list', 'store-gpu-guidance',
     'store-gpu-guidance-title', 'store-gpu-guidance-body', 'store-gpu-links', 'recheck-system-cuda-btn',
@@ -118,8 +118,6 @@ function createGpuRendererHarness({
     lastStoreSystemCudaStatus: null,
     aiAddonStatusSnapshot: null,
     transcriptionQueueState: { jobs: [] },
-    updateGPUCTA() {},
-    updateCudaRuntimeWarning() {},
     updateHomeAiAddonCTA() {},
   };
 

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const gpuSettingsHelpers = require('../../src/renderer/gpu-settings-helpers');
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, resolveGpuSettingsSurface, getUnsupportedGpuSettingsCopy, isLinuxCudaSettingsOffered, isCudaRuntimeSettingsSurface, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = gpuSettingsHelpers;
+const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = gpuSettingsHelpers;
 const { isTrustedExternalUrl } = require('../../src/main-process/url-and-legal-helpers');
 
 test('isGpuRuntimeActionBusyError detects busy runtime messages', () => {
@@ -34,14 +34,6 @@ test('formatGpuRuntimeBusyAlertMessage keeps N-queued compute-busy copy', () => 
   );
 });
 
-test('resolveGpuSettingsSurface keeps Windows on the driver-only surface and Linux off it', () => {
-  assert.equal(resolveGpuSettingsSurface('darwin', 'arm64'), 'macos-metal');
-  assert.equal(resolveGpuSettingsSurface('darwin', 'x64'), 'macos-intel-cpu');
-  assert.equal(resolveGpuSettingsSurface('win32', 'x64'), 'windows-driver');
-  assert.equal(resolveGpuSettingsSurface('linux', 'x64'), 'unsupported');
-  assert.equal(resolveGpuSettingsSurface('freebsd', 'x64'), 'unsupported');
-});
-
 test('unsupported GPU settings copy says Linux GPU features need only an NVIDIA GPU and driver', () => {
   const linux = getUnsupportedGpuSettingsCopy('linux');
   assert.match(linux.description, /No NVIDIA GPU was detected/i);
@@ -54,19 +46,14 @@ test('unsupported GPU settings copy says Linux GPU features need only an NVIDIA 
 });
 
 test('CUDA settings surface appears on Linux only for a leftover managed CUDA 12 tree', () => {
-  assert.equal(isCudaRuntimeSettingsSurface('win32', null), false);
-  assert.equal(isCudaRuntimeSettingsSurface('win32', { statusCode: 'ready' }), false);
-  assert.equal(isLinuxCudaSettingsOffered('linux', { statusCode: 'unsupportedPlatform' }), false);
-  assert.equal(isCudaRuntimeSettingsSurface('linux', { statusCode: 'unsupportedPlatform', managedRuntimePresent: false }), false);
-  assert.equal(isLinuxCudaSettingsOffered('linux', { statusCode: 'ready' }), true);
+  assert.equal(shouldShowGpuUninstallButton('linux', { statusCode: 'unsupportedPlatform', managedRuntimePresent: false }), false);
   // A probe status alone no longer offers the surface; only a leftover tree does.
-  assert.equal(isCudaRuntimeSettingsSurface('linux', { statusCode: 'missingLibraries', managedRuntimePresent: false }), false);
-  assert.equal(isCudaRuntimeSettingsSurface('linux', { statusCode: 'missingLibraries', managedRuntimePresent: true }), true);
-  assert.equal(isCudaRuntimeSettingsSurface('darwin', { statusCode: 'ready' }), false);
+  assert.equal(shouldShowGpuUninstallButton('linux', { statusCode: 'missingLibraries', managedRuntimePresent: false }), false);
+  assert.equal(shouldShowGpuUninstallButton('linux', { statusCode: 'missingLibraries', managedRuntimePresent: true }), true);
 });
 
 test('Linux GPU settings copy distinguishes separate feature requirements and explains the leftover CUDA 12 runtime', () => {
-  assert.equal(Object.keys(gpuSettingsHelpers).length, 13);
+  assert.equal(Object.keys(gpuSettingsHelpers).length, 10);
   assert.match(getLinuxCudaSettingsDescription(), /Tested on CachyOS/i);
   assert.match(getLinuxCudaSettingsDescription(), /Speaker Identification uses your NVIDIA driver directly/);
   assert.match(getLinuxCudaSettingsDescription(), /Summaries & Chat requires a CUDA 13-capable NVIDIA driver/);

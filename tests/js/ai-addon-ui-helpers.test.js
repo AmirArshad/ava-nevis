@@ -30,8 +30,6 @@ const {
   isSetupCancelError,
   isSpeakrsPackagedCliMissingMessage,
   resolveAiAddonSetupOutcome,
-  resolveDiarizationSetupSource,
-  resolveSelectedDiarizationEngine,
 } = require('../../src/renderer/ai-addon-ui-helpers');
 const { isTrustedExternalUrl } = require('../../src/main-process/url-and-legal-helpers');
 
@@ -111,12 +109,6 @@ test('isAiAddonSetupLockingControls ignores leftover progress after Ready', () =
   }), false);
 });
 
-test('resolveSelectedDiarizationEngine always resolves to Speakrs', () => {
-  assert.equal(resolveSelectedDiarizationEngine(null), 'speakrs');
-  assert.equal(resolveSelectedDiarizationEngine({}), 'speakrs');
-  assert.equal(resolveSelectedDiarizationEngine({ engine: 'speakrs' }), 'speakrs');
-});
-
 test('Speakrs remove confirm copy never mentions tokens', () => {
   assert.match(getDiarizationRemoveConfirmMessage(), /Disable Speaker Identification and remove it/i);
   assert.doesNotMatch(getDiarizationRemoveConfirmMessage(), /token|hugging face/i);
@@ -128,11 +120,6 @@ test('packaged missing CLI copy tells the user to reinstall, not re-run setup', 
   assert.doesNotMatch(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, /re-run speaker setup|FileNotFoundError|traceback/i);
   assert.equal(isSpeakrsPackagedCliMissingMessage(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE), true);
   assert.equal(isSpeakrsPackagedCliMissingMessage('Speakrs CLI is not available.'), false);
-});
-
-test('setup source resolves home vs settings button', () => {
-  assert.equal(resolveDiarizationSetupSource('home-setup-diarization-btn'), 'home');
-  assert.equal(resolveDiarizationSetupSource('setup-diarization-btn'), 'settings');
 });
 
 test('add-on button labels are Speakrs-only', () => {

@@ -3,7 +3,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   resolveLanguageDisplayName,
-  formatTranscriptLanguageCaption,
   formatSummaryLanguageCaption,
 } = require('../../src/renderer/summary-language-helpers');
 const { getSummaryLanguagePolicy, SUMMARY_LANGUAGE_NAMES } = require('../../src/summary-language-policy');
@@ -644,34 +643,25 @@ test('summary messages hide the mismatch banner and restoring a summary refreshe
 test('language captions use readable names without an add-on snapshot', () => {
   for (const [code, name] of Object.entries(SUMMARY_LANGUAGE_NAMES)) {
     assert.equal(resolveLanguageDisplayName(code), name);
-    assert.deepEqual(formatTranscriptLanguageCaption(code), {
-      visible: true,
-      label: 'Language',
-      value: name,
-    });
   }
-  assert.equal(formatTranscriptLanguageCaption('en').value, 'English');
-  assert.equal(formatTranscriptLanguageCaption('ES').value, 'Spanish');
-  assert.equal(formatTranscriptLanguageCaption('pa').value, 'Punjabi');
+  assert.equal(resolveLanguageDisplayName('en'), 'English');
+  assert.equal(resolveLanguageDisplayName('ES'), 'Spanish');
+  assert.equal(resolveLanguageDisplayName('pa'), 'Punjabi');
 
-  const hongKong = formatTranscriptLanguageCaption('zh-HK');
-  const simplified = formatTranscriptLanguageCaption('zh-Hans');
-  const unitedStates = formatTranscriptLanguageCaption('en_US');
-  assert.equal(hongKong.value.includes('zh-HK'), false);
-  assert.match(hongKong.value, /^Chinese\b/);
-  assert.match(hongKong.value, /Hong Kong/);
-  assert.match(simplified.value, /Simplified/);
-  assert.equal(resolveLanguageDisplayName('zh_HK'), hongKong.value);
-  assert.match(unitedStates.value, /English/);
-  assert.match(unitedStates.value, /United States/);
-  assert.notEqual(unitedStates.value, 'en_US');
+  const hongKong = resolveLanguageDisplayName('zh-HK');
+  const simplified = resolveLanguageDisplayName('zh-Hans');
+  const unitedStates = resolveLanguageDisplayName('en_US');
+  assert.equal(hongKong.includes('zh-HK'), false);
+  assert.match(hongKong, /^Chinese\b/);
+  assert.match(hongKong, /Hong Kong/);
+  assert.match(simplified, /Simplified/);
+  assert.equal(resolveLanguageDisplayName('zh_HK'), hongKong);
+  assert.match(unitedStates, /English/);
+  assert.match(unitedStates, /United States/);
+  assert.notEqual(unitedStates, 'en_US');
 
   for (const code of [null, undefined, '', '   ', 'auto', 'und', 'undetermined', 'unknown', 'xyz', 'not a language', 12]) {
-    assert.deepEqual(formatTranscriptLanguageCaption(code), {
-      visible: true,
-      label: 'Language',
-      value: 'Not identified',
-    });
+    assert.equal(resolveLanguageDisplayName(code), null);
   }
 });
 
@@ -682,7 +672,7 @@ test('summary captions stay distinct from transcript language and clear when abs
     summaryStale: true,
     ai: { summary: { language: 'fr', languageSource: 'userConfirmed', markdownPath: 'summary.md' } },
   };
-  assert.equal(formatTranscriptLanguageCaption(stored.language).value, 'English');
+  assert.equal(resolveLanguageDisplayName(stored.language), 'English');
   assert.deepEqual(formatSummaryLanguageCaption(stored), {
     visible: true,
     label: 'Summary language',
@@ -858,7 +848,6 @@ test('a deferred summary response cannot replace the selected meeting captions o
     meetingIdsEqual,
     addLog() {},
     updateSummaryGenerationButtons() {},
-    shouldAbortSummaryGenerationAfterPreflight: () => false,
     hashSummaryTranscript: async () => 'hash',
     showSummaryMessage() {},
     activateHistoryDetailTab(tab) { openedTabs.push(tab); },
@@ -949,7 +938,6 @@ test('real regeneration cannot bypass the dialog for a reusable language', async
     summaryGenerationMeetingId: null, summaryGenerationCancelling: false,
     rendererQuitCommitted: false, currentMeetingId: null, isRecordingViewShown: () => false,
     addLog() {}, updateSummaryGenerationButtons() {},
-    shouldAbortSummaryGenerationAfterPreflight: () => false,
     meetingIdsEqual: (a, b) => a === b, hashSummaryTranscript: async () => 'hash',
     window: { ...prepareSummaryDialogGlobals.window, electronAPI: {
       getAiAddonStatus: async () => ({ features: { summary: { setupComplete: true, status: 'ready', languagePolicy: policy } } }),
@@ -989,7 +977,6 @@ test('Generate summary without a model stays on the recording and offers Setting
     aiAddonStatusSnapshot: null, historySpeakers: null,
     document: { getElementById: (id) => (id === 'meeting-summary' ? summaryEl : null), createElement: makeEl },
     addLog() {}, updateSummaryGenerationButtons() {},
-    shouldAbortSummaryGenerationAfterPreflight: () => false,
     meetingIdsEqual: (a, b) => a === b,
     usableSummaryModels: () => [],
     getSummarySetupMessage: () => 'Set up a model first.',
