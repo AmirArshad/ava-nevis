@@ -446,6 +446,31 @@ test('manual-package mode validates URLs, builds safe install command, and opens
   service.dispose();
 });
 
+test('an answer that names another page, another repository or an odd file is not taken over', async () => {
+  const PAGE = 'https://github.com/AmirArshad/ava-nevis/releases/tag/v3.2.0';
+  // The last two are addresses that the app opens elsewhere, but not for an update.
+  for (const url of [
+    'https://evil.example.com/v3.2.0', 'https://github.com/AmirArshad/ava-nevis-other/releases/tag/v3.2.0',
+    'https://github.com/sponsors/AmirArshad', 'https://developer.nvidia.com/cuda-downloads',
+  ]) {
+    for (const installerName of ['../AvaNevis-Setup-3.2.0.pkg.tar.zst', 'Other-3.2.0.pkg.tar.zst']) {
+      const opened = [];
+      const service = createUpdaterService({
+        app: { isPackaged: true, getVersion: () => '3.0.0' }, platform: 'linux', env: {}, osReleaseText: 'ID=arch\n',
+        userDataPath: makeTempUserData(), openDownloadPage: async (address) => { opened.push(address); },
+        checkManualRelease: async () => ({ version: '3.2.0', releaseUrl: url, downloadUrl: url, installerName }),
+      });
+      const state = await service.checkForUpdates({ manual: true });
+      assert.deepEqual([state.status, state.releaseUrl, state.downloadUrl], ['manual-required', PAGE, PAGE], url);
+      assert.deepEqual([state.installerName, state.manualInstallCommand], [null, null]);
+      await service.downloadUpdate();
+      await service.openUpdateReleasePage();
+      assert.deepEqual(opened, [PAGE, PAGE]);
+      service.dispose();
+    }
+  }
+});
+
 test('installUpdateNow enforces recording, import, summary metadata, and AI confirmation safety gates', async () => {
   const userDataPath = makeTempUserData();
   const fakeUpdater = createFakeAutoUpdater();
