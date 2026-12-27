@@ -477,8 +477,8 @@ def test_preexisting_verified_opus_is_not_overwritten(tmp_path, monkeypatch):
     verified.write_bytes(b"verified-final-bytes")
 
     monkeypatch.setattr(
-        "backend.audio.capture_recovery.ffmpeg_can_decode",
-        lambda *a, **k: True,
+        "backend.audio.capture_recovery.look_at_finished_file",
+        lambda *a, **k: "sound",
     )
     monkeypatch.setattr(
         "backend.audio.capture_recovery.probe_audio_duration_seconds",
@@ -508,7 +508,7 @@ def test_a_preexisting_final_that_does_not_reach_the_disk_keeps_the_capture(tmp_
     )
     final = tmp_path / "recording_keep.opus"
     final.write_bytes(b"verified-final-bytes")
-    monkeypatch.setattr("backend.audio.capture_recovery.ffmpeg_can_decode", lambda *a, **k: True)
+    monkeypatch.setattr("backend.audio.capture_recovery.look_at_finished_file", lambda *a, **k: "sound")
     monkeypatch.setattr("backend.audio.capture_recovery.probe_audio_duration_seconds", lambda *a, **k: 0.1)
     real = os.fsync
 
@@ -549,8 +549,8 @@ def test_truncated_preexisting_opus_does_not_delete_capture(tmp_path, monkeypatc
     truncated.write_bytes(b"OggS-truncated-but-decodable")
 
     monkeypatch.setattr(
-        "backend.audio.capture_recovery.ffmpeg_can_decode",
-        lambda *a, **k: True,
+        "backend.audio.capture_recovery.look_at_finished_file",
+        lambda *a, **k: "sound",
     )
     monkeypatch.setattr(
         "backend.audio.capture_recovery.probe_audio_duration_seconds",
@@ -573,9 +573,9 @@ def test_truncated_preexisting_opus_does_not_delete_capture(tmp_path, monkeypatc
     assert truncated.is_file()
 
 
-@pytest.mark.parametrize("actual_duration", [0.01, 600.0])
+@pytest.mark.parametrize("actual_duration, is_made_again", [(0.01, True), (600.0, False)])
 def test_wrong_duration_preexisting_final_does_not_delete_capture(
-    tmp_path, monkeypatch, actual_duration
+    tmp_path, monkeypatch, actual_duration, is_made_again
 ):
     session = _build_interrupted_session(
         tmp_path,
@@ -589,8 +589,8 @@ def test_wrong_duration_preexisting_final_does_not_delete_capture(
     candidate.write_bytes(b"OggS-decodable-wrong-duration")
 
     monkeypatch.setattr(
-        "backend.audio.capture_recovery.ffmpeg_can_decode",
-        lambda *a, **k: True,
+        "backend.audio.capture_recovery.look_at_finished_file",
+        lambda *a, **k: "sound",
     )
     monkeypatch.setattr(
         "backend.audio.capture_recovery.probe_audio_duration_seconds",
@@ -601,7 +601,7 @@ def test_wrong_duration_preexisting_final_does_not_delete_capture(
         lambda *a, **k: (_ for _ in ()).throw(spp.FinalizationError("retry capture")),
     )
 
-    with pytest.raises(spp.FinalizationError, match="retry capture"):
+    with pytest.raises(spp.FinalizationError, match="retry capture" if is_made_again else "Both are kept"):
         recover_capture(tmp_path, session, ffmpeg_path="ffmpeg")
 
     assert session.is_dir()
@@ -623,8 +623,8 @@ def test_preexisting_windows_mic_capped_final_is_accepted(tmp_path, monkeypatch)
     final.write_bytes(b"OggS-mic-capped-final")
 
     monkeypatch.setattr(
-        "backend.audio.capture_recovery.ffmpeg_can_decode",
-        lambda *a, **k: True,
+        "backend.audio.capture_recovery.look_at_finished_file",
+        lambda *a, **k: "sound",
     )
     monkeypatch.setattr(
         "backend.audio.capture_recovery.probe_audio_duration_seconds",
@@ -809,8 +809,8 @@ def test_preexisting_linux_mic_capped_final_is_accepted(tmp_path, monkeypatch):
     final.write_bytes(b"OggS-linux-miccap-final")
 
     monkeypatch.setattr(
-        "backend.audio.capture_recovery.ffmpeg_can_decode",
-        lambda *a, **k: True,
+        "backend.audio.capture_recovery.look_at_finished_file",
+        lambda *a, **k: "sound",
     )
     monkeypatch.setattr(
         "backend.audio.capture_recovery.probe_audio_duration_seconds",
@@ -844,27 +844,18 @@ def test_preexisting_linux_overlong_final_is_not_accepted(tmp_path, monkeypatch)
     overlong.write_bytes(b"OggS-linux-overlong-final")
 
     monkeypatch.setattr(
-        "backend.audio.capture_recovery.ffmpeg_can_decode",
-        lambda *a, **k: True,
+        "backend.audio.capture_recovery.look_at_finished_file",
+        lambda *a, **k: "sound",
     )
     monkeypatch.setattr(
         "backend.audio.capture_recovery.probe_audio_duration_seconds",
         lambda *a, **k: 120.0,
     )
 
-    called = {"finalize": 0}
-
-    def fake_finalize(*args, **kwargs):
-        called["finalize"] += 1
-        raise spp.FinalizationError("overlong linux final must re-finalize")
-
-    monkeypatch.setattr("backend.audio.capture_recovery.finalize_capture", fake_finalize)
-
-    with pytest.raises(spp.FinalizationError, match="overlong linux final must re-finalize"):
+    with pytest.raises(spp.FinalizationError, match="longer than the captured audio"):
         recover_capture(tmp_path, session, ffmpeg_path="ffmpeg")
-    assert called["finalize"] == 1
     assert session.is_dir()
-    assert overlong.is_file()
+    assert overlong.read_bytes() == b"OggS-linux-overlong-final"
 
 
 def test_recovery_macos_leading_pad_duration_follows_mic(tmp_path, monkeypatch):

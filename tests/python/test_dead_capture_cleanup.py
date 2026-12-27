@@ -100,7 +100,7 @@ def test_a_session_discarded_while_its_recovery_starts_is_not_accepted(tmp_path,
     session, final = coordinator.session_dir, tmp_path / "recording_a.opus"
     coordinator.close()
     final.write_bytes(b"an older file")
-    monkeypatch.setattr("backend.audio.capture_recovery.ffmpeg_can_decode", lambda *_args: True)
+    monkeypatch.setattr("backend.audio.capture_recovery.look_at_finished_file", lambda *_args: "sound")
 
     def discarded_meanwhile(*_args):
         other = CaptureManifestCoordinator.open_existing(session)

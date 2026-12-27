@@ -198,7 +198,34 @@ def verify_recording_integrity(file_path: str, *, ffmpeg_path: str | None = None
 
 
 def find_decode_fault(file_path: str | os.PathLike, ffmpeg_path: str) -> str | None:
-    """Decode the whole file. None when it is sound, otherwise what is wrong with it.
+    """Decode the whole file. None when it is sound, otherwise what is wrong with it or with the check."""
+    return _decode_whole_file(file_path, ffmpeg_path)[0]
+
+
+def look_at_finished_file(file_path: str | os.PathLike, ffmpeg_path: str) -> str:
+    """``sound``, ``damaged`` or ``unknown``: a check that could not be made says nothing about the file."""
+    fault, is_named = _decode_whole_file(file_path, ffmpeg_path)
+    if fault is None:
+        return 'sound'
+    print(f"{Path(file_path).name} cannot be decoded in full: {fault[-500:]}", file=sys.stderr)
+    # FFmpeg names a file that it may not read, and a lack of memory, like damage.
+    if not is_named or 'Cannot allocate memory' in fault or not _can_be_read(file_path):
+        return 'unknown'
+    return 'damaged'
+
+
+def _can_be_read(file_path: str | os.PathLike) -> bool:
+    try:
+        with open(file_path, 'rb') as handle:
+            while handle.read(1024 * 1024):
+                pass
+    except OSError:
+        return False
+    return True
+
+
+def _decode_whole_file(file_path: str | os.PathLike, ffmpeg_path: str) -> tuple[str | None, bool]:
+    """What is wrong, or None, and whether FFmpeg itself named it.
 
     FFmpeg steps over a damaged part and still ends with 0, also with ``-xerror``, so its messages
     count too. Only its own, marked ``[error]``: the system may write to stderr as well.
@@ -219,11 +246,12 @@ def find_decode_fault(file_path: str | os.PathLike, ffmpeg_path: str) -> str | N
             timeout=600,
         )
     except (subprocess.TimeoutExpired, OSError) as exc:
-        return str(exc) or type(exc).__name__
+        return str(exc) or type(exc).__name__, False
     said = (result.stderr or b'').decode('utf-8', errors='replace').strip()
-    if result.returncode != 0 or '[error]' in said or '[fatal]' in said:
-        return said or f"ffmpeg ended with {result.returncode}"
-    return None
+    is_named = '[error]' in said or '[fatal]' in said
+    if result.returncode != 0 or is_named:
+        return said or f"ffmpeg ended with {result.returncode}", is_named
+    return None, False
 
 
 def _check_recording_integrity(file_path: str, *, ffmpeg_path: str | None = None) -> _IntegrityCheck:

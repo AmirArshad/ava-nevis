@@ -54,7 +54,7 @@ from .capture_tracks import (  # noqa: F401 - some names are only imported from 
     _read_float32_stereo_chunk,
     _write_float32_chunk,
 )
-from .compressor import compress_and_report, find_decode_fault
+from .compressor import compress_and_report, find_decode_fault, look_at_finished_file
 from .constants import (
     DEFAULT_FINALIZATION_CHUNK_FRAMES,
     FINAL_CAPTURE_PCM_NAME,
@@ -539,6 +539,22 @@ def final_duration_matches_expectation(
     return abs(actual_seconds - expected_seconds) <= slack + 1e-3
 
 
+def finished_file_may_be_replaced(
+    condition: str, actual_seconds: Optional[float], expected_seconds: Optional[float], *, lacks_desktop: bool = False
+) -> bool:
+    """Whether a file beside its raw audio is known to be worse than what can be made from that audio.
+
+    Never a longer one: it holds more than the capture. A length or a decode that could not be had is no
+    evidence. ``condition`` comes from ``look_at_finished_file``.
+    """
+    if actual_seconds is not None and expected_seconds is not None:
+        if actual_seconds > expected_seconds + _WHOLE_FILE_SLACK_S:
+            return False
+        if lacks_desktop or actual_seconds < expected_seconds - _WHOLE_FILE_SLACK_S:
+            return True
+    return condition == "damaged"
+
+
 def _verify_final_temp(
     path: Path,
     *,
@@ -862,7 +878,8 @@ def _finish_completed_capture(
                 if segments_hold_committed_audio(coordinator.session_dir, data):
                     return None
                 complete = True  # Its clean-up had begun, so this file is all there is.
-            if final_candidate.is_file() and complete and ffmpeg_can_decode(final_candidate, ffmpeg_exe):
+            condition = look_at_finished_file(final_candidate, ffmpeg_exe) if final_candidate.is_file() else "missing"
+            if complete and condition == "sound":
                 duration = float(actual) if actual is not None else 0.0
                 sync_saved_file(final_candidate)
                 if before_cleanup is not None:
@@ -886,10 +903,11 @@ def _finish_completed_capture(
                     recovered=recovered,
                     stats={"idempotentComplete": True},
                 )
-            damaged = actual is None or expected is None or actual <= expected or complete
-            if final_candidate.is_file() and damaged and segments_hold_committed_audio(coordinator.session_dir, data):
-                # The raw audio is whole, so the file is made again. A missing file can be a deleted
-                # recording, and a longer one is not what a crash leaves.
+            if (
+                condition != "missing"  # It can be a deleted recording.
+                and finished_file_may_be_replaced(condition, actual, expected)
+                and segments_hold_committed_audio(coordinator.session_dir, data)
+            ):
                 return None
             raise FinalizationError(
                 f"Complete capture final output is missing, undecodable, or truncated: {final_candidate}"

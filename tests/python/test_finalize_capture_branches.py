@@ -124,6 +124,8 @@ class Capture:
         self.patch.setattr(spp, "_stream_final_wav_via_ffmpeg", stream)
         self.patch.setattr(spp, "compress_and_report", encode)
         self.patch.setattr(spp, "ffmpeg_can_decode", can_decode)
+        self.patch.setattr(
+            spp, "look_at_finished_file", lambda *args: "sound" if can_decode(*args) else "damaged")
 
     @staticmethod
     def write_pcm(path, audio):
@@ -408,13 +410,13 @@ def test_a_complete_capture_is_accepted_without_a_new_file(capture, owned, hook)
     assert MIC not in cap.files()
 
 
-@pytest.mark.parametrize("fault", ["undecodable", "short", "no-duration"])
+@pytest.mark.parametrize("fault", ["undecodable", "short"])
 def test_a_damaged_file_beside_a_whole_complete_capture_is_made_again(capture, fault):
     cap = capture()
     for name, segment in (("mic", MIC), ("desktop", DESKTOP)):
         (cap.dir / segment).write_bytes(np.full((FRAMES * 10, 2), 0.1, dtype=np.float32).tobytes())
         cap.coordinator.commit_track(name, [segment], committed_frames=FRAMES * 10)
-    _complete(cap, duration={"short": 0.5, "no-duration": None}.get(fault, 1.0))
+    _complete(cap, duration=0.5 if fault == "short" else 1.0)
     if fault == "undecodable":
         cap.undecodable.add("meeting.opus")
     result = cap.finalize(recovered=True, promote_to_path=cap.output, output=cap.root / "meeting.recovering.opus")
@@ -426,10 +428,11 @@ def test_a_damaged_file_beside_a_whole_complete_capture_is_made_again(capture, f
 
 @pytest.mark.parametrize("fault", ["missing", "undecodable", "no-duration", "longer"])
 def test_a_complete_capture_with_a_bad_output_keeps_its_tracks(capture, fault):
-    """A file that is gone can be a deleted recording, and a longer one is not the work of a crash."""
+    """A file that is gone can be a deleted recording, and a longer one is not the work of a crash.
+    A length that cannot be read says nothing about a file that decodes."""
     cap = capture()
     _complete(cap, duration={"longer": 5.0, "no-duration": None}.get(fault, 0.1))
-    if fault not in ("missing", "longer"):
+    if fault == "undecodable":
         (cap.dir / DESKTOP).write_bytes(b"")  # Part of the raw audio is gone, so nothing can be made again.
     if fault == "missing":
         cap.output.unlink()

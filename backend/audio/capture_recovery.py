@@ -34,6 +34,7 @@ from .capture_manifest import (
     validate_manifest_data,
     validate_started_at_iso,
 )
+from .compressor import look_at_finished_file
 from .constants import (
     FINAL_CAPTURE_PCM_NAME,
     NORMALIZED_DESKTOP_NAME,
@@ -45,9 +46,9 @@ from .streaming_post_processor import (
     FinalizationError,
     remove_completed_capture,
     expected_output_duration_seconds,
-    ffmpeg_can_decode,
     finalize_capture,
     final_duration_matches_expectation,
+    finished_file_may_be_replaced,
     probe_audio_duration_seconds,
 )
 
@@ -522,17 +523,24 @@ def recover_capture(
     expected_duration = expected_output_duration_seconds(peek)
     preexisting_final: Optional[Path] = None
     preexisting_duration: Optional[float] = None
+    kept_file: Optional[Path] = None
     # A capture that never said what to do with its desktop audio can have a file of an earlier
     # version beside it, saved without that audio. Such a file is made again.
-    for candidate in () if desktop_choice_is_unknown(peek) else (output_opus, output_wav):
-        if not candidate.is_file() or not ffmpeg_can_decode(candidate, ffmpeg_exe):
+    lacks_desktop = desktop_choice_is_unknown(peek)
+    for candidate in (output_opus, output_wav):
+        if not candidate.is_file():
             continue
         actual = probe_audio_duration_seconds(candidate, ffmpeg_exe)
+        condition = look_at_finished_file(candidate, ffmpeg_exe)
         # Before "complete" a kill can have cut the file, and the raw audio is all still here.
-        if final_duration_matches_expectation(actual, expected_duration, whole=peek["state"] != "complete"):
+        if not lacks_desktop and condition == "sound" and final_duration_matches_expectation(
+            actual, expected_duration, whole=peek["state"] != "complete"
+        ):
             preexisting_final = candidate
             preexisting_duration = actual
             break
+        if not finished_file_may_be_replaced(condition, actual, expected_duration, lacks_desktop=lacks_desktop):
+            kept_file = candidate
 
     if preexisting_final is not None:
         duration = float(preexisting_duration) if preexisting_duration is not None else 0.0
@@ -576,6 +584,10 @@ def recover_capture(
         }
         result.update(_captured_choice(peek, handoff=True))
         return result
+
+    if kept_file is not None:
+        raise FinalizationError(
+            f"{kept_file.name} is longer than the captured audio or could not be checked. Both are kept.")
 
     # Stage to a non-meeting name so a failed compress cannot delete a sibling
     # final. Promote atomically inside finalize_capture before complete/cleanup.

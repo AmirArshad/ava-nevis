@@ -7,6 +7,7 @@ request for the transcription is on the disk.
 from __future__ import annotations
 
 import errno
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -104,6 +105,119 @@ def test_a_stop_does_not_accept_a_file_with_a_hole(tmp_path, monkeypatch, probe)
         assert spp.ffmpeg_can_decode(result.final_path, "ffmpeg")
         assert seconds_of_sound(result.final_path) == pytest.approx(30.0, abs=0.5)
     assert len(damaged) == 1
+
+
+def longer_file(audio, seconds=10):
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=d={seconds}:r={RATE}", "-ac", "2",
+                    "-c:a", "libopus", str(audio)], stdin=subprocess.DEVNULL, check=True)
+
+
+def complete(session, audio):
+    manifest = session / MANIFEST_FILENAME
+    data = json.loads(manifest.read_text())
+    manifest.write_text(json.dumps({**data, "state": "complete", "finalRelativePath": audio.name}))
+
+
+def no_length(monkeypatch, _audio):
+    for module in (capture_recovery, spp):
+        monkeypatch.setattr(module, "probe_audio_duration_seconds", lambda *_args: None)
+
+
+def failing_decode(result):
+    """Only the check of the finished file fails, and only in its tool. Everything else is real."""
+    def install(monkeypatch, audio):
+        real = subprocess.run
+
+        def run(cmd, *args, **options):
+            if "null" in cmd and str(audio) in cmd:
+                if isinstance(result, Exception):
+                    raise result
+                return SimpleNamespace(returncode=result, stdout=b"", stderr=b"")
+            return real(cmd, *args, **options)
+
+        monkeypatch.setattr(compressor.subprocess, "run", run)
+
+    return install
+
+
+def unreadable(monkeypatch, audio):
+    """Another program holds the file. FFmpeg names that as an error too."""
+    failing_decode(0)(monkeypatch, audio)
+    faked = compressor.subprocess.run
+    denied = b"[in#0 @ 0x1] [error] Error opening input: Permission denied\n"
+    monkeypatch.setattr(compressor.subprocess, "run", lambda cmd, *args, **options: (
+        SimpleNamespace(returncode=243, stdout=b"", stderr=denied)
+        if "null" in cmd and str(audio) in cmd else faked(cmd, *args, **options)))
+    real = open
+
+    def refuse(path, *args, **options):
+        if str(path) == str(audio):
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return real(path, *args, **options)
+
+    monkeypatch.setattr("builtins.open", refuse)
+
+
+@pytest.mark.parametrize("state", ["finalizing", "complete"])
+@pytest.mark.parametrize("trouble", [
+    no_length,
+    failing_decode(OSError(errno.ENOMEM, "Cannot allocate memory")),
+    failing_decode(subprocess.TimeoutExpired("ffmpeg", 600)),
+    failing_decode(-9),
+    unreadable,
+], ids=["no-length", "no-start", "time-limit", "killed", "unreadable"])
+def test_a_check_that_could_not_be_made_replaces_nothing(tmp_path, monkeypatch, trouble, state):
+    """It says nothing about the file, so both stay until a later try. That one then takes the file."""
+    session, audio = saved_beside_its_capture(tmp_path)
+    if state == "complete":
+        complete(session, audio)
+    before = audio.read_bytes()
+    with monkeypatch.context() as patch:
+        trouble(patch, audio)
+        with pytest.raises(spp.FinalizationError):
+            recover_capture(tmp_path, session)
+    assert audio.read_bytes() == before
+    assert (session / "mic_0000.pcm.part").is_file() and (session / "desktop_0000.pcm.part").is_file()
+    recover_capture(tmp_path, session)
+    assert audio.read_bytes() == before and not session.exists()
+
+
+@pytest.mark.parametrize("state", ["finalizing", "complete"])
+@pytest.mark.parametrize("fault", [None, "hole", "no-length"])
+def test_a_longer_file_is_never_replaced(tmp_path, monkeypatch, state, fault):
+    session, audio = saved_beside_its_capture(tmp_path)
+    if state == "complete":
+        complete(session, audio)
+    longer_file(audio)
+    if fault == "hole":
+        make_hole(audio, 16 * 1024)
+    if fault == "no-length":
+        no_length(monkeypatch, audio)
+    before = audio.read_bytes()
+    with pytest.raises(spp.FinalizationError):
+        recover_capture(tmp_path, session)
+    assert audio.read_bytes() == before
+    assert (session / "mic_0000.pcm.part").is_file() and (session / "desktop_0000.pcm.part").is_file()
+
+
+def test_a_longer_file_beside_a_capture_of_an_earlier_version_is_not_replaced(tmp_path):
+    session = crashed_capture(tmp_path)  # It does not say what to do with its desktop audio.
+    audio = tmp_path / f"{STEM}.opus"
+    longer_file(audio)
+    before = audio.read_bytes()
+    with pytest.raises(spp.FinalizationError):
+        recover_capture(tmp_path, session)
+    assert audio.read_bytes() == before and (session / "mic_0000.pcm.part").is_file()
+
+
+@pytest.mark.parametrize("state", ["finalizing", "complete"])
+def test_a_file_without_any_audio_is_made_again(tmp_path, state):
+    session, audio = saved_beside_its_capture(tmp_path)
+    if state == "complete":
+        complete(session, audio)
+    audio.write_bytes(bytes(audio.stat().st_size))
+    recover_capture(tmp_path, session)
+    assert seconds_of_sound(audio) > 3.5 and not session.exists()
 
 
 def test_a_whole_file_is_taken_and_leaves_the_request_behind(tmp_path):
