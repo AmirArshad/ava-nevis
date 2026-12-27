@@ -5,8 +5,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
+const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon-setup');
+const { AI_COMPUTE_TIMEOUT_MS } = require('../../src/main-process/compute-timeout-helpers');
 const { makeTempDir } = require('./temp-dir');
 const { confirmedOptions, createHarness } = require('./summary-service-harness');
 
@@ -147,4 +150,71 @@ test('a new summary leaves the numbered summaries of other recordings alone', as
   for (const name of others) fs.writeFileSync(path.join(h.recordingsDir, name), 'other');
   await start(h);
   for (const name of others) assert.equal(fs.existsSync(path.join(h.recordingsDir, name)), true, name);
+});
+
+/** Lets the library take the summary, after `during` did something while the save runs. */
+const savedUpdate = (during) => async (proc, { meeting, committed }) => {
+  proc.kill = () => { proc.killed = true; };
+  await during(proc);
+  meeting.ai = { summary: committed };
+  proc.stdout.emit('data', Buffer.from(JSON.stringify(meeting)));
+  proc.emit('close', 0);
+};
+const cancel = (h) => h.handlers['cancel-summary-generation']({ sender: {} }, { meetingId: 'meeting_1' });
+
+test('a cancel while the summary is saved is refused, and the summary stays', async () => {
+  let save; let answer;
+  const h = createHarness({ onUpdate: savedUpdate(async (proc) => { save = proc; answer = await cancel(h); h.service.abortActiveSummaryForQuit(); }) });
+  const result = await start(h);
+  assert.deepEqual([answer.canceled, Boolean(save.killed)], [false, false]);
+  assert.deepEqual([result.jsonPath, result.markdownPath].map((file) => fs.existsSync(file)), [true, true]);
+});
+
+test('the time limit does not end a save that is running, and the summary stays', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let save;
+  const h = createHarness({ onUpdate: savedUpdate(async (proc) => { save = proc; t.mock.timers.tick(AI_COMPUTE_TIMEOUT_MS.summary); }) });
+  await assert.rejects(start(h), /timed out/);
+  assert.equal(Boolean(save.killed), false);
+  const { outputJson, outputMarkdown } = h.getGeneratedPaths();
+  assert.deepEqual([outputJson, outputMarkdown].map((file) => fs.existsSync(file)), [true, true]);
+});
+
+test('a cancel just before the save keeps the old summary and saves nothing', async () => {
+  let waits = 0;
+  const h = createHarness({ waitForLibraryCommands: async () => {
+    waits += 1;
+    if (waits === 2) assert.equal((await cancel(h)).canceled, true);
+  } });
+  writeOld(h);
+  await assert.rejects(start(h), { code: AI_ADDON_CANCEL_CODE });
+  assert.equal(waits, 2);
+  assert.equal(h.getSpawnedArgs().some((args) => args.includes('update-ai')), false);
+  assert.deepEqual(summaries(h), OLD);
+});
+
+test('an error after the save does not delete the summary that the library names', async () => {
+  const promises = Object.assign(Object.create(fs.promises), {
+    rm: (file, options) => {
+      if (path.basename(file) === OLD[1]) throw new Error('something unexpected');
+      return fs.promises.rm(file, options);
+    },
+  });
+  const h = createHarness({ fsModule: Object.create(fs, { promises: { value: promises } }) });
+  writeOld(h);
+  await assert.rejects(start(h), /something unexpected/);
+  const { outputJson, outputMarkdown } = h.getGeneratedPaths();
+  assert.deepEqual([outputJson, outputMarkdown].map((file) => fs.existsSync(file)), [true, true]);
+});
+
+test('the summary program gets no access token and stays offline', async (t) => {
+  for (const name of ['HF_TOKEN', 'HUGGINGFACE_HUB_TOKEN', 'HF_HUB_OFFLINE']) {
+    const before = process.env[name];
+    process.env[name] = name === 'HF_HUB_OFFLINE' ? '0' : 'hf_of_the_user';
+    t.after(() => { if (before === undefined) delete process.env[name]; else process.env[name] = before; });
+  }
+  let env = null;
+  await start(createHarness({ onSpawn: (args, options) => { if (args.includes('summaries.summary_runner')) env = options.env; } }));
+  assert.deepEqual(['HF_TOKEN', 'HUGGINGFACE_HUB_TOKEN', 'HUGGING_FACE_HUB_TOKEN', 'HF_TOKEN_PATH', 'HF_HUB_OFFLINE'].map((name) => env[name]),
+    ['', '', '', os.devNull, '1']);
 });

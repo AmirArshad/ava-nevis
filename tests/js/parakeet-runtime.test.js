@@ -614,6 +614,15 @@ test('verifyBundledParakeetRuntimeDir accepts valid trees and fails closed on mi
   }
 });
 
+test('the Parakeet program stays offline whatever the user set', () => {
+  for (const platform of ['linux', 'win32', 'darwin']) {
+    const env = buildParakeetChildEnv({
+      backendPath: '/b', runtimeDir: '/r', platform, baseEnv: { HF_HUB_OFFLINE: '0', TRANSFORMERS_OFFLINE: '0' },
+    });
+    assert.deepEqual([env.HF_HUB_OFFLINE, env.TRANSFORMERS_OFFLINE], ['1', '1'], platform);
+  }
+});
+
 test('buildParakeetChildEnv respects an explicit numbaCacheDir override', () => {
   const customEnv = buildParakeetChildEnv({
     backendPath: '/app/backend',
