@@ -53,7 +53,6 @@ from .capture_tracks import (  # noqa: F401 - some names are only imported from 
     _profile_requires_native_48k,
     _read_float32_stereo_chunk,
     _write_float32_chunk,
-    frames_without_lost_tail,
 )
 from .compressor import compress_and_report, find_decode_fault
 from .constants import (
@@ -898,20 +897,6 @@ def _finish_completed_capture(
     return None
 
 
-def _accept_lost_tails(coordinator: CaptureManifestCoordinator) -> None:
-    """Count only the frames that reached the disk, so that a power cut does not cost the rest.
-
-    The manifest is changed, because the expected length of the finished file comes from it.
-    """
-    for name, track in coordinator.to_dict()["tracks"].items():
-        frames = frames_without_lost_tail(coordinator.session_dir, track)
-        if frames is None:
-            continue
-        missing = (track["committedFrames"] - frames) / track["sampleRate"]
-        print(f"Recovering without {missing:.3f} s missing at the end of the {name} track", file=sys.stderr)
-        coordinator.commit_track(name, track["segments"], frames)
-
-
 def _normalize_capture_tracks(
     coordinator: CaptureManifestCoordinator,
     settings: _FinalizeSettings,
@@ -935,6 +920,7 @@ def _normalize_capture_tracks(
         output_name=NORMALIZED_MIC_NAME,
         track_role=settings.primary_track_name,
         chunk_frames=settings.chunk_frames,
+        recovered=recovered,
     )
     desk_frames = 0
     desk_path: Optional[Path] = None
@@ -949,6 +935,7 @@ def _normalize_capture_tracks(
                 output_name=NORMALIZED_DESKTOP_NAME,
                 track_role="desktop",
                 chunk_frames=settings.chunk_frames,
+                recovered=recovered,
             )
             desk_path = coordinator.session_dir / NORMALIZED_DESKTOP_NAME
         except (FinalizationError, OSError) as exc:
@@ -996,9 +983,11 @@ def _align_capture_tracks(
         else _OneSidedDecision(False)
     )
 
+    # By the length that each track had, also when its end is lost: the mix then has silence there and
+    # keeps what the other track holds.
     mic_pad, desk_pad, total_frames = _aligned_frame_count(
-        tracks.mic_frames,
-        tracks.desk_frames,
+        tracks.mic_frames + tracks.mic_stats.lost_end_frames,
+        tracks.desk_frames + tracks.desk_stats.lost_end_frames,
         include_desktop=settings.include_desktop,
         alignment={
             "micLeadingPadFrames": int(alignment.get("micLeadingPadFrames") or 0),
@@ -1359,9 +1348,6 @@ def finalize_capture(
             return completed
 
         coordinator.set_state("finalizing")
-        if recovered:
-            _accept_lost_tails(coordinator)
-            data["tracks"] = coordinator.to_dict()["tracks"]
         settled = settle_recovered_mix(coordinator.session_dir, data) if recovered else {}
         if settled:
             coordinator.write_mix_settings(**settled)

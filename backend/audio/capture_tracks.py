@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
@@ -66,6 +67,8 @@ class _TrackStats:
     max_left: float = float("-inf")
     min_right: float = float("inf")
     max_right: float = float("-inf")
+    # Frames that the manifest names and the disk lost, at the end of the track. The mix is silent there.
+    lost_end_frames: int = 0
 
 
 class TrackFrameReader:
@@ -365,7 +368,13 @@ def _normalize_track_to_stereo_file(
     track_role: str,
     chunk_frames: int,
     target_rate: int = TARGET_RATE,
+    recovered: bool = False,
 ) -> tuple[int, _TrackStats]:
+    """Write a track as 48 kHz stereo. Returns the frames written and what the mix has to know of them.
+
+    A recovery accepts a track without its last seconds. The manifest keeps the count, so that a later
+    try still knows what the recording had.
+    """
     sample_rate = int(track["sampleRate"])
     channels = int(track["channels"])
     dtype = str(track["dtype"])
@@ -388,6 +397,14 @@ def _normalize_track_to_stereo_file(
         else downmix_macos_frames_to_stereo
     )
     committed = int(track.get("committedFrames") or 0)
+    on_disk = frames_without_lost_tail(session_dir, track) if recovered else None
+    if on_disk is None:
+        on_disk = committed
+    else:
+        lost = committed - on_disk
+        stats.lost_end_frames = round(lost * target_rate / sample_rate)
+        print(f"Recovering without {lost / sample_rate:.3f} s missing at the end of the {track_role} track",
+              file=sys.stderr)
 
     with (
         TrackFrameReader(
@@ -397,7 +414,7 @@ def _normalize_track_to_stereo_file(
             dtype=dtype,
             chunk_frames=chunk_frames,
             max_chunk_frames=chunk_frames,
-            committed_frames=committed,
+            committed_frames=on_disk,
         ) as reader,
         open(out_path, "wb") as output_handle,
     ):
@@ -432,7 +449,7 @@ def _normalize_track_to_stereo_file(
             if last:
                 break
 
-        if reader.frames_read != committed:
+        if reader.frames_read != on_disk:
             raise FinalizationError(
                 f"Track short of committed frames for {output_name}: "
                 f"read {reader.frames_read}, expected {committed}"

@@ -32,9 +32,11 @@ from recorder_process import (
     SELECTION,
     TIMEOUT,
     RecorderProcess,
+    decode,
     onset_seconds,
     run_with_dead_app,
     tone,
+    tone_strength,
 )
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
@@ -284,6 +286,39 @@ def test_a_desktop_track_that_lacks_its_last_moment_still_goes_into_the_file(tmp
     assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) is not None
     assert recovered["duration"] == pytest.approx(4.0, abs=0.05)
     assert not session.exists()
+
+
+PLACED = {"desktopTrimFrames": 0, "desktopLeadingPadFrames": 0, "micLeadingPadFrames": 0}
+
+
+def test_desktop_audio_beside_the_lost_end_of_the_microphone_is_kept(tmp_path):
+    """The microphone lost its last 4 seconds in a power cut, the desktop audio did not."""
+    session = crashed_capture(
+        tmp_path, mic_seconds=10.0, desktop_after=0.0,
+        change=lambda data: data.update(includeDesktop=True, alignment=PLACED))
+    segment = session / "desktop_0000.pcm.part"
+    sound = tone(DESKTOP_HZ, 10 * RATE)
+    sound[: 7 * RATE] = 0  # So this sound is only where the microphone has nothing.
+    segment.write_bytes(sound.tobytes())
+    os.truncate(session / "mic_0000.pcm.part", 6 * RATE * 8)
+    recovered = recover_capture(tmp_path, session)
+    assert recovered["duration"] == pytest.approx(10.0, abs=0.001)
+    heard = tone_strength(decode(recovered["audioPath"]), DESKTOP_HZ) > 0.05
+    assert not heard[:69].any() and heard[71:99].all()
+    voice = tone_strength(decode(recovered["audioPath"]), MIC_HZ) > 0.01
+    assert voice[1:59].all() and not voice[61:].any()
+    assert not session.exists()
+
+
+def test_a_long_desktop_track_that_lost_its_end_keeps_its_place_and_length(tmp_path):
+    session = crashed_capture(
+        tmp_path, mic_seconds=2.0, desktop_after=0.0, desktop_seconds=9.0,
+        change=lambda data: data.update(includeDesktop=True, alignment=PLACED))
+    os.truncate(session / "desktop_0000.pcm.part", 6 * RATE * 8)
+    recovered = recover_capture(tmp_path, session)
+    assert recovered["duration"] == pytest.approx(9.0, abs=0.001)
+    heard = tone_strength(decode(recovered["audioPath"]), DESKTOP_HZ) > 0.05
+    assert heard[1:59].all() and not heard[61:].any()
 
 
 def test_a_microphone_track_that_cannot_be_read_still_fails_the_recovery(tmp_path):

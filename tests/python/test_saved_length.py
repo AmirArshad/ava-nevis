@@ -212,11 +212,11 @@ def cut_segment(session: Path, name: str, missing_bytes: int) -> None:
 def test_recovery_saves_what_is_there_when_the_end_of_the_last_segment_is_missing(tmp_path, missing_bytes, capsys):
     session = build_capture(tmp_path, 20 * 48000)
     cut_segment(session, "mic_0000.pcm.part", missing_bytes)
-    there = (20 * 48000 * 2 - missing_bytes) // 2 / 48000
     result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
     assert result["success"], result
-    assert result["recovered"][0]["duration"] == pytest.approx(there, abs=1e-6)
-    assert file_length(tmp_path / "meeting.opus") == pytest.approx(there, abs=0.05)
+    # Silence takes the place of the lost end, so the file is as long as the recording was.
+    assert result["recovered"][0]["duration"] == 20
+    assert file_length(tmp_path / "meeting.opus") == pytest.approx(20, abs=0.05)
     assert "missing at the end of the mic track" in capsys.readouterr().err
     assert not session.exists()
 
@@ -234,7 +234,55 @@ def test_recovery_can_be_repeated_when_it_stopped_after_saving_a_short_track(tmp
             recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
     result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
     assert result["success"], result
-    assert file_length(tmp_path / "meeting.opus") == pytest.approx(16, abs=0.05)
+    assert file_length(tmp_path / "meeting.opus") == pytest.approx(20, abs=0.05)
+
+
+def seconds_with_sound(path: Path) -> float:
+    pcm = compressor.subprocess.run(
+        [FFMPEG, "-v", "error", "-i", str(path), "-f", "s16le", "-ac", "1", "-ar", "48000", "-"],
+        stdin=compressor.subprocess.DEVNULL, capture_output=True, check=True).stdout
+    blocks = np.frombuffer(pcm, "<i2").astype(np.int32)[: len(pcm) // 2 // 4800 * 4800].reshape(-1, 4800)
+    return float(np.count_nonzero(np.abs(blocks).max(axis=1) > 500)) / 10
+
+
+def recover_without_ffmpeg_starting(root: Path, session: Path, monkeypatch) -> None:
+    def refuse(**_options):
+        raise OSError("ffmpeg could not start")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(spp, "_stream_final_wav_via_ffmpeg", refuse)
+        assert not recover_captures(root, [session], ffmpeg_path=FFMPEG)["success"]
+
+
+def test_a_failed_recovery_does_not_forget_audio_that_comes_back(tmp_path, monkeypatch):
+    """A later try after a repair of the disk finds the end of the track again."""
+    session = build_capture(tmp_path, 10 * 48000)
+    segment = session / "mic_0000.pcm.part"
+    whole = segment.read_bytes()
+    cut_segment(session, segment.name, 4 * 48000 * 2)
+    tracks = json.loads((session / MANIFEST_FILENAME).read_text(encoding="utf-8"))["tracks"]
+    recover_without_ffmpeg_starting(tmp_path, session, monkeypatch)
+    assert json.loads((session / MANIFEST_FILENAME).read_text(encoding="utf-8"))["tracks"] == tracks
+    segment.write_bytes(whole)
+    assert recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)["success"]
+    assert seconds_with_sound(tmp_path / "meeting.opus") == pytest.approx(10, abs=0.11)
+
+
+def test_two_losses_that_are_too_long_together_keep_the_capture(tmp_path, monkeypatch):
+    session = build_capture(tmp_path, 20 * 48000)
+    cut_segment(session, "mic_0000.pcm.part", 4 * 48000 * 2)
+    recover_without_ffmpeg_starting(tmp_path, session, monkeypatch)
+    cut_segment(session, "mic_0000.pcm.part", 4 * 48000 * 2)
+    assert not recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)["success"]
+    assert (session / "mic_0000.pcm.part").stat().st_size == 12 * 48000 * 2
+
+
+def test_a_lost_end_at_another_sample_rate_is_as_long_as_it_was(tmp_path):
+    session = build_capture(tmp_path, 10 * 44100, rate=44100)
+    cut_segment(session, "mic_0000.pcm.part", 4 * 44100 * 2)
+    result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
+    assert result["recovered"][0]["duration"] == pytest.approx(10, abs=0.001)
+    assert seconds_with_sound(tmp_path / "meeting.opus") == pytest.approx(6, abs=0.11)
 
 
 def test_more_than_five_missing_seconds_still_fail_the_recovery(tmp_path):
@@ -280,4 +328,5 @@ def test_only_the_last_of_several_segments_may_be_short(tmp_path, monkeypatch, d
     assert result["success"] is ("last" in damage), result
     assert session.exists() is ("middle" in damage)
     if "last" in damage:
-        assert result["recovered"][0]["duration"] == pytest.approx(14 - 2048 / 48000 if "short" in damage else 12)
+        assert result["recovered"][0]["duration"] == 14
+        assert seconds_with_sound(tmp_path / "meeting.opus") == pytest.approx(14 if "short" in damage else 12, abs=0.11)
