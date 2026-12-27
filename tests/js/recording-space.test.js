@@ -496,6 +496,37 @@ test('the checks before a start warn by the time left, and never refuse the star
   assert.deepEqual(await warned(-1), []);
 });
 
+test('a volume that stops answering after it named the files holds one request, whoever asks', async (t) => {
+  const waiting = [];
+  let hangs = true;
+  let readCount = 0;
+  const promises = {
+    ...fs.promises,
+    readdir: async () => { readCount += 1; return [0, 1, 2, 3, 4].map((number) => `mic_000${number}.pcm.part`); },
+    stat: () => (hangs ? new Promise((resolve, reject) => { waiting.push({ resolve, reject }); }) : Promise.resolve({ size: 1 })),
+  };
+  const h = createHarness(t, { overrides: { fs: { ...fs, promises } } });
+  await record(h);
+  const askTwice = async () => {
+    const answers = [];
+    for (let asked = 0; asked < 2; asked += 1) h.ask().then((value) => { answers.push(value); });
+    await flush();
+    await h.tick(2000);
+    assert.deepEqual(answers, Array(2).fill({ ...NOT_KNOWN, sessionId: 1 }));
+  };
+  await askTwice();
+  await askTwice();
+  assert.deepEqual([readCount, waiting.length], [1, 1]);
+  waiting[0].reject(new Error('EIO'));
+  await flush();
+  await askTwice();
+  assert.deepEqual([readCount, waiting.length], [2, 2], 'a new read, again with one request');
+  hangs = false;
+  waiting[1].resolve({ size: 1 });
+  await flush();
+  assert.ok((await h.ask()).secondsLeft > 0, 'it is known again when the volume answers');
+});
+
 test('a volume that stops answering while recording holds one read of the capture files, and every question is answered', async (t) => {
   const waiting = [];
   let hangs = true;

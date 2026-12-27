@@ -80,12 +80,14 @@ function createRecordingSpace(context) {
     const written = { mic: 0, desktop: 0 };
     try {
       const names = await fs.promises.readdir(captureDir);
-      await Promise.all(names.map(async (name) => {
+      // One after the other: on a volume that hangs, each request holds one of the few file threads.
+      for (const name of names) {
         const source = /^(mic|desktop)_\d+\.pcm\.part$/.exec(name)?.[1];
-        if (!source) return;
+        if (!source) continue;
+        // eslint-disable-next-line no-await-in-loop
         const { size } = await fs.promises.stat(path.join(captureDir, name));
         written[source] += size;
-      }));
+      }
     } catch (_) {
       return null; // Not known.
     }
