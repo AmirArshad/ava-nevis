@@ -675,11 +675,11 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 **Found on the recording screen and not fixed.**
 
 - [x] **A volume that does not answer at all could still hold up a start,** and with it the whole app. Done `2026-12-27`: `9ea552b3`. The recorder makes the recordings folder, so a start no longer waits for the disk in the app.
-- [x] **The device lists were not refreshed when a device came or went.** Done `2026-12-27`: `81c7eeec`. A chosen device is kept with its name, looked for again before each start, and asked about when it is gone. **Owed:** plugging and unplugging on real computers (step 10 of the release checklist). Two devices with the same name that change places cannot be told apart, and a computer that starts with `v0.5.4` again uses the stored number as before.
-- [x] **A tag went to the next recording when the app saved one by itself.** Done `2026-12-27`: `66ec7b8c`.
+- [x] **The device lists were not refreshed when a device came or went.** Done `2026-12-27`: `81c7eeec`, `eeb3c13a`, `9bb08364`. A chosen device is kept with its name, looked for again before each start and each second attempt, and asked about when it is gone. **Owed:** plugging and unplugging on real computers (step 10 of the release checklist). Two devices with the same name that change places cannot be told apart, and a computer that starts with `v0.5.4` again uses the stored number as before.
+- [x] **A tag went to the next recording when the app saved one by itself.** Done `2026-12-27`: `66ec7b8c`, `d9f5a766`.
 - [ ] **A quit that saves the recording and closes the app loses its tag.** The page adds the tag, and it is gone by then. It needs the tag in the main process.
-- [x] **After a desktop-only recording lost its source, the page went on as if it recorded.** Done `2026-12-27`: `9ea6895e`.
-- [x] **Late news, a clock that is set and calls that fail** no longer mislead the Record page. Done `2026-12-27`: `e69c94f7`, `8e0f1204`.
+- [x] **After a desktop-only recording lost its source, the page went on as if it recorded.** Done `2026-12-27`: `9ea6895e`, `9532d06b`.
+- [x] **Late news, a clock that is set and calls that fail** no longer mislead the Record page. Done `2026-12-27`: `e69c94f7`, `8e0f1204`, `9532d06b`.
 - [ ] **The figure to free is too low when only the WAV stand-in does not fit.** It counts the Opus file.
 - [x] **Two announcements for one event:** "Something went wrong while saving the recording" and "could not be queued for transcription" came as a message beside the line "Recording saved". Done `2026-12-26`: `d79629cd`. One line with the plain reason.
 - [x] **A message about a failed recording stayed on screen into the next recording.** Done `2026-12-26`: `2dd2d1f6`.
@@ -749,7 +749,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **The keyboard focus after a delete from the open recording** can be lost, because its button goes out of sight (from reading; not checked in the running app).
 - [x] **Check marks of recordings that a refresh no longer lists stayed counted.** Done `2026-12-27`: `96d0672b`. The delete question also says how many a search or tag hides.
 - [x] **A search that failed or still ran said "No matching recordings".** Done `2026-12-27`: `51b8edcf`. It also says when it shows only the best 50.
-- [x] **A typed speaker name or title could be lost without a word** while another one was being saved. Done `2026-12-27`: `72a4af8b`, `abd4f85d`.
+- [x] **A typed speaker name or title could be lost without a word** while another one was being saved. Done `2026-12-27`: `72a4af8b`, `abd4f85d`, `46ff8bd2`.
 - [ ] **Speaker names in a summary from 100 hours on.** The page and the exports read such times since `96d0672b`; the patterns in `backend/summaries/summary_pipeline.py` still allow two digits for the hours.
 - [ ] **Nothing reads "0 MB" in Recently Deleted and "0 B" in Settings.**
 - [ ] **A click on "Follow playback" clears selected text in the transcript,** and in a narrow window the row with that button scrolls away with the page.
