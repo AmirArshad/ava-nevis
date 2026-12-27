@@ -334,9 +334,10 @@ for (const linkedStore of [null, 'link']) {
     const folder = harness.recordingsDir;
     const others = ['Meeting.md', 'Meeting.123-456-7.summary.json', 'Meeting.123-456-7.summary.md'].map((name) => path.join(folder, name));
     const isOneFile = fs.existsSync(others[0]);
-    others.forEach((file) => fs.writeFileSync(file, 'other'));
+    // Where the disk takes both names for one file, `Meeting.md` is the transcript of this recording: leave its text.
+    others.slice(isOneFile ? 1 : 0).forEach((file) => fs.writeFileSync(file, 'other'));
     await harness.handlers['generate-summary']({ sender: {} }, confirmedOptions);
-    // Where the disk takes both names for one file, they are old summaries of this recording.
+    // There the other two are old summaries of this recording.
     assert.deepEqual(others.map((file) => fs.existsSync(file)), [true, !isOneFile, !isOneFile]);
     return undefined;
   });
