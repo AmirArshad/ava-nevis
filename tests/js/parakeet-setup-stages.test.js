@@ -257,7 +257,8 @@ test('only a runtime that is unpacked here can have paths that are too long for 
     const setup = createSetup(t, windows, kind);
     setup.lock.wheels[0].extractedFiles[0].path = `pkg/${'long-name/'.repeat(25)}cudnn64_9.dll`;
     if (kind === 'download') {
-      await assert.rejects(setup.run(), { code: 'PARAKEET_PATH_TOO_LONG' });
+      await assert.rejects(setup.run(), (error) => error.code === 'PARAKEET_PATH_TOO_LONG'
+        && /Use a shorter user-data directory\.$/.test(error.message));
       assert.deepEqual([setup.log, setup.tree()], [[], {}]);
     } else {
       assert.equal((await setup.run()).status, 'ready');

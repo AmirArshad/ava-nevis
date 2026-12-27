@@ -91,7 +91,7 @@ function assertWindowsRuntimePathLength(runtimeDestination, lock, { platform = p
   if (worst) {
     throw fail(
       'PARAKEET_PATH_TOO_LONG',
-      `Parakeet GPU runtime path exceeds Windows path length limits (${worst.fullLength} > ${worst.limit} chars for ${path.basename(worst.relPath)}). Use a shorter user-data directory or enable Windows LongPathsEnabled.`,
+      `Parakeet GPU runtime path exceeds Windows path length limits (${worst.fullLength} > ${worst.limit} chars for ${path.basename(worst.relPath)}). Use a shorter user-data directory.`,
     );
   }
 }
