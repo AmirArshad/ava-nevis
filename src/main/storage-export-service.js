@@ -181,7 +181,11 @@ function createStorageExportService(deps = {}) {
    */
   async function walkDirectory(rootDir, visitor, { onUnreadable = null } = {}) {
     const skip = (err, fullPath) => {
-      if (err?.code === 'ENOENT') return;
+      if (err?.code === 'ENOENT') {
+        // Node cannot spell a name that is not UTF-8, so the file is there and is not found.
+        if (onUnreadable && path.basename(fullPath).includes('\ufffd')) onUnreadable(fullPath);
+        return;
+      }
       if (onUnreadable && toSourceReadError(err).code === SOURCE_UNREADABLE) onUnreadable(fullPath);
       else if (!['EACCES', 'EPERM'].includes(err?.code)) throw err;
     };
@@ -253,11 +257,22 @@ function createStorageExportService(deps = {}) {
     return { bytes, fileCount };
   }
 
+  /** What a folder of the library uses, which may be a link to another disk. Links inside it are not followed. */
+  async function measureLibraryFolder(folder) {
+    let realDir = null;
+    try {
+      realDir = resolveExistingRealPath(folder, fs);
+    } catch (_) {
+      // Its drive may be gone. Then it counts as empty.
+    }
+    return measureDirectory(realDir || folder);
+  }
+
   async function getStorageUsage() {
     const userDataDir = getUserDataDir();
     const [recordings, chat, searchIndex] = await Promise.all([
-      measureDirectory(path.join(userDataDir, 'recordings')),
-      measureDirectory(path.join(userDataDir, 'chat')),
+      measureLibraryFolder(path.join(userDataDir, 'recordings')),
+      measureLibraryFolder(path.join(userDataDir, 'chat')),
       measureDirectory(path.join(userDataDir, 'search')),
     ]);
 

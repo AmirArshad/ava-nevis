@@ -469,3 +469,88 @@ test('a drive that goes away during the export is an error, not a list of remove
   assert.equal(result.code, 'RECORDINGS_FOLDER_UNAVAILABLE');
   assert.deepEqual(fs.readdirSync(path.dirname(lib.target)), []);
 });
+
+test('odd file names do not stop the export, and the manifest says what they were', { skip: process.platform === 'win32' }, async (t) => {
+  const lib = library(t);
+  const audio = lib.write('a\\b.opus', 'odd');
+  const note = lib.write('a\\b.md', '# Audio Transcript\n\nHello\n');
+  lib.write('a_b.opus', 'usual');
+  lib.write('a/b.opus', 'in a folder');
+  lib.write('end\\', 'end');
+  lib.write('bell\u0007.opus', 'bell');
+  lib.write('sub\tfolder/c.opus', 'sub');
+  lib.write('Icon\r', 'picture of the folder');
+  lib.write('sub\tfolder/Icon\r', 'picture of the folder');
+  lib.write('meetings.json', [{ id: 'a', audioPath: audio, transcriptPath: note }]);
+  const { result, files, text, json } = await lib.run();
+  assert.equal(result.success, true, result.error);
+  const recordings = [...files.keys()].filter((name) => name.startsWith('recordings/')).sort();
+  assert.deepEqual(recordings, ['recordings/a/b.opus', 'recordings/a_b.md', 'recordings/a_b.opus', 'recordings/a_b.txt', 'recordings/a_b~2.opus',
+    'recordings/bell_.opus', 'recordings/end_', 'recordings/meetings.json', 'recordings/sub_folder/c.opus']);
+  assert.deepEqual(['a_b.opus', 'a_b~2.opus', 'a/b.opus'].map((name) => text(`recordings/${name}`)), ['usual', 'odd', 'in a folder']);
+  const [row] = json('recordings/meetings.json');
+  assert.deepEqual([row.audioPath, row.transcriptPath], ['recordings/a_b~2.opus', 'recordings/a_b.md']);
+  const sources = Object.fromEntries(json('manifest.json').files.filter((file) => file.sourcePath).map((file) => [file.path, file.sourcePath]));
+  assert.deepEqual(sources, {
+    'recordings/a_b.md': 'recordings/a\\b.md',
+    'recordings/a_b~2.opus': 'recordings/a\\b.opus',
+    'recordings/bell_.opus': 'recordings/bell\u0007.opus',
+    'recordings/end_': 'recordings/end\\',
+    'recordings/sub_folder/c.opus': 'recordings/sub\tfolder/c.opus',
+  });
+});
+
+test('a file name that is not UTF-8 is named as left out', { skip: process.platform !== 'linux' }, async (t) => {
+  const lib = library(t);
+  lib.write('good.opus', 'audio');
+  fs.writeFileSync(Buffer.concat([Buffer.from(`${lib.recordings}/caf`), Buffer.from([0xe9]), Buffer.from('.opus')]), 'audio');
+  const { result, files } = await lib.run();
+  assert.ok(files.has('recordings/good.opus'));
+  assert.deepEqual(warning(result, 'FILE_UNREADABLE').names, ['caf\ufffd.opus']);
+});
+
+test('the ZIP is on the disk before it takes the place of an older one', async (t) => {
+  const lib = library(t);
+  lib.write('a.opus', 'audio');
+  lib.write('export.zip', 'older backup', path.dirname(lib.target));
+  const runWith = (code) => {
+    const steps = [];
+    const promises = {
+      ...fs.promises,
+      open: async (file, flags) => {
+        const handle = await fs.promises.open(file, flags);
+        return {
+          sync: async () => {
+            steps.push(`sync ${path.basename(file) === 'export.zip' ? 'target' : 'temp'}`);
+            if (code) throw Object.assign(new Error(code), { code });
+            await handle.sync();
+          },
+          close: () => { steps.push('close'); return handle.close(); },
+        };
+      },
+      rename: async (from, to) => { steps.push('rename'); return fs.promises.rename(from, to); },
+    };
+    return lib.service({ fs: { ...fs, promises } }).exportUserDataZip({}, {}).then((result) => ({ result, steps }));
+  };
+  const failed = await runWith('EIO');
+  assert.deepEqual([failed.result.success, failed.result.code, failed.steps], [false, 'EXPORT_FAILED', ['sync temp', 'close']]);
+  assert.equal(fs.readFileSync(lib.target, 'utf8'), 'older backup');
+  assert.deepEqual(fs.readdirSync(path.dirname(lib.target)), ['export.zip']);
+  // A network share may have no such command.
+  assert.equal((await runWith('ENOTSUP')).result.success, true);
+  assert.notEqual(fs.readFileSync(lib.target, 'utf8'), 'older backup');
+  assert.deepEqual((await runWith(null)).steps, ['sync temp', 'close', 'rename']);
+});
+
+test('Storage counts what is behind a linked folder', async (t) => {
+  const lib = library(t);
+  for (const name of ['recordings', 'chat']) {
+    const real = path.join(lib.root, `real ${name}`);
+    fs.mkdirSync(real);
+    fs.rmSync(path.join(lib.userData, name), { recursive: true, force: true });
+    fs.symlinkSync(real, path.join(lib.userData, name), 'junction');
+    fs.writeFileSync(path.join(real, 'file'), '12345');
+  }
+  const usage = await lib.service({ homeDir: lib.root }).getStorageUsage();
+  assert.deepEqual([usage.recordings, usage.chat, usage.totalBytes], [{ bytes: 5, fileCount: 1 }, { bytes: 5, fileCount: 1 }, 10]);
+});

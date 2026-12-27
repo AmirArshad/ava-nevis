@@ -3,6 +3,7 @@
 // The user-data export run: save dialog, temp archive, progress, manifest and clean-up.
 
 const { SOURCE_UNREADABLE, createZip64Writer } = require('../zip64-writer');
+const { SYNC_UNSUPPORTED_CODES } = require('../../main-process/sync-codes');
 const { buildExportWarnings } = require('./export-omissions');
 
 const EXPORT_SCHEMA_VERSION = 'avanevis-export-v1';
@@ -76,6 +77,18 @@ function createExportArchive(context) {
       if (!item.derived) notes.missing.push(path.posix.basename(item.entryName));
     } else if (!item.derived || !notes.unreadable.includes(placeOf(item.derivedFrom))) {
       notes.unreadable.push(placeOf(item.sourcePath || item.entryName));
+    }
+  }
+
+  /** The new ZIP may take the place of an older backup, so it has to be on the disk first. */
+  async function syncToDisk(filePath) {
+    const handle = await fs.promises.open(filePath, 'r+');
+    try {
+      await handle.sync().catch((error) => {
+        if (!SYNC_UNSUPPORTED_CODES.has(error?.code)) throw error;
+      });
+    } finally {
+      await handle.close();
     }
   }
 
@@ -304,6 +317,8 @@ function createExportArchive(context) {
         }
         throwIfExportAborted(controller.signal);
 
+        await syncToDisk(tempPath);
+        throwIfExportAborted(controller.signal);
         await fs.promises.rename(tempPath, targetPath);
         exportState.tempPath = null;
 

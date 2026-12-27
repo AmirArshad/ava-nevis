@@ -32,6 +32,7 @@ const OS_JUNK_FILENAMES = new Set([
   '.ds_store',
   'thumbs.db',
   'desktop.ini',
+  'icon\r', // Finder writes it when a folder gets its own picture.
 ]);
 
 function looksLikeAbsoluteHostPath(value) {
@@ -159,7 +160,7 @@ function sanitizePortableSettings(rawSettings, seen = new WeakSet(), redactOpts 
   return clean;
 }
 
-function tryRelativizeRecordingPath(rawPath, recordingsDir, { path = defaultPath, fs = defaultFs } = {}) {
+function tryRelativizeRecordingPath(rawPath, recordingsDir, { path = defaultPath, fs = defaultFs, entryNameMap = null } = {}) {
   if (typeof rawPath !== 'string') {
     return null;
   }
@@ -214,7 +215,9 @@ function tryRelativizeRecordingPath(rawPath, recordingsDir, { path = defaultPath
     for (const target of candidateTargets) {
       const rel = path.relative(base, target);
       if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
-        const posixRel = rel.split(path.sep).join('/').replace(/\\/g, '/');
+        const nativeRel = rel.split(path.sep).join('/');
+        if (entryNameMap?.has(`recordings/${nativeRel}`)) return `recordings/${nativeRel}`;
+        const posixRel = nativeRel.replace(/\\/g, '/');
         if (posixRel && !posixRel.split('/').some((seg) => !seg || seg === '.' || seg === '..')) {
           return `recordings/${posixRel}`;
         }
@@ -643,9 +646,15 @@ function createExportPlan(context) {
     trackEntryName('manifest.json');
     trackEntryName('chat/threads.json');
 
-    recordingFiles.sort((a, b) => (a.portablePath < b.portablePath ? -1 : (a.portablePath > b.portablePath ? 1 : 0)));
+    // A ZIP takes no control character, and a backslash would make a folder of its own.
+    // eslint-disable-next-line no-control-regex
+    for (const file of recordingFiles) file.zipName = file.portablePath.replace(/[\x00-\x1f\x7f\\]/g, '_');
+    const isRenamed = (file) => file.zipName !== file.portablePath;
+    // The files that can keep their name come first.
+    recordingFiles.sort((a, b) => isRenamed(a) - isRenamed(b)
+      || (a.portablePath < b.portablePath ? -1 : (a.portablePath > b.portablePath ? 1 : 0)));
     for (const file of recordingFiles) {
-      const entryName = allocateCaseSafeEntryName(file.portablePath, existingEntryNamesLower);
+      const entryName = allocateCaseSafeEntryName(file.zipName, existingEntryNamesLower);
       if (entryName !== file.portablePath) {
         entryNameMap.set(file.portablePath, entryName);
       }
