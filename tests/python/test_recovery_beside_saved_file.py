@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import errno
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -107,7 +108,7 @@ def test_a_stop_does_not_accept_a_file_with_a_hole(tmp_path, monkeypatch, probe)
     assert len(damaged) == 1
 
 
-def longer_file(audio, seconds=10):
+def write_file(audio, seconds=10):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=d={seconds}:r={RATE}", "-ac", "2",
                     "-c:a", "libopus", str(audio)], stdin=subprocess.DEVNULL, check=True)
 
@@ -188,7 +189,7 @@ def test_a_longer_file_is_never_replaced(tmp_path, monkeypatch, state, fault):
     session, audio = saved_beside_its_capture(tmp_path)
     if state == "complete":
         complete(session, audio)
-    longer_file(audio)
+    write_file(audio)
     if fault == "hole":
         make_hole(audio, 16 * 1024)
     if fault == "no-length":
@@ -203,8 +204,19 @@ def test_a_longer_file_is_never_replaced(tmp_path, monkeypatch, state, fault):
 def test_a_longer_file_beside_a_capture_of_an_earlier_version_is_not_replaced(tmp_path):
     session = crashed_capture(tmp_path)  # It does not say what to do with its desktop audio.
     audio = tmp_path / f"{STEM}.opus"
-    longer_file(audio)
+    write_file(audio)
     before = audio.read_bytes()
+    with pytest.raises(spp.FinalizationError):
+        recover_capture(tmp_path, session)
+    assert audio.read_bytes() == before and (session / "mic_0000.pcm.part").is_file()
+
+
+def test_a_short_file_is_not_replaced_by_a_track_that_lost_more(tmp_path):
+    """The file has 3.5 of 4 seconds, the raw microphone only 2. Silence at its end is no better."""
+    session, audio = saved_beside_its_capture(tmp_path)
+    write_file(audio, 3.5)
+    before = audio.read_bytes()
+    os.truncate(session / "mic_0000.pcm.part", 2 * RATE * 8)
     with pytest.raises(spp.FinalizationError):
         recover_capture(tmp_path, session)
     assert audio.read_bytes() == before and (session / "mic_0000.pcm.part").is_file()

@@ -21,7 +21,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from filelock import FileLock, Timeout
 
-from .capture_desktop_mix import capture_must_be_kept, desktop_choice_is_unknown
+from .capture_desktop_mix import capture_must_be_kept, desktop_choice_is_unknown, segments_hold_committed_audio
 from .capture_manifest import (
     CAPTURE_DIR_SUFFIX,
     MANIFEST_FILENAME,
@@ -539,7 +539,11 @@ def recover_capture(
             preexisting_final = candidate
             preexisting_duration = actual
             break
-        if not finished_file_may_be_replaced(condition, actual, expected_duration, lacks_desktop=lacks_desktop):
+        # Raw audio that lost its end, or a track, can hold less than this file.
+        if not (
+            finished_file_may_be_replaced(condition, actual, expected_duration, lacks_desktop=lacks_desktop)
+            and segments_hold_committed_audio(session_dir, peek)
+        ):
             kept_file = candidate
 
     if preexisting_final is not None:
@@ -587,7 +591,7 @@ def recover_capture(
 
     if kept_file is not None:
         raise FinalizationError(
-            f"{kept_file.name} is longer than the captured audio or could not be checked. Both are kept.")
+            f"{kept_file.name} is longer than the captured audio, or it is not certain that it can be replaced. Both are kept.")
 
     # Stage to a non-meeting name so a failed compress cannot delete a sibling
     # final. Promote atomically inside finalize_capture before complete/cleanup.
