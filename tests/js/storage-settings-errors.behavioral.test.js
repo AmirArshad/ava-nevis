@@ -289,7 +289,9 @@ test('the keyboard stays in the export window: on Cancel export while it runs, o
   modal.append(footer);
   // The page finds elements by tag, and a disabled button is none that takes the focus.
   modal.querySelectorAll = (selector) => (selector.startsWith('button') ? footer.children.filter((button) => !button.disabled) : []);
-  const tab = (shiftKey = false) => modal.fire('keydown', { key: 'Tab', shiftKey }).defaultPrevented;
+  // In a browser every key reaches the document, also one from <body>.
+  const press = (key, shiftKey = false) => document.fire('keydown', { key, shiftKey }).defaultPrevented;
+  const tab = (shiftKey) => press('Tab', shiftKey);
   const focused = () => document.activeElement.id;
 
   const opener = document.createElement('button');
@@ -299,8 +301,18 @@ test('the keyboard stays in the export window: on Cancel export while it runs, o
   assert.deepEqual([tab(), focused()], [true, cancel.id], 'and on to the first');
   assert.equal(tab(), false, 'the browser moves between the two buttons');
 
+  // A click on plain text leaves the focus on <body>.
+  document.activeElement = document.body;
+  assert.deepEqual([tab(), focused()], [true, cancel.id]);
+  document.activeElement = document.body;
+  assert.equal(press('Escape'), true);
+  assert.equal(modal.classList.contains('hidden'), true);
+  assert.deepEqual([press('Escape'), tab()], [false, false], 'a closed window leaves the keys alone');
+  view.page.openDataExportZipModal(opener);
+
   confirm.click();
   assert.equal(focused(), cancelExport.id);
+  assert.deepEqual([press('Escape'), modal.classList.contains('hidden')], [false, false], 'Escape does not leave a running export');
   assert.deepEqual([tab(), focused()], [true, cancelExport.id], 'nothing else can be pressed');
   cancelExport.click();
   assert.equal(focused(), title.id, 'a disabled button loses the focus');

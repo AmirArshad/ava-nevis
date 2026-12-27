@@ -318,6 +318,7 @@ function openDataExportZipModal(triggerElement = null) {
     confirmBtn.disabled = false;
   }
   modal.classList.remove('hidden');
+  document.addEventListener('keydown', handleDataExportKeydown);
   document.getElementById('data-export-zip-title')?.focus();
 }
 
@@ -326,6 +327,7 @@ function closeDataExportZipModal({ restoreFocus = true } = {}) {
   const modal = document.getElementById('data-export-zip-modal');
   if (!modal) return;
   modal.classList.add('hidden');
+  document.removeEventListener('keydown', handleDataExportKeydown);
   const trigger = dataExportTriggerElement;
   dataExportTriggerElement = null;
   if (restoreFocus && trigger && typeof trigger.focus === 'function' && !trigger.disabled) {
@@ -333,8 +335,18 @@ function closeDataExportZipModal({ restoreFocus = true } = {}) {
   }
 }
 
-/** Tab stays in the export window, also while nothing in it can be pressed. */
-function keepFocusInDataExport(event, modal) {
+/**
+ * On the document while the export window is open: a click on plain text moves the focus to <body>, where the window
+ * would miss Escape and Tab. Tab stays in the window, also while nothing in it can be pressed.
+ */
+function handleDataExportKeydown(event) {
+  if (event.key === 'Escape' && !dataExportInProgress) {
+    event.preventDefault();
+    closeDataExportZipModal();
+    return;
+  }
+  if (event.key !== 'Tab') return;
+  const modal = document.getElementById('data-export-zip-modal');
   const focusables = getOnboardingModalFocusableElements(modal);
   const { action, targetIndex } = resolveOnboardingFocusTrapAction({
     key: event.key, shiftKey: event.shiftKey, activeIndex: focusables.indexOf(document.activeElement), focusableCount: focusables.length,
@@ -516,15 +528,6 @@ function setupStorageAndZipExportSettings() {
     modal.addEventListener('click', (event) => {
       if (event.target === modal && !dataExportInProgress) {
         closeDataExportZipModal({ restoreFocus: false });
-      }
-    });
-
-    modal.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && !dataExportInProgress) {
-        event.preventDefault();
-        closeDataExportZipModal();
-      } else if (event.key === 'Tab') {
-        keepFocusInDataExport(event, modal);
       }
     });
   }
