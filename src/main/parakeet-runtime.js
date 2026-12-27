@@ -430,9 +430,11 @@ async function verifyRuntimeHashes(runtimeDir, lock, fsModule = fs, cancelSignal
 function buildParakeetProcessError(stderr, sanitizeError) {
   const diagnostic = String(stderr || '');
   const reportedCode = diagnostic.match(/\b(PARAKEET_[A-Z0-9_]+)\b/);
+  const invalidOutput = /\bInvalidParakeetOutput\b/.test(diagnostic);
   const memoryFailure = /out of memory|failed to allocate memory|cannot allocate memory|std::bad_alloc|\bMemoryError\b/i.test(diagnostic);
   const code = reportedCode ? reportedCode[1]
-    : (memoryFailure ? 'PARAKEET_OUT_OF_MEMORY' : 'PARAKEET_RUNTIME_INVALID');
+    : (memoryFailure ? 'PARAKEET_OUT_OF_MEMORY'
+      : (invalidOutput ? 'PARAKEET_INVALID_OUTPUT' : 'PARAKEET_RUNTIME_INVALID'));
   const message = code === 'PARAKEET_OUT_OF_MEMORY'
     ? 'Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.'
     : sanitizeError(diagnostic) || 'Parakeet failed.';

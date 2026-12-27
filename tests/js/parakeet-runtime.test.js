@@ -820,6 +820,15 @@ test('hashFileSha256 native path hashes small and >4 MiB files and rejects clean
   }
 });
 
+test('output of Parakeet that cannot be used is not reported as a damaged runtime', () => {
+  const { buildParakeetProcessError } = require('../../src/main/parakeet-runtime');
+  const code = (text) => buildParakeetProcessError(text, String).code;
+  const invalid = 'transcription.parakeet_segments.InvalidParakeetOutput: Token timestamp exceeds its audio bounds.';
+  assert.equal(code(`Traceback (most recent call last):\n${invalid}`), 'PARAKEET_INVALID_OUTPUT');
+  assert.equal(code(`${invalid}\nMemoryError`), 'PARAKEET_OUT_OF_MEMORY');
+  assert.equal(code('ImportError: no module'), 'PARAKEET_RUNTIME_INVALID');
+});
+
 test('a private Python that was copied only half way is repaired', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-half-python-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
