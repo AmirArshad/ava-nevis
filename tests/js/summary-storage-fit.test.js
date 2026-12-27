@@ -37,7 +37,7 @@ test('storage fit counts existing temporary files and shared runtimes', (t) => {
   assert.equal(getSummaryStorageFit({ ...options, fsModule: { ...fsModule, statfsSync: () => { throw new Error('unavailable'); } } }).availableBytes, null);
 });
 
-test('storage preflight does not count HF temporary files or sparse bytes as free', (t) => {
+test('storage preflight does not count a finished HF file or sparse bytes as free', (t) => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'summary-storage-'));
   t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
   const artifact = { modelId: 'test', fileName: 'model.gguf', estimatedSizeBytes: 8192, runtimeArtifactId: 'runtime' };
@@ -128,7 +128,7 @@ test('storage fit picks worst blocked volume and tolerates statSync failure when
   assert.equal(noStatFit.requiredBytes, 100);
 });
 
-test('multi-shard storage fit sums shard sizes and credits committed shards on retry without crediting HF partials', (t) => {
+test('multi-shard storage fit sums shard sizes and credits committed shards on retry', (t) => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'summary-storage-sharded-'));
   t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
   const artifact = {
@@ -162,7 +162,7 @@ test('multi-shard storage fit sums shard sizes and credits committed shards on r
   assert.equal(freshFit.requiredBytes, 2000);
   assert.equal(freshFit.blocked, true);
 
-  // Truncated shard 1 and HF staging partial are NOT credited
+  // A truncated shard 1 is not credited, nor a file outside the folder that the helper clears
   fs.writeFileSync(path.join(modelDir, 'model-00001-of-00002.gguf'), Buffer.alloc(600));
   const hfPartialDir = path.join(modelDir, 'model-00002-of-00002.gguf.download.hf-download');
   fs.mkdirSync(hfPartialDir, { recursive: true });
@@ -190,4 +190,62 @@ test('multi-shard storage fit sums shard sizes and credits committed shards on r
   });
   assert.equal(resumeFit.requiredBytes, 800);
   assert.equal(resumeFit.blocked, false);
+});
+
+test('the unfinished parts of an earlier Hugging Face download count as space that comes back', (t) => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'summary-storage-parts-'));
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+  const artifact = {
+    modelId: 'sharded', fileName: 'one.gguf', estimatedSizeBytes: 30000, runtimeArtifactId: 'runtime', source: { provider: 'huggingface' },
+    files: [{ fileName: 'one.gguf', sizeBytes: 10000 }, { fileName: 'two.gguf', repoPath: 'weights/q4/two.gguf', sizeBytes: 20000 }],
+  };
+  const modelDir = path.dirname(getSummaryArtifactPath(userDataDir, artifact));
+  const folderOf = (name, ...rest) => path.join(modelDir, `${name}.download.hf-download`, '.cache', 'huggingface', 'download', ...rest);
+  const put = (dir, name, bytes) => {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, name), Buffer.alloc(bytes, 1));
+  };
+  const fsModule = {
+    ...fs,
+    statfsSync: () => ({ bavail: 12000, bsize: 1 }),
+    lstatSync(target) {
+      const stat = fs.lstatSync(target);
+      stat.blocks = Math.ceil(stat.size / 512);
+      return stat;
+    },
+  };
+  const fit = () => getSummaryStorageFit({
+    userDataDir, artifact, runtimeArtifact: { artifacts: [{ sizeBytes: 10, expandedBytes: 20 }] }, fsModule,
+    cache: { valid: false }, runtimeCache: { valid: true },
+  });
+  assert.deepEqual([fit().requiredBytes, fit().blocked], [30000, true]);
+  // The helper keeps a file that arrived in full, and never looks in another folder.
+  put(folderOf('two.gguf', 'weights', 'q4'), 'two.gguf.metadata', 3000);
+  put(folderOf('two.gguf'), 'other.incomplete', 3000);
+  assert.equal(fit().requiredBytes, 30000);
+  put(folderOf('two.gguf', 'weights', 'q4'), 'a.incomplete', 15000);
+  put(folderOf('two.gguf', 'weights', 'q4'), 'b.incomplete', 1000);
+  put(folderOf('one.gguf'), 'c.incomplete', 2000);
+  assert.deepEqual([fit().requiredBytes, fit().blocked], [12000, false]);
+
+  // A finished file is not downloaded again, so nothing deletes the part beside it.
+  fs.writeFileSync(path.join(modelDir, 'one.gguf'), Buffer.alloc(10000));
+  assert.equal(fit().requiredBytes, 4000);
+});
+
+test('a link to the folder of the unfinished parts is not followed', { skip: process.platform === 'win32' }, (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'summary-storage-link-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const artifact = { modelId: 'test', fileName: 'model.gguf', estimatedSizeBytes: 8192, runtimeArtifactId: 'runtime', source: { provider: 'huggingface' } };
+  const parent = path.join(`${getSummaryArtifactPath(root, artifact)}.download.hf-download`, '.cache');
+  const elsewhere = path.join(root, 'elsewhere', 'download');
+  fs.mkdirSync(parent, { recursive: true });
+  fs.mkdirSync(elsewhere, { recursive: true });
+  fs.writeFileSync(path.join(elsewhere, 'x.incomplete'), Buffer.alloc(8192, 1));
+  fs.symlinkSync(path.dirname(elsewhere), path.join(parent, 'huggingface'));
+  const fit = getSummaryStorageFit({
+    userDataDir: root, artifact, runtimeArtifact: { artifacts: [{ sizeBytes: 10, expandedBytes: 20 }] },
+    cache: { valid: false }, runtimeCache: { valid: true }, fsModule: { ...fs, statfsSync: () => ({ bavail: 1, bsize: 1 }) },
+  });
+  assert.equal(fit.requiredBytes, 8192);
 });

@@ -208,9 +208,28 @@ function getCommittedMultiShardBytes(artifactFiles, device, fsModule = fs) {
   return sumFileBytes(getCommittedShards(artifactFiles, device, fsModule));
 }
 
+// The unfinished parts of earlier Hugging Face downloads. The download helper deletes them before it
+// starts, in this one folder per file and never through a link (_remove_unfinished_downloads in
+// hf_model_downloader.py). A file that arrived in full has another name; the helper keeps and uses it.
+function listUnfinishedHuggingFaceParts(artifactFiles, fsModule = fs) {
+  const committed = new Set(getCommittedShards(artifactFiles, null, fsModule));
+  return artifactFiles.filter((file) => file.filePath && !committed.has(file)).flatMap((file) => {
+    let folder = `${file.filePath}.download.hf-download`;
+    const subfolders = String(file.repoPath || file.fileName).split('/').slice(0, -1);
+    try {
+      for (const part of ['.cache', 'huggingface', 'download', ...subfolders]) {
+        folder = path.join(folder, part);
+        if (fsModule.lstatSync(folder).isSymbolicLink()) return [];
+      }
+      return fsModule.readdirSync(folder).filter((name) => name.endsWith('.incomplete')).map((name) => path.join(folder, name));
+    } catch (_) {
+      return [];
+    }
+  });
+}
+
 // Setup removes runtime staging before creating it again. Direct downloads
-// truncate their temporary file; HF downloads keep it until the new file has
-// been fetched and verified, so it cannot pay for that download.
+// truncate their temporary file, and Hugging Face downloads delete their unfinished parts.
 function getSummaryStorageFit({
   userDataDir,
   artifact,
@@ -239,9 +258,11 @@ function getSummaryStorageFit({
   const parts = [
     { target: path.dirname(modelPath), required: cache?.valid ? 0 : modelBytes,
       committedShards: !cache?.valid && cache?.checksumStatus !== 'mismatch' && artifactFiles.length > 1 ? artifactFiles : null,
-      reclaim: artifact.source?.provider === 'huggingface' || (!isStore && !runtimeReadyForInstall)
-        ? null
-        : (directReclaimPaths.length > 0 ? directReclaimPaths : [`${modelPath}.download`]) },
+      reclaim: artifact.source?.provider === 'huggingface'
+        ? listUnfinishedHuggingFaceParts(artifactFiles, fsModule)
+        : (!isStore && !runtimeReadyForInstall
+          ? null
+          : (directReclaimPaths.length > 0 ? directReclaimPaths : [`${modelPath}.download`])) },
     ...(isStore ? [] : [{
       target: path.dirname(runtimeDir),
       required: runtimeReadyForInstall ? 0 : getSummaryRuntimePeakBytes(runtimeArtifact),
