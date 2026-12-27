@@ -426,9 +426,11 @@ def probe_audio_duration_seconds(path: PathLike, ffmpeg_path: str) -> Optional[f
     if isinstance(duration, (int, float)) and duration > 0:
         return float(duration)
 
+    # Without an output ffmpeg only prints what the container says and ends with an error code. A
+    # decode would give the same number, and could reach the time limit with a long recording.
     try:
         result = subprocess.run(
-            [ffmpeg_path, "-i", str(path), "-f", "null", "-"],
+            [ffmpeg_path, "-i", str(path)],
             capture_output=True,
             timeout=120,
         )
@@ -1152,14 +1154,49 @@ def _write_final_pcm(
     return _FinalPcm(path=final_temp, frames=geometry.get("frames", written_frames), duration=duration)
 
 
+# Opus adds 0.0065 seconds, and ffmpeg names the length in steps of 0.01 seconds.
+_ENCODED_LENGTH_SLACK_S = 0.1
+
+
+def _is_as_long_as(path: PathLike, seconds: float, ffmpeg_path: str) -> bool:
+    """False also when the length cannot be read."""
+    geometry = probe_wav_pcm_geometry(path)
+    actual = (
+        geometry["frames"] / float(geometry["sample_rate"])
+        if geometry and geometry["sample_rate"]
+        else probe_audio_duration_seconds(path, ffmpeg_path)
+    )
+    return actual is not None and abs(actual - seconds) <= _ENCODED_LENGTH_SLACK_S
+
+
+def _replace_short_output(final_pcm: _FinalPcm, final_path: str, ffmpeg_path: str) -> str:
+    """Save the whole WAV in place of an encoded file that lacks audio, or raise.
+
+    An encoder can end early with a file that decodes and without an error. The capture is deleted
+    after the save, so such a file must never pass for the recording.
+    """
+    print(f"WARNING: {Path(final_path).name} is not as long as the captured audio", file=sys.stderr)
+    try:
+        Path(final_path).unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"WARNING: it could not be removed: {exc}", file=sys.stderr)
+    if Path(final_path).suffix.lower() != ".wav":
+        print("Falling back to WAV format...", file=sys.stderr)
+        final_path = copy_whole_wav(final_pcm.path, Path(final_path).with_suffix(".wav"))
+        if _is_as_long_as(final_path, final_pcm.duration, ffmpeg_path):
+            return final_path
+    raise FinalizationError(f"The saved file is not as long as the captured audio: {final_path}")
+
+
 def _encode_final_audio(
     run: _FinalizeRun,
-    final_temp: Path,
+    final_pcm: _FinalPcm,
     output_path: PathLike,
     ffmpeg_path: str,
     promote_to_path: Optional[PathLike],
 ) -> tuple[str, Dict[str, Any]]:
-    """Encode, check that the output decodes, and move it to its final name."""
+    """Encode, check that the output is whole and decodes, and move it to its final name."""
+    final_temp = final_pcm.path
     final_path, compress_stats = compress_and_report(
         str(final_temp),
         str(output_path),
@@ -1168,6 +1205,15 @@ def _encode_final_audio(
         progress_message="Compressing with ffmpeg (Opus codec)...",
     )
     run.mark_stage("encode")
+    if Path(final_path).is_file() and not _is_as_long_as(final_path, final_pcm.duration, ffmpeg_path):
+        final_path = _replace_short_output(final_pcm, final_path, ffmpeg_path)
+        compress_stats = {
+            **(compress_stats or {}),
+            "final_path": final_path,
+            "output_size": Path(final_path).stat().st_size,
+            "ratio": 0.0,
+            "decode_verified": False,
+        }
     # Require a real decode of the meeting output before deleting recovery inputs.
     # compress_to_opus already null-decodes Opus when ffprobe is absent; do not
     # decode that file again. WAV fallbacks and ffprobe-only checks stay gated.
@@ -1346,7 +1392,7 @@ def finalize_capture(
 
         _emit_progress(progress_callback, "audio_encoding", "Encoding audio...")
         final_path, compress_stats = _encode_final_audio(
-            run, final_pcm.path, output_path, ffmpeg_path, promote_to_path
+            run, final_pcm, output_path, ffmpeg_path, promote_to_path
         )
 
         # The capture is deleted below. From here on this file is the only copy.

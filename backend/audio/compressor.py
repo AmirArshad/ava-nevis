@@ -69,6 +69,7 @@ def compress_to_opus(
     cmd = [
         ffmpeg_exe,
         *input_format_args,
+        '-xerror',  # A read that fails is an error, not the end of the audio
         '-i', input_path,
         '-c:a', 'libopus',
         '-b:a', bitrate,
