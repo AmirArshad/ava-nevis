@@ -483,7 +483,7 @@ function createHistorySearchService(deps) {
   }
 
   async function searchHistory(options = {}) {
-    const query = typeof options.query === 'string' ? options.query.slice(0, 500) : '';
+    const query = typeof options.query === 'string' ? options.query.slice(0, 500).toWellFormed() : '';
     const limit = clampInt(options.limit, 50, 1, 100);
     const maxMatches = clampInt(options.maxMatches, 3, 1, 10);
     const meetingId = typeof options.meetingId === 'string' && options.meetingId.trim()

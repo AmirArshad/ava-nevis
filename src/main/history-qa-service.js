@@ -258,7 +258,7 @@ function createHistoryQaService(deps) {
     }
 
     const question = typeof options.question === 'string'
-      ? options.question.replace(/\s+/g, ' ').trim().slice(0, 2000)
+      ? options.question.replace(/\s+/g, ' ').trim().slice(0, 2000).toWellFormed()
       : '';
     if (!question) {
       throw new Error('Enter a question to search your recordings.');

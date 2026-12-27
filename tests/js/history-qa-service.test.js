@@ -697,6 +697,15 @@ test('canceled queued question never starts model work', async (t) => {
   assert.ok(harness.spawnedPython[0].proc.killedSignal);
 });
 
+test('a long question is not cut in the middle of an emoji', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-long-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const harness = makeQaHarness({ tmpDir });
+  await harness.service.askHistory({ question: `${'a'.repeat(1999)}\u{1f600} more` });
+  const asked = harness.answerPayloads.map((payload) => payload.question);
+  assert.ok(asked.length > 0 && asked.every((question) => question.isWellFormed() && question.length <= 2000), asked.join());
+});
+
 test('idle unload waits until an active warm question finishes', async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qa-warm-'));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));

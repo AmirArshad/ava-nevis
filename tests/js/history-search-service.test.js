@@ -538,3 +538,17 @@ test('a command that can build the index has a longer limit than a search in a f
   assert.deepEqual(await service.searchHistory({ query: 'hi' }), { meetings: [] });
   assert.equal(spawned.at(-1).args.includes('--no-sync'), false);
 });
+
+test('a long search text is not cut in the middle of an emoji', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const inputs = [];
+  const { service } = makeHarness({ userDataDir: tmpDir, spawnImpl(_args, proc) {
+    proc.stdin = { end(value) { inputs.push(JSON.parse(value)); } };
+    setImmediate(() => { proc.stdout.emit('data', JSON.stringify({ meetings: [] })); proc.emit('close', 0); });
+  } });
+  await service.searchHistory({ query: `${'a'.repeat(499)}\u{1f600} more` });
+  const { query } = inputs.find((input) => 'query' in input);
+  assert.equal(query.isWellFormed(), true);
+  assert.ok(query.startsWith('a'.repeat(499)) && query.length <= 500);
+});
