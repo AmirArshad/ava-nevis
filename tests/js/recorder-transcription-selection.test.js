@@ -671,6 +671,7 @@ test('renderer stop keeps the audio-only choice until a stop returns, then uses 
     recordingStartTime: null,
     recordingState: 'recording',
     startRecordingEpoch: 1,
+    captureEndedEpoch: null,
     stripIpcErrorPrefix: String,
     currentAudioFile: null,
     currentRecordingDurationSeconds: 0,

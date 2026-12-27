@@ -246,3 +246,44 @@ test('lost desktop audio and an error during the countdown show no text of an ex
   starting.send.onRecordingWarning({ sessionId: 4, code: 'MIC_WARMING', level: 'warning', message: 'The microphone is still starting.' });
   assert.equal(starting.byId('status-text').textContent, 'The microphone is still starting.');
 });
+
+test('after the only source of a recording is lost, nothing goes on as if it records, and its end is still told', async () => {
+  const LOST_SOURCE = { sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' };
+  const lose = () => {
+    const page = watch({ states: [{ ...RUNNING, state: 'stopping' }], stop: { success: false, code: 'RECORDER_EXITED', message: 'It ended.' } });
+    const ticks = new Map();
+    page.page.setInterval = (tick) => { ticks.set(ticks.size + 1, tick); return ticks.size; };
+    page.page.clearInterval = (id) => ticks.delete(id);
+    const visualizer = [];
+    page.set({ recordingStartTime: Date.now() - 65000, audioVisualizer: { start() {}, stop: () => visualizer.push('stop'), updateLevels: () => visualizer.push('levels'), setSourceMuted() {} } });
+    page.page.updateDiscardRecordingButtonVisibility();
+    page.page.startTimer();
+    assert.deepEqual([page.run('discardRecordingBtn').hidden, page.byId('timer').textContent], [false, '01:05']);
+    page.send.onRecordingWarning(LOST_SOURCE);
+    return { ...page, ticks, visualizer };
+  };
+
+  const page = lose();
+  page.run('recordingStartTime -= 10000');
+  for (const tick of page.ticks.values()) tick();
+  page.send.onAudioLevels({ sessionId: 4 });
+  page.page.updateRecordingPresenceUI();
+  assert.deepEqual([page.byId('timer').textContent, page.visualizer], ['01:05', ['stop']], 'the time and the levels stand still');
+  assert.deepEqual([page.run('recordingPresenceLabel').textContent, page.run('recordingPresenceTime').textContent], ['Finishing recording…', '01:05']);
+  assert.equal(page.page.getLiveActivity().status, 'saving');
+  assert.equal(page.run('discardRecordingBtn').hidden, true);
+  await page.page.discardRecording();
+  assert.equal(page.state(), 'recording', 'a discard does not ask about a recording that has ended');
+  assert.equal(page.byId('status-text').textContent, 'Desktop audio was lost. Saving the recording…');
+  // The save fails: main says so, and the page tells it.
+  page.send.onRecordingFailed({ sessionId: 4, code: 'RECORDER_EXITED', message: 'It ended.' });
+  assert.deepEqual([page.state(), page.toasts], ['idle', [['error', 'Recording failed. Desktop audio was lost.']]]);
+
+  // Stop still works meanwhile, and the next recording is shown as usual.
+  const stopped = lose();
+  assert.equal(stopped.byId('record-btn').disabled, false);
+  await stopped.page.stopRecording();
+  assert.equal(stopped.state(), 'idle');
+  stopped.page.showRecordingFromMain({ ...RUNNING, sessionId: 5 });
+  assert.deepEqual([stopped.page.getLiveActivity().status, stopped.run('discardRecordingBtn').hidden], ['recording', false]);
+});

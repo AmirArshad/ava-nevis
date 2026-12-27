@@ -19,6 +19,8 @@ const UNSAVED_RECORDING = ['The recording could not be saved.', UNSAVED_RECORDIN
 const NOTHING_RECORDED = 'Recording stopped before it started. Nothing was saved.';
 const DISCARDED = 'Recording discarded. Nothing was saved.';
 const COUNTDOWN_SECONDS = 3;
+/** The start, by startRecordingEpoch, whose recorder has lost its only source. Main saves it, and nothing is recorded. */
+let captureEndedEpoch = null;
 let currentAudioFile = null;
 let currentRecordingDurationSeconds = 0;
 
@@ -582,7 +584,7 @@ async function stopRecording() {
     addLog('Stopping recording…');
 
     // Immediately update UI to show we're stopping
-    if (Number.isFinite(recordingStartTime)) {
+    if (!isCaptureEnded() && Number.isFinite(recordingStartTime)) {
       frozenPresenceElapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
     }
     setRecordingState('stopping');
@@ -729,6 +731,33 @@ async function lookForUnsavedRecording() {
   await loadMeetingHistory();
 }
 
+/**
+ * The only source was lost and main saves the recording. The state stays `recording` until main says how that went,
+ * because a failure during `stopping` is left to the stop that a person asked for, and here nobody did. Stop can still
+ * be pressed: it asks main for the result.
+ */
+function showCaptureEnded() {
+  captureEndedEpoch = startRecordingEpoch;
+  if (Number.isFinite(recordingStartTime)) {
+    frozenPresenceElapsedText = formatElapsedDuration((Date.now() - recordingStartTime) / 1000);
+  }
+  stopTimer();
+  audioVisualizer?.stop();
+  stopAskingTimeLeft();
+  showRecordingTimeLeft(null);
+  closeDiscardQuestion();
+  updateDiscardRecordingButtonVisibility();
+  syncSourceMuteControlsUI();
+  updateRecordingPresenceUI();
+  renderActivityList();
+  statusText.textContent = 'Desktop audio was lost. Saving the recording…';
+}
+
+/** True while the page still waits for the end of a recording that records nothing any more. */
+function isCaptureEnded() {
+  return recordingState === 'recording' && captureEndedEpoch === startRecordingEpoch;
+}
+
 /** What main says about the recorder now, or null when it does not answer. */
 async function readMainRecordingState() {
   try {
@@ -806,7 +835,7 @@ function reportUnconfirmedDiscard(failure) {
 }
 
 async function discardRecording() {
-  if (discardDecisionPending || !shouldShowDiscardRecordingControl(recordingState)) {
+  if (discardDecisionPending || isCaptureEnded() || !shouldShowDiscardRecordingControl(recordingState)) {
     return;
   }
 
@@ -1193,7 +1222,7 @@ function setupCaptureEvents() {
       setPausedWarning(false);
       syncSourceMuteControlsUI();
     }
-    if (audioVisualizer && recordingState === 'recording') {
+    if (audioVisualizer && recordingState === 'recording' && !isCaptureEnded()) {
       audioVisualizer.updateLevels(noteArrivingAudio(levels));
     }
   }));
@@ -1247,8 +1276,7 @@ function setupCaptureEvents() {
       }
     } else if (warning.code === 'DESKTOP_ONLY_SOURCE_LOST' && recordingState === 'recording') {
       recordingEndReason = { epoch: startRecordingEpoch, code: warning.code };
-      statusText.textContent = 'Desktop audio was lost. Saving the recording…';
-      closeDiscardQuestion();
+      showCaptureEnded();
     } else if (warning.level !== 'error' && (recordingState === 'initializing' || recordingState === 'countdown')) {
       // An error is told by the failed start itself, in plain words.
       statusText.textContent = window.recordingOutcomeHelpers.describeRecordingWarning(warning, LATE_DESKTOP_FAILURE_WARNING_CODES);

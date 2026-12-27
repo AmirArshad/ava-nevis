@@ -146,7 +146,8 @@ function syncSourceMuteControlsUI() {
   if (typeof refreshSourceLoss === 'function') refreshSourceLoss();
   const micLost = typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost();
   const { includeMic, includeDesktop } = getCaptureModeSources(activeCaptureMode);
-  const canToggle = recordingState === 'recording'
+  const isCapturingNow = recordingState === 'recording' && !isCaptureEnded();
+  const canToggle = isCapturingNow
     && Number.isInteger(activeRecordingSessionId)
     && !rendererQuitCommitted;
 
@@ -172,12 +173,12 @@ function syncSourceMuteControlsUI() {
   applySourceMuteButtonView(micMuteBtn, micVisualizerTrackEl, micWaveformCanvas, micView);
   applySourceMuteButtonView(desktopMuteBtn, desktopVisualizerTrackEl, desktopWaveformCanvas, desktopView);
 
-  if (audioVisualizer && typeof audioVisualizer.setSourceMuted === 'function' && recordingState === 'recording') {
+  if (audioVisualizer && typeof audioVisualizer.setSourceMuted === 'function' && isCapturingNow) {
     audioVisualizer.setSourceMuted('mic', micView.pressed);
     audioVisualizer.setSourceMuted('desktop', desktopView.pressed);
   }
 
-  if (recordingState === 'recording') {
+  if (isCapturingNow) {
     if (statusText) {
       statusText.textContent = getRecordingSourceStatusText(
         activeCaptureMode,
@@ -336,9 +337,10 @@ function updateRecordingPresenceUI(elapsedTextOverride = null) {
     return;
   }
 
+  const shownState = isCaptureEnded() ? 'stopping' : recordingState;
   let elapsedText = elapsedTextOverride;
   if (elapsedText == null) {
-    if (recordingState === 'stopping' || recordingState === 'cancelling') {
+    if (shownState === 'stopping' || shownState === 'cancelling') {
       // Prefer a frozen clock; omit the time entirely when startedAt is unknown
       // so hydration does not invent a cosmetic 00:00.
       elapsedText = frozenPresenceElapsedText || null;
@@ -352,7 +354,7 @@ function updateRecordingPresenceUI(elapsedTextOverride = null) {
   }
 
   const view = getRecordingPresenceView(
-    recordingState,
+    shownState,
     elapsedText,
     activeRecordingMutedSources,
     activeCaptureMode,
@@ -387,7 +389,7 @@ function updateDiscardRecordingButtonVisibility() {
   if (!discardRecordingBtn) {
     return;
   }
-  const show = shouldShowDiscardRecordingControl(recordingState);
+  const show = shouldShowDiscardRecordingControl(recordingState) && !isCaptureEnded();
   discardRecordingBtn.hidden = !show;
   discardRecordingBtn.disabled = !show;
 }
@@ -681,6 +683,7 @@ async function hydrateRecordingStateFromMain() {
 
 /** Shows a recording that main reports, for a window that did not start it or had lost sight of it. */
 function showRecordingFromMain(mainState) {
+  captureEndedEpoch = null;
   activeRecordingSessionId = mainState.sessionId;
   recordingStartTime = Number(mainState.startedAt) || Date.now();
   frozenPresenceElapsedText = null;

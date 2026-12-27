@@ -15,7 +15,7 @@ function isMicrophoneShownLost() {
 
 /** Shows what is known now. Runs after every message, mute and change of the recording state. */
 function refreshSourceLoss() {
-  const lost = recordingState === 'recording'
+  const lost = recordingState === 'recording' && !isCaptureEnded()
     ? sourceLossHelpers.getSourceLossView({
       captureMode: activeCaptureMode,
       mutedSources: activeRecordingMutedSources,

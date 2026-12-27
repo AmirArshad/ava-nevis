@@ -291,8 +291,8 @@ function listKnownRecordingIds() {
 
 /** The capture that has no row of its own in History or in the queue yet. */
 function getLiveActivity() {
-  if (recordingState === 'recording') return { status: 'recording', startedAt: recordingStartTime };
-  if (recordingState !== 'stopping' || currentRecordingMeeting) return null;
+  if (recordingState === 'recording' && !isCaptureEnded()) return { status: 'recording', startedAt: recordingStartTime };
+  if (!(recordingState === 'stopping' || isCaptureEnded()) || currentRecordingMeeting) return null;
   // The saved recording can be announced before the stop answers. Then its own row stands.
   if (recordingIdsBeforeSave && listKnownRecordingIds().some((id) => !recordingIdsBeforeSave.has(id))) return null;
   return { status: 'saving', startedAt: recordingStartTime };
