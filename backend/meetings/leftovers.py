@@ -22,7 +22,7 @@ from typing import Dict, List, Optional, Set, Tuple
 
 from . import store as meeting_store
 from .capture_folders import is_link
-from .recording_file_names import RecordingsByName
+from .recording_file_names import RecordingsByName, file_name_of
 
 DOUBT_FILE = '.library-leftovers-to-keep'
 
@@ -102,7 +102,7 @@ def references_by_name(rows: List[Dict]) -> Dict[str, List[str]]:
     references: Dict[str, List[str]] = {}
 
     def add(raw_path: str) -> None:
-        names = {re.split(r'[\\/]', raw_path)[-1].casefold()}
+        names = {file_name_of(raw_path).casefold()}
         if any('~' in name for name in names):
             # It can be the short name that Windows gives a file beside its own (``ORIGIN~1.WAV``).
             names.update(Path(key).name for key in [_path_key(raw_path)] if key)

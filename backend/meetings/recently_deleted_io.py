@@ -32,6 +32,10 @@ _TOKEN_LENGTH = 12
 _SAFE_SUFFIX_RE = re.compile(r"^\.[a-z0-9]{1,10}$")
 _REMOVING_RE = re.compile(r"^\..+\.removing(?:\.\d+)?$")
 _STORED_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+# Windows takes ``a\\b`` for a folder and ``a:b`` for a drive or a hidden part of a file. Elsewhere both are
+# letters like any other, and Finder shows ``:`` as ``/``.
+REFUSED_IN_WINDOWS_NAMES = ("\\", ":")
+REFUSED_IN_NAMES = REFUSED_IN_WINDOWS_NAMES if os.name == "nt" else ()
 
 RETRIES = {"max_retries": 3, "retry_delay": 0.5}
 
@@ -109,7 +113,7 @@ def safe_child_path(root: Path, relative_posix: str) -> Optional[Path]:
     """Resolve a relative POSIX path strictly inside ``root`` with no links in the chain."""
     if not isinstance(relative_posix, str) or not relative_posix or "\x00" in relative_posix:
         return None
-    if "\\" in relative_posix or relative_posix.startswith("/") or ":" in relative_posix:
+    if relative_posix.startswith("/") or any(char in relative_posix for char in REFUSED_IN_NAMES):
         return None
     parts = relative_posix.split("/")
     if any(part in ("", ".", "..") for part in parts):

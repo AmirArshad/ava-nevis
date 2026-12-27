@@ -205,6 +205,20 @@ class PreparedMove:
                 remove_marked_dir(self.entry_dir)
 
 
+def _file_to_take(rec_root: Path, path: Path) -> Tuple[Path, str]:
+    """The file and its place in the recordings folder. Raises when it cannot be taken.
+
+    A file that is left out in silence stays behind while the reply says that the recording was deleted.
+    """
+    resolved = path.resolve(strict=False)
+    if not is_link(path) and resolved.is_relative_to(rec_root):
+        rel = resolved.relative_to(rec_root).as_posix()
+        safe = safe_child_path(rec_root, rel)
+        if safe is not None and safe.is_file():
+            return safe, rel
+    raise OSError(f"Cannot move this file to Recently Deleted: {path.name}")
+
+
 def prepare_move_to_recently_deleted(
     recordings_dir: Path,
     recently_deleted_dir: Path,
@@ -242,15 +256,10 @@ def prepare_move_to_recently_deleted(
     for is_shared, file_list in ((False, own_files), (True, shared_files)):
         for kind, raw_path in file_list:
             candidate = Path(raw_path)
-            if is_link(candidate):
-                continue
-            resolved = candidate.resolve(strict=False)
-            try:
-                rel = resolved.relative_to(rec_root).as_posix()
-            except ValueError:
-                continue
-            safe_src = safe_child_path(rec_root, rel)
-            if safe_src is None or safe_src in seen_paths or not safe_src.is_file():
+            if not os.path.lexists(candidate):
+                continue  # It went since the files were looked up.
+            safe_src, rel = _file_to_take(rec_root, candidate)
+            if safe_src in seen_paths:
                 continue
             seen_paths.add(safe_src)
             size_bytes = safe_src.stat().st_size

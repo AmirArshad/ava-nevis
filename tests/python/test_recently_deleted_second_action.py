@@ -355,7 +355,11 @@ def test_a_restore_file_that_names_the_audio_of_another_recording_takes_nothing(
     assert (folder / others).read_bytes() == f"audio {OTHER}".encode()
 
 
-@pytest.mark.parametrize("path", ["a:b.opus", "C:/x.opus", "../x.opus", "/x.opus", "sub\\x.opus"])
+@pytest.mark.parametrize("path", [
+    "../x.opus", "/x.opus", "sub/../../x.opus", "sub//x.opus", "./x.opus", "a\0b.opus",
+    # Elsewhere these are plain names inside the folder, see test_recently_deleted_names.py.
+    *(["a:b.opus", "C:/x.opus", "sub\\x.opus"] if os.name == "nt" else []),
+])
 def test_a_path_that_leaves_the_folder_is_refused(folder, path):
     from meetings.recently_deleted_io import safe_child_path
 

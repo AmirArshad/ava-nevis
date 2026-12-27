@@ -8,6 +8,7 @@ with the stem": ``meeting_1`` has nothing to do with ``meeting_10``, and a user 
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -50,6 +51,8 @@ _UNFINISHED_LONG_NOTE = re.compile(r"\.note-([0-9a-f]{16})\.[0-9a-f]{8}\.tmp")
 
 def file_name_of(raw_path: str) -> str:
     """The last part of a stored path. It can come from another system."""
+    if os.name != "nt" and raw_path.startswith("/"):
+        return raw_path.rpartition("/")[2]  # Here a backslash is a letter of the name.
     return re.split(r"[\\/]", raw_path)[-1]
 
 

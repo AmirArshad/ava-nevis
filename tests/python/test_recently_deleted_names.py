@@ -1,0 +1,162 @@
+"""Recently Deleted and file names that one system takes and another does not."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+from meetings import recently_deleted as rd
+from meetings import recently_deleted_io as files
+from meetings.leftovers import is_used, references_by_name
+from test_recently_deleted_library import (  # noqa: F401 - ``folder`` is a fixture
+    ID, OTHER, folder, manager_of, row, scan, write_list,
+)
+
+not_on_windows = pytest.mark.skipif(sys.platform == "win32", reason="Windows takes no such file name")
+
+
+def sound_files(folder: Path):
+    return {path.relative_to(folder).as_posix(): path.read_bytes()
+            for path in folder.rglob("*") if path.suffix in (".wav", ".md")}
+
+
+def the_row(folder: Path):
+    rows = json.loads((folder / "meetings.json").read_text(encoding="utf-8"))
+    assert len(rows) == 1
+    return rows[0]
+
+
+@pytest.fixture
+def named(folder):
+    """A library with one recording of the user's own name, that a scan listed and that has a speaker name."""
+    def make(stem: str):
+        for path in folder.glob("meeting_*"):
+            path.unlink()
+        write_list(folder)
+        (folder / f"{stem}.wav").write_bytes(b"R" * 1000)
+        (folder / f"{stem}.md").write_text("**Duration:** 1:00\nhello", encoding="utf-8")
+        scan(folder)
+        manager_of(folder).update_meeting(the_row(folder)["id"], speaker_names={"Speaker 1": "Ann"})
+        return the_row(folder)
+    return make
+
+
+@not_on_windows
+@pytest.mark.parametrize("stem", ["Meeting 10:30", "back\\slash", "C:\\x", "both:\\"])
+def test_a_recording_with_a_colon_or_a_backslash_in_its_name_is_deleted_and_comes_back_whole(folder, named, stem):
+    before_row = named(stem)
+    before = sound_files(folder)
+    token = manager_of(folder).delete_recording(before_row["id"])["token"]
+
+    assert sound_files(folder) == {}
+    assert scan(folder) == [], "nothing is left that a scan lists again"
+    reply = manager_of(folder).restore_recently_deleted(token)
+    assert reply["success"] is True and reply["filesRenamed"] is False
+    assert sound_files(folder) == before
+    assert the_row(folder) == before_row
+
+
+@not_on_windows
+def test_such_a_recording_in_a_folder_of_its_own_moves_too(folder):
+    inner = folder / "June 1:2"
+    inner.mkdir()
+    (inner / "a.wav").write_bytes(b"sound")
+    (inner / "a.md").write_text("words", encoding="utf-8")
+    listed = dict(row(folder, ID), audioPath=str(inner / "a.wav"), transcriptPath=str(inner / "a.md"))
+    for path in folder.glob("meeting_*"):
+        path.unlink()
+    write_list(folder, listed)
+    token = manager_of(folder).delete_recording(ID)["token"]
+    assert list(inner.iterdir()) == []
+    assert manager_of(folder).restore_recently_deleted(token)["success"] is True
+    assert (inner / "a.wav").read_bytes() == b"sound" and (inner / "a.md").read_text(encoding="utf-8") == "words"
+
+
+@not_on_windows
+def test_a_restore_beside_another_file_of_such_a_name_changes_the_name(folder, named):
+    meeting_id = named("back\\slash")["id"]
+    token = manager_of(folder).delete_recording(meeting_id)["token"]
+    (folder / "back\\slash.wav").write_bytes(b"another")
+    assert manager_of(folder).restore_recently_deleted(token)["success"] is True
+    assert (folder / "back\\slash.wav").read_bytes() == b"another"
+    back = the_row(folder)
+    assert Path(back["audioPath"]).read_bytes() == b"R" * 1000
+    assert "hello" in Path(back["transcriptPath"]).read_text(encoding="utf-8")
+
+
+@not_on_windows
+def test_a_file_with_a_backslash_that_another_recording_uses_is_copied(folder, named):
+    first = named("back\\slash")
+    (folder / "other.wav").write_bytes(b"other")
+    write_list(folder, first, dict(first, id=ID, audioPath=str(folder / "other.wav")))
+    manager_of(folder).delete_recording(first["id"])
+    assert (folder / "back\\slash.md").exists(), "the other recording still names this transcript"
+    assert is_used(references_by_name([first]), folder, folder / "back\\slash.md")
+
+
+def test_an_entry_from_another_system_restores_nothing_on_windows(folder, monkeypatch):
+    """A synced library: Windows would take ``a:b.wav`` for a hidden part of the file ``a``."""
+    token = manager_of(folder).delete_recording(ID)["token"]
+    entry = folder.parent / "recently-deleted" / token
+    data = json.loads((entry / "entry.json").read_text(encoding="utf-8"))
+    for item, name in zip(data["files"], ("Meeting 10:30.wav", "sub\\x.md")):
+        item.update(realName=name, relativePath=name)
+    data["row"].update(audioPath="/home/x/recordings/Meeting 10:30.wav", transcriptPath="/home/x/recordings/sub\\x.md")
+    (entry / "entry.json").write_text(json.dumps(data), encoding="utf-8")
+    stored = {path.name: path.read_bytes() for path in entry.iterdir()}
+    monkeypatch.setattr(files, "REFUSED_IN_NAMES", files.REFUSED_IN_WINDOWS_NAMES)
+
+    reply = manager_of(folder).restore_recently_deleted(token)
+    assert reply["success"] is False
+    assert {path.name: path.read_bytes() for path in entry.iterdir()} == stored, "the entry stays whole"
+    assert ID not in scan(folder)
+    assert sorted(path.name for path in folder.iterdir() if path.suffix in (".wav", ".opus", ".md") or path.is_dir()) \
+        == [f"meeting_{OTHER}.md", f"meeting_{OTHER}.opus"]
+
+
+@pytest.mark.parametrize("why", ["name", "outside", "link", "not a file"])
+def test_a_delete_that_cannot_take_a_file_is_refused_and_changes_nothing(folder, monkeypatch, why):
+    before = {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()}
+    manager = manager_of(folder)
+    audio = folder / f"meeting_{ID}.opus"
+    taken = audio
+    if why == "name":
+        real = rd.safe_child_path
+        monkeypatch.setattr(rd, "safe_child_path", lambda root, name: None if name == audio.name else real(root, name))
+    elif why == "outside":
+        taken = folder.parent / "outside.opus"
+        taken.write_bytes(b"not of the library")
+    elif why == "link":
+        taken = folder / "link.opus"
+        try:
+            taken.symlink_to(audio)
+        except OSError:
+            pytest.skip("this account may not make links")
+    else:
+        taken = folder / "folder.opus"
+        taken.mkdir()
+    monkeypatch.setattr(rd, "owned_files", lambda *_args: ([("audio", taken)], []))
+
+    with pytest.raises(OSError):
+        manager.delete_recording(ID)
+    assert {path.name: path.read_bytes() for path in folder.iterdir()
+            if path.is_file() and not path.is_symlink() and "lock" not in path.name} \
+        == {name: data for name, data in before.items() if "lock" not in name}
+    trash = folder.parent / "recently-deleted"
+    assert not trash.exists() or [path.name for path in trash.iterdir() if path.is_dir()] == []
+
+
+def test_a_file_that_is_gone_does_not_stop_a_delete(folder, monkeypatch):
+    real = rd.owned_files
+
+    def owned(*args):
+        own, shared = real(*args)
+        return [*own, ("captions", folder / "gone.json")], shared
+
+    monkeypatch.setattr(rd, "owned_files", owned)
+    assert manager_of(folder).delete_recording(ID)["deleted"] is True
+    assert not os.path.lexists(folder / f"meeting_{ID}.opus")

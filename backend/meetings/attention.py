@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import fnmatch
 import os
-import re
 import stat
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -31,6 +30,7 @@ from .kept_captures import (
     iso_time,
 )
 from .leftovers import leftovers_in_doubt
+from .recording_file_names import file_name_of
 from .store import LibraryContents, parse_library
 
 LIBRARY_FILE = "meetings.json"
@@ -71,10 +71,6 @@ def _signature(file: Path):
     return info.st_mtime_ns, info.st_size, info.st_ino
 
 
-def _last_name(path: str) -> str:
-    return re.split(r"[\\/]", path)[-1]
-
-
 def _text(value: object) -> Optional[str]:
     return value if isinstance(value, str) and value.strip() else None
 
@@ -108,7 +104,7 @@ def _describe_capture(session_dir: Path, rows: List[Dict]) -> Optional[Dict[str,
         )
         if kept:
             saved = next((row for row in rows if isinstance(row.get("audioPath"), str)
-                          and Path(_last_name(row["audioPath"])).stem == data["outputStem"]), {})
+                          and Path(file_name_of(row["audioPath"])).stem == data["outputStem"]), {})
             entry.update(meetingId=saved.get("id"), title=_text(saved.get("title")))
     # Looked at last: a recorder takes the lock before it writes, and a finished one deletes the manifest.
     if is_held(session_dir / CAPTURE_LOCK) or not (session_dir / CAPTURE_MANIFEST).is_file():
@@ -182,7 +178,7 @@ def _is_missing(root: Path, raw_path: object, names: Set[str]) -> bool:
     """
     if not isinstance(raw_path, str) or not raw_path.strip():
         return True
-    if _last_name(raw_path) in names:
+    if file_name_of(raw_path) in names:
         return False
     path = root / raw_path
     try:
@@ -211,7 +207,7 @@ def _has_transcript(root: Path, row: Dict, names: Set[str]) -> bool:
     raw_path = row.get("transcriptPath")
     if _is_missing(root, raw_path, names):
         return False
-    path = root / _last_name(raw_path) if _last_name(raw_path) in names else root / raw_path
+    path = root / file_name_of(raw_path) if file_name_of(raw_path) in names else root / raw_path
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except (OSError, ValueError):
@@ -256,7 +252,7 @@ def _reason_left_out(audio_file: Path, listed: meeting_scan.ListedStems, listed_
 
 
 def _left_out(entries: Iterable[Path], rows: List[Dict]) -> List[Dict[str, Any]]:
-    listed_names = {_last_name(row["audioPath"]) for row in rows if _text(row.get("audioPath"))}
+    listed_names = {file_name_of(row["audioPath"]) for row in rows if _text(row.get("audioPath"))}
     listed = meeting_scan.ListedStems(meeting_scan.listed_stems(rows))
     new = [path for path in entries if path.name not in listed_names]
     # Like the scan: the Opus files first, and the disk's own idea of upper and lower case.
