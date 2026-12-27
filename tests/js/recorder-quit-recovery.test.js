@@ -424,3 +424,19 @@ test('a stop that runs out of time ends the recorder once, with everything that 
   assert.match(stop.error.message, /took too long/);
   assert.deepEqual([ended, h.log.filter((line) => line.startsWith('kill'))], [[1], []]);
 });
+
+test('a stop after three hours has its long limit also when the clock of the computer was set back', async (t) => {
+  let monotonicMs = 0;
+  const ended = [];
+  const h = createStartHarness(t, {
+    overrides: { monotonicNow: () => monotonicMs, terminateProcessBestEffort: async (proc) => { ended.push(proc.number); } },
+  });
+  await h.record();
+  t.mock.timers.setTime(Date.now() - 2 * 3600 * 1000);
+  monotonicMs += 3 * 3600 * 1000;
+  h.stop();
+  await h.wait(29 * 60 * 1000);
+  assert.deepEqual(ended, []);
+  await h.wait(2 * 60 * 1000);
+  assert.deepEqual(ended, [1]);
+});

@@ -97,6 +97,7 @@ function createRecorderState() {
   return {
     pythonProcess: null,
     recordingStartTime: null,
+    recordingStartedAtMonotonicMs: null, // For the limit of a stop: the clock of the computer can be set back.
     powerSaveId: null,
     recordingHeartbeat: null,
     lastLevelUpdate: null,
@@ -204,6 +205,7 @@ function createRecorderService(deps) {
     getRecordingsDir,
     signalProcessTree = (proc, signal) => proc.kill(signal),
     getRecordingStopTimeoutMs = getRecordingStopTimeout,
+    monotonicNow = () => performance.now(),
     onCaptureStateChanged = () => {},
     notifyRecordingSafety = () => {},
     diskSpaceCheckIntervalMs = 30 * 1000,
@@ -367,6 +369,7 @@ function createRecorderService(deps) {
 
     recorderState.pythonProcess = null;
     recorderState.recordingStartTime = null;
+    recorderState.recordingStartedAtMonotonicMs = null;
     recorderState.activeRecordingSessionId = null;
     recorderState.lastLevelUpdate = null;
     recorderState.heartbeatLostWarningActive = false;
@@ -617,7 +620,7 @@ function createRecorderService(deps) {
     waitForRecordingStop,
     waitForRecordingCancel,
   } = createStopCancel({
-    getRecordingStopTimeoutMs, recordingCancelSettleGraceMs, terminateProcessBestEffort, recorderState,
+    getRecordingStopTimeoutMs, monotonicNow, recordingCancelSettleGraceMs, terminateProcessBestEffort, recorderState,
     publishCaptureState, getCaptureState, clearRecordingRuntimeState, resetStopWorkflowState,
     settleActiveStartupAsCancelled, parseRecordingStopResultFromStdout, rememberCapturedChoice, addStorageShortage,
   });
@@ -631,7 +634,7 @@ function createRecorderService(deps) {
   });
 
   const { registerIpc } = createRecorderIpc({
-    LATE_DESKTOP_FAILURE_WARNING_CODES, normalizeCaptureMode, resolveRecorderDeviceArgs, app, path, fs,
+    LATE_DESKTOP_FAILURE_WARNING_CODES, monotonicNow, normalizeCaptureMode, resolveRecorderDeviceArgs, app, path, fs,
     powerSaveBlocker, pythonConfig, spawnTrackedPython, sendToRenderer, assertTrustedRendererSender,
     getMainWindow, getQuitWorkflowPromise, isQuitCommitted, isRecordingsScanInProgress,
     validateSelectedDevices, checkDiskSpace, checkAudioOutputSupport, getMacOSPermissionStatus,

@@ -15,6 +15,7 @@ const {
 function createStopCancel(context) {
   const {
     getRecordingStopTimeoutMs,
+    monotonicNow,
     recordingCancelSettleGraceMs,
     terminateProcessBestEffort,
     recorderState,
@@ -392,7 +393,7 @@ function createStopCancel(context) {
     // A stop that waits for a save to History has no recorder, and must not end a newer one.
     const proc = recorderState.pythonProcess;
     const stopPromise = stopRecordingProcess();
-    const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartTime);
+    const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartedAtMonotonicMs, monotonicNow());
 
     let timeoutHandle;
 
@@ -437,7 +438,7 @@ function createStopCancel(context) {
    */
   async function waitForRecordingCancel({ forceKillOnTimeout, timeoutMessage }) {
     const cancelPromise = cancelRecordingProcess();
-    const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartTime);
+    const timeoutMs = getRecordingStopTimeoutMs(recorderState.recordingStartedAtMonotonicMs, monotonicNow());
 
     let timeoutHandle;
 

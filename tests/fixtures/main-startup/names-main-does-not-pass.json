@@ -44,6 +44,7 @@
   "createRecorderService.clearIntervalFn",
   "createRecorderService.diskSpaceCheckIntervalMs",
   "createRecorderService.getRecordingStopTimeoutMs",
+  "createRecorderService.monotonicNow",
   "createRecorderService.recordingCancelSettleGraceMs",
   "createRecorderService.recordingStartupTimeoutMs",
   "createRecorderService.resolveRecorderModule",

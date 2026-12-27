@@ -28,6 +28,7 @@ function createStartOutput(context) {
   const {
     LATE_DESKTOP_FAILURE_WARNING_CODES,
     fs,
+    monotonicNow,
     sendToRenderer,
     getMainWindow,
     recorderState,
@@ -162,6 +163,7 @@ function createStartOutput(context) {
         });
       }
       recorderState.recordingStartTime = Date.now();
+      recorderState.recordingStartedAtMonotonicMs = monotonicNow();
       publishCaptureState('recording', sessionId, recorderState.recordingStartTime);
 
       // Heartbeat monitor: warn once per stall episode (not every 5s).
