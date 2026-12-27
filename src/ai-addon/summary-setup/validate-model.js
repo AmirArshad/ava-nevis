@@ -121,6 +121,7 @@ async function validateSummaryModel({
     fsModule,
     catalog,
     verifyChecksum: true,
+    cancelSignal,
   });
   const runtimeCache = await checkSummaryRuntimeCache({
     userDataDir,

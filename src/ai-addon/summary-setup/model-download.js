@@ -31,8 +31,9 @@ async function reuseExistingShard({
   const { selectedModelId, artifact, fsModule, emitProgress, cancelSignal, runExclusiveMutation } = request;
   let existingSha256 = null;
   try {
-    existingSha256 = await hashFileSha256(artifactPath, fsModule);
+    existingSha256 = await hashFileSha256(artifactPath, fsModule, cancelSignal);
   } catch (existingHashError) {
+    if (isAiAddonCancelError(existingHashError)) return endCancelled();
     return endFailedDownload(existingHashError?.message || 'Could not verify existing local summary model shard.');
   }
   try {
@@ -194,7 +195,7 @@ async function verifyAndInstallShard({
   try {
     actualSha256 = downloadResultVerifiedSha256(modelDownloadResult, shard.sha256)
       ? shard.sha256
-      : await hashFileSha256(tempPath, fsModule);
+      : await hashFileSha256(tempPath, fsModule, cancelSignal);
     throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
   } catch (verifyError) {
     if (isAiAddonCancelError(verifyError)) {

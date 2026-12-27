@@ -76,7 +76,7 @@ async function refuseUnpinnedSummarySetup({ request, availability, artifactError
   const {
     userDataDir, platform, arch, selectedModelId, artifact, runtimeArtifact, profile, safeStorage, fsModule,
     catalog, now, emitProgress, cudaStatus, summaryCudaStatus, initialDeviceMemory, distributionMode,
-    resourcesPath, isStore,
+    resourcesPath, isStore, cancelSignal,
   } = request;
   if (!isStore) {
     const existingModel = await checkSummaryModelCache({
@@ -87,6 +87,7 @@ async function refuseUnpinnedSummarySetup({ request, availability, artifactError
       fsModule,
       catalog,
       verifyChecksum: true,
+      cancelSignal,
     });
     const existingRuntime = existingModel.valid
       ? await checkSummaryRuntimeCache({

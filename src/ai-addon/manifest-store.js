@@ -422,6 +422,11 @@ function updateManifestFeature({ userDataDir, feature, updates: requested, fsMod
   let syncedSummaryUpdate = updates;
   if (feature === 'summary' && updates.modelId) {
     const entry = { ...(library.models[updates.modelId] || {}), ...updates };
+    if (updates.status === 'ready') {
+      // It was set up again after a removal that did not finish.
+      delete entry.removalPending;
+      delete entry.replacementModelId;
+    }
     library.models[updates.modelId] = entry;
     // A retired model stays the default only for someone who already chose it.
     if (!library.defaultModelId && updates.status === 'ready' && !getRetiredSummaryModelById(updates.modelId, catalog)) {
@@ -609,6 +614,7 @@ async function checkSummaryModelCache({
   catalog = AI_MODEL_CATALOG,
   verifyChecksum = false,
   verifyChecksumIfChanged = false,
+  cancelSignal = null,
 } = {}) {
   const artifact = getSummaryArtifactForPlatform(modelId, platform, arch, catalog);
   if (!artifact) {
@@ -717,7 +723,7 @@ async function checkSummaryModelCache({
       }
     }
     allSkippedUnchanged = false;
-    const actualSha256 = await hashFileSha256(file.filePath, fsModule);
+    const actualSha256 = await hashFileSha256(file.filePath, fsModule, cancelSignal);
     if (actualSha256 !== file.sha256) {
       if (fingerprint) {
         summaryChecksumFingerprintCache.delete(fingerprint);

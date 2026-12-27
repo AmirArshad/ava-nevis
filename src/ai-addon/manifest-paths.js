@@ -16,6 +16,7 @@ const {
 const { SPEAKRS_MODEL_PACK_REVISION } = require('./speakrs-pack-spec');
 const { getLinuxCudaDriverLibraryAllowlist } = require('../main-process/linux-cuda-runtime-catalog');
 const { isAllowedDownloadUrl } = require('./download-helpers');
+const { onAiAddonCancel, throwIfAiAddonCanceled } = require('./progress-events');
 const { normalizeDistributionCapabilities } = require('../main/distribution-mode');
 
 const HASH_YIELD_BYTES = 8 * 1024 * 1024;
@@ -336,7 +337,9 @@ function dropHiddenRetiredSummaryRecords(manifest, { userDataDir, fsModule, cata
   }, catalog);
 }
 
-async function hashFileSha256(filePath, fsModule = fs) {
+/** Files of many GB: a cancel ends the reading, also in the middle of a file. */
+async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
+  throwIfAiAddonCanceled(cancelSignal);
   const createReadStream = bindFsMethod(fsModule, 'createReadStream');
   if (!createReadStream) {
     return crypto.createHash('sha256').update(fsModule.readFileSync(filePath)).digest('hex');
@@ -353,7 +356,14 @@ async function hashFileSha256(filePath, fsModule = fs) {
     }
     let bytesSinceYield = 0;
     let resuming = false;
-    stream.on('error', reject);
+    const stopListening = onAiAddonCancel(cancelSignal, (cancelError) => {
+      reject(cancelError);
+      stream.destroy();
+    });
+    stream.on('error', (error) => {
+      stopListening?.();
+      reject(error);
+    });
     stream.on('data', (chunk) => {
       hash.update(chunk);
       bytesSinceYield += chunk.length;
@@ -367,7 +377,10 @@ async function hashFileSha256(filePath, fsModule = fs) {
         });
       }
     });
-    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('end', () => {
+      stopListening?.();
+      resolve(hash.digest('hex'));
+    });
   });
 }
 

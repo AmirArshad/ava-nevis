@@ -22,7 +22,9 @@ async function installPinnedRuntime({
     const target = getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
     const staging = `${target}.staging`;
     const backup = `${target}.backup`;
-    fsModule.rmSync(staging, { recursive: true, force: true });
+    // A virus scanner, or an unpack process that is ending, can hold a file for a moment.
+    const removeStaging = () => fsModule.rmSync(staging, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    removeStaging();
     try {
       await installSummaryRuntime({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog,
         emitProgress, downloader, extractor, cancelSignal, runtimeDirOverride: staging,
@@ -43,7 +45,11 @@ async function installPinnedRuntime({
       });
       // Older runtimes are removed by validateSummaryModel, only after this one passes.
     } finally {
-      fsModule.rmSync(staging, { recursive: true, force: true });
+      try {
+        removeStaging();
+      } catch (_error) {
+        // It must not hide how this step ended. The next setup deletes the folder first.
+      }
     }
   } catch (runtimeError) {
     if (isAiAddonCancelError(runtimeError)) return endCancelled();

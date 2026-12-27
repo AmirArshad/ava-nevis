@@ -20,9 +20,9 @@ const { MICROSOFT_STORE_ADVICE } = require('../../renderer/app-repair-helpers');
 async function inspectInstalledSummary({ request, retiredModel, runtimeOnlyRepair }) {
   const {
     userDataDir, platform, arch, selectedModelId, artifact, runtimeArtifact, profile, fsModule, catalog, now,
-    emitProgress, distributionMode, resourcesPath, isStore,
+    emitProgress, distributionMode, resourcesPath, isStore, cancelSignal,
   } = request;
-  const cache = await checkSummaryModelCache({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog, verifyChecksum: true });
+  const cache = await checkSummaryModelCache({ userDataDir, platform, arch, modelId: selectedModelId, fsModule, catalog, verifyChecksum: true, cancelSignal });
   if (runtimeOnlyRepair && !cache.valid) {
     const detail = String(cache.reason || 'Local summary model files are missing or failed checksum verification.').trim().replace(/\.+$/, '');
     const message = retiredModel
