@@ -48,7 +48,7 @@ def test_no_onnxruntime_imported_by_transcriber_or_bootstrap():
         [
             sys.executable,
             "-c",
-            "import sys; import backend.transcription.qwen3_asr_transcriber; import backend.transcription.qwen3_asr_bootstrap; assert 'onnxruntime' not in sys.modules",
+            "import sys; sys.path.insert(0, 'backend'); import backend.transcription.qwen3_asr_transcriber; import backend.transcription.qwen3_asr_bootstrap; assert 'onnxruntime' not in sys.modules",
         ],
         capture_output=True,
         text=True,

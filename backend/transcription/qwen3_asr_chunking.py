@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator, List, Optional, Sequence, Tuple, Union
 
+from common.wav_extent import verify_riff_wav_data_extent
+
 
 SAMPLE_RATE = 16000
 DEFAULT_MAX_CHUNK_SEC = 28.0
@@ -227,6 +229,9 @@ def probe_wav_duration(audio_path: Union[str, Path]) -> Optional[float]:
             rate = wf.getframerate()
             frames = wf.getnframes()
             if rate <= 0 or frames < 0:
+                return None
+            data_bytes = frames * wf.getnchannels() * wf.getsampwidth()
+            if not verify_riff_wav_data_extent(path, data_bytes, path.stat().st_size):
                 return None
             duration = float(frames) / float(rate)
             return duration if math.isfinite(duration) and duration >= 0 else None

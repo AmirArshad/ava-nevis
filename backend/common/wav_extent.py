@@ -26,6 +26,9 @@ def verify_riff_wav_data_extent(path: Path, expected_data_bytes: int, file_size:
                 payload_offset = offset + 8
                 if chunk_id == b'data':
                     available = file_size - payload_offset
+                    # A program that crashed while it recorded leaves the length at 0.
+                    if chunk_size == 0 and available > 0:
+                        return False
                     return chunk_size >= expected_data_bytes and available >= expected_data_bytes
                 next_offset = payload_offset + chunk_size + (chunk_size & 1)
                 if next_offset <= offset or next_offset > file_size:
