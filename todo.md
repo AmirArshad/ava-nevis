@@ -343,7 +343,8 @@ Found during 3A and not fixed. The four timing faults of the recorders moved to 
 - [ ] Windows: when another program holds a finished transcript without sharing it, the transcription fails and leaves one unused transcript file behind. The recording is kept and Retry works. `v0.5.2` reads the file the same way.
 - [ ] Windows: when a delete fails because of a file lock, the message shows the full path of the file.
 - [ ] A capture kept with `keepDesktopTrack` is never removed or offered again.
-- [ ] The macOS start waits its full 15 seconds when the audio helper has already exited, and a hung device query on Linux or macOS holds a cancel until the recorder is killed.
+- [x] The macOS start waited its full 15 seconds when the audio helper had already exited. Done `2026-12-27`: `048a0da4`. Not yet shown on a Mac.
+- [ ] A hung device query on Linux or macOS holds a cancel until the recorder is killed.
 - [x] AI add-on set-up on Windows can fail when a file lock blocks the rename of a finished folder (`src/ai-addon/diarization-setup.js`). It failed one hosted test at `d16d2df3`. Fixed with 3B: `6a95f34d`.
 - [ ] macOS ScreenCaptureKit: when the display sleeps, desktop audio stops (the app warns), and a new recording with desktop audio cannot start until it wakes. Seen with the fallback forced.
 - [ ] When the app restarts while the old recorder is still saving, nothing looks for the recording again once it is finished. It appears after the next History refresh or start.
@@ -579,7 +580,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 **One more review on `2026-12-27`,** of recording and of the library, by two reviewers that had not seen the work. Neither found a way to lose audio, text or names. Two small faults are fixed with a test each: a quit closed without a word when the recorder answered that nothing was saved, and a restore wrote the paths behind a linked `recordings/` folder, which broke when that folder moved. Open, from reading:
 
-- [ ] **A volume that stops answering while recording** can collect file requests for up to 90 seconds, because the read of the capture files has no limit (`src/main/recorder/recording-space.js`).
+- [x] **A volume that stops answering while recording** could collect file requests for up to 90 seconds. Done `2026-12-27`: `6f6a3e27`. One read runs at a time, and nobody waits longer than 2 seconds for it.
 - [ ] **A restore of a file whose name is near the limit of 255 bytes** may fail when it needs a new name. The recording then stays in Recently Deleted.
 
 **Nothing is lost silently**
@@ -608,7 +609,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **A Retry fails when the recording changed during the job in a way that loses nothing,** such as a name that was cleared or an old transcript file that was removed. The next Retry works. Accepting it needs to know that text was not edited, which is not known without a stored hash.
 - [x] **A transcript without a stored hash was replaced without a question** when it had no speaker names: an old recording, or one a scan found with a hand-written `.md`. Done `2026-12-26`: `c4dc2ecf`, `8039a70f`. The app now asks whenever it cannot know that the text is unchanged. No hash is stored for old recordings, so nothing that is stored changed for this.
 - [ ] **A discard that fails is offered for recovery at the next start.** The message names the folder. Decided with **Needs attention**: it stays on offer there with its own **Recover**, because hiding it would also hide audio that may be wanted.
-- [ ] **Closing the window during a discard asks as if a recording were still running** (`src/main/recording-presence-service.js`, from before this group).
+- [x] **Closing the window during a discard asked as if a recording were still running.** Done `2026-12-27`: `e57a9228`, also for a save.
 - [x] **Three names for one action:** History said "Retry transcription", the export window "Re-transcribe from audio", and the messages "Select Retry". Done `2026-12-26`: `5692271d`. The action was first named "Transcribe again"; the owner then chose **Retry transcription**, which is on every button, with "Transcribing…" while it runs and "retry the transcription" in messages. Texts that are stored or matched keep their old words; see the gate of the Interface group.
 - [ ] **The History button reads "Export (TXT, MD, SRT, VTT)"** and leaves out JSON, which the window offers.
 - [ ] **A capture folder that is being copied back from a backup, manifest first,** could be removed by a scan in that moment, since a folder with a manifest and no audio file now counts as the rest of a discard. Not seen; from reading. The other order, audio first, is safe since `587c2fff`.
@@ -641,7 +642,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 - [ ] **Release note:** `v0.5.4` still deletes audio without a capture index, and does not know Recently Deleted. A person who goes back keeps the deleted recordings, but sees them again only in this version.
 - [ ] **A kept capture whose recording was saved can be recovered again,** and then the recording is there twice.
-- [ ] **A whole capture whose audio file is gone is offered for recovery at every start.**
+- [ ] **A whole capture whose audio file is gone is offered for recovery at every start.** A file that is still there but damaged is made again since `e5106beb` (`2026-12-27`).
 - [ ] **A text that is edited in the last milliseconds** before a new transcript replaces it is not noticed.
 - [ ] **An entry whose files another recording's file blocks** cannot be deleted permanently while its recording is in History. It can be restored, or go after that recording is deleted.
 - [ ] **A deleted recording beside a drive that is not connected:** a transcript that cannot be reached counts as missing, not as unknown (`src/main/transcription/transcript-replacement.js` and its Python side; from reading).
@@ -673,7 +674,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 **Found on the recording screen and not fixed.**
 
-- [ ] **A volume that does not answer at all can still hold up a start.** Nobody waits longer than 2 seconds for the free space, but the start reads the capture folder directly (`src/main/recorder/start-recording.js`, from before this group).
+- [x] **A volume that does not answer at all could still hold up a start,** and with it the whole app. Done `2026-12-27`: `9ea552b3`. The recorder makes the recordings folder, so a start no longer waits for the disk in the app.
 - [ ] **The device lists are not refreshed when a device comes or goes.** A start with a device that is gone fails its check with a system message box that names a device ID. Seen once in the test app, when the devices of the computer changed. From before this group.
 - [ ] **The figure to free is too low when only the WAV stand-in does not fit.** It counts the Opus file.
 - [x] **Two announcements for one event:** "Something went wrong while saving the recording" and "could not be queued for transcription" came as a message beside the line "Recording saved". Done `2026-12-26`: `d79629cd`. One line with the plain reason.
