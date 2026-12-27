@@ -470,6 +470,24 @@ for (const hangs of ['older', 'own']) {
   });
 }
 
+test('the first question of a quit says what the recorder was told', async (t) => {
+  for (const [name, isSent, title, buttons] of [
+    ['a Stop that has no answer', true, 'Recording Save Still Running', ['Keep App Open', 'Quit Anyway']],
+    ['a Stop that could not be sent', false, 'Recording Still In Progress', ['Keep App Open', 'Quit Anyway']],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const { h, dialogs, quit } = openQuit(t2);
+      await h.record();
+      if (!isSent) h.procs[0].stdin.write = () => { throw new Error('EPIPE'); };
+      quit();
+      await h.wait(60_000);
+      assert.deepEqual([dialogs[0].title, dialogs[0].buttons], [title, buttons]);
+      assert.equal(/stop it manually/.test(dialogs[0].detail), !isSent);
+    });
+  }
+});
+
 test('a full disk leaves no empty note beside a recording that ended by itself', async (t) => {
   const writeFileSync = (filePath) => {
     fs.writeFileSync(filePath, '');

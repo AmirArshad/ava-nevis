@@ -113,7 +113,11 @@ function createQuitDuringRecording(context) {
     if (waitsForOlderSaves || (result?.audioPath && !saved)) return 'unsaved';
     if (result?.code === 'RECORDING_HISTORY_SAVE_FAILED') return 'unsaved';
     const isEndedSaveOpen = recorderState.endedRecordingSave && recorderState.pendingHistorySaves.size > 0;
-    if (recorderState.pythonProcess || isEndedSaveOpen) return quitState;
+    if (recorderState.pythonProcess || isEndedSaveOpen) {
+      // `quitState` is from before this quit told the recorder to stop.
+      const hasStopped = recorderState.stopCommandSent || !recorderState.pythonProcess;
+      return quitState === 'recording' && hasStopped ? 'stopping' : quitState;
+    }
     return quitState === 'cancelling' ? 'notDiscarded' : 'notSaved';
   }
 
