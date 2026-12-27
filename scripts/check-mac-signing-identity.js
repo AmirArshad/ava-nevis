@@ -140,14 +140,16 @@ function evaluateMacSigningIdentity({ identity, env = {}, allowManagedOverride =
       };
     }
 
-    if (requireSigned && !notaryCheck.configured) {
+    // The build of a version tag goes to people, and macOS blocks a signed app that Apple has not checked.
+    const isTagBuild = nonEmpty(env.GITHUB_REF).startsWith('refs/tags/');
+    if ((requireSigned || isTagBuild) && !notaryCheck.configured) {
       return {
         ok: false,
         credentials,
         mode: 'missing-notarize',
         builderArgs: [],
         reason:
-          'AVANEVIS_REQUIRE_SIGNED_RELEASE=1 requires notarization credentials '
+          `${requireSigned ? 'AVANEVIS_REQUIRE_SIGNED_RELEASE=1' : 'A version tag with a signing certificate'} requires notarization credentials `
           + '(APPLE_API_KEY + APPLE_API_KEY_ID + APPLE_API_ISSUER, '
           + 'or APPLE_KEYCHAIN_PROFILE).',
       };

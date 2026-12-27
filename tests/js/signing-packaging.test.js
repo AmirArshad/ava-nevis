@@ -404,6 +404,42 @@ test('evaluateMacSigningIdentity managed override supports ad-hoc dev, Developer
   assert.equal(partialNotary.mode, 'partial-notarize');
 });
 
+test('a half-set signing configuration stops the build, and all or nothing goes on', () => {
+  const windows = (env) => {
+    const { ok, mode } = evaluateWindowsSigningConfig({ env });
+    return { ok, mode };
+  };
+  const login = { AZURE_TENANT_ID: 'tenant', AZURE_CLIENT_ID: 'client', AZURE_CLIENT_SECRET: 'secret' };
+  const account = {
+    WINDOWS_AZURE_ENDPOINT: 'https://example.invalid',
+    WINDOWS_AZURE_CODE_SIGNING_ACCOUNT: 'account',
+    WINDOWS_AZURE_CERT_PROFILE: 'profile',
+  };
+  // The release workflow hands over empty texts for secrets that are not set.
+  const none = { WIN_CSC_LINK: '', WIN_CSC_KEY_PASSWORD: '', WINDOWS_AZURE_ENDPOINT: '', AZURE_TENANT_ID: '' };
+  assert.deepEqual(windows(none), { ok: true, mode: 'unsigned' });
+  assert.deepEqual(windows({ WIN_CSC_LINK: 'cert', WIN_CSC_KEY_PASSWORD: 'secret' }), { ok: true, mode: 'pfx' });
+  assert.deepEqual(windows({ ...login, ...account }), { ok: true, mode: 'azure-trusted-signing' });
+  assert.deepEqual(windows({ ...none, WIN_CSC_KEY_PASSWORD: 'secret' }), { ok: false, mode: 'partial' });
+  assert.deepEqual(windows(login), { ok: false, mode: 'partial' });
+  assert.deepEqual(windows(account), { ok: false, mode: 'invalid-azure' });
+
+  const mac = (env) => {
+    const { ok, mode } = evaluateMacSigningIdentity({ identity: '-', env, allowManagedOverride: true });
+    return { ok, mode };
+  };
+  const tag = { GITHUB_REF: 'refs/tags/v1.2.3' };
+  const certificate = { CSC_LINK: 'cert', CSC_KEY_PASSWORD: 'secret', APPLE_TEAM_ID: 'TEAM' };
+  const notary = { APPLE_API_KEY: '/tmp/key.p8', APPLE_API_KEY_ID: 'id', APPLE_API_ISSUER: 'issuer' };
+  for (const ref of [tag, { GITHUB_REF: 'refs/heads/release/1.2' }, {}]) {
+    assert.deepEqual(mac({ ...ref, ...certificate, ...notary }), { ok: true, mode: 'developer-id-notarize' });
+    assert.deepEqual(mac({ ...ref, CSC_LINK: '', APPLE_API_KEY_ID: '' }), { ok: true, mode: 'ad-hoc' });
+    assert.deepEqual(mac({ ...ref, ...notary }), { ok: false, mode: 'missing-cert' });
+  }
+  assert.deepEqual(mac({ ...tag, ...certificate }), { ok: false, mode: 'missing-notarize' });
+  assert.deepEqual(mac(certificate), { ok: true, mode: 'developer-id' }, 'a build on a computer may stop at the signature');
+});
+
 test('package.json, release workflow, and platform verifiers wire signing and notarization gates cleanly', () => {
   assert.equal(packageJson.build.afterPack, 'build/after-pack.js');
   assert.equal(packageJson.build.mac.sign, 'build/mac-sign.js');

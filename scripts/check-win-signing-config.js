@@ -45,7 +45,7 @@ function detectAzureTrustedSigning(env = process.env) {
   const anyEntra = Boolean(tenantId || clientId || clientSecret || federatedTokenFile);
 
   if (!anyMetadata) {
-    return { configured: false, partial: false, hasEntra: anyEntra };
+    return { configured: false, partial: false, onlyLogin: anyEntra };
   }
 
   const missing = [];
@@ -117,7 +117,7 @@ function detectPfxSigning(env = process.env) {
     };
   }
 
-  return { configured: false };
+  return { configured: false, onlyPasswordKey: password ? password.key : null };
 }
 
 /**
@@ -182,6 +182,19 @@ function evaluateWindowsSigningConfig({ env = process.env } = {}) {
       requireSigned,
       builderArgs: pfx.builderArgs,
       credentialKey: pfx.credentialKey,
+    };
+  }
+
+  // Half a set-up means that somebody wanted a signed build. An unsigned one must not pass for it.
+  if (azure.onlyLogin || pfx.onlyPasswordKey) {
+    return {
+      ok: false,
+      mode: 'partial',
+      requireSigned,
+      builderArgs: [],
+      reason: azure.onlyLogin
+        ? 'Only the Azure login (AZURE_*) is set, without WINDOWS_AZURE_ENDPOINT and the other signing values. Set all of them or none.'
+        : `${pfx.onlyPasswordKey} is set without a certificate (WIN_CSC_LINK or CSC_LINK). Set both or none.`,
     };
   }
 
