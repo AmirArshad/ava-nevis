@@ -57,32 +57,6 @@ const STORE_EXTENSIONS = new Set([
   '.mkv',
 ]);
 
-// Precompute standard IEEE 802.3 CRC-32 lookup table (polynomial 0xEDB88320).
-const CRC32_TABLE = (() => {
-  const table = new Uint32Array(256);
-  for (let i = 0; i < 256; i += 1) {
-    let c = i;
-    for (let k = 0; k < 8; k += 1) {
-      c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
-    }
-    table[i] = c >>> 0;
-  }
-  return table;
-})();
-
-function crc32Update(crc, buffer) {
-  let c = crc >>> 0;
-  for (let i = 0; i < buffer.length; i += 1) {
-    c = CRC32_TABLE[(c ^ buffer[i]) & 0xff] ^ (c >>> 8);
-  }
-  return c >>> 0;
-}
-
-function crc32(buffer) {
-  const buf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer);
-  return (crc32Update(0xffffffff, buf) ^ 0xffffffff) >>> 0;
-}
-
 function createAbortError(message = 'ZIP export aborted') {
   const err = new Error(message);
   err.name = 'AbortError';
@@ -473,7 +447,7 @@ function createZip64Writer(outputStream, options = {}) {
       const lfh = buildLocalFileHeader({ nameBuf, method, dosTime, dosDate });
       await writeChunk(lfh, signal);
 
-      const crcVal = crc32(dataBuf);
+      const crcVal = zlib.crc32(dataBuf);
       const sha256 = crypto.createHash('sha256').update(dataBuf).digest('hex');
       const payload = useDeflate ? zlib.deflateRawSync(dataBuf, { level: 6 }) : dataBuf;
 
@@ -516,7 +490,7 @@ function createZip64Writer(outputStream, options = {}) {
 
   async function streamDeflateFile(readStream, { signal, onBytes }) {
     const deflater = zlib.createDeflateRaw({ level: 6 });
-    let crc = 0xffffffff;
+    let crc = 0;
     const hash = crypto.createHash('sha256');
     let uncompressedSize = 0n;
     let compressedSize = 0n;
@@ -563,7 +537,7 @@ function createZip64Writer(outputStream, options = {}) {
     try {
       for await (const chunk of readStream) {
         checkAborted(signal);
-        crc = crc32Update(crc, chunk);
+        crc = zlib.crc32(chunk, crc);
         hash.update(chunk);
         uncompressedSize += BigInt(chunk.length);
         if (typeof onBytes === 'function') {
@@ -605,7 +579,7 @@ function createZip64Writer(outputStream, options = {}) {
     }
 
     return {
-      crc32Value: (crc ^ 0xffffffff) >>> 0,
+      crc32Value: crc,
       sha256: hash.digest('hex'),
       uncompressedSize,
       compressedSize,
@@ -613,7 +587,7 @@ function createZip64Writer(outputStream, options = {}) {
   }
 
   async function streamStoreFile(readStream, { signal, onBytes }) {
-    let crc = 0xffffffff;
+    let crc = 0;
     const hash = crypto.createHash('sha256');
     let uncompressedSize = 0n;
 
@@ -631,7 +605,7 @@ function createZip64Writer(outputStream, options = {}) {
     try {
       for await (const chunk of readStream) {
         checkAborted(signal);
-        crc = crc32Update(crc, chunk);
+        crc = zlib.crc32(chunk, crc);
         hash.update(chunk);
         uncompressedSize += BigInt(chunk.length);
         await writeChunk(chunk, signal);
@@ -649,7 +623,7 @@ function createZip64Writer(outputStream, options = {}) {
     }
 
     return {
-      crc32Value: (crc ^ 0xffffffff) >>> 0,
+      crc32Value: crc,
       sha256: hash.digest('hex'),
       uncompressedSize,
       compressedSize: uncompressedSize,
@@ -864,8 +838,6 @@ module.exports = {
   SOURCE_UNREADABLE,
   toSourceReadError,
   createZip64Writer,
-  crc32,
-  crc32Update,
   normalizeZipEntryName,
   shouldCompressEntry,
   toDosDateTime,

@@ -5,13 +5,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const { Writable } = require('node:stream');
 const { execFileSync } = require('node:child_process');
 
 const {
   createZip64Writer,
-  crc32,
   normalizeZipEntryName,
   shouldCompressEntry,
   buildCentralDirectoryHeader,
@@ -132,7 +132,7 @@ test('streams STORE and DEFLATE entries with UTF-8 names, accurate CRC32/SHA-256
   assert.equal(streamedOpusBytes, opusBytes.length);
   assert.equal(opusResult.sizeBytes, opusBytes.length);
   assert.equal(opusResult.compressedSizeBytes, opusBytes.length);
-  assert.equal(opusResult.crc32, crc32(opusBytes));
+  assert.equal(opusResult.crc32, zlib.crc32(opusBytes));
   assert.equal(opusResult.sha256, crypto.createHash('sha256').update(opusBytes).digest('hex'));
 
   assert.equal(mdResult.sizeBytes, Buffer.byteLength(mdText, 'utf8'));
