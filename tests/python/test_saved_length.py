@@ -4,12 +4,15 @@ the captured audio. Every test here runs the real FFmpeg.
 
 from __future__ import annotations
 
+import json
+import os
 import shutil
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+import backend.audio.capture_tracks as capture_tracks
 import backend.audio.compressor as compressor
 import backend.audio.streaming_post_processor as spp
 from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_FILENAME
@@ -174,3 +177,86 @@ def test_recovery_still_takes_a_slightly_short_file_that_was_marked_complete(tmp
     saved = write_opus(tmp_path, 118).read_bytes()
     assert recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)["success"]
     assert (tmp_path / "meeting.opus").read_bytes() == saved
+
+
+# --- a track whose last bytes never reached the disk -----------------------------------------------
+
+
+def cut_segment(session: Path, name: str, missing_bytes: int) -> None:
+    segment = session / name
+    os.truncate(segment, segment.stat().st_size - missing_bytes)
+
+
+@pytest.mark.parametrize("missing_bytes", [4096, 4095, 5 * 48000 * 2])
+def test_recovery_saves_what_is_there_when_the_end_of_the_last_segment_is_missing(tmp_path, missing_bytes, capsys):
+    session = build_capture(tmp_path, 20 * 48000)
+    cut_segment(session, "mic_0000.pcm.part", missing_bytes)
+    there = (20 * 48000 * 2 - missing_bytes) // 2 / 48000
+    result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
+    assert result["success"], result
+    assert result["recovered"][0]["duration"] == pytest.approx(there, abs=1e-6)
+    assert file_length(tmp_path / "meeting.opus") == pytest.approx(there, abs=0.05)
+    assert "missing at the end of the mic track" in capsys.readouterr().err
+    assert not session.exists()
+
+
+def test_recovery_can_be_repeated_when_it_stopped_after_saving_a_short_track(tmp_path, monkeypatch):
+    session = build_capture(tmp_path, 20 * 48000)
+    cut_segment(session, "mic_0000.pcm.part", 4 * 48000 * 2)
+
+    def killed(_coordinator):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(spp, "_cleanup_finalized_session", killed)
+        with pytest.raises(KeyboardInterrupt):
+            recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
+    result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
+    assert result["success"], result
+    assert file_length(tmp_path / "meeting.opus") == pytest.approx(16, abs=0.05)
+
+
+def test_more_than_five_missing_seconds_still_fail_the_recovery(tmp_path):
+    session = build_capture(tmp_path, 20 * 48000)
+    cut_segment(session, "mic_0000.pcm.part", 5 * 48000 * 2 + 2)
+    manifest = (session / MANIFEST_FILENAME).read_text(encoding="utf-8")
+    result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
+    assert "short of committed frames" in result["failed"][0]["message"]
+    assert (session / "mic_0000.pcm.part").is_file()
+    after = json.loads((session / MANIFEST_FILENAME).read_text(encoding="utf-8"))
+    assert after["tracks"] == json.loads(manifest)["tracks"]
+
+
+def test_a_stop_never_accepts_a_short_track(tmp_path):
+    session = build_capture(tmp_path, 20 * 48000)
+    cut_segment(session, "mic_0000.pcm.part", 4096)
+    with pytest.raises(spp.FinalizationError, match="short of committed frames"):
+        finalize(tmp_path, session)
+    assert (session / "mic_0000.pcm.part").is_file()
+
+
+@pytest.mark.parametrize("damage", ["short middle", "missing middle", "short last", "empty last", "missing last"])
+def test_only_the_last_of_several_segments_may_be_short(tmp_path, monkeypatch, damage):
+    """Audio behind a short segment in the middle would move, so that still fails."""
+    segment_bytes = 6 * 48000 * 2
+    monkeypatch.setattr(capture_tracks, "DEFAULT_SEGMENT_BYTES", segment_bytes)
+    session = build_capture(tmp_path, 14 * 48000)
+    raw = (session / "mic_0000.pcm.part").read_bytes()
+    names = [f"mic_{index:04d}.pcm.part" for index in range(3)]
+    for index, name in enumerate(names):
+        (session / name).write_bytes(raw[index * segment_bytes:(index + 1) * segment_bytes])
+    manifest = session / MANIFEST_FILENAME
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data["tracks"]["mic"]["segments"] = names
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    hurt = names[1] if "middle" in damage else names[2]
+    if "missing" in damage:
+        (session / hurt).unlink()
+    else:
+        cut_segment(session, hurt, (session / hurt).stat().st_size if "empty" in damage else 4096)
+    result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
+    assert result["success"] is ("last" in damage), result
+    assert session.exists() is ("middle" in damage)
+    if "last" in damage:
+        assert result["recovered"][0]["duration"] == pytest.approx(14 - 2048 / 48000 if "short" in damage else 12)

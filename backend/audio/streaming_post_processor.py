@@ -53,6 +53,7 @@ from .capture_tracks import (  # noqa: F401 - some names are only imported from 
     _profile_requires_native_48k,
     _read_float32_stereo_chunk,
     _write_float32_chunk,
+    frames_without_lost_tail,
 )
 from .compressor import compress_and_report
 from .constants import (
@@ -906,6 +907,20 @@ def _finish_completed_capture(
     return None
 
 
+def _accept_lost_tails(coordinator: CaptureManifestCoordinator) -> None:
+    """Count only the frames that reached the disk, so that a power cut does not cost the rest.
+
+    The manifest is changed, because the expected length of the finished file comes from it.
+    """
+    for name, track in coordinator.to_dict()["tracks"].items():
+        frames = frames_without_lost_tail(coordinator.session_dir, track)
+        if frames is None:
+            continue
+        missing = (track["committedFrames"] - frames) / track["sampleRate"]
+        print(f"Recovering without {missing:.3f} s missing at the end of the {name} track", file=sys.stderr)
+        coordinator.commit_track(name, track["segments"], frames)
+
+
 def _normalize_capture_tracks(
     coordinator: CaptureManifestCoordinator,
     settings: _FinalizeSettings,
@@ -1353,6 +1368,9 @@ def finalize_capture(
             return completed
 
         coordinator.set_state("finalizing")
+        if recovered:
+            _accept_lost_tails(coordinator)
+            data["tracks"] = coordinator.to_dict()["tracks"]
         settled = settle_recovered_mix(coordinator.session_dir, data) if recovered else {}
         if settled:
             coordinator.write_mix_settings(**settled)

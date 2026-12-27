@@ -266,10 +266,22 @@ def test_a_desktop_track_whose_writer_failed_is_left_out_but_kept(tmp_path):
 
 
 def test_a_desktop_track_that_cannot_be_read_never_costs_the_microphone(tmp_path):
-    session = crashed_capture(tmp_path)
+    session = crashed_capture(tmp_path, mic_seconds=10.0)
     segment = session / "desktop_0000.pcm.part"
     segment.write_bytes(segment.read_bytes()[: RATE * 8])
     assert_kept(tmp_path, session, recover_capture(tmp_path, session))
+
+
+def test_a_desktop_track_that_lacks_its_last_moment_still_goes_into_the_file(tmp_path):
+    """After a power cut both tracks can lack their last bytes."""
+    session = crashed_capture(tmp_path)
+    for name in ("mic", "desktop"):
+        segment = session / f"{name}_0000.pcm.part"
+        segment.write_bytes(segment.read_bytes()[:-4096])
+    recovered = recover_capture(tmp_path, session)
+    assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) is not None
+    assert recovered["duration"] == pytest.approx(4.0, abs=0.05)
+    assert not session.exists()
 
 
 def test_a_microphone_track_that_cannot_be_read_still_fails_the_recovery(tmp_path):

@@ -27,6 +27,7 @@ from .processor import (
     downmix_macos_frames_to_stereo,
     downmix_windows_frames_to_stereo,
 )
+from .track_spool import DEFAULT_SEGMENT_BYTES, frame_byte_size
 
 PathLike = Union[str, Path]
 
@@ -191,6 +192,38 @@ class TrackFrameReader:
             self._opened_path = path
             return handle
         return None
+
+
+# A power cut can lose the last audio bytes although the manifest that counts them is on the disk.
+_LOST_TAIL_LIMIT_S = 5.0
+
+
+def frames_without_lost_tail(session_dir: Path, track: Dict[str, Any]) -> Optional[int]:
+    """How many frames a track holds when only the end of its last segment is missing, else None.
+
+    None also stands for a whole track, for more than a few missing seconds, and for any fault in an
+    earlier segment: the audio behind that one would move.
+    """
+    committed = int(track.get("committedFrames") or 0)
+    segments = track.get("segments") or []
+    if committed <= 0 or not segments:
+        return None
+    frame_bytes = frame_byte_size(int(track["channels"]), str(track["dtype"]))
+    full_segment = DEFAULT_SEGMENT_BYTES // frame_bytes * frame_bytes
+    try:
+        if any((session_dir / name).stat().st_size != full_segment for name in segments[:-1]):
+            return None
+        try:
+            last_bytes = (session_dir / segments[-1]).stat().st_size
+        except FileNotFoundError:
+            last_bytes = 0
+    except OSError:
+        return None
+    frames = (full_segment * (len(segments) - 1) + last_bytes) // frame_bytes
+    missing = committed - frames
+    if frames <= 0 or missing <= 0 or missing > _LOST_TAIL_LIMIT_S * int(track["sampleRate"]):
+        return None
+    return frames
 
 
 def _int16_frames_to_float(frames: np.ndarray) -> np.ndarray:
