@@ -186,37 +186,11 @@ async function cancelDownloadFromIndicator(id) {
       return;
     }
 
-    if (entry.source === 'diarization') {
-      const previousMessage = aiAddonDownloadState.diarization?.message || '';
-      if (typeof setAiAddonProgressState === 'function') {
-        setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and removing partial files…' });
-      }
-      const result = typeof window.electronAPI?.cancelDiarizationSetup === 'function'
-        ? await window.electronAPI.cancelDiarizationSetup()
-        : null;
-      if (!result || !result.canceled) {
-        if (typeof setAiAddonProgressState === 'function' && aiAddonDownloadState.diarization?.cancelling) {
-          setAiAddonProgressState('diarization', { cancelling: false, message: previousMessage });
-        }
-        await hydrateActiveDownloadsIndicator();
-      }
-      return;
-    }
-
-    if (entry.source === 'summary') {
-      const previousMessage = aiAddonDownloadState.summary?.message || '';
-      if (typeof setAiAddonProgressState === 'function') {
-        setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and removing partial files…' });
-      }
-      const result = typeof window.electronAPI?.cancelSummaryModelSetup === 'function'
-        ? await window.electronAPI.cancelSummaryModelSetup()
-        : null;
-      if (!result || !result.canceled) {
-        if (typeof setAiAddonProgressState === 'function' && aiAddonDownloadState.summary?.cancelling) {
-          setAiAddonProgressState('summary', { cancelling: false, message: previousMessage });
-        }
-        await hydrateActiveDownloadsIndicator();
-      }
+    if (entry.source === 'diarization' || entry.source === 'summary') {
+      const requestCancel = entry.source === 'summary'
+        ? () => window.electronAPI.cancelSummaryModelSetup()
+        : () => window.electronAPI.cancelDiarizationSetup();
+      if (!await cancelAiAddonSetup(entry.source, requestCancel)) await hydrateActiveDownloadsIndicator();
       return;
     }
 

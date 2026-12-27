@@ -304,6 +304,8 @@ function registerEngineSetupIpc(ipcMain, context) {
     return null;
   }
 
+  const SPEECH_ENGINE_BUSY_MESSAGE = 'A transcription engine setup or check is already in progress. Wait for that to finish, then try again.';
+
   // Setup and validation share the staging area, the device probe and the installed files, so only one
   // runs at a time. The refusal sends no progress event: the running operation owns that channel.
   function rejectConcurrentParakeetOperation() {
@@ -311,7 +313,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     return {
       ok: false,
       code: 'PARAKEET_SETUP_BUSY',
-      message: 'Parakeet is already being set up or checked. Wait for that to finish, then try again.',
+      message: SPEECH_ENGINE_BUSY_MESSAGE,
     };
   }
 
@@ -383,7 +385,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       ok: false,
       engine: ENGINE_QWEN3_ASR,
       code: 'QWEN3_ASR_SETUP_BUSY',
-      message: 'A transcription engine setup or check is already in progress. Wait for that to finish, then try again.',
+      message: SPEECH_ENGINE_BUSY_MESSAGE,
     };
   }
 

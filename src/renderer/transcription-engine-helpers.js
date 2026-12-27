@@ -569,6 +569,8 @@
       const fmt = typeof formatBytes === 'function' ? formatBytes : formatBytesFallback;
       const sourceStatus = status && typeof status === 'object' ? status : null;
       const isChecking = !sourceStatus || String(sourceStatus.status || '').toLowerCase() === 'checking';
+      // A failed status check: nothing is known about the models, so nothing is offered but another check.
+      const isUnknown = String((sourceStatus && sourceStatus.status) || '').toLowerCase() === 'unknown';
       const supported = sourceStatus ? sourceStatus.supported !== false && String(sourceStatus.status || '').toLowerCase() !== 'unsupported' : true;
       const unsupportedMessage = !supported
         ? String(sourceStatus.message || 'Qwen3-ASR can’t run on this device.')
@@ -593,7 +595,7 @@
           ? 'unsupported'
           : (isChecking ? 'checking' : String((fit && fit.status) || 'fits').toLowerCase());
         const hardBlocked = Boolean(!supported || fitStatus === 'needs_more_memory' || (fit && fit.hardBlocked === true));
-        const isRecommended = Boolean(supported && !isChecking && !hardBlocked && fitStatus === 'fits' && id === recommendedModelId);
+        const isRecommended = Boolean(supported && !isChecking && !isUnknown && !hardBlocked && fitStatus === 'fits' && id === recommendedModelId);
 
         let fitBadge = '';
         let fitBadgeTone = '';
@@ -643,6 +645,8 @@
           state = 'repair-required';
         } else if (hardBlocked) {
           state = 'blocked';
+        } else if (isUnknown) {
+          state = 'unknown';
         }
 
         const isBusy = ACTIVE_SETUP_STATES.has(state) || state === 'removing';
@@ -679,7 +683,7 @@
           metaLine = `${fmt(modelBytes)} on this device · ${deviceLabel}`;
         } else if (ready) {
           metaLine = `Ready on this device · ${deviceLabel}`;
-        } else if (downloadFacts || (supported && !isChecking && !hardBlocked)) {
+        } else if (downloadFacts || (supported && !isChecking && !isUnknown && !hardBlocked)) {
           const view = downloadFactsHelpers().describeDownloadFacts(downloadFacts);
           // The row shows each source and its licence on a line of its own (white-space: pre-line).
           metaLine = [`${view.total.text} · ${meta.description}`, ...view.sources].join('\n');
@@ -780,6 +784,8 @@
               disabled: otherBusy,
             });
           }
+        } else if (state === 'unknown') {
+          actions.push({ id: 'recheck', label: 'Check again', variant: 'secondary', disabled: otherBusy });
         } else {
           actions.push({
             id: 'download',

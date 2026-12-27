@@ -1083,9 +1083,9 @@ test('hydrateActiveDownloadsSnapshot restores Qwen3-ASR downloads by source, fea
     ],
   }, { now: 1200 });
 
-  // Stale previous qwen3-asr entry is reconciled away
-  assert.equal(state.entries['qwen3-asr'], undefined);
-  entry = state.entries['qwen3-asr-1.7b'];
+  // One entry for the engine, like the live events have, so an event never adds a second row.
+  assert.deepEqual(Object.keys(state.entries), ['qwen3-asr']);
+  entry = state.entries['qwen3-asr'];
   assert.ok(entry);
   assert.equal(entry.engine, 'qwen3-asr');
   assert.equal(entry.label, 'Qwen3-ASR 1.7B');

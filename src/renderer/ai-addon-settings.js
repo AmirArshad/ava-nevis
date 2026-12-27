@@ -752,12 +752,32 @@ function updateAiAddonSettings(status) {
   }
 }
 
+/** Asks main to stop a set-up. When it is too late or fails, the card shows again what it showed before. */
+async function cancelAiAddonSetup(feature, requestCancel) {
+  const previousMessage = aiAddonDownloadState[feature]?.message || '';
+  setAiAddonProgressState(feature, { cancelling: true, message: 'Cancelling and removing partial files…' });
+  let canceled = false;
+  try {
+    canceled = Boolean((await requestCancel())?.canceled);
+  } finally {
+    const state = aiAddonDownloadState[feature];
+    if (!canceled && state?.cancelling && !state.terminal) {
+      setAiAddonProgressState(feature, { cancelling: false, message: previousMessage });
+    }
+  }
+  return canceled;
+}
+
 async function refreshAiAddonSettings() {
   if (aiAddonStatusRefreshPromise) {
     return aiAddonStatusRefreshPromise;
   }
 
   const generation = summaryDeviceCheckGeneration;
+  // A set-up or removal starts a new read while this one runs. The newest read is the one that counts.
+  refreshAiAddonSettings._epoch = (refreshAiAddonSettings._epoch || 0) + 1;
+  const epoch = refreshAiAddonSettings._epoch;
+  const isReplaced = () => epoch !== refreshAiAddonSettings._epoch;
   aiAddonStatusRefreshPromise = (async () => {
     try {
       if (typeof getCachedDistributionMode === 'function') {
@@ -765,6 +785,7 @@ async function refreshAiAddonSettings() {
       }
       const status = await window.electronAPI.getAiAddonStatus({ includeStorageSizes: false });
       if (generation !== summaryDeviceCheckGeneration) return null;
+      if (isReplaced()) return aiAddonStatusRefreshPromise || aiAddonStatusSnapshot;
       aiAddonStatusSnapshot = status;
       updateAiAddonSettings(status);
       updateHomeAiAddonCTA(status);
@@ -778,6 +799,7 @@ async function refreshAiAddonSettings() {
       return status;
     } catch (error) {
       if (generation !== summaryDeviceCheckGeneration) return null;
+      if (isReplaced()) return aiAddonStatusRefreshPromise || aiAddonStatusSnapshot;
       if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(null);
       addLog(`Failed to check AI add-ons: ${error.message}`, 'error');
       setStatusBadge(document.getElementById('ai-addons-status-badge'), 'error');
@@ -788,7 +810,7 @@ async function refreshAiAddonSettings() {
       }
       return null;
     } finally {
-      if (generation === summaryDeviceCheckGeneration) aiAddonStatusRefreshPromise = null;
+      if (generation === summaryDeviceCheckGeneration && !isReplaced()) aiAddonStatusRefreshPromise = null;
     }
   })();
 
@@ -802,6 +824,7 @@ async function refreshHomeAiAddonPrompt() {
       await getCachedDistributionMode();
     }
     const isParakeetBusy = typeof parakeetEngineSettingsBusy !== 'undefined' && Boolean(parakeetEngineSettingsBusy);
+    const parakeetEpoch = refreshTranscriptionEngineStatus._epoch;
     const parakeetPromise = (
       typeof window !== 'undefined'
       && window.electronAPI
@@ -824,6 +847,9 @@ async function refreshHomeAiAddonPrompt() {
       && typeof nextParakeetStatus.status === 'string'
       && typeof parakeetEngineStatus !== 'undefined'
       && !isParakeetBusy
+      // Settings may have asked for another device meanwhile, or started a set-up.
+      && !parakeetEngineSettingsBusy
+      && parakeetEpoch === refreshTranscriptionEngineStatus._epoch
     ) {
       parakeetEngineStatus = nextParakeetStatus;
     }
@@ -1064,22 +1090,11 @@ function setupAiAddonSettingsListeners() {
   }
 
   async function cancelDiarizationSetup() {
-    const previousMessage = aiAddonDownloadState.diarization?.message || '';
-    const restoreProgress = () => {
-      if (!aiAddonDownloadState.diarization?.terminal && aiAddonDownloadState.diarization?.cancelling) {
-        setAiAddonProgressState('diarization', { cancelling: false, message: previousMessage });
-      }
-    };
-    setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and removing partial files…' });
     try {
-      const result = await window.electronAPI.cancelDiarizationSetup();
-      if (!result || !result.canceled) {
-        restoreProgress();
-      }
+      await cancelAiAddonSetup('diarization', () => window.electronAPI.cancelDiarizationSetup());
     } catch (error) {
       addLog(`Failed to cancel Speaker Identification setup: ${error.message}`, 'error');
       appendAiAddonLog(`ERROR: ${error.message}`);
-      restoreProgress();
     }
   }
 
@@ -1143,16 +1158,11 @@ function setupAiAddonSettingsListeners() {
 
   if (cancelSummaryBtn) {
     cancelSummaryBtn.addEventListener('click', async () => {
-      setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and removing partial files…' });
       try {
-        const result = await window.electronAPI.cancelSummaryModelSetup();
-        if (!result || !result.canceled) {
-          setAiAddonProgressState('summary', { active: false, cancelling: false, terminal: false, error: false });
-        }
+        await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
       } catch (error) {
         addLog(`Failed to cancel Summaries & Chat setup: ${error.message}`, 'error');
         appendAiAddonLog(`ERROR: ${error.message}`);
-        setAiAddonProgressState('summary', { cancelling: false });
       }
     });
   }

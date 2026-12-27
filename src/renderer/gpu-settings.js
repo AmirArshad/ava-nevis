@@ -729,6 +729,8 @@ async function uninstallGPUAcceleration() {
     );
   } catch (error) {
     console.error('Uninstall failed:', error);
+    // The badge still says that the removal runs, and a part of it may have happened.
+    await checkGPUStatus();
     if (isGpuRuntimeActionBusyError(error)) {
       alert(formatGpuRuntimeBusyAlertMessage(error));
     } else {

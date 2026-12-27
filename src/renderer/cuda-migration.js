@@ -102,7 +102,9 @@ function getCurrentCudaMigrationActivityBlocker() {
     summaryGenerating: Boolean(summaryGenerationMeetingId),
     chatAnswering: Boolean(chatState.sending),
     modelStatus: chatState.modelState?.status || '',
-    setupActive: Boolean(parakeetEngineSettingsBusy)
+    // Main sets up one speech engine at a time, also one that this window did not start.
+    setupActive: Boolean(parakeetEngineSettingsBusy || qwenEngineSettingsBusy)
+      || Boolean(!cudaMigrationUiState.busy && getUntrackedParakeetSetup())
       || isSetupActive(aiAddonDownloadState.summary)
       || isSetupActive(aiAddonDownloadState.diarization),
   });

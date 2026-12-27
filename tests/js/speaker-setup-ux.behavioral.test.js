@@ -350,6 +350,8 @@ function createSpeakerSetupContext({
     },
   };
 
+  context.refreshTranscriptionEngineStatus = () => {};
+  context.parakeetEngineSettingsBusy = false;
   vm.createContext(context);
   const sources = [
     extractBalancedSource(appSource, 'function findMeetingById('),
@@ -373,6 +375,7 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'function setAiAddonControlsDisabled(disabled) {'),
     extractBalancedSource(appSource, 'function applyAiAddonButtonState('),
     extractBalancedSource(appSource, 'function updateAiAddonSettings(status) {'),
+    extractBalancedSource(appSource, 'async function cancelAiAddonSetup('),
     extractBalancedSource(appSource, 'async function refreshAiAddonSettings() {'),
     extractBalancedSource(appSource, 'async function refreshHomeAiAddonPrompt() {'),
     extractBalancedSource(appSource, 'async function withAiAddonAction('),

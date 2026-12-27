@@ -188,6 +188,7 @@ function formatSummaryModelStateBadge(model, { activeModel, progress, removalInc
     if (progress.cancelling) return { text: 'Cancelling…', tone: 'working' };
     if (progress.terminal && progress.error) return { text: 'Setup failed', tone: 'error' };
     if (progress.terminal && /ready/i.test(progress.message || '')) return { text: 'Ready', tone: 'ready' };
+    if (progress.terminal) return { text: 'Cancelled', tone: '' };
     if (/validat|check/i.test(progress.message || '')) return { text: 'Checking setup…', tone: 'working' };
     if (/extract/i.test(progress.message || '')) return { text: 'Installing…', tone: 'working' };
     if (/download/i.test(progress.message || '')) return { text: 'Downloading…', tone: 'working' };
@@ -224,11 +225,9 @@ function createSummaryCardCancelButton() {
   cancel.className = 'btn btn-small btn-secondary summary-library-cancel-btn';
   cancel.textContent = 'Cancel setup';
   cancel.addEventListener('click', async () => {
-    setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and removing partial files…' });
     try {
-      await window.electronAPI.cancelSummaryModelSetup();
+      await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
     } catch (error) {
-      setAiAddonProgressState('summary', { cancelling: false, message: error.message || 'Could not cancel setup.' });
       showAppToast(error.message || 'Could not cancel setup.', 'error');
     }
   });

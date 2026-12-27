@@ -2,14 +2,16 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = factory(
       require('./history-detail-helpers'),
+      () => require('./download-facts-helpers'),
     );
     return;
   }
 
   root.aiAddonUiHelpers = factory(
     root.historyDetailHelpers,
+    () => root.downloadFactsHelpers,
   );
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildAiAddonUiHelpers(historyDetailHelpers) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildAiAddonUiHelpers(historyDetailHelpers, getDownloadFactsHelpers) {
   const {
     buildAiAddonGpuGuidance,
     getDiarizationHardwareRequirement,
@@ -74,7 +76,9 @@
     const acceleration = feature && feature.availability && feature.availability.acceleration;
     const sizeLabel = getDiarizationDownloadSizeLabel(feature, { platform, fallbackDefault: true });
     const requirement = getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild });
-    return `Download Speaker Identification (${sizeLabel})?\n\nRequires ${requirement}.\n\nExisting recordings, transcripts, and speaker names remain untouched.`;
+    const { sources } = getDownloadFactsHelpers().describeDownloadFacts(feature?.storage?.downloadFacts);
+    const origin = sources.length ? `Source and license:\n${sources.join('\n')}\n\n` : '';
+    return `Download Speaker Identification (${sizeLabel})?\n\n${origin}Requires ${requirement}.\n\nExisting recordings, transcripts, and speaker names remain untouched.`;
   }
 
   function formatBytesCompact(bytes) {

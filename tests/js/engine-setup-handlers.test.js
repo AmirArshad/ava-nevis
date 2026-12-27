@@ -103,7 +103,7 @@ test('set-up and validation refuse a stranger, Quit, Store builds and a second o
         message: 'A transcription engine setup or check is already in progress. Wait for that to finish, then try again.' }],
       ['parakeet', false, (h) => h.job.quit(), { ok: false, code: 'QUIT_IN_PROGRESS', message: `Parakeet ${word} was skipped because the app is quitting.` }],
       ['parakeet', false, (h) => h.controllers.set('other', {}), { ok: false, code: 'PARAKEET_SETUP_BUSY',
-        message: 'Parakeet is already being set up or checked. Wait for that to finish, then try again.' }],
+        message: 'A transcription engine setup or check is already in progress. Wait for that to finish, then try again.' }],
       ['whisper', false, () => {}, { ok: false, code: 'UNKNOWN_ENGINE', message: 'Unknown transcription engine.' }],
     ]) {
       const harness = createHandlers({ store });

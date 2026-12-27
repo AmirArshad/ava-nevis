@@ -304,18 +304,10 @@ async function startOnboardingDiarizationSetup() {
 }
 
 async function cancelOnboardingDiarizationSetup() {
-  const prevMsg = aiAddonDownloadState.diarization?.message || '';
-  setAiAddonProgressState('diarization', { cancelling: true, message: 'Cancelling and removing partial files…' });
   try {
-    const result = await window.electronAPI.cancelDiarizationSetup();
-    if (!result || !result.canceled) {
-      if (!aiAddonDownloadState.diarization?.terminal) {
-        setAiAddonProgressState('diarization', { cancelling: false, message: prevMsg });
-      }
-    }
+    await cancelAiAddonSetup('diarization', () => window.electronAPI.cancelDiarizationSetup());
   } catch (error) {
     addLog(`Failed to cancel Speaker Identification setup: ${error.message}`, 'error');
-    setAiAddonProgressState('diarization', { cancelling: false, message: prevMsg });
   }
 }
 
@@ -368,15 +360,10 @@ async function startOnboardingSummarySetup() {
 }
 
 async function cancelOnboardingSummarySetup() {
-  setAiAddonProgressState('summary', { cancelling: true, message: 'Cancelling and removing partial files…' });
   try {
-    const result = await window.electronAPI.cancelSummaryModelSetup();
-    if (!result || !result.canceled) {
-      setAiAddonProgressState('summary', { active: false, cancelling: false, terminal: false, error: false });
-    }
+    await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
   } catch (error) {
     addLog(`Failed to cancel Summaries & Chat setup: ${error.message}`, 'error');
-    setAiAddonProgressState('summary', { cancelling: false });
   }
 }
 

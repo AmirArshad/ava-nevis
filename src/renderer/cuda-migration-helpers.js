@@ -843,23 +843,27 @@
     const keepsWorking = canRun && legacyStillRuns && hasSummaryUpgradeLeft(plan)
       ? 'Summaries & Chat models that are not upgraded keep working on CUDA 12. '
       : '';
+    // Only Linux has a button that removes the older runtime.
+    const otherButtons = detection.platform === 'linux'
+      ? 'the separate Repair and "Uninstall GPU libraries" buttons in Settings'
+      : 'the separate Repair buttons in Settings';
     let feedback = null;
     if (outcomeStatus === 'failed') {
       const label = (outcome.failedStep && outcome.failedStep.label) || 'Upgrade step';
       const detail = String(outcome.errorMessage || 'An unexpected error occurred.').trim().replace(/\.+$/, '');
       feedback = {
         tone: 'is-error',
-        text: `Upgrade stopped at "${label}": ${detail}. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
+        text: `Upgrade stopped at "${label}": ${detail}. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} ${otherButtons}.`,
       };
     } else if (outcomeStatus === 'cancelled') {
       feedback = {
         tone: '',
-        text: `Upgrade cancelled. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} the separate Repair and Uninstall buttons in Settings.`,
+        text: `Upgrade cancelled. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} ${otherButtons}.`,
       };
     } else if (outcomeStatus === 'completed') {
       const upgradedNow = listUpgradedComponents(outcome.completedSteps);
       feedback = canRun
-        ? { tone: 'is-error', text: 'The upgrade finished, but the components below still use CUDA 12. Run it again, or use the separate Repair and Uninstall buttons in Settings.' }
+        ? { tone: 'is-error', text: `The upgrade finished, but the components below still use CUDA 12. Run it again, or use ${otherButtons}.` }
         : { tone: 'is-success', text: `CUDA 13 upgrade complete${upgradedNow.length > 0 ? ` for ${upgradedNow.join(', ')}` : ''}. The components listed below still use CUDA 12.` };
     }
 

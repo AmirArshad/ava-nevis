@@ -33,6 +33,10 @@ const requireSetupSuccessSource = source.slice(
   source.indexOf('function requireAiAddonSetupSuccess('),
   source.indexOf('async function withAiAddonSetupAction('),
 );
+const cancelSetupSource = source.slice(
+  source.indexOf('async function cancelAiAddonSetup('),
+  source.indexOf('async function refreshAiAddonSettings('),
+);
 const setupOutcomeGlobals = { getIpcErrorMessage, isSetupCancelError, resolveAiAddonSetupOutcome };
 
 // Same shape as main's setup-summary-model result: the add-on status, with the outcome of this run on it.
@@ -240,7 +244,8 @@ test('active setup card shows progress and cancellation only until terminal stat
   const document = { createElement: (tag) => { const e = makeElement(tag); elements.push(e); return e; }, getElementById: (id) => id === 'summary-model-library' ? container : null };
   let cancelled = 0;
   const state = { active: true, terminal: false, cancelling: false, modelId: 'a', percent: 45, message: 'Downloading' };
-  const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: state }, chatState: { modelState: {} }, formatBytes: (n) => `${n} bytes`, setAiAddonProgressState: (_feature, patch) => Object.assign(state, patch), window: { electronAPI: { cancelSummaryModelSetup: async () => { cancelled += 1; } } } });
+  const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: state }, chatState: { modelState: {} }, formatBytes: (n) => `${n} bytes`, setAiAddonProgressState: (_feature, patch) => Object.assign(state, patch), window: { electronAPI: { cancelSummaryModelSetup: async () => { cancelled += 1; return { canceled: true }; } } } });
+  vm.runInContext(cancelSetupSource, ctx);
   vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   const library = { models: [{ modelId: 'a', modelName: 'A', status: 'notConfigured', fit: { status: 'unknown' } }] };
   ctx.renderSummaryModelLibrary(library);
@@ -1244,7 +1249,7 @@ function createLibraryLifecycleHarness(overrides = {}) {
       electronAPI: {
         setupSummaryModel: async ({ modelId }) => makeSummaryStatus({ modelId }),
         validateSummaryModel: async () => {},
-        cancelSummaryModelSetup: async () => {},
+        cancelSummaryModelSetup: async () => ({ canceled: true }),
         ...overrides.electronAPI,
       },
     },

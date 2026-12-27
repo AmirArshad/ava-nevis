@@ -1283,6 +1283,8 @@ function createCudaMigrationRendererHarness(overrides = {}) {
     transcriptionQueueState: { busyCount: 0 },
     summaryGenerationMeetingId: null,
     parakeetEngineSettingsBusy: false,
+    qwenEngineSettingsBusy: false,
+    getUntrackedParakeetSetup: () => null,
     parakeetEngineOperation: null,
     downloadsIndicatorState: { entries: {} },
     aiAddonDownloadState: { summary: {}, diarization: {} },
@@ -1511,7 +1513,8 @@ test('renderer behavioral: partial failure leaves clear step error and one pinne
   assert.equal(harness.elements['cuda-migration-card'].hidden, false);
   assert.match(harness.elements['cuda-migration-feedback'].textContent, /Model One/);
   assert.match(harness.elements['cuda-migration-feedback'].textContent, /Disk full/);
-  assert.match(harness.elements['cuda-migration-feedback'].textContent, /Repair and Uninstall/i);
+  // Windows has no button that removes the older runtime.
+  assert.match(harness.elements['cuda-migration-feedback'].textContent, /the separate Repair buttons in Settings/);
 
   // The failure stays pinned after every post-run refresh, as one entry naming the failed step.
   let view = harness.getDownloadsView();
@@ -1674,7 +1677,7 @@ test('renderer behavioral: failure keeps completed work, then Retry previews and
 
   assert.equal(harness.part('badge').textContent, 'Upgrade stopped');
   assert.match(harness.part('feedback').textContent, /Not enough disk space\. 1 of 5 steps finished/);
-  assert.match(harness.part('feedback').textContent, /Repair and Uninstall/);
+  assert.match(harness.part('feedback').textContent, /separate Repair and "Uninstall GPU libraries" buttons/);
   assert.equal(harness.part('live').textContent, harness.part('feedback').textContent);
   assert.equal(harness.part('preview-intro').hidden, false);
   assert.deepEqual(harness.rows('remove-list').map(([label]) => label), [

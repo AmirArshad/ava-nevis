@@ -344,7 +344,7 @@ function updateQwen3AsrModelProgressInPlace(modelId) {
       }
     }
   }
-
+  renderQwen3AsrSettings._shown = JSON.stringify(view);
   return true;
 }
 
@@ -396,6 +396,10 @@ function renderQwen3AsrSettings() {
   const listEl = document.getElementById('qwen-model-list');
   const view = getQwen3AsrSettingsView();
   if (!listEl || !view) return;
+  // Events of other work draw this list too. New rows would take the focus from a button in it.
+  const shown = JSON.stringify(view);
+  if (renderQwen3AsrSettings._shown === shown) return;
+  renderQwen3AsrSettings._shown = shown;
 
   const unsupportedEl = document.getElementById('qwen-engine-unsupported');
   if (unsupportedEl) {
@@ -502,7 +506,9 @@ function renderQwen3AsrSettings() {
 }
 
 async function refreshQwen3AsrEngineStatus({ allowWhileBusy = false, includeStorage = true } = {}) {
-  if (qwenEngineSettingsBusy && !allowWhileBusy) return qwenEngineStatus;
+  // After a reload a download may run whose status this page never read. That first read still happens.
+  const skipWhileBusy = () => qwenEngineSettingsBusy && !allowWhileBusy && qwenEngineStatus !== null;
+  if (skipWhileBusy()) return qwenEngineStatus;
   refreshQwen3AsrEngineStatus._epoch = (refreshQwen3AsrEngineStatus._epoch || 0) + 1;
   const epoch = refreshQwen3AsrEngineStatus._epoch;
   let nextStatus = null;
@@ -519,11 +525,12 @@ async function refreshQwen3AsrEngineStatus({ allowWhileBusy = false, includeStor
     nextStatus = { engine: 'qwen3-asr', status: 'unknown', supported: true, models: [] };
     nextError = error?.message || 'Could not check Qwen3-ASR status.';
   }
-  if (epoch !== refreshQwen3AsrEngineStatus._epoch || (qwenEngineSettingsBusy && !allowWhileBusy)) {
+  if (epoch !== refreshQwen3AsrEngineStatus._epoch || skipWhileBusy()) {
     return qwenEngineStatus;
   }
   qwenEngineStatus = nextStatus;
-  if (nextError) {
+  // An error without a model is the one of an earlier status check.
+  if (nextError || !qwenEngineOperationErrorModelId) {
     qwenEngineOperationError = nextError;
     qwenEngineOperationErrorModelId = '';
   }
@@ -761,6 +768,8 @@ async function removeQwen3AsrModel(modelId) {
       qwenEngineOperationError = result.message || 'Could not remove Qwen3-ASR model.';
       qwenEngineOperationErrorModelId = normalizedModelId;
     } else {
+      const pinned = downloadsIndicatorState?.entries?.['qwen3-asr'];
+      if (pinned?.status === 'error' && pinned.modelId === normalizedModelId) removeGlobalDownloadEntry('qwen3-asr');
       const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
       addLog(`Qwen3-ASR ${meta.shortLabel} was removed from this device.`);
     }
@@ -1152,7 +1161,9 @@ function setupTranscriptionEngineSettings() {
     if (!btn || btn.disabled) return;
     const action = btn.dataset.qwenAction;
     const modelId = btn.dataset.modelId || 'qwen3-asr-0.6b';
-    if (action === 'download') {
+    if (action === 'recheck') {
+      void refreshQwen3AsrEngineStatus();
+    } else if (action === 'download') {
       void setupQwen3AsrModel(modelId, { repair: false });
     } else if (action === 'repair') {
       void setupQwen3AsrModel(modelId, { repair: true });

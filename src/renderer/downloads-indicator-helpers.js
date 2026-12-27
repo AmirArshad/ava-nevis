@@ -610,7 +610,8 @@
       }
       if (source === 'qwen3-asr') {
         if (isCheckOnly(item.operation)) continue;
-        const id = (typeof item.id === 'string' && item.id.trim()) ? item.id.trim() : 'qwen3-asr';
+        // Main names the model in its id. The live events use one entry for the engine.
+        const id = 'qwen3-asr';
         const modelId = (typeof item.modelId === 'string' && item.modelId.trim()) ? item.modelId.trim() : null;
         const operationId = (typeof item.operationId === 'string' && item.operationId.trim()) ? item.operationId.trim() : null;
         const operation = (typeof item.operation === 'string' && item.operation.trim())
