@@ -540,18 +540,23 @@ class DeviceManager:
             default_sink_name = getattr(server, "default_sink_name", None)
 
             default_input = None
-            default_source = next((source for source in sources if source.name == default_source_name), None)
-            if default_source is not None and not is_pulse_monitor_source(default_source):
+            # Only what the device list shows: with an unplugged port nothing would be selected there.
+            usable_sources = [
+                source for source in sources
+                if not is_pulse_monitor_source(source) and not is_pulse_endpoint_unavailable(source)
+            ]
+            default_source = next(
+                (source for source in usable_sources if source.name == default_source_name),
+                next(iter(usable_sources), None),
+            )
+            if default_source is not None:
                 default_input = format_pulse_source_id(default_source.name)
-            else:
-                for source in sources:
-                    if not is_pulse_monitor_source(source):
-                        default_input = format_pulse_source_id(source.name)
-                        break
 
             default_output = None
             default_sink = sinks.get(default_sink_name)
-            monitor_name = getattr(default_sink, "monitor_source_name", None) if default_sink is not None else None
+            monitor_name = None
+            if default_sink is not None and not is_pulse_endpoint_unavailable(default_sink):
+                monitor_name = getattr(default_sink, "monitor_source_name", None)
             if monitor_name:
                 default_output = format_pulse_monitor_id(monitor_name)
 

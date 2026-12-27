@@ -299,3 +299,23 @@ def test_linux_device_manager_omits_unavailable_hdmi_monitor(monkeypatch):
     assert output_ids == ['pulse-sink:analog']
     assert 'pulse-monitor:hdmi.monitor' not in loopback_ids
     assert 'pulse-sink:hdmi' not in output_ids
+
+
+@pytest.mark.parametrize('server_default', ['headset', None])
+def test_linux_defaults_are_devices_that_the_list_shows(monkeypatch, server_default):
+    _linux_flags(monkeypatch)
+    pulse = FakePulse(
+        sources=[
+            FakeSource('headset', 'Headset Jack', port_active=FakePort('no')),
+            FakeSource('hdmi.monitor', 'Monitor of HDMI', monitor_of_sink=1, monitor_of_sink_name='hdmi', channels=2),
+            FakeSource('usb_mic', 'USB Mic'),
+        ],
+        sinks=[FakeSink('hdmi', 'HDMI', 'hdmi.monitor', port_active=FakePort('no'))],
+        default_source=server_default,
+        default_sink='hdmi',
+    )
+    monkeypatch.setattr(device_manager, 'load_audio_backend', lambda: SimpleNamespace(Pulse=lambda name: pulse))
+    manager = device_manager.DeviceManager()
+    assert [item['id'] for item in manager.list_all_devices()['input_devices']] == ['pulse-source:usb_mic']
+    # No other output is guessed: its audio could be something that the user does not hear.
+    assert manager.get_default_devices() == {'default_input': 'pulse-source:usb_mic', 'default_output': None}
