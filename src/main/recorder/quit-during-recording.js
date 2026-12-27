@@ -217,6 +217,10 @@ function createQuitDuringRecording(context) {
           forceKillOnTimeout: false,
           timeoutMessage: 'Recorder stop is taking longer than expected.',
         });
+        // A recorder that answers that it saved nothing is a failed stop too. Without this the app would close without a word.
+        if (stopped.result?.success === false && !stopped.result.audioPath) {
+          throw Object.assign(new Error(stopped.result.message || 'The recording was not saved.'), { result: stopped.result });
+        }
 
         await finishQuitAfterRecordingSaved(stopped);
         return;

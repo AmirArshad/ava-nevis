@@ -99,6 +99,23 @@ test('a recorder that fails while the app quits leaves no recording on the scree
   }
 });
 
+test('a quit asks before it closes when the recorder answers that nothing was saved', async (t) => {
+  for (const [name, answer, quits] of [['keep the app open', 0, 0], ['quit anyway', 1, 1]]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const { h, dialogs, quit } = openQuit(t2, { answers: [answer] });
+      await h.record();
+      const done = quit();
+      await h.write({ success: false, code: 'CAPTURE_FINALIZE_FAILED', message: 'No space left on device' });
+      await h.close(1);
+      await done;
+      assert.equal(dialogs.length, 1);
+      assert.equal(h.log.filter((line) => line === 'app.quit').length, quits);
+      assert.deepEqual(h.payloads('recording-failed').map(({ code }) => code), quits ? [] : ['RECORDING_STOP_NO_AUDIO']);
+    });
+  }
+});
+
 test('the recording that a quit saves is named, also when a stop call waits for the same stop', async (t) => {
   for (const stopsFirst of [false, true]) {
     // eslint-disable-next-line no-await-in-loop
