@@ -334,7 +334,7 @@ select.device-select {
 }
 
 .history-layout {
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  grid-template-columns: 340px minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -358,23 +358,6 @@ select.device-select {
 
 .meeting-list {
   padding: 6px;
-}
-
-.meeting-item {
-  padding: 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r-xs);
-}
-
-.meeting-item:hover {
-  background: var(--surface-2);
-  border-color: var(--hairline-soft);
-}
-
-.meeting-item.selected,
-.meeting-item.checked {
-  background: var(--accent-soft);
-  border-color: rgba(var(--accent-rgb), 0.34);
 }
 
 .meeting-checkbox.checked {
@@ -463,6 +446,7 @@ select.device-select {
 #chat-thread-title,
 .settings-section > h2,
 .activity-row-title,
+.meeting-item-title,
 .history-transcript-text,
 #meeting-transcript.markdown-body > :is(h1, h2, h3, h4, h5, h6, p):not(.placeholder),
 #meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li),
@@ -476,6 +460,7 @@ select.device-select {
 #chat-thread-title:dir(rtl),
 .settings-section > h2:dir(rtl),
 .activity-row-title:dir(rtl),
+.meeting-item-title:dir(rtl),
 .history-transcript-text:dir(rtl),
 #meeting-transcript.markdown-body > :is(h1, h2, h3, h4, h5, h6, p):not(.placeholder):dir(rtl),
 #meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li):dir(rtl),
@@ -970,23 +955,6 @@ select.device-select {
   .import-audio-spinner { animation: none; }
   .import-audio-bar-fill { transition: none; }
   .import-audio-disclosure-chevron { transition: none; }
-}
-.meeting-item:focus-within .meeting-checkbox { opacity: 1; }
-.meeting-item .meeting-info { text-align: left; border: 0; padding: 0; background: transparent; cursor: pointer; }
-.activity-row { flex-wrap: wrap; }
-.activity-row-main { min-width: 140px; }
-
-/* ---- Phase 4.1: History Full-Text Search Snippets & Timestamp Jump ---- */
-.meeting-item-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.meeting-item .meeting-info {
-  width: 100%;
 }
 
 .meeting-item-snippet-row {

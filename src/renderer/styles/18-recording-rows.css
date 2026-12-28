@@ -1,0 +1,536 @@
+/* One recording, one line: the rows of Home and History, and the two columns of Home around them. */
+
+.home-recent {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.home-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-right: 1px solid var(--hairline-soft);
+}
+
+.home-recent > .home-recording {
+  border-left: 0;
+}
+
+.activity-header {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 44px;
+  padding: 0 18px;
+}
+
+.activity-header h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: normal;
+  color: var(--text-primary);
+}
+
+.activity-list {
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px;
+  overflow-y: auto;
+}
+
+/* The last row fades into the foot, which says that the list goes on. */
+.activity-list:not(.is-empty) {
+  -webkit-mask: linear-gradient(#000 calc(100% - 14px), transparent);
+  mask: linear-gradient(#000 calc(100% - 14px), transparent);
+}
+
+.activity-show-all {
+  flex: none;
+  height: 36px;
+  padding: 0 18px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  background: none;
+  color: var(--text-tertiary);
+  font: 12.5px/1 var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+}
+
+.activity-show-all:hover {
+  color: var(--text-primary);
+}
+
+.activity-show-all:focus-visible {
+  outline-offset: -2px;
+}
+
+.activity-show-all[hidden] {
+  display: none;
+}
+
+/* Nothing open, or nothing recorded yet. */
+.home-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-width: 0;
+  height: 100%;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  text-align: center;
+}
+
+.home-empty > img {
+  width: 64px;
+  mix-blend-mode: lighten;
+  mask: radial-gradient(circle, #000 56%, transparent 66%);
+}
+
+.home-empty > p {
+  margin: 0;
+}
+
+.home-import-link {
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-strong);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.has-open-recording > .home-nothing-open,
+.home-recent:has(.activity-list.is-empty):not(.has-open-recording) > .home-nothing-open,
+.home-list:has(.activity-list.is-empty) > .activity-header {
+  display: none;
+}
+
+.home-recent:has(.activity-list.is-empty):not(.has-open-recording) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.home-list:has(.activity-list.is-empty) {
+  border-right: 0;
+}
+
+/* Too narrow for both: the list fills the page, and an open recording stands in its place. */
+@container home-activity (max-width: 839px) {
+  .home-recent {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-list {
+    border-right: 0;
+  }
+
+  .home-nothing-open,
+  .has-open-recording > .home-list {
+    display: none;
+  }
+}
+
+/* ---- The row ---- */
+
+.recording-row {
+  --line-start: 10px;
+  --text-tertiary: #8d9592;
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 10px;
+  height: 42px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+
+.recording-row + .recording-row {
+  margin-top: 1px;
+}
+
+/* Faint, from the start of the title to the end of the length, and gone beside the open row and the one pointed at. */
+.recording-row + .recording-row::before {
+  content: "";
+  position: absolute;
+  inset: -1px 10px auto var(--line-start);
+  height: 1px;
+  background: #262b2f;
+  pointer-events: none;
+}
+
+.recording-row:is(.selected, .checked, :hover, :focus-within)::before,
+.recording-row:is(.selected, .checked, :hover, :focus-within) + .recording-row::before,
+.recording-row:has(> .recording-row-progress) + .recording-row::before {
+  background: transparent;
+}
+
+.recording-row:is(:hover, :focus-within) {
+  background: var(--surface-2);
+}
+
+.recording-row:is(.selected, .checked) {
+  background: var(--surface-4);
+}
+
+.recording-row.selected::after {
+  content: "";
+  position: absolute;
+  inset: 12px auto 12px 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.recording-row-open {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: start;
+}
+
+/* The whole row opens the recording. Its other buttons stand above this. */
+button.recording-row-open {
+  cursor: pointer;
+}
+
+button.recording-row-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.recording-row button.recording-row-open:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.recording-row button.recording-row-open:focus-visible::after {
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 2px var(--accent-strong);
+}
+
+.recording-row .recording-row-title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What the row says and what it can do share one place, as wide as the wider of the two, so the title never moves. */
+.recording-row-end {
+  display: grid;
+  flex: none;
+  align-items: center;
+  justify-items: end;
+}
+
+.recording-row-end > * {
+  grid-area: 1 / 1;
+}
+
+.recording-row-facts {
+  display: flex;
+  align-items: center;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.recording-row.selected .recording-row-facts,
+.recording-row.selected .meeting-item-snippet {
+  color: #a3aba8;
+}
+
+.recording-row-facts > .recording-tag-dot {
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 9px;
+}
+
+.recording-row-day::after {
+  content: "·";
+  margin: 0 6px;
+  color: var(--text-quaternary);
+}
+
+.recording-row-state.is-active {
+  color: var(--accent-strong);
+}
+
+.recording-row .recording-row-state:is(.is-failed, .is-recording) {
+  color: #e98b8b;
+}
+
+.recording-row-state.is-recording::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--crimson);
+  vertical-align: 1px;
+}
+
+.recording-row-progress {
+  position: absolute;
+  inset: auto 10px -1px var(--line-start);
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 / var(--done) 100% var(--hairline);
+}
+
+/* Always there for a screen reader and the Tab key, seen when the row is pointed at or has the focus. */
+.recording-row-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-end: -6px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.recording-row-time {
+  margin-inline-end: 8px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-row:is(:hover, :focus-within) .recording-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.recording-row:has(.recording-row-actions):is(:hover, :focus-within) .recording-row-facts {
+  visibility: hidden;
+}
+
+.recording-row-icon,
+.recording-row-action {
+  display: grid;
+  place-items: center;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.recording-row-icon {
+  width: 28px;
+}
+
+.recording-row-action {
+  padding: 0 8px;
+  color: var(--accent-strong);
+  font: 500 12px/1 var(--font-sans);
+}
+
+.recording-row-icon:hover,
+.recording-row-action:hover:not(:disabled) {
+  background: var(--surface-4);
+  color: var(--text-primary);
+}
+
+.recording-row.selected :is(.recording-row-icon, .recording-row-action):hover {
+  background: var(--surface-2);
+}
+
+.recording-row-icon.delete-btn-list:hover,
+.recording-row-icon.recording-row-delete:hover {
+  color: var(--crimson);
+}
+
+.recording-row-more {
+  display: none;
+  position: relative;
+  z-index: 1;
+  flex: none;
+  margin-inline-end: -8px;
+}
+
+/* A finger cannot point at a row, so the same actions stand behind "⋯". */
+@media (any-pointer: coarse) {
+  .recording-row-more {
+    display: grid;
+  }
+}
+
+@media (hover: none) {
+  .recording-row .recording-row-actions {
+    display: none;
+  }
+
+  .recording-row:is(:hover, :focus-within) .recording-row-facts {
+    visibility: visible !important;
+  }
+
+  .recording-row-more {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ---- Only in History: the tick box, and the words that a search found ---- */
+
+.meeting-item.recording-row {
+  --line-start: 32px;
+  padding-inline-start: 32px;
+}
+
+.meeting-item > .meeting-checkbox {
+  position: absolute;
+  z-index: 1;
+  top: 7px;
+  left: 3px;
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  border: 0;
+  background: none !important;
+  box-shadow: none;
+  opacity: 0;
+}
+
+.meeting-item > .meeting-checkbox::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border: 1px solid var(--text-tertiary);
+  border-radius: 4px;
+}
+
+.meeting-item > .meeting-checkbox.checked::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.meeting-item > .meeting-checkbox > svg {
+  position: relative;
+}
+
+.meeting-item:is(:hover, .checked, :focus-within) > .meeting-checkbox,
+.selection-mode .meeting-checkbox.meeting-checkbox {
+  opacity: 1;
+}
+
+@media (any-pointer: coarse) {
+  .meeting-item > .meeting-checkbox {
+    opacity: 1;
+  }
+}
+
+.recording-row.has-found-words {
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+  height: 58px;
+}
+
+.has-found-words > .meeting-item-snippet-row {
+  flex: 1 0 100%;
+  align-items: center;
+  height: 20px;
+}
+
+.has-found-words .meeting-item-snippet {
+  display: block;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.has-found-words .meeting-item-jump-pill {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- The hint of a row and its menu ---- */
+
+#recording-row-hint,
+#recording-row-menu {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px solid var(--hairline-strong);
+  color: var(--text-primary);
+}
+
+#recording-row-hint {
+  width: 268px;
+  padding: 7px 11px;
+  border-radius: 7px;
+  background: var(--surface-4);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-line;
+  pointer-events: none;
+}
+
+#recording-row-menu {
+  width: 236px;
+  padding: 5px;
+  overflow-y: auto;
+  border-radius: 8px;
+  background: var(--surface-2);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+}
+
+#recording-row-menu > button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: inherit;
+  font: 13px/1.4 var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+}
+
+#recording-row-menu > button:is(:hover, :focus) {
+  background: var(--surface-4);
+}
+
+#recording-row-menu > .is-danger {
+  color: #e98b8b;
+}
+
+.recording-row-menu-note {
+  display: block;
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}

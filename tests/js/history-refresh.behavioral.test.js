@@ -214,32 +214,48 @@ function historyRows(meetings, values = {}) {
     focus: (id, control) => row(id).querySelector(control).focus(),
     focused: () => {
       const active = loaded.document.activeElement;
-      return [active.closest('.meeting-item')?.dataset.id ?? null, active.className || active.id];
+      return [active.closest('.meeting-item')?.dataset.id ?? null, active.className.replace(/^recording-row-(?:open|icon) /, '') || active.id];
     },
   };
 }
 const recording = (id, more = {}) => ({ id, title: `Recording ${id}`, date: new Date().toISOString(), duration: '04:10', transcriptionStatus: 'completed', ...more });
 const ABC = ['a', 'b', 'c'].map((id) => recording(id));
 
-test('a row says its title, date, length and state, and its delete button names the recording', () => {
-  const name = (meeting) => historyRows([meeting]).row('a').querySelector('.meeting-info').getAttribute('aria-label');
-  assert.equal(name(recording('a', { title: 'Budget review' })), 'Budget review, just now, 04:10');
-  assert.equal(name(recording('a', { duration: '62:03', transcriptionStatus: 'failed' })), 'Recording a, just now, 1:02:03, Transcription failed');
+const shows = (row) => row.querySelectorAll('.recording-row-day').concat(row.querySelectorAll('.recording-row-state')).map((part) => part.textContent);
+
+test('a row says its title, state, day, time and length in words, and its buttons name the recording', () => {
+  const name = (meeting) => historyRows([meeting]).row('a').querySelector('.meeting-info').getAttribute('aria-label').replace(/\d\d:\d\d/, 'HH:MM');
+  assert.equal(name(recording('a', { title: 'Budget review' })), 'Budget review, Today HH:MM, 4 minutes 10 seconds');
+  assert.equal(name(recording('a', { duration: '62:03', transcriptionStatus: 'failed' })), 'Recording a, Failed, Today HH:MM, 1 hour 2 minutes 3 seconds');
   assert.equal(
     name(recording('a', { transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })),
-    'Recording a, just now, 04:10, Audio only',
+    'Recording a, Audio only, Today HH:MM, 4 minutes 10 seconds',
   );
   const { row } = historyRows([recording('a', { title: 'Budget review', duration: '62:03' })]);
   assert.equal(row('a').querySelector('.delete-btn-list').getAttribute('aria-label'), 'Delete "Budget review"');
-  assert.equal(row('a').querySelector('.meeting-item-duration').textContent, '1:02:03');
+  assert.equal(row('a').querySelector('.recording-row-rename').getAttribute('aria-label'), 'Rename "Budget review"');
+  assert.deepEqual(shows(row('a')), ['Today', '1 h 02']);
 });
 
 test('a row leaves out a length that is not known', () => {
   for (const duration of ['0:00', '', undefined]) {
-    const row = historyRows([recording('a', { duration, transcriptionStatus: 'failed' })]).row('a');
-    assert.equal(row.querySelector('.meeting-info').getAttribute('aria-label'), 'Recording a, just now, Transcription failed');
-    assert.deepEqual(row.querySelector('.meeting-meta-row').children.map((part) => part.textContent), ['just now', 'Transcription failed']);
+    const row = historyRows([recording('a', { duration })]).row('a');
+    assert.match(row.querySelector('.meeting-info').getAttribute('aria-label'), /^Recording a, Today \d\d:\d\d$/);
+    assert.deepEqual(shows(row), ['Today']);
   }
+});
+
+test('a step of the queue changes the row of its recording in History, and leaves the others as they are', () => {
+  const { page, row, set, focus, focused } = historyRows(ABC);
+  const before = ['a', 'b', 'c'].map(row);
+  focus('b', '.meeting-info');
+  set({ transcriptionQueueState: { seq: 2, jobs: [{ meetingId: 'b', status: 'active', phase: 'transcribing', percent: 42 }] } });
+  page.refreshMeetingRows(['b']);
+  assert.deepEqual([row('a') === before[0], row('b') === before[1], row('c') === before[2]], [true, false, true]);
+  assert.deepEqual(shows(row('b')), ['Transcribing 42%']);
+  assert.equal(row('b').querySelector('.meeting-row-action').textContent, 'Cancel');
+  assert.equal(row('b').querySelector('.delete-btn-list'), null, 'only Cancel while it runs');
+  assert.deepEqual(focused(), ['b', 'meeting-info']);
 });
 
 test('only the row of the open recording is marked as the current one', () => {

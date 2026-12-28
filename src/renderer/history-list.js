@@ -13,15 +13,6 @@ const PREFETCHED_MEETING_TTL_MS = 3000;
 const PREFETCHED_MEETING_MAX_ENTRIES = 12;
 const checkedMeetingIds = new Set();
 /** What a row says about a recording without a finished transcription. */
-const RECORDING_STATUS_LABELS = Object.freeze({
-  audioOnly: 'Audio only',
-  languageUnavailable: 'Can’t transcribe language',
-  failed: 'Transcription failed',
-  waitsForUser: 'Not transcribed',
-  waitsForAnswer: 'Needs confirmation',
-  pending: 'Awaiting transcription',
-});
-
 function getMeetingDetailGeneration(meetingId) {
   const key = String(meetingId || '');
   if (!key) return globalMeetingDetailGeneration;
@@ -200,38 +191,6 @@ function prefetchReadyMeetingDetails(meetingId) {
   });
 }
 
-function createDeleteIcon() {
-  const svg = createSvgElement('svg', {
-    width: '14',
-    height: '14',
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    'stroke-width': '2',
-    'stroke-linecap': 'round',
-    'stroke-linejoin': 'round',
-  });
-
-  svg.appendChild(createSvgElement('polyline', { points: '3 6 5 6 21 6' }));
-  svg.appendChild(createSvgElement('path', {
-    d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
-  }));
-
-  return svg;
-}
-
-function createDeleteButton(title) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'delete-btn-list';
-  button.title = 'Delete';
-  button.setAttribute('aria-label', `Delete "${title}"`);
-
-  button.appendChild(createDeleteIcon());
-
-  return button;
-}
-
 function createMeetingCheckbox(meetingId) {
   const box = document.createElement('div');
   box.className = 'meeting-checkbox';
@@ -257,6 +216,43 @@ function createMeetingCheckbox(meetingId) {
   return box;
 }
 
+/** What the row of a recording says now, with its job in the queue. */
+function getMeetingRow(meeting) {
+  const id = String(meeting.id);
+  const job = (transcriptionQueueState.jobs || []).find((item) => String(item.meetingId) === id);
+  return buildRecordingRow(meeting, job, {
+    jobStartedAtMap: activityJobStartedAt, hostContext: homePromptContext, retryContext: getTranscriptionRetryContext(),
+  });
+}
+
+/** Draws only the rows that a step of the queue changed. History can be long, and a step comes often. */
+function refreshMeetingRows(ids) {
+  const focus = getMeetingListFocus();
+  for (const id of new Set(ids)) {
+    const item = meetingList.querySelector(`.meeting-item[data-id="${CSS.escape(id)}"]`);
+    const meeting = findMeetingById(id);
+    if (!item || !meeting) continue;
+    const listed = meetingSearchResults?.find((result) => meetingIdsEqual(result.id, id));
+    const row = createMeetingListItem(listed ? { ...listed, ...meeting } : meeting);
+    if (row.dataset.says === item.dataset.says) continue;
+    markMeetingRow(row, id);
+    item.after(row);
+    item.remove();
+  }
+  if (focus && !meetingList.contains(document.activeElement)) restoreMeetingListFocus(focus);
+}
+
+/** The check mark and the mark of the open recording. */
+function markMeetingRow(item, id) {
+  if (checkedMeetingIds.has(String(id))) {
+    item.classList.add('checked');
+    const cb = item.querySelector('.meeting-checkbox');
+    cb?.classList.add('checked');
+    cb?.setAttribute('aria-checked', 'true');
+  }
+  if (currentMeetingId !== null && meetingIdsEqual(currentMeetingId, id) && !isBehindRecentlyDeleted()) markOpenMeetingRow(item, true);
+}
+
 function createMeetingListItem(meeting) {
   const item = document.createElement('div');
   item.className = 'meeting-item';
@@ -264,77 +260,15 @@ function createMeetingListItem(meeting) {
 
   const checkbox = createMeetingCheckbox(meeting.id);
   checkbox.setAttribute('aria-label', `Select ${meeting.title}`);
-
-  const body = document.createElement('div');
-  body.className = 'meeting-item-body';
-
-  const info = document.createElement('button');
-  info.type = 'button';
-  info.className = 'meeting-info';
-  info.addEventListener('click', () => selectMeeting(meeting.id, { reveal: true }));
-
-  const title = document.createElement('div');
-  title.className = 'meeting-item-title';
-  title.setAttribute('dir', 'auto');
-  title.textContent = meeting.title;
-
-  const metaRow = document.createElement('div');
-  metaRow.className = 'meeting-meta-row';
-
-  const date = document.createElement('span');
-  date.className = 'meeting-item-date';
-  date.textContent = formatRelativeDate(meeting.date);
-  date.title = formatDate(meeting.date);
-
-  metaRow.appendChild(date);
-
-  const length = window.formatters.formatRecordingLength(meeting.duration);
-  if (length) {
-    const duration = document.createElement('span');
-    duration.className = 'meeting-item-duration';
-    duration.textContent = length;
-    metaRow.appendChild(duration);
-  }
-
-  const tagMeta = getTagMeta(meeting && meeting.tag);
-  const tagPill = tagMeta ? document.createElement('span') : null;
-  if (tagPill) {
-    tagPill.className = 'meeting-item-tag-pill';
-    tagPill.dataset.tag = tagMeta.slug;
-    const dot = document.createElement('span');
-    dot.className = 'recording-tag-dot';
-    dot.setAttribute('aria-hidden', 'true');
-    const label = document.createElement('span');
-    label.textContent = tagMeta.shortLabel;
-    tagPill.append(dot, label);
-  }
-
-  let statusLabel = '';
-  if (meeting && meeting.transcriptionStatus && meeting.transcriptionStatus !== 'completed') {
-    const statusTag = document.createElement('span');
-    const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
-    statusTag.className = audioOnly
-      ? 'meeting-item-duration meeting-item-audio-only-badge'
-      : 'meeting-item-duration';
-    const retry = getMeetingRetry(meeting);
-    const waitsForUser = waitsForTranscribe(meeting, getTranscriptionRetryContext());
-    const languageUnavailable = (meeting.transcriptionStatus === 'failed' || meeting.transcriptionStatus === 'pending')
-      && isUnsupportedLanguageCode(retry.code) && (waitsForUser || !canStillBeTranscribed(meeting, retry));
-    let status = meeting.transcriptionStatus === 'failed' ? 'failed' : 'pending';
-    if (audioOnly) status = 'audioOnly';
-    else if (languageUnavailable) status = 'languageUnavailable';
-    else if (waitsForUser) status = isFirstTranscription(meeting) ? 'waitsForUser' : 'waitsForAnswer';
-    statusLabel = RECORDING_STATUS_LABELS[status];
-    statusTag.textContent = statusLabel;
-    metaRow.appendChild(statusTag);
-  }
-  if (tagPill) metaRow.appendChild(tagPill);
-  // Everything the row shows, in its order and with pauses between the parts.
-  info.setAttribute('aria-label', [
-    meeting.title, date.textContent, length, statusLabel, tagMeta?.shortLabel,
-  ].filter(Boolean).join(', '));
-  info.append(title, metaRow);
-  body.appendChild(info);
+  item.append(checkbox);
+  const row = getMeetingRow(meeting);
+  const tag = getTagMeta(meeting.tag);
+  const busy = activityActionBusyMeetingId === row.meetingId;
+  item.dataset.says = JSON.stringify([row, tag, busy]);
+  fillRecordingRow(item, row, {
+    tag, busy, open: () => selectMeeting(meeting.id, { reveal: true }),
+    names: { open: 'meeting-info', title: 'meeting-item-title', action: 'meeting-row-action', delete: 'delete-btn-list' },
+  });
 
   const bestPassage = meeting && meeting.searchMeta && meeting.searchMeta.bestPassage;
   if (bestPassage) {
@@ -378,13 +312,10 @@ function createMeetingListItem(meeting) {
     }
 
     if (snippetRow.childNodes.length > 0) {
-      body.appendChild(snippetRow);
+      item.classList.add('has-found-words');
+      item.appendChild(snippetRow);
     }
   }
-
-  const deleteBtn = createDeleteButton(meeting.title);
-
-  item.append(checkbox, body, deleteBtn);
 
   checkbox.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -396,11 +327,6 @@ function createMeetingListItem(meeting) {
       e.preventDefault();
       toggleMeetingChecked(meeting.id);
     }
-  });
-
-  deleteBtn.addEventListener('click', (e) => {
-    e.stopPropagation();
-    deleteMeetingHandler(meeting.id);
   });
 
   return item;
@@ -539,7 +465,7 @@ function createSearchNote(text) {
   return note;
 }
 
-const LIST_ROW_CONTROLS = ['.meeting-info', '.meeting-checkbox', '.delete-btn-list', '.meeting-item-jump-pill'];
+const LIST_ROW_CONTROLS = ['.meeting-info', '.meeting-checkbox', '.delete-btn-list', '.meeting-item-jump-pill', '.recording-row-rename', '.recording-row-more'];
 
 /** The row and the control in it that have the keyboard focus, or null when the focus is not in the list. */
 function getMeetingListFocus() {
@@ -638,17 +564,7 @@ function renderMeetingList() {
     renderedIds.add(meeting.id);
 
     const item = createMeetingListItem(meeting);
-    if (checkedMeetingIds.has(String(meeting.id))) {
-      item.classList.add('checked');
-      const cb = item.querySelector('.meeting-checkbox');
-      if (cb) {
-        cb.classList.add('checked');
-        cb.setAttribute('aria-checked', 'true');
-      }
-    }
-    if (currentMeetingId !== null && String(currentMeetingId) === String(meeting.id) && !isBehindRecentlyDeleted()) {
-      markOpenMeetingRow(item, true);
-    }
+    markMeetingRow(item, meeting.id);
     fragment.appendChild(item);
   });
 

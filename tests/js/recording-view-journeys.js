@@ -867,7 +867,7 @@ async function threeCards() {
   });
   const full = look();
   await openOnHome('r2');
-  const open = { gaps: look(), scrolls: scrolls(), text: rect('#meeting-transcript').height >= 140, list: rect('#activity-list').width <= 280, action: rect('.activity-row-action').top >= rect('.activity-row:has(.activity-row-action) .activity-row-main').bottom };
+  const open = { gaps: look(), scrolls: scrolls(), text: rect('#meeting-transcript').height >= 140, list: rect('.home-list').width <= 341, row: rect('.activity-row').height };
   setRecordCardLine('storage', 'The disk is almost full.');
   setRecordCardLine('result', 'The last recording was saved.');
   const withLines = { gaps: look(), scrolls: scrolls() };
@@ -891,7 +891,7 @@ async function threeCards() {
   window.__recordingView.library.clear();
   await loadMeetingHistory();
   await until(() => document.getElementById('activity-empty'), 'the sentence of an empty list');
-  const [says, action, box] = ['#activity-empty', '#activity-empty + .btn', '#activity-list'].map(rect);
+  const [says, action, box] = ['#activity-empty p', '#activity-empty .home-import-link', '#activity-list'].map(rect);
   return { full, open, withLines, menuOnTop, moved, empty: look(), inside: says.top >= box.top && action.bottom <= box.bottom };
 }
 threeCards.size = [1180, 738];
@@ -958,7 +958,7 @@ async function holdingEnterInARow() {
   const name = action.textContent;
   action.focus();
   queue([{ meetingId: 'r3', title: 'Recording 3', status: 'queued' }]);
-  return { name, focus: document.activeElement.className, row: document.activeElement.closest('.activity-row')?.dataset.meetingId };
+  return { name, focus: document.activeElement.classList.contains('activity-row-open'), row: document.activeElement.closest('.activity-row')?.dataset.meetingId };
 }
 
 async function holdingEnterInTheMenu() {

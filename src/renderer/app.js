@@ -30,6 +30,7 @@ const {
   buildResumePendingBannerView,
   countResumablePendingMeetings,
   buildActivityRows,
+  buildRecordingRow,
   getActivityEmptyStateText,
   getActivityChipLabel,
   isCpuTranscriptionJob,
@@ -771,6 +772,7 @@ function setupDevConsole() {
 setupChatWorkspace();
 setupRecordingView();
 setupRecordingMenu();
+setupRecordingRows();
 
 
 // Start the app. Keep this block last: init() runs synchronously up to its first

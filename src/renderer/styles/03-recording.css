@@ -628,14 +628,9 @@
   flex-direction: column;
   min-height: 0;
   margin-block: var(--space-3);
-  background: var(--surface-2);
+  background: var(--surface-1);
   overflow: hidden;
   position: relative;
-}
-
-/* With nothing in the list the box fills the card as well, and is never lower than what it says. */
-.home-activity:has(#activity-empty) {
-  flex: 1 0 auto;
 }
 
 .resume-pending-banner {
@@ -653,210 +648,12 @@
   color: var(--text-secondary);
 }
 
-.activity-header {
-  padding: 9px var(--space-4);
-  background: var(--surface-1);
-  border-bottom: 1px solid var(--hairline);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.activity-header h3 {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  letter-spacing: normal;
-  margin: 0;
-}
-
-.activity-list {
-  padding: var(--space-2);
-  overflow-y: auto;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-
-#home-activity #activity-empty {
-  margin: auto 0 0;
-}
-
-#home-activity #activity-empty + .btn {
-  align-self: center;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0 0 auto;
-}
-
-.activity-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-}
-
-.activity-row:hover {
-  background: var(--surface-3);
-}
-
-/* A line between two recordings, as wide as their text. The open one has its own edge and needs none. */
-.activity-row + .activity-row::before {
-  content: "";
-  position: absolute;
-  inset: -6px 12px auto;
-  border-top: 1px solid var(--hairline);
-  pointer-events: none;
-}
-
-.activity-row.selected::before,
-.activity-row.selected + .activity-row::before {
-  border-color: transparent;
-}
-
-/* The open recording looks as it does in History. */
-.activity-row.selected {
-  background: var(--accent-soft);
-  box-shadow: inset 2px 0 var(--accent);
-}
-
-.activity-row-main {
-  min-width: 0;
-  flex: 1;
-}
-
-/* The row's own button. It has no frame, and all of the row outside the other button presses it. */
-.activity-row-open {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-}
-
-button.activity-row-open {
-  cursor: pointer;
-}
-
-button.activity-row-open::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-}
-
-/* The ring stands around the row, in place of the one for all buttons in 10-visual-foundation.css. */
-button.activity-row-open:focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
-}
-
-button.activity-row-open:focus-visible::after {
-  outline: 2px solid var(--accent-strong);
-  outline-offset: 1px;
-}
-
-.activity-row-title {
-  /* Its face is wide (10-visual-foundation.css). The line has room for the low letters of the Arabic script. */
-  font-size: 12.5px;
-  line-height: 1.6;
-  font-weight: 550;
-  color: var(--text-primary);
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.activity-row-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-  flex-wrap: wrap;
-}
-
-.activity-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 20px;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.2;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #3a4f66;
-  color: #fff;
-}
-
-.activity-chip.queued { background: #9a6b00; }
-.activity-chip.transcribing,
-.activity-chip.identifying_speakers,
-.activity-chip.waiting_resource,
-.activity-chip.persisting { background: #3a4f66; }
-.activity-chip.ready { background: #1f6b52; }
-.activity-chip.recording,
-.activity-chip.failed,
-.activity-chip.cancelled { background: #b5472c; }
-
-.activity-row-date,
-.activity-row-duration {
-  font-size: 11px;
-  color: var(--text-secondary);
-}
-
-/* "·" between the parts, as in the rows of History. */
-.activity-row-meta > * ~ .activity-row-date::before,
-.activity-row-meta > * ~ .activity-row-duration::before {
-  content: "·";
-  margin-right: 8px;
-  color: var(--text-quaternary);
-}
-
-.activity-row-pacing {
-  margin: 4px 0 0;
-  font-size: 11.5px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-
 .transcription-engine-clarity,
 .ai-addon-clarity {
   margin: var(--space-2) 0 0;
   font-size: 12px;
   line-height: 1.45;
   color: var(--text-secondary);
-}
-
-.activity-row-action {
-  position: relative;
-  z-index: 1;
-  flex-shrink: 0;
-}
-
-/* Help for one row, never louder than the button that records. */
-.activity-row-action.btn-primary {
-  border-color: var(--hairline-strong);
-  background: transparent;
-  color: var(--accent-strong);
-}
-
-.activity-row-action.btn-primary:hover:not(:disabled) {
-  background: var(--surface-4);
-}
-
-.activity-show-all {
-  align-self: center;
-  margin-block: var(--space-2);
 }
 
 .background-transcription-tip,

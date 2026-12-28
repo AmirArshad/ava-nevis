@@ -149,7 +149,7 @@ test('Recover recovers its own recording, tells it once and opens it', async () 
   assert.deepEqual([page.recoverButton('b'), page.recoverButton('a').disabled], [undefined, false]);
   assert.deepEqual(page.main.toasts, [['success', 'The recording was recovered. It is in History now.', '']]);
   assert.deepEqual(page.main.opened, ['b']);
-  assert.equal(page.document.activeElement.className, 'meeting-info');
+  assert.equal(page.document.activeElement.classList.contains('meeting-info'), true);
 });
 
 test('a user who went on to something else is not taken away from it', async () => {

@@ -702,11 +702,9 @@
 }
 .language-advice > span { flex: 1 1 200px; margin: 0; color: var(--text-secondary); }
 #retry-engine-note { grid-column: 1 / -1; flex-basis: 100%; color: var(--text-secondary); max-width: none; margin: 0; }
-.activity-chip.waits_for_user { background: var(--surface-3); color: var(--text-secondary); border: 1px solid var(--hairline-strong); }
 .summary-library-details-body a,
 .download-facts a { color: var(--accent-strong); }
 @media (max-width: 640px) {
-  .activity-row:has(.waits_for_user) { flex-direction: column; align-items: start; }
   .onboarding-wizard-body .onboarding-engine-details { gap: 5px; }
   .onboarding-wizard-body .onboarding-radio-option { padding: 6px 8px; }
 }

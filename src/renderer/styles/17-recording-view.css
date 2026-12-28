@@ -4,28 +4,6 @@
   container: home-activity / inline-size;
 }
 
-.home-recent {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(0, 1fr);
-  min-height: 0;
-}
-
-.home-recent.has-open-recording {
-  grid-template-columns: 260px minmax(0, 1fr);
-}
-
-/* Beside an open recording the list is narrow, and the button of a row stands under its text. */
-.has-open-recording > .activity-list .activity-row {
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.has-open-recording > .activity-list .activity-row-main {
-  flex-basis: 100%;
-}
-
 /* The same container as the pane of History, so that the view answers its width in the same way. */
 .home-recording {
   display: none;
@@ -96,14 +74,6 @@
 
 /* Too narrow for both: the recording stands where the list was. */
 @container home-activity (max-width: 839px) {
-  .home-recent.has-open-recording {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .has-open-recording > .activity-list {
-    display: none;
-  }
-
   .home-recording {
     border-left: 0;
   }
@@ -112,19 +82,10 @@
     display: block;
   }
 
-  /* The way back takes the line of the heading. */
-  .home-activity:has(.has-open-recording) .activity-header {
-    display: none;
   }
-}
 
 /* Only the list and the text scroll, never the recorder. In a low window, as the app opens, the text gets the line of
    the heading. */
-@media (max-height: 760px) {
-  .home-activity:has(.has-open-recording) .activity-header {
-    display: none;
-  }
-}
 
 /* Too low for the three cards: the page scrolls as a whole, and each card keeps a height it can be used in. The room
    for its bar is kept, so that opening a recording moves nothing of the recorder. */

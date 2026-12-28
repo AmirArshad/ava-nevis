@@ -159,7 +159,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     refreshCurrentMeetingEmptySummaryPlaceholder: noop,
     renderTranscriptionEngineSettings: noop,
     syncActivityPacingState: noop,
-    renderActivityList: noop,
+    renderActivityList: noop, refreshMeetingRows: noop,
   });
   for (const name of [
     'findMeetingById',

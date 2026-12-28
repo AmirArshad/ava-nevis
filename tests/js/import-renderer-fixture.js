@@ -61,7 +61,7 @@ app.whenReady().then(async () => {
       cancelAction.focus();
       transcriptionQueueState = { jobs: [{ meetingId: 'new', title: 'Long meeting', status: 'failed', phase: 'cancelled' }], seq: 21 };
       renderActivityList();
-      const cancelChip = document.querySelector('.activity-row .activity-chip').textContent;
+      const cancelChip = document.querySelector('.activity-row .recording-row-state').textContent;
       const rowFocus = document.activeElement.closest('.activity-row')?.dataset.meetingId;
       activateTab('history');
       document.getElementById('meeting-title-edit').click();

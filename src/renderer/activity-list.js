@@ -124,16 +124,18 @@ function updateResumePendingBanner() {
     || ['starting', 'countdown', 'recording', 'stopping', 'cancelling'].includes(recordingState);
 }
 
+/** The sentence of an empty list. Its words about a file are the way to the import. */
 function createActivityEmptyNodes() {
-  const empty = document.createElement('p');
-  empty.className = 'placeholder';
+  const empty = document.createElement('div');
   empty.id = 'activity-empty';
-  empty.textContent = getActivityEmptyStateText();
+  empty.className = 'home-empty';
+  const logo = document.createElement('img');
+  logo.src = 'logo.png';
+  logo.alt = '';
   const importLink = document.createElement('button');
   importLink.type = 'button';
-  importLink.className = 'btn btn-small';
-  importLink.textContent = 'Import audio or video';
-  importLink.title = 'Import audio or video…';
+  importLink.className = 'home-import-link';
+  importLink.textContent = 'import a file';
   importLink.addEventListener('click', () => {
     if (typeof triggerAudioImportFromUi === 'function') {
       triggerAudioImportFromUi(importLink, { openHistory: true });
@@ -142,98 +144,44 @@ function createActivityEmptyNodes() {
       document.getElementById('import-audio-button')?.click();
     }
   });
-  return [empty, importLink];
+  const text = document.createElement('p');
+  text.append('Start a recording or ', importLink);
+  empty.append(logo, text);
+  return [empty];
 }
 
+/** The foot of the list, which setupRecordingView puts there. It stands still while the rows scroll. */
 function createActivityShowAll() {
-  const item = document.createElement('div');
-  item.className = 'activity-show-all';
-  item.setAttribute('role', 'listitem');
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'btn btn-small';
+  button.className = 'activity-show-all';
   button.textContent = 'Show all in History';
   button.addEventListener('click', () => activateTabAndFocusHeading('history'));
-  item.append(button);
-  return item;
-}
-
-/** The one button next to a row: what can be done about its transcription. */
-function createActivityRowAction(row, busy) {
-  const cancels = row.actions.includes('cancel');
-  if (!cancels && !row.actions.includes('retry')) return null;
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = cancels ? 'btn btn-small activity-row-action' : 'btn btn-small btn-primary activity-row-action';
-  if (cancels) button.textContent = busy ? 'Cancelling…' : 'Cancel';
-  else button.textContent = row.status === 'waits_for_user' && !row.hasTranscript ? 'Transcribe' : 'Retry transcription';
-  button.disabled = busy;
-  button.addEventListener('click', () => {
-    void (cancels ? cancelActivityTranscription : retryActivityTranscription)(row.meetingId);
-  });
   return button;
 }
 
-/** Title over chip, day and length. Every row with a recording is a button that opens it. */
-function createActivityRow(row, { busy = false, day = '' } = {}) {
+function createActivityRow(row, { busy = false, tag = null } = {}) {
   const item = document.createElement('div');
   item.className = 'activity-row';
   item.setAttribute('role', 'listitem');
   item.dataset.meetingId = row.meetingId;
   if (row.status === 'failed' || row.status === 'cancelled') item.classList.add('is-failed');
-
-  const main = document.createElement('div');
-  main.className = 'activity-row-main';
-  const length = window.formatters.formatRecordingLength(row.recordingLength);
-  const open = document.createElement(row.meetingId ? 'button' : 'div');
-  if (row.meetingId) {
-    open.type = 'button';
-    open.className = 'activity-row-open';
-    open.setAttribute('aria-label', [row.title, row.chip, day, length].filter(Boolean).join(', '));
-    open.title = row.title;
-    open.addEventListener('click', () => { void openRecentRecording(row.meetingId); });
-  }
-  const title = document.createElement('div');
-  title.className = 'activity-row-title';
-  title.setAttribute('dir', 'auto');
-  title.textContent = row.title;
-
-  const meta = document.createElement('div');
-  meta.className = 'activity-row-meta';
-  const addPart = (className, text) => {
-    if (!text) return;
-    const part = document.createElement('span');
-    part.className = className;
-    part.textContent = text;
-    meta.append(part);
-  };
-  addPart(row.status === 'audio_only'
-    ? 'meeting-item-audio-only-badge'
-    : `activity-chip ${row.status === 'active' ? (row.phase || 'transcribing') : row.status}`, row.chip);
-  addPart('activity-row-date', day);
-  addPart('activity-row-duration', length);
-  open.append(title, meta);
-  main.append(open);
-  if (row.pacingDetail) {
-    const pacing = document.createElement('p');
-    pacing.className = 'activity-row-pacing';
-    pacing.textContent = row.pacingDetail;
-    main.append(pacing);
-  }
-  item.append(main);
-  const action = createActivityRowAction(row, busy);
-  if (action) item.append(action);
+  fillRecordingRow(item, row, {
+    tag, busy, open: () => openRecentRecording(row.meetingId),
+    names: { open: 'activity-row-open', title: 'activity-row-title', action: 'activity-row-action', delete: 'recording-row-delete' },
+  });
   return item;
 }
 
 /** The element of a row, made again only when it has something else to say. */
 function getActivityRow(row) {
   const busy = Boolean(row.meetingId) && activityActionBusyMeetingId === row.meetingId;
-  const day = window.formatters.formatRecordingDay(row.dateIso);
-  const says = JSON.stringify([row, busy, day]);
+  const day = window.formatters.formatRecordingDate(row.dateIso);
+  const tag = getTagMeta(findMeetingById(row.meetingId)?.tag);
+  const says = JSON.stringify([row, busy, day, tag]);
   const known = activityRowCache.get(row.key);
   if (known?.says === says) return known.element;
-  const element = createActivityRow(row, { busy, day });
+  const element = createActivityRow(row, { busy, tag });
   activityRowCache.set(row.key, { says, element });
   return element;
 }
@@ -257,6 +205,7 @@ function getActivityFocus() {
     element,
     id: element.closest('.activity-row')?.dataset.meetingId,
     action: element.classList.contains('activity-row-action') ? element.textContent : '',
+    control: ['.recording-row-rename', '.recording-row-delete', '.recording-row-more'].find((selector) => element.matches(selector)),
     order: [...activityListEl.querySelectorAll('.activity-row')].map((row) => row.dataset.meetingId),
   };
 }
@@ -273,8 +222,8 @@ function restoreActivityFocus(focus) {
     const at = focus.order.indexOf(focus.id);
     for (const id of [focus.id, ...focus.order.slice(at + 1), ...focus.order.slice(0, at).reverse()]) {
       const row = rows.find((item) => item.dataset.meetingId === id);
-      const action = id === focus.id && focus.action ? row?.querySelector('.activity-row-action') : null;
-      target = action && !action.disabled && action.textContent === focus.action ? action : row?.querySelector('.activity-row-open');
+      const action = id === focus.id && (focus.action || focus.control) ? row?.querySelector(focus.control || '.activity-row-action') : null;
+      target = action && !action.disabled && (focus.control || action.textContent === focus.action) ? action : row?.querySelector('.activity-row-open');
       if (target) break;
     }
   }
@@ -318,10 +267,10 @@ function renderActivityList() {
   if (!rows.length) {
     activityEmptyNodes ||= createActivityEmptyNodes();
     nodes = activityEmptyNodes;
-  } else if (rows.some((row) => row.meetingId)) {
-    activityShowAllItem ||= createActivityShowAll();
-    nodes.push(activityShowAllItem);
   }
+  activityShowAllItem ||= createActivityShowAll();
+  activityShowAllItem.hidden = !rows.some((row) => row.meetingId);
+  activityListEl.classList.toggle('is-empty', !rows.length);
   // Only what differs is touched, so the other rows, their focus and the scroll position stay.
   for (const child of [...activityListEl.children]) if (!nodes.includes(child)) child.remove();
   nodes.forEach((node, index) => {
@@ -549,6 +498,7 @@ function applyTranscriptionQueueState(payload) {
     lastAppliedTranscriptionQueueSeq = seq;
   }
   const jobs = Array.isArray(payload && payload.jobs) ? payload.jobs : [];
+  const idsBefore = (transcriptionQueueState.jobs || []).map((job) => String(job.meetingId));
   const waitingForUser = (Array.isArray(payload?.waitingForUser) ? payload.waitingForUser : []).map(String);
   const waitedBefore = transcriptionQueueState.waitingForUser || [];
   const waitingChanged = waitingForUser.join() !== waitedBefore.join();
@@ -568,6 +518,7 @@ function applyTranscriptionQueueState(payload) {
   waitingForUser.filter((id) => !waitedBefore.includes(id)).forEach((id) => announceJobOutcome(id, 'waiting'));
   renderActivityList();
   if (waitingChanged) renderMeetingList();
+  else refreshMeetingRows([...idsBefore, ...jobs.map((job) => String(job.meetingId))]);
   if (paintsOpenRecording && typeof refreshCurrentMeetingAudioOnlyUI === 'function') {
     refreshCurrentMeetingAudioOnlyUI();
   }
@@ -611,6 +562,7 @@ async function cancelActivityTranscription(meetingId) {
   }
   activityActionBusyMeetingId = id;
   renderActivityList();
+  refreshMeetingRows([id]);
   refreshCurrentMeetingAudioOnlyUI();
   try {
     const result = await window.electronAPI.cancelPendingTranscription({ meetingId: id });
@@ -628,6 +580,7 @@ async function cancelActivityTranscription(meetingId) {
   } finally {
     activityActionBusyMeetingId = null;
     renderActivityList();
+    refreshMeetingRows([id]);
     refreshCurrentMeetingAudioOnlyUI();
   }
 }

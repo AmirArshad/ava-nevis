@@ -96,15 +96,45 @@
   const TIME_OF_DAY = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
 
   /** "Today · 10:15", "Yesterday · 16:20", "14 Dec · 10:15", with the year for another year. */
-  function formatRecordingDay(dateString, now = new Date()) {
+  function formatRecordingDate(dateString, now = new Date()) {
     const date = new Date(dateString || NaN);
     if (Number.isNaN(date.getTime())) return '';
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
-    let day;
-    if (date.toDateString() === now.toDateString()) day = 'Today';
-    else if (date.toDateString() === yesterday.toDateString()) day = 'Yesterday';
-    else day = formatDayFirst(date, date.getFullYear() === now.getFullYear() ? DAY : DAY_AND_YEAR);
-    return `${day} · ${shareDateFormat(TIME_OF_DAY).format(date)}`;
+    if (date.toDateString() === now.toDateString()) return 'Today';
+    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
+    return formatDayFirst(date, date.getFullYear() === now.getFullYear() ? DAY : DAY_AND_YEAR);
+  }
+
+  /** The time of day of a recording, as in "09:30". */
+  function formatRecordingTime(dateString) {
+    const date = new Date(dateString || NaN);
+    return Number.isNaN(date.getTime()) ? '' : shareDateFormat(TIME_OF_DAY).format(date);
+  }
+
+  function formatRecordingDay(dateString, now = new Date()) {
+    return [formatRecordingDate(dateString, now), formatRecordingTime(dateString)].filter(Boolean).join(' · ');
+  }
+
+  /** The seconds of a stored length such as "24:16" or "1:02:03", and 0 for one that is not known. */
+  function readRecordingLength(duration) {
+    const text = String(duration == null ? '' : duration).trim();
+    return /^\d+(?::\d{1,2}){1,2}$/.test(text) ? text.split(':').reduce((total, part) => total * 60 + Number(part), 0) : 0;
+  }
+
+  /** The length as a row of a list shows it: "45 s", "24 min", "1 h 12". The opened recording has the exact one. */
+  function formatShortLength(duration) {
+    const seconds = readRecordingLength(duration);
+    if (!seconds) return '';
+    if (seconds < 60) return `${seconds} s`;
+    const minutes = Math.round(seconds / 60);
+    return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`;
+  }
+
+  /** The length in words, because a screen reader reads "24:16" as a time of day or without units. */
+  function formatSpokenLength(duration) {
+    const total = readRecordingLength(duration);
+    const parts = [[Math.floor(total / 3600), 'hour'], [Math.floor(total / 60) % 60, 'minute'], [total % 60, 'second']];
+    return parts.filter(([count]) => count).map(([count, unit]) => `${count} ${unit}${count === 1 ? '' : 's'}`).join(' ');
   }
 
   function formatStatusLabel(status) {
@@ -273,7 +303,11 @@
     formatDayMonthYear,
     formatElapsedDuration,
     formatEnglishDate,
+    formatRecordingDate,
     formatRecordingDay,
+    formatRecordingTime,
+    formatShortLength,
+    formatSpokenLength,
     formatRecordingLength,
     formatRelativeDate,
     formatStatusLabel,

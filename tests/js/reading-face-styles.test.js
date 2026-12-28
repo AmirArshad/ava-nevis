@@ -33,8 +33,8 @@ const bannerMessage = el('p', { classes: ['recording-speaker-banner-message'], p
 const detailTitle = el('h2', { id: 'meeting-title', parent: el('div', { classes: ['meeting-title-row'], parent: el('header', { classes: ['meeting-header', 'meeting-detail-header'] }) }) });
 const settingsTitle = el('h2', { parent: el('section', { classes: ['settings-section'] }) });
 const chatTitle = el('h2', { id: 'chat-thread-title', parent: el('div', { classes: ['chat-header-titles'] }) });
-const activityTitle = el('div', { classes: ['activity-row-title'], parent: el('div', { classes: ['activity-row-main'] }) });
-const listTitle = el('div', { classes: ['meeting-item-title'], parent: el('button', { classes: ['meeting-info'] }) });
+const activityTitle = el('div', { classes: ['recording-row-title', 'activity-row-title'], parent: el('button', { parent: el('div', { classes: ['recording-row'] }) }) });
+const listTitle = el('div', { classes: ['recording-row-title', 'meeting-item-title'], parent: el('button', { parent: el('div', { classes: ['recording-row'] }) }) });
 
 const READING = {
   'the name of a recording in the History list': listTitle,

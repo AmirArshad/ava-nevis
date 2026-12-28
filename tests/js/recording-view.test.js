@@ -292,12 +292,12 @@ test('in a low and narrow window the open recording can be read, the recorder st
 test('recorder, list and Developer Console are three cards to the bottom of the page, and only list and text scroll', () => {
   const gaps = [12, 12, 0];
   assert.deepEqual(journey('threeCards'), {
-    full: gaps, open: { gaps, scrolls: [], text: true, list: true, action: true }, withLines: { gaps, scrolls: [] }, menuOnTop: true, moved: [], empty: gaps, inside: true,
+    full: gaps, open: { gaps, scrolls: [], text: true, list: true, row: 42 }, withLines: { gaps, scrolls: [] }, menuOnTop: true, moved: [], empty: gaps, inside: true,
   });
 });
 
 test('a held Enter does not press what takes the place of the button: in a row of Home and at the menu', () => {
-  assert.deepEqual(journey('holdingEnterInARow'), { name: 'Retry transcription', focus: 'activity-row-open', row: 'r3' });
+  assert.deepEqual(journey('holdingEnterInARow'), { name: 'Retry', focus: true, row: 'r3' });
   assert.deepEqual(journey('holdingEnterInTheMenu'), { open: false, renaming: false });
 });
 

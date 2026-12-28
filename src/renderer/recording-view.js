@@ -18,10 +18,22 @@ function setupRecordingView() {
   const back = document.createElement('button');
   back.type = 'button';
   back.className = 'home-recording-back';
-  back.textContent = 'Back to recordings';
+  back.textContent = 'Recordings';
+  back.setAttribute('aria-label', 'Back to recordings');
   back.addEventListener('click', () => { void closeRecording(); });
   pane.append(back);
-  split.append(activityListEl, pane);
+  const column = document.createElement('div');
+  column.className = 'home-list';
+  column.append(document.querySelector('.activity-header'), activityListEl, activityShowAllItem ||= createActivityShowAll());
+  const empty = document.createElement('div');
+  empty.className = 'home-empty home-nothing-open';
+  const logo = document.createElement('img');
+  logo.src = 'logo.png';
+  logo.alt = '';
+  const text = document.createElement('p');
+  text.textContent = 'Pick a recording to open it';
+  empty.append(logo, text);
+  split.append(column, pane, empty);
 
   const link = document.createElement('button');
   link.type = 'button';

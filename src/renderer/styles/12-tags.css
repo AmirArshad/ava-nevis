@@ -284,26 +284,6 @@
   color: var(--text-primary);
 }
 
-.meeting-item-tag-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 6px;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--tag-border, var(--hairline));
-  background: var(--tag-bg, var(--surface-2));
-  color: var(--tag-fg, var(--text-secondary));
-  font-size: 10.5px;
-  font-weight: 500;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-.meeting-item-tag-pill .recording-tag-dot {
-  width: 5px;
-  height: 5px;
-}
-
 /* Summary Tab Non-Blocking Tag-Mismatch Notice */
 .summary-tag-mismatch-banner {
   display: flex;

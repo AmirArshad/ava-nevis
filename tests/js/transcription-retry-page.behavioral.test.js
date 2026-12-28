@@ -77,13 +77,16 @@ test('with only Qwen3-ASR set up, failed, waiting and audio-only recordings all 
   }
 });
 
+/** What the row on Home says, with the hint that it shows before anything is pressed. */
+const said = (view) => `${view.activity().textContent}\n${view.activity().dataset.hint || ''}`;
+
 test('with only Parakeet ready, a recording saved for Qwen3-ASR goes to Parakeet, and the left-out vocabulary is named', async () => {
   const meeting = failed({ transcriptionRequest: { engine: 'qwen3-asr', modelId: SMALL, language: 'en', contextTerms: 'metformin' } });
   const view = open({ meeting, activeEngine: 'parakeet', parakeet: { status: 'ready' }, qwen: QWEN_MISSING });
   await view.page.selectMeeting('7');
   assert.equal(view.button.textContent, 'Retry transcription with Parakeet v3');
   assert.equal(view.button.title, 'Uses Parakeet v3. Custom words saved with this recording won’t be used.');
-  assert.match(view.activity().textContent, /Retry transcription: Uses Parakeet v3\. Custom words/);
+  assert.match(said(view), /Uses Parakeet v3\. Custom words/);
   void view.page.retryMeetingTranscription();
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: { engine: 'parakeet' } }]);
   assert.match(view.logs.at(-1), /with Parakeet v3… Custom words saved with this recording won’t be used\.$/);
@@ -201,15 +204,15 @@ test('a language that no usable engine can transcribe gives one reason in Histor
   await view.page.selectMeeting('7');
   assert.equal(view.button.style.display, 'none');
   assert.match(view.pane(), /Can’t transcribe this recording\. Qwen3-ASR doesn’t transcribe Bulgarian\./);
-  assert.match(view.badge(), /Can’t transcribe language/);
-  assert.match(view.activity().textContent, /Qwen3-ASR 0\.6B can’t transcribe this language/);
+  assert.match(view.badge(), /Can’t transcribe/);
+  assert.match(said(view), /Qwen3-ASR 0\.6B can’t transcribe this language/);
   await view.page.retryMeetingTranscription();
   await view.page.retryActivityTranscription('7');
   assert.deepEqual(view.retryOptions(), []);
   // Parakeet becomes ready while the list is shown.
   view.status({ status: 'ready' }, QWEN_READY);
-  assert.doesNotMatch(view.byId('meeting-list').textContent, /Can’t transcribe language/);
-  assert.match(view.byId('activity-list').textContent, /Failed/);
+  assert.doesNotMatch(view.byId('meeting-list').textContent, /Can’t transcribe/);
+  assert.match(said(view), /Failed/);
   assert.equal(view.button.style.display, 'inline-flex');
   assert.match(view.pane(), /Transcription failed\. Retry the transcription\./);
 });
@@ -220,8 +223,8 @@ test('a waiting recording that only the chosen engine can take is offered with T
   await view.page.selectMeeting('7');
   assert.equal(view.pane(), 'No transcript yet.');
   assert.equal(view.button.textContent, 'Transcribe with Qwen3-ASR 0.6B');
-  const row = view.activity().textContent;
-  assert.match(row, /Not transcribed.*Uses Qwen3-ASR 0\.6B in Persian\./);
+  const row = said(view);
+  assert.match(row, /Not transcribed[^]*Uses Qwen3-ASR 0\.6B in Persian\./);
   assert.doesNotMatch(row, /Queued|Cancel/);
   // A waiting recording that Parakeet v3 can take is still taken by the resume at start-up.
   const resumed = open({ meeting: { ...meeting, language: 'en' }, parakeet: { status: 'ready' } });
@@ -267,8 +270,8 @@ test('a recording that only its saved engine can take keeps its Retry, and the p
     assert.deepEqual([view.button.style.display, view.button.textContent, view.button.title], ['inline-flex', 'Retry transcription with Qwen3-ASR 0.6B', text]);
     assert.equal(view.byId('retry-engine-note').textContent, text);
     assert.doesNotMatch(view.pane(), /Uses Qwen3-ASR/);
-    assert.ok(view.activity().textContent.includes(`Retry transcription: ${text}`), view.activity().textContent);
-    assert.doesNotMatch(view.badge(), /Can’t transcribe language/);
+    assert.ok(said(view).includes(text), said(view));
+    assert.doesNotMatch(view.badge(), /Can’t transcribe/);
     void view.page.retryMeetingTranscription();
     assert.deepEqual(view.retryOptions(), [{ meetingId: '7' }]);
   }
@@ -279,7 +282,7 @@ test('a recording saved for the GPU can run with the chosen engine on the CPU, a
   const view = open({ meeting, activeEngine: 'parakeet', parakeet: { status: 'ready', device: 'cpu' }, qwen: QWEN_MISSING });
   await view.page.selectMeeting('7');
   assert.equal(view.button.textContent, 'Retry transcription with Parakeet v3');
-  for (const text of [view.button.title, view.activity().textContent]) assert.match(text, /Uses Parakeet v3\..*processor/);
+  for (const text of [view.button.title, said(view)]) assert.match(text, /Uses Parakeet v3\..*processor/);
   void view.page.retryMeetingTranscription();
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: { engine: 'parakeet', allowCpu: true } }]);
   assert.match(view.logs.at(-1), /with Parakeet v3….*processor/);
@@ -327,7 +330,7 @@ test('Parakeet is named when it runs although Qwen3-ASR is chosen and nothing us
     const view = open({ meeting: failed(extra), parakeet: { status: 'ready' }, qwen: broken });
     await view.page.selectMeeting('7');
     assert.deepEqual([view.button.textContent, view.button.title], ['Retry transcription with Parakeet v3', 'Uses Parakeet v3.']);
-    assert.match(view.activity().textContent, /Retry transcription: Uses Parakeet v3\./);
+    assert.match(said(view), /Uses Parakeet v3\./);
     // Parakeet is what Settings says, so it is no surprise.
     const expected = open({ meeting: failed(extra), activeEngine: 'parakeet', parakeet: { status: 'ready' }, qwen: broken });
     await expected.page.selectMeeting('7');
@@ -383,7 +386,7 @@ const waiting = (extra = {}) => failed({ transcriptionStatus: 'pending', transcr
 const queued = (seq = 1) => ({ jobs: [{ meetingId: '7', title: 'Standup', status: 'queued' }], waitingForUser: [], busyCount: 1, activeMeetingId: null, seq });
 const { ACTIVITY_CHIP_LABELS } = require('../../src/renderer/transcription-activity-helpers');
 const { TRANSCRIPT_GATES } = require('../../src/renderer/summary-ui-helpers');
-const chip = (view) => view.activity().querySelector('.activity-chip');
+const chip = (view) => view.activity().querySelector('.recording-row-state');
 
 test('Activity says that a recording waits for the user, and offers Transcribe instead of Cancel', () => {
   for (const meeting of [waiting(), waiting({ transcriptionRequest: { engine: 'whisper', language: 'en' } })]) {
@@ -404,7 +407,7 @@ test('Activity says that a recording waits for the user, and offers Transcribe i
 test('Activity says "Can’t transcribe" when the engine that is installed cannot take a waiting recording', () => {
   const view = open({ meeting: waiting({ language: 'bg' }) });
   assert.equal(chip(view).textContent, ACTIVITY_CHIP_LABELS.unavailable);
-  assert.equal(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry transcription'), false);
+  assert.equal(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry'), false);
 });
 
 test('the resume banner does not count a recording that waits for the user, also when the status comes late', () => {
@@ -462,11 +465,10 @@ test('the recordings list does not say "Awaiting transcription" for a recording 
     view.page.renderMeetingList();
     return view.byId('meeting-list').querySelectorAll('.meeting-item').find((row) => row.textContent.includes('Standup')).textContent;
   };
-  const labels = loadRendererPage().run('RECORDING_STATUS_LABELS');
-  assert.ok(badge({ meeting: waiting() }).includes(labels.waitsForUser));
-  assert.ok(badge({ meeting: waiting({ language: 'bg' }) }).includes(labels.languageUnavailable), 'the installed engine cannot take it');
-  assert.ok(badge({ meeting: waiting(), parakeet: { status: 'ready' } }).includes(labels.pending));
-  assert.ok(badge({ meeting: failed() }).includes(labels.failed));
+  assert.ok(badge({ meeting: waiting() }).includes(ACTIVITY_CHIP_LABELS.waits_for_user));
+  assert.ok(badge({ meeting: waiting({ language: 'bg' }) }).includes(ACTIVITY_CHIP_LABELS.unavailable), 'the installed engine cannot take it');
+  assert.ok(badge({ meeting: waiting(), parakeet: { status: 'ready' } }).includes(ACTIVITY_CHIP_LABELS.queued));
+  assert.ok(badge({ meeting: failed() }).includes(ACTIVITY_CHIP_LABELS.failed));
 });
 
 test('Summary, Chat, Copy and Export ask to transcribe a recording that waits for the user, also after a late status', async () => {
@@ -535,7 +537,7 @@ test('a processor note that only the check brings is shown first, and a second p
     ['History, only audio', AUDIO_ONLY,
       (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
     ['Activity', {}, (view) => view.page.renderActivityList(), (view) => view.page.retryActivityTranscription('7'),
-      (view) => view.byId('activity-list').textContent],
+      (view) => said(view)],
     ['the export window', finished,
       (view) => view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting: view.stored.get('7') }),
       (view) => view.page.retranscribeMeetingForCaptions('7'),
@@ -594,7 +596,7 @@ test('a second press starts although Settings is busy and the saved engine stays
       view.page.renderActivityList();
     },
     press: (view) => view.page.retryActivityTranscription('7'),
-    note: (view) => view.byId('activity-list').textContent,
+    note: (view) => said(view),
   };
   for (const { transcriptionRequest, options, busy, selection } of [toParakeet, toQwen]) {
     for (const { prepare, press, note } of [exportWindow, activityRow]) {
@@ -780,11 +782,11 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   assert.equal(view.byId('resume-pending-banner').style.display, 'none');
   assert.match(view.byId('meeting-list').textContent, /Needs confirmation/);
   assert.equal(chip(view).textContent, ACTIVITY_CHIP_LABELS.waits_for_answer);
-  assert.ok(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry transcription'));
+  assert.ok(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry'));
   assert.equal(view.button.textContent, 'Retry transcription');
 
   push([], 4);
-  assert.match(view.byId('meeting-list').textContent, /Awaiting transcription/);
+  assert.match(view.byId('meeting-list').textContent, /Queued/);
 });
 
 test('the replacement question shows the recording as what it is about', async () => {

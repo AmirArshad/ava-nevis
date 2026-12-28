@@ -22,6 +22,7 @@
     <link rel="stylesheet" href="styles/15-cuda-migration.css" />
     <link rel="stylesheet" href="styles/16-onboarding.css" />
     <link rel="stylesheet" href="styles/17-recording-view.css" />
+    <link rel="stylesheet" href="styles/18-recording-rows.css" />
     <script src="recording-state-helpers.js" defer></script>
     <script src="source-loss-helpers.js" defer></script>
     <script src="transcription-activity-helpers.js" defer></script>
@@ -85,6 +86,7 @@
     <script src="record-card-lines.js" defer></script>
     <script src="summary-ui.js" defer></script>
     <script src="activity-list.js" defer></script>
+    <script src="recording-rows.js" defer></script>
     <script src="history-speakers.js" defer></script>
     <script src="recording-controls.js" defer></script>
     <script src="recording-facts.js" defer></script>
@@ -1294,11 +1296,7 @@
                 hidden
                 role="status"
               ></div>
-              <div class="activity-list" id="activity-list" role="list">
-                <p class="placeholder" id="activity-empty">
-                  Start a recording above or import a file to see it here.
-                </p>
-              </div>
+              <div class="activity-list" id="activity-list" role="list"></div>
               <div
                 id="activity-completion-toast"
                 class="activity-completion-toast"
@@ -1423,7 +1421,7 @@
                     alt=""
                     aria-hidden="true"
                   />
-                  <p class="placeholder">Select a recording to view details</p>
+                  <p class="placeholder">Pick a recording to open it</p>
                 </div>
 
                 <div

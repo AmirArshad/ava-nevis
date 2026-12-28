@@ -354,7 +354,7 @@
   }
 
   function formatRetryDetail(engineChange) {
-    return engineChange ? `Retry transcription: ${engineChange}` : '';
+    return engineChange || '';
   }
 
   function activityRowFromQueueJob(job, pacingOptions = {}) {
@@ -503,6 +503,53 @@
     };
   }
 
+  /** The row of a job. What the recording itself says wins, where the job does not know better. */
+  function activityRowFromJob(job, matchedMeeting, pacingOptions, retryContext) {
+    let effectiveJob = job;
+    const hasExplicitEngine = Boolean(job.engine || (job.transcriptionRequest && job.transcriptionRequest.engine));
+      if (!hasExplicitEngine && matchedMeeting) {
+      const meetingEngine = (matchedMeeting.transcriptionRequest && matchedMeeting.transcriptionRequest.engine)
+        || matchedMeeting.transcriptionEngine
+        || '';
+      if (meetingEngine) {
+        effectiveJob = { ...job, engine: meetingEngine };
+      }
+    }
+    const row = activityRowFromQueueJob(effectiveJob, pacingOptions);
+    if (!row) {
+      return null;
+    }
+    if (matchedMeeting) {
+      row.title = matchedMeeting.title ? meetingTitle(matchedMeeting) : row.title;
+      if (row.actions.includes('retry') && !row.pacingDetail) {
+        const { describeRetryEngine, resolveTranscriptionRetryAvailability } = getRetryHelpers();
+        row.pacingDetail = formatRetryDetail(
+          describeRetryEngine(resolveTranscriptionRetryAvailability(matchedMeeting, retryContext)),
+        );
+      }
+    }
+    return row;
+  }
+
+  /** The facts that every row has, whatever it was made from. */
+  function completeRow(row, meeting) {
+    row.key = row.meetingId;
+    row.dateIso = String(meeting && meeting.date || '');
+    row.recordingLength = recordingLengthOf(meeting, row.durationSeconds);
+    delete row.durationSeconds;
+    return row;
+  }
+
+  /** The row of one recording in History. It says the same as the one on Home. `job` is its job in the queue, if any. */
+  function buildRecordingRow(meeting, job, {
+    nowMs = Date.now(), jobStartedAtMap = null, hostContext = {}, retryContext = {},
+  } = {}) {
+    const row = (job && activityRowFromJob(job, meeting, { nowMs, jobStartedAtMap, hostContext }, retryContext))
+      || activityRowFromDurableMeeting(meeting, retryContext)
+      || savedRecordingRow(meeting, { status: 'completed' });
+    return completeRow(row, meeting);
+  }
+
   /**
    * The rows of "Recent recordings" on Home: a running capture, running and waiting jobs, then the
    * latest recordings by their own time. No recording stands twice, and a queue job wins over the
@@ -543,29 +590,9 @@
       if (status !== 'queued' && status !== 'active' && !meetingsById.has(jobId) && deletedIds.has(jobId)) {
         continue;
       }
-      let effectiveJob = job;
-      const hasExplicitEngine = Boolean(job.engine || (job.transcriptionRequest && job.transcriptionRequest.engine));
-      const matchedMeeting = meetingsById.get(jobId);
-      if (!hasExplicitEngine && matchedMeeting) {
-        const meetingEngine = (matchedMeeting.transcriptionRequest && matchedMeeting.transcriptionRequest.engine)
-          || matchedMeeting.transcriptionEngine
-          || '';
-        if (meetingEngine) {
-          effectiveJob = { ...job, engine: meetingEngine };
-        }
-      }
-      const row = activityRowFromQueueJob(effectiveJob, pacingOptions);
+      const row = activityRowFromJob(job, meetingsById.get(jobId), pacingOptions, retryContext);
       if (!row) {
         continue;
-      }
-      if (matchedMeeting) {
-        row.title = matchedMeeting.title ? meetingTitle(matchedMeeting) : row.title;
-        if (row.actions.includes('retry') && !row.pacingDetail) {
-          const { describeRetryEngine, resolveTranscriptionRetryAvailability } = getRetryHelpers();
-          row.pacingDetail = formatRetryDetail(
-            describeRetryEngine(resolveTranscriptionRetryAvailability(matchedMeeting, retryContext)),
-          );
-        }
       }
       seen.add(row.meetingId);
       rows.push(row);
@@ -590,11 +617,7 @@
     }
 
     for (const row of rows) {
-      const meeting = meetingsById.get(row.meetingId);
-      row.key = row.meetingId;
-      row.dateIso = String(meeting && meeting.date || '');
-      row.recordingLength = recordingLengthOf(meeting, row.durationSeconds);
-      delete row.durationSeconds;
+      completeRow(row, meetingsById.get(row.meetingId));
     }
 
     const active = rows.filter((row) => row.status === 'active');
@@ -657,6 +680,7 @@
     buildBackgroundTranscriptionTipView,
     buildSoftQueueDepthWarningView,
     buildActivityRows,
+    buildRecordingRow,
     getActivityEmptyStateText,
     formatQueuedTranscriptionBusyMessage,
     formatQuitPendingTranscriptionDetail,

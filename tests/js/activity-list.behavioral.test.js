@@ -25,6 +25,7 @@ function list({ jobs = [], meetings = [MEETING], missing, ...variables } = {}) {
     ...loaded, calls, listEl, rows,
     row: (id) => rows().find((item) => item.dataset.meetingId === id),
     find: (selector) => listEl.querySelector(selector),
+    showAll: () => loaded.run('activityShowAllItem'),
     button: (label) => listEl.querySelectorAll('button').find((item) => item.textContent === label),
     draw: (values = {}) => { loaded.set(values); page.renderActivityList(); },
     queue: (nextJobs) => { loaded.set({ transcriptionQueueState: { seq: 2, jobs: nextJobs } }); page.renderActivityList(); },
@@ -40,15 +41,15 @@ test('an empty list says how to get a recording, offers the import and refreshes
   const view = list({ meetings: [] });
   const { listEl, calls, set, byId } = view;
   assert.equal(listEl.children[0].id, 'activity-empty');
-  assert.equal(listEl.children[0].textContent, 'Start a recording above or import a file to see it here.');
-  assert.equal(view.button('Show all in History'), undefined);
+  assert.equal(listEl.children[0].textContent, 'Start a recording or import a file');
+  assert.equal(view.showAll().hidden, true);
   assert.deepEqual(calls.map(([name]) => name), REFRESH);
   calls.length = 0;
-  listEl.children[1].click();
+  view.button('import a file').click();
   set({ triggerAudioImportFromUi: undefined });
   let clicked = 0;
   byId('import-audio-button').addEventListener('click', () => { clicked += 1; });
-  listEl.children[1].click();
+  view.button('import a file').click();
   assert.deepEqual(calls, [['triggerAudioImportFromUi', { openHistory: true }], ['activateTab', 'history']]);
   assert.equal(clicked, 1);
   view.draw({ meetings: [MEETING] });
@@ -59,19 +60,19 @@ test('an empty list says how to get a recording, offers the import and refreshes
 
 test('each row opens its recording and has at most one button for its transcription', () => {
   const table = [
-    [[job('active', { phase: 'transcribing' })], 'pending', 'activity-row', 'Cancel', 'cancelActivityTranscription'],
-    [[job('queued')], 'pending', 'activity-row', 'Cancel', 'cancelActivityTranscription'],
-    [[job('failed')], 'failed', 'activity-row is-failed', 'Retry transcription', 'retryActivityTranscription'],
-    [[job('cancelled')], 'failed', 'activity-row is-failed', 'Retry transcription', 'retryActivityTranscription'],
-    [[job('ready', { speakerCount: 2 })], 'completed', 'activity-row', null],
-    [[], 'completed', 'activity-row', null],
+    [[job('active', { phase: 'transcribing' })], 'pending', 'activity-row recording-row', 'Cancel', 'cancelActivityTranscription'],
+    [[job('queued')], 'pending', 'activity-row recording-row', 'Cancel', 'cancelActivityTranscription'],
+    [[job('failed')], 'failed', 'activity-row is-failed recording-row', 'Retry', 'retryActivityTranscription'],
+    [[job('cancelled')], 'failed', 'activity-row is-failed recording-row', 'Retry', 'retryActivityTranscription'],
+    [[job('ready', { speakerCount: 2 })], 'completed', 'activity-row recording-row', null],
+    [[], 'completed', 'activity-row recording-row', null],
   ];
   for (const [jobs, transcriptionStatus, className, label, called] of table) {
     const view = list({ jobs, meetings: [{ ...MEETING, transcriptionStatus }] });
     const name = `${jobs[0]?.status || 'no job'} ${transcriptionStatus}`;
     const [row] = view.rows();
     assert.equal(row.className, className, name);
-    assert.deepEqual(row.querySelectorAll('button').map((item) => item.textContent).slice(1), label ? [label] : [], name);
+    assert.deepEqual(row.querySelectorAll('button').map((item) => item.textContent).filter(Boolean).slice(1), label ? [label] : [], name);
     view.calls.length = 0;
     opener(row).click();
     action(row)?.click();
@@ -82,56 +83,60 @@ test('each row opens its recording and has at most one button for its transcript
 test('a recording that waits for the user offers Transcribe, and a busy row says that it cancels', () => {
   const { page } = list();
   const label = (extra) => action(page.createActivityRow({
-    meetingId: '7', title: 'Standup', status: 'waits_for_user', actions: ['retry'], ...extra,
+    meetingId: '7', title: 'Standup', status: 'waits_for_user', chip: 'Not transcribed', actions: ['retry'], ...extra,
   })).textContent;
-  assert.deepEqual([label(), label({ hasTranscript: true })], ['Transcribe', 'Retry transcription']);
+  assert.deepEqual([label(), label({ hasTranscript: true })], ['Transcribe', 'Retry']);
   const busy = list({ jobs: [job('active')], activityActionBusyMeetingId: '7' });
   assert.deepEqual([action(busy.rows()[0]).textContent, action(busy.rows()[0]).disabled], ['Cancelling…', true]);
 });
 
-test('the row button says the title, chip, day, length, and shows the same', () => {
-  const view = list({ jobs: [job('ready')], meetings: [{ ...MEETING, title: 'گزارش جلسه' }] });
+const facts = (row) => row.querySelector('.recording-row-facts').children.map((part) => part.textContent || part.dataset.tag);
+
+test('a row shows its tag, day and length in one line, and its button says them in words', () => {
+  const view = list({ jobs: [job('ready')], meetings: [{ ...MEETING, title: 'گزارش جلسه', tag: 'lecture' }] });
   const [row] = view.rows();
-  assert.equal(opener(row).getAttribute('aria-label'), 'گزارش جلسه, Ready, 5 Jan 2026 · 09:30, 2:05'
-    .replace(' 2026', new Date().getFullYear() === 2026 ? '' : ' 2026'));
-  assert.equal(opener(row).title, 'گزارش جلسه');
+  const thisYear = (text) => text.replace(' 2026', new Date().getFullYear() === 2026 ? '' : ' 2026');
+  assert.deepEqual(facts(row), ['lecture', thisYear('5 Jan 2026'), '2 min']);
+  assert.equal(opener(row).getAttribute('aria-label'), thisYear('گزارش جلسه, Lecture, 5 Jan 2026 09:30, 2 minutes 5 seconds'));
+  assert.equal(opener(row).title, thisYear('گزارش جلسه\n5 Jan 2026, 09:30 · 2 min · Lecture'));
   assert.equal(row.querySelector('.activity-row-title').getAttribute('dir'), 'auto');
   const [finished] = list({ meetings: [{ ...MEETING, duration: '0:00', date: '' }] }).rows();
-  assert.deepEqual([opener(finished).getAttribute('aria-label'), finished.querySelector('.activity-row-meta').children.length],
-    ['Standup', 0]);
+  assert.deepEqual([opener(finished).getAttribute('aria-label'), facts(finished)], ['Standup', []]);
 });
 
-test('the chip and the line under a row say what a recording waits for', () => {
-  const chip = (options) => list(options).find('.activity-row-meta').children[0].className;
+test('a row says its state in place of its length, and what a retry uses before it is pressed', () => {
   const failed = (extra) => ({ meetings: [{ ...MEETING, transcriptionStatus: 'failed', ...extra }] });
-  assert.equal(chip({ jobs: [job('active')] }), 'activity-chip transcribing');
-  assert.equal(chip({ jobs: [job('active', { phase: 'preparing' })] }), 'activity-chip preparing');
-  assert.equal(chip({ jobs: [job('failed')] }), 'activity-chip failed');
-  assert.equal(chip(failed({ transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })), 'meeting-item-audio-only-badge');
-  const unavailable = list(failed({ language: 'zh', transcriptionRequest: { language: 'zh', engine: 'parakeet' } }));
-  const pacing = unavailable.find('.activity-row-pacing');
-  assert.match(pacing.textContent, /can’t transcribe this language/);
-  assert.equal(pacing.getAttribute('role'), null, 'it changes with every tick, so it is not read out');
-  assert.equal(list({ jobs: [job('queued')] }).find('.activity-row-pacing'), null);
+  const state = (options) => facts(list(options).rows()[0]).at(-1);
+  assert.equal(state({ jobs: [job('active', { percent: 42 })] }), 'Transcribing 42%');
+  assert.equal(state({ jobs: [job('failed')] }), 'Failed');
+  assert.equal(state(failed({ transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })), 'Audio only');
+  const [unavailable] = list(failed({ language: 'zh', transcriptionRequest: { language: 'zh', engine: 'parakeet' } })).rows();
+  assert.match(unavailable.dataset.hint, /can’t transcribe this language/);
+  assert.match(opener(unavailable).getAttribute('aria-description'), /can’t transcribe this language/);
+  assert.equal(list({ jobs: [job('queued')] }).rows()[0].dataset.hint, undefined);
+});
+
+test('a row offers a new name and the delete, and only Cancel while its transcription waits or runs', () => {
+  const names = (options) => list(options).rows()[0].querySelector('.recording-row-actions').children.map((part) => part.getAttribute('aria-label') || '');
+  assert.deepEqual(names({}), ['', 'Rename "Standup"', 'Delete "Standup"']);
+  for (const status of ['active', 'queued']) assert.deepEqual(names({ jobs: [job(status)] }), ['Cancel transcription: Standup']);
 });
 
 test('a progress step of one job leaves the other rows as they are', () => {
   const view = list({ jobs: [job('active', { percent: 10 })], meetings: [MEETING, other('8')] });
   const [first, second] = view.rows();
-  const all = view.find('.activity-show-all');
   opener(second).focus();
   view.draw();
-  assert.deepEqual(view.listEl.children.map((item) => item), [first, second, all], 'nothing said differs');
+  assert.deepEqual(view.listEl.children.map((item) => item), [first, second], 'nothing said differs');
   view.queue([job('active', { percent: 11 })]);
   assert.notEqual(view.rows()[0], first);
   assert.equal(view.rows()[1], second);
-  assert.equal(view.find('.activity-show-all'), all);
   assert.equal(view.document.activeElement, opener(second));
 });
 
 test('a row that is built again keeps the focus on the same button', () => {
   const view = list({ jobs: [job('failed')], meetings: [{ ...MEETING, transcriptionStatus: 'failed' }] });
-  view.button('Retry transcription').focus();
+  view.button('Retry').focus();
   const before = view.document.activeElement;
   view.draw({ meetings: [{ ...MEETING, title: 'New name', transcriptionStatus: 'failed' }] });
   assert.notEqual(view.document.activeElement, before);
@@ -167,10 +172,10 @@ test('the row of the open recording is marked, and unmarked when it closes', () 
 
 test('Show all in History follows the rows with a recording', () => {
   const view = list();
-  view.button('Show all in History').click();
+  view.showAll().click();
   assert.deepEqual(view.calls.at(-1), ['activateTabAndFocusHeading', 'history']);
   const live = list({ meetings: [], recordingState: 'recording', recordingStartTime: Date.now() });
-  assert.equal(live.button('Show all in History'), undefined);
+  assert.equal(live.showAll().hidden, true);
 });
 
 /** The list next to a capture: `state(next)` is what setRecordingState tells the listeners. */
@@ -185,7 +190,7 @@ function capture() {
       previous = next;
     },
     said: () => view.rows().map((row) => `${row.querySelector('.activity-row-title').textContent}: ${
-      row.querySelector('.activity-chip')?.textContent || ''}`),
+      (/^(Recording|Saving|Queued)$/.exec(row.querySelector('.recording-row-state')?.textContent) || [''])[0]}`),
   };
 }
 

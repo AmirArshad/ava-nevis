@@ -364,18 +364,6 @@
   display: none;
 }
 
-.meeting-item-audio-only-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: var(--r-pill, 999px);
-  background: var(--surface-3);
-  border: 1px solid var(--hairline);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 500;
-}
-
 .diarization-setup-prompt .home-diarization-progress {
   flex: 1 1 100%;
   margin: 0;

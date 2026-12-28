@@ -274,7 +274,7 @@
   gap: 8px 12px;
 }
 
-/* The faces of a page title and of the names of recordings, see .meeting-item-title. */
+/* The faces of a page title and of the names of recordings, see 10-visual-foundation.css. */
 .recently-deleted-heading,
 .recently-deleted-title {
   margin: 0;
@@ -591,32 +591,6 @@
   border-color: rgba(223, 107, 107, 0.3);
 }
 
-.meeting-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 10px;
-  border-radius: var(--r-sm);
-  cursor: pointer;
-  transition: background-color 0.12s var(--ease-out);
-  margin-bottom: 9px;
-  position: relative;
-}
-
-/* The line between two recordings, as in the list of Home (03-recording.css). It begins where the text does. */
-.meeting-item + .meeting-item::before {
-  content: "";
-  position: absolute;
-  inset: -6px 8px auto 34px;
-  border-top: 1px solid var(--hairline);
-  pointer-events: none;
-}
-
-.meeting-item:is(.selected, .checked)::before,
-.meeting-item:is(.selected, .checked) + .meeting-item::before {
-  border-color: transparent;
-}
-
 /* ---- Checkbox tile (replaces the previous gradient placeholder) ---- */
 .meeting-checkbox {
   flex-shrink: 0;
@@ -658,103 +632,6 @@
 /* Hide checkbox until hover or selection-mode active */
 .meeting-checkbox {
   opacity: 0;
-}
-
-.meeting-item:hover .meeting-checkbox,
-.meeting-item.checked .meeting-checkbox,
-.meeting-list.selection-mode .meeting-checkbox {
-  opacity: 1;
-}
-
-.meeting-item:hover {
-  background: var(--surface-3);
-}
-
-.meeting-item.selected {
-  background: var(--accent-soft);
-}
-
-.meeting-item.checked {
-  background: rgba(var(--accent-rgb), 0.10);
-}
-
-.meeting-item.selected::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  background: var(--accent-strong);
-  border-radius: 0 2px 2px 0;
-}
-
-.meeting-info {
-  flex: 1;
-  min-width: 0;
-}
-
-/* The name of a recording is in the app's own faces (01-foundation.css). The face is wide, so it is a
-   little smaller than the 13px of the system face, and the line has room for the low letters of the
-   Arabic script. No "ss01" and no space taken from between letters: see 10-visual-foundation.css. */
-.meeting-item-title {
-  font-family: var(--font-reading);
-  font-feature-settings: normal;
-  font-weight: 500;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--text-primary);
-  text-align: left;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-bottom: 2px;
-  letter-spacing: normal;
-}
-
-.meeting-item-title:dir(rtl) {
-  font-family: var(--font-reading-rtl);
-}
-
-.meeting-meta-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  row-gap: 4px;
-  font-size: 11px;
-  color: var(--text-tertiary);
-}
-
-.meeting-item-duration::before {
-  content: "·";
-  margin-right: 8px;
-  color: var(--text-quaternary);
-}
-
-.delete-btn-list {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: var(--r-xs);
-  opacity: 0;
-  transition: all 0.15s var(--ease-out);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.delete-btn-list:hover {
-  color: var(--crimson);
-  background: var(--crimson-soft);
-}
-
-.meeting-item:hover .delete-btn-list,
-.meeting-item:focus-within .delete-btn-list,
-.meeting-item.selected .delete-btn-list {
-  opacity: 1;
 }
 
 /* ---- History reading pane ---- */
