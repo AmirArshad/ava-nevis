@@ -826,6 +826,8 @@ describe('importing a video', { concurrency: 4 }, () => {
     const { open } = require('node:fs').promises;
     t.mock.method(require('node:fs').promises, 'open', async (...args) => {
       const handle = await open(...args);
+      // The other tests of this file run at the same time and open files too.
+      if (path.dirname(args[0]) !== path.dirname(file('many.mp4'))) return handle;
       const { read } = handle;
       handle.read = (...values) => { reads += 1; return read.apply(handle, values); };
       return handle;
