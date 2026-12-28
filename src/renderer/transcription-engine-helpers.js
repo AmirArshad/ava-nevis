@@ -1209,10 +1209,34 @@
         `Runtime download: ${formatDownloadTotal(status.repairFacts) || 'size unavailable'}`,
         ...parts.flatMap((part) => part.lines.map((line) => `${line.text}${line.code}`)),
         '',
-        'The model is kept. A damaged model file is downloaded again too.',
+        'The model is kept. If a model or voice detection file needs to be downloaded again, AvaNevis will ask first.',
         'Audio stays on this device.',
         'You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.',
       ].join('\n');
+    }
+
+    /** The question when a repair finds model or voice detection files that must be downloaded again. */
+    function getParakeetReplacementConsentMessage({ downloadFacts = null } = {}) {
+      const { describeDownloadFacts, formatDownloadTotal } = downloadFactsHelpers();
+      const { parts } = describeDownloadFacts(downloadFacts);
+      const lines = [
+        'Download Parakeet v3 files to finish Repair?',
+        '',
+        'Some installed files could not be reused.',
+        `Download: ${formatDownloadTotal(downloadFacts) || 'size unavailable'}`,
+      ];
+      for (const part of parts) {
+        lines.push('', part.heading);
+        for (const line of part.lines) {
+          lines.push(`${line.text}${line.code}`);
+        }
+      }
+      lines.push(
+        '',
+        'Audio stays on this device.',
+        'You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.',
+      );
+      return lines.join('\n');
     }
 
     function formatBytesFallback(value) {
@@ -1255,6 +1279,7 @@
       buildParakeetSetupClarityText,
       getParakeetDownloadConsentMessage,
       getParakeetRepairConsentMessage,
+      getParakeetReplacementConsentMessage,
       describeQwen3AsrModel,
       describeQwenDeviceShort,
       formatActiveTranscriptionEngineLabel,

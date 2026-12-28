@@ -596,6 +596,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         ...parakeetTargetOptions(opts),
         operationId,
         operation,
+        ...(opts.allowModelDownload === true ? { allowModelDownload: true } : {}),
         cancelSignal: controller.signal,
         downloader: downloadFile,
         emitProgress: (progress) => sendParakeetProgress(operationId, progress.phase, {
@@ -625,6 +626,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         operationId,
         code,
         message: error.message,
+        ...(error && error.downloadFacts ? { downloadFacts: error.downloadFacts } : {}),
       };
     } finally {
       parakeetSetupControllers.delete(operationId);

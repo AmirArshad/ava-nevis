@@ -727,12 +727,13 @@ test('repair reuses installed model files that match the pinned hash and downloa
   const lock = fixtureLock();
   await setupParakeet(setupOptions(root, lock));
   const modelFile = path.join(modelDir(root, lock.model.revision), 'config.json');
-  const repair = async (operationId) => {
+  const repair = async (operationId, extra = {}) => {
     const downloaded = [];
     const totals = [];
     await setupParakeet(setupOptions(root, lock, {
       operation: 'repair',
       operationId,
+      ...extra,
       downloader: downloaderFor(lock, ({ name }) => downloaded.push(name)),
       emitProgress: ({ phase, totalBytes }) => { if (phase === 'downloading') totals.push(totalBytes); },
     }));
@@ -741,9 +742,16 @@ test('repair reuses installed model files that match the pinned hash and downloa
   };
   assert.deepEqual(await repair('op-reuse'), { downloaded: ['demo.whl'], total: lock.bytes.wheelBytes.length });
 
-  // Same size, different bytes: only the full hash can tell.
+  // Same size, different bytes: only the full hash can tell; without consent it stops before downloading.
   fs.writeFileSync(modelFile, 'no');
-  assert.deepEqual((await repair('op-damaged')).downloaded, ['config.json', 'demo.whl']);
+  await assert.rejects(
+    repair('op-damaged'),
+    (error) => error.code === 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED',
+  );
+  assert.deepEqual(
+    (await repair('op-damaged-confirmed', { allowModelDownload: true })).downloaded,
+    ['config.json', 'demo.whl'],
+  );
 });
 
 test('promotion retries a rename that another program briefly blocks', async () => {
@@ -1926,4 +1934,234 @@ test('getComputeStatus stays live and detects tampering even after useCache popu
   });
   assert.equal(computeStatus.status, 'repair-required');
   assert.equal(computeStatus.code, 'PARAKEET_ARTIFACT_INVALID');
+});
+
+function bundledStoreFixture(t) {
+  const root = userData();
+  const resourcesRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-store-repair-consent-'));
+  const bundledDir = path.join(resourcesRoot, 'runtimes', 'parakeet');
+  fs.mkdirSync(path.join(bundledDir, 'onnxruntime', 'capi'), { recursive: true });
+  fs.writeFileSync(path.join(bundledDir, 'onnxruntime', 'capi', 'ort.cpython-314-x86_64-linux-gnu.so'), 'bundled-ort');
+
+  const lock = fixtureLock();
+  lock.model.license = 'CC-BY-4.0';
+  const vadBytes = Buffer.from('vad-store-bytes');
+  lock.vad = {
+    repository: 'istupakov/silero-vad-onnx',
+    revision: 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6',
+    license: 'MIT',
+    files: [{ path: 'silero_vad.onnx', sizeBytes: vadBytes.length, sha256: sha256(vadBytes) }],
+  };
+  lock.bytes.vadBytes = vadBytes;
+  const storeCaps = { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false };
+  const adapterId = 'parakeet-onnx-win32-cuda-v1';
+
+  t.after(() => {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(resourcesRoot, { recursive: true, force: true });
+  });
+
+  return { root, resourcesRoot, lock, storeCaps, adapterId };
+}
+
+test('repair on a ready bundled Store install with same-size damage stops before downloading and discloses exact facts', async (t) => {
+  const { root, resourcesRoot, lock, storeCaps, adapterId } = bundledStoreFixture(t);
+  await setupParakeet(setupOptions(root, lock, {
+    adapterId,
+    distributionMode: storeCaps,
+    resourcesPath: resourcesRoot,
+    downloader: downloaderFor(lock),
+    probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+  }));
+
+  const modelFile = path.join(modelDir(root, lock.model.revision), 'config.json');
+  fs.writeFileSync(modelFile, Buffer.alloc(lock.bytes.modelBytes.length, 99));
+
+  const status = getStatus({
+    userDataDir: root,
+    lock,
+    adapterId,
+    device: 'cuda',
+    distributionMode: storeCaps,
+    resourcesPath: resourcesRoot,
+  });
+  assert.equal(status.status, 'ready');
+
+  const downloadedUrls = [];
+  let consentError = null;
+  await assert.rejects(
+    setupParakeet(setupOptions(root, lock, {
+      operation: 'repair',
+      operationId: 'op-store-same-size',
+      adapterId,
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+      downloader: async (req) => {
+        downloadedUrls.push(req.url);
+        return downloaderFor(lock)(req);
+      },
+      probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+    })),
+    (error) => {
+      consentError = error;
+      return error.code === 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED';
+    },
+  );
+  assert.equal(downloadedUrls.length, 0);
+  assert.equal(consentError.downloadFacts.totalBytes, lock.bytes.modelBytes.length);
+  assert.equal(consentError.downloadFacts.upperBound, false);
+  assert.deepEqual(consentError.downloadFacts.parts.map((part) => part.kind), ['model']);
+  assert.deepEqual(consentError.downloadFacts.parts[0].licenses, ['CC-BY-4.0']);
+  assert.equal(consentError.downloadFacts.parts[0].sources[0].host, 'huggingface.co');
+  assert.equal(consentError.downloadFacts.parts[0].sources[0].repository, lock.model.repository);
+  assert.equal(consentError.downloadFacts.parts[0].sources[0].revision, lock.model.revision);
+
+  const retried = await setupParakeet(setupOptions(root, lock, {
+    operation: 'repair',
+    operationId: 'op-store-same-size-confirmed',
+    allowModelDownload: true,
+    adapterId,
+    distributionMode: storeCaps,
+    resourcesPath: resourcesRoot,
+    downloader: async (req) => {
+      downloadedUrls.push(req.url);
+      return downloaderFor(lock)(req);
+    },
+    probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+  }));
+  assert.equal(retried.status, 'ready');
+  assert.equal(downloadedUrls.length, 1);
+  assert.equal(downloadedUrls[0].endsWith('/config.json'), true);
+});
+
+test('repair on a ready bundled Store install with failed hard-linking stops before downloading', async (t) => {
+  const { root, resourcesRoot, lock, storeCaps, adapterId } = bundledStoreFixture(t);
+  await setupParakeet(setupOptions(root, lock, {
+    adapterId,
+    distributionMode: storeCaps,
+    resourcesPath: resourcesRoot,
+    downloader: downloaderFor(lock),
+    probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+  }));
+
+  const failingLinkFs = new Proxy(fs, {
+    get(target, prop, receiver) {
+      if (prop === 'linkSync') {
+        return () => {
+          const err = new Error('EXDEV: cross-device link not permitted');
+          err.code = 'EXDEV';
+          throw err;
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+
+  const downloadedUrls = [];
+  let consentError = null;
+  await assert.rejects(
+    setupParakeet(setupOptions(root, lock, {
+      operation: 'repair',
+      operationId: 'op-store-link-fail',
+      adapterId,
+      fsModule: failingLinkFs,
+      distributionMode: storeCaps,
+      resourcesPath: resourcesRoot,
+      downloader: async (req) => {
+        downloadedUrls.push(req.url);
+        return downloaderFor(lock)(req);
+      },
+      probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+    })),
+    (error) => {
+      consentError = error;
+      return error.code === 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED';
+    },
+  );
+  assert.equal(downloadedUrls.length, 0);
+  assert.equal(consentError.downloadFacts.totalBytes, lock.bytes.modelBytes.length + lock.bytes.vadBytes.length);
+  assert.deepEqual(consentError.downloadFacts.parts.map((part) => part.kind), ['model', 'vad']);
+  assert.deepEqual(consentError.downloadFacts.parts[0].licenses, ['CC-BY-4.0']);
+  assert.deepEqual(consentError.downloadFacts.parts[1].licenses, ['MIT']);
+});
+
+test('healthy bundled Store repair stays local with zero downloader calls', async (t) => {
+  const { root, resourcesRoot, lock, storeCaps, adapterId } = bundledStoreFixture(t);
+  await setupParakeet(setupOptions(root, lock, {
+    adapterId,
+    distributionMode: storeCaps,
+    resourcesPath: resourcesRoot,
+    downloader: downloaderFor(lock),
+    probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+  }));
+
+  const downloadedUrls = [];
+  const repaired = await setupParakeet(setupOptions(root, lock, {
+    operation: 'repair',
+    operationId: 'op-store-healthy-repair',
+    adapterId,
+    distributionMode: storeCaps,
+    resourcesPath: resourcesRoot,
+    downloader: async (req) => {
+      downloadedUrls.push(req.url);
+      return downloaderFor(lock)(req);
+    },
+    probeDevice: async () => ({ deviceAvailable: true, device: 'cuda' }),
+  }));
+  assert.equal(repaired.status, 'ready');
+  assert.equal(downloadedUrls.length, 0);
+});
+
+test('repair on a ready direct GPU install with same-size model damage stops before downloading wheels or model and discloses both', async () => {
+  const root = userData();
+  const lock = fixtureLock();
+  lock.model.license = 'CC-BY-4.0';
+  lock.wheels[0].license = 'MIT';
+  await setupParakeet(setupOptions(root, lock));
+
+  const modelFile = path.join(modelDir(root, lock.model.revision), 'config.json');
+  fs.writeFileSync(modelFile, Buffer.alloc(lock.bytes.modelBytes.length, 99));
+
+  const status = getStatus({
+    userDataDir: root,
+    lock,
+    adapterId: 'parakeet-onnx-linux-cuda-v1',
+  });
+  assert.equal(status.status, 'ready');
+  assert.equal(status.repairFacts.totalBytes, lock.bytes.wheelBytes.length);
+
+  const downloadedUrls = [];
+  let consentError = null;
+  await assert.rejects(
+    setupParakeet(setupOptions(root, lock, {
+      operation: 'repair',
+      operationId: 'op-gpu-same-size',
+      downloader: async (req) => {
+        downloadedUrls.push(req.url);
+        return downloaderFor(lock)(req);
+      },
+    })),
+    (error) => {
+      consentError = error;
+      return error.code === 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED';
+    },
+  );
+  assert.equal(downloadedUrls.length, 0);
+  assert.equal(consentError.downloadFacts.totalBytes, lock.bytes.modelBytes.length + lock.bytes.wheelBytes.length);
+  assert.deepEqual(consentError.downloadFacts.parts.map((part) => part.kind), ['model', 'runtime']);
+  assert.deepEqual(consentError.downloadFacts.parts[0].licenses, ['CC-BY-4.0']);
+  assert.deepEqual(consentError.downloadFacts.parts[1].licenses, ['MIT']);
+
+  const retried = await setupParakeet(setupOptions(root, lock, {
+    operation: 'repair',
+    operationId: 'op-gpu-same-size-confirmed',
+    allowModelDownload: true,
+    downloader: async (req) => {
+      downloadedUrls.push(req.url);
+      return downloaderFor(lock)(req);
+    },
+  }));
+  assert.equal(retried.status, 'ready');
+  assert.equal(downloadedUrls.length, 2);
 });

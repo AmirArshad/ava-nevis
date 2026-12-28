@@ -18,6 +18,7 @@ const {
   downloadResultVerifiedSha256,
   isAllowedDownloadUrl,
 } = require('../ai-addon/download-helpers');
+const { describeDownload } = require('../ai-addon/download-facts');
 const { downloadFromSources } = require('../ai-addon/model-mirrors');
 const { createTransferSpeedTracker } = require('../ai-addon/progress-events');
 const {
@@ -473,6 +474,7 @@ async function stageParakeetDownloads({
   target,
   bundled,
   storeMode,
+  requireModelDownloadConsent = false,
   stage,
   modelDestination,
   vadDestination,
@@ -497,6 +499,14 @@ async function stageParakeetDownloads({
     throw createStoreRuntimeDownloadDisabledError(
       'Parakeet runtime wheel downloads are disabled in Store builds.',
     );
+  }
+  if (requireModelDownloadConsent && plan.some((f) => f.kind === 'model' || f.kind === 'vad')) {
+    const error = fail(
+      'PARAKEET_DOWNLOAD_CONSENT_REQUIRED',
+      'Parakeet v3 needs to download model or voice detection files again.',
+    );
+    error.downloadFacts = describeDownload(() => plan, { upperBound: false });
+    throw error;
   }
   let completed = 0;
   let highestEmittedBytes = 0;
@@ -774,6 +784,7 @@ async function setupParakeet({
   resourcesPath = process.resourcesPath,
   packaged = false,
   isQuitCommitted = () => false,
+  allowModelDownload = undefined,
   runValidationAndPromotion = ({ action }) => action(),
 } = {}) {
   if (operation !== 'install' && operation !== 'repair') {
@@ -854,12 +865,18 @@ async function setupParakeet({
     code: 'INSUFFICIENT_DISK_SPACE',
     fsModule,
   });
+  const requireModelDownloadConsent = allowModelDownload === false
+    || (operation === 'repair' && allowModelDownload !== true && getStatus({
+      userDataDir, platform, arch, osRelease, fsModule, lock: target.lock, adapterId: target.adapterId,
+      device: target.device, expectedPythonVersion, distributionMode, resourcesPath, packaged,
+      includeStorage: false, _skipMetadata: true,
+    }).status === 'ready');
   try {
     removeTree(stage, fsModule);
     fsModule.mkdirSync(stage, { recursive: true });
     const total = await stageParakeetDownloads({
-      operationId, target, bundled, storeMode, stage, modelDestination, vadDestination, downloader, cancelSignal,
-      emitProgress, assertSetupMayProceed, fsModule,
+      operationId, target, bundled, storeMode, requireModelDownloadConsent, stage, modelDestination, vadDestination,
+      downloader, cancelSignal, emitProgress, assertSetupMayProceed, fsModule,
     });
     assertSetupMayProceed();
     emitProgress({

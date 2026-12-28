@@ -328,6 +328,43 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   assert.match(consentWithoutFacts, /^Model and runtime download: size unavailable$/m);
 });
 
+test('getParakeetRepairConsentMessage and getParakeetReplacementConsentMessage disclose downloads clearly', () => {
+  const {
+    getParakeetRepairConsentMessage,
+    getParakeetReplacementConsentMessage,
+  } = requireHelpers();
+
+  const runtimeFacts = factsOf(1530427740);
+  const repairPrompt = getParakeetRepairConsentMessage({
+    status: { status: 'ready', repairFacts: runtimeFacts },
+    runtimeBundled: false,
+  });
+  assert.match(repairPrompt, /ask first/i);
+  assert.doesNotMatch(repairPrompt, /A damaged model file is downloaded again too\./);
+
+  const replacementPrompt = getParakeetReplacementConsentMessage({
+    downloadFacts: {
+      totalBytes: 671000000,
+      upperBound: false,
+      parts: [{
+        kind: 'model',
+        bytes: 671000000,
+        fileCount: 1,
+        sources: [{ role: 'original', host: 'huggingface.co', repository: 'istupakov/parakeet-tdt-0.6b-v3-onnx', revision: 'rev1', version: null }],
+        licenses: ['CC-BY-4.0'],
+        licensesConfirmed: true,
+      }],
+    },
+    runtimeBundled: true,
+  });
+  assert.match(replacementPrompt, /Download: 671 MB \(671,000,000 bytes\)/);
+  assert.match(replacementPrompt, /Model: 671,000,000 bytes, 1 file/);
+  assert.match(replacementPrompt, /huggingface\.co/);
+  assert.match(replacementPrompt, /CC BY 4\.0/);
+  assert.match(replacementPrompt, /Audio stays on this device\./);
+  assert.match(replacementPrompt, /Saved recordings and any working Parakeet v3 setup are kept\./);
+});
+
 test('the Qwen3-ASR rows and the Parakeet view take a download size from the facts and from nothing else', () => {
   const { buildQwen3AsrSettingsView, buildParakeetSettingsView } = requireHelpers();
   const [small, large] = buildQwen3AsrSettingsView({

@@ -972,6 +972,21 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false 
     setupResult = await window.electronAPI.setupTranscriptionEngine(buildParakeetIpcOptions({
       operation: parakeetEngineOperation,
     }));
+    if (setupResult && setupResult.ok === false
+        && setupResult.code === 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED'
+        && !parakeetSetupCancelRequested) {
+      const confirmed = confirm(getParakeetReplacementConsentMessage({
+        downloadFacts: setupResult.downloadFacts || null,
+      }));
+      if (confirmed) {
+        setupResult = await window.electronAPI.setupTranscriptionEngine(buildParakeetIpcOptions({
+          operation: parakeetEngineOperation,
+          allowModelDownload: true,
+        }));
+      } else {
+        setupResult = { ok: false, code: 'PARAKEET_SETUP_CANCELLED' };
+      }
+    }
     if (setupResult && setupResult.status) parakeetEngineStatus = setupResult;
     if (setupResult && setupResult.ok === false
         && setupResult.code !== 'PARAKEET_SETUP_CANCELLED'

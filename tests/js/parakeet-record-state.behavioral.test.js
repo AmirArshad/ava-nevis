@@ -78,6 +78,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     buildParakeetSettingsView: engineHelpers.buildParakeetSettingsView,
     getParakeetDownloadConsentMessage: engineHelpers.getParakeetDownloadConsentMessage,
     getParakeetRepairConsentMessage: engineHelpers.getParakeetRepairConsentMessage,
+    getParakeetReplacementConsentMessage: engineHelpers.getParakeetReplacementConsentMessage,
     console,
     setTimeout,
     clearTimeout,

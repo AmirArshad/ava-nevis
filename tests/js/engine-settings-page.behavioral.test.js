@@ -110,6 +110,89 @@ test('Repair of a ready Parakeet with a downloaded runtime says what it download
   }
 });
 
+test('Repair that hits PARAKEET_DOWNLOAD_CONSENT_REQUIRED discloses model/VAD/runtime facts and only retries after yes', async () => {
+  const replacementFacts = facts({
+    totalBytes: 671000010,
+    parts: [
+      {
+        kind: 'model',
+        bytes: 671000000,
+        fileCount: 1,
+        licenses: ['CC-BY-4.0'],
+        licensesConfirmed: true,
+        sources: [source({ host: 'huggingface.co', repository: 'istupakov/parakeet-tdt-0.6b-v3-onnx', revision: 'abc123' })],
+      },
+      runtimePart({
+        bytes: 10,
+        fileCount: 1,
+        licenses: ['MIT'],
+        sources: [source({ host: 'files.example.org', repository: null, revision: null })],
+      }),
+    ],
+  });
+  const makePage = (answers, parakeet) => {
+    const calls = [];
+    const questions = [];
+    let attempt = 0;
+    const loaded = loadRendererPage({
+      globals: { confirm: (text) => { questions.push(text); return answers.shift() ?? false; } },
+      electronAPI: {
+        getTranscriptionEngineStatus: async (request) => (request?.engine === 'qwen3-asr' ? QWEN_READY : parakeet),
+        setupTranscriptionEngine: async (request) => {
+          calls.push(['setup', plain(request)]);
+          attempt += 1;
+          if (attempt === 1) {
+            return {
+              ok: false,
+              code: 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED',
+              message: 'Parakeet v3 needs to download model or voice detection files again.',
+              downloadFacts: replacementFacts,
+            };
+          }
+          return { ok: true, status: 'ready' };
+        },
+        validateTranscriptionEngine: async () => ({ ok: true, status: 'ready' }),
+        removeTranscriptionEngine: async () => ({ ok: true }),
+        cancelTranscriptionEngineSetup: async () => ({ canceled: true }),
+        getActiveDownloadsState: async () => ({ items: [] }),
+      },
+    });
+    loaded.page.setupTranscriptionEngineSettings();
+    return { ...loaded, calls, questions };
+  };
+
+  const bundledReady = { ok: true, status: 'ready', installed: true, bundledRuntime: true, device: 'cuda', adapterId: 'store-gpu', downloadFacts: null, repairFacts: null };
+
+  // Cancel on consent prompt stops without retrying.
+  const cancelled = makePage([false], bundledReady);
+  await cancelled.page.refreshTranscriptionEngineStatus();
+  cancelled.calls.length = 0;
+  cancelled.byId('parakeet-repair-btn').click();
+  await settled();
+  assert.equal(cancelled.questions.length, 1);
+  assert.match(cancelled.questions[0], /671 MB \(671,000,010 bytes\)/);
+  assert.match(cancelled.questions[0], /huggingface\.co/);
+  assert.match(cancelled.questions[0], /CC BY 4\.0/);
+  assert.match(cancelled.questions[0], /files\.example\.org/);
+  assert.match(cancelled.questions[0], /MIT/);
+  assert.equal(cancelled.calls.length, 1);
+  assert.equal(cancelled.calls[0][1].allowModelDownload, undefined);
+  assert.equal(cancelled.run('parakeetEngineOperationError'), '');
+
+  // Accept retries with explicit allowModelDownload: true.
+  const accepted = makePage([true], bundledReady);
+  await accepted.page.refreshTranscriptionEngineStatus();
+  accepted.calls.length = 0;
+  accepted.byId('parakeet-repair-btn').click();
+  await settled();
+  assert.equal(accepted.questions.length, 1);
+  assert.equal(accepted.calls.length, 2);
+  assert.equal(accepted.calls[0][1].operation, 'repair');
+  assert.equal(accepted.calls[0][1].allowModelDownload, undefined);
+  assert.equal(accepted.calls[1][1].operation, 'repair');
+  assert.equal(accepted.calls[1][1].allowModelDownload, true);
+});
+
 test('events of another Parakeet run change neither the progress nor the run that Cancel stops', async () => {
   const setup = deferred();
   const { page, run, byId, calls } = openEngineSettings({ electronAPI: { setupTranscriptionEngine: () => setup.promise } });
