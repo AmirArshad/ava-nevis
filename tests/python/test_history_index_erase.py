@@ -260,6 +260,45 @@ def test_a_transcript_that_could_not_be_read_during_the_build_is_reported_and_fo
     assert library.finds("walrus")
 
 
+def test_a_punctuation_search_reports_an_unread_transcript_and_keeps_readonly_paths_readonly(library, monkeypatch):
+    library.save(one="A plain sentence", two="The walrus sleeps")
+    library.sync()
+    library.v0_5_4()
+    read = index_sync._read_utf8_and_hash
+    held = [library.recordings / "two.md"]
+
+    def read_unless_held(path, *args):
+        if Path(path) in held:
+            held.clear()
+            return "", ""
+        return read(path, *args)
+
+    monkeypatch.setattr(index_sync, "_read_utf8_and_hash", read_unless_held)
+
+    def fail_sync(*_args, **_kwargs):
+        raise AssertionError("read-only punctuation search must not sync")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("backend.search.history_index.sync_history_index", fail_sync)
+        readonly = search_history_index(library.recordings, library.index, query="...", sync=False)
+        assert readonly["matchedMeetingCount"] == 0
+        assert "unreadMeetings" not in readonly
+        with closing(sqlite3.connect(library.index)) as conn:
+            with_conn = search_history_index(library.recordings, library.index, query="...", conn=conn)
+        assert with_conn["matchedMeetingCount"] == 0
+        assert "unreadMeetings" not in with_conn
+
+    first = search_history_index(library.recordings, library.index, query="...")
+    assert first["matchedMeetingCount"] == 0
+    assert first["unreadMeetings"] == 1
+    assert not library.finds("walrus")
+
+    second = search_history_index(library.recordings, library.index, query="walrus")
+    assert second["unreadMeetings"] == 0
+    assert second["matchedMeetingCount"] == 1
+    assert library.finds("walrus")
+
+
 def test_a_rebuild_on_request_is_not_made_twice(library):
     rebuild_history_index(library.recordings, library.index)
     assert library.sync()["rebuilt"] is False

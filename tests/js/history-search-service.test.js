@@ -140,6 +140,45 @@ test('a sync that could not read a transcript is made again by the next search',
   assert.deepEqual(spawned.map(({ args }) => args.includes('--no-sync')), [false, false, false, true]);
 });
 
+test('a punctuation search returning unreadMeetings forces the next search to sync', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const { service, handlers, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    spawnImpl(args, proc) {
+      let stdinBuf = '';
+      proc.stdin = {
+        end(chunk) {
+          if (chunk) stdinBuf += String(chunk);
+        },
+        on() {},
+      };
+      setImmediate(() => {
+        fs.mkdirSync(path.dirname(service.getIndexPath()), { recursive: true });
+        fs.writeFileSync(service.getIndexPath(), 'sqlite-placeholder');
+        const parsed = stdinBuf ? JSON.parse(stdinBuf) : {};
+        const query = parsed.query || '';
+        const synced = args.includes('--no-sync')
+          ? {}
+          : { unreadMeetings: query === '...' ? 1 : 0 };
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({
+          query,
+          matchedMeetingCount: 0,
+          meetings: [],
+          ...synced,
+        })));
+        proc.emit('close', 0);
+      });
+    },
+  });
+
+  await handlers.get('search-history')({}, { query: '...' });
+  await handlers.get('search-history')({}, { query: 'walrus' });
+  await handlers.get('search-history')({}, { query: 'walrus' });
+  assert.deepEqual(spawned.map(({ args }) => args.includes('--no-sync')), [false, false, true]);
+});
+
 test('dirtyGeneration stays dirty when mutation arrives while sync is in-flight', async (t) => {
   const tmpDir = makeTempDir();
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));

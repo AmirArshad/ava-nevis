@@ -562,6 +562,7 @@ def search_history_index(
     tokens = extract_query_tokens(raw_query)
     if not tokens:
         total = 0
+        stats: Optional[Dict[str, Any]] = None
         if conn is not None:
             total = int(conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
         elif sync:
@@ -571,12 +572,13 @@ def search_history_index(
             status = get_history_index_status(rec_dir, target)
             if status.get("valid"):
                 total = int(status.get("totalMeetings") or 0)
-        return {
+        result = {
             "query": raw_query,
             "totalMeetings": total,
             "matchedMeetingCount": 0,
             "meetings": [],
         }
+        return {**result, "unreadMeetings": stats["unreadMeetings"]} if stats else result
 
     def run_search(active_conn: sqlite3.Connection) -> Dict[str, Any]:
         total_meetings = active_conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0]
