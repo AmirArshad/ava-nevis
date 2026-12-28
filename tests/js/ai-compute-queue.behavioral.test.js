@@ -156,7 +156,10 @@ test('AI files are not removed while a model works or waits, or while the app qu
   assert.equal(queues.log.includes('removed'), false);
 });
 
-test('the check of an add-on waits for the AI work, and a cancel while it waits ends it', async () => {
+test('the check of an add-on waits for the AI work, and a cancel while it waits ends it', async (t) => {
+  // The service's timers do not keep Node running, and nothing else here does.
+  const alive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(alive));
   const queues = createQueues();
   const job = queues.work('job');
   const running = queues.enqueueGpuExclusiveComputeAction(job.action);

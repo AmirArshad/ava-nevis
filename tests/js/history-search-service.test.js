@@ -587,6 +587,9 @@ test('a Chat search that ran out of time builds the index again once, with the l
 
 for (const [how, reason] of [['fails', /exit code 1/], ['runs out of time', /timed out/i]]) {
   test(`a rebuild that ${how} is not tried again: the next question reads the old index after a normal sync`, async (t) => {
+    // The service's timers do not keep Node running, and nothing else here does.
+    const alive = setInterval(() => {}, 1000);
+    t.after(() => clearInterval(alive));
     const tmpDir = makeTempDir();
     t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
     let rebuildEnded;
