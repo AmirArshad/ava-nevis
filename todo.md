@@ -725,7 +725,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 **Found in Recent recordings and not fixed.**
 
-- [ ] **A speaker name that is half typed when a transcription of that recording ends** is stored, but the page shows the old name until the recording is opened again. From before this group.
+- [x] **A speaker name that is half typed when a transcription of that recording ends** was stored, but the page showed the old name until the recording was opened again. Done `2026-12-28`: `46ff8bd2` fixed it for a transcription that fails; the speakers panel now keeps the field, its text and the focus, pinned by a test in the running page. After a new transcript the name is refused and the page says so; that is read from the code, not run.
 - [ ] **A recording that waits for the start-up resume** says "Queued" with Cancel in its row, while the open recording says "No transcript yet." with Transcribe. Both work.
 - [ ] **A summary, or a retry from the export window, that ends during a capture** still reads the open recording once.
 

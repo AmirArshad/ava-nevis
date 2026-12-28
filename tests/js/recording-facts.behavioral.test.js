@@ -45,7 +45,7 @@ test('no header line is drawn as a speaker, a spoken "Date:" stays in its place,
   await view.select('m1');
   assert.deepEqual(view.speakers(), ['Speaker 1', 'Date', 'Mina']);
   assert.deepEqual(view.words(), ['Can we start?', 'we said the 14th', 'Yes.']);
-  assert.equal(view.byId('history-speaker-heading').textContent, 'Speakers (1)');
+  assert.equal(view.byId('history-speaker-count').textContent, '1 speaker');
   assert.equal(view.byId('meeting-transcript').dataset.markdown, transcript);
   view.page.copyMeetingTranscript();
   await settle();

@@ -47,10 +47,9 @@ test('an open recording offers everything that can be done with it, openly or in
   const top = (tag) => ['Rename recording', tag, 'Transcript Parakeet▾'];
   const summaryFacts = 'Summary Model not recorded▾';
   const player = ['Previous segment', 'Play', 'Next segment', 'Playback position', 'Playback speed', 'Volume'];
-  const line = ['Transcript', 'Summary', 'Copy', 'Ask in Chat', 'More actions'];
+  const line = (...speakers) => ['Transcript', 'Summary', ...speakers, 'Copy', 'Ask in Chat', 'More actions'];
   const tail = ['Export transcript…'];
   const onHome = (open) => [open[0], 'Open in History', ...open.slice(1)];
-  const speakers = ['Edit name for Speaker 1', 'Edit name for Speaker 2', 'Name speakers'];
   const same = (id, expected) => {
     for (const tab of ['transcript', 'summary']) {
       assert.deepEqual(all[id].inHistory[tab], expected[tab], `${id} ${tab} in History`);
@@ -59,16 +58,16 @@ test('an open recording offers everything that can be done with it, openly or in
   };
 
   const withSummary = ['Rename', 'Add tag', ...tail, 'Save summary…', 'Regenerate summary', 'Delete'];
-  const open = [...top('Add tag ▾'), ...player, ...line];
-  const openWithSummary = [...top('Add tag ▾'), summaryFacts, ...player, ...line];
+  const open = (...speakers) => [...top('Add tag ▾'), ...player, ...line(...speakers)];
+  const openWithSummary = (...speakers) => [...top('Add tag ▾'), summaryFacts, ...player, ...line(...speakers)];
   same('r1', {
-    transcript: { open: [...openWithSummary, ...speakers], menu: withSummary },
-    summary: { open: openWithSummary, menu: withSummary },
+    transcript: { open: openWithSummary('2 speakers'), menu: withSummary },
+    summary: { open: openWithSummary(), menu: withSummary },
   });
   const without = ['Rename', 'Add tag', ...tail, 'Delete'];
   same('r2', {
-    transcript: { open: [...open, ...speakers], menu: without },
-    summary: { open: [...open, 'Generate summary'], menu: without },
+    transcript: { open: open('2 speakers'), menu: without },
+    summary: { open: [...open(), 'Generate summary'], menu: without },
   });
   // No transcript: the way to one stands where it will be, and only there. Nothing to export.
   for (const where of ['inHistory', 'onHome']) {
@@ -110,10 +109,17 @@ test('there is one Copy, and it copies the text of the open tab', () => {
   assert.deepEqual(journey('copyingTheOpenTab'), { counts: [1, 1], summary: true, transcript: true });
 });
 
-test('the speaker names are closed until "Name speakers", and stay open over another page', () => {
+test('"2 speakers" opens the names over the text, and Escape, a press beside them or another tab closes them', () => {
   assert.deepEqual(journey('openingTheNames'), {
-    closed: [false, 'Name speakers', 'false'], open: [true, 'Hide names', 'true'],
-    kept: [true, 'Hide names', 'true'], again: [false, 'Name speakers', 'false'],
+    closed: [false, '2 speakers', 'false'], open: [true, '2 speakers', 'true'],
+    escaped: [false, '2 speakers', 'false', 'history-speaker-toggle', 'r2'],
+    byName: ['history-speaker-name-Speaker-2', true, true], pressedOutside: false, onSummary: [false, false],
+  });
+});
+
+test('a name that is half typed when a transcription of the recording ends is stored and shown, and the field stays', () => {
+  assert.deepEqual(journey('typingWhileATranscriptionEnds'), {
+    names: [true, 'Maya', true, true], saved: [{ 'Speaker 1': 'Maya' }],
   });
 });
 
@@ -193,7 +199,7 @@ test('the sound, its speed and the marks go on while the person is on other page
 
 test('looking through both pages keeps the place and what was open, and changes nothing that is stored', () => {
   const { otherCalls, ...view } = journey('readingWithoutAnEdit');
-  assert.deepEqual(view, { place: true, engineClosed: true, namesKept: true, summaryOpen: true, same: true });
+  assert.deepEqual(view, { place: true, engineClosed: true, namesClosed: true, summaryOpen: true, same: true });
   assert.deepEqual(otherCalls.filter((name) => !/^(get|check|list)/.test(name)), []);
 });
 

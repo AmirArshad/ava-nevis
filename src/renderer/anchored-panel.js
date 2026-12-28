@@ -3,9 +3,9 @@
 /**
  * Under the anchor, or above it where that has more room. It is drawn above everything, so no pane cuts it off, and it
  * scrolls inside itself where neither side has enough. `align: 'start'` begins at the start of the anchor, else it ends
- * at the end of it. It stays inside `within`, where that is given and wide enough.
+ * at the end of it, or of `endAt`. It stays inside `within`, where that is given and wide enough.
  */
-function placeAtAnchor(element, anchor, { align = 'end', within = null } = {}) {
+function placeAtAnchor(element, anchor, { align = 'end', endAt = anchor, within = null } = {}) {
   const [gap, edge] = [4, 8];
   const place = anchor.getBoundingClientRect();
   const bounds = within?.getBoundingClientRect() || { left: 0, right: window.innerWidth };
@@ -16,7 +16,7 @@ function placeAtAnchor(element, anchor, { align = 'end', within = null } = {}) {
   const above = place.top - gap - edge;
   const upwards = height > below && above > below;
   const room = Math.max(0, upwards ? above : below);
-  const wanted = align === 'start' ? place.left : place.right - width;
+  const wanted = align === 'start' ? place.left : endAt.getBoundingClientRect().right - width;
   const last = Math.min(bounds.right, window.innerWidth) - edge - width;
   element.style.maxHeight = `${room}px`;
   element.style.top = `${upwards ? place.top - gap - Math.min(height, room) : place.bottom + gap}px`;
@@ -27,8 +27,8 @@ function placeAtAnchor(element, anchor, { align = 'end', within = null } = {}) {
  * A panel over the page that `button` opens. It closes by the button, Escape, a press or a focus outside it, and when
  * its button moves or goes. Escape and the button give the focus back. `onClose` runs while the panel is still there.
  */
-function createAnchoredPanel({ button, panel, align, within, onOpen = () => {}, onClose = () => {} }) {
-  const state = { open: false, anchor: button };
+function createAnchoredPanel({ button, panel, align, endAt, within, onOpen = () => {}, onClose = () => {} }) {
+  const state = { open: false, anchor: button, opener: button };
   panel.setAttribute('popover', 'manual');
   panel.classList.add('anchored-panel');
   // A click on its text keeps the focus here, so that Escape still closes it.
@@ -38,22 +38,25 @@ function createAnchoredPanel({ button, panel, align, within, onOpen = () => {}, 
   button.setAttribute('aria-expanded', 'false');
 
   const place = () => {
-    if (state.open) placeAtAnchor(panel, state.anchor, { align, within: within?.() });
+    if (state.open) placeAtAnchor(panel, state.anchor, { align, endAt, within: within?.() });
   };
   const close = ({ restoreFocus = false } = {}) => {
     if (!state.open) return;
     onClose();
-    const { anchor } = state;
+    const { anchor, opener } = state;
     state.open = false;
     button.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) anchor.focus({ preventScroll: true });
+    if (restoreFocus) (opener.isConnected === false ? anchor : opener).focus({ preventScroll: true });
     panel.hidePopover?.();
     panel.hidden = true;
   };
-  /** `anchor` is another button that stands for the one of the panel, where that one is not shown. */
-  const open = ({ anchor = button } = {}) => {
+  /**
+   * `anchor` is another button that stands for the one of the panel, where that one is not shown. `opener` gets the
+   * focus back when it is something else.
+   */
+  const open = ({ anchor = button, opener = anchor } = {}) => {
     if (state.open) return;
-    Object.assign(state, { open: true, anchor });
+    Object.assign(state, { open: true, anchor, opener });
     button.setAttribute('aria-expanded', 'true');
     panel.hidden = false;
     panel.showPopover?.();

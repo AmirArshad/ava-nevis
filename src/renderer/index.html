@@ -1563,6 +1563,12 @@
                       </button>
                     </div>
                     <div class="meeting-detail-actions" role="group" aria-label="Recording actions">
+                      <button type="button" id="history-speaker-toggle" class="btn btn-small" title="Names and voice samples" hidden><span id="history-speaker-count"></span><span class="recording-engine-caret" aria-hidden="true"></span></button>
+                      <section id="history-speaker-bar" class="history-speaker-bar" aria-labelledby="history-speaker-heading" hidden>
+                        <div class="history-speaker-header"><h4 id="history-speaker-heading">Speakers</h4><span id="history-speaker-unnamed" class="history-speaker-unnamed"></span></div>
+                        <div id="history-speaker-rows" class="speaker-rows"></div>
+                        <p id="history-speaker-status" class="speaker-save-status" role="status"></p>
+                      </section>
                       <button id="copy-transcript-btn" class="btn btn-small" type="button" data-history-copy="transcript">Copy</button>
                       <button id="copy-summary-btn" class="btn btn-small" type="button" data-history-copy="summary" disabled hidden>Copy</button>
                       <button type="button" id="ask-meeting-in-chat-btn" class="btn btn-small" title="Ask questions about this recording in Chat">Ask in Chat</button>
@@ -1587,22 +1593,6 @@
                       aria-labelledby="history-transcript-tab-btn"
                     >
                       <h3 class="history-panel-title">Transcript</h3>
-                      <section id="history-speaker-bar" class="history-speaker-bar" aria-labelledby="history-speaker-heading" hidden>
-                        <div class="history-speaker-header">
-                          <h4 id="history-speaker-heading">Speakers</h4>
-                          <div id="history-speaker-chips" class="history-speaker-chips" hidden></div>
-                          <span id="history-speaker-unnamed" class="history-speaker-unnamed" hidden></span>
-                          <p id="history-speaker-status" class="speaker-save-status" role="status"></p>
-                          <button type="button" id="history-speaker-toggle" class="btn btn-small history-speaker-toggle"
-                            aria-expanded="false" aria-controls="history-speaker-rows">
-                            <span class="history-speaker-toggle-label">Name speakers</span>
-                            <svg class="history-speaker-toggle-chevron" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                              <path d="M4 6l4 4 4-4"/>
-                            </svg>
-                          </button>
-                        </div>
-                        <div id="history-speaker-rows" class="speaker-rows"></div>
-                      </section>
                       <div
                         class="meeting-transcript"
                         id="meeting-transcript"

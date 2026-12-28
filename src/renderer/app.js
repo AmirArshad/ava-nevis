@@ -151,7 +151,6 @@ const {
 const {
   isCanonicalSpeakerKey,
   extractSpeakerSamples,
-  hasUnnamedSpeakers,
   normalizeSpeakerName,
   diffSpeakerNames,
   describeLostSpeakerNames,

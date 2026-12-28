@@ -64,32 +64,22 @@ async function open(speakerNames, transcript = TRANSCRIPT) {
     ...view, pane,
     pills: () => pane.querySelectorAll('.history-transcript-speaker'),
     shown: () => pane.querySelectorAll('.history-transcript-speaker').map(shown),
-    chips: () => view.byId('history-speaker-chips').querySelectorAll('.history-speaker-chip').map(shown),
     labels: () => view.byId('history-speaker-rows').querySelectorAll('label').map(shown),
   };
 }
 
-test('each name in the transcript and in the speaker bar has the colour of its speaker, and the header takes none', async () => {
+test('each name in the transcript and in the speaker panel has the colour of its speaker, and the header takes none', async () => {
   const view = await open({ 'Speaker 1': 'Mina', 'Speaker 3': 'Ali' });
   assert.deepEqual(view.shown(), ['Speaker 2 1', 'Mina 2', 'Alex -', 'Ali 3', 'Speaker 2 1', 'Speaker 4 4']);
-  assert.deepEqual(view.chips(), ['Speaker 2 1', 'Mina 2', 'Ali 3', 'Speaker 4 4']);
   assert.deepEqual(view.labels(), ['Speaker 2 1', 'Speaker 1 2', 'Speaker 3 3', 'Speaker 4 4']);
 });
 
-test('the speaker bar has a chip for every speaker, and says how many have no name', async () => {
+test('the panel has a row for every speaker, and says how many have no name', async () => {
   const SPEAKERS = Array.from({ length: 9 }, (_, index) => `Speaker ${index + 1}`);
-  const long = 'Wilhelmina Oberhofer from the regional planning office';
-  const view = await open({ 'Speaker 5': long }, HEADER + SPEAKERS.map((speaker, index) => line(`00:0${index}`, `00:0${index}`, speaker)).join(''));
-  const chips = view.byId('history-speaker-chips').querySelectorAll('.history-speaker-chip');
-  const names = SPEAKERS.map((speaker) => (speaker === 'Speaker 5' ? long : speaker));
-  assert.deepEqual(chips.map((chip) => chip.textContent), names);
-  assert.deepEqual(chips.map((chip) => chip.title), names, 'a name that is cut can be read whole');
-  assert.deepEqual(chips.map((chip) => chip.getAttribute('aria-label')), names.map((name) => `Edit name for ${name}`));
-  assert.equal(view.byId('history-speaker-chips').children.length, 9, 'and nothing else');
-  assert.equal(view.byId('history-speaker-unnamed').textContent, '8 unnamed');
-  chips[7].click();
-  assert.equal(view.document.activeElement, view.run('historySpeakers').fields.get('Speaker 8'));
-  assert.equal(view.byId('history-speaker-chips').hidden, true);
+  const view = await open({ 'Speaker 5': 'Wilhelmina Oberhofer' }, HEADER + SPEAKERS.map((speaker, index) => line(`00:0${index}`, `00:0${index}`, speaker)).join(''));
+  assert.deepEqual(view.byId('history-speaker-rows').querySelectorAll('label').map((label) => label.textContent), SPEAKERS);
+  assert.equal(view.byId('history-speaker-count').textContent, '9 speakers');
+  assert.equal(view.byId('history-speaker-unnamed').textContent, '8 without a name');
 });
 
 test('a linked name opens its editor and a typed name is plain text', async () => {
@@ -108,8 +98,6 @@ test('a new name keeps the colour, also when two speakers get the same name', as
   field.fire('keydown', { key: 'Enter' });
   await settle();
   assert.deepEqual(view.shown(), ['Mina 1', 'Mina 2', 'Alex -', 'Speaker 3 3', 'Mina 1', 'Speaker 4 4']);
-  view.page.setHistorySpeakersExpanded(false);
-  assert.deepEqual(view.chips(), ['Mina 1', 'Mina 2', 'Speaker 3 3', 'Speaker 4 4']);
   await view.page.refreshMeetingDetails('m1');
   await settle();
   assert.deepEqual(view.shown(), ['Mina 1', 'Mina 2', 'Alex -', 'Speaker 3 3', 'Mina 1', 'Speaker 4 4'], 'drawn again');

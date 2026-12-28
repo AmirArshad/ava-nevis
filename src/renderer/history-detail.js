@@ -21,6 +21,7 @@ function activateHistoryDetailTab(targetTab) {
     button.tabIndex = isActive ? 0 : -1;
   });
 
+  updateSpeakerButton();
   // One Copy stands beside the tabs: the one of the open tab.
   document.querySelectorAll('[data-history-copy]').forEach((button) => {
     button.hidden = button.dataset.historyCopy !== activeHistoryDetailTab;

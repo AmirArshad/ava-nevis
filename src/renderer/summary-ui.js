@@ -588,7 +588,6 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
             }
             updateHistorySpeakerLabels(historySpeakers, updated);
             historySpeakers.showSaveState();
-            if (!historySpeakers.failedSpeakers.size && !hasUnnamedSpeakers(updated, historySpeakers.samples)) setHistorySpeakersExpanded(false);
           }
           renderHistoryTagFilterBar();
           renderActivityList();

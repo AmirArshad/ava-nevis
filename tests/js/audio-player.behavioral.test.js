@@ -183,7 +183,7 @@ test('samples can be played again once the audio loads', () => {
   for (const sample of [drawnBefore, drawnAfter]) assert.deepEqual([sample.disabled, sample.title], [true, 'Recording audio isn’t available']);
   view.audio.load();
   view.audio.ready();
-  for (const sample of [drawnBefore, drawnAfter]) assert.deepEqual([sample.disabled, sample.title], [false, '']);
+  for (const sample of [drawnBefore, drawnAfter]) assert.deepEqual([sample.disabled, sample.title], [false, 'Play a sample at 00:20']);
 });
 
 test('an error while it plays stops the clock and shows its sentence', async () => {

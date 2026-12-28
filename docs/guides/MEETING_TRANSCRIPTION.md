@@ -148,7 +148,7 @@ Recordings can carry an optional tag from 11 canonical types: **Meeting**, **App
 
 When speaker identification finds speakers (`Speaker 1`, `Speaker 2`, etc.):
 
-- Choose **Name speakers** above the transcript on Home or in History—or the optional **Speaker names** section inside **Prepare summary**—to assign real names.
+- Open the speakers button above the transcript, for example **3 speakers**, on Home or in History—or the optional **Speaker names** section inside **Prepare summary**—to assign real names.
 - Each speaker row prefers a ≥5-second speech segment (capped at 12 seconds of preview playback, falling back to the longest timed segment) and shows a 1-line transcript quote plus a timestamped play button labeled **Sample** so you can identify voices quickly before naming them.
 - Saving names updates `ai.diarization.speakerNames` in metadata, refreshing History display, full-text search, Chat attribution, summaries, and `.md`/`.txt`/`.json`/`.srt`/`.vtt` exports while keeping the underlying `.md` transcript file untouched.
 

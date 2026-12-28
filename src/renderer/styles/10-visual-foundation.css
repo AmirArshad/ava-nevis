@@ -703,8 +703,7 @@ select.device-select {
 
   .meeting-detail-header,
   .audio-player-section,
-  .history-detail-bar,
-  .history-speaker-bar {
+  .history-detail-bar {
     padding-left: var(--space-3);
     padding-right: var(--space-3);
   }

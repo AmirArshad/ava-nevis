@@ -220,7 +220,7 @@ async function exerciseSpeakerSave() {
 
   reads = [];
   const nextSave = prepareSave();
-  setHistorySpeakersExpanded(true);
+  openHistorySpeakerPanel();
   const refreshedField = document.getElementById('history-speaker-name-Speaker-1');
   refreshedField.focus();
   refreshedField.value = 'Maya Patel';

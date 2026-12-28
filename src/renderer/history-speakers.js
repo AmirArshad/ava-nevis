@@ -155,7 +155,7 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
       preview.setAttribute('aria-pressed', String(playing));
       if (isHistoryCompact) {
         preview.setAttribute('aria-label', `Play sample for ${sample.speaker} at ${timestamp}`);
-        preview.textContent = `${playing ? '❚❚' : '▷'} ${timestamp}`;
+        preview.textContent = playing ? '❚❚' : '▶';
       } else {
         preview.setAttribute('aria-label', `Play voice sample for ${sample.speaker} at ${timestamp}`);
         preview.textContent = `${playing ? '❚❚' : '▶'} ${timestamp}`;
@@ -165,7 +165,7 @@ function buildSpeakerRow(prefix, sample, names, player, signal) {
     preview.addEventListener('click', () => playSpeakerSample(preview, player, sample, update));
     const showAvailable = () => {
       preview.disabled = Boolean(player.error);
-      preview.title = player.error ? 'Recording audio isn’t available' : '';
+      preview.title = player.error ? 'Recording audio isn’t available' : (isHistoryCompact ? `Play a sample at ${timestamp}` : '');
     };
     showAvailable();
     for (const type of ['error', 'loadedmetadata']) player.addEventListener(type, showAvailable, { signal });
@@ -209,62 +209,51 @@ function setHistorySpeakerLabel(button, speaker, names) {
   button.setAttribute('aria-label', `Edit name for ${name}`);
 }
 
-function setHistorySpeakersExpanded(expanded, options = {}) {
-  const toggle = document.getElementById('history-speaker-toggle');
-  const chips = document.getElementById('history-speaker-chips');
-  const unnamedEl = document.getElementById('history-speaker-unnamed');
-  if (!historySpeakers || !toggle || !chips) return;
-  const nextExpanded = Boolean(expanded);
-  historySpeakers.expanded = nextExpanded;
-  if (options.userInitiated && historySpeakers.meeting?.id != null) {
-    renderHistorySpeakers._lastChoice = {
-      meetingId: String(historySpeakers.meeting.id),
-      attemptId: String(historySpeakers.meeting.transcriptionResult?.attemptId || ''),
-      sampleCount: Array.isArray(historySpeakers.samples) ? historySpeakers.samples.length : 0,
-      expanded: nextExpanded,
-    };
-  }
-  const rowsEl = document.getElementById('history-speaker-rows');
-  if (rowsEl) rowsEl.hidden = !nextExpanded;
-  toggle.setAttribute('aria-expanded', String(nextExpanded));
-  const toggleLabel = typeof toggle.querySelector === 'function'
-    ? toggle.querySelector('.history-speaker-toggle-label')
-    : null;
-  if (toggleLabel) {
-    toggleLabel.textContent = nextExpanded ? 'Hide names' : 'Name speakers';
-  } else {
-    toggle.textContent = nextExpanded ? 'Hide names' : 'Name speakers';
-  }
+let historySpeakerPanel = null;
 
-  const unnamedCount = historySpeakers.samples.filter(({ speaker }) => !normalizeSpeakerName(historySpeakers.names[speaker])).length;
-  if (unnamedEl) {
-    if (unnamedCount > 0) {
-      unnamedEl.textContent = `${unnamedCount} unnamed`;
-      unnamedEl.hidden = false;
-    } else {
-      unnamedEl.textContent = '';
-      unnamedEl.hidden = true;
-    }
+/** The panel over the text with the names and voice samples, opened by "3 speakers" beside Copy. */
+function getHistorySpeakerPanel() {
+  const button = document.getElementById('history-speaker-toggle');
+  const panel = document.getElementById('history-speaker-bar');
+  if (!historySpeakerPanel && button && panel) {
+    historySpeakerPanel = createAnchoredPanel({
+      button,
+      panel,
+      endAt: document.getElementById('recording-menu-btn'),
+      onOpen: () => historySpeakers?.showSaveState(),
+      onClose: () => {
+        // Nobody could stop it any more.
+        stopSpeakerPreview?.();
+        // A field that goes away with the panel does not always tell that it was left.
+        historySpeakers?.saveTypedNames();
+      },
+    });
   }
-
-  chips.hidden = nextExpanded;
-  chips.replaceChildren();
-  if (nextExpanded) return;
-
-  for (const { speaker } of historySpeakers.samples) {
-    const chip = document.createElement('button');
-    chip.className = `history-transcript-speaker history-speaker-chip ${historySpeakers.toneOf(speaker)}`;
-    chip.type = 'button';
-    setHistorySpeakerLabel(chip, speaker, historySpeakers.names);
-    chip.title = historySpeakers.names[speaker] || speaker;
-    chip.addEventListener('click', () => focusHistorySpeaker(speaker));
-    chips.appendChild(chip);
-  }
+  return historySpeakerPanel;
 }
 
-function focusHistorySpeaker(speaker) {
+/** The button says how many speakers there are, on the tab of the transcript, and the panel how many have no name. */
+function updateSpeakerButton() {
+  const button = document.getElementById('history-speaker-toggle');
+  if (!button) return;
+  button.hidden = !historySpeakers || activeHistoryDetailTab !== 'transcript';
   if (!historySpeakers) return;
-  setHistorySpeakersExpanded(true, { userInitiated: true });
+  const { samples, names } = historySpeakers;
+  document.getElementById('history-speaker-count').textContent = `${samples.length} ${samples.length === 1 ? 'speaker' : 'speakers'}`;
+  const unnamed = samples.filter(({ speaker }) => !normalizeSpeakerName(names[speaker])).length;
+  document.getElementById('history-speaker-unnamed').textContent = unnamed ? `${unnamed} without a name` : '';
+}
+
+/** Opens the panel. In a narrow window its button is in the menu, so the panel stands at the button of the menu. */
+function openHistorySpeakerPanel({ opener } = {}) {
+  const button = document.getElementById('history-speaker-toggle');
+  const anchor = button.checkVisibility?.() === false ? document.getElementById('recording-menu-btn') : button;
+  getHistorySpeakerPanel()?.open({ anchor, opener });
+}
+
+function focusHistorySpeaker(speaker, opener) {
+  if (!historySpeakers) return;
+  openHistorySpeakerPanel({ opener });
   const field = historySpeakers.fields.get(speaker);
   if (!field) return;
   const rows = document.getElementById('history-speaker-rows');
@@ -290,14 +279,17 @@ function focusHistorySpeaker(speaker) {
 
 function clearHistorySpeakers() {
   stopSpeakerPreview?.();
+  historySpeakerPanel?.close();
   historySpeakers?.controller.abort();
   historySpeakers = null;
   if (typeof window !== 'undefined') window.__transcriptFollow?.drop();
-  const bar = document.getElementById('history-speaker-bar');
-  if (bar) bar.hidden = true;
+  updateSpeakerButton();
 }
 
 function renderHistorySpeakers(meeting, segments) {
+  // The same recording is only drawn again, for example because a transcription ended: whoever types goes on typing.
+  const before = historySpeakerPanel?.isOpen() && meetingIdsEqual(historySpeakers?.meeting.id, meeting.id) ? historySpeakers : null;
+  const typing = before && [...before.fields].find(([, field]) => field === document.activeElement)?.[0];
   historySpeakers?.reportLostNames();
   clearHistorySpeakers();
   const bar = document.getElementById('history-speaker-bar');
@@ -307,6 +299,8 @@ function renderHistorySpeakers(meeting, segments) {
   const status = document.getElementById('history-speaker-status');
   const player = document.getElementById('audio-player');
   const pendingSaves = new Set();
+  /** What the person was already told outside the panel: speaker -> name. */
+  const told = new Map();
   const tones = window.speakerColorHelpers?.assignSpeakerTones(segments);
   const state = {
     meeting,
@@ -317,13 +311,13 @@ function renderHistorySpeakers(meeting, segments) {
     async flushPendingSaves() {
       while (pendingSaves.size) await Promise.all(pendingSaves);
     },
-    /** For when the panel goes away: one message with every name that it could not store, once its saves have ended. */
+    /** For when the panel is closed or goes away: one message with every name that it could not store, once its saves have ended. */
     reportLostNames() {
       if (pendingSaves.size) return;
       const lost = [...state.failedSpeakers]
         .map((speaker) => ({ speaker, name: normalizeSpeakerName(state.fields.get(speaker).value) }))
-        .filter(({ speaker, name }) => name !== (state.names[speaker] || ''));
-      state.failedSpeakers.clear();
+        .filter(({ speaker, name }) => name !== (state.names[speaker] || '') && told.get(speaker) !== name);
+      lost.forEach(({ speaker, name }) => told.set(speaker, name));
       if (lost.length) showRecordingAlert(describeLostSpeakerNames(lost, meeting.title));
     },
     /** The line under the names. A name that is not stored stays on it, whatever happens to the others. */
@@ -339,38 +333,23 @@ function renderHistorySpeakers(meeting, segments) {
     controller: new AbortController(),
     transcriptHash: null,
   };
+  const saves = [];
+  state.saveTypedNames = () => saves.forEach((saveOne) => saveOne());
   historySpeakers = state;
   state.showSaveState();
   rows.replaceChildren();
-  document.getElementById('history-speaker-heading').textContent = `Speakers (${samples.length})`;
-  document.getElementById('history-speaker-toggle').onclick = () => (
-    setHistorySpeakersExpanded(!state.expanded, { userInitiated: true })
-  );
-  const collapseIfNamed = (nextFocus, activePending = null) => {
-    const remainingPending = activePending && pendingSaves.has(activePending)
-      ? pendingSaves.size - 1
-      : pendingSaves.size;
-    if (historySpeakers === state && state.expanded && remainingPending === 0 && !state.failedSpeakers.size
-        && !(typeof stopSpeakerPreview === 'function') && !rows.contains(nextFocus)
-        && !hasUnnamedSpeakers({ ai: { diarization: { speakerNames: state.names } } }, samples)) {
-      setHistorySpeakersExpanded(false);
-    }
-  };
-  rows.addEventListener('focusout', (event) => collapseIfNamed(event.relatedTarget), { signal: state.controller.signal });
   for (const sample of samples) {
     const { speaker } = sample;
     const { row, field } = buildSpeakerRow('history-speaker', sample, state.names, player, state.controller.signal);
     state.fields.set(speaker, field);
     rows.appendChild(row);
     state.requestedNames.set(speaker, state.names[speaker] || '');
-    const save = async (nextFocus = document.activeElement, selfPromiseRef = null) => {
+    const save = async () => {
       const name = normalizeSpeakerName(field.value);
-      if (name === state.requestedNames.get(speaker)) {
-        collapseIfNamed(nextFocus, selfPromiseRef?.current || null);
-        return;
-      }
+      if (name === state.requestedNames.get(speaker)) return;
       state.requestedNames.set(speaker, name);
       state.failedSpeakers.delete(speaker);
+      told.delete(speaker);
       field.value = name;
       state.showSaveState('Saving speaker name…');
       try {
@@ -394,7 +373,6 @@ function renderHistorySpeakers(meeting, segments) {
           state.showSaveState('Speaker name saved.');
         }
         updateHistorySpeakerLabels(state, updated);
-        collapseIfNamed(document.activeElement, selfPromiseRef?.current || null);
         if (meetingSearchQueryNormalized) void runHistorySearch(meetingSearchQuery);
       } catch (error) {
         if (state.requestedNames.get(speaker) !== name) return;
@@ -404,23 +382,24 @@ function renderHistorySpeakers(meeting, segments) {
         console.warn('Speaker name update failed:', error.message);
       }
     };
-    const trackSave = (nextFocus) => {
-      const ref = { current: null };
-      const pending = save(nextFocus, ref).finally(() => {
+    const trackSave = () => {
+      const pending = save().finally(() => {
         pendingSaves.delete(pending);
-        // The panel is gone, so its line cannot say it.
-        if (historySpeakers !== state) state.reportLostNames();
+        // The panel is closed or gone, so its line cannot say it.
+        if (historySpeakers !== state || !historySpeakerPanel?.isOpen()) state.reportLostNames();
       });
-      ref.current = pending;
       pendingSaves.add(pending);
     };
-    field.addEventListener('blur', (event) => trackSave(event.relatedTarget));
+    saves.push(trackSave);
+    field.addEventListener('blur', trackSave);
     field.addEventListener('keydown', (event) => {
       if (event.isComposing) return;
       if (event.key === 'Enter') {
         event.preventDefault();
         trackSave();
       } else if (event.key === 'Escape') {
+        // With nothing to take back, the key closes the panel.
+        if (field.value === state.requestedNames.get(speaker) && !state.failedSpeakers.has(speaker)) return;
         event.preventDefault();
         event.stopPropagation();
         // While a save of this name runs, that name is the one that will be stored.
@@ -430,24 +409,10 @@ function renderHistorySpeakers(meeting, segments) {
       }
     });
   }
-  bar.hidden = false;
-  const savedChoice = renderHistorySpeakers._lastChoice;
-  const meetingKey = meeting?.id != null ? String(meeting.id) : null;
-  const attemptKey = String(meeting?.transcriptionResult?.attemptId || '');
-  let initialExpanded;
-  if (
-    savedChoice
-    && meetingKey
-    && savedChoice.meetingId === meetingKey
-    && savedChoice.attemptId === attemptKey
-    && savedChoice.sampleCount === samples.length
-  ) {
-    initialExpanded = savedChoice.expanded;
-  } else {
-    renderHistorySpeakers._lastChoice = null;
-    initialExpanded = false;
-  }
-  setHistorySpeakersExpanded(initialExpanded);
+  getHistorySpeakerPanel();
+  updateSpeakerButton();
+  if (typing && state.fields.has(typing)) focusHistorySpeaker(typing);
+  else if (before) openHistorySpeakerPanel();
 }
 
 /**
@@ -472,7 +437,7 @@ function updateHistorySpeakerLabels(state, meeting) {
     setHistorySpeakerLabel(badge, badge.dataset.speakerKey, state.names);
   }
   updateSummaryTagMismatchBanner(meeting);
-  setHistorySpeakersExpanded(state.expanded);
+  updateSpeakerButton();
 }
 
 /** Draws what was said. The header the app writes above it is left out here only: its facts are under the title. */
@@ -539,7 +504,7 @@ function renderHistoryTranscriptMarkdown(
         speaker.className += ` ${historySpeakers.toneOf(segment.speaker)}`;
         speaker.dataset.speakerKey = segment.speaker;
         setHistorySpeakerLabel(speaker, segment.speaker, historySpeakers.names);
-        speaker.addEventListener('click', () => focusHistorySpeaker(segment.speaker));
+        speaker.addEventListener('click', () => focusHistorySpeaker(segment.speaker, speaker));
       } else {
         speakerBdi.textContent = segment.speaker;
       }

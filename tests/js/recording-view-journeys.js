@@ -99,7 +99,7 @@ const tools = {
     const panel = document.getElementById(`history-${tab}-panel`);
     return [...panel.querySelectorAll('p, button, li')]
       .filter((element) => element.checkVisibility({ visibilityProperty: true }) && element.textContent.trim()
-        && !element.closest('.history-transcript-segment, #history-speaker-bar, .error-details, #summary-language-caption')
+        && !element.closest('.history-transcript-segment, #history-speaker-bar, .error-details')
         && !(tab === 'summary' && element.closest('#meeting-summary:not(.is-empty)')))
       .sort((a, b) => {
         const [first, second] = [a.getBoundingClientRect(), b.getBoundingClientRect()];
@@ -215,7 +215,6 @@ async function readingWithoutAnEdit() {
   const place = box.scrollTop;
   document.querySelector('.recording-engine-btn').click();
   document.querySelector('.recording-more-btn')?.click();
-  const namesBefore = seen('history-speaker-rows');
   document.getElementById('history-speaker-toggle').click();
   await goTo('record');
   await placeStands();
@@ -223,7 +222,7 @@ async function readingWithoutAnEdit() {
   await placeStands();
   const back = {
     place: Math.abs(box.scrollTop - place) < 2,
-    engineClosed: !seen('recording-engine-facts'), namesKept: seen('history-speaker-rows') === !namesBefore,
+    engineClosed: !seen('recording-engine-facts'), namesClosed: !seen('history-speaker-rows'),
   };
   document.getElementById('history-summary-tab-btn').click();
   await goTo('record');
@@ -409,14 +408,45 @@ async function openingTheNames() {
   await openOnHome('r2');
   const toggle = document.getElementById('history-speaker-toggle');
   const look = () => [seen('history-speaker-rows'), toggle.textContent.trim(), toggle.getAttribute('aria-expanded')];
+  const on = () => document.activeElement.id || document.activeElement.className.split(' ')[0];
   const closed = look();
+  toggle.focus();
   toggle.click();
   const open = look();
-  await goTo('history');
-  await goTo('record');
-  const kept = look();
+  press('Escape');
+  const escaped = [...look(), on(), currentMeetingId];
+  // A name in the text opens the panel at its own field, and gets the focus back.
+  const badge = document.querySelector('#meeting-transcript [data-speaker-key="Speaker 2"]');
+  badge.focus();
+  badge.click();
+  const byName = [on(), seen('history-speaker-rows')];
+  press('Escape');
+  byName.push(document.activeElement === badge);
   toggle.click();
-  return { closed, open, kept, again: look() };
+  document.getElementById('meeting-transcript').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  const pressedOutside = look()[0];
+  toggle.click();
+  document.getElementById('history-summary-tab-btn').click();
+  document.getElementById('history-summary-tab-btn').focus();
+  return { closed, open, escaped, byName, pressedOutside, onSummary: [seen('history-speaker-toggle'), seen('history-speaker-rows')] };
+}
+
+/** The transcription of the recording ends while a name is typed: a retry that failed, or a new transcript. */
+async function typingWhileATranscriptionEnds() {
+  await openOnHome('r2');
+  const recording = window.__recordingView.library.get('r2');
+  const type = async (name) => {
+    document.getElementById('history-speaker-toggle').click();
+    const field = document.getElementById('history-speaker-name-Speaker-1');
+    field.focus();
+    field.value = name;
+    recording.transcriptionStatus = 'failed';
+    await showFinishedTranscription('r2', 'failed');
+    await until(() => document.querySelector('#meeting-transcript [data-speaker-key="Speaker 1"]').textContent === name, 'the new name in the text');
+    const now = document.getElementById('history-speaker-name-Speaker-1');
+    return [now !== field, now.value, document.activeElement === now, seen('history-speaker-rows')];
+  };
+  return { names: await type('Maya'), saved: callsOf('updateMeeting').map(([, , change]) => change.speakerNames) };
 }
 
 async function retryingFromTheMenu() {
@@ -1058,7 +1088,7 @@ module.exports = {
   holdingEnterInARow, holdingEnterInTheMenu, finishingWhileItIsRead, answerAfterTheText, losingANameByClosing,
   losingANameByOpeningAnother, closingAfterAFailedTitle, copyingWhileItIsRead,
   focusDuringACapture, pressingTwice, waitingWithoutAJob, escapeInTheUpdatePopover,
-  whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, retryingFromTheMenu, regeneratingFromTheMenu,
+  whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, typingWhileATranscriptionEnds, retryingFromTheMenu, regeneratingFromTheMenu,
   openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, threeCards,

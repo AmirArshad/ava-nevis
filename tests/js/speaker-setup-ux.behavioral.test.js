@@ -212,8 +212,7 @@ function createSpeakerSetupContext({
     'history-speaker-rows',
     'history-speaker-status',
     'history-speaker-heading',
-    'history-speaker-toggle',
-    'history-speaker-chips',
+    'history-speaker-toggle', 'history-speaker-count', 'history-speaker-unnamed',
     'audio-player',
   ];
   for (const id of registerIds) {
@@ -307,7 +306,7 @@ function createSpeakerSetupContext({
     updateSummaryFootprint: () => {},
     renderDiarizationDownloadFacts: () => {},
     updateAiAddonFootprintWarning: () => {},
-    summaryFactsMeeting: null,
+    summaryFactsMeeting: null, historySpeakerPanel: null, getHistorySpeakerPanel: () => null, openHistorySpeakerPanel() {}, activeHistoryDetailTab: 'transcript',
     setStatusBadge: (badge, status) => { if (badge) badge.textContent = formatStatusLabel(status); },
     confirm: (msg) => {
       confirmCalls.push(msg);
@@ -385,7 +384,7 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'async function getCachedDistributionMode() {'),
     extractBalancedSource(appSource, 'function buildSpeakerRow('),
     extractBalancedSource(appSource, 'function setHistorySpeakerLabel('),
-    extractBalancedSource(appSource, 'function setHistorySpeakersExpanded('),
+    extractBalancedSource(appSource, 'function updateSpeakerButton() {'),
     extractBalancedSource(appSource, 'function clearHistorySpeakers() {'),
     extractBalancedSource(appSource, 'function renderHistorySpeakers(meeting, segments) {'),
   ];
@@ -676,7 +675,7 @@ test('Historical Pyannote/Speakrs speakerNames remain editable and unobstructed 
   ctx.renderHistorySpeakers(legacyMeeting, segments);
   ctx.renderMeetingDiarizationStatus(legacyMeeting, container);
 
-  assert.equal(ctx.elements.get('history-speaker-bar').hidden, false);
+  assert.equal(ctx.elements.get('history-speaker-toggle').hidden, false);
   const input = ctx.historySpeakers.fields.get('Speaker 1');
   assert.ok(input);
   assert.equal(input.value, 'Alice');

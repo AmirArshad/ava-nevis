@@ -213,7 +213,6 @@ function createPrepareSaveHarness(updateMeeting, withHistorySpeakers) {
     },
     updateHistorySpeakerLabels: (state, updated) => refreshed.push(['speakers', state.names, updated.id]),
     updateSummaryTagMismatchBanner: (updated) => refreshed.push(['banner', updated.id]),
-    setHistorySpeakersExpanded: (expanded) => refreshed.push(['expanded', expanded]),
     renderHistoryTagFilterBar: () => refreshed.push(['filters']),
     renderActivityList: () => refreshed.push(['activity']),
     chatState: { popoverOpen: true },
@@ -263,7 +262,7 @@ test('Prepare summary retries a failed save and synchronizes History fields and 
   assert.equal(context.meetingSearchDebounceTimer, null);
   assert.deepEqual(refreshed, [
     ['meeting', prepareMeeting.id], ['tag', null], ['speakers', names, prepareMeeting.id],
-    ['expanded', false], ['filters'], ['activity'], ['scope'], ['clear', 9], ['search', 'Alice'],
+    ['filters'], ['activity'], ['scope'], ['clear', 9], ['search', 'Alice'],
   ]);
 });
 
@@ -338,68 +337,6 @@ function loadRendererFunctions(globals, ...names) {
   return context;
 }
 
-test('History speaker blur and Escape respect the latest committed field state', async () => {
-  const ids = ['bar', 'rows', 'status', 'heading', 'toggle'];
-  const nodes = Object.fromEntries(ids.map((id) => [id, new EventTarget()]));
-  const fields = new Map();
-  const expanded = [];
-  const requests = [];
-  const meeting = { id: 'recording', transcript: 'Hello' };
-  const names = {};
-  const outside = {};
-  const context = loadRendererFunctions({
-    ...prepareSummaryDialogGlobals,
-    historySpeakers: null,
-    document: {
-      getElementById: (id) => nodes[id.replace('history-speaker-', '')],
-      activeElement: outside,
-    },
-    buildSpeakerRow: (_, { speaker }) => {
-      const field = Object.assign(new EventTarget(), { value: '' });
-      fields.set(speaker, field);
-      return { row: field, field };
-    },
-    window: { electronAPI: { updateMeeting: async (_, { speakerNames }) => {
-      requests.push(speakerNames);
-      Object.assign(names, speakerNames);
-      return { ...meeting, ai: { diarization: { speakerNames: { ...names } } } };
-    } } },
-    hashSummaryTranscript: async () => 'hash',
-    syncMeetingInList() {},
-    updateHistorySpeakerLabels() {},
-    meetingSearchQueryNormalized: '',
-    setHistorySpeakersExpanded(value) {
-      context.historySpeakers.expanded = value;
-      expanded.push(value);
-    },
-  }, 'clearHistorySpeakers', 'renderHistorySpeakers');
-  Object.assign(nodes.rows, {
-    replaceChildren() {},
-    appendChild() {},
-    contains: (element) => [...fields.values()].includes(element),
-  });
-  context.renderHistorySpeakers(meeting, [{ speaker: 'Speaker 1', text: 'Hello' }]);
-  context.setHistorySpeakersExpanded(true); // Closed until the person asks for the names.
-  const field = fields.get('Speaker 1');
-  const keydown = (key) => field.dispatchEvent(Object.assign(new Event('keydown'), { key }));
-  context.document.activeElement = field;
-  field.value = 'Alice';
-  keydown('Enter');
-  await new Promise(setImmediate);
-  assert.equal(context.historySpeakers.requestedNames.get('Speaker 1'), 'Alice');
-  assert.deepEqual(expanded, [false, true]);
-
-  field.value = 'Discard this draft';
-  keydown('Escape');
-  assert.equal(field.value, 'Alice');
-  assert.equal(nodes.status.textContent, '');
-  context.document.activeElement = outside;
-  nodes.rows.dispatchEvent(Object.assign(new Event('focusout'), { relatedTarget: outside }));
-  field.dispatchEvent(Object.assign(new Event('blur'), { relatedTarget: outside }));
-  assert.deepEqual(expanded, [false, true, false]);
-  assert.equal(requests.length, 1);
-});
-
 test('speaker preview ignores a queued pause and pre-seek updates, then stops at the fallback bound', async () => {
   const player = new EventTarget();
   player.currentTime = 99;
@@ -409,7 +346,7 @@ test('speaker preview ignores a queued pause and pre-seek updates, then stops at
   let afterSeek;
   const context = loadRendererFunctions({
     stopSpeakerPreview: null,
-    historySpeakers: null,
+    historySpeakers: null, historySpeakerPanel: null, updateSpeakerButton() {},
     pendingAudioSeekCleanup: null,
     document: { getElementById: () => null },
     seekMeetingAudio(_, options) { afterSeek = options.afterSeek; },
@@ -592,7 +529,7 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       renderActivityList() {},
       deletedRecordingIds: new Set(),
       loadMeetingHistory: async () => {},
-      historySpeakers: { controller },
+      historySpeakers: { controller }, historySpeakerPanel: { close: () => { bar.hidden = true; } }, updateSpeakerButton() {},
       stopSpeakerPreview: () => { stopped = true; },
       setMeetingAudioSource: () => { audioSourceCleared = true; },
       closeActiveTagPopover() {},

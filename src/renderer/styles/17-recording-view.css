@@ -436,7 +436,6 @@
   .meeting-detail-header,
   .audio-player-section,
   .history-detail-bar,
-  #history-speaker-bar,
   .summary-make,
   .transcript-retry,
   .meeting-transcript,
@@ -496,10 +495,6 @@
     background-position: calc(100% - 11px) center, calc(100% - 6px) center;
   }
 
-  .history-speaker-toggle-chevron {
-    display: none;
-  }
-
   /* Only the arrow is seen. The words stay in the button, so it keeps its name. */
   .audio-player-section .follow-playback-btn {
     width: 26px;
@@ -525,10 +520,6 @@
 
   .cap-track {
     min-width: 30px;
-  }
-
-  .history-speaker-unnamed {
-    display: none;
   }
 
   /* "Follow playback" takes the place of the volume while it is offered, so the line stays one line. */

@@ -248,163 +248,59 @@ button.history-transcript-speaker:hover {
   text-underline-offset: 3px;
 }
 
-#history-speaker-bar {
-  box-sizing: border-box;
-  flex: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: var(--space-2) var(--space-5) 0;
+/* The panel of "3 speakers", over the text. */
+.history-speaker-bar {
+  width: min(100vw - 16px, 400px);
+  padding: 13px 16px;
 }
 
-#history-speaker-bar[hidden],
-#history-speaker-rows[hidden],
-#history-speaker-chips[hidden],
-#history-speaker-unnamed[hidden],
-#history-speaker-toggle[hidden],
-#history-speaker-status:empty,
-.history-speaker-bar [hidden],
-.history-speaker-bar[hidden] {
-  display: none;
-}
-
-#history-speaker-bar .history-speaker-header {
+.history-speaker-header {
   display: flex;
-  align-items: flex-start;
-  flex-wrap: nowrap;
-  gap: 8px;
-  min-width: 0;
-  min-height: 28px;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: 12.5px;
 }
 
-/* One line high, so that they stand beside the first line of chips. */
-#history-speaker-bar .history-speaker-header > :is(h4, .history-speaker-unnamed, .speaker-save-status:not(.is-error)) {
-  line-height: 28px;
-}
-
-#history-speaker-bar:has(#history-speaker-status.is-error) .history-speaker-header {
-  flex-wrap: wrap;
-}
-
-#history-speaker-bar .history-speaker-header h4 {
-  flex: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-#history-speaker-chips {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  box-sizing: border-box;
-  min-width: 0;
-  flex: 0 1 auto;
-  /* One line of chips. More are reached by scrolling sideways. The padding is for the focus ring. */
-  flex-wrap: nowrap;
-  padding: 2px 4px;
-  overflow: auto hidden;
-}
-
-#history-speaker-chips::-webkit-scrollbar {
-  height: 4px;
-}
-
-#history-speaker-chips .history-speaker-chip {
-  display: block;
-  /* Never narrower than its name, up to the limit where the name ends in an ellipsis. */
-  flex: none;
-  max-width: min(100%, 200px);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  height: 24px;
-  padding: 0 4px;
-  font-family: var(--font-sans);
-  line-height: 24px;
-  cursor: pointer;
-}
-
-#history-speaker-chips .history-speaker-chip:focus-visible,
-#history-speaker-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.history-speaker-header h4 {
+  color: var(--text-primary);
+  font-size: inherit;
+  font-weight: 600;
 }
 
 .history-speaker-unnamed {
-  flex: none;
-  font-size: 11px;
-  font-weight: 500;
   color: var(--text-secondary);
-  white-space: nowrap;
 }
 
 #history-speaker-status {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  margin: 8px 0 0;
+}
+
+#history-speaker-status:empty {
+  display: none;
 }
 
 #history-speaker-status.is-error {
-  flex: 1 0 100%;
-  order: 10;
-  white-space: normal;
-  overflow: visible;
-  font-size: 12px;
   color: var(--crimson);
 }
 
 #history-speaker-toggle {
-  margin-inline: auto -8px;
-  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  min-height: 26px;
-  padding: 0 8px;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  white-space: nowrap;
+  gap: 6px;
 }
 
-#history-speaker-toggle:hover {
-  background: var(--surface-3);
-  color: var(--text-primary);
-}
-
-.history-speaker-toggle-chevron {
-  flex: none;
-  transition: transform 120ms ease;
-}
-
-#history-speaker-toggle[aria-expanded="true"] .history-speaker-toggle-chevron {
-  transform: rotate(180deg);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .history-speaker-toggle-chevron {
-    transition: none;
-  }
+#history-speaker-toggle[hidden] {
+  display: none;
 }
 
 #history-speaker-rows {
   box-sizing: border-box;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px 16px;
-  padding: 2px;
-  max-height: 108px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  /* The labels stand in one column, as wide as the widest. */
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  gap: 6px 12px;
 }
 
 .speaker-row {
@@ -419,10 +315,10 @@ button.history-transcript-speaker:hover {
 
 #history-speaker-rows .speaker-row {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 8px;
-  min-height: 32px;
+  min-height: 30px;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -499,15 +395,22 @@ button.history-transcript-speaker:hover {
 
 #history-speaker-rows .speaker-preview {
   grid-column: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 68px;
-  height: 30px;
-  min-height: 30px;
-  padding: 0 8px;
-  font-size: 11.5px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+#history-speaker-rows .speaker-preview:is(:hover, [aria-pressed="true"]):not(:disabled) {
+  background: var(--surface-4);
+  color: var(--text-primary);
 }
 
 #history-speaker-rows .speaker-preview-label {
@@ -543,13 +446,6 @@ button.history-transcript-speaker:hover {
 
 .speaker-save-status:empty {
   display: none;
-}
-
-@media (max-width: 900px) {
-  #history-speaker-rows {
-    grid-template-columns: minmax(0, 1fr);
-    max-height: 72px;
-  }
 }
 
 .history-transcript-text {

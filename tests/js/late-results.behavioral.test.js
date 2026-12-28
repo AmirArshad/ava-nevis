@@ -296,6 +296,7 @@ test('a speaker name that could not be saved is named after the panel closed', a
 
   // While the panel is open its own line says it and keeps the typed name.
   open();
+  page.openHistorySpeakerPanel();
   type('Omid');
   await settle();
   updates.calls[1].reject(new Error('locked'));
