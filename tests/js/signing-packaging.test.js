@@ -314,6 +314,132 @@ test('the macOS signing step gives codesign the code and no data files', { skip:
   }
 });
 
+/** An app of 9 code files in Resources and some nested code, and a stand-in for codesign that writes down what it does. */
+function macSigningStage(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mac-sign-order-')));
+  const searchPath = process.env.PATH;
+  t.after(() => {
+    process.env.PATH = searchPath;
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  // The pauses between two tries.
+  t.mock.method(globalThis, 'setTimeout', (callback) => setImmediate(callback));
+  const app = path.join(root, 'AvaNevis.app');
+  const independent = Array.from({ length: 9 }, (_, index) => `Contents/Resources/python/lib/m${index}.so`);
+  const nested = [
+    'Contents/MacOS/AvaNevis',
+    'Contents/Frameworks/Helper.app/Contents/MacOS/Helper',
+    'Contents/Frameworks/Squirrel.framework/Versions/A/Resources/ShipIt',
+    'Contents/Resources/Inner.framework/Inner',
+    'Contents/Resources/Plug.bundle/Contents/MacOS/Plug',
+  ];
+  for (const name of [...independent, ...nested]) writeMinimalArm64MachO(path.join(app, name), Buffer.alloc(32));
+  fs.symlinkSync('m0.so', path.join(app, 'Contents/Resources/python/lib/link.so'));
+  fs.symlinkSync('python/lib', path.join(app, 'Contents/Resources/again'));
+  const log = path.join(root, 'log.txt');
+  const failures = path.join(root, 'failures');
+  fs.mkdirSync(failures);
+  fs.mkdirSync(path.join(root, 'bin'));
+  fs.writeFileSync(path.join(root, 'bin', 'codesign'), `#!/bin/bash
+[ "$1" = --sign ] || exit 0
+name="$(basename "\${@: -1}")"
+echo "start|$*" >> '${log}'
+sleep 0.05
+left="$(cat '${failures}/'"$name" 2>/dev/null || echo 0)"
+if [ "$left" -gt 0 ]; then
+  echo $((left - 1)) > '${failures}/'"$name"
+  echo "fail|$*" >> '${log}'
+  echo 'The timestamp service is not available.' >&2
+  exit 1
+fi
+echo "end|$*" >> '${log}'
+`, { mode: 0o755 });
+  process.env.PATH = `${path.join(root, 'bin')}:${searchPath}`;
+  const options = {
+    app,
+    identity: 'CERTIFICATE',
+    identityValidation: false,
+    keychain: '/keychain',
+    platform: 'darwin',
+    ignore: (filePath) => filePath.endsWith('.kext'),
+    binaries: [path.join(app, independent[3])],
+    optionsForFile: (filePath) => ({
+      entitlements: filePath === app ? '/outer.plist' : `/${path.basename(filePath)}.plist`,
+      hardenedRuntime: true,
+      timestamp: undefined,
+      requirements: undefined,
+      additionalArguments: ['--extra'],
+    }),
+    preAutoEntitlements: false,
+  };
+  return {
+    app,
+    independent: independent.map((name) => path.join(app, name)),
+    options,
+    failTimes: (name, times) => fs.writeFileSync(path.join(failures, name), String(times)),
+    takeEvents: () => {
+      const events = fs.readFileSync(log, 'utf8').trim().split('\n').map((line) => {
+        const [kind, args] = line.split('|');
+        return { kind, args, file: args.slice(args.indexOf(app)) };
+      });
+      fs.rmSync(log);
+      return events;
+    },
+  };
+}
+
+const macOnly = { skip: process.platform !== 'darwin' && 'macOS only' };
+
+test('independent code is signed several at once, before everything else and with the arguments of @electron/osx-sign', macOnly, async (t) => {
+  const { app, independent, options, takeEvents } = macSigningStage(t);
+  const { signAsync } = require('@electron/osx-sign');
+  await signAsync({ ...options, ignore: (filePath) => options.ignore(filePath) || isSealedDataFile(app, filePath) });
+  const inTurn = takeEvents();
+  // The app has no Speakrs, so the step stops after the first signing round.
+  await assert.rejects(signMacApp(options), /speakrs/i);
+  const atOnce = takeEvents();
+
+  const lastArguments = (events) => Object.fromEntries(events.filter(({ kind }) => kind === 'end').map(({ file, args }) => [file, args]));
+  assert.deepEqual(lastArguments(atOnce), lastArguments(inTurn));
+
+  let running = 0;
+  let most = 0;
+  let mostAfter = 0;
+  const lastIndependent = atOnce.findLastIndex(({ kind, file }) => kind === 'end' && independent.includes(file));
+  const firstOther = atOnce.findIndex(({ file }) => !independent.includes(file));
+  atOnce.forEach(({ kind }, index) => {
+    running += kind === 'start' ? 1 : -1;
+    if (index < firstOther) most = Math.max(most, running);
+    else mostAfter = Math.max(mostAfter, running);
+  });
+  assert.ok(most > 1 && most <= 6, `${most} at once`);
+  assert.equal(mostAfter, 1, 'nested code and bundles are signed one by one');
+  // The two links to these files come later, one by one, as before.
+  const direct = atOnce.slice(0, firstOther).filter(({ kind }) => kind === 'end').map(({ file }) => file);
+  assert.deepEqual(direct.toSorted(), independent.toSorted());
+  assert.ok(lastIndependent < firstOther);
+  assert.equal(atOnce.at(-1).file, app);
+});
+
+test('a busy timestamp service gets another try, and code that stays unsigned stops the build', macOnly, async (t) => {
+  const { app, independent, options, failTimes, takeEvents } = macSigningStage(t);
+  t.mock.method(console, 'warn', () => {});
+  failTimes('m1.so', 2);
+  await assert.rejects(signMacApp(options), /speakrs/i);
+  const recovered = takeEvents();
+  const kinds = (events, name) => events.filter(({ file }) => path.basename(file) === name && !file.includes('/again/')).map(({ kind }) => kind);
+  assert.deepEqual(kinds(recovered, 'm1.so'), ['start', 'fail', 'start', 'fail', 'start', 'end']);
+  assert.equal(recovered.at(-1).file, app);
+
+  failTimes('m1.so', 100);
+  await assert.rejects(signMacApp(options), /timestamp service is not available/);
+  const stopped = takeEvents();
+  assert.equal(stopped.filter(({ kind }) => kind === 'fail').length, 3);
+  // Nothing goes on after the failure, and nothing is still running.
+  assert.ok(stopped.every(({ file }) => independent.includes(file)));
+  assert.equal(stopped.filter(({ kind }) => kind === 'start').length, stopped.filter(({ kind }) => kind !== 'start').length);
+});
+
 test('evaluateWindowsSigningConfig handles unsigned local, strict release, PFX, Azure, partial, and ambiguous configs', () => {
   const unsigned = evaluateWindowsSigningConfig({ env: {} });
   assert.equal(unsigned.ok, true);

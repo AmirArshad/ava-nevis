@@ -16,6 +16,9 @@ const { isMachOFile } = require('../scripts/verify-parakeet-base-runtime');
 
 const execFileAsync = promisify(execFile);
 
+// Each signature waits for a timestamp from Apple, not for this computer.
+const SIGNATURES_AT_ONCE = 6;
+
 /**
  * True for a data file in a Resources folder of the app. @electron/osx-sign signs every file that is not text,
  * each with a timestamp from Apple. Only code needs that: the signature of the bundle covers its data files.
@@ -122,6 +125,56 @@ function refreshMacOSSpeakrsIntegrity(appPath) {
   return { manifestPath, resourcesPath };
 }
 
+/**
+ * Code files in Contents/Resources that no nested bundle holds, so that their order does not matter. A file reached
+ * through a link is left out: another path leads to the same file.
+ *
+ * @param {string} appPath
+ * @param {string[]} filePaths
+ */
+function listIndependentCode(appPath, filePaths) {
+  const realAppPath = fs.realpathSync(appPath);
+  return [...new Set(filePaths)].filter((filePath) => {
+    const relative = path.relative(appPath, filePath);
+    return relative.startsWith(path.join('Contents', 'Resources') + path.sep)
+      && !/\.(app|appex|bundle|framework|plugin|xpc)(\/|$)/i.test(relative.split(path.sep).join('/'))
+      && fs.realpathSync(filePath) === path.join(realAppPath, relative);
+  });
+}
+
+/**
+ * Signs the independent code files of the app, several at once, with the arguments that @electron/osx-sign would use.
+ * After a failure no further file is started, the running ones end, and the first error is thrown.
+ *
+ * @param {object} opts the options of electron-builder for @electron/osx-sign
+ * @param {string[]} filePaths
+ * @returns {Promise<Set<string>>} the signed files
+ */
+async function signIndependentCode(opts, filePaths) {
+  // Without these two @electron/osx-sign uses defaults of its own, so such a file stays with it.
+  const files = listIndependentCode(opts.app, filePaths).filter((filePath) => {
+    const { entitlements, hardenedRuntime } = opts.optionsForFile?.(filePath) || {};
+    return typeof entitlements === 'string' && hardenedRuntime !== undefined;
+  });
+  const started = Date.now();
+  const waiting = [...files];
+  const errors = [];
+  const signNext = async () => {
+    while (waiting.length > 0 && errors.length === 0) {
+      const args = buildOuterBundleResealArgs({ ...opts, app: waiting.shift() });
+      try {
+        await runWithRetry(() => execFileAsync('codesign', args, { maxBuffer: 1024 * 1024 * 16 }));
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: SIGNATURES_AT_ONCE }, signNext));
+  if (errors.length > 0) throw errors[0];
+  console.log(`mac-sign: signed ${files.length} independent code files, ${SIGNATURES_AT_ONCE} at once, in ${Math.round((Date.now() - started) / 1000)} s.`);
+  return new Set(files);
+}
+
 async function runWithRetry(fn, { retries = 3, delayMs = 5000 } = {}) {
   let lastError;
   for (let attempt = 1; attempt <= retries; attempt += 1) {
@@ -130,6 +183,8 @@ async function runWithRetry(fn, { retries = 3, delayMs = 5000 } = {}) {
     } catch (error) {
       lastError = error;
       if (attempt < retries) {
+        // Mostly Apple's timestamp service, which can be busy.
+        console.warn(`mac-sign: try ${attempt} of ${retries} failed, trying again: ${error.stderr || error.message}`);
         await new Promise((resolve) => setTimeout(resolve, delayMs * attempt));
       }
     }
@@ -139,9 +194,11 @@ async function runWithRetry(fn, { retries = 3, delayMs = 5000 } = {}) {
 
 /**
  * Custom electron-builder mac.sign hook:
- * 1. Signs the .app and nested binaries/frameworks via @electron/osx-sign, without the data files.
- * 2. Refreshes Contents/Resources/bin/speakrs-integrity.json against the signed speakrs-cli.
- * 3. Re-seals only the outer .app bundle so CodeResources covers the updated manifest
+ * 1. Signs the code files that no nested bundle holds, several at once.
+ * 2. Signs the rest, the nested bundles and then the .app via @electron/osx-sign, one by one from the inside out,
+ *    without the data files.
+ * 3. Refreshes Contents/Resources/bin/speakrs-integrity.json against the signed speakrs-cli.
+ * 4. Re-seals only the outer .app bundle so CodeResources covers the updated manifest
  *    before electron-builder invokes notarization.
  *
  * @param {object} opts
@@ -154,7 +211,9 @@ async function sign(opts) {
   }
   // One function: osx-sign 1.3.3 silently drops a list.
   const ignore = (filePath) => Boolean(opts.ignore?.(filePath)) || isSealedDataFile(opts.app, filePath);
-  await runWithRetry(() => signAsync({ ...opts, ignore }));
+  const files = [...await osxSign.walkAsync(path.join(opts.app, 'Contents')), ...(opts.binaries || [])];
+  const signed = await signIndependentCode(opts, files.filter((filePath) => !ignore(filePath)));
+  await runWithRetry(() => signAsync({ ...opts, ignore: (filePath) => signed.has(filePath) || ignore(filePath) }));
 
   refreshMacOSSpeakrsIntegrity(opts.app);
 
@@ -179,6 +238,7 @@ module.exports = Object.assign(sign, {
   buildOuterBundleResealArgs,
   default: sign,
   isSealedDataFile,
+  listIndependentCode,
   refreshMacOSSpeakrsIntegrity,
   sign,
 });
