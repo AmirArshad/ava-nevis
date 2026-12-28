@@ -4,15 +4,17 @@
       require('./formatters'),
       require('./summary-language-helpers'),
       require('./transcript-header-helpers'),
+      require('./tag-helpers'),
     );
     return;
   }
 
-  root.recordingFactsHelpers = factory(root.formatters, root.summaryLanguageHelpers, root.transcriptHeaderHelpers);
+  root.recordingFactsHelpers = factory(root.formatters, root.summaryLanguageHelpers, root.transcriptHeaderHelpers, root.tagHelpers);
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingFactsHelpers(
-  { formatDate, formatDayMonthYear, formatRecordingLength },
-  { resolveLanguageDisplayName },
+  { formatDayMonthYear, formatRecordingLength, formatRecordingTime },
+  { formatSummaryLanguageCaption, resolveLanguageDisplayName },
   { splitTranscriptHeader },
+  { getTagMeta },
 ) {
   const NOT_RECORDED = 'Not recorded';
   const MODEL_ENGINE_NAMES = new Map([
@@ -29,6 +31,8 @@
   const BUILD_FIELDS = new Map([['parakeet', 'adapterId'], ['qwen3-asr', 'runtimeId']]);
   const PRECISION_NAMES = new Map([['int8', '8-bit integer'], ['float16', '16-bit float'], ['float32', '32-bit float']]);
 
+  const PROFILE_NAMES = new Map([['concise', 'Concise'], ['balanced', 'Balanced'], ['detailed', 'Detailed'], ['action-items', 'Action items']]);
+
   const clean = (value) => String(value == null ? '' : value).trim();
 
   /** One row of the engine facts. `code` is the part of the value that is an identifier. */
@@ -37,6 +41,8 @@
     return code ? { label, value, code } : { label, value };
   }
 
+  /** The day with its year, and the time: "18 Dec 2026, 10:30". */
+  const formatMoment = (value) => [formatDayMonthYear(value), formatRecordingTime(value)].filter(Boolean).join(', ');
   const nameProcessor = (device) => PROCESSOR_NAMES.get(device) || device;
   const nameLanguage = (code) => resolveLanguageDisplayName(code) || code;
 
@@ -74,7 +80,6 @@
       : splitTranscriptHeader(meeting.transcript).engineLabel;
     return {
       text: engine || 'Engine not recorded',
-      accessibleName: engine ? `Transcribed with ${engine}` : '',
       rows: [
         buildFact('Engine', engine),
         buildFact('Model', model, model),
@@ -91,13 +96,12 @@
    */
   function buildRecordingFacts(meeting, { hasTranscript = false, audioLength = '' } = {}) {
     const recording = meeting || {};
-    const day = formatDayMonthYear(recording.date);
     const storedEngine = clean(recording.transcriptionResult && recording.transcriptionResult.engine);
     const wasTranscribed = (storedEngine && storedEngine !== 'unknown')
       || (hasTranscript && !splitTranscriptHeader(recording.transcript).isNote);
     return {
       items: [
-        { kind: 'date', text: day, title: day && formatDate(recording.date) },
+        { kind: 'date', text: formatMoment(recording.date) },
         { kind: 'length', text: formatRecordingLength(recording.duration) || formatRecordingLength(audioLength) },
         { kind: 'language', text: resolveLanguageDisplayName(recording.language) || 'Language not recorded' },
       ].filter((item) => item.text),
@@ -105,5 +109,34 @@
     };
   }
 
-  return { buildRecordingFacts };
+  /**
+   * What is stored about the summary, or null when there is none. `nameModel` gives the name that the app shows for a
+   * model now; the label that was stored with the summary stands beside it where it says something else.
+   */
+  function buildSummaryFacts(meeting, { nameModel = (id) => id } = {}) {
+    const caption = formatSummaryLanguageCaption(meeting);
+    if (!caption.visible) return null;
+    const summary = meeting.ai?.summary || {};
+    const modelId = clean(summary.modelId);
+    const label = clean(summary.model);
+    const known = modelId ? clean(nameModel(modelId)) : '';
+    const name = known && known !== modelId ? known : label || known;
+    const made = clean(summary.generatedAt);
+    const profile = clean(summary.modelProfile);
+    const format = getTagMeta(summary.template);
+    return {
+      text: name || 'Model not recorded',
+      rows: [
+        buildFact('Model', name),
+        ...(label && label !== name && label !== modelId ? [buildFact('Stored as', label)] : []),
+        buildFact('Tag', getTagMeta(summary.tag)?.label || clean(summary.tag)),
+        buildFact('Format', format?.slug === 'other' ? 'General (Other)' : format?.label || clean(summary.template)),
+        buildFact('Profile', PROFILE_NAMES.get(profile) || profile),
+        buildFact('Language', caption.value === NOT_RECORDED ? '' : caption.value),
+        buildFact('Made', formatMoment(made)),
+      ].filter((fact) => !fact.isMissing || ['Model', 'Language', 'Made'].includes(fact.label)),
+    };
+  }
+
+  return { buildRecordingFacts, buildSummaryFacts };
 }));

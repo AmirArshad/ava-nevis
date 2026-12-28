@@ -1,6 +1,9 @@
-// The facts under the title of the open recording: date, length and language, and what transcribed it.
+// The facts under the title of the open recording: date, length and language, and which model wrote its transcript and its
+// summary.
 
 let recordingFactsView = null;
+/** The recording whose summary the facts are about. */
+let summaryFactsMeeting = null;
 
 /** A button that opens and closes something, with its text and a caret that is only for the eye. */
 function createFactsToggle(className, nameClassName) {
@@ -17,7 +20,26 @@ function createFactsToggle(className, nameClassName) {
   return { button, name };
 }
 
-/** The row around the tag button of index.html, and the engine facts that open under it. */
+/** A model button and the panel of facts that it opens: "Transcript Parakeet v3", "Summary Gemma 4 E4B". */
+function createModelFacts({ kind, label, heading, onClose }) {
+  const { button, name } = createFactsToggle(`recording-model-btn recording-${kind}-btn`, `recording-${kind}-name`);
+  button.prepend(Object.assign(document.createElement('span'), { className: 'recording-model-kind', textContent: label }), ' ');
+  button.hidden = true;
+  const panel = document.createElement('div');
+  panel.id = `recording-${kind}-facts`;
+  panel.className = `recording-model-facts recording-${kind}-facts`;
+  panel.setAttribute('role', 'group');
+  panel.setAttribute('aria-labelledby', `recording-${kind}-heading`);
+  const title = document.createElement('h3');
+  title.id = `recording-${kind}-heading`;
+  title.textContent = heading;
+  const list = document.createElement('dl');
+  panel.append(title, list);
+  const facts = createAnchoredPanel({ button, panel, align: 'start', within: () => document.getElementById('meeting-details'), onClose });
+  return { button, name, panel, list, ...facts };
+}
+
+/** The row around the tag button of index.html, with a button for each model that worked on the recording. */
 function getRecordingFactsView() {
   if (recordingFactsView) return recordingFactsView;
   const row = document.getElementById('meeting-facts');
@@ -26,19 +48,6 @@ function getRecordingFactsView() {
   const text = document.createElement('p');
   text.className = 'recording-facts-text';
 
-  const { button, name } = createFactsToggle('recording-engine-btn', 'recording-engine-name');
-
-  const panel = document.createElement('div');
-  panel.id = 'recording-engine-facts';
-  panel.className = 'recording-engine-facts';
-  panel.setAttribute('role', 'group');
-  panel.setAttribute('aria-labelledby', 'recording-engine-heading');
-  // A click on the text keeps the focus here, so that Escape still closes the facts.
-  panel.tabIndex = -1;
-  const heading = document.createElement('h3');
-  heading.id = 'recording-engine-heading';
-  heading.textContent = 'Transcribed with';
-  const list = document.createElement('dl');
   const more = document.createElement('div');
   more.className = 'recording-more';
   const { button: moreButton, name: moreName } = createFactsToggle('recording-more-btn', 'recording-more-name');
@@ -47,35 +56,25 @@ function getRecordingFactsView() {
   moreList.id = 'recording-more-facts';
   moreList.className = 'recording-more-facts';
   more.append(moreButton, moreList);
-  panel.append(heading, list, more);
-  button.setAttribute('aria-controls', panel.id);
   moreButton.setAttribute('aria-controls', moreList.id);
-
   const setMoreOpen = (open) => {
     moreButton.setAttribute('aria-expanded', String(open));
     moreList.hidden = !open;
   };
-  const setOpen = (open) => {
-    button.setAttribute('aria-expanded', String(open));
-    panel.hidden = !open;
-    if (!open) setMoreOpen(false);
-  };
-  setOpen(false);
-  button.addEventListener('click', () => setOpen(panel.hidden));
-  moreButton.addEventListener('click', () => setMoreOpen(moreList.hidden));
-  const closeOnEscape = (event) => {
-    if (event.key !== 'Escape' || panel.hidden) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setOpen(false);
-    button.focus();
-  };
-  button.addEventListener('keydown', closeOnEscape);
-  panel.addEventListener('keydown', closeOnEscape);
+  setMoreOpen(false);
 
+  const engine = createModelFacts({ kind: 'engine', label: 'Transcript', heading: 'Transcribed with', onClose: () => setMoreOpen(false) });
+  const summary = createModelFacts({ kind: 'summary', label: 'Summary', heading: 'Summary made with' });
+  engine.panel.append(more);
+  moreButton.addEventListener('click', () => { setMoreOpen(moreList.hidden); engine.place(); });
+
+  // On a short line both move down together. Each panel follows its button, so Tab goes into it.
+  const models = document.createElement('div');
+  models.className = 'recording-models';
+  models.append(engine.button, engine.panel, summary.button, summary.panel);
   row.prepend(text);
-  row.append(button, panel);
-  recordingFactsView = { text, button, name, panel, list, more, moreList, setOpen, setMoreOpen, meeting: null };
+  row.append(models);
+  recordingFactsView = { text, engine, summary, more, moreList, setMoreOpen, meeting: null };
   return recordingFactsView;
 }
 
@@ -127,21 +126,43 @@ function renderRecordingFacts(meeting) {
     const fact = document.createElement('span');
     fact.dataset.fact = item.kind;
     fact.textContent = item.text;
-    if (item.title) fact.title = item.title;
     view.text.appendChild(fact);
   });
 
-  if (!facts.engine || !isSame) view.setOpen(false);
+  const { engine } = view;
+  if (!facts.engine || !isSame) engine.close();
   view.meeting = meeting;
-  view.button.hidden = !facts.engine;
+  engine.button.hidden = !facts.engine;
   if (!facts.engine) return;
-  view.name.textContent = facts.engine.text;
-  if (facts.engine.accessibleName) view.button.setAttribute('aria-label', facts.engine.accessibleName);
-  else view.button.removeAttribute('aria-label');
-  view.list.replaceChildren(...facts.engine.rows.map(createEngineFact));
+  engine.name.textContent = facts.engine.text;
+  engine.list.replaceChildren(...facts.engine.rows.map(createEngineFact));
   view.moreList.replaceChildren(...facts.engine.more.map(createEngineFact));
   view.more.hidden = facts.engine.more.length === 0;
   if (view.more.hidden) view.setMoreOpen(false);
+  engine.place();
+}
+
+/** Draws the model of the summary and its facts. Also called when the names of the models are known or change. */
+function updateSummaryFacts(meeting) {
+  // The answer for a recording that is not the open one any more.
+  if (currentMeetingId != null && currentMeetingId !== '' && !meetingIdsEqual(meeting?.id, currentMeetingId)) return;
+  const view = getRecordingFactsView();
+  if (!view) return;
+  const { summary } = view;
+  const facts = window.recordingFactsHelpers.buildSummaryFacts(meeting, { nameModel: (id) => summaryModelName(id) });
+  if (!facts || !meetingIdsEqual(summaryFactsMeeting?.id, meeting?.id)) summary.close();
+  summaryFactsMeeting = meeting || null;
+  summary.button.hidden = !facts;
+  if (!facts) return;
+  summary.name.textContent = facts.text;
+  summary.list.replaceChildren(...facts.rows.map(createEngineFact));
+  summary.place();
+}
+
+/** For when the recording goes away, or moves to the other page. */
+function closeRecordingFacts() {
+  recordingFactsView?.engine.close();
+  recordingFactsView?.summary.close();
 }
 
 /** The player now knows how long the audio is. That fills in a length the recording does not have. */

@@ -746,8 +746,8 @@ function updateAiAddonSettings(status) {
 
   updateAiAddonFootprintWarning(status);
   updateSummaryGenerationButtons();
-  if (historyLanguageCaptionMeeting) {
-    updateSummaryLanguageCaptions(historyLanguageCaptionMeeting);
+  if (summaryFactsMeeting) {
+    updateSummaryFacts(summaryFactsMeeting);
   }
   if (typeof renderCudaMigrationCard === 'function') {
     renderCudaMigrationCard();

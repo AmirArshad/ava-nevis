@@ -165,7 +165,8 @@ function renderSummaryMarkdown(markdown, options = {}) {
   delete summaryEl.dataset.unreadable;
   if (markdown && markdown.trim()) {
     summaryEl.dataset.markdown = markdown;
-    renderMarkdownInto(summaryEl, markdown, { aiLinkPolicy: true });
+    // Only the drawn text leaves the head out. What is copied and saved is the whole text.
+    renderMarkdownInto(summaryEl, window.summaryHeaderHelpers.stripSummaryHeader(markdown, options.meeting?.ai?.summary), { aiLinkPolicy: true });
     const note = window.summaryLanguageHelpers.getUnsureSummaryNote(options.meeting);
     if (note) {
       const status = document.createElement('p');
@@ -381,31 +382,6 @@ function handleSummaryGenerationButtonClick(meetingId, button) {
 async function hashSummaryTranscript(text) {
   const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode((text || '').replace(/\r\n?/g, '\n')));
   return `sha256:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
-}
-
-function updateSummaryLanguageCaptions(meeting) {
-  // A summary fetch can resolve after another meeting is selected. Reject that
-  // result before it rewrites the visible captions or the refresh cache.
-  if (currentMeetingId != null && currentMeetingId !== ''
-      && !meetingIdsEqual(meeting && meeting.id, currentMeetingId)) {
-    return;
-  }
-  historyLanguageCaptionMeeting = meeting || null;
-  const helpers = window.summaryLanguageHelpers;
-  if (!helpers) return;
-  const caption = helpers.formatSummaryLanguageCaption(meeting);
-  const { modelId, template } = meeting?.ai?.summary || {};
-  if (caption.visible && modelId && typeof summaryModelName === 'function') caption.value += ` · ${summaryModelName(modelId)}`;
-  const format = getTagMeta(template);
-  if (caption.visible && format) caption.value += ` · ${format.slug === 'other' ? 'General (Other)' : format.label} format`;
-
-  const element = document.getElementById('summary-language-caption');
-  if (!element) return;
-  const label = element.querySelector('.history-language-label');
-  const value = element.querySelector('.history-language-value');
-  element.hidden = !caption.visible;
-  if (label) label.textContent = caption.visible ? `${caption.label}:` : '';
-  if (value) value.textContent = caption.visible ? caption.value : '';
 }
 
 function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library = null) {
@@ -779,7 +755,7 @@ async function generateSummaryForMeeting(meetingId) {
       }
       syncMeetingInList((result && result.meeting) || fullMeeting);
       if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) {
-        updateSummaryLanguageCaptions(fullMeeting);
+        updateSummaryFacts(fullMeeting);
         renderSummaryMarkdown(fullMeeting.summary, { meeting: fullMeeting, stale: fullMeeting.summaryStale });
         updateSummaryTagMismatchBanner(fullMeeting);
         activateHistoryDetailTab('summary');

@@ -597,6 +597,7 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       setMeetingAudioSource: () => { audioSourceCleared = true; },
       closeActiveTagPopover() {},
       closeRecordingMenu() {},
+      closeRecordingFacts() {},
       recordingView: { panes: null },
     }, deleteMethod, 'forgetOpenRecording', 'closeInlineTitleEditor', 'setRecordingViewOpen', 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete',
     'whileDeleting', 'deleteAgreedMeetings');
@@ -692,72 +693,13 @@ test('summary captions stay distinct from transcript language and clear when abs
 
 });
 
-test('rendered history captions replace previous meetings and ignore add-on names', () => {
-  const elements = {};
-  for (const id of ['summary-language-caption']) {
-    const label = { textContent: 'Transcript language:' };
-    const value = { textContent: 'confirm when generating' };
-    elements[id] = {
-      hidden: false,
-      querySelector(selector) {
-        if (selector === '.history-language-label') return label;
-        if (selector === '.history-language-value') return value;
-        return null;
-      },
-      label,
-      value,
-    };
-  }
-  const context = vm.createContext({
-    document: { getElementById: (id) => elements[id] || null },
-    window: { summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers') },
-    getTagMeta: prepareSummaryDialogGlobals.getTagMeta,
-    aiAddonStatusSnapshot: {
-      features: { summary: { languagePolicy: { names: { en: 'Should not appear', fr: 'Pas français' } } } },
-    },
-    historyLanguageCaptionMeeting: null,
-    currentMeetingId: null,
-    meetingIdsEqual,
-  });
-  const source = readAppSource();
-  vm.runInContext(extractTopLevelFunctionSource(source, 'updateSummaryLanguageCaptions'), context);
-
-  context.updateSummaryLanguageCaptions({
-    language: 'en',
-    summary: 'Saved summary',
-    ai: { summary: { language: 'zh-HK', markdownPath: 'summary.md', template: 'interview' } },
-  });
-  assert.equal(elements['summary-language-caption'].hidden, false);
-  assert.equal(elements['summary-language-caption'].label.textContent, 'Summary language:');
-  assert.match(elements['summary-language-caption'].value.textContent, /Chinese/);
-  assert.match(elements['summary-language-caption'].value.textContent, /Hong Kong.*Interview format/);
-  assert.equal(elements['summary-language-caption'].value.textContent.includes('Should not appear'), false);
-
-  context.updateSummaryLanguageCaptions({ language: 'und' });
-  assert.equal(elements['summary-language-caption'].hidden, true);
-  assert.equal(elements['summary-language-caption'].label.textContent, '');
-  assert.equal(elements['summary-language-caption'].value.textContent, '');
-  assert.equal(context.historyLanguageCaptionMeeting.language, 'und');
-});
-
-function createCaptionElement(labelText, valueText) {
-  const label = { textContent: labelText };
-  const value = { textContent: valueText };
-  return {
-    hidden: false,
-    querySelector(selector) {
-      if (selector === '.history-language-label') return label;
-      if (selector === '.history-language-value') return value;
-      return null;
-    },
-    label,
-    value,
-  };
-}
-
-test('a deferred summary response cannot replace the selected meeting captions or their refresh replay', async () => {
+test('a deferred summary response cannot replace the selected meeting facts or their refresh replay', async () => {
   const elements = buildDialogElements((_, element) => { context.document.activeElement = element; });
-  elements['summary-language-caption'] = createCaptionElement('', '');
+  const shown = { text: '', hidden: null };
+  const summaryView = {
+    close() {}, place() {}, list: { replaceChildren() {} },
+    button: { set hidden(value) { shown.hidden = value; } }, name: { set textContent(value) { shown.text = value; } },
+  };
 
   const meetingB = {
     id: 'meeting-b',
@@ -782,6 +724,7 @@ test('a deferred summary response cannot replace the selected meeting captions o
     window: {
       ...prepareSummaryDialogGlobals.window,
       summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
+      recordingFactsHelpers: require('../../src/renderer/recording-facts-helpers'),
       electronAPI: {
         getAiAddonStatus: async (options = {}) => {
           if (options.includeStorageSizes === false) {
@@ -825,7 +768,7 @@ test('a deferred summary response cannot replace the selected meeting captions o
     summaryGenerationCancelling: false,
     rendererQuitCommitted: false,
     closeSummaryLanguageConfirmation: null,
-    historyLanguageCaptionMeeting: null,
+    summaryFactsMeeting: null, getRecordingFactsView: () => ({ summary: summaryView }), createEngineFact: () => ({}), summaryModelName: (id) => id,
     aiAddonStatusSnapshot: null,
     aiAddonStatusRefreshPromise: null,
     summaryDeviceCheckGeneration: 0,
@@ -856,7 +799,7 @@ test('a deferred summary response cannot replace the selected meeting captions o
   const source = readAppSource();
   for (const name of [
     'prepareRecordingSummary',
-    'updateSummaryLanguageCaptions',
+    'updateSummaryFacts',
     'generateSummaryForMeeting',
     'saveMeetingSummaryToFile',
     'updateAiAddonSettings',
@@ -877,9 +820,9 @@ test('a deferred summary response cannot replace the selected meeting captions o
   assert.equal(typeof releaseLateMeeting, 'function');
 
   context.currentMeetingId = meetingB.id;
-  context.updateSummaryLanguageCaptions(meetingB);
-  assert.equal(context.historyLanguageCaptionMeeting, meetingB);
-  assert.equal(elements['summary-language-caption'].value.textContent, 'Not recorded');
+  context.updateSummaryFacts(meetingB);
+  assert.equal(context.summaryFactsMeeting, meetingB);
+  assert.equal(shown.text, 'Model not recorded');
 
   releaseLateMeeting();
   await pending;
@@ -895,18 +838,17 @@ test('a deferred summary response cannot replace the selected meeting captions o
     ['Meeting B Summary', meetingB.summary],
   ]);
   context.currentMeetingId = meetingB.id;
-  assert.equal(context.historyLanguageCaptionMeeting, meetingB);
-  assert.equal(context.historyLanguageCaptionMeeting.summary, 'Legacy summary prose.');
-  assert.equal(context.historyLanguageCaptionMeeting.ai.summary.markdownPath, 'legacy.md');
-  assert.equal(elements['summary-language-caption'].hidden, false);
-  assert.equal(elements['summary-language-caption'].label.textContent, 'Summary language:');
-  assert.equal(elements['summary-language-caption'].value.textContent, 'Not recorded');
+  assert.equal(context.summaryFactsMeeting, meetingB);
+  assert.equal(context.summaryFactsMeeting.summary, 'Legacy summary prose.');
+  assert.equal(context.summaryFactsMeeting.ai.summary.markdownPath, 'legacy.md');
+  assert.equal(shown.hidden, false);
+  assert.equal(shown.text, 'Model not recorded');
 
-  elements['summary-language-caption'].value.textContent = 'CLEARED';
+  shown.text = 'CLEARED';
   await context.refreshAiAddonSettings();
   assert.equal(refreshStatusReads, 1);
-  assert.equal(context.historyLanguageCaptionMeeting, meetingB);
-  assert.equal(elements['summary-language-caption'].value.textContent, 'Not recorded');
+  assert.equal(context.summaryFactsMeeting, meetingB);
+  assert.equal(shown.text, 'Model not recorded');
 });
 
 test('real regeneration cannot bypass the dialog for a reusable language', async () => {

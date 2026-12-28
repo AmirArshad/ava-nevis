@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildRecordingFacts } = require('../../src/renderer/recording-facts-helpers');
+const { buildRecordingFacts, buildSummaryFacts } = require('../../src/renderer/recording-facts-helpers');
 
 const REVISION = '0123456789abcdef0123456789abcdef01234567';
 const meeting = (values = {}) => ({
@@ -13,8 +13,7 @@ const facts = (values, options = { hasTranscript: true }) => buildRecordingFacts
 
 test('the row shows the date with its year, the length with hours, and the language', () => {
   const row = facts().items;
-  assert.deepEqual(row.map((item) => [item.kind, item.text]), [['date', '14 Dec 2026'], ['length', '1:02:03'], ['language', 'English']]);
-  assert.match(row[0].title, /^Dec 14, 03:15/);
+  assert.deepEqual(row.map((item) => [item.kind, item.text]), [['date', '14 Dec 2026, 15:15'], ['length', '1:02:03'], ['language', 'English']]);
 });
 
 test('a language nobody identified says so, and a missing date or length leaves no gap', () => {
@@ -26,7 +25,6 @@ test('a language nobody identified says so, and a missing date or length leaves 
 test('a Parakeet result opens to its engine, model, revision and processor', () => {
   const view = facts({ transcriptionResult: { engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v3', artifactRevision: REVISION, device: 'cpu' } });
   assert.equal(view.engine.text, 'Parakeet v3');
-  assert.equal(view.engine.accessibleName, 'Transcribed with Parakeet v3');
   assert.deepEqual(view.engine.rows, [
     { label: 'Engine', value: 'Parakeet v3' }, { label: 'Model', value: 'parakeet-tdt-0.6b-v3', code: 'parakeet-tdt-0.6b-v3' },
     { label: 'Revision', value: REVISION, code: REVISION }, { label: 'Processor used', value: 'CPU' },
@@ -142,7 +140,6 @@ test('an old recording says what is not recorded, and takes the engine from the 
   for (const transcriptionResult of [undefined, null, { engine: 'unknown', artifactRevision: null }]) {
     const old = facts({ transcriptionResult });
     assert.equal(old.engine.text, 'Engine not recorded');
-    assert.equal(old.engine.accessibleName, '');
     assert.deepEqual(Object.values(rows(old)), Array(4).fill('Not recorded'));
 
     const named = facts({
@@ -159,4 +156,18 @@ test('a recording that was never transcribed has no engine', () => {
     assert.equal(facts({ transcript: '', ...values }, { hasTranscript: false }).engine, null);
   }
   assert.equal(facts({ transcriptionResult: { engine: 'parakeet' } }, { hasTranscript: false }).engine.text, 'Parakeet', 'the list knows the result before the text is loaded');
+});
+
+test('the facts of a summary: model, tag, format, profile, language and time, each only when it is stored', () => {
+  const nameModel = (id) => ({ gemma: 'Gemma 4 E4B' }[id] || id);
+  const made = { modelId: 'gemma', model: 'Gemma 4 E4B', markdownPath: 'a.md', tag: 'call', template: 'other', modelProfile: 'action-items', language: 'nl', generatedAt: '2026-12-18T11:02:33' };
+  const view = (summary, options = { nameModel }) => {
+    const built = buildSummaryFacts({ ai: { summary } }, options);
+    return built && [built.text, ...built.rows.map((row) => `${row.label}: ${row.value}`)];
+  };
+  assert.deepEqual(view(made), ['Gemma 4 E4B', 'Model: Gemma 4 E4B', 'Tag: Phone / Support Call', 'Format: General (Other)', 'Profile: Action items', 'Language: Dutch', 'Made: 18 Dec 2026, 11:02']);
+  assert.deepEqual(view({ ...made, tag: null, template: '', model: 'Gemma 4 E4B QAT', language: 'und' }).slice(1), ['Model: Gemma 4 E4B', 'Stored as: Gemma 4 E4B QAT', 'Profile: Action items', 'Language: Not recorded', 'Made: 18 Dec 2026, 11:02']);
+  assert.equal(view({ ...made, modelId: 'gone', model: 'An old model' })[0], 'An old model', 'a model that the app does not know any more');
+  assert.deepEqual(view({ markdownPath: 'a.md' }), ['Model not recorded', 'Model: Not recorded', 'Language: Not recorded', 'Made: Not recorded']);
+  assert.equal(view(undefined), null);
 });

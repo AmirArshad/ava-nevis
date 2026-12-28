@@ -407,7 +407,6 @@ let stopSpeakerPreview = null;
 // The recording saved most recently. A summary started for it opens it in History.
 let currentRecordingMeeting = null;
 let summaryGenerationMeetingId = null;
-let historyLanguageCaptionMeeting = null;
 let homePromptContext = { platform: null, arch: null, hasNvidiaGpu: false, cudaInstalled: false };
 let startupCudaCheckPromise = null;
 /** The GPU status check and the system CUDA re-check share this: the one that started last is shown. */

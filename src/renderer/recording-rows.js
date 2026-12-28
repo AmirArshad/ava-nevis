@@ -157,19 +157,6 @@ function fillRecordingRow(item, row, { open, tag = null, busy = false, names }) 
   return { button, end };
 }
 
-/** Under the anchor, or above it where that has more room, with its end at the end of the anchor. */
-function placeRowOverlay(element, anchor) {
-  const [gap, edge] = [4, 8];
-  const place = anchor.getBoundingClientRect();
-  element.style.maxHeight = '';
-  const below = window.innerHeight - place.bottom - gap - edge;
-  const above = place.top - gap - edge;
-  const upwards = element.offsetHeight > below && above > below;
-  element.style.maxHeight = `${upwards ? above : below}px`;
-  element.style.top = `${upwards ? place.top - gap - element.offsetHeight : place.bottom + gap}px`;
-  element.style.left = `${Math.max(edge, place.right - element.offsetWidth)}px`;
-}
-
 function hideRecordingRowHint() {
   if (!recordingRowOverlay.hintRow) return;
   recordingRowOverlay.hintRow = null;
@@ -184,7 +171,7 @@ function showRecordingRowHint(row) {
   hint.textContent = row.dataset.hint;
   recordingRowOverlay.hintRow = row;
   hint.showPopover();
-  placeRowOverlay(hint, row);
+  placeAtAnchor(hint, row);
 }
 
 function closeRecordingRowMenu({ restoreFocus = false } = {}) {
@@ -221,7 +208,7 @@ function openRecordingRowMenu(button, entries) {
   recordingRowOverlay.menuButton = button;
   button.setAttribute('aria-expanded', 'true');
   menu.showPopover();
-  placeRowOverlay(menu, button);
+  placeAtAnchor(menu, button);
   menu.querySelector('button:not(:disabled)')?.focus();
 }
 

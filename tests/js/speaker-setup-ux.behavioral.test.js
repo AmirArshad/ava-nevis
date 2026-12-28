@@ -303,11 +303,11 @@ function createSpeakerSetupContext({
     loadSettings: () => ({}),
     summaryLibrary: () => null,
     updateSummaryGenerationButtons: () => {},
-    updateSummaryLanguageCaptions: () => {},
+    updateSummaryFacts: () => {},
     updateSummaryFootprint: () => {},
     renderDiarizationDownloadFacts: () => {},
     updateAiAddonFootprintWarning: () => {},
-    historyLanguageCaptionMeeting: null,
+    summaryFactsMeeting: null,
     setStatusBadge: (badge, status) => { if (badge) badge.textContent = formatStatusLabel(status); },
     confirm: (msg) => {
       confirmCalls.push(msg);

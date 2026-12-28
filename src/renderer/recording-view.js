@@ -123,6 +123,7 @@ function placeRecordingView(tab) {
     return;
   }
   recordingView.place = tab;
+  closeRecordingFacts();
   pane.moveBefore(meetingDetails, null);
   // Recently Deleted stands in front of it in History, and nothing may play where nobody can stop it.
   if (!isRecordingViewShown()) {
@@ -171,6 +172,7 @@ function focusHomeRow(meetingId, place = 0) {
 function forgetOpenRecording() {
   closeActiveTagPopover();
   closeRecordingMenu();
+  closeRecordingFacts();
   closeInlineTitleEditor({ headingId: 'meeting-title', editBtnId: 'meeting-title-edit', formId: 'meeting-title-edit-form' });
   setMeetingAudioSource(null);
   setRecordingViewOpen(false);

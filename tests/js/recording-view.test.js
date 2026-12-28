@@ -44,7 +44,8 @@ function journey(name) {
 
 test('an open recording offers everything that can be done with it, openly or in its menu, on Home as in History', () => {
   const all = journey('whatItOffers');
-  const top = (tag) => ['Rename recording', tag, 'Transcribed with Parakeet'];
+  const top = (tag) => ['Rename recording', tag, 'Transcript Parakeet▾'];
+  const summaryFacts = 'Summary Model not recorded▾';
   const player = ['Previous segment', 'Play', 'Next segment', 'Playback position', 'Playback speed', 'Volume'];
   const line = ['Transcript', 'Summary', 'Copy', 'Ask in Chat', 'More actions'];
   const tail = ['Export transcript…'];
@@ -59,9 +60,10 @@ test('an open recording offers everything that can be done with it, openly or in
 
   const withSummary = ['Rename', 'Add tag', ...tail, 'Save summary…', 'Regenerate summary', 'Delete'];
   const open = [...top('Add tag ▾'), ...player, ...line];
+  const openWithSummary = [...top('Add tag ▾'), summaryFacts, ...player, ...line];
   same('r1', {
-    transcript: { open: [...open, ...speakers], menu: withSummary },
-    summary: { open, menu: withSummary },
+    transcript: { open: [...openWithSummary, ...speakers], menu: withSummary },
+    summary: { open: openWithSummary, menu: withSummary },
   });
   const without = ['Rename', 'Add tag', ...tail, 'Delete'];
   same('r2', {
@@ -191,7 +193,7 @@ test('the sound, its speed and the marks go on while the person is on other page
 
 test('looking through both pages keeps the place and what was open, and changes nothing that is stored', () => {
   const { otherCalls, ...view } = journey('readingWithoutAnEdit');
-  assert.deepEqual(view, { place: true, engineOpen: true, namesKept: true, summaryOpen: true, same: true });
+  assert.deepEqual(view, { place: true, engineClosed: true, namesKept: true, summaryOpen: true, same: true });
   assert.deepEqual(otherCalls.filter((name) => !/^(get|check|list)/.test(name)), []);
 });
 

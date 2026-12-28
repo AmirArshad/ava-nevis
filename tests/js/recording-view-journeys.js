@@ -223,7 +223,7 @@ async function readingWithoutAnEdit() {
   await placeStands();
   const back = {
     place: Math.abs(box.scrollTop - place) < 2,
-    engineOpen: seen('recording-engine-facts'), namesKept: seen('history-speaker-rows') === !namesBefore,
+    engineClosed: !seen('recording-engine-facts'), namesKept: seen('history-speaker-rows') === !namesBefore,
   };
   document.getElementById('history-summary-tab-btn').click();
   await goTo('record');

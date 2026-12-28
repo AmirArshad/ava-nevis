@@ -235,7 +235,7 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
   const wasOpen = currentMeetingId !== null && String(currentMeetingId) === targetId;
   currentMeetingId = targetId;
   markOpenActivityRow();
-  updateSummaryLanguageCaptions(meeting);
+  updateSummaryFacts(meeting);
 
   // Show meeting details
   closeActiveTagPopover({ restoreFocus: false });
@@ -452,7 +452,7 @@ function drawMeetingDetails(targetId, fullMeeting) {
     document.getElementById('meeting-tag-btn-label'),
     fullMeeting.tag,
   );
-  updateSummaryLanguageCaptions(fullMeeting);
+  updateSummaryFacts(fullMeeting);
   if (typeof renderRecordingFacts === 'function') renderRecordingFacts(fullMeeting);
   updateTranscriptActions(fullMeeting, { held: held && !hasMeetingTranscript(fullMeeting) });
   const transcriptEl = clearTranscriptPlace();

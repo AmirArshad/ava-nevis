@@ -397,7 +397,7 @@ select.device-select {
   width: 28px;
   height: 28px;
   border: 1px solid var(--accent);
-  border-radius: var(--r-xs);
+  border-radius: 50%;
   background: var(--accent);
   color: var(--surface-0);
   box-shadow: none;

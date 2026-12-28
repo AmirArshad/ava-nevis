@@ -7,23 +7,6 @@ function getRecordingMenuItems() {
   return [...recordingMenu.list.querySelectorAll('[role="menuitem"]')].filter((item) => item.checkVisibility());
 }
 
-/** Under the button, or above it where that has more room. It is drawn above everything, so no pane cuts it off. */
-function placeRecordingMenu() {
-  const { button, list } = recordingMenu;
-  const gap = 4;
-  const edge = 8;
-  const anchor = button.getBoundingClientRect();
-  list.style.maxHeight = '';
-  const height = list.offsetHeight;
-  const below = window.innerHeight - anchor.bottom - gap - edge;
-  const above = anchor.top - gap - edge;
-  const upwards = height > below && above > below;
-  const room = upwards ? above : below;
-  list.style.maxHeight = `${room}px`;
-  list.style.top = `${upwards ? anchor.top - gap - Math.min(height, room) : anchor.bottom + gap}px`;
-  list.style.left = `${Math.max(edge, anchor.right - list.offsetWidth)}px`;
-}
-
 function openRecordingMenu() {
   const { button, list } = recordingMenu;
   closeActiveTagPopover();
@@ -32,7 +15,7 @@ function openRecordingMenu() {
   recordingMenu.open = true;
   button.setAttribute('aria-expanded', 'true');
   list.showPopover();
-  placeRecordingMenu();
+  placeAtAnchor(list, button);
   getRecordingMenuItems()[0]?.focus();
 }
 

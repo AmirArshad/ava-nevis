@@ -12,7 +12,7 @@ const RESULT = { engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v3', artifactRe
 
 function open(recordings) {
   const stored = recordings.map((recording, index) => ({
-    id: `m${index + 1}`, title: 'Budget review', date: '2026-12-14T12:00:00.000Z', duration: '62:03', language: 'en',
+    id: `m${index + 1}`, title: 'Budget review', date: '2026-12-14T13:00:00', duration: '62:03', language: 'en',
     transcriptionStatus: 'completed', transcriptionResult: RESULT, ...recording,
   }));
   const copied = [];
@@ -95,9 +95,9 @@ test('the note of a recording that waits for its transcript is never drawn', asy
 test('the row reads the recording, and the engine opens in place', async () => {
   const view = open([{ transcript: `${HEADER}Hi.` }]);
   await view.select('m1');
-  assert.equal(view.text(), '14 Dec 2026·1:02:03·English');
+  assert.equal(view.text(), '14 Dec 2026, 13:00·1:02:03·English');
   const [button, panel] = [view.button(), view.panel()];
-  assert.equal(button.getAttribute('aria-label'), 'Transcribed with Parakeet v3');
+  assert.equal(button.textContent, 'Transcript Parakeet v3▾');
   assert.equal(button.getAttribute('aria-controls'), panel.id);
   assert.deepEqual([button.hidden, button.getAttribute('aria-expanded'), panel.hidden], [false, 'false', true]);
 
@@ -118,27 +118,27 @@ test('a length that is not known stays away until the player knows how long the 
   const loaded = (seconds) => { audio.duration = seconds; audio.fire('durationchange'); };
   view.page.setupCustomAudioPlayer();
   await view.select('m1');
-  assert.equal(view.text(), '14 Dec 2026·English');
+  assert.equal(view.text(), '14 Dec 2026, 13:00·English');
   view.button().click();
   loaded(95.4);
-  assert.equal(view.text(), '14 Dec 2026·1:35·English');
+  assert.equal(view.text(), '14 Dec 2026, 13:00·1:35·English');
   assert.equal(view.panel().hidden, false);
   await view.page.refreshMeetingDetails('m1');
-  assert.equal(view.text(), '14 Dec 2026·1:35·English', 'it stays when the recording is read again');
+  assert.equal(view.text(), '14 Dec 2026, 13:00·1:35·English', 'it stays when the recording is read again');
 
   const texts = [];
   const { renderRecordingFacts } = view.page;
   view.page.renderRecordingFacts = (meeting) => { renderRecordingFacts(meeting); texts.push(view.text()); };
   await view.select('m2');
-  assert.deepEqual([...new Set(texts)], ['14 Dec 2026·English'], 'the length of the recording before is never shown');
+  assert.deepEqual([...new Set(texts)], ['14 Dec 2026, 13:00·English'], 'the length of the recording before is never shown');
   loaded(Infinity);
-  assert.equal(view.text(), '14 Dec 2026·English');
+  assert.equal(view.text(), '14 Dec 2026, 13:00·English');
   loaded(3723);
-  assert.equal(view.text(), '14 Dec 2026·1:02:03·English');
+  assert.equal(view.text(), '14 Dec 2026, 13:00·1:02:03·English');
 
   await view.select('m3');
   loaded(9);
-  assert.equal(view.text(), '14 Dec 2026·1:02:03·English', 'a stored length is kept');
+  assert.equal(view.text(), '14 Dec 2026, 13:00·1:02:03·English', 'a stored length is kept');
 });
 
 test('Escape closes the engine facts and gives the focus back, and does nothing while they are closed', async () => {
@@ -251,4 +251,23 @@ test('"More details" is closed when it comes back after the same recording had n
   view.stored[0].transcriptionResult = DETAILED;
   await view.page.refreshMeetingDetails('m1');
   assert.deepEqual([view.moreButton().parentElement.hidden, view.more().hidden], [false, true]);
+});
+
+test('a summary has a button of its own beside the one of the transcript, and none is there without a summary', async () => {
+  const summary = { modelId: 'gemma', model: 'Gemma 4 E4B', markdownPath: 'a.md', modelProfile: 'balanced', language: 'en', generatedAt: '2026-12-18T11:02:33' };
+  const view = open([{ transcript: 'Hi.', summary: 'Short.', ai: { summary } }, { transcript: 'Ho.' }]);
+  await view.select('m1');
+  const [button, panel] = [view.row.querySelector('.recording-summary-btn'), view.row.querySelector('.recording-summary-facts')];
+  assert.deepEqual([button.hidden, button.textContent, panel.hidden], [false, 'Summary Gemma 4 E4B▾', true]);
+  button.click();
+  assert.deepEqual([button.getAttribute('aria-expanded'), panel.hidden, view.panel().hidden], ['true', false, true]);
+  await view.page.refreshMeetingDetails('m1');
+  assert.equal(panel.hidden, false, 'it stays open when the recording is read again');
+  view.page.updateSummaryFacts({ id: 'm2' });
+  assert.equal(button.textContent, 'Summary Gemma 4 E4B▾', 'a late answer for another recording changes nothing');
+  assert.equal(panel.fire('keydown', { key: 'Escape' }).stopped, true);
+  assert.deepEqual([panel.hidden, view.document.activeElement === button], [true, true]);
+  button.click();
+  await view.select('m2');
+  assert.deepEqual([button.hidden, panel.hidden, view.button().hidden], [true, true, false]);
 });

@@ -1,0 +1,70 @@
+[
+ {
+  "name": "english with tag and format",
+  "stored": {
+   "modelProfile": "balanced",
+   "model": "Gemma 4 E4B",
+   "generatedAt": "2026-12-18T11:02:33.120Z",
+   "language": "en",
+   "tag": "call",
+   "template": "meeting"
+  },
+  "markdown": "# Summary\n\nThe group agreed on the order for January. Kestrel comes first, then the forecast.\n\n---\n\n**Tag:** Phone / Support Call\n**Format:** Meeting\n**Profile:** Balanced\n**Model:** Gemma 4 E4B\n**Generated:** 2026-12-18T11:02:33.120Z\n\n## Topics\n\nNone captured.\n\n## Decisions\n\n- Kestrel is the first project of the year.\n\n## Action Items\n\n- Finish the forecast. (Owner: Nadia; Due: Friday)\n\n## Risks\n\nNone captured.\n\n## Open Questions\n\nNone captured.\n"
+ },
+ {
+  "name": "english without a tag",
+  "stored": {
+   "modelProfile": "balanced",
+   "model": "Gemma 4 E4B",
+   "generatedAt": "2026-12-18T11:02:33.120Z",
+   "language": "en",
+   "template": "other"
+  },
+  "markdown": "# Summary\n\nThe group agreed on the order for January. Kestrel comes first, then the forecast.\n\n---\n\n**Profile:** Balanced\n**Model:** Gemma 4 E4B\n**Generated:** 2026-12-18T11:02:33.120Z\n"
+ },
+ {
+  "name": "dutch",
+  "stored": {
+   "modelProfile": "action-items",
+   "model": "Gemma 4 E4B",
+   "generatedAt": "2026-12-18T11:02:33.120Z",
+   "language": "nl",
+   "tag": "meeting",
+   "template": "meeting"
+  },
+  "markdown": "# Samenvatting\n\nThe group agreed on the order for January. Kestrel comes first, then the forecast.\n\n---\n\n**Label:** Vergadering\n**Profiel:** Actiepunten\n**Model:** Gemma 4 E4B\n**Gemaakt:** 2026-12-18T11:02:33.120Z\n\n## Onderwerpen\n\nNiets vastgelegd.\n\n## Besluiten\n\n- Kestrel is the first project of the year.\n\n## Actiepunten\n\n- Finish the forecast. (Verantwoordelijke: Nadia; Deadline: Friday)\n\n## Risico's\n\nNiets vastgelegd.\n\n## Open vragen\n\nNiets vastgelegd.\n"
+ },
+ {
+  "name": "persian",
+  "stored": {
+   "modelProfile": "detailed",
+   "model": "Gemma 4 E4B",
+   "generatedAt": "2026-12-18T11:02:33.120Z",
+   "language": "fa",
+   "tag": "interview",
+   "template": "interview"
+  },
+  "markdown": "# خلاصه\n\nThe group agreed on the order for January. Kestrel comes first, then the forecast.\n\n---\n\n**برچسب:** مصاحبه\n**سبک:** مفصل\n**مدل:** Gemma 4 E4B\n**تاریخ ایجاد:** 2026-12-18T11:02:33.120Z\n"
+ },
+ {
+  "name": "without a stored language",
+  "stored": {
+   "modelProfile": "balanced",
+   "model": "Gemma 4 E4B",
+   "generatedAt": "2026-12-18T11:02:33.120Z"
+  },
+  "markdown": "# Summary\n\nThe group agreed on the order for January. Kestrel comes first, then the forecast.\n\n---\n\n**Profile:** balanced\n**Model:** Gemma 4 E4B\n**Generated:** 2026-12-18T11:02:33.120Z\n\n## Topics\n\nNone captured.\n\n## Decisions\n\n- Kestrel is the first project of the year.\n\n## Action Items\n\n- Finish the forecast. (owner: Nadia; due: Friday)\n\n## Risks\n\nNone captured.\n\n## Open Questions\n\nNone captured.\n"
+ },
+ {
+  "name": "chinese in the traditional script",
+  "stored": {
+   "modelProfile": "balanced",
+   "model": "Gemma 4 E4B",
+   "generatedAt": "2026-12-18T11:02:33.120Z",
+   "language": "zh",
+   "tag": "meeting",
+   "template": "meeting"
+  },
+  "markdown": "# 摘要\n\n會議決定先做這個項目。\n\n---\n\n**標籤:** 會議\n**模式:** 均衡\n**模型:** Gemma 4 E4B\n**產生時間:** 2026-12-18T11:02:33.120Z\n\n## 主題\n\n未記錄任何內容。\n\n## 決定\n\n- Kestrel is the first project of the year.\n\n## 待辦事項\n\n- Finish the forecast. (負責人: Nadia; 截止日期: Friday)\n\n## 風險\n\n未記錄任何內容。\n\n## 待解決問題\n\n未記錄任何內容。\n"
+ }
+]
