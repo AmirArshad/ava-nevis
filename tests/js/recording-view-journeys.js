@@ -1243,6 +1243,9 @@ async function recordCard() {
   applyAuthoritativeMuteState({ mic: true, desktop: false });
   await pause(60);
   const muted = { mic: button('mic-mute-btn'), desktop: button('desktop-mute-btn'), state: document.getElementById('status-text').textContent, card: look() };
+  applyAuthoritativeMuteState({ mic: true, desktop: true });
+  muted.cutOff = [...document.querySelectorAll('#mic-mute-btn, #mic-mute-btn *, #desktop-mute-btn, #desktop-mute-btn *')]
+    .filter((part) => part.scrollWidth > part.clientWidth && part.clientWidth).map((part) => part.textContent.trim());
   applyAuthoritativeMuteState({ mic: false, desktop: false });
   noteArrivingAudio({ mic: 0, desktop: 0.4, micOverdueMs: 6000 });
   takeDiskSpaceWarning({ sessionId: 1, secondsLeft: 240, isCritical: true, level: 'critical' });

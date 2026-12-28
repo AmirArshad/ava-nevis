@@ -384,6 +384,7 @@ test('the Record card: state and tag stand above, the bars beside the timer, and
     assert.deepEqual(muted.mic, ['Unmute mic', 'Unmute microphone', 'true', false, true]);
     assert.deepEqual(muted.desktop, ['Mute desktop', 'Mute desktop audio', 'false', true, false]);
     assert.match(muted.state, /mic muted/);
+    assert.deepEqual(muted.cutOff, [], 'both names can be read whole');
     // An hour, a lost source, almost no storage and the open console, all at once.
     assert.deepEqual([full.lines, full.apart, full.timer], [2, true, '1:02:']);
   }

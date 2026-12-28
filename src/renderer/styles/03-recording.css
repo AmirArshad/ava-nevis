@@ -283,7 +283,7 @@
    ============================================================================ */
 
 #audio-visualizer {
-  --track-label-width: 126px;
+  --track-label-width: 140px;
   display: flex;
   flex-direction: column;
   /* Without this room beside the timer the bars stand below it. */
