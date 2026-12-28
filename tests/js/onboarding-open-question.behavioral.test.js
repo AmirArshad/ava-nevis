@@ -27,6 +27,12 @@ function open() {
   return { ...loaded, wizard, isOpen };
 }
 
+test('first-run setup opens for a new user when no question is open', async () => {
+  const { page, isOpen } = open();
+  assert.equal(await page.openOnboardingWizardAfterDeviceCheck({ attempts: 0 }), true);
+  assert.equal(isOpen(), true);
+});
+
 test('first-run setup does not open over a question, whose buttons still answer', async () => {
   for (const [label, expected] of [['Cancel', false], ['Start recording', true]]) {
     const { page, document, isOpen } = open();

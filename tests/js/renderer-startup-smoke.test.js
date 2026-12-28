@@ -75,6 +75,7 @@ test('every tab and wizard step opens without an error', { timeout: 60000 }, asy
 
 const BREAKS = [
   ['the tag of a helper script is removed', (edit) => edit('index.html', withoutTag('canvas-helpers.js')), /does not load canvas-helpers\.js/],
+  ['the tag of the main script is removed', (edit) => edit('index.html', withoutTag('app.js')), /does not load app\.js/],
   ['the tag of a library is removed', (edit) => edit('index.html', withoutTag('marked.umd.js')), /not rendered Markdown/],
   ['a script tag names a missing file', (edit) => edit('index.html', (html) => html.replace('src="canvas-helpers.js"', 'src="canvas-helper.js"')), /could not load .*canvas-helper\.js/],
   ['a script does not parse', (edit) => edit('app.js', (source) => `${source}\nfunction broken( {\n`), /SyntaxError/],
@@ -83,11 +84,13 @@ const BREAKS = [
   ['a caught error is only a warning', (edit) => edit('app.js', (source) => `${source}\ntry { lostName(); } catch (error) { console.warn('Could not draw:', error.message); }\n`), /lostName is not defined/],
 ];
 
-test('the smoke fails when', { timeout: 120000, concurrency: true }, async (t) => {
-  await Promise.all(BREAKS.map(([name, change, expected]) => t.test(name, async (inner) => {
-    const { problems } = await runSmoke(inner, copyRenderer(inner, change));
-    assert.match(problems.join('\n'), expected);
-  })));
+test('the smoke fails when', { timeout: 120000 }, async (t) => {
+  for (const [name, change, expected] of BREAKS) {
+    await t.test(name, async (inner) => {
+      const { problems } = await runSmoke(inner, copyRenderer(inner, change));
+      assert.match(problems.join('\n'), expected);
+    });
+  }
 });
 
 test('an unchanged copy of the page passes', { timeout: 60000 }, async (t) => {

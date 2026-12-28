@@ -102,6 +102,8 @@ test('the row in History stands directly after the search and says how many reco
   assert.match(facts, /^2 recordings · \S/);
   assert.equal(row.querySelector('svg').getAttribute('aria-hidden'), 'true');
   assert.equal(page.byId('meeting-list').contains(row), false);
+  const style = getStyle({ tag: 'button', id: '', classes: ['recently-deleted-link'], states: [] });
+  assert.deepEqual([style.width, style.padding], ['100%', '8px 10px']);
 });
 
 test('the row follows the list: it says the new count, goes with the last recording and comes back', async () => {
