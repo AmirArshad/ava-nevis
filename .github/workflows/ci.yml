@@ -649,8 +649,106 @@ jobs:
       shell: pwsh
       run: ./scripts/verify-windows-installer.ps1
 
-  test-packaging-linux:
-    name: Test Python Backend and Linux Packaging (Ubuntu)
+  package-linux:
+    name: Build & Verify Packaged App (Linux)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.linux_packaging == 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-24.04 # Match the release AppImage build environment
+    timeout-minutes: 90
+    env:
+      AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        cache: 'npm'
+
+    - name: Set up Python 3.14
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.14'
+        cache: 'pip'
+        cache-dependency-path: requirements-linux-build.txt
+
+    - name: Install missing Ubuntu packages
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends zstd libarchive-tools libpulse0 fakeroot dpkg
+
+    - name: Install Rust toolchain
+      # dtolnay/rust-toolchain master as of 2026-12-09 (adds 1.100.1 patch release)
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+      with:
+        toolchain: '1.100.1'
+        targets: x86_64-unknown-linux-gnu
+
+    - name: Cache cargo
+      # Swatinem/rust-cache v2.9.3
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        shared-key: "speakrs"
+        workspaces: |
+          native/speakrs-cli
+          native/speakrs-cpu-smoke
+        cache-on-failure: true
+
+    - name: Test speakrs-cli
+      working-directory: native/speakrs-cli
+      run: cargo test --locked
+
+    - name: Build speakrs-cli Linux x86_64 release (non-GPU structural check)
+      working-directory: native/speakrs-cli
+      run: cargo build --release --locked --target x86_64-unknown-linux-gnu
+
+    - name: Test the built Speakrs CLI
+      env:
+        # With this path the tests fail when the program is missing. Without it they would skip.
+        SPEAKRS_TEST_CLI_PATH: ${{ github.workspace }}/native/speakrs-cli/target/x86_64-unknown-linux-gnu/release/speakrs-cli
+      run: |
+        pip install -r requirements-dev.txt -c requirements-linux-build.txt
+        python -m pytest tests/python/test_speakrs_cli_contract.py -rfEs
+
+    - name: Install Node dependencies
+      run: npm ci
+
+    - name: Cache Speakrs CPU smoke artifacts
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/speakrs-cpu-smoke
+        key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'src/ai-addon/speakrs-pack-spec.js', 'src/ai-addon/speakrs-model-files.json') }}
+
+    - name: Verify product Speakrs rejects CPU and fast modes
+      run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-unknown-linux-gnu/release/speakrs-cli
+
+    - name: Build separate Speakrs CPU smoke tool
+      working-directory: native/speakrs-cpu-smoke
+      run: cargo build --release --locked --features ci-cpu-smoke
+
+    - name: Speakrs CPU-mode inference smoke (non-GPU structural check)
+      run: node scripts/run-speakrs-cpu-smoke.js
+
+    - name: Cache verified build downloads
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
+
+    - name: Build Linux unpacked, AppImage, pacman, and deb packages
+      env:
+        AVANEVIS_SKIP_SPEAKRS_BUILD: '1'
+      run: |
+        npm run prepare-build
+        npx electron-builder build --linux dir AppImage pacman deb --x64 --publish never
+
+    - name: Verify packaged Linux layout, AppImage runtime, pacman metadata, and deb control
+      run: node scripts/verify-linux-packaging.js --unpacked --appimage --pacman --deb
+
+  test-frontend-linux:
+    name: Test Electron Frontend (Linux)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-24.04 # Match the release AppImage build environment
@@ -677,45 +775,66 @@ jobs:
           requirements-linux-build.txt
           requirements-dev.txt
 
-    - name: Install package inspection tools
-      env:
-        LINUX_PACKAGING: ${{ needs.changes.outputs.linux_packaging }}
+    - name: Install missing Ubuntu packages
       run: |
         sudo apt-get update
-        if [[ "$LINUX_PACKAGING" == "true" ]]; then
-          sudo apt-get install -y --no-install-recommends zstd libarchive-tools libpulse0 fakeroot dpkg xvfb
-        else
-          sudo apt-get install -y --no-install-recommends libpulse0 xvfb
-        fi
+        sudo apt-get install -y --no-install-recommends xvfb
 
-    - name: Install Rust toolchain
-      if: needs.changes.outputs.linux_packaging == 'true'
-      # dtolnay/rust-toolchain master as of 2026-12-09 (adds 1.100.1 patch release)
-      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+    - name: Install Python dependencies
+      run: |
+        # Some JavaScript tests start the real backend, and skip themselves without its packages.
+        # Constrain to the packaged pins so tests exercise the versions that ship.
+        pip install -r requirements-linux.txt -r requirements-dev.txt -c requirements-linux-build.txt
+
+    - name: Install Node dependencies
+      run: npm ci
+
+    - name: Restore verified build downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        toolchain: '1.100.1'
-        targets: x86_64-unknown-linux-gnu
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
 
-    - name: Cache cargo
-      if: needs.changes.outputs.linux_packaging == 'true'
-      # Swatinem/rust-cache v2.9.3
-      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+    - name: Stage ffmpeg for the JS tests
+      run: node scripts/stage-test-ffmpeg.js
+
+    - name: Run frontend syntax checks and regression tests
+      env:
+        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
+      run: xvfb-run -a npm test
+
+  test-backend-linux:
+    name: Test Python Backend (Linux)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: ubuntu-24.04 # Match the release AppImage build environment
+    timeout-minutes: 90
+    env:
+      AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        shared-key: "speakrs"
-        workspaces: |
-          native/speakrs-cli
-          native/speakrs-cpu-smoke
-        cache-on-failure: true
+        node-version: '24'
+        cache: 'npm'
 
-    - name: Test speakrs-cli
-      if: needs.changes.outputs.linux_packaging == 'true'
-      working-directory: native/speakrs-cli
-      run: cargo test --locked
+    - name: Set up Python 3.14
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.14'
+        cache: 'pip'
+        cache-dependency-path: |
+          requirements-linux.txt
+          requirements-linux-build.txt
+          requirements-dev.txt
 
-    - name: Build speakrs-cli Linux x86_64 release (non-GPU structural check)
-      if: needs.changes.outputs.linux_packaging == 'true'
-      working-directory: native/speakrs-cli
-      run: cargo build --release --locked --target x86_64-unknown-linux-gnu
+    - name: Install missing Ubuntu packages
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends libpulse0
 
     - name: Install Python dependencies
       run: |
@@ -723,27 +842,28 @@ jobs:
         pip install -r requirements-linux.txt -r requirements-dev.txt -c requirements-linux-build.txt
 
     - name: Install Node dependencies
-      run: npm ci
+      run: npm ci --ignore-scripts
 
-    - name: Cache Speakrs CPU smoke artifacts
-      if: needs.changes.outputs.linux_packaging == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+    - name: Restore verified build downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
-        path: .cache/speakrs-cpu-smoke
-        key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'src/ai-addon/speakrs-pack-spec.js', 'src/ai-addon/speakrs-model-files.json') }}
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
 
-    - name: Verify product Speakrs rejects CPU and fast modes
-      if: needs.changes.outputs.linux_packaging == 'true'
-      run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-unknown-linux-gnu/release/speakrs-cli
+    - name: Stage ffmpeg for the Python tests
+      run: node scripts/stage-test-ffmpeg.js
 
-    - name: Build separate Speakrs CPU smoke tool
-      if: needs.changes.outputs.linux_packaging == 'true'
-      working-directory: native/speakrs-cpu-smoke
-      run: cargo build --release --locked --features ci-cpu-smoke
+    - name: Run Python unit tests
+      env:
+        # The three systems together run every recorder. Each runs the slow tests of its own only.
+        AVANEVIS_OWN_RECORDER_ONLY: '1'
+      run: |
+        # Without ffmpeg on the PATH the Python tests that save a real recording skip themselves. -rfEs lists every failure and skip.
+        export PATH="$PWD/build/resources/ffmpeg:$PATH"
+        npm run test:python -- -rfEs
 
-    - name: Speakrs CPU-mode inference smoke (non-GPU structural check)
-      if: needs.changes.outputs.linux_packaging == 'true'
-      run: node scripts/run-speakrs-cpu-smoke.js
+    - name: Validate Python syntax (recursive)
+      run: npm run test:python-syntax
 
     - name: Qualify CPU ONNX VAD against the previous runtime
       if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
@@ -754,46 +874,6 @@ jobs:
         curl -fsSL -o "$RUNNER_TEMP/silero_vad.onnx" https://huggingface.co/istupakov/silero-vad-onnx/resolve/b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6/silero_vad.onnx
         echo "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3  $RUNNER_TEMP/silero_vad.onnx" | sha256sum -c -
         python scripts/qualify-onnx-vad.py --vad-model "$RUNNER_TEMP/silero_vad.onnx" --baseline-site-packages "$RUNNER_TEMP/ort-baseline" --check-network
-
-    - name: Cache verified build downloads
-      if: needs.changes.outputs.linux_packaging == 'true'
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: .cache/build-downloads
-        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
-
-    - name: Restore verified build downloads
-      if: needs.changes.outputs.linux_packaging != 'true'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: .cache/build-downloads
-        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
-
-    - name: Build Linux unpacked, AppImage, pacman, and deb packages
-      if: needs.changes.outputs.linux_packaging == 'true'
-      env:
-        AVANEVIS_SKIP_SPEAKRS_BUILD: '1'
-      run: |
-        npm run prepare-build
-        npx electron-builder build --linux dir AppImage pacman deb --x64 --publish never
-
-    - name: Stage ffmpeg for test suite
-      if: needs.changes.outputs.linux_packaging != 'true'
-      run: node scripts/stage-test-ffmpeg.js
-
-    - name: Run the full automated suite
-      env:
-        # The three systems together run every recorder. Each runs the slow tests of its own only.
-        AVANEVIS_OWN_RECORDER_ONLY: '1'
-        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
-      run: |
-        # Without ffmpeg on the PATH the Python tests that save a real recording skip themselves.
-        export PATH="$PWD/build/resources/ffmpeg:$PATH"
-        xvfb-run -a npm run test:all
-
-    - name: Verify packaged Linux layout, AppImage runtime, pacman metadata, and deb control
-      if: needs.changes.outputs.linux_packaging == 'true'
-      run: node scripts/verify-linux-packaging.js --unpacked --appimage --pacman --deb
 
   security-audit:
     name: Security audit (${{ matrix.label }})

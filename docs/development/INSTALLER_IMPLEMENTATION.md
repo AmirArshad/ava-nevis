@@ -189,7 +189,7 @@ The current CI workflow validates packaging more directly than before:
 
 - Windows frontend/build smoke job (`test-frontend`) runs `npm run test:js`, and on packaging pushes runs `npm run build:dir`, Speakrs CLI tests/smoke, Windows Python trim verification, and `verify-parakeet-base-runtime.js` (plus NSIS install/uninstall when `qualify_installers=true`)
 - macOS packaging job (`package-macos`, path-gated to macOS/shared packaging changes or `workflow_dispatch`) builds the Swift helper, runs Speakrs CLI tests/smoke, runs `npm run build:mac:dir` (or `npm run build:mac` when `qualify_installers=true`), and verifies helper, `speakrs-cli`, Python unchecked-hash bytecode, `runtimes/parakeet-base`, ffmpeg, and DMG payload
-- Ubuntu packaging job (`test-packaging-linux` on `ubuntu-24.04`) runs `npm ci`, `npm run test:all`, and on packaging pushes runs `prepare-build`, electron-builder `dir` + AppImage + pacman + deb, and `scripts/verify-linux-packaging.js`
+- Ubuntu packaging job (`package-linux` on `ubuntu-24.04`, path-gated to Linux/shared packaging changes or `workflow_dispatch`) runs Speakrs CLI tests/smoke, `prepare-build`, electron-builder `dir` + AppImage + pacman + deb, and `scripts/verify-linux-packaging.js`
 - GitHub Release workflow builds Windows, macOS (`dmg` + `zip`), Linux AppImage, Linux pacman, and experimental Linux `.deb` artifacts plus `latest*.yml`, `*.blockmap`, and staged legal/FFmpeg source assets
 
 This is still not a substitute for hardware recording tests, but it catches many packaging regressions before release tags.

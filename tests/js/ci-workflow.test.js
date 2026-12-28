@@ -23,7 +23,9 @@ const NON_SCHEDULE_JOBS = [
   'test-backend-macos',
   'package-macos',
   'test-frontend',
-  'test-packaging-linux',
+  'package-linux',
+  'test-frontend-linux',
+  'test-backend-linux',
   'validate-docs',
 ];
 
@@ -39,7 +41,9 @@ const DOCS_FILTERED_JOBS = [
   'test-backend-macos',
   'package-macos',
   'test-frontend',
-  'test-packaging-linux',
+  'package-linux',
+  'test-frontend-linux',
+  'test-backend-linux',
   'security-audit',
   'optional-runtime-audit',
   'cargo-audit',
@@ -257,14 +261,13 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
     getStep(ci.jobs['test-frontend'], 'Stage ffmpeg for JS regression tests').if,
     "needs.changes.outputs.windows_packaging != 'true'",
   );
-  assert.equal(
-    getStep(ci.jobs['test-packaging-linux'], 'Build Linux unpacked, AppImage, pacman, and deb packages').if,
-    "needs.changes.outputs.linux_packaging == 'true'",
+  assert.ok(
+    ci.jobs['package-linux'].if.includes("needs.changes.outputs.linux_packaging == 'true'"),
+    'package-linux must gate on linux_packaging output',
   );
-  assert.equal(
-    getStep(ci.jobs['test-packaging-linux'], 'Stage ffmpeg for test suite').if,
-    "needs.changes.outputs.linux_packaging != 'true'",
-  );
+  for (const jobName of ['test-frontend-linux', 'test-backend-linux']) {
+    assert.doesNotMatch(ci.jobs[jobName].if, /_packaging/, `${jobName} must run on every code push`);
+  }
   assert.equal(
     getStep(ci.jobs['test-frontend'], 'Cache verified build downloads').if,
     "needs.changes.outputs.windows_packaging == 'true'",
@@ -277,18 +280,10 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
     getStep(ci.jobs['test-frontend'], 'Restore verified build downloads').if,
     "needs.changes.outputs.windows_packaging != 'true'",
   );
-  assert.equal(
-    getStep(ci.jobs['test-packaging-linux'], 'Cache verified build downloads').if,
-    "needs.changes.outputs.linux_packaging == 'true'",
-  );
-  assert.equal(
-    getStep(ci.jobs['test-packaging-linux'], 'Restore verified build downloads').uses,
-    CACHE_RESTORE_ACTION,
-  );
-  assert.equal(
-    getStep(ci.jobs['test-packaging-linux'], 'Restore verified build downloads').if,
-    "needs.changes.outputs.linux_packaging != 'true'",
-  );
+  assert.equal(getStep(ci.jobs['package-linux'], 'Cache verified build downloads').uses, CACHE_ACTION);
+  for (const jobName of ['test-frontend-linux', 'test-backend-linux']) {
+    assert.equal(getStep(ci.jobs[jobName], 'Restore verified build downloads').uses, CACHE_RESTORE_ACTION);
+  }
   assert.equal('needs' in ci.jobs['validate-docs'], false);
   assert.equal(ci.jobs['validate-docs'].if.includes('docs_only'), false);
 });
@@ -312,17 +307,47 @@ test('the Windows Python tests run in four processes and with the pinned ffmpeg'
 });
 
 test('the Linux Python tests find the pinned ffmpeg on the PATH', () => {
-  assert.deepEqual(lines(getStep(ci.jobs['test-packaging-linux'], 'Run the full automated suite').run).slice(-2), [
+  const job = ci.jobs['test-backend-linux'];
+  assert.equal(getStep(job, 'Stage ffmpeg for the Python tests').run, 'node scripts/stage-test-ffmpeg.js');
+  assert.deepEqual(lines(getStep(job, 'Run Python unit tests').run).slice(-2), [
     'export PATH="$PWD/build/resources/ffmpeg:$PATH"',
-    'xvfb-run -a npm run test:all',
+    'npm run test:python -- -rfEs',
   ]);
+});
+
+test('the two Linux test jobs together run everything of test:all, each with the tools of its tests', () => {
+  const { scripts } = require('../../package.json');
+  const commands = ['test-frontend-linux', 'test-backend-linux']
+    .flatMap((id) => ci.jobs[id].steps.flatMap((step) => (step.if ? [] : lines(step.run ?? ''))));
+  for (const part of scripts['test:all'].split(' && ')) {
+    assert.ok(commands.some((command) => command.replace('xvfb-run -a ', '').startsWith(part)), part);
+  }
+  const frontend = ci.jobs['test-frontend-linux'];
+  assert.equal(getStep(frontend, 'Stage ffmpeg for the JS tests').run, 'node scripts/stage-test-ffmpeg.js');
+  assert.equal(getStep(frontend, 'Run frontend syntax checks and regression tests').env.AVANEVIS_TEST_FFMPEG, 'build/resources/ffmpeg/ffmpeg');
+  // Tests of each language start programs of the other one, and some skip themselves without them.
+  const python = (job) => lines(getStep(job, 'Install Python dependencies').run).at(-1);
+  assert.match(python(frontend), /^pip install -r requirements-linux\.txt /);
+  assert.equal(python(ci.jobs['test-backend-linux']), python(frontend));
+  assert.equal(getStep(ci.jobs['test-backend-linux'], 'Set up Node.js').if, undefined);
+});
+
+test('the Linux package job tests the Speakrs program that it built, and fails when it is missing', () => {
+  const job = ci.jobs['package-linux'];
+  const step = getStep(job, 'Test the built Speakrs CLI');
+  const { env } = step;
+  const { run } = getStep(job, 'Verify product Speakrs rejects CPU and fast modes');
+  assert.equal(env.SPEAKRS_TEST_CLI_PATH, `\${{ github.workspace }}/${run.split(' ').at(-1)}`);
+  assert.equal(lines(step.run).at(-1), 'python -m pytest tests/python/test_speakrs_cli_contract.py -rfEs');
+  const build = getStep(job, 'Build speakrs-cli Linux x86_64 release (non-GPU structural check)');
+  assert.ok(job.steps.indexOf(build) < job.steps.indexOf(step));
 });
 
 test('each hosted system runs the recorder of its own, and the three together run all of them', () => {
   for (const [job, step, runner] of [
     ['test-backend-windows', 'Run Python unit tests', /^windows/],
     ['test-backend-macos', 'Run Python unit tests', /'macos-\d+' \}\}$/],
-    ['test-packaging-linux', 'Run the full automated suite', /^ubuntu/],
+    ['test-backend-linux', 'Run Python unit tests', /^ubuntu/],
   ]) {
     assert.match(ci.jobs[job]['runs-on'], runner);
     assert.equal(getStep(ci.jobs[job], step).env.AVANEVIS_OWN_RECORDER_ONLY, '1');
@@ -432,7 +457,7 @@ test('Swift helper caches use the same source and toolchain inputs in CI and rel
   assert.equal(macAppBuild.env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
   assert.equal(getStep(ci.jobs['test-frontend'], 'Build packaged app smoke test').env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
   assert.equal(
-    getStep(ci.jobs['test-packaging-linux'], 'Build Linux unpacked, AppImage, pacman, and deb packages').env.AVANEVIS_SKIP_SPEAKRS_BUILD,
+    getStep(ci.jobs['package-linux'], 'Build Linux unpacked, AppImage, pacman, and deb packages').env.AVANEVIS_SKIP_SPEAKRS_BUILD,
     '1',
   );
   const macReleaseBuild = getStep(releaseJob, 'Build installer (macOS)');
@@ -472,7 +497,7 @@ test('security-audit consolidates Python build pin audits on ubuntu-latest while
     "github.event_name == 'workflow_dispatch' && inputs.qualify_installers",
   );
   assert.equal(
-    getStep(ci.jobs['test-packaging-linux'], 'Qualify CPU ONNX VAD against the previous runtime').if,
+    getStep(ci.jobs['test-backend-linux'], 'Qualify CPU ONNX VAD against the previous runtime').if,
     "github.event_name == 'workflow_dispatch' && inputs.qualify_installers",
   );
 });

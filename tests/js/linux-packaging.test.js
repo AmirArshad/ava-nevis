@@ -870,7 +870,6 @@ test('findLinuxArtifact selects the current package version when old installers 
 
 test('Ubuntu CI job builds and verifies Linux packages', () => {
   assert.match(CI_WORKFLOW, /runs-on:\s*ubuntu-latest/);
-  assert.match(CI_WORKFLOW, /npm run test:all/);
   assert.match(CI_WORKFLOW, /build:linux|electron-builder build --linux/);
   assert.match(CI_WORKFLOW, /verify-linux-packaging\.js/);
   assert.match(CI_WORKFLOW, /Speakrs CPU-mode inference smoke \(non-GPU structural check\)/);
@@ -879,7 +878,7 @@ test('Ubuntu CI job builds and verifies Linux packages', () => {
 
 test('release workflow builds and verifies the Linux Core Beta payload beside Windows and macOS', () => {
   assert.match(RELEASE_WORKFLOW, /os: Linux\s+runner: ubuntu-24\.04/);
-  assert.match(CI_WORKFLOW, /test-packaging-linux:[\s\S]*?runs-on: ubuntu-24\.04/);
+  assert.match(CI_WORKFLOW, /package-linux:[\s\S]*?runs-on: ubuntu-24\.04/);
   assert.match(RELEASE_WORKFLOW, /build:linux/);
   assert.match(RELEASE_WORKFLOW, /verify-linux-packaging\.js/);
   assert.match(RELEASE_WORKFLOW, /os: Windows/);
