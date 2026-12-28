@@ -14,7 +14,9 @@ const settle = () => new Promise((resolve) => { setImmediate(() => setImmediate(
 
 /** Until `isThere` holds, such as a run that starts after the disk was asked. Fails when it never does. */
 async function until(isThere) {
-  for (let turn = 0; turn < 1000; turn += 1) {
+  // A number of turns says nothing about time: a slow disk needs more of them. Tests may replace Date, not this clock.
+  const giveUpAt = process.hrtime.bigint() + 10_000_000_000n;
+  while (process.hrtime.bigint() < giveUpAt) {
     if (isThere()) return;
     // eslint-disable-next-line no-await-in-loop
     await settle();
