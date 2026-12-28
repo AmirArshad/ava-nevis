@@ -143,6 +143,8 @@ jobs:
         run: test "$(uname -m)" = arm64
 
       - name: Cache cargo
+        # This and the Swift cache: the owner's Mac builds both new, so a signed build contains no program from an earlier job.
+        if: runner.environment == 'github-hosted'
         # Swatinem/rust-cache v2.9.3
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
@@ -151,7 +153,7 @@ jobs:
           cache-on-failure: true
 
       - name: Identify Swift toolchain
-        if: matrix.os == 'macOS'
+        if: matrix.os == 'macOS' && runner.environment == 'github-hosted'
         id: swift-toolchain
         run: |
           swift_version=$(swift --version)
@@ -161,7 +163,7 @@ jobs:
           echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
 
       - name: Cache Swift helper build
-        if: matrix.os == 'macOS'
+        if: matrix.os == 'macOS' && runner.environment == 'github-hosted'
         id: swift-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -172,7 +174,8 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: "npm"
+          # The owner's Mac keeps npm's downloads itself. A copy at GitHub would only cost time.
+          cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
 
       - name: Install Node dependencies
         run: npm ci
@@ -196,7 +199,13 @@ jobs:
         if: matrix.os == 'Windows'
         run: node scripts/verify-msix-packaging.js --assets
 
+      - name: Use the build downloads that the owner's Mac keeps
+        # Their checksums are checked at each use. Not in the env of the job, which cannot tell the two kinds of Mac apart.
+        if: runner.environment != 'github-hosted'
+        run: if [ -n "$MAC_CI_DOWNLOADS" ]; then echo "AVANEVIS_DOWNLOAD_CACHE_DIR=$MAC_CI_DOWNLOADS" >> "$GITHUB_ENV"; fi
+
       - name: Cache verified build downloads
+        if: runner.environment == 'github-hosted'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/build-downloads

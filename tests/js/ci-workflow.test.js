@@ -150,18 +150,25 @@ test("macOS jobs use the owner's Mac only for the commit it is offered for, and 
 });
 
 test("on the owner's Mac the macOS jobs use no cache of GitHub that brings nothing, and GitHub's Macs use them all", () => {
-  const cachesOn = (id, environment) => ci.jobs[id].steps.filter((step) => {
-    const used = [undefined, `runner.environment == '${environment}'`].includes(step.if);
+  const [tests, packaging, signedBuild] = [ci.jobs['test-backend-macos'], ci.jobs['package-macos'], release.jobs['build-installer']];
+  const cachesOn = (job, environment) => job.steps.filter((step) => {
+    const context = { runner: { environment }, matrix: { os: 'macOS' } };
     const { cache = '' } = step.with ?? {};
-    return used && (/^(actions\/cache|Swatinem\/rust-cache)[@/]/.test(step.uses) || evaluateWorkflowText(cache, { runner: { environment } }));
+    return (/^(actions\/cache|Swatinem\/rust-cache)[@/]/.test(step.uses) || evaluateWorkflowText(cache, context))
+      && (step.if === undefined || evaluateWorkflowText(`\${{ ${step.if} }}`, context) === 'true');
   }).map((step) => step.name);
-  assert.deepEqual(cachesOn('test-backend-macos', 'github-hosted'), ['Set up Python 3.14', 'Set up Node.js', 'Cache verified build downloads']);
-  assert.deepEqual(cachesOn('package-macos', 'github-hosted'), [
+  assert.deepEqual(cachesOn(tests, 'github-hosted'), ['Set up Python 3.14', 'Set up Node.js', 'Cache verified build downloads']);
+  assert.deepEqual(cachesOn(packaging, 'github-hosted'), [
     'Set up Python 3.14', 'Cache Swift helper build', 'Cache cargo', 'Cache Speakrs CPU smoke artifacts', 'Set up Node.js', 'Cache verified build downloads',
   ]);
-  assert.deepEqual(cachesOn('test-backend-macos', 'self-hosted'), []);
+  assert.deepEqual(cachesOn(signedBuild, 'github-hosted'), [
+    'Set up Python 3.14', 'Cache cargo', 'Cache Swift helper build', 'Set up Node.js', 'Cache verified build downloads',
+  ]);
+  assert.deepEqual(cachesOn(tests, 'self-hosted'), []);
+  // Without its cache the Swift helper is also built new there.
+  assert.deepEqual(cachesOn(signedBuild, 'self-hosted'), []);
   // Both kinds of Mac find this one, so it is saved once for all.
-  assert.deepEqual(cachesOn('package-macos', 'self-hosted'), ['Cache Speakrs CPU smoke artifacts']);
+  assert.deepEqual(cachesOn(packaging, 'self-hosted'), ['Cache Speakrs CPU smoke artifacts']);
 });
 
 test("on the owner's Mac the build downloads come from the folder that it keeps", (t) => {
@@ -171,8 +178,11 @@ test("on the owner's Mac the build downloads come from the folder that it keeps"
   }
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'avanevis-ci-downloads-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  for (const [id, user] of [['test-backend-macos', 'Stage ffmpeg for the Python and JS tests'], ['package-macos', 'Build packaged macOS app smoke test']]) {
-    const job = ci.jobs[id];
+  for (const [job, user] of [
+    [ci.jobs['test-backend-macos'], 'Stage ffmpeg for the Python and JS tests'],
+    [ci.jobs['package-macos'], 'Build packaged macOS app smoke test'],
+    [release.jobs['build-installer'], 'Build installer (macOS)'],
+  ]) {
     const step = getStep(job, "Use the build downloads that the owner's Mac keeps");
     assert.equal(step.if, "runner.environment != 'github-hosted'");
     assert.ok(job.steps.indexOf(step) < job.steps.indexOf(getStep(job, user)));
@@ -628,7 +638,7 @@ test('Swift helper caches use the same source and toolchain inputs in CI and rel
     assert.ok(job.steps.indexOf(fingerprint) < job.steps.indexOf(cache));
   }
   assert.equal(releaseCache.with.key, ciCache.with.key);
-  assert.equal(releaseCache.if, "matrix.os == 'macOS'");
+  assert.equal(releaseCache.if, "matrix.os == 'macOS' && runner.environment == 'github-hosted'");
   const smoke = getStep(ciJob, 'Build Swift AudioCaptureHelper');
   assert.ok(ciJob.steps.indexOf(ciCache) < ciJob.steps.indexOf(smoke));
   assert.match(smoke.run, /swift build -c release --arch arm64/);
