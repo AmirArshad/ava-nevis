@@ -242,7 +242,9 @@ test('the source choice stays hidden while recording and saving, and Discard kee
   assert.deepEqual(['recording', 'processing', 'idle'].map(display), ['none', 'none', 'inline-flex']);
   const { discard } = recordControls('recording');
   assert.equal(textColor(discard), '#fff');
-  assert.equal(fill(discard), resolveVars('var(--surface-3)', discard));
+  // Only an outline, so its words stand on the card.
+  assert.equal(fill(discard), 'transparent');
+  assert.ok(contrast(textColor(discard), resolveVars('var(--surface-1)', discard)) >= 4.5);
 });
 
 test('the measuring itself: weight, order, !important, var() and the known contrast of black on white', () => {
