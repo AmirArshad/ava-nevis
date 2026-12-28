@@ -601,7 +601,7 @@ test('the setup check of qwen3-asr says when the graphics card was not used', as
   const res = await h.handlers['validate-transcription-engine']({}, { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b' });
   assert.equal(res.ok, false);
   assert.equal(res.code, 'QWEN3_ASR_GPU_UNAVAILABLE');
-  assert.match(res.message, /^Qwen3-ASR could not use the graphics card \(GPU\), and it does not switch/);
+  assert.match(res.message, /^Qwen3-ASR could not use the graphics card \(GPU\) and does not switch/);
 });
 
 test('remove-transcription-engine for qwen3-asr rejects when compute is busy and removes model on queue when idle', async (t) => {

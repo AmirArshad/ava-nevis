@@ -200,7 +200,7 @@ test('a recording without its end says what is missing and what is there, and sa
   assert.deepEqual([row.recover.label, row.recover.captureName, row.recover.acceptMissingEnd, row.failure], ['Save what is there', 'a.capture', 'mic:1', null]);
   assert.match(row.recover.name, /^Save what is there of the recording started/);
   const changed = one({ captures: [capture('recoverable', 'a', { missingEnd, failure: { code: 'END_MISSING_CHANGED', message: 'x' } })] });
-  assert.match(changed.failure.message, /not the same any more, so nothing was saved/);
+  assert.match(changed.failure.message, /has changed, so nothing was saved/);
   assert.equal(one({ captures: [capture('recoverable', 'a')] }).recover.acceptMissingEnd, null);
 });
 
