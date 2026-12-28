@@ -131,7 +131,8 @@ The note that the app writes beside a recording without a transcript is no trans
 behind when the History save fails or the library is lost. `missing_transcript_kind` in
 `scan_import.py` knows it by its whole text: such a recording is `pending`, or audio only when
 the note says `Saved without a transcript`. The scan leaves the note as it is. Any other text,
-also a note with something added to it, is a finished transcript with engine `unknown`. Change
+also a note with something added to it, is a finished transcript with engine `unknown`. Its length is the one the transcript
+states; without one, or with 0:00, it is that of the audio, and 0 only when that cannot be read either. Change
 the note's wording and that check together. A scan never changes a recording that History lists.
 
 ### Derived History Search Index & Chat Thread Persistence (`userData` only)

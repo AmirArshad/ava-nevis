@@ -201,3 +201,21 @@ def test_a_second_scan_does_not_change_what_the_first_one_added(folder):
     first = folder.manager.metadata_file.read_bytes()
     assert folder.manager.scan_and_sync_recordings()["added"] == 0
     assert folder.manager.metadata_file.read_bytes() == first
+
+
+@pytest.mark.parametrize("header, seconds", [
+    ("", 14.22),                       # A transcript that says no length: that of the audio.
+    ("**Duration:** 0:00\n\n", 14.22),
+    ("**Duration:** 1:05\n\n", 65),   # One that says it is believed, as before.
+])
+def test_a_transcript_that_says_no_length_gets_that_of_its_audio(tmp_path, header, seconds):
+    manager = MeetingManager(recordings_dir=str(tmp_path / "recordings"))
+    folder = tmp_path / "recordings"
+    shutil.copyfile(ROOT / "tests/fixtures/speakrs-two-speaker-16k.wav", folder / f"{STEM}.wav")
+    (folder / f"{STEM}.md").write_text(f"# Notes\n\n{header}**[00:01 - 00:04]** Hello.\n", encoding="utf-8")
+
+    assert manager.scan_and_sync_recordings()["added"] == 1
+
+    meeting = manager.get_meeting(MEETING_ID)
+    assert meeting["transcriptionStatus"] == "completed"
+    assert meeting["durationSeconds"] == pytest.approx(seconds, abs=0.05)

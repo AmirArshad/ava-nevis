@@ -163,7 +163,11 @@ def discover_scan_candidates(
                 if missing == "audio-only":
                     audio_only = {"language": "en", "model": "unknown"}
             if has_existing_transcript and audio_only is None and missing is None:
-                duration = meeting_scan.extract_duration_from_transcript_file(transcript_file)
+                duration = (
+                    meeting_scan.extract_duration_from_transcript_file(transcript_file)
+                    or meeting_scan.probe_audio_duration_from_file(audio_file)
+                    or 0.0  # Neither says it. Every version expects a number.
+                )
                 if transcript_text:
                     matched_captions = manager._find_valid_sibling_captions(resolved_audio, transcript_text)
             else:
