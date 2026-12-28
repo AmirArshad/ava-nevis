@@ -31,10 +31,9 @@ test('each way Windows says that a file is open counts', () => {
   }
 });
 
-test('a lock that was gone at the next try, and a locked library, are not blamed on the recording', () => {
+test('a lock that was gone at the next try is not blamed on the recording', () => {
   for (const error of [
     fromPython('File locked (attempt 1/3), retrying... ([WinError 32] in use)', 'OSError: [Errno 28] No space left on device'),
-    fromPython("PermissionError: [WinError 5] Access is denied: 'meetings.json.tmp' -> 'meetings.json'"),
   ]) {
     assert.equal(
       describeFailedDeletes([{ title: 'A', error }]).message,
@@ -45,6 +44,29 @@ test('a lock that was gone at the next try, and a locked library, are not blamed
     describeFailedDeletes([{ title: 'A', error: fromPython('Meeting not found: 17') }]).message,
     'Deleting "A" did not finish, and it is no longer in History. Look for it in Recently Deleted.',
   );
+});
+
+test('a delete that the list of recordings stopped names the list, and says that the recording is still there', () => {
+  const BUSY = fromPython('Traceback (most recent call last):', "filelock._error.Timeout: The file lock '/r/meetings.json.lock' could not be acquired.");
+  const message = (...failures) => describeFailedDeletes(failures).message;
+  assert.equal(message({ title: 'A', error: BUSY }), '"A" could not be deleted. The list of recordings is busy. It is still in History. Wait a moment, then try again.');
+  const unsaved = [
+    "PermissionError: [WinError 5] Access is denied: 'C:\\\\r\\\\meetings.a1.tmp' -> 'C:\\\\r\\\\meetings.json'",
+    "PermissionError: [WinError 32] in use: 'C:\\\\r\\\\meetings.a1.tmp'",
+    "PermissionError: [Errno 13] Permission denied: '/r/meetings.a1.tmp'",
+  ].map((text) => ({ title: 'A', error: fromPython('Traceback (most recent call last):', text) }));
+  for (const failure of unsaved) {
+    assert.equal(
+      message(failure),
+      '"A" could not be deleted. The list of recordings could not be saved. Its file may be open in another program or protected from changes. It is still in History. Close any program using it, then try again.',
+    );
+  }
+  assert.match(message({ title: 'A', error: BUSY }, { title: 'B', error: BUSY }), /is busy\. They are still in History\. Wait/);
+  // One of them is gone, or was stopped by something else: only what is true for all is said.
+  assert.doesNotMatch(message({ title: 'A', error: BUSY }, { title: 'B', error: BUSY, gone: true }), /still in History/);
+  assert.match(message({ title: 'A', error: BUSY }, { title: 'B', error: OTHER }), /If they are still in History, try again\./);
+  // A file of the recording that is refused says nothing about the list.
+  assert.doesNotMatch(message({ title: 'A', error: fromPython('Traceback (most recent call last):', "PermissionError: [Errno 13] Permission denied: '/r/a.opus'") }), /list of recordings/);
 });
 
 test('a delete that main refused to begin says what stands in the way', () => {

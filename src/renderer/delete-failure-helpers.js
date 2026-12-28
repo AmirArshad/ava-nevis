@@ -30,11 +30,29 @@
    */
   const lastLineOf = (error) => rawErrorText(error).split(/\r?\n/).filter((line) => line.trim()).pop() || '';
 
-  /** The library itself is no file of the recording. */
+  // The list itself, or the new one that is about to take its place.
+  const LIST_FILE_RE = /[\\/'"]meetings\.(?:[^\\/'"]+\.)?(?:json|tmp)\b/i;
+  const LIST_BUSY_RE = /file lock .* could not be acquired/;
+  const isDenied = (lastLine) => WINDOWS_LOCK_RE.test(lastLine) || /^PermissionError\b/.test(lastLine);
+
+  /** The list of recordings is no file of the recording. */
   function isOpenElsewhere(error) {
-    if (WINDOWS_LOCK_CODES.has(errorCodeOf(error))) return true;
     const lastLine = lastLineOf(error);
-    return WINDOWS_LOCK_RE.test(lastLine) && !/meetings\.json/i.test(lastLine);
+    if (LIST_FILE_RE.test(lastLine)) return false;
+    return WINDOWS_LOCK_CODES.has(errorCodeOf(error)) || WINDOWS_LOCK_RE.test(lastLine);
+  }
+
+  /** What is said when the list of recordings stood in the way. `still` says where the recordings are. */
+  const LIST_FAULTS = {
+    busy: (still = '') => `The list of recordings is busy.${still} Wait a moment, then try again.`,
+    denied: (still = '') => `The list of recordings could not be saved. Its file may be open in another program or protected from changes.${still} Close any program using it, then try again.`,
+  };
+
+  /** The fault of the list that stopped a delete, or ''. Python then has put every file back. */
+  function listFaultOf(error) {
+    const lastLine = lastLineOf(error);
+    if (LIST_BUSY_RE.test(lastLine)) return 'busy';
+    return isDenied(lastLine) && LIST_FILE_RE.test(lastLine) ? 'denied' : '';
   }
 
   const isGone = (error) => /Meeting not found: \S*\s*$|(?:Meeting|Recording) was not found\.$/.test(rawErrorText(error));
@@ -68,11 +86,12 @@
       return `${one ? 'One of its files is' : 'Some of their files are'} open in another program.${close}`;
     }
     if (open > 0) return `Some of the files are open in another program.${close}`;
+    const stillThere = one ? ' It is still in History.' : ' They are still in History.';
+    const still = areListed ? stillThere : '';
     const codes = new Set(errors.map(errorCodeOf));
-    if (codes.size === 1 && NOT_BEGUN[errorCodeOf(errors[0])]) {
-      const still = one ? ' It is still in History.' : ' They are still in History.';
-      return NOT_BEGUN[errorCodeOf(errors[0])](areListed ? still : '');
-    }
+    if (codes.size === 1 && NOT_BEGUN[errorCodeOf(errors[0])]) return NOT_BEGUN[errorCodeOf(errors[0])](still);
+    const listFaults = new Set(errors.map(listFaultOf));
+    if (listFaults.size === 1 && listFaultOf(errors[0])) return LIST_FAULTS[listFaultOf(errors[0])](still);
     // Python can be stopped after it saved the list without the recording, so nothing is certain about History here.
     return one
       ? 'If it is still in History, try again. Otherwise look for it in Recently Deleted.'
@@ -100,10 +119,8 @@
   function renameReasonFor(error) {
     const lastLine = lastLineOf(error);
     if (/\[Errno 28\]|\[WinError 112\]/.test(lastLine)) return 'The disk is full. Free some space, then try again.';
-    if (/file lock .* could not be acquired/.test(lastLine)) return 'The list of recordings is busy. Wait a moment, then try again.';
-    if (WINDOWS_LOCK_RE.test(lastLine) || /^PermissionError\b/.test(lastLine)) {
-      return 'The list of recordings could not be saved. Its file may be open in another program or protected from changes. Close any program using it, then try again.';
-    }
+    if (LIST_BUSY_RE.test(lastLine)) return LIST_FAULTS.busy();
+    if (isDenied(lastLine)) return LIST_FAULTS.denied();
     return 'Try again.';
   }
 
