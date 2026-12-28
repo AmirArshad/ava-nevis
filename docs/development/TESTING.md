@@ -41,7 +41,7 @@ names, numbers, negations and unwanted script changes separately. See the
 
 ## Prerequisites
 
-- Node.js 22.12+; Node 24 is used in CI
+- Node.js 24 or newer; CI uses 24. The JavaScript tests do not all pass on Node 22
 - Python 3.14 recommended
 
 Verify versions:

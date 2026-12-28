@@ -4,7 +4,7 @@ This document explains how to build AvaNevis from source for the supported packa
 
 ## Prerequisites
 
-- Node.js 22.12+ installed; Node 24 is used in CI
+- Node.js 24 or newer installed; CI uses 24
 - Internet connection (for downloading Python and ffmpeg during build)
 - Rust/`cargo` with the toolchain in `native/speakrs-cli/rust-toolchain.toml` for the bundled `speakrs-cli` on Windows, macOS, and Linux
 - Windows 10/11 (64-bit) for Windows builds
