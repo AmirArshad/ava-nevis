@@ -71,7 +71,8 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
   return {
     ...loaded, answers, send, toasts, details, opened, timers, line,
     /** The words of the line, without its buttons. */
-    text: () => line().querySelector('.record-result-text')?.textContent || '',
+    /** What the eye sees. */
+    text: () => (line().querySelector('.record-result-text')?.textContent || '').replace(line().querySelector('.sr-only')?.textContent ?? '', ''),
     buttons: () => line().querySelectorAll('button').map((button) => button.getAttribute('aria-label') || button.textContent),
     button: (name) => line().querySelectorAll('button').find((item) => [item.textContent, item.getAttribute('aria-label')].includes(name)),
     state: () => run('recordingState'),
@@ -123,6 +124,7 @@ test('the length stands in its own element, so that it gets the face of the time
   const page = open();
   await page.stop();
   assert.equal(page.line().querySelector('time').textContent, '42:10');
+  assert.deepEqual([page.line().querySelector('time').getAttribute('aria-hidden'), page.line().querySelector('.sr-only').textContent], ['true', '42 minutes 10 seconds']);
 });
 
 test('a recording that is not in History is never called saved, and its error stays an error', async () => {

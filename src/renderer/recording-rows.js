@@ -1,5 +1,17 @@
 // One recording, one line: the same row in the lists of Home and History, with its hint and its menu for touch.
 
+/** The same thing for the eye and for a screen reader, which would read "24:16" as a time of day. */
+function createSeenAndHeard(tag, seen, heard) {
+  const forTheEye = document.createElement(tag);
+  forTheEye.textContent = seen;
+  if (!heard) return [forTheEye];
+  forTheEye.setAttribute('aria-hidden', 'true');
+  const forTheEar = document.createElement('span');
+  forTheEar.className = 'sr-only';
+  forTheEar.textContent = heard;
+  return [forTheEye, forTheEar];
+}
+
 /** The one hint and the one menu that all rows share. Both are drawn above the page, so that no list cuts them off. */
 const recordingRowOverlay = { hint: null, hintRow: null, menu: null, menuButton: null };
 

@@ -8,7 +8,7 @@
 
   root.recentlyDeletedHelpers = factory(root.formatters, root.errorMessageHelpers, root.settingsPreferencesHelpers);
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecentlyDeletedHelpers(
-  { formatDayMonthYear, formatRecordingLength }, { describeError }, { formatStorageBytes },
+  { formatDayMonthYear, formatRecordingLength, formatSpokenLength }, { describeError }, { formatStorageBytes },
 ) {
   const NAME = 'Recently Deleted';
   const RETENTION_DAYS = 30;
@@ -44,15 +44,19 @@
 
   function describeEntry(entry) {
     const title = titleOf(entry.title);
+    const length = describeLength(entry.durationSeconds);
+    const describeFacts = (shownLength) => [
+      formatDayMonthYear(entry.recordedAtIso),
+      shownLength,
+      Number.isFinite(entry.sizeBytes) ? formatStorageBytes(entry.sizeBytes) : '',
+      describeDaysLeft(entry),
+    ].filter(Boolean);
     return {
       token: entry.token,
       title,
-      facts: [
-        formatDayMonthYear(entry.recordedAtIso),
-        describeLength(entry.durationSeconds),
-        Number.isFinite(entry.sizeBytes) ? formatStorageBytes(entry.sizeBytes) : '',
-        describeDaysLeft(entry),
-      ].filter(Boolean).join(' · '),
+      facts: describeFacts(length).join(' · '),
+      /** The same for a screen reader, with units. */
+      spokenFacts: describeFacts(formatSpokenLength(length)).join(', '),
       restoreName: `Restore ${title}`,
       deleteName: `Delete ${title} now`,
     };

@@ -26,9 +26,7 @@ function showRecordingOutcome({ title, duration = '', details = [], meetingId = 
   text.className = 'record-result-text';
   text.append(title);
   if (duration) {
-    const time = document.createElement('time');
-    time.textContent = duration;
-    text.append(' · ', time);
+    text.append(' · ', ...createSeenAndHeard('time', duration, window.formatters.formatSpokenLength(duration)));
   }
   for (const detail of details) text.append(` · ${detail}`);
 

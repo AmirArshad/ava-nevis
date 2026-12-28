@@ -300,14 +300,16 @@ function getRecentlyDeletedRow(entry) {
 }
 
 function createRecentlyDeletedRow(entry) {
-  const { token, title, facts, restoreName, deleteName } = entry;
+  const { token, title, facts, spokenFacts, restoreName, deleteName } = entry;
   const row = document.createElement('li');
   row.className = 'recently-deleted-row';
   const words = document.createElement('div');
   words.className = 'recently-deleted-words';
   const name = createRecentlyDeletedLine('h3', 'recently-deleted-title', title, `title-${token}`);
   name.setAttribute('dir', 'auto');
-  words.append(name, createRecentlyDeletedLine('p', 'recently-deleted-facts', facts));
+  const line = createRecentlyDeletedLine('p', 'recently-deleted-facts', '');
+  line.append(...createSeenAndHeard('span', facts, spokenFacts));
+  words.append(name, line);
   const restore = createRecentlyDeletedAction(`restore-${token}`, 'btn-secondary', 'Restore',
     (button) => restoreFromRecentlyDeleted(entry, button));
   restore.setAttribute('aria-label', restoreName);

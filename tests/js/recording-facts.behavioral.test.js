@@ -33,7 +33,9 @@ function open(recordings) {
     panel: () => row.querySelector('.recording-engine-facts'),
     moreButton: () => row.querySelector('.recording-more-btn'),
     more: () => row.querySelector('.recording-more-facts'),
-    text: () => row.querySelector('.recording-facts-text').textContent,
+    /** What the eye sees. */
+    text: () => row.querySelector('.recording-facts-text').textContent.replace(row.querySelector('.recording-facts-text .sr-only')?.textContent ?? '', ''),
+    lengths: () => row.querySelector('[data-fact="length"]').children.map((part) => [part.textContent, part.getAttribute('aria-hidden')]),
     speakers: () => view.byId('meeting-transcript').querySelectorAll('.history-transcript-speaker').map((speaker) => speaker.textContent),
     words: () => view.byId('meeting-transcript').querySelectorAll('.history-transcript-text').map((text) => text.textContent),
   };
@@ -114,6 +116,7 @@ test('the row reads the recording, and the engine opens in place', async () => {
   const view = open([{ transcript: `${HEADER}Hi.` }]);
   await view.select('m1');
   assert.equal(view.text(), '14 Dec 2026, 13:00·1:02:03·English');
+  assert.deepEqual(view.lengths(), [['1:02:03', 'true'], ['1 hour 2 minutes 3 seconds', null]], 'a screen reader hears the units');
   const [button, panel] = [view.button(), view.panel()];
   assert.equal(button.textContent, 'Transcript Parakeet v3▾');
   assert.equal(button.getAttribute('aria-controls'), panel.id);

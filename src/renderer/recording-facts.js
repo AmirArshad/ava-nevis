@@ -125,7 +125,8 @@ function renderRecordingFacts(meeting) {
     }
     const fact = document.createElement('span');
     fact.dataset.fact = item.kind;
-    fact.textContent = item.text;
+    if (item.kind === 'length') fact.append(...createSeenAndHeard('span', item.text, window.formatters.formatSpokenLength(item.text)));
+    else fact.textContent = item.text;
     view.text.appendChild(fact);
   });
 

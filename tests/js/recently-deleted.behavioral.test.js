@@ -53,6 +53,9 @@ test('an entry shows its title and facts, and its buttons say what they are for'
   assert.deepEqual(page.titles(), ['Title b', 'Title a']);
   assert.match(page.facts()[0], /^14 Dec 2026 · 2:06 · .+ · 1 day left$/);
   assert.match(page.facts()[1], / · Due to be deleted$/);
+  const [seen, heard] = page.all('.recently-deleted-facts')[0].children;
+  assert.equal(seen.getAttribute('aria-hidden'), 'true');
+  assert.match(heard.textContent, /^14 Dec 2026, 2 minutes 6 seconds, .+, 1 day left$/);
   assert.deepEqual(page.all('.recently-deleted-row')[0].querySelectorAll('button').map((item) => [item.textContent, item.getAttribute('aria-label')]),
     [['Restore', 'Restore Title b'], ['Delete now', 'Delete Title b now']]);
   // Tab goes from top to bottom through every action and skips the titles.

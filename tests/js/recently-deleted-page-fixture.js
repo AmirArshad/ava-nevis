@@ -94,7 +94,8 @@ async function open({
     historyRow: () => sidebar.querySelector('.recently-deleted-link'),
     view: () => pane.querySelector('.recently-deleted'),
     titles: () => all('.recently-deleted-title').map((item) => item.textContent),
-    facts: () => all('.recently-deleted-facts').map((item) => item.textContent),
+    /** What the eye sees. */
+    facts: () => all('.recently-deleted-facts').map((item) => item.children[0]?.textContent ?? item.textContent),
     note: () => pane.querySelector('.recently-deleted-note'),
     button: (label, place = 0) => buttons(label)[place],
     named: (name) => all('button').find((item) => item.getAttribute('aria-label') === name),

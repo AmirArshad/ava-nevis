@@ -308,7 +308,8 @@ test('a quit locks the controls until it is cancelled, and a recording that it s
   set({ meetings: [{ id: '7', audioPath: '/r/a.opus' }] });
   answer({});
   await settle();
-  assert.equal(line().querySelector('.record-result-text').textContent, 'Recording saved · 01:05');
+  assert.equal(line().querySelector('time').textContent, '01:05');
+  assert.match(line().querySelector('.record-result-text').textContent, /^Recording saved · /);
   assert.deepEqual(line().querySelectorAll('button').map((button) => button.textContent), ['Open in History', '×']);
 
   // Main sends this only after its own save, so the words hold also when History cannot be read. There is nothing to open then.
