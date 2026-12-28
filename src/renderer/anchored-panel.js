@@ -25,7 +25,8 @@ function placeAtAnchor(element, anchor, { align = 'end', endAt = anchor, within 
 
 /**
  * A panel over the page that `button` opens. It closes by the button, Escape, a press or a focus outside it, and when
- * its button moves or goes. Escape and the button give the focus back. `onClose` runs while the panel is still there.
+ * its button moves or goes. Escape and the button give the focus back, to `endAt` where a narrow window hides the
+ * button. `onClose` runs while the panel is still there.
  */
 function createAnchoredPanel({ button, panel, align, endAt, within, onOpen = () => {}, onClose = () => {} }) {
   const state = { open: false, anchor: button, opener: button };
@@ -37,6 +38,7 @@ function createAnchoredPanel({ button, panel, align, endAt, within, onOpen = () 
   button.setAttribute('aria-controls', panel.id);
   button.setAttribute('aria-expanded', 'false');
 
+  const isShown = (element) => element && element.isConnected !== false && element.checkVisibility?.() !== false;
   const place = () => {
     if (state.open) placeAtAnchor(panel, state.anchor, { align, endAt, within: within?.() });
   };
@@ -46,7 +48,7 @@ function createAnchoredPanel({ button, panel, align, endAt, within, onOpen = () 
     const { anchor, opener } = state;
     state.open = false;
     button.setAttribute('aria-expanded', 'false');
-    if (restoreFocus) (opener.isConnected === false ? anchor : opener).focus({ preventScroll: true });
+    if (restoreFocus) [opener, anchor, endAt].find(isShown)?.focus({ preventScroll: true });
     panel.hidePopover?.();
     panel.hidden = true;
   };
@@ -79,7 +81,10 @@ function createAnchoredPanel({ button, panel, align, endAt, within, onOpen = () 
   };
   document.addEventListener('pointerdown', closeOutside);
   document.addEventListener('focusin', closeOutside);
-  window.addEventListener('resize', place);
+  window.addEventListener('resize', () => {
+    if (state.open && !isShown(state.anchor)) close({ restoreFocus: panel.contains(document.activeElement) });
+    else place();
+  });
   // It does not move with its button.
   window.addEventListener('scroll', (event) => {
     if (state.open && event.target.contains?.(state.anchor) && !panel.contains(event.target)) close({ restoreFocus: panel.contains(document.activeElement) });

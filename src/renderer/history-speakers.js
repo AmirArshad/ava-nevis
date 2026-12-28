@@ -244,11 +244,15 @@ function updateSpeakerButton() {
   document.getElementById('history-speaker-unnamed').textContent = unnamed ? `${unnamed} without a name` : '';
 }
 
-/** Opens the panel. In a narrow window its button is in the menu, so the panel stands at the button of the menu. */
-function openHistorySpeakerPanel({ opener } = {}) {
+/**
+ * Opens the panel. In a narrow window its button is in the menu, so the panel stands at the button of the menu. That one
+ * comes after the panel in the page, so `takeFocus` puts the focus inside, where Tab and Escape work.
+ */
+function openHistorySpeakerPanel({ opener, takeFocus = false } = {}) {
   const button = document.getElementById('history-speaker-toggle');
   const anchor = button.checkVisibility?.() === false ? document.getElementById('recording-menu-btn') : button;
   getHistorySpeakerPanel()?.open({ anchor, opener });
+  if (takeFocus) document.getElementById('history-speaker-bar').focus({ preventScroll: true });
 }
 
 function focusHistorySpeaker(speaker, opener) {
@@ -286,13 +290,30 @@ function clearHistorySpeakers() {
   updateSpeakerButton();
 }
 
+/** Whether both hold the same text, so that a speaker of one is that speaker in the other. */
+function isSameTranscript(one, other) {
+  const attemptOf = ({ transcriptionResult }) => transcriptionResult?.attemptId || '';
+  return meetingIdsEqual(one.id, other.id) && attemptOf(one) === attemptOf(other) && one.transcript === other.transcript;
+}
+
+/** What is typed in the open panel, and where the cursor is. */
+function readTypedSpeakerNames({ fields, names }) {
+  const [speaker, field] = [...fields].find(([, item]) => item === document.activeElement) || [];
+  return {
+    names: [...fields].filter(([key, { value }]) => value !== (names[key] || '')).map(([key, { value }]) => [key, value]),
+    cursor: field && { speaker, at: [field.selectionStart, field.selectionEnd, field.selectionDirection] },
+  };
+}
+
 function renderHistorySpeakers(meeting, segments) {
+  const bar = document.getElementById('history-speaker-bar');
   // The same recording is only drawn again, for example because a transcription ended: whoever types goes on typing.
+  // In another transcript the speaker can be somebody else, so nothing that is typed goes there.
   const before = historySpeakerPanel?.isOpen() && meetingIdsEqual(historySpeakers?.meeting.id, meeting.id) ? historySpeakers : null;
-  const typing = before && [...before.fields].find(([, field]) => field === document.activeElement)?.[0];
+  const typed = before && isSameTranscript(before.meeting, meeting) ? readTypedSpeakerNames(before) : { names: [] };
+  const hadFocus = Boolean(before && bar.contains(document.activeElement));
   historySpeakers?.reportLostNames();
   clearHistorySpeakers();
-  const bar = document.getElementById('history-speaker-bar');
   const samples = extractSpeakerSamples(segments);
   if (!bar || !samples.length) return;
   const rows = document.getElementById('history-speaker-rows');
@@ -411,8 +432,13 @@ function renderHistorySpeakers(meeting, segments) {
   }
   getHistorySpeakerPanel();
   updateSpeakerButton();
-  if (typing && state.fields.has(typing)) focusHistorySpeaker(typing);
-  else if (before) openHistorySpeakerPanel();
+  for (const [speaker, name] of typed.names) state.fields.get(speaker).value = name;
+  if (typed.cursor) {
+    focusHistorySpeaker(typed.cursor.speaker);
+    state.fields.get(typed.cursor.speaker).setSelectionRange?.(...typed.cursor.at);
+  } else if (before) {
+    openHistorySpeakerPanel({ takeFocus: hadFocus });
+  }
 }
 
 /**
@@ -421,8 +447,7 @@ function renderHistorySpeakers(meeting, segments) {
  */
 function takeStoredSpeakerName(meeting, speaker, updated) {
   const panel = historySpeakers;
-  const attemptOf = ({ transcriptionResult }) => transcriptionResult?.attemptId || '';
-  if (!panel?.fields.has(speaker) || !meetingIdsEqual(panel.meeting.id, meeting.id) || attemptOf(panel.meeting) !== attemptOf(meeting)) return;
+  if (!panel?.fields.has(speaker) || !isSameTranscript(panel.meeting, meeting)) return;
   const before = panel.names[speaker] || '';
   const stored = updated.ai?.diarization?.speakerNames?.[speaker] || '';
   const field = panel.fields.get(speaker);

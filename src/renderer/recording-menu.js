@@ -50,7 +50,7 @@ function chooseRecordingMenuItem(event) {
   const item = event.target.closest('[role="menuitem"]');
   if (!item) return;
   closeRecordingMenu({ restoreFocus: true });
-  if (item.id === 'recording-menu-speakers') openHistorySpeakerPanel();
+  if (item.id === 'recording-menu-speakers') openHistorySpeakerPanel({ takeFocus: true });
   if (item.id === 'recording-menu-history') showOpenRecordingInHistory();
   if (item.id === 'recording-menu-rename') document.getElementById('meeting-title-edit').click();
   if (item.id === 'recording-menu-tag') openTagsFromTheMenu();

@@ -3,13 +3,17 @@
 // A mistake in these files ends the run at once, not after its time limit.
 process.once('uncaughtException', (error) => { console.error(error); process.exit(1); });
 
-/** Runs the journeys of recording-view-journeys.js in the real page and prints what each one saw. */
+/** Runs the journeys of recording-view-journeys.js and recording-view-press-journeys.js in the real page and prints what each one saw. */
 
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const journeys = require('./recording-view-journeys');
+const viewJourneys = require('./recording-view-journeys');
+const pressJourneys = require('./recording-view-press-journeys');
+
+const journeys = { ...viewJourneys, ...pressJourneys };
+const tools = Object.values({ ...viewJourneys.tools, ...pressJourneys.tools });
 
 /** All at once, the pages of a computer with few processors wait for each other, and the sound with them. */
 const WINDOWS_AT_ONCE = 6;
@@ -46,13 +50,14 @@ async function runJourney(name, journey) {
   // Without it a hidden window reports no focus and no blur, and leaving a field is what saves it.
   await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
   const seen = await win.webContents.executeJavaScript(`
-    ${Object.values(journeys.tools).map((tool) => tool.toString()).join('\n')}
+    ${tools.map((tool) => tool.toString()).join('\n')}
     startPage().then(${journey.toString()}).catch((error) => ({ error: error.stack }))
   `, true);
   win.destroy();
   return seen;
 }
 
+ipcMain.handle('test-input', (event, method, params) => event.sender.debugger.sendCommand(method, params));
 app.commandLine.appendSwitch('mute-audio');
 // The sound goes on by a clock of its own, also where no speaker is.
 app.commandLine.appendSwitch('disable-audio-output');

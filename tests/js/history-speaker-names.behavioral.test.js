@@ -150,7 +150,7 @@ test('a name that is stored after the panel was drawn again is in the new panel'
   const { enter, answer, draw, field, status, saves, until } = view;
   await enter('Speaker 1', 'Sara');
   draw();
-  assert.equal(field('Speaker 1').value, '');
+  assert.equal(field('Speaker 1').value, 'Sara', 'what was typed stays');
   const unnamed = () => view.byId('history-speaker-unnamed').textContent;
   assert.equal(unnamed(), '1 without a name');
   await answer(0, true);

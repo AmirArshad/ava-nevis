@@ -2,6 +2,8 @@
 
 /** A library in memory behind the page. Every call is written down, so a test can say which ones change something. */
 
+const { ipcRenderer } = require('electron');
+
 const SEGMENTS = 60;
 
 function clock(seconds) {
@@ -41,7 +43,7 @@ const library = new Map([
   ...Array.from({ length: 12 }, (_, index) => createMeeting(index + 4)),
 ].map((meeting) => [meeting.id, meeting]));
 
-const testPage = { calls: [], library, listeners: {}, summary: null };
+const testPage = { calls: [], library, listeners: {}, summary: null, input: (...command) => ipcRenderer.invoke('test-input', ...command) };
 window.__recordingView = testPage;
 
 const copy = (value) => structuredClone(value);

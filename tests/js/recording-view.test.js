@@ -124,6 +124,29 @@ test('a name that is half typed when a transcription of the recording ends is st
   });
 });
 
+test('a name that is typed on after its panel was drawn again is stored whole, and the cursor keeps its place', () => {
+  assert.deepEqual(journey('typingOnAfterARedraw'), {
+    redrawn: [true, 'Jon ', 2, 2, true], typed: 'John Smith', stored: 'John Smith', field: 'John Smith',
+  });
+});
+
+test('a name that is typed as a new transcript comes goes to nobody there, and the person is told', () => {
+  assert.deepEqual(journey('typingAsANewTranscriptComes'), {
+    focus: 'history-speaker-bar', field: '', told: true, stored: {}, open: [false, 'r2'],
+  });
+});
+
+test('"2 speakers…" in the menu moves the focus into the panel, and Escape closes the panel only', () => {
+  const closed = [false, 'recording-menu-btn', 'r2'];
+  assert.deepEqual(journey('speakersFromTheMenuByKeyboard'), {
+    opened: [true, true], redrawn: [true, true], closed, tabbed: [true, 'history-speaker-name-Speaker-1'], closedAgain: closed,
+  });
+});
+
+test('the speakers panel closes, and saves, when its button goes into the menu of a narrow window', () => {
+  assert.deepEqual(journey('narrowingWithThePanelOpen'), { stays: [true, 4], open: false, focus: 'recording-menu-btn', recording: 'r2' });
+});
+
 test('Retry in the box over a kept transcript, on Home, says there that it runs, and the box is gone meanwhile', () => {
   assert.deepEqual(journey('retryingAKeptTranscript'), {
     before: [true, true, 'Retry'], during: [false, false],

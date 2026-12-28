@@ -989,7 +989,6 @@ async function menuInANarrowWindow() {
   const panel = document.getElementById('history-speaker-bar');
   const box = panel.getBoundingClientRect();
   const opened = [panel.matches(':popover-open'), speakers.getAttribute('aria-expanded'), box.right <= window.innerWidth && box.bottom <= window.innerHeight];
-  document.getElementById('history-speaker-name-Speaker-1').focus();
   press('Escape');
   const closed = [panel.matches(':popover-open'), document.activeElement.id, currentMeetingId];
   document.getElementById('history-summary-tab-btn').click();
