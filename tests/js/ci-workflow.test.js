@@ -500,10 +500,10 @@ test('Swift helper caches use the same source and toolchain inputs in CI and rel
   assert.equal(macAppBuild.env.AVANEVIS_SKIP_SWIFT_BUILD, '1');
   assert.equal(macAppBuild.env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
   assert.equal(getStep(ci.jobs['package-windows'], 'Build packaged app smoke test').env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
-  assert.equal(
-    getStep(ci.jobs['package-linux'], 'Build Linux unpacked, AppImage, pacman, and deb packages').env.AVANEVIS_SKIP_SPEAKRS_BUILD,
-    '1',
-  );
+  assert.deepEqual(getStep(ci.jobs['package-linux'], 'Build Linux unpacked, AppImage, pacman, and deb packages').env, {
+    AVANEVIS_SKIP_SPEAKRS_BUILD: '1',
+    XZ_DEFAULTS: '-T0',
+  });
   const macReleaseBuild = getStep(releaseJob, 'Build installer (macOS)');
   assert.match(macReleaseBuild.run, /AVANEVIS_SKIP_SWIFT_BUILD=1/);
   assert.match(macReleaseBuild.run, /AVANEVIS_SKIP_SWIFT_BUILD=0/);

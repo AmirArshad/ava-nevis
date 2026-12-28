@@ -759,6 +759,8 @@ jobs:
     - name: Build Linux unpacked, AppImage, pacman, and deb packages
       env:
         AVANEVIS_SKIP_SPEAKRS_BUILD: '1'
+        # The .deb is compressed on all processors. Not XZ_OPT: the packaging tool sets that itself.
+        XZ_DEFAULTS: -T0
       run: |
         npm run prepare-build
         npx electron-builder build --linux dir AppImage pacman deb --x64 --publish never
