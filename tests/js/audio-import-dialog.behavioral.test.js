@@ -226,7 +226,7 @@ test('the import buttons name audio and video, without a list of types', () => {
     const [, title] = button.match(/title="([^"]*)"/);
     const [, text] = button.match(/<span[^>]*>([^<]*)</);
     assert.deepEqual([label, title], ['Import audio or video…', 'Import audio or video…'], id);
-    assert.equal(text, id === 'import-audio-button' ? 'Import audio or video' : 'Import audio or video…', id);
+    assert.equal(text, id === 'import-audio-button' ? 'Import' : 'Import audio or video…', id);
   }
 });
 

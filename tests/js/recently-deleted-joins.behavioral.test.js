@@ -88,22 +88,23 @@ test('a view that closes with the focus in it hands it to the search field', asy
 /** What the row in History says, or null when it is not there. */
 const historyRow = (page) => {
   const row = page.historyRow();
-  return row && row.children.filter((item) => item.tagName === 'SPAN').flatMap((item) => item.children.map((line) => line.textContent));
+  return row && [row.children[0].textContent, row.title, row.children[1].textContent, row.getAttribute('aria-label')];
 };
 
-test('the row in History stands directly after the search and says how many recordings are kept', async () => {
+test('the row in History stands under the list and says how many recordings are kept', async () => {
   const page = await open({ entries: [entry('a')], unreadable: [broken('b')], isOpen: false });
   assert.equal(historyRow(page), null, 'nothing is known yet');
   await page.page.refreshRecentlyDeleted();
   const row = page.historyRow();
-  assert.deepEqual([row.tagName, row.type, page.sidebar.children.indexOf(row)], ['BUTTON', 'button', 1]);
-  const [title, facts] = historyRow(page);
+  assert.deepEqual([row.tagName, row.type, page.sidebar.children.indexOf(row)], ['BUTTON', 'button', page.sidebar.children.length - 1]);
+  const [title, facts, count, spoken] = historyRow(page);
   assert.equal(title, 'Recently Deleted');
   assert.match(facts, /^2 recordings · \S/);
+  assert.deepEqual([count, spoken], ['2', `Recently Deleted, ${facts}`]);
   assert.equal(row.querySelector('svg').getAttribute('aria-hidden'), 'true');
   assert.equal(page.byId('meeting-list').contains(row), false);
   const style = getStyle({ tag: 'button', id: '', classes: ['recently-deleted-link'], states: [] });
-  assert.deepEqual([style.width, style.padding], ['100%', '8px 10px']);
+  assert.deepEqual([style.width, style.padding], ['100%', '0 18px']);
 });
 
 test('the row follows the list: it says the new count, goes with the last recording and comes back', async () => {

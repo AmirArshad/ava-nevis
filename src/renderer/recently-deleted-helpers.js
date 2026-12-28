@@ -100,11 +100,11 @@
     };
   }
 
-  /** The row in History, or null while Recently Deleted holds nothing or is not known. */
+  /** The row at the foot of the list of History, or null while Recently Deleted holds nothing or is not known. */
   function describeHistoryRow(reply) {
     if (!isList(reply)) return null;
     const count = reply.entries.length + reply.unreadable.length;
-    return count === 0 ? null : { title: NAME, facts: `${countRecordings(count)} · ${formatStorageBytes(reply.totalBytes)}` };
+    return count === 0 ? null : { title: NAME, count: String(count), facts: `${countRecordings(count)} · ${formatStorageBytes(reply.totalBytes)}` };
   }
 
   /**

@@ -181,6 +181,7 @@ function renderHistoryTagFilterBar(focusedTag) {
   allChip.classList.toggle('is-active', !activeHistoryTagFilter);
   allChip.setAttribute('aria-pressed', String(!activeHistoryTagFilter));
   allChip.textContent = 'All';
+  allChip.dataset.label = 'All';
   allChip.addEventListener('click', () => applyFilter(null, ''));
   bar.appendChild(allChip);
 
@@ -198,6 +199,7 @@ function renderHistoryTagFilterBar(focusedTag) {
     dot.setAttribute('aria-hidden', 'true');
     const text = document.createElement('span');
     text.textContent = tag.shortLabel;
+    text.dataset.label = tag.shortLabel;
     chip.append(dot, text);
     chip.addEventListener('click', () => applyFilter(isActive ? null : tag.slug, tag.slug));
     bar.appendChild(chip);

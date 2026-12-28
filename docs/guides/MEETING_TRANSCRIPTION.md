@@ -65,7 +65,7 @@ Recovery never auto-runs, never deletes capture files on dismiss or failure, and
 
 ## Importing Local Audio
 
-Use **Import audio or video** in History or the sidebar to choose one local file:
+Use **Import** in History or **Import audio or video…** in the sidebar to choose one local file:
 WAV, MP3, Opus or M4A audio, or an MP4, MOV, M4V, MKV, WebM or AVI video. From a
 video only the first audio track is imported; the video stays where it is,
 unchanged. Confirm the recording language label, then start the import. AvaNevis
@@ -92,7 +92,7 @@ A recording you delete in History moves to Recently Deleted with its audio, tran
 kept there for 30 days and then deleted permanently. Until then it still uses storage. Storage & Data in Settings
 shows how much.
 
-To open Recently Deleted, select its row under the search field in History, or select it in **Settings → Storage &
+To open Recently Deleted, select its row under the list in History, or select it in **Settings → Storage &
 Data**. The row in History is there only while Recently Deleted holds a recording. For each recording there:
 
 - **Restore** puts it back in History.

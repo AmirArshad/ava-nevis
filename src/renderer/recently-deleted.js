@@ -7,7 +7,7 @@ const RECENTLY_DELETED_LONG_TOAST_MS = 8000;
 
 /**
  * `reply` is the last list of main, kept while the view is closed. `running` is the key of the button whose
- * action runs, and `historyRow` the way in above the list of History. `isHistoryKnown` is false until History
+ * action runs, and `historyRow` the way in under the list of History. `isHistoryKnown` is false until History
  * was read once: before that nothing says that a recording is not in it. `asking` is true while a question of the view
  * is open. `fromSettings` is the button in Settings
  * that opened the view.
@@ -101,25 +101,25 @@ function renderRecentlyDeletedRow() {
   }
   if (!recentlyDeleted.historyRow) {
     recentlyDeleted.historyRow = createRecentlyDeletedLink();
-    document.getElementById('meeting-search').closest('.sidebar-search').after(recentlyDeleted.historyRow.button);
+    document.getElementById('meeting-list').after(recentlyDeleted.historyRow.button);
     markRecentlyDeletedRow();
   }
   recentlyDeleted.historyRow.title.textContent = says.title;
-  recentlyDeleted.historyRow.facts.textContent = says.facts;
+  recentlyDeleted.historyRow.count.textContent = says.count;
+  // The size is inside too, with what it means.
+  recentlyDeleted.historyRow.button.title = says.facts;
+  recentlyDeleted.historyRow.button.setAttribute('aria-label', `${says.title}, ${says.facts}`);
 }
 
 function createRecentlyDeletedLink() {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'recently-deleted-link';
-  const words = document.createElement('span');
-  words.className = 'recently-deleted-link-words';
   const title = createRecentlyDeletedLine('span', 'recently-deleted-link-title', '');
-  const facts = createRecentlyDeletedLine('span', 'recently-deleted-link-facts', '');
-  words.append(title, facts);
-  button.append(words, createRecentlyDeletedChevron());
+  const count = createRecentlyDeletedLine('span', 'recently-deleted-link-count', '');
+  button.append(title, count, createRecentlyDeletedChevron());
   button.addEventListener('click', () => void openRecentlyDeleted());
-  return { button, title, facts };
+  return { button, title, count };
 }
 
 function createRecentlyDeletedChevron() {

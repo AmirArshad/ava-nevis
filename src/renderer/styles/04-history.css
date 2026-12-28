@@ -384,22 +384,21 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 0 18px;
   border: 0;
-  border-bottom: 1px solid var(--hairline-soft);
+  border-top: 1px solid var(--hairline);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   font: inherit;
-  text-align: left;
+  font-size: 12px;
+  text-align: start;
   cursor: pointer;
 }
 
-.recently-deleted-link:hover {
+.recently-deleted-link:is(:hover, .selected) {
   background: var(--surface-2);
-}
-
-.recently-deleted-link.selected {
-  background: var(--accent-soft);
+  color: var(--text-primary);
 }
 
 /* The sidebar cuts off what stands outside it. */
@@ -408,25 +407,9 @@
   box-shadow: none !important;
 }
 
-.recently-deleted-link-words {
+.recently-deleted-link-title {
   flex: 1;
   min-width: 0;
-}
-
-.recently-deleted-link-title,
-.recently-deleted-link-facts {
-  display: block;
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.recently-deleted-link-title {
-  color: var(--text-primary);
-  font-weight: 500;
-}
-
-.recently-deleted-link-facts {
-  color: var(--text-tertiary);
 }
 
 .recently-deleted-chevron {
@@ -474,22 +457,22 @@
 
 .sidebar-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--hairline);
+  gap: 8px;
+  padding: 5px 10px 3px 18px;
 }
 
 .sidebar-header h3 {
-  font-size: 12px;
+  color: var(--text-primary);
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-secondary);
 }
 
 .sidebar-search {
-  padding: 8px 10px;
-  border-bottom: 1px solid var(--hairline);
   position: relative;
+  margin: 0 10px 4px;
 }
 
 .sidebar-search input {
@@ -497,7 +480,8 @@
   background: var(--surface-2);
   border: 1px solid var(--hairline);
   color: var(--text-primary);
-  padding: 6px 10px 6px 30px;
+  height: 32px;
+  padding: 0 10px 0 31px;
   font-size: 12.5px;
   border-radius: var(--r-sm);
   outline: none;
@@ -515,7 +499,7 @@
 
 .sidebar-search .search-icon {
   position: absolute;
-  left: 20px;
+  left: 11px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--text-quaternary);

@@ -65,7 +65,7 @@ Startup downloads no model files until the user agrees. First-launch setup (`v0.
 
 1. On a clean Windows 10/11 x64 machine or VM with no NVIDIA GPU, install and launch the submitted MSIX. Have internet access, adequate storage, and a short, clear speech audio file available.
 2. Confirm first-launch setup opens without a model download. On **Set up local transcription**, check the size shown, select **Set up Parakeet** and wait for it to finish. Continue through the remaining steps without setting up add-ons, then select **Start using AvaNevis**. In a separate fresh profile, select **Skip setup** and confirm no download starts, then open **Settings → Transcription → Download model** and dismiss the confirmation. Record the prompts, size and timing.
-3. Open **Import audio or video** from the navigation rail or History and select the sample file. Leave the language at **Auto-detect**. Leave the optional recording tag unset.
+3. Open **Import audio or video…** in the navigation rail, or **Import** in History, and select the sample file. Leave the language at **Auto-detect**. Leave the optional recording tag unset.
 4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged. To remove the sample, delete it in History, then choose **Delete now** in **Recently Deleted**.
 5. Confirm CPU execution and that no GPU setup is needed; record the actual screens and results. If this flow fails or differs, fix the package or update these instructions before providing them to reviewers.
 

@@ -10,16 +10,12 @@
 
 .sidebar-search .search-shortcut-hint {
   position: absolute;
-  right: 16px;
+  right: 11px;
   top: 50%;
   transform: translateY(-50%);
-  padding: 1px 5px;
-  border-radius: var(--r-xs);
-  border: 1px solid var(--hairline);
-  background: var(--surface-3);
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-family: var(--font-sans);
+  font-size: 11px;
   line-height: 1.4;
   pointer-events: none;
   user-select: none;
@@ -27,6 +23,26 @@
 
 .sidebar-search:focus-within .search-shortcut-hint {
   opacity: 0.45;
+}
+
+/* With words in it, the field shows its own button that clears it in the place of the shortcut. */
+.sidebar-search input#meeting-search:not(:placeholder-shown) {
+  padding-right: 11px;
+}
+
+.sidebar-search input:not(:placeholder-shown) ~ .search-shortcut-hint {
+  display: none;
+}
+
+#meeting-search::-webkit-search-cancel-button {
+  width: 14px;
+  height: 14px;
+  background:
+    linear-gradient(45deg, transparent 46%, var(--text-secondary) 46% 54%, transparent 54%) center / 9px 9px no-repeat,
+    linear-gradient(-45deg, transparent 46%, var(--text-secondary) 46% 54%, transparent 54%) center / 9px 9px no-repeat;
+  opacity: 1;
+  cursor: pointer;
+  -webkit-appearance: none;
 }
 
 /* Inline AI add-on GPU guidance links */

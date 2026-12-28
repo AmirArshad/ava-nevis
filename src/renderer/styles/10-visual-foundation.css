@@ -344,18 +344,6 @@ select.device-select {
   background: var(--surface-1);
 }
 
-.sidebar-header {
-  padding: var(--space-3);
-}
-
-.sidebar-search {
-  padding: 8px 10px;
-}
-
-.sidebar-search .search-icon {
-  left: 20px;
-}
-
 .meeting-list {
   padding: 6px;
 }
@@ -745,17 +733,25 @@ select.device-select {
   }
 }
 
-/* Import keeps the History header compact while allowing larger text to wrap. */
-.sidebar-header { flex-wrap: wrap; gap: 8px; }
-.history-header-actions { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.history-header-actions { display: flex; gap: 2px; align-items: center; margin-left: auto; }
 #import-audio-button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
+  gap: 7px;
   white-space: nowrap;
 }
-#import-audio-button .import-audio-btn-icon { display: none; }
+.history-header-actions > :is(#import-audio-button, #refresh-history) {
+  min-height: 30px;
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.history-header-actions > :is(#import-audio-button, #refresh-history):hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--text-primary);
+}
 .history-empty-state {
   display: flex;
   flex-direction: column;

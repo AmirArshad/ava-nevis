@@ -525,6 +525,13 @@ button.recording-row-open::after {
   background: var(--surface-4);
 }
 
+/* One ring inside the item, as in the menu of the open recording. */
+#recording-row-menu > button:focus-visible {
+  outline: 2px solid var(--accent-strong) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+
 #recording-row-menu > .is-danger {
   color: #e98b8b;
 }

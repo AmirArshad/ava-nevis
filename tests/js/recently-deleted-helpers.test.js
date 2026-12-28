@@ -72,7 +72,7 @@ test('loading, failed, empty and a list of only unreadable entries are four thin
 
 test('the row in History counts unreadable entries too and is away while there is nothing to say', () => {
   assert.deepEqual(helpers.describeHistoryRow(list([entry('a'), entry('b')], [broken('x')])), {
-    title: 'Recently Deleted', facts: `3 recordings · ${formatBytes(900)}`,
+    title: 'Recently Deleted', count: '3', facts: `3 recordings · ${formatBytes(900)}`,
   });
   assert.equal(helpers.describeHistoryRow(list([entry('a')])).facts, `1 recording · ${formatBytes(900)}`);
   for (const reply of [null, list([]), { success: false }]) assert.equal(helpers.describeHistoryRow(reply), null);
