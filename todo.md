@@ -684,13 +684,13 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **Two announcements for one event:** "Something went wrong while saving the recording" and "could not be queued for transcription" came as a message beside the line "Recording saved". Done `2026-12-26`: `d79629cd`. One line with the plain reason.
 - [x] **A message about a failed recording stayed on screen into the next recording.** Done `2026-12-26`: `2dd2d1f6`.
 - [x] **The system notification for a failed recording showed the recorder's own text.** Done `2026-12-26`: `54ee32e1`.
-- [ ] **After a look for a recording that worked, the line stays empty.** It could say "Recording saved".
+- [x] **After a look for a recording that worked, the line stays empty.** It could say "Recording saved". Done `2026-12-28`: `e7aa0d52`.
 - [x] **A full disk while queueing** said only that the recording could not be queued, and no look for the file followed. Done `2026-12-26`: `911d7e99`. A file that is saved but refused for its language is looked for too. Done `2026-12-28`: `99cd155f`.
-- [ ] **On an ordinary launch the hint before a start comes late,** after the History scan and the GPU check.
-- [ ] **A muted microphone with failed desktop audio** keeps "Recording muted (silence)…" in the status chip, in the usual colour.
-- [ ] **After the page is loaded again while recording,** the line about failed desktop audio is not shown.
+- [ ] **On an ordinary launch the hint before a start comes late,** after the History scan and the GPU check. *Looked at on `2026-12-28`:* the ordinary hint is gone (`e698c805`). Only the warning that a recording gets no transcript can still come late. Reading the engine before the scan changes the order of the launch: *later.*
+- [x] **A muted microphone with failed desktop audio** keeps "Recording muted (silence)…" in the status chip, in the usual colour. Done `2026-12-28`: `3b88ed06`. It says "No audio being recorded" in amber.
+- [x] **After the page is loaded again while recording,** the line about failed desktop audio is not shown. Done `2026-12-28`: `3b88ed06`.
 - [x] **The label at the top right was rewritten every second** although it is a live region. Done `2026-12-27`: `e69c94f7`. It is written only when its word changes.
-- [ ] **Durations are read without units** by a screen reader, and nobody has listened to the label at the top right.
+- [ ] **Durations are read without units** by a screen reader, and nobody has listened to the label at the top right. *Units:* done `2026-12-28` for the rows, the open recording, the result line and Recently Deleted (`4aad7ad6`). Nobody has listened to it or to the label yet.
 - [ ] **For the design:** the result line and the hint differ in text colour. The two repeats are gone since `2026-12-26`: the time left at critical storage (`d5f4880c`), and the hint beside the setup banner (`9a9f69a8`).
 
 **Interface.** The desktop keeps its own identity: the rail, coal and slate surfaces, hairlines, lilac accent, monospaced times and the capsule-bar visualizer stay. Each item needs a short design check against the brand before code. The first ones moved here from `v0.6.0`.
@@ -726,8 +726,8 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 **Found in Recent recordings and not fixed.**
 
 - [x] **A speaker name that is half typed when a transcription of that recording ends** was stored, but the page showed the old name until the recording was opened again. Done `2026-12-28`: `46ff8bd2` fixed it for a transcription that fails; the speakers panel now keeps the field, its text and the focus, pinned by a test in the running page. After a new transcript the name is refused and the page says so; that is read from the code, not run.
-- [ ] **A recording that waits for the start-up resume** says "Queued" with Cancel in its row, while the open recording says "No transcript yet." with Transcribe. Both work.
-- [ ] **A summary, or a retry from the export window, that ends during a capture** still reads the open recording once.
+- [x] **A recording that waits for the start-up resume** says "Queued" with Cancel in its row, while the open recording says "No transcript yet." with Transcribe. Both work. Done `2026-12-28`: `a6515511`. The open one says "Queued for transcription." and keeps **Transcribe**.
+- [ ] **A summary, or a retry from the export window, that ends during a capture** still reads the open recording once. *Later:* the person asked for it, it is one read, and holding it back needs a second "Show" button.
 
 **Gate of the History and error items (`2026-12-26`).** These are the facts row, the speaker colours, the player, the transcript that follows, the Stop button, the bundled face, the plain errors and the one name. Built on Windows; nothing here ran on macOS or Linux yet. Nothing that is stored changed, and no channel was added.
 
@@ -745,16 +745,16 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **On a Mac and on Linux:** Option+Up and Option+Down, the scrollbar and touch against following, and whether a long transcript keeps up with real audio.
 - [ ] **The Stop button and "Saving…" during a real recording,** every state once.
 - [ ] **The overflow menu for secondary commands at narrow widths** was not built; "Retry transcription with Qwen3-ASR 0.6B" was not seen in a narrow toolbar.
-- [ ] **A search hit on the second of two segments that start in the same second marks the first.** The jump carries only a time.
-- [ ] **The keyboard focus after a delete from the open recording** can be lost, because its button goes out of sight (from reading; not checked in the running app).
+- [x] **A search hit on the second of two segments that start in the same second marks the first.** The jump carries only a time. Done `2026-12-28`: `012d7eaf`.
+- [x] **The keyboard focus after a delete from the open recording** can be lost, because its button goes out of sight (from reading; not checked in the running app). Done `2026-12-28`: `012d7eaf`, and checked in the real page.
 - [x] **Check marks of recordings that a refresh no longer lists stayed counted.** Done `2026-12-27`: `96d0672b`. The delete question also says how many a search or tag hides.
 - [x] **A search that failed or still ran said "No matching recordings".** Done `2026-12-27`: `51b8edcf`. It also says when it shows only the best 50.
 - [x] **A typed speaker name or title could be lost without a word** while another one was being saved. Done `2026-12-27`: `72a4af8b`, `abd4f85d`, `46ff8bd2`.
 - [x] **Speaker names in a summary from 100 hours on.** The page and the exports read such times since `96d0672b`, summaries and the search too. Done `2026-12-28`: `28e6260c`.
 - [x] **Nothing read "0 MB" in Recently Deleted and "0 B" in Settings.** Done `2026-12-27`: `3963f072`. Both say "0 B" now, and a size just below a step names the next unit ("1.0 MB", not "1000.0 KB").
-- [ ] **A click on "Follow playback" clears selected text in the transcript,** and in a narrow window the row with that button scrolls away with the page.
+- [ ] **A click on "Follow playback" clears selected text in the transcript,** and in a narrow window the row with that button scrolls away with the page. *Selected text:* done `2026-12-28`, `012d7eaf`. The row that scrolls away in a narrow window needs a drawing first.
 - [x] **A cancel does not lose an earlier transcript.** Checked on `2026-12-26` with tests (`1d41f036`): a new transcription that is cancelled before it runs keeps the transcript, its fields and the speaker names.
-- [ ] **A recording that the app ended by itself** ("Saved Before Quit", "Ended Early", "Recovered") still counts as having a transcript, and its note says "Open History to continue…" inside History.
+- [x] **A recording that the app ended by itself** ("Saved Before Quit", "Ended Early", "Recovered") still counts as having a transcript, and its note says "Open History to continue…" inside History. Done `2026-12-28`: `a6515511`. The note stays stored as it was; Search still reads it as text.
 - [x] **A scan stored the length 0 for a transcript without a header.** Done `2026-12-28`: `68ea46ed`. It takes the length from the audio. Recordings that were stored with 0 before keep it, and the page still takes theirs from the audio.
 - [x] **The Store version said "Reinstall AvaNevis from the store."** Done `2026-12-26`: `7990a6d8`. The text now says how to repair the app and warns not to uninstall it, because that deletes the library.
 - [x] **The summary showed raw text,** and Save did nothing visible when the summary could not be loaded. Done `2026-12-26`: `df2cdf6d`, `5545fd77`, `41d0b3a3`.
@@ -762,8 +762,8 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **Parakeet stayed "GPU unavailable" after the driver was repaired.** Done `2026-12-27`: `43e20460`. **Recheck** tests the GPU again after a failed check. Not tried on a real card yet.
 - [ ] **The GPU sentence for Parakeet names CUDA 13,** which a person can install only for the Store version; the direct version downloads its own.
 - [x] **On Linux, GPU Acceleration said "Driver detected" for a driver that is too old.** Done `2026-12-27`: `541e7a79`, `a5c486c6`. It now says "Driver update needed". Not tried on a real computer yet.
-- [ ] **A failed delete right after a citation,** before the audio has loaded, brings the player back at 0:00 (from reading).
-- [ ] **Smaller:** a row says "Awaiting transcription" while its recording is being transcribed; one failure can be read out twice on the Record screen (the result line and the error); the status of a recording has no live region yet; if the engine check asks for a second press after the export window was closed, only the log says so.
+- [x] **A failed delete right after a citation,** before the audio has loaded, brings the player back at 0:00 (from reading). Done `2026-12-28`: `012d7eaf`.
+- [x] **Smaller:** a row says "Awaiting transcription" while its recording is being transcribed; one failure can be read out twice on the Record screen (the result line and the error); the status of a recording has no live region yet; if the engine check asks for a second press after the export window was closed, only the log says so. Done `2026-12-28`: the row went with the new rows, the status is announced and one failure stands in one place (looked at in the code); the second press is said on the page (`a6515511`).
 - [x] **"More details" leaves out what the record holds and a person could read but did not ask to see there:** the words typed as vocabulary for Qwen3-ASR. Decided `2026-12-28`: show them, in `v0.5.5`. Done `2026-12-28`: `d0eae208`.
 - [x] **A delete that fails because the list of recordings is locked** got the sentence for an unknown reason. Done `2026-12-28`: `802ce013`. It names the list and says that the recording is still in History.
 - [x] **Left in the code:** an `outline` with a missing colour, an unused `.cap-message:focus` rule and `formatTranscriptLanguageCaption`. Removed on `2026-12-27`: `3779ad15`, with other functions, buttons and styles that nothing used.
