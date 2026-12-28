@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { extractFile } = require('@electron/asar');
 const yaml = require('js-yaml');
 const { Arch, Platform } = require('app-builder-lib');
 const { computeSafeArtifactNameIfNeeded } = require('app-builder-lib/out/platformPackager');
@@ -53,6 +54,15 @@ test('a package is compared file by file with the checkout it was built from', (
   const page = 'src/renderer/recording-view.js';
   check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar([font, page])), [
     `missing: app.asar/${font}`, `missing: app.asar/${page}`,
+  ]);
+  const { main, version } = JSON.parse(extractFile(path.join(resources, 'app.asar'), 'package.json').toString());
+  assert.deepEqual([main, version], [packageJson.main, packageJson.version]);
+  check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar(['package.json'])), ['missing: app.asar/package.json']);
+  check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar([], { main: 'src/other.js' })), [
+    'differs: app.asar/package.json (main)',
+  ]);
+  check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar([], { version: '0.0.1' })), [
+    'differs: app.asar/package.json (version)',
   ]);
   check('app.asar', (file) => fs.truncateSync(file, fs.statSync(file).size - 200000), findCutOff(resources));
 });

@@ -20,21 +20,35 @@ function copyTracked(pathspecs, targetDir) {
   }
 }
 
+// The package.json of the archive is the one that electron-builder itself writes.
+const PACK = `
+const [sourceDir, asarPath, manifest] = process.argv.slice(1);
+const { createTransformer } = require('app-builder-lib/out/fileTransformer');
+(async () => {
+  if (manifest) {
+    const written = await createTransformer(process.cwd(), require('./package.json').build)(require('path').resolve('package.json'));
+    const text = JSON.stringify({ ...JSON.parse(written), ...JSON.parse(manifest) }, null, 2);
+    require('fs').writeFileSync(require('path').join(sourceDir, 'package.json'), text);
+  }
+  await require('@electron/asar').createPackage(sourceDir, asarPath);
+})().catch((error) => { console.error(error); process.exitCode = 1; });
+`;
+
 /** Packs `sourceDir`. In a process of its own, because the packer only has an async call. */
-function packAsar(sourceDir, asarPath) {
+function packAsar(sourceDir, asarPath, manifest) {
   const result = spawnSync(process.execPath, [
-    '-e', "require('@electron/asar').createPackage(process.argv[1], process.argv[2])", sourceDir, asarPath,
+    '-e', PACK, sourceDir, asarPath, ...(manifest ? [JSON.stringify(manifest)] : []),
   ], { cwd: REPO_ROOT, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(`Could not pack ${sourceDir}: ${result.stderr || result.error}`);
 }
 
-/** Packs the app's files, without `leaveOut`. */
-function buildAppAsar(leaveOut = []) {
+/** Packs the app's files, without `leaveOut` and with the values of `manifest` in package.json. */
+function buildAppAsar(leaveOut = [], manifest = {}) {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-app-asar-'));
   try {
     copyTracked(ASAR_PATHSPECS, path.join(tempDir, 'app'));
-    for (const file of leaveOut) fs.rmSync(path.join(tempDir, 'app', ...file.split('/')));
-    packAsar(path.join(tempDir, 'app'), path.join(tempDir, 'app.asar'));
+    for (const file of leaveOut) fs.rmSync(path.join(tempDir, 'app', ...file.split('/')), { force: file === 'package.json' });
+    packAsar(path.join(tempDir, 'app'), path.join(tempDir, 'app.asar'), leaveOut.includes('package.json') ? null : manifest);
     return fs.readFileSync(path.join(tempDir, 'app.asar'));
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

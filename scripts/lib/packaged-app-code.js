@@ -39,6 +39,21 @@ function sha256(bytes) {
   return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
+/** The builder writes package.json anew without the build settings, so only what starts the app is compared. */
+function findManifestProblems(packaged, repoRoot) {
+  if (!packaged) return ['missing: app.asar/package.json'];
+  const expected = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+  let manifest = null;
+  try {
+    manifest = JSON.parse(packaged.toString('utf8'));
+  } catch {
+    // Not JSON: every value differs.
+  }
+  return ['main', 'version']
+    .filter((key) => manifest?.[key] !== expected[key])
+    .map((key) => `differs: app.asar/package.json (${key})`);
+}
+
 /**
  * @param {object} options
  * @param {string} options.asarPath a readable app.asar
@@ -55,17 +70,17 @@ function findPackagedAppCodeProblems({ asarPath, readResource, repoRoot = REPO_R
   if (!asarPath || !fs.existsSync(asarPath)) {
     problems.push('missing: app.asar');
   } else {
+    const readPacked = (file) => {
+      try {
+        return extractFile(asarPath, path.join(...file.split('/')));
+      } catch {
+        return null; // Not in the archive, or the archive is cut off.
+      }
+    };
     uncache(asarPath);
     try {
-      for (const file of listTrackedFiles(repoRoot, ASAR_PATHSPECS)) {
-        let packaged = null;
-        try {
-          packaged = extractFile(asarPath, path.join(...file.split('/')));
-        } catch {
-          // Not in the archive, or the archive is cut off.
-        }
-        compare(`app.asar/${file}`, file, packaged);
-      }
+      problems.push(...findManifestProblems(readPacked('package.json'), repoRoot));
+      for (const file of listTrackedFiles(repoRoot, ASAR_PATHSPECS)) compare(`app.asar/${file}`, file, readPacked(file));
     } finally {
       uncache(asarPath);
     }
