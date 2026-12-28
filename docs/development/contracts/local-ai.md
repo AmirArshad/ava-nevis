@@ -867,6 +867,20 @@ downloadFacts: null | {
 
 **Parakeet on the processor, exact `int8` arithmetic where it is needed (`v0.5.4`).** x64 processors without VNNI add up 8-bit products in 16 bits, which overflows without an error and gives garbled text that would be saved as a finished transcript. The session entry `session.x64quantprecision` = `1` makes ONNX Runtime calculate exactly, but by the source of `onnxruntime` 1.32.0 it also acts on processors with VNNI and costs speed there (not measured). So the app asks the runtime first: before `CpuParakeet` (`backend/transcription/parakeet_onnx.py`) loads the CPU `int8` model, `parakeet_int8_check.py` runs one built-in `MatMulInteger` (a `uint8` graph input, constant `int8` weights, kept as bytes in the code) with known numbers on the CPU provider. A wrong result, or a check that cannot run, sets the entry on the encoder and the decoder session, through the one options object `onnx-asr` uses for both. A right result opens every session as in `v0.5.3`. It runs once per model load and takes a few milliseconds. The VAD, the resamplers and every CUDA session never get the entry, CUDA adapters never run the check, and macOS uses MLX and never imports this adapter. A runtime that refuses the entry still loads, with the plain options. What the check found goes to Python `logging` at info level (`Parakeet int8 check: …`); the app shows it nowhere and it never reaches the result or the user. The pinned model has only `MatMulInteger` products of this kind (217 in the encoder, 3 in the decoder), and the runtime picks their kernel once per process by the types alone, so the small product stands for all of them. A new model needs a new look: the entry does not repair a `ConvInteger` with `int8` weights, and the check does not test one.
 
+**Parakeet: words where two windows meet (`v0.5.5`).** Parakeet reads windows of 18 s with 0.35 s more on
+each side. That is too little for the model: it times the last words of a window too early and the first
+ones of the next too late, and garbles a word that is cut off. So the time alone gave one spoken word to
+both windows, or to none. `join_windows` (`backend/transcription/parakeet_segments.py`) compares the words
+of both windows before anything is thrown away. The longest row of equal words within 1 s of the border,
+the right copy from 0.2 s earlier to 0.5 s later, is the same speech: the text changes windows behind one
+of these words. Of equally long rows the most usual time difference wins, so a real "yes, yes" stays.
+Without a shared word each window keeps its side of the border, `repair_seam` runs as before, and a word
+that only one window heard, 0.5 s or more from the words of the other, stays. The path with speakers uses
+`join_shared` between the windows of one turn longer than 18 s; the rest stays with
+`assign_words_to_speaker_turns`. The rule needs no second run of the model and is the same for all adapters.
+Its numbers were measured with the ONNX model. It cannot bring back speech that neither window heard. The
+name `parakeet-boundaries-v1` did not change, because `v0.5.4` reads only that one.
+
 **Parakeet ONNX model revision (`v0.5.1`).** Windows and Linux use
 `ONNX_MODEL_REVISION` (`12905fe…`) for CPU `int8` and CUDA `fp32`. Recordings made with
 `PREVIOUS_ONNX_MODEL_REVISION` (`8f23f0c…`, `v0.5.0`) stay valid in both the JS and Python

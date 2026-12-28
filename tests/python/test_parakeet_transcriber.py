@@ -143,6 +143,38 @@ def test_guided_transcript_keeps_the_first_word_of_a_speaker_turn(tmp_path):
     assert result['text'] == 'Can you help? I will add it.'
 
 
+@pytest.mark.parametrize('guided', [False, True])
+def test_a_word_at_a_window_border_is_neither_doubled_nor_lost(guided):
+    # What Parakeet v3 heard in a recording of 36 s and more: at the end of a window it times a word too
+    # early, at the start too late, and garbles the word that is cut off. "no, no" was said twice.
+    windows = {
+        0.0: [(17.1, ' two'), (17.5, ' different'), (17.75, ' as'), (17.9, ' shape')],
+        17.65: [(17.85, ' different'), (18.1, ' as'), (18.4, ' shared'), (18.9, ' knowledge'),
+                (35.5, ' no'), (35.9, ' no')],
+        35.65: [(36.2, ' no'), (36.6, ' thanks')],
+    }
+
+    class Adapter:
+        device = 'cpu'
+
+        def transcribe_window(self, _pcm, *, input_start, input_end):
+            from backend.transcription.parakeet_segments import token_words
+            heard = next(words for start, words in windows.items() if start == pytest.approx(input_start))
+            return token_words([{'text': text, 'start': start - input_start} for start, text in heard],
+                               input_start=input_start, input_end=input_end, starts_only=True)
+
+    transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-onnx-cpu-v1', ffmpeg='ffmpeg')
+    transcriber.adapter = Adapter()
+    transcriber._duration = lambda _: 40.0
+    transcriber._decode = lambda *args: b'\0' * 32000
+    turns = {'speakerSegments': [{'start': 0.0, 'end': 40.0, 'speaker': 'SPEAKER_00'}]} if guided else None
+
+    result = transcriber.transcribe_file('audio.opus', save_markdown=False, guided_turns=turns)
+
+    assert result['text'] == 'two different as shared knowledge no no thanks'
+    assert 'no no thanks' in ' '.join(cue['text'] for cue in result['captionCues'])
+
+
 def test_guided_turns_without_usable_windows_do_not_load_parakeet(monkeypatch):
     transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-mlx-metal-v1', ffmpeg='ffmpeg')
     transcriber._duration = lambda _: 5.0

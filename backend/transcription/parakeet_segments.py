@@ -9,6 +9,11 @@ SAMPLE_RATE = 16000
 OWNERSHIP_SECONDS = 18.0
 CONTEXT_SECONDS = 0.35
 BOUNDARY_POLICY = 'parakeet-boundaries-v1'
+# Measured with Parakeet v3 (int8) at 18 s borders in five languages: how much later the right
+# window times a word than the left one, and how far apart a word of only one window stands.
+SEAM_REACH_SECONDS = 1.0
+SHARED_EARLIEST, SHARED_USUAL, SHARED_LATEST = -.2, .1, .5
+HEARD_ALONE_SECONDS = .5
 
 
 class InvalidParakeetOutput(ValueError):
@@ -99,12 +104,6 @@ def token_words(tokens: list[dict], *, input_start: float, input_end: float,
     return words
 
 
-def retain_owned(words: list[dict], window: Window) -> list[dict]:
-    return [word for word in words if window.ownership_start <= word['start']
-            and (word['start'] < window.ownership_end
-                 or (window.final and word['start'] == window.ownership_end))]
-
-
 def _key(word: dict) -> str:
     return re.sub(r'[^\w]+', '', word['text'].casefold())
 
@@ -120,6 +119,76 @@ def repair_seam(previous: list[dict], following: list[dict], seam: float) -> lis
                for a, b in zip(left[-length:], right[:length])):
             longest = length
     return following[longest:]
+
+
+def _shared_row(left: list[dict], right: list[dict], seam: float) -> tuple[int, int, int] | None:
+    """Find the longest row of words that both windows heard around their border: (left index, right index, length)."""
+    near_left = [i for i, word in enumerate(left) if abs(word['start'] - seam) <= SEAM_REACH_SECONDS]
+    near_right = [j for j, word in enumerate(right) if abs(word['start'] - seam) <= SEAM_REACH_SECONDS]
+    best = None
+    best_rank = (0, 0.0)
+    for i in near_left:
+        for j in near_right:
+            shifts = []
+            for a, b in zip(left[i:near_left[-1] + 1], right[j:near_right[-1] + 1]):
+                shift = b['start'] - a['start']
+                if not _key(a) or _key(a) != _key(b) or not SHARED_EARLIEST <= shift <= SHARED_LATEST:
+                    break
+                shifts.append(abs(shift - SHARED_USUAL))
+            # Of rows of one length the most usual time difference wins, so a real "yes, yes" stays two words.
+            rank = (len(shifts), -sum(shifts) / len(shifts)) if shifts else (0, 0.0)
+            if rank > best_rank:
+                best, best_rank = (i, j, len(shifts)), rank
+    return best
+
+
+def join_shared(left: list[dict], right: list[dict], seam: float) -> tuple[list[dict], list[dict]] | None:
+    """Join two windows at a word that both heard, or return None when there is none.
+
+    The engine hears too little around a border: it times the last words of a window too
+    early and the first ones of the next too late, and garbles words that are cut off. So
+    the time alone gives a word to both windows, or to none.
+    """
+    row = _shared_row(left, right, seam)
+    if row is None:
+        return None
+    i, j, length = row
+    step = min(range(length), key=lambda n: abs((left[i + n]['start'] + right[j + n]['start']) / 2 - seam))
+    kept, following = left[:i + step + 1], right[j + step + 1:]
+    if not following:
+        return left, []
+    last = kept[-1]
+    # The two clocks differ: the words stay in order, and the kept copy ends where the next word begins.
+    following = [{**word, 'start': max(word['start'], last['start']), 'end': max(word['end'], last['start'])}
+                 for word in following]
+    kept[-1] = {**last, 'end': max(last['start'], min(last['end'], following[0]['start']))}
+    return kept, following
+
+
+def _join_at_border(left: list[dict], right: list[dict], seam: float) -> tuple[list[dict], list[dict]]:
+    """No shared word: each window keeps its side, and a word that only one of them heard stays."""
+    end = sum(word['start'] < seam for word in left)
+    first = start = sum(word['start'] < seam for word in right)
+    while start and (not left or right[start - 1]['start'] - left[-1]['start'] >= HEARD_ALONE_SECONDS):
+        start -= 1
+    if start == first:
+        while end < len(left) and (start == len(right)
+                                   or right[0]['start'] - left[end]['start'] >= HEARD_ALONE_SECONDS):
+            end += 1
+    return left[:end], repair_seam(left[:end], right[start:], seam)
+
+
+def join_windows(heard: list[tuple[Window, list[dict]]]) -> list[dict]:
+    """Join what the engine heard in consecutive windows into one list of words."""
+    result: list[dict] = []
+    left: list[dict] = []
+    for index, (window, words) in enumerate(heard):
+        if index:
+            seam = window.ownership_start
+            left, words = join_shared(left, words, seam) or _join_at_border(left, words, seam)
+            result.extend(left)
+        left = words
+    return result + left
 
 
 def assemble(words: list[dict], duration: float) -> list[dict]:

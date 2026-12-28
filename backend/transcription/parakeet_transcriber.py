@@ -28,7 +28,7 @@ from .captions import (
 )
 from .formatting import build_transcript_markdown
 from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, assemble,
-                                build_caption_words, repair_seam, retain_owned, windows)
+                                build_caption_words, join_shared, join_windows, windows)
 
 
 _CPU_ADAPTER_IDS = frozenset({
@@ -454,6 +454,7 @@ class ParakeetTranscriber(BaseTranscriber):
                 self.load_model()
 
             if guided_turns is None:
+                heard = []
                 for window in windows(duration):
                     pcm = self._decode(
                         decode_audio_path,
@@ -462,16 +463,14 @@ class ParakeetTranscriber(BaseTranscriber):
                     )
                     words = self.adapter.transcribe_window(pcm, input_start=window.input_start,
                                                            input_end=window.input_end)
-                    owned = retain_owned(words, window)
-                    if retained:
-                        owned = repair_seam(retained, owned, window.ownership_start)
-                    retained.extend(owned)
+                    heard.append((window, words))
+                retained = join_windows(heard)
             else:
                 from diarization.guided_transcription import (
                     assign_words_to_speaker_turns,
                 )
 
-                words = []
+                parts = []
                 for window in guided_windows:
                     pcm = self._decode(
                         decode_audio_path,
@@ -483,7 +482,14 @@ class ParakeetTranscriber(BaseTranscriber):
                         input_start=window['audioStart'],
                         input_end=window['audioEnd'],
                     )
-                    words.extend({**word, '_window': window} for word in heard)
+                    # Two windows of one long turn meet inside its speech, like those of the path without speakers.
+                    if parts and window['speaker'] == parts[-1][0]['speaker'] and window['start'] == parts[-1][0]['end']:
+                        joined = join_shared(parts[-1][1], heard, window['start'])
+                        if joined is not None:
+                            parts[-1] = (parts[-1][0], joined[0])
+                            heard = joined[1]
+                    parts.append((window, heard))
+                words = [{**word, '_window': window} for window, heard in parts for word in heard]
                 retained = assign_words_to_speaker_turns(
                     words, [*speaker_segments, *(guided_turns.get('briefSpeakerSegments') or [])])
                 diarization = {

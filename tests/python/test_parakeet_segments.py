@@ -3,7 +3,7 @@ import math
 import pytest
 
 from backend.transcription.parakeet_segments import (
-    InvalidParakeetOutput, assemble, repair_seam, retain_owned, token_words, windows,
+    InvalidParakeetOutput, assemble, join_windows, repair_seam, token_words, windows,
 )
 
 
@@ -22,7 +22,7 @@ def test_offsets_once_and_ownership():
                         segment_end=1.0, starts_only=True)
     assert words[0]['start'] == pytest.approx(17.95)
     assert words[1]['start'] == pytest.approx(18.25)
-    assert [w['text'] for w in retain_owned(words, part)] == ['there']
+    assert [w['text'] for w in join_windows([(list(windows(36))[0], []), (part, words)])] == ['hello', 'there']
 
 
 def test_whitespace_only_token_starts_next_word():
@@ -87,3 +87,60 @@ def test_assemble_and_empty():
                          {'start': 1.5, 'end': 1.8, 'text': 'yes'}]
     with pytest.raises(InvalidParakeetOutput):
         assemble([{'start': 1.1, 'end': 1, 'text': 'bad'}], 2)
+
+
+def _heard(*parts):
+    """Windows of 18 s with the words each one heard, written as 'word@seconds'."""
+    plan = list(windows(18.0 * (len(parts) - 1) + 9))
+    return [(window, [{'start': float(at), 'end': float(at) + .1, 'text': text}
+                      for text, at in (item.rsplit('@', 1) for item in part.split())])
+            for window, part in zip(plan, parts, strict=True)]
+
+
+def _text(*parts):
+    return ' '.join(word['text'] for word in join_windows(_heard(*parts)))
+
+
+@pytest.mark.parametrize('left, right, text', [
+    # The windows time one word a little differently: the cut at 18 s took it twice, or not at all.
+    ('first@17.54 animals.@17.78', 'Animals@18.05 to@18.53', 'first animals. to'),
+    ('we@17.6 agree@18.02 today@18.3', 'agree@17.98 today@18.4', 'we agree today'),
+    # The end of the left window and the start of the right one are often misheard. The shared words tell where.
+    ('as@17.43 well@17.59 as@17.75 shape.@17.83', 'as@17.8 well@17.96 as@18.12 shared@18.28 knowledge@18.68',
+     'as well as shared knowledge'),
+    ('enforcement@17.25 officers@17.57 read@17.97', 'investment@17.65 officers@18.05 were@18.61',
+     'enforcement officers were'),
+    # No shared word: what only one window heard stays, on either side of the border.
+    ('between@16.4 states.@16.9', 'of@17.81 the@17.97 life@18.05', 'between states. of the life'),
+    ('our@17.83 land.@18.07', 'The@18.6 kitchen@18.8', 'our land. The kitchen'),
+    # The right window heard the shared word and nothing else.
+    ('No.@17.41 I@17.73 do@17.81 not@17.97 think.@18.05', 'No.@17.65', 'No. I do not think.'),
+    ('one@17', '', 'one'), ('', 'two@18.2', 'two'), ('', '', ''),
+])
+def test_two_windows_give_each_word_once(left, right, text):
+    assert _text(left, right) == text
+
+
+@pytest.mark.parametrize('left, right, text', [
+    ('Yes,@17.5 yes,@17.9', 'yes,@18.1 that@18.5 is@18.7', 'Yes, yes, that is'),
+    ('no@17.1 no@17.5 no@17.9', 'no@17.8 no@18.15 I@18.6', 'no no no I'),
+    ('Yes.@17.3', 'Yes,@17.9 that@18.3', 'Yes. Yes, that'),
+    ('yes@17.6', 'yes@18.4 yes@18.8', 'yes yes yes'),
+])
+def test_a_word_said_twice_at_a_border_stays_twice(left, right, text):
+    assert _text(left, right) == text
+
+
+def test_joined_words_stay_in_order_and_do_not_overlap():
+    heard = _heard('so@17.6 we@18.1', 'we@17.95 go@18.0 on@18.05 now@18.4')
+    heard[0][1][-1]['end'] = 18.35
+    words = join_windows(heard)
+    assert [w['text'] for w in words] == ['so', 'we', 'go', 'on', 'now']
+    assert all(a['start'] <= b['start'] and a['end'] <= max(a['start'], b['start']) for a, b in zip(words[1:], words[2:]))
+    assert assemble(words, 27)
+    assert heard[1][1][1]['start'] == 18.0      # the words of the engine are not changed
+
+
+def test_a_word_at_the_very_end_of_the_recording_stays():
+    window = list(windows(18))
+    assert join_windows([(window[0], [{'start': 18, 'end': 18, 'text': 'end'}])])[0]['text'] == 'end'
