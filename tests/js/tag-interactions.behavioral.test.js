@@ -125,6 +125,7 @@ test('unsaved scope dates survive tag pills and the tag list toggle', () => {
   loadRendererFunctions(context, [
     ['function renderScopePopover(', '\nfunction toggleChatScopePopover('],
   ]);
+  context.setupChatAnnouncer = () => {};
   for (const name of ['listenForChatModelEvents', 'setupChatSidebarListeners', 'setupChatComposerListeners', 'setupChatScopeListeners', 'setupChatWorkspace']) {
     vm.runInContext(extractTopLevelFunctionSource(source, name), context);
   }
