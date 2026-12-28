@@ -866,7 +866,9 @@ The Linux managed CUDA 12 tree is no longer installed (H-7); Parakeet never shar
 `parakeet-onnx-linux-cpu-v1`, `parakeet-mlx-metal-v1`) from its lock into
 `build/resources/runtimes/parakeet-base/<adapterId>/<lockDigest>` via
 `build/parakeet-base-runtime.js`: hash-pinned wheel downloads, traversal-guarded
-extraction, then the lock's exact tree, size and SHA-256 check. Direct NSIS,
+extraction, then the lock's exact tree, size and SHA-256 check. After that check
+`build/parakeet-base-trim.js` removes the `tests` folders, which only the macOS
+wheels have; the lock still names them, and the package check leaves them out. Direct NSIS,
 Linux and macOS packages ship it at `resourcesPath/runtimes/parakeet-base`; the
 MSIX config replaces `win.extraResources`, so Store builds keep only
 `runtimes/parakeet`. At run time `resolveBundledRuntime` prefers the Store

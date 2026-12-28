@@ -13,7 +13,7 @@
  * Checks:
  *   1. runtimes/parakeet-base/<adapterId>/<lockDigest> exists with no symlinks.
  *   2. Exactly one adapter directory and one digest directory matching the lock.
- *   3. Exact file tree matches the lock (no missing/extra files or dirs, no symlinks).
+ *   3. Exact file tree matches the lock without its test suites (no missing/extra files or dirs, no symlinks).
  *   4. Every regular file matches pinned sizeBytes and SHA-256 (on signed macOS
  *      bundles, Mach-O binaries rewritten by codesign are verified as non-empty
  *      regular non-symlink files with a valid signature while all non-Mach-O files are
@@ -25,6 +25,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { lockOfBundledRuntime } = require('../build/parakeet-base-trim');
 const catalog = require('../src/main/transcription-engine-catalog');
 const {
   BUNDLED_BASE_RUNTIME_SEGMENTS,
@@ -189,7 +190,7 @@ function assertParakeetBaseRuntime(resourcesRoot, {
     fail(`Bundled Parakeet base runtime directory is missing or a symlink: ${runtimeDir}`);
   }
 
-  const expected = expectedRuntimeFiles(resolvedLock);
+  const expected = expectedRuntimeFiles(lockOfBundledRuntime({ ...resolvedLock, wheels: resolvedLock.wheels || [] }));
   if (!Array.isArray(expected) || expected.length === 0) {
     fail(`Parakeet base lock for ${resolvedAdapterId} pins no files.`);
   }

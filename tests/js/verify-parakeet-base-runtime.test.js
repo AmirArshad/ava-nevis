@@ -48,6 +48,21 @@ function writeTree(resourcesRoot, adapterId, digest, entries) {
   return runtimeDir;
 }
 
+test('a package without the test suites of the wheels passes, and one with them fails', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-pb-tests-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const adapterId = 'parakeet-mlx-metal-v1';
+  const shipped = [{ path: 'scipy/__init__.py', content: Buffer.from('x') }];
+  const suite = [{ path: 'scipy/io/tests/data/a.wav', content: Buffer.from('y') }];
+  const check = () => assertParakeetBaseRuntime(root, {
+    platform: 'darwin', arch: 'arm64', adapterId, lock: makeFakeLock(adapterId, [...shipped, ...suite]),
+  });
+  writeTree(root, adapterId, FAKE_DIGEST, shipped);
+  assert.equal(check().fileCount, 1);
+  writeTree(root, adapterId, FAKE_DIGEST, suite);
+  assert.throws(check, /unexpected/);
+});
+
 test('verify-parakeet-base-runtime validates Windows base runtime exact tree, sizes, and SHA-256', (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-pb-win-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

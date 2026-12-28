@@ -31,10 +31,11 @@ function makeTempDir(t) {
 }
 
 // One wheel with two files; `extraEntries` go into the zip but not the lock.
-function makeFixture(dir, { extraEntries = [] } = {}) {
+function makeFixture(dir, { extraEntries = [], pinnedEntries = [] } = {}) {
   const files = [
     { path: 'pkg/__init__.py', bytes: Buffer.from('VALUE = 1\n') },
     { path: 'pkg-1.0.dist-info/METADATA', bytes: Buffer.from('Name: pkg\n') },
+    ...pinnedEntries,
   ];
   const zip = new AdmZip();
   for (const file of [...files, ...extraEntries]) {
@@ -110,6 +111,34 @@ test('replaces a tampered tree and removes stale adapters or digests', async (t)
   assert.equal(downloads.length, 2);
   assert.equal(fs.readFileSync(path.join(result.dir, 'pkg', '__init__.py'), 'utf8'), 'VALUE = 1\n');
   assert.deepEqual(fs.readdirSync(parakeetBaseRuntimeRoot(buildDir)), [ADAPTER_ID]);
+});
+
+test('leaves the test suites of a wheel out, and replaces a tree that still has them', async (t) => {
+  const buildDir = makeTempDir(t);
+  const { lock, downloads, downloadFile } = makeFixture(makeTempDir(t), {
+    pinnedEntries: ['pkg/tests/data/a.wav', 'pkg/sub/__init__.py', 'pkg/sub/tests/test_b.py', 'pkg/testing/tests.py']
+      .map((name) => ({ path: name, bytes: Buffer.from(name) })),
+  });
+  const stage = () => stageParakeetBaseRuntime({ buildDir, lock, adapterId: ADAPTER_ID, downloadFile, log: () => {} });
+
+  const { dir, fileCount } = await stage();
+  assert.equal(fileCount, 4);
+  assert.equal(fs.existsSync(path.join(dir, 'pkg', 'tests')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'pkg', 'sub', 'tests')), false);
+  assert.equal(fs.existsSync(path.join(dir, 'pkg', 'testing', 'tests.py')), true);
+  assert.equal((await stage()).reused, true);
+
+  fs.mkdirSync(path.join(dir, 'pkg', 'tests', 'data'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'pkg', 'tests', 'data', 'a.wav'), 'pkg/tests/data/a.wav');
+  assert.equal((await stage()).reused, false);
+  assert.equal(downloads.length, 2);
+  assert.equal(fs.existsSync(path.join(dir, 'pkg', 'tests')), false);
+});
+
+test('refuses a wheel whose test file differs from the lock', async (t) => {
+  const { lock, downloadFile } = makeFixture(makeTempDir(t), { pinnedEntries: [{ path: 'pkg/tests/a.py', bytes: Buffer.from('a') }] });
+  lock.wheels[0].extractedFiles.at(-1).sha256 = 'b'.repeat(64);
+  await assert.rejects(stageParakeetBaseRuntime({ buildDir: makeTempDir(t), lock, adapterId: ADAPTER_ID, downloadFile, log: () => {} }));
 });
 
 test('refuses a wheel that extracts files outside the lock', async (t) => {
