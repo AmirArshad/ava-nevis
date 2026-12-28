@@ -13,6 +13,7 @@ import re
 import subprocess
 import unicodedata
 import wave
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
@@ -31,9 +32,11 @@ from .qwen3_asr_chunking import (
     DEFAULT_MAX_CHUNK_SEC,
     DEFAULT_OVERLAP_SEC,
     HARD_MAX_CHUNK_SEC,
+    Qwen3AsrChunkingError,
     SAMPLE_RATE,
     cleanup_jailed_temp_dir,
     create_jailed_temp_dir,
+    decode_wav_chunk,
     iter_audio_chunks,
     plan_audio_chunks,
     run_program,
@@ -520,13 +523,83 @@ def _normalize_word_token(word: str) -> str:
     return re.sub(r"^[^\w\u0600-\u06FF]+|[^\w\u0600-\u06FF]+$", "", word.lower())
 
 
+# Chinese, Japanese and Thai, which are written without spaces.
+_NO_SPACE_SCRIPT_RE = re.compile(
+    "[\u0e00-\u0e7f\u3005-\u3007\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff]+")
+_MAX_SHARED_WORDS = 6
+# A single shared character is left: too many different words begin with it. Half a second holds fewer than 12.
+_MIN_SHARED_CHARS = 2
+_MAX_SHARED_CHARS = 12
+
+
+def _spoken_chars(text: str) -> List[Tuple[int, str]]:
+    """The characters that are spoken, each with its place in the text."""
+    return [(at, char.lower()) for at, char in enumerate(text) if unicodedata.category(char)[0] in "LMN"]
+
+
+def _find_shared_words(before: str, after: str) -> Optional[Tuple[List[str], str]]:
+    """Return the words that end one text and begin the next, and the rest of the next text."""
+    words = after.split()
+    left = [_normalize_word_token(word) for word in before.split()]
+    right = [_normalize_word_token(word) for word in words]
+    for count in range(min(len(left), len(right), _MAX_SHARED_WORDS), 0, -1):
+        if left[-count:] == right[:count] and any(right[:count]):
+            return right[:count], " ".join(words[count:])
+    return None
+
+
+def _find_shared_chars(before: str, after: str) -> Optional[Tuple[List[str], str]]:
+    """The same for scripts without spaces, by characters."""
+    left = [char for _, char in _spoken_chars(before)]
+    places = _spoken_chars(after)
+    right = [char for _, char in places]
+    for count in range(min(len(left), len(right), _MAX_SHARED_CHARS), _MIN_SHARED_CHARS - 1, -1):
+        shared = right[:count]
+        # A mark belongs to the letter before it, so the text is not divided there.
+        splits_letter = any(unicodedata.category(char) == "Mn" for char in (shared[0], *right[count:count + 1]))
+        if left[-count:] == shared and not splits_letter and _NO_SPACE_SCRIPT_RE.fullmatch("".join(shared)):
+            rest = after[places[count - 1][0] + 1:]
+            while rest and (rest[0].isspace() or unicodedata.category(rest[0]) in ("Po", "Pd", "Pe", "Pf")):
+                rest = rest[1:]
+            return shared, rest
+    return None
+
+
+def _count_repeats(units: Sequence[str], shared: List[str]) -> int:
+    """How often ``shared`` stands in a row at the start of ``units``."""
+    size = len(shared)
+    count = 0
+    while list(units[count * size:(count + 1) * size]) == shared:
+        count += 1
+    return count
+
+
+def _is_heard_too_often(before: str, after: str, shared: List[str], *, by_chars: bool, heard: str) -> bool:
+    """Whether the two texts have the shared words more often in a row than the model hears them across the border."""
+    def split(text: str) -> List[str]:
+        if by_chars:
+            return [char for _, char in _spoken_chars(text)]
+        return [word for word in map(_normalize_word_token, text.split()) if word]
+
+    in_texts = _count_repeats(split(before)[::-1], shared[::-1]) + _count_repeats(split(after), shared)
+    units = split(heard)
+    # Heard in other words, the shared audio stays the likely reason. When nothing is heard, the text stays.
+    in_audio = max((_count_repeats(units[at:], shared) for at in range(len(units))), default=in_texts)
+    return in_texts > max(1, in_audio)
+
+
 def deduplicate_overlap_segments(
     existing: List[Dict[str, Any]],
     incoming: Sequence[Dict[str, Any]],
     *,
     overlap_window_sec: float = 1.5,
+    hear_border: Optional[Callable[[], str]] = None,
 ) -> List[Dict[str, Any]]:
-    """Trim or drop small duplicated boundary overlap between consecutive chunks."""
+    """Trim or drop small duplicated boundary overlap between consecutive chunks.
+
+    ``hear_border`` transcribes the seconds around the border. It is asked only when both sides have the same words
+    there, because the texts alone do not tell a word in the shared audio from one that was said twice.
+    """
     if not incoming:
         return existing
 
@@ -537,21 +610,15 @@ def deduplicate_overlap_segments(
             prev = merged[-1]
             # Only check boundary overlap when timestamps are close or overlapping.
             if current["start"] <= prev["end"] + overlap_window_sec:
-                prev_words = prev["text"].split()
-                curr_words = current["text"].split()
-                prev_norm = [_normalize_word_token(w) for w in prev_words]
-                curr_norm = [_normalize_word_token(w) for w in curr_words]
-                max_k = min(len(prev_norm), len(curr_norm), 6)
-                overlap_k = 0
-                for k in range(max_k, 0, -1):
-                    if prev_norm[-k:] == curr_norm[:k] and any(curr_norm[:k]):
-                        overlap_k = k
-                        break
-                if overlap_k > 0:
-                    remaining_words = curr_words[overlap_k:]
-                    if not remaining_words:
+                found = _find_shared_words(prev["text"], current["text"])
+                by_chars = found is None
+                if by_chars:
+                    found = _find_shared_chars(prev["text"], current["text"])
+                if found and (hear_border is None or _is_heard_too_often(
+                        prev["text"], current["text"], found[0], by_chars=by_chars, heard=hear_border())):
+                    if not found[1]:
                         continue
-                    current["text"] = " ".join(remaining_words).strip()
+                    current["text"] = found[1]
                     current["start"] = round(max(current["start"], prev["end"]), 3)
                     if current["end"] < current["start"]:
                         current["end"] = current["start"]
@@ -606,6 +673,8 @@ def _write_silent_wav(path: Path, *, duration_sec: float = 1.0, sample_rate: int
 
 # 10 ms at 16 kHz. CrispASR fails on less, and no word fits in it.
 _MIN_CHUNK_FRAMES = 160
+# On each side of a border that is heard again: enough for the words around it, and quick.
+_BORDER_CONTEXT_SEC = 3.0
 
 
 class Qwen3AsrTranscriber(BaseTranscriber):
@@ -823,6 +892,33 @@ class Qwen3AsrTranscriber(BaseTranscriber):
             chunk_duration_sec=chunk.duration_sec,
         )
 
+    def _hear_border(
+        self, plan: AudioChunkPlan, chunk: AudioChunk, border_sec: float, *, language: str, context_terms: str,
+    ) -> str:
+        """Transcribe the seconds around the border before ``chunk`` in one piece.
+
+        Both chunks have their text already, so a failure here does not end the job: ``""`` keeps all of it.
+        """
+        start = max(0.0, border_sec - _BORDER_CONTEXT_SEC)
+        end = min(plan.duration_sec, border_sec + _BORDER_CONTEXT_SEC)
+        wav_path = plan.temp_dir / "border.wav"
+        output_prefix = plan.temp_dir / "border"
+        try:
+            decode_wav_chunk(plan.source_path, wav_path, ffmpeg_path=plan.ffmpeg_path, start_sec=start,
+                             duration_sec=end - start, cancel_check=self._check_cancelled)
+            segments, _ = self._run_chunk(
+                AudioChunk(chunk.index, str(wav_path), start, end, end - start),
+                output_prefix=output_prefix, language=language, context_terms=context_terms)
+        except (Qwen3AsrChunkingError, Qwen3AsrProcessError):
+            return ""
+        finally:
+            for path in (wav_path, Path(f"{output_prefix}.json")):
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return " ".join(segment["text"] for segment in segments)
+
     def _write_captions_sidecar(
         self,
         *,
@@ -916,7 +1012,10 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                     total_duration_sec=duration,
                 )
                 if previous_chunk_end is not None and chunk.start_sec < previous_chunk_end:
-                    all_segments = deduplicate_overlap_segments(all_segments, shifted)
+                    all_segments = deduplicate_overlap_segments(
+                        all_segments, shifted, hear_border=partial(
+                            self._hear_border, plan, chunk, (chunk.start_sec + previous_chunk_end) / 2,
+                            language=effective_lang_hint, context_terms=effective_context))
                 else:
                     all_segments.extend(shifted)
                 previous_chunk_end = chunk.end_sec

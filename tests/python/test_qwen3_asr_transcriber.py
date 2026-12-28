@@ -209,6 +209,75 @@ def test_offset_and_deduplicate_overlap_segments():
     assert merged[1]["start"] >= merged[0]["end"]
 
 
+def _join_at_border(before, after, heard=None):
+    """Joins the texts of two chunks that share half a second. ``heard`` is what the model hears around the border."""
+    segments = [{"start": 0.0, "end": 28.0, "text": before}]
+    incoming = [{"start": 27.5, "end": 55.0, "text": after}]
+    merged = deduplicate_overlap_segments(segments, incoming, hear_border=lambda: heard)
+    return [seg["text"] for seg in merged]
+
+
+@pytest.mark.parametrize("before, after, heard, expected", [
+    # Chinese, Japanese and Thai have no spaces. The full stop at a cut comes from the model.
+    ("虚拟实地考察是高科技。", "科技的解决方案", "考察是高科技的解决方案", "的解决方案"),
+    ("泳いで戻るのは難しくありません。", "ありません。宇宙にある", "難しくありません。", "宇宙にある"),
+    ("ยังมีซากของป่า", "ของป่าใหญ่ที่หลงเหลืออยู่", "ซากของป่าใหญ่", "ใหญ่ที่หลงเหลืออยู่"),
+    ("他喜欢喝咖啡。", "咖啡，咖啡已经没有了", "他喜欢喝咖啡，咖啡已经没有了", "咖啡已经没有了"),
+    ("the soup was good. Good.", "Good cooks are rare", "The soup was good. Good cooks", "cooks are rare"),
+])
+def test_a_word_that_two_chunks_share_stands_once(before, after, heard, expected):
+    assert _join_at_border(before, after, heard) == [before, expected]
+
+
+@pytest.mark.parametrize("before, after, heard", [
+    ("请把书给老师。", "老师会看的", "请把书给老师，老师会看的"),
+    ("次に会うのは京都", "京都の冬は寒いです", "会うのは京都。京都の冬は"),
+    ("She wants to know when.", "When does the train leave?", "to know when. When does the train"),
+    # One character says too little, and a Thai word must not lose its first letter and keep the sign above it.
+    ("路过多数偏。", "偏僻的边缘地区", "多数偏僻的边缘"),
+    ("เขามาที", "มาที่บ้าน", "เขามาที่บ้าน"),
+    # Without an answer nothing says that the word was only heard twice.
+    ("虚拟实地考察是高科技。", "科技的解决方案", ""),
+])
+def test_a_word_that_was_said_twice_or_is_in_doubt_stays(before, after, heard):
+    assert _join_at_border(before, after, heard) == [before, after]
+
+
+def test_the_border_is_heard_again_only_when_both_chunks_have_the_same_words_there(tmp_path, monkeypatch):
+    def run(second_text, error=None):
+        transcriber = Qwen3AsrTranscriber(runtime_bin="runtime", model_path="model", language="zh")
+        transcriber._loaded = True
+        audio = _write_pcm_wav(tmp_path / "long.wav", duration_sec=50.0)
+        monkeypatch.setattr("backend.transcription.qwen3_asr_chunking.detect_silences", lambda *args, **kwargs: [])
+        monkeypatch.setattr("backend.transcription.qwen3_asr_chunking.resolve_ffmpeg_path", lambda path: "ffmpeg")
+
+        def decode(source, target, *, start_sec=None, duration_sec=None, **kwargs):
+            return _write_pcm_wav(Path(target), duration_sec=duration_sec)
+
+        monkeypatch.setattr("backend.transcription.qwen3_asr_chunking.decode_wav_chunk", decode)
+        monkeypatch.setattr(transcriber_mod, "decode_wav_chunk", decode)
+        spans, texts = [], {0.0: "他说很重要", 27.5: second_text}
+
+        def run_chunk(chunk, **kwargs):
+            assert Path(chunk.path).is_file()
+            spans.append((chunk.start_sec, chunk.end_sec))
+            if error and len(spans) == 3:
+                raise error
+            return [{"start": 0.0, "end": chunk.duration_sec, "text": texts.get(chunk.start_sec, "他说很重要的事情")}], "zh"
+
+        monkeypatch.setattr(transcriber, "_run_chunk", run_chunk)
+        progress = []
+        result = transcriber.transcribe_file(str(audio), save_markdown=False, progress_callback=lambda *a: progress.append(a[:2]))
+        return spans, [seg["text"] for seg in result["segments"]], progress
+
+    assert run("重要的事情") == ([(0.0, 28.0), (27.5, 50.0), (24.75, 30.75)], ["他说很重要", "的事情"], [(0, 2), (1, 2), (2, 2)])
+    assert run("别的事情") == ([(0.0, 28.0), (27.5, 50.0)], ["他说很重要", "别的事情"], [(0, 2), (1, 2), (2, 2)])
+    # The transcript is already there, so a failure of this extra step loses nothing. A cancel still ends the job.
+    assert run("重要的事情", Qwen3AsrProcessError("failed"))[1] == ["他说很重要", "重要的事情"]
+    with pytest.raises(Qwen3AsrCancelledError):
+        run("重要的事情", Qwen3AsrCancelledError("Transcription cancelled."))
+
+
 def test_aggregate_detected_language_duration_weighted():
     assert aggregate_detected_language([("en", 4.0), ("fa", 26.0), ("fa", 20.0)]) == "fa"
     assert aggregate_detected_language([("auto", 30.0), (None, 10.0)]) is None
