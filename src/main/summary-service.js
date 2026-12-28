@@ -72,7 +72,7 @@ async function writeSpeakerNamesFile({ speakerNames, dir, fsModule, pathModule: 
     return filePath;
   } catch {
     // A summary without the names would look finished and be wrong.
-    throw new Error('Could not hand the speaker names to this summary. Check free disk space and try again.');
+    throw new Error('Could not save the speaker names for this summary. Check free disk space and try again.');
   }
 }
 

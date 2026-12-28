@@ -43,7 +43,7 @@ const { TRANSCRIPT_CHANGED } = require('./transcript-replacement');
 
 // The Python job puts this code first when CrispASR did not use the graphics card it was asked to use.
 const GPU_NOT_USED_RE = /^ERROR: QWEN3_ASR_GPU_UNAVAILABLE\b/m;
-const GPU_NOT_USED_MESSAGE = 'Qwen3-ASR could not use the graphics card (GPU), and it does not switch to the processor on its own. Restart the computer, then try again.';
+const GPU_NOT_USED_MESSAGE = 'Qwen3-ASR could not use the graphics card (GPU) and does not switch to the processor on its own. Restart the computer, then try again.';
 
 function createQwen3AsrJob(context) {
   const {

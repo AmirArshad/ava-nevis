@@ -196,7 +196,7 @@ test('a recording without its end says what is missing and what is there, and sa
   const failure = { code: 'END_MISSING', message: 'x' };
   const row = one({ captures: [capture('recoverable', 'a', { missingEnd, failure })] });
   assert.deepEqual(said(row), ['The end of an interrupted recording is missing',
-    'The last 12 seconds of this recording are missing. 1 hour 1 minute 1 second of audio can be saved to History, with silence for the missing part. The raw files stay until the save has succeeded.']);
+    'The last 12 seconds of this recording are missing. 1 hour 1 minute 1 second of audio can be saved to History, with silence for the missing part. Its files are kept until the recording is saved.']);
   assert.deepEqual([row.recover.label, row.recover.captureName, row.recover.acceptMissingEnd, row.failure], ['Save what is there', 'a.capture', 'mic:1', null]);
   assert.match(row.recover.name, /^Save what is there of the recording started/);
   const changed = one({ captures: [capture('recoverable', 'a', { missingEnd, failure: { code: 'END_MISSING_CHANGED', message: 'x' } })] });

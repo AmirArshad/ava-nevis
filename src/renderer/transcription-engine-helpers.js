@@ -1209,7 +1209,7 @@
         `Runtime download: ${formatDownloadTotal(status.repairFacts) || 'size unavailable'}`,
         ...parts.flatMap((part) => part.lines.map((line) => `${line.text}${line.code}`)),
         '',
-        'The model is kept. If one of its files is damaged, that file is downloaded again too.',
+        'The model is kept. A damaged model file is downloaded again too.',
         'Audio stays on this device.',
         'You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.',
       ].join('\n');

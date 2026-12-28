@@ -24,8 +24,8 @@
     RECOVERY_UNAVAILABLE: 'Recovering does not work right now. The audio is kept. Restart AvaNevis, then try again.',
     QUIT_IN_PROGRESS: 'AvaNevis is closing. The audio is kept and can be recovered after the next start.',
     DISCOVERY_FAILED: 'AvaNevis could not look for this recording. Its files are kept. Try again.',
-    END_MISSING: 'More than 5 seconds are missing at the end, so nothing was saved yet. Needs attention in History says how much, and can save the rest.',
-    END_MISSING_CHANGED: 'What is missing is not the same any more, so nothing was saved. Read what is missing now, then choose again.',
+    END_MISSING: 'More than 5 seconds are missing at the end, so nothing was saved yet. Open Needs attention in History to see how much and save the rest.',
+    END_MISSING_CHANGED: 'What is missing has changed, so nothing was saved. Check what is missing now, then choose again.',
     SCAN_IMPORT_FAILED: 'The audio is recovered and kept, but it is not in History yet. Refresh History to add it.',
   };
   const RECOVERY_FAILURE_TEXTS = [
@@ -107,7 +107,7 @@
         // The row says itself what is missing.
         if (failure?.code === 'END_MISSING') failure = null;
         return row(kind, folderName, 'The end of an interrupted recording is missing',
-          `${describeMissingEnd(capture.missingEnd)} The raw files stay until the save has succeeded.`,
+          `${describeMissingEnd(capture.missingEnd)} Its files are kept until the recording is saved.`,
           { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });
       }
       return row(kind, folderName, 'A recording was cut off before it was saved',

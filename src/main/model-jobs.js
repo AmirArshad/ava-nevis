@@ -21,7 +21,7 @@ const END_TIMEOUT_MS = 8000;
 const POLL_MS = 100;
 
 function stillRunningError() {
-  const error = new Error('A model from before the last start of AvaNevis is still running and could not be ended. Restart the computer, then try again.');
+  const error = new Error('A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then try again.');
   error.code = 'MODEL_JOB_STILL_RUNNING';
   return error;
 }

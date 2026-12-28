@@ -57,8 +57,8 @@ test('every text that main throws gets the sentence of its code, because the cod
 });
 
 test('a model of an earlier start that could not be ended is named', () => {
-  const expected = 'Transcription failed. A model from before the last start of AvaNevis is still running and could not be ended. Restart the computer, then retry the transcription.';
-  for (const error of ['MODEL_JOB_STILL_RUNNING', received('A model from before the last start of AvaNevis is still running and could not be ended. Restart the computer, then try again.')]) {
+  const expected = 'Transcription failed. A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then retry the transcription.';
+  for (const error of ['MODEL_JOB_STILL_RUNNING', received('A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then try again.')]) {
     assert.equal(describeTranscriptionError(error).message, expected);
   }
 });
@@ -130,7 +130,7 @@ test('a GPU that could not be used is explained for the computer at hand, whethe
     for (const [error, expected] of [
       ['PARAKEET_GPU_UNAVAILABLE', forParakeet], ['The Parakeet GPU is unavailable for this attempt.', forParakeet],
       ['QWEN3_ASR_GPU_UNAVAILABLE', forQwen],
-      ['Qwen3-ASR could not use the graphics card (GPU), and it does not switch to the processor on its own. Restart the computer, then try again.', forQwen],
+      ['Qwen3-ASR could not use the graphics card (GPU) and does not switch to the processor on its own. Restart the computer, then try again.', forQwen],
       ['Qwen3-ASR Metal acceleration is only available on Apple Silicon macOS.', forQwen],
     ]) {
       const view = describeTranscriptionError(received(error), { platform });
