@@ -15,7 +15,6 @@ function createFactsToggle(className, nameClassName) {
   const caret = document.createElement('span');
   caret.className = 'recording-engine-caret';
   caret.setAttribute('aria-hidden', 'true');
-  caret.textContent = '▾';
   button.append(name, caret);
   return { button, name };
 }

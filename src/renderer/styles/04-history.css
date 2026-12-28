@@ -875,7 +875,7 @@
   box-shadow: var(--focus-ring);
 }
 
-/* A thin arrow in place of the character, as wide in every font. */
+/* A thin arrow, drawn, so that no font changes it. */
 :is(.recording-engine-caret, .recording-tag-caret) {
   flex: none;
   box-sizing: border-box;
@@ -884,7 +884,6 @@
   margin: 0 2px 3px;
   border: solid currentColor;
   border-width: 0 1.25px 1.25px 0;
-  font-size: 0;
   transform: rotate(45deg);
 }
 

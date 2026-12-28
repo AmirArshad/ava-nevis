@@ -196,8 +196,7 @@ test('buttons are regular and the main one semibold, and no words are smaller th
   assert.equal(getStyle(el('button', { id: 'mic-preflight-btn', classes: ['btn', 'btn-secondary'] }))['font-weight'], '400');
   assert.deepEqual(type(el('button', { classes: ['dev-console-toggle'] })), ['12.5px', '400']);
   const words = readStyles().replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{[^{}]*?font(?:-size)?:\s*(?:\d{3} )?(\d+(?:\.\d+)?)px/g);
-  // The arrow of the tag button is a sign, not a word.
-  const small = [...words].filter(([, selector, size]) => Number(size) < 11 && !selector.includes('.recording-tag-caret'));
+  const small = [...words].filter(([, , size]) => Number(size) < 11);
   assert.deepEqual(small.map(([, selector, size]) => `${selector.trim()} ${size}px`), []);
 });
 
