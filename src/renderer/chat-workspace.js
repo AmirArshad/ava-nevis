@@ -209,50 +209,142 @@ function renderScopePopover(focusedTag) {
     if (focusedTag !== undefined) focusTarget?.focus({ preventScroll: true });
   }
 
-  if (listEl) {
-    clearElement(listEl);
-    const filterTerm = chatState.scopeFilter.trim().toLowerCase();
-    const visible = filterTerm
-      ? meetings.filter((m) => String(m.title || '').toLowerCase().includes(filterTerm))
-      : meetings;
-    if (!visible.length) {
-      setPlaceholder(listEl, 'No matching recordings');
-    } else {
-      const selectedSet = new Set(Array.isArray(draft.meetingIds) ? draft.meetingIds.map(String) : []);
-      for (const m of visible) {
-        const label = document.createElement('label');
-        label.className = 'chat-scope-meeting-option';
-        const cb = document.createElement('input');
-        cb.type = 'checkbox';
-        cb.checked = selectedSet.has(String(m.id));
-        cb.addEventListener('change', () => {
-          const nextIds = new Set(Array.isArray(chatState.scopeDraft.meetingIds) ? chatState.scopeDraft.meetingIds : []);
-          if (cb.checked) nextIds.add(String(m.id));
-          else nextIds.delete(String(m.id));
-          chatState.scopeDraft.meetingIds = [...nextIds];
-        });
-        const titleText = m.title || 'Untitled recording';
-        const span = document.createElement('span');
-        span.className = 'chat-scope-meeting-title';
-        span.setAttribute('dir', 'auto');
-        span.textContent = titleText;
-        span.title = titleText;
-        label.append(cb, span);
-        const shortDate = formatScopeMeetingDate(m.date);
-        if (shortDate) {
-          const dateEl = document.createElement('span');
-          dateEl.className = 'chat-scope-meeting-date';
-          dateEl.textContent = shortDate;
-          const fullDate = formatScopeMeetingDateTooltip(m.date);
-          if (fullDate) {
-            dateEl.title = fullDate;
-          }
-          label.appendChild(dateEl);
-        }
-        listEl.appendChild(label);
-      }
-    }
+  if (listEl) renderScopeRecordings(listEl, draft);
+}
+
+/** What a deleted recording is called: the title that Recently Deleted still has, else a number of its own. */
+function describeDeletedScopeRecording(id) {
+  const { reply } = recentlyDeleted;
+  const entry = window.recentlyDeletedHelpers.isList(reply) ? reply.entries.find((item) => String(item.recordingId) === id) : null;
+  const title = String(entry?.title || '').trim();
+  if (title) return { title, button: `Remove "${title}" from chat`, isTitleKnown: true };
+  const numbers = chatState.scopeDeletedNumbers;
+  if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
+  return { title: `Deleted recording ${numbers.get(id)}`, button: `Remove deleted recording ${numbers.get(id)} from chat`, isTitleKnown: false };
+}
+
+function createDeletedScopeRow(id) {
+  const { title, button, isTitleKnown } = describeDeletedScopeRecording(id);
+  const row = document.createElement('div');
+  row.className = 'chat-scope-meeting-option is-deleted';
+  const name = document.createElement('span');
+  name.className = 'chat-scope-meeting-title';
+  name.setAttribute('dir', 'auto');
+  name.textContent = title;
+  name.title = title;
+  row.append(name);
+  if (isTitleKnown) {
+    const state = document.createElement('span');
+    state.className = 'chat-scope-meeting-date';
+    state.textContent = 'Deleted';
+    row.append(state);
   }
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'btn btn-secondary btn-small chat-scope-remove-btn';
+  remove.textContent = 'Remove';
+  remove.setAttribute('aria-label', button);
+  remove.dataset.meetingId = id;
+  remove.addEventListener('click', () => removeDeletedScopeRecording(id));
+  row.append(remove);
+  return row;
+}
+
+/** Takes a deleted recording out of the open choice. "Apply scope" saves it, as every other change there. */
+function removeDeletedScopeRecording(id) {
+  if (!chatState.scopeDraft) return;
+  const listEl = document.getElementById('chat-scope-meetings-list');
+  const buttons = () => listEl.querySelectorAll('.chat-scope-remove-btn');
+  const index = listDeletedScopeIds(chatState.scopeDraft, getMeetingsMapById()).indexOf(id);
+  chatState.scopeDraft.meetingIds = chatState.scopeDraft.meetingIds.filter((item) => String(item) !== id);
+  renderScopePopover();
+  const left = buttons();
+  (left[index] || left[index - 1] || document.getElementById('chat-scope-meeting-filter'))?.focus();
+  const live = document.querySelector('#chat-scope-popover .chat-scope-live');
+  if (live) live.textContent = 'Removed from selection';
+}
+
+/** The recordings to choose from. Chosen ones that were deleted stand first, also during a search. */
+function renderScopeRecordings(listEl, draft) {
+  const popover = document.getElementById('chat-scope-popover');
+  let live = popover?.querySelector('.chat-scope-live');
+  if (popover && !live) {
+    live = document.createElement('p');
+    live.className = 'sr-only chat-scope-live';
+    live.setAttribute('role', 'status');
+    popover.append(live);
+  }
+  if (live) live.textContent = '';
+  const focusedId = listEl.contains(document.activeElement) ? document.activeElement.dataset.meetingId : undefined;
+  const { scrollTop } = listEl;
+  clearElement(listEl);
+  const deletedIds = chatState.recordingsKnown ? listDeletedScopeIds(draft, getMeetingsMapById()) : [];
+  listEl.append(...deletedIds.map(createDeletedScopeRow));
+  const filterTerm = chatState.scopeFilter.trim().toLowerCase();
+  const visible = filterTerm
+    ? meetings.filter((m) => String(m.title || '').toLowerCase().includes(filterTerm))
+    : meetings;
+  if (!visible.length) {
+    const note = document.createElement('p');
+    note.className = 'placeholder';
+    note.textContent = 'No matching recordings';
+    listEl.append(note);
+  }
+  const selectedSet = new Set(Array.isArray(draft.meetingIds) ? draft.meetingIds.map(String) : []);
+  listEl.append(...visible.map((m) => createScopeRecordingRow(m, selectedSet.has(String(m.id)))));
+  if (focusedId === undefined) return;
+  // The row with the keyboard was drawn again, also when its recording was deleted or restored meanwhile.
+  [...listEl.querySelectorAll('input, button')].find((control) => control.dataset.meetingId === focusedId)?.focus({ preventScroll: true });
+  listEl.scrollTop = scrollTop;
+}
+
+/** One recording of the library with its tick box. */
+function createScopeRecordingRow(m, isChosen) {
+  const label = document.createElement('label');
+  label.className = 'chat-scope-meeting-option';
+  const cb = document.createElement('input');
+  cb.type = 'checkbox';
+  cb.checked = isChosen;
+  cb.dataset.meetingId = String(m.id);
+  cb.addEventListener('change', () => {
+    const nextIds = new Set(Array.isArray(chatState.scopeDraft.meetingIds) ? chatState.scopeDraft.meetingIds : []);
+    if (cb.checked) nextIds.add(String(m.id));
+    else nextIds.delete(String(m.id));
+    chatState.scopeDraft.meetingIds = [...nextIds];
+  });
+  const titleText = m.title || 'Untitled recording';
+  const span = document.createElement('span');
+  span.className = 'chat-scope-meeting-title';
+  span.setAttribute('dir', 'auto');
+  span.textContent = titleText;
+  span.title = titleText;
+  label.append(cb, span);
+  const shortDate = formatScopeMeetingDate(m.date);
+  if (shortDate) {
+    const dateEl = document.createElement('span');
+    dateEl.className = 'chat-scope-meeting-date';
+    dateEl.textContent = shortDate;
+    const fullDate = formatScopeMeetingDateTooltip(m.date);
+    if (fullDate) {
+      dateEl.title = fullDate;
+    }
+    label.appendChild(dateEl);
+  }
+  return label;
+}
+
+/**
+ * After the list of recordings was read, or could not be. Chat is only drawn again when recordings came or went,
+ * so a chosen one is called deleted, and one that is restored counts again.
+ */
+function noteRecordingsForChat(isKnown) {
+  const key = isKnown ? meetings.map((meeting) => meeting.id).join('\n') : '';
+  if (chatState.recordingsKnown === isKnown && chatState.recordingsKey === key) return;
+  chatState.recordingsKnown = isKnown;
+  chatState.recordingsKey = key;
+  renderChatThreadSidebar();
+  renderChatOnboardingAndComposer();
+  if (chatState.popoverOpen) renderScopePopover();
 }
 
 async function applyChatScope(nextScope) {
@@ -306,6 +398,7 @@ function toggleChatScopePopover(forceOpen = null) {
       ? 'selected_meetings'
       : (cur.type === 'none' ? 'none' : 'all');
     chatState.showAllScopeTags = false;
+    chatState.scopeDeletedNumbers.clear();
     chatState.scopeDraft = curType === 'none'
       ? { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] }
       : {

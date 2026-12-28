@@ -299,6 +299,7 @@ const {
   formatAssistantAnswerCopyText,
   formatAssistantTurnMeta,
   formatChatScopeLabel,
+  listDeletedScopeIds,
   formatScopeMeetingDate,
   formatScopeMeetingDateTooltip,
   groupThreadsByRecency,

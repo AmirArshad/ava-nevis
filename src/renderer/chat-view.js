@@ -22,6 +22,11 @@ const chatState = {
   threadFilter: '',
   scopeFilter: '',
   scopeDraft: null,
+  // The numbers of deleted recordings without a title. They stay while the scope window is open.
+  scopeDeletedNumbers: new Map(),
+  // Whether the last read of the list of recordings worked. Before that nothing says that a recording is deleted.
+  recordingsKnown: false,
+  recordingsKey: '',
   showAllScopeTags: false,
   popoverOpen: false,
   navigation: 0,
@@ -268,6 +273,7 @@ function renderChatOnboardingAndComposer() {
     currentScope,
     getMeetingsMapById(),
     (slug) => getTagMeta(slug)?.label || slug,
+    { isListKnown: chatState.recordingsKnown },
   );
   if (headerTitle) {
     headerTitle.setAttribute('dir', 'auto');
@@ -563,6 +569,7 @@ function renderChatThreadSidebar() {
         thread.scope,
         meetingsById,
         (slug) => getTagMeta(slug)?.label || slug,
+        { isListKnown: chatState.recordingsKnown },
       );
 
       selectBtn.append(titleEl, scopeEl);

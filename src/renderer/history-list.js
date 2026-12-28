@@ -447,6 +447,7 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
       meetings = loadedMeetings;
       dropUnlistedChecks();
       if (typeof noteHistoryForRecentlyDeleted === 'function') noteHistoryForRecentlyDeleted();
+      if (typeof noteRecordingsForChat === 'function') noteRecordingsForChat(true);
       if (meetingSearchQueryNormalized) {
         void runHistorySearch(meetingSearchQuery);
       } else {
@@ -461,6 +462,7 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
       console.error('Failed to load meeting history:', error);
       setPlaceholder(meetingList, 'Could not load recordings. Refresh to try again.');
       renderActivityList();
+      if (typeof noteRecordingsForChat === 'function') noteRecordingsForChat(false);
     }
     return outcome;
   })();

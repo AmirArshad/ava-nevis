@@ -271,6 +271,87 @@ test('the scope window and the chat list say what is chosen, and Apply gives the
   }
 });
 
+/** Chat about four recordings, of which only 7 is there. `reply` is what Recently Deleted holds. */
+async function openChatWithDeleted({ reply = null } = {}) {
+  let list = async () => [{ id: '7', title: 'Standup' }, { id: '8', title: 'Lunch' }];
+  const scope = { ...ALL, type: 'selected_meetings', meetingIds: ['gone', '7', 'lost', 'kept'] };
+  const view = openChat({ meetings: [], threads: [thread('a', { scope })], electronAPI: { listMeetings: () => list() } });
+  const { page, byId, run, set, document } = view;
+  byId('chat-scope-popover').append(byId('chat-scope-meeting-filter'), byId('chat-scope-meetings-list'));
+  document.querySelector = (selector) => (selector.startsWith('#chat-scope-popover ')
+    ? byId('chat-scope-popover').querySelector(selector.split(' ').at(-1)) : document.body.querySelector(selector));
+  page.renderMeetingList = () => {};
+  page.renderActivityList = () => {};
+  if (reply) { set({ __reply: reply }); run('recentlyDeleted.reply = __reply'); }
+  await page.refreshChatThreadList();
+  await page.selectChatThread('a');
+  return {
+    ...view,
+    load: async (next) => { list = next; await page.loadMeetingHistory(); },
+    label: () => byId('chat-scope-btn-label').textContent,
+    rows: () => byId('chat-scope-meetings-list').children.map((row) => row.textContent),
+    removes: () => byId('chat-scope-meetings-list').querySelectorAll('.chat-scope-remove-btn'),
+    ids: () => plain(run('chatState.scopeDraft.meetingIds')),
+  };
+}
+
+test('a chat calls recordings deleted only after the list was read, and a restored one counts again', async () => {
+  const { load, label, rows, list, byId, calls } = await openChatWithDeleted();
+  assert.equal(label(), '4 recordings', 'the list was never read');
+  byId('chat-scope-btn').click();
+  assert.deepEqual(rows(), ['No matching recordings']);
+  await load(async () => { throw new Error('locked'); });
+  assert.equal(label(), '4 recordings');
+  await load(async () => [{ id: '7', title: 'Standup' }]);
+  assert.equal(label(), '1 recording · 3 deleted');
+  assert.match(list.textContent, /1 recording · 3 deleted/);
+  assert.deepEqual(rows(), ['Deleted recording 1Remove', 'Deleted recording 2Remove', 'Deleted recording 3Remove', 'Standup']);
+  await load(async () => { throw new Error('locked'); });
+  assert.deepEqual([label(), rows().length], ['4 recordings', 1], 'the old list proves nothing');
+  await load(async () => [{ id: '7', title: 'Standup' }, { id: 'lost', title: 'Found again' }]);
+  assert.equal(label(), '2 recordings · 2 deleted');
+  assert.deepEqual(rows(), ['Deleted recording 1Remove', 'Deleted recording 3Remove', 'Standup', 'Found again']);
+  assert.deepEqual(byId('chat-scope-meetings-list').querySelectorAll('input').map((box) => box.checked), [true, true]);
+  assert.deepEqual(calls, [], 'nothing was stored');
+});
+
+test('Remove takes one deleted recording out, Apply stores it, and the last one never means all recordings', async () => {
+  const reply = { success: true, unreadable: [], entries: [{ token: 't', recordingId: 'lost', title: 'Budget' }] };
+  const view = await openChatWithDeleted({ reply });
+  const { load, rows, removes, ids, byId, document, calls } = view;
+  await load(async () => [{ id: '7', title: 'Standup' }]);
+  byId('chat-scope-btn').click();
+  assert.deepEqual(rows(), ['Deleted recording 1Remove', 'BudgetDeletedRemove', 'Deleted recording 2Remove', 'Standup']);
+  assert.deepEqual(removes().map((button) => button.getAttribute('aria-label')),
+    ['Remove deleted recording 1 from chat', 'Remove "Budget" from chat', 'Remove deleted recording 2 from chat']);
+
+  const filter = byId('chat-scope-meeting-filter');
+  filter.value = 'nothing like it';
+  filter.fire('input');
+  assert.equal(rows().length, 4, 'deleted ones stay in reach during a search');
+  assert.equal(rows().at(-1), 'No matching recordings');
+
+  removes()[1].click();
+  assert.deepEqual(ids(), ['gone', '7', 'kept']);
+  assert.equal(document.activeElement === removes()[1], true);
+  assert.equal(removes()[1].getAttribute('aria-label'), 'Remove deleted recording 2 from chat', 'the numbers stay');
+  assert.equal(byId('chat-scope-popover').querySelector('.chat-scope-live').textContent, 'Removed from selection');
+  removes()[1].click();
+  assert.equal(document.activeElement === removes()[0], true);
+  assert.deepEqual(calls, []);
+  removes()[0].click();
+  assert.equal(document.activeElement === filter, true);
+  filter.value = '';
+  filter.fire('input');
+  const box = byId('chat-scope-meetings-list').querySelector('input');
+  assert.equal(box.checked, true);
+  box.checked = false;
+  box.fire('change');
+  byId('chat-scope-apply-btn').click();
+  await settle();
+  assert.deepEqual(calls, [['scope', 'a', { ...ALL, type: 'selected_meetings', meetingIds: [] }]]);
+});
+
 /* The new chat: its text, its recordings and its model */
 
 const NONE = { ...ALL, type: 'none' };

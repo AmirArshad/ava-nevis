@@ -360,6 +360,20 @@ test('shouldShowChatProgressBanner and resolveNoticeActionScope handle post-stre
   assert.equal(resolveNoticeActionScope('retry', { type: 'all' }), null);
 });
 
+test('the label of a chat counts deleted recordings apart, and only once the list is known', () => {
+  const map = new Map([['1', { id: 1, title: 'Architecture Sync' }], ['2', { id: 2, title: 'Standup' }]]);
+  const label = (meetingIds, options = { isListKnown: true }, extra = {}) => formatChatScopeLabel({ type: 'selected_meetings', meetingIds, ...extra }, map, null, options);
+  assert.equal(label(['1', '2', 'gone']), '2 recordings · 1 deleted');
+  assert.equal(label(['1', 'gone', 'lost', 'gone']), '1 recording · 2 deleted', 'each recording counts once');
+  assert.equal(label(['gone']), '0 recordings · 1 deleted');
+  assert.equal(label(['gone', '1'], undefined, { dateFrom: '2026-11-01', tags: ['call'] }), '1 recording · 1 deleted · Phone / Support Call · From 2026-11-01');
+  assert.equal(label([1]), '\u2068Architecture Sync\u2069');
+  assert.equal(label([]), 'No recordings selected');
+  assert.equal(label(['1', 'gone'], {}), '2 recordings');
+  assert.equal(label(['gone'], {}), '1 recording');
+  assert.equal(formatChatScopeLabel({ type: 'all', meetingIds: ['gone'] }, map, null, { isListKnown: true }), 'All recordings');
+});
+
 test('formatChatScopeLabel, isScopeFiltered, and buildAssistantNoticeView support scope.tags', () => {
   assert.equal(formatChatScopeLabel({ type: 'all', tags: ['call'] }), 'All recordings · Phone / Support Call');
   assert.equal(

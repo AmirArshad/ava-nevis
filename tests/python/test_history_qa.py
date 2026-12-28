@@ -1471,6 +1471,25 @@ def test_neighbor_timestamp_excerpt_preservation_and_multispeaker_overview_token
     assert any(item["meetingId"] == "m_short" for item in ov["evidence"])
 
 
+def test_a_question_about_recordings_that_were_all_deleted_never_reads_others(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    text = "**[00:10 - 00:25]** **Agent:**\nThe credit was applied.\n"
+    for meeting_id in ("m_deleted", "m_kept"):
+        _seed_meeting(rec_dir, meeting_id, "Support call", "2026-11-18T10:00:00", text)
+    sync_history_index(rec_dir, index_path)
+    metadata = json.loads((rec_dir / "meetings.json").read_text(encoding="utf-8"))
+    kept = [meeting for meeting in metadata if meeting["id"] != "m_deleted"]
+    (rec_dir / "meetings.json").write_text(json.dumps(kept), encoding="utf-8")
+    for meeting_ids, found in ((["m_deleted"], set()), ([], set()), (["m_deleted", "m_kept"], {"m_kept"})):
+        for question in ("What about the credit?", "Summarize my recordings"):
+            result = retrieve_evidence(
+                rec_dir, index_path, question=question, scope={"type": "selected_meetings", "meetingIds": meeting_ids},
+            )
+            assert {item["meetingId"] for item in result["evidence"]} == found
+            assert result["searchedMeetingCount"] == len(found)
+
+
 def test_history_qa_scope_tags_and_evidence_headers(tmp_path):
     from backend.history_qa.retrieval import normalize_scope
     from backend.history_qa.qa_runner import build_qa_messages

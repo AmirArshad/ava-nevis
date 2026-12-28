@@ -114,7 +114,14 @@
     return `\u2068${title}\u2069`;
   }
 
-  function formatChatScopeLabel(scope, meetingsById = null, tagLabelResolver = null) {
+  /** The chosen recordings that are no longer in the library, each once. Without the list nothing can be said. */
+  function listDeletedScopeIds(scope, meetingsById) {
+    if (scope?.type !== 'selected_meetings' || !Array.isArray(scope.meetingIds) || !meetingsById) return [];
+    return [...new Set(scope.meetingIds.filter(Boolean).map(String))].filter((id) => !meetingsById.has(id));
+  }
+
+  /** `isListKnown` is false while the list of recordings was not read: a recording that is not in it is then not deleted. */
+  function formatChatScopeLabel(scope, meetingsById = null, tagLabelResolver = null, { isListKnown = false } = {}) {
     const normalized = scope && typeof scope === 'object' ? scope : { type: 'all' };
     if (normalized.type === 'none') {
       return 'General chat · No recordings';
@@ -124,7 +131,11 @@
     let base = 'All recordings';
     if (normalized.type === 'selected_meetings' && Array.isArray(normalized.meetingIds)) {
       const ids = normalized.meetingIds.filter(Boolean);
-      if (ids.length === 1) {
+      const deleted = isListKnown ? listDeletedScopeIds(normalized, meetingsById).length : 0;
+      if (deleted > 0) {
+        const here = new Set(ids.map(String)).size - deleted;
+        base = `${here} ${here === 1 ? 'recording' : 'recordings'} · ${deleted} deleted`;
+      } else if (ids.length === 1) {
         const lookup = meetingsById instanceof Map
           ? meetingsById.get(String(ids[0]))
           : (meetingsById && typeof meetingsById === 'object' ? meetingsById[String(ids[0])] : null);
@@ -601,6 +612,7 @@
     formatAssistantAnswerCopyText,
     formatAssistantTurnMeta,
     formatChatScopeLabel,
+    listDeletedScopeIds,
     formatScopeMeetingDate,
     formatScopeMeetingDateTooltip,
     groupThreadsByRecency,

@@ -1215,6 +1215,18 @@
   color: var(--text-primary);
 }
 
+.chat-scope-meeting-option.is-deleted {
+  cursor: default;
+}
+
+.chat-scope-meeting-option.is-deleted .chat-scope-meeting-title {
+  font-style: italic;
+}
+
+.chat-scope-remove-btn {
+  flex: 0 0 auto;
+}
+
 .chat-scope-meeting-title {
   flex: 1 1 auto;
   min-width: 0;
