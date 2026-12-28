@@ -534,6 +534,14 @@ const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in His
 const LOOKS = {
   'it could not be added after a stop': [{ finalize: { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' } }, (page) => page.stop(), '', KEPT],
   'it is not confirmed that it was added': [{ finalize: { success: true } }, (page) => page.stop(), '', KEPT],
+  'main refused to transcribe it': [
+    { finalize: new Error("Error invoking remote method 'finalize-recording-transcription': Error: Parakeet v3 transcribes 25 European languages with automatic detection.") },
+    (page) => page.stop(), 'The recording could not be queued for transcription.', KEPT,
+  ],
+  'the page itself refuses its language': [{}, async (page) => {
+    page.set({ activeRecordingTranscriptionSelection: { ...PARAKEET, language: 'fa' } });
+    await page.stop();
+  }, '', KEPT],
   'main could not add it before the stop': [{ stop: { success: false, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Not added.' } }, (page) => page.stop(), '', KEPT],
   'main could not add it when it ended by itself': [{}, async (page) => {
     page.send.onRecordingFailed({ sessionId: 4, code: 'RECORDING_HISTORY_SAVE_FAILED', message: 'Not added.' });

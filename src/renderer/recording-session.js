@@ -786,6 +786,13 @@ async function lookForUnsavedRecording() {
   await loadMeetingHistory();
 }
 
+/** The audio is saved, but the request to transcribe it was refused before the recording came into History. */
+function lookForRefusedRecording() {
+  lookForUnsavedRecording().catch((error) => {
+    console.warn('Could not look for the recording whose transcription was refused:', error);
+  });
+}
+
 /**
  * The only source was lost and main saves the recording. The state stays `recording` until main says how that went,
  * because a failure during `stopping` is left to the stop that a person asked for, and here nobody did. Stop can still
@@ -1010,6 +1017,7 @@ async function transcribeAudio(options = {}) {
     reportUnsupportedTranscriptionSelection(selection);
     activeRecordingTranscriptionSelection = null;
     setRecordingState('idle');
+    if (currentAudioFile) lookForRefusedRecording();
     return;
   }
 
@@ -1096,6 +1104,7 @@ async function transcribeAudio(options = {}) {
     });
   } catch (error) {
     console.error('Failed to enqueue transcription:', error);
+    const hasSavedMeeting = Boolean(error?.meeting?.id);
 
     if (error && (
       error.code === 'UNSUPPORTED_LANGUAGE'
@@ -1106,6 +1115,11 @@ async function transcribeAudio(options = {}) {
       // Stale/policy-skewed selection rejected by main: show the supported-
       // selection explanation instead of a generic enqueue failure.
       reportUnsupportedTranscriptionSelection({ message: error.message });
+      if (!hasSavedMeeting) {
+        setRecordingState('idle');
+        lookForRefusedRecording();
+        return;
+      }
       try {
         await loadMeetingHistory();
       } catch (historyError) {
@@ -1117,7 +1131,6 @@ async function transcribeAudio(options = {}) {
 
     addLog(`Error: ${error.message}`, 'error');
 
-    const hasSavedMeeting = Boolean(error?.meeting?.id);
     if (!hasSavedMeeting && (error?.code === 'PENDING_MEETING_PERSIST_FAILED' || error?.code === 'ENOSPC')) {
       const notAdded = withPlainReason(
         error,
@@ -1136,9 +1149,13 @@ async function transcribeAudio(options = {}) {
     const isInHistory = hasSavedMeeting && error.code !== 'TRANSCRIPTION_DELETED';
     if (isInHistory) setTranscriptMessage(told.words, true, told.details);
     else reportFailedRecording(told.words, told.details);
-    if (error && error.meeting) {
-      currentRecordingMeeting = error.meeting;
+    if (!hasSavedMeeting) {
+      // Main threw, and its error arrives without a code. The audio is a finished file.
+      setRecordingState('idle');
+      lookForRefusedRecording();
+      return;
     }
+    currentRecordingMeeting = error.meeting;
     try {
       await loadMeetingHistory();
     } catch (historyError) {
