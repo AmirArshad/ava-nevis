@@ -301,6 +301,7 @@ test('Rust toolchains omit unused components and share the speakrs cargo cache a
 test('build download caches are scoped by runner and pinned download manifest', () => {
   for (const [job, expectedUses] of [
     [ci.jobs['test-frontend'], CACHE_ACTION],
+    [ci.jobs['test-backend-windows'], CACHE_RESTORE_ACTION],
     [ci.jobs['test-backend-macos'], CACHE_RESTORE_ACTION],
     [ci.jobs['package-macos'], CACHE_ACTION],
     [ci.jobs['test-packaging-linux'], CACHE_ACTION],
@@ -320,8 +321,21 @@ test('build download caches are scoped by runner and pinned download manifest', 
 
 const PARALLEL_PYTEST = '-m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0';
 
-test('the Windows Python tests run in four processes', () => {
-  assert.equal(getStep(ci.jobs['test-backend-windows'], 'Run Python unit tests').run, `python ${PARALLEL_PYTEST}`);
+test('the Windows Python tests run in four processes and with the pinned ffmpeg', () => {
+  const job = ci.jobs['test-backend-windows'];
+  assert.equal(getStep(job, 'Stage ffmpeg for the Python tests').run, 'node scripts/stage-test-ffmpeg.js');
+  const commands = lines(getStep(job, 'Run Python unit tests').run);
+  assert.ok(commands.includes("$staged = Join-Path $PWD 'build\\resources\\ffmpeg\\ffmpeg.exe'"));
+  assert.ok(commands.includes('$env:PATH = "$(Split-Path $staged);$env:PATH"'));
+  assert.match(commands.at(-2), /^if \(\$found -ne \$staged\) \{ throw /);
+  assert.equal(commands.at(-1), `python ${PARALLEL_PYTEST} -rs`);
+});
+
+test('the Linux Python tests find the pinned ffmpeg on the PATH', () => {
+  assert.deepEqual(lines(getStep(ci.jobs['test-packaging-linux'], 'Run the full automated suite').run).slice(-2), [
+    'export PATH="$PWD/build/resources/ffmpeg:$PATH"',
+    'xvfb-run -a npm run test:all',
+  ]);
 });
 
 test('the macOS job stages the pinned ffmpeg, then runs the JavaScript tests, then the Python tests', () => {

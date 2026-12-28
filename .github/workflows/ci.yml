@@ -132,6 +132,8 @@ jobs:
     if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: windows-latest
     timeout-minutes: 45
+    env:
+      AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,8 +153,33 @@ jobs:
         # Constrain to the packaged pins so tests exercise the versions that ship.
         pip install -r requirements-windows.txt -r requirements-dev.txt -c requirements-windows-build.txt
 
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        cache: 'npm'
+
+    - name: Install Node dependencies
+      run: npm ci --ignore-scripts
+
+    - name: Cache verified build downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
+
+    - name: Stage ffmpeg for the Python tests
+      run: node scripts/stage-test-ffmpeg.js
+
     - name: Run Python unit tests
-      run: python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0
+      shell: pwsh
+      run: |
+        # Without ffmpeg the tests that save a real recording skip themselves. -rs lists every skip.
+        $staged = Join-Path $PWD 'build\resources\ffmpeg\ffmpeg.exe'
+        $env:PATH = "$(Split-Path $staged);$env:PATH"
+        $found = python -c "import shutil; print(shutil.which('ffmpeg'))"
+        if ($found -ne $staged) { throw "The Python tests must use the pinned ffmpeg at $staged, but would use: $found" }
+        python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rs
 
     - name: Verify native Windows build requirements closure
       run: python scripts/check-build-requirements-closure.py windows
@@ -741,7 +768,10 @@ jobs:
     - name: Run the full automated suite
       env:
         AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
-      run: xvfb-run -a npm run test:all
+      run: |
+        # Without ffmpeg on the PATH the Python tests that save a real recording skip themselves.
+        export PATH="$PWD/build/resources/ffmpeg:$PATH"
+        xvfb-run -a npm run test:all
 
     - name: Verify packaged Linux layout, AppImage runtime, pacman metadata, and deb control
       if: needs.changes.outputs.linux_packaging == 'true'
