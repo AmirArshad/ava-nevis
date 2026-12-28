@@ -330,22 +330,28 @@ test('the macOS job stages the pinned ffmpeg, then runs the JavaScript tests, th
   assert.equal(getStep(ci.jobs['test-backend-macos'], stage).run, 'node scripts/stage-test-ffmpeg.js');
   const order = ['Install Node dependencies', 'Cache verified build downloads', stage, 'Run frontend regression tests', 'Run Python unit tests'];
   assert.deepEqual(names.filter((name) => order.includes(name)), order);
-  assert.equal(getStep(ci.jobs['test-backend-macos'], 'Run frontend regression tests').run, 'npm run test:js');
+  const javaScriptTests = getStep(ci.jobs['test-backend-macos'], 'Run frontend regression tests');
+  assert.equal(javaScriptTests.run, 'npm run test:js');
+  assert.equal(javaScriptTests.env.AVANEVIS_TEST_FFMPEG, 'build/resources/ffmpeg/ffmpeg');
 });
 
-test('the macOS Python tests also run after failed JavaScript tests, but not after a failed set-up or a cancel', () => {
+test('every macOS step after the JavaScript tests also runs after failed tests, but not after a failed set-up or a cancel', () => {
   const job = ci.jobs['test-backend-macos'];
   const staging = getStep(job, 'Stage ffmpeg for the Python and JS tests');
   // GitHub skips the staging when a step before it failed.
-  const runs = (outcome, cancelled = false) => evaluateWorkflowText(getStep(job, 'Run Python unit tests').if, {
+  const runs = (step, outcome, cancelled = false) => evaluateWorkflowText(step.if, {
     cancelled: () => cancelled,
     steps: { [staging.id]: { outcome } },
   });
   assert.equal(staging.if, undefined);
-  assert.equal(runs('success'), 'true');
-  assert.equal(runs('failure'), 'false');
-  assert.equal(runs('skipped'), 'false');
-  assert.equal(runs('success', true), 'false');
+  const later = job.steps.slice(job.steps.findIndex((step) => step.name === 'Run frontend regression tests') + 1);
+  assert.equal(later.length, 4);
+  for (const step of later) {
+    assert.equal(runs(step, 'success'), 'true', step.name);
+    assert.equal(runs(step, 'failure'), 'false', step.name);
+    assert.equal(runs(step, 'skipped'), 'false', step.name);
+    assert.equal(runs(step, 'success', true), 'false', step.name);
+  }
 });
 
 test('the macOS Python test step fails instead of skipping when it would not use the staged ffmpeg', (t) => {

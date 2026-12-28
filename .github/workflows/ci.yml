@@ -233,7 +233,7 @@ jobs:
       run: npm run test:js
 
     - name: Run Python unit tests
-      # Also after failed JavaScript tests, so that both report. Not after a failed set-up: then the staging did not succeed.
+      # This and the steps below also run after failed tests, so that all report. Not after a failed set-up: then the staging did not succeed.
       if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
       run: |
         # Without ffmpeg the tests that save a real recording skip themselves. Look it up the way they do,
@@ -248,12 +248,15 @@ jobs:
         python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rs
 
     - name: Verify native macOS build requirements closure
+      if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
       run: python scripts/check-build-requirements-closure.py macos
 
     - name: Validate Python syntax (recursive under backend/)
+      if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
       run: python scripts/check_python_syntax.py
 
     - name: Test native macOS imports
+      if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
       run: |
         echo "Testing native Python imports..."
         python -c "
