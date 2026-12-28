@@ -26,6 +26,12 @@ function stillRunningError() {
   return error;
 }
 
+function checkFailedError() {
+  const error = new Error('AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then try again.');
+  error.code = 'MODEL_JOB_CHECK_FAILED';
+  return error;
+}
+
 /** Whether a process or, with a negative number, a process group is there. */
 function isAlive(pid) {
   try {
@@ -202,7 +208,7 @@ function createModelJobs({
         ending = null;
         if (error.code === 'MODEL_JOB_STILL_RUNNING') throw error;
         console.warn('Could not check for model jobs of the last session:', error?.code || error?.name || 'unknown error');
-        throw stillRunningError();
+        throw checkFailedError();
       });
     }
     return ending;

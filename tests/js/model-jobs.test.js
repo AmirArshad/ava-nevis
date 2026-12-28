@@ -187,7 +187,7 @@ test('forgotten job IDs are released, failed spawns included, while a live own j
 
   // Unreadable blocker forces endLeftovers() to reject so the next call re-scans after retry.
   fs.writeFileSync(path.join(dir, `${blockerId}.json`), JSON.stringify(RECORD));
-  await assert.rejects(jobs.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  await assert.rejects(jobs.endLeftovers(), { code: 'MODEL_JOB_CHECK_FAILED' });
   assert.deepEqual(ended, []);
   assert.deepEqual(fs.readdirSync(dir).sort(), [`${blockerId}.json`, `${liveId}.json`, `${stuckId}.json`].sort());
 
@@ -242,10 +242,10 @@ for (const [name, options, ended] of [
   });
 }
 
-for (const [name, options, ended] of [
-  ['the process table cannot be read', { found: OURS, readError: new Error('ps failed') }, []],
-  ['Windows hides the command line of a process of the same time', { platform: 'win32', found: { startedAtMs: 1_000_010, commandLine: null } }, []],
-  ['it does not end', { found: OURS, dies: false }, [4711]],
+for (const [name, options, ended, code] of [
+  ['the process table cannot be read', { found: OURS, readError: new Error('ps failed') }, [], 'MODEL_JOB_CHECK_FAILED'],
+  ['Windows hides the command line of a process of the same time', { platform: 'win32', found: { startedAtMs: 1_000_010, commandLine: null } }, [], 'MODEL_JOB_STILL_RUNNING'],
+  ['it does not end', { found: OURS, dies: false }, [4711], 'MODEL_JOB_STILL_RUNNING'],
 ]) {
   test(`no model starts while an old one may still run: ${name}`, async (t) => {
     const { jobs, state, left } = withRecord(t, options);
@@ -255,7 +255,7 @@ for (const [name, options, ended] of [
       releaseSummaryModel: async () => {}, isQuitCommitted: () => false, createAiAddonCancelError: () => new Error('cancelled'),
       endLeftoverModels: jobs.endLeftovers,
     });
-    await assert.rejects(enqueueGpuExclusiveComputeAction(() => ran.push('transcription')), { code: 'MODEL_JOB_STILL_RUNNING' });
+    await assert.rejects(enqueueGpuExclusiveComputeAction(() => ran.push('transcription')), { code });
     assert.deepEqual([ran, state.ended, left()], [[], ended, 1]);
     // The next job tries again.
     state.readError = null;
@@ -394,6 +394,7 @@ test('a note that cannot be deleted blocks nothing, and one that cannot be read 
   const ids = [ID, randomUUID()].sort();
   for (const id of ids) fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(RECORD));
   t.mock.method(console, 'warn', () => {});
+  let failRead = true;
   const denied = () => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); };
   const ended = [];
   const start = (files) => createModelJobs({
@@ -401,9 +402,20 @@ test('a note that cannot be deleted blocks nothing, and one that cannot be read 
     alive: (pid) => pid > 0 && ended.length === 0, end: async (pid) => { ended.push(pid); },
     readCommand: async () => `python -X avanevis_job=${ids[1]}:12`,
   });
-  const readFileSync = (file, ...rest) => (path.basename(file).startsWith(ids[0]) ? denied() : fs.readFileSync(file, ...rest));
-  await assert.rejects(start({ readFileSync }).endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  const readFileSync = (file, ...rest) => (failRead && path.basename(file).startsWith(ids[0]) ? denied() : fs.readFileSync(file, ...rest));
+  const jobs = start({ readFileSync });
+  await assert.rejects(jobs.endLeftovers(), (error) => {
+    assert.equal(error.code, 'MODEL_JOB_CHECK_FAILED');
+    assert.match(error.message, /could not check/i);
+    assert.doesNotMatch(error.message, /is still running and could not be stopped/i);
+    assert.doesNotMatch(error.message, /restart the computer/i);
+    assert.ok(!error.message.includes(dir), 'user-facing error must not include file paths');
+    return true;
+  });
   assert.deepEqual(ended, [RECORD.pid]);
+  failRead = false;
+  await jobs.endLeftovers();
+  assert.deepEqual(fs.readdirSync(dir), []);
   await start({ rmSync: denied }).endLeftovers();
 });
 

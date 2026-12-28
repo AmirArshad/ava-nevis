@@ -61,6 +61,11 @@ test('a model of an earlier start that could not be ended is named', () => {
   for (const error of ['MODEL_JOB_STILL_RUNNING', received('A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then try again.')]) {
     assert.equal(describeTranscriptionError(error).message, expected);
   }
+  const checkFailed = 'AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then try again.';
+  const expectedCheckFailed = 'Transcription failed. AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then retry the transcription.';
+  for (const error of ['MODEL_JOB_CHECK_FAILED', Object.assign(new Error(checkFailed), { code: 'MODEL_JOB_CHECK_FAILED' }), received(checkFailed)]) {
+    assert.equal(describeTranscriptionError(error).message, expectedCheckFailed);
+  }
 });
 
 test('a computer that an engine does not support is told so', () => {
