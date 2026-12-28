@@ -1328,3 +1328,36 @@ def test_json_repair_shrinks_quoted_output_when_over_budget(tmp_path):
     assert len(seen) == 2
     assert "repair" in seen[1][0]
     assert len(seen[1][1]) <= 1500
+
+
+def test_the_runner_reads_the_speaker_names_from_their_file(monkeypatch, capsys, tmp_path):
+    import backend.summaries.summary_runner as sr
+
+    got = []
+    monkeypatch.setattr(sr, "generate_summary", lambda **kwargs: got.append(kwargs["speaker_names"]) or {})
+    names_file = tmp_path / "speaker-names.json"
+    argv = [
+        "summary_runner.py", "--transcript", "meeting.md", "--runtime-dir", str(tmp_path), "--model-path", "model.gguf",
+        "--language", "en", "--source-transcript-hash", "sha256:x", "--model-id", "qwen3.5-9b-q4-k-m",
+    ]
+    monkeypatch.setattr(sys, "argv", argv)
+    sr.main()
+    monkeypatch.setattr(sys, "argv", [*argv, "--speaker-names-file", str(names_file)])
+    names = {"SPEAKER_00": "Mina", "SPEAKER_01": "مینا\u200cجان"}
+    names_file.write_bytes(json.dumps(names, ensure_ascii=False).encode("utf-8"))
+    sr.main()
+    assert got == [{}, names]
+    capsys.readouterr()
+
+    # A cut file, a wrong shape and a missing file end the job, and the error does not quote a name.
+    for content in (b'{"SPEAKER_00": "Mina', b'["Mina"]', b'{"Mina": 1}', None):
+        names_file.unlink(missing_ok=True)
+        if content is not None:
+            names_file.write_bytes(content)
+        with pytest.raises(SystemExit) as stopped:
+            sr.main()
+        assert stopped.value.code == 1
+        printed = capsys.readouterr()
+        assert "ERROR:" in printed.err
+        assert "Mina" not in printed.err + printed.out
+    assert len(got) == 2

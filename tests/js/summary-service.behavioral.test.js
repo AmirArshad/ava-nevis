@@ -608,12 +608,10 @@ test('untagged recording with explicit format selection keeps tag null and passe
 });
 
 
-test('generation captures speaker names and persists the runner snapshot hash', async () => {
+test('generation persists the runner snapshot hash', async () => {
   const hash = `sha256:${'a'.repeat(64)}`;
   const harness = createHarness({ speakerNames: { 'Speaker 1': 'Alice' }, summaryMetadata: { speakerNamesHash: hash } });
   const result = await harness.handlers['generate-summary']({}, confirmedOptions);
-  const args = harness.getSpawnedArgs()[1];
-  assert.deepEqual(JSON.parse(args[args.indexOf('--speaker-names-json') + 1]), { 'Speaker 1': 'Alice' });
   assert.equal(result.meeting.ai.summary.speakerNamesHash, hash);
 });
 

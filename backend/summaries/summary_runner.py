@@ -968,6 +968,17 @@ def generate_summary(
     }
 
 
+def read_speaker_names_file(path: Optional[str]) -> Dict[str, str]:
+    if not path:
+        return {}
+    try:
+        names = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # Without the cause: it can quote the file.
+        raise ValueError("The speaker names for this summary could not be read.") from None
+    return normalize_speaker_names(names, strict=True)
+
+
 def validate_summary_runtime(
     *,
     runtime_dir: str,
@@ -995,7 +1006,7 @@ def main() -> None:
     parser.add_argument("--output-json")
     parser.add_argument("--output-markdown")
     parser.add_argument("--speakers-json")
-    parser.add_argument("--speaker-names-json", default="{}")
+    parser.add_argument("--speaker-names-file", help="JSON file with the names; never an argument, other accounts can read those")
     parser.add_argument("--profile", default=DEFAULT_PROFILE)
     parser.add_argument("--language", help="Language of the summary")
     parser.add_argument("--language-source", choices=LANGUAGE_SOURCES, default="chosen")
@@ -1035,7 +1046,7 @@ def main() -> None:
         normalized_template = normalize_recording_tag(args.template, strict=True) if args.template is not None else None
         if args.template is not None and (normalized_template is None or normalized_template != args.template):
             raise ValueError("Unsupported summary format.")
-        speaker_names = normalize_speaker_names(json.loads(args.speaker_names_json), strict=True)
+        speaker_names = read_speaker_names_file(args.speaker_names_file)
         server_url = os.environ.get(LLAMA_SERVER_URL_ENV, "").strip() or None
         server_token = os.environ.get(LLAMA_API_KEY_ENV, "").strip() or None
         result = generate_summary(

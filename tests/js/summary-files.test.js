@@ -34,7 +34,6 @@ test('a speaker file that is gone does not stop a summary, and one outside the f
   const gone = createHarness({ speakersFile: 'meeting.speakers.json', speakerNames: { SPEAKER_00: 'Mina' } });
   assert.equal(fs.existsSync((await start(gone)).markdownPath), true);
   assert.equal(runnerArgs(gone).includes('--speakers-json'), false);
-  assert.equal(runnerArgs(gone).at(runnerArgs(gone).indexOf('--speaker-names-json') + 1), '{"SPEAKER_00":"Mina"}');
 
   const there = createHarness({ speakersFile: 'meeting.speakers.json' });
   const file = path.join(there.recordingsDir, 'meeting.speakers.json');

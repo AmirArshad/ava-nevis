@@ -11,10 +11,15 @@ const { createHash } = require('node:crypto');
 const { makeTempDir } = require('./temp-dir');
 const { createSummaryService } = require('../../src/main/summary-service');
 const { createAiAddonCancelErrorStandalone } = require('../../src/main/ai-addon-ipc');
+const { createManagedProcessArgs } = require('../../src/main/managed-process-args');
 const { createRecordingPathGuards } = require('../../src/main/recording-path-guards');
 
 const confirmedHash = `sha256:${createHash('sha256').update('# Meeting\n').digest('hex')}`;
 const confirmedOptions = { meetingId: 'meeting_1', summaryLanguage: 'en', summaryLanguageSource: 'chosen', sourceTranscriptHash: confirmedHash };
+
+const { buildSummaryArgs } = createManagedProcessArgs({
+  getBackendModuleArgs: (moduleName, extraArgs = []) => ['-m', moduleName, ...extraArgs],
+});
 
 function createProcess() {
   const proc = new EventEmitter();
@@ -50,6 +55,7 @@ function createHarness({
   // What a read of the row answers after the save, in place of the row.
   getAfterUpdate = null,
   fsModule = fs,
+  tempBaseDir = null,
   linkedStore = null,
   transcriptName = 'meeting.md',
   // Names of the summary files that the library holds.
@@ -163,20 +169,8 @@ function createHarness({
     resolveSummaryCudaStatus,
     getSummaryDeviceMemory,
     buildSummaryRuntimeEnv,
-    buildSummaryArgs: (options) => [
-      '-m', 'summaries.summary_runner',
-      '--output-json', options.outputJson,
-      '--output-markdown', options.outputMarkdown,
-      '--language', options.summaryLanguage,
-      '--language-source', options.summaryLanguageSource,
-      ...(options.transcriptLanguage ? ['--transcript-language', options.transcriptLanguage] : []),
-      '--source-transcript-hash', options.sourceTranscriptHash,
-      '--model-id', options.modelId,
-      ...(options.speakersJsonPath ? ['--speakers-json', options.speakersJsonPath] : []),
-      '--speaker-names-json', JSON.stringify(options.speakerNames),
-      ...(options.tag ? ['--tag', options.tag] : []),
-      ...(options.template ? ['--template', options.template] : []),
-    ],
+    buildSummaryArgs,
+    ...(tempBaseDir ? { getTempBaseDir: () => tempBaseDir } : {}),
     collectPythonProcessOutput(python) {
       let stdout = '';
       let stderr = '';

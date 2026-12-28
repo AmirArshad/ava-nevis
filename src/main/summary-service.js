@@ -61,6 +61,21 @@ function comparableTempJailPath(targetPath, pathLib, platform) {
   return (platform === 'win32' || platform === 'darwin') ? normalized.toLowerCase() : normalized;
 }
 
+/** Another account can read the arguments and, on some systems, the environment of a process, so the names travel in a file. */
+async function writeSpeakerNamesFile({ speakerNames, dir, fsModule, pathModule: pathLib }) {
+  if (!speakerNames || !Object.keys(speakerNames).length) {
+    return null;
+  }
+  try {
+    const filePath = pathLib.join(dir, 'speaker-names.json');
+    await fsModule.promises.writeFile(filePath, JSON.stringify(speakerNames), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    return filePath;
+  } catch {
+    // A summary without the names would look finished and be wrong.
+    throw new Error('Could not hand the speaker names to this summary. Check free disk space and try again.');
+  }
+}
+
 async function removeSummaryJobTempDir({ dir, baseDir, fsModule, pathModule: pathLib, platform }) {
   if (!dir || !baseDir || typeof dir !== 'string' || typeof baseDir !== 'string') {
     return;
@@ -826,6 +841,7 @@ function createSummaryService(deps) {
             throw new Error('Could not create a temporary folder for this summary. Check free disk space and try again.');
           }
         }
+        const speakerNamesPath = await writeSpeakerNamesFile({ speakerNames, dir: jobTempDir, fsModule: fs, pathModule: path });
         return await new Promise((resolve, reject) => {
         if (!activeSummaryGeneration || activeSummaryGeneration.controller !== controller || controller.signal.aborted) {
           clearActiveSummaryGeneration();
@@ -846,7 +862,7 @@ function createSummaryService(deps) {
           outputJson: outputJsonTemp,
           outputMarkdown: outputMarkdownTemp,
           speakersJsonPath,
-          speakerNames,
+          speakerNamesPath,
           profile: profile || 'balanced',
           modelLabel: artifact.modelLabel || artifact.modelId,
           modelId: selectedModelId,
