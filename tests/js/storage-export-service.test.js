@@ -219,6 +219,38 @@ test('renderChatThreadMarkdown formats thread metadata, messages, and citations 
   assert.ok(md.includes('[E1] Weekly Sync (2026-04-01) — We ship v0.5.0 on Friday.'));
 });
 
+test('a chat in the export counts the chosen recordings that were deleted apart from the others', async (t) => {
+  const rootDir = makeTempDir();
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const scopeLine = async (name, library, meetingIds) => {
+    const userDataDir = path.join(rootDir, name);
+    const target = path.join(rootDir, 'out', `${name}.zip`);
+    if (library !== null) writeFileEnsureDir(path.join(userDataDir, 'recordings', 'meetings.json'), library);
+    writeFileEnsureDir(path.join(userDataDir, 'chat', 'threads.json'), JSON.stringify([
+      { id: 'thread_1', title: 'Plan', scope: { type: 'selected_meetings', meetingIds }, messages: [] },
+    ]));
+    const ipcMain = createFakeIpcMain();
+    createStorageExportService({
+      app: { getPath: () => userDataDir, getVersion: () => '0.5.5' },
+      dialog: { showSaveDialog: async () => ({ canceled: false, filePath: target }) },
+      shell: { openPath: async () => '' },
+    }).registerIpcHandlers(ipcMain);
+    assert.equal((await ipcMain.invoke('export-user-data-zip', {})).success, true, name);
+    const extracted = path.join(rootDir, `${name}-extracted`);
+    extractAndVerifyZipWithPython(target, extracted);
+    const readable = path.join(extracted, 'chat', 'readable');
+    return /\*\*Scope:\*\* (.*)/.exec(fs.readFileSync(path.join(readable, fs.readdirSync(readable)[0]), 'utf8'))[1];
+  };
+  const library = JSON.stringify([{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }]);
+  assert.equal(await scopeLine('all-there', library, ['a', 'b']), '2 selected recordings');
+  assert.equal(await scopeLine('one-gone', library, ['a', 'gone']), '1 selected recording · 1 deleted');
+  assert.equal(await scopeLine('all-gone', library, ['x', 'y', 'x']), '0 selected recordings · 2 deleted');
+  // Without a sound list nobody knows what was deleted.
+  assert.equal(await scopeLine('damaged', '[{"id": "a"}, 5]', ['a', 'gone']), '2 selected recordings');
+  assert.equal(await scopeLine('not-json', '{', ['a', 'gone']), '2 selected recordings');
+  assert.equal(await scopeLine('no-list', null, ['a', 'gone']), '2 selected recordings');
+});
+
 test('a chat in the export says below an answer that something was left out of it', () => {
   const render = (extra) => renderChatThreadMarkdown({
     title: 'Launch',

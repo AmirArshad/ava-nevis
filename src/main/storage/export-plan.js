@@ -426,7 +426,8 @@ function sanitizeExportSlug(rawTitle, fallback = 'chat') {
   return cleaned || fallback;
 }
 
-function formatChatScopeSummary(scope) {
+/** `listedIds` holds the recordings in History, or is null when the list cannot say which chosen ones were deleted. */
+function formatChatScopeSummary(scope, listedIds) {
   if (!scope || typeof scope !== 'object') {
     return 'All recordings';
   }
@@ -434,8 +435,10 @@ function formatChatScopeSummary(scope) {
     return 'General chat (no recordings)';
   }
   if (scope.type === 'selected_meetings') {
-    const count = Array.isArray(scope.meetingIds) ? scope.meetingIds.length : 0;
-    return count === 1 ? '1 selected recording' : `${count} selected recordings`;
+    const ids = new Set((Array.isArray(scope.meetingIds) ? scope.meetingIds : []).filter(Boolean).map(String));
+    const deleted = listedIds ? [...ids].filter((id) => !listedIds.has(id)).length : 0;
+    const count = ids.size - deleted;
+    return `${count} selected ${count === 1 ? 'recording' : 'recordings'}${deleted ? ` · ${deleted} deleted` : ''}`;
   }
   const parts = ['All recordings'];
   if (scope.dateFrom || scope.dateTo) {
@@ -450,7 +453,7 @@ function formatChatScopeSummary(scope) {
 /**
  * Render a single AvaNevis chat thread into a human-readable Markdown document.
  */
-function renderChatThreadMarkdown(thread) {
+function renderChatThreadMarkdown(thread, listedIds = null) {
   const safeThread = thread && typeof thread === 'object' ? thread : {};
   const title = typeof safeThread.title === 'string' && safeThread.title.trim()
     ? safeThread.title.trim()
@@ -466,7 +469,7 @@ function renderChatThreadMarkdown(thread) {
   if (safeThread.updatedAt) {
     lines.push(`- **Updated:** ${safeThread.updatedAt}`);
   }
-  lines.push(`- **Scope:** ${formatChatScopeSummary(safeThread.scope)}`);
+  lines.push(`- **Scope:** ${formatChatScopeSummary(safeThread.scope, listedIds)}`);
   if (safeThread.modelId) {
     lines.push(`- **Model:** ${safeThread.modelId}`);
   }
@@ -712,6 +715,8 @@ function createExportPlan(context) {
       const rows = getLibraryRows(parsedMeetings);
       if (!rows || rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) {
         notes.damaged.push('meetings.json');
+      } else {
+        plan.listedIds = new Set(rows.map((row) => String(row.id)));
       }
 
       if (!rows) {
@@ -835,7 +840,7 @@ function createExportPlan(context) {
           }
           usedChatNames.add(candidate);
           trackEntryName(candidate);
-          const mdBuf = Buffer.from(renderChatThreadMarkdown(thread), 'utf8');
+          const mdBuf = Buffer.from(renderChatThreadMarkdown(thread, plan.listedIds), 'utf8');
           items.push({
             kind: 'buffer',
             entryName: candidate,
@@ -919,6 +924,8 @@ function createExportPlan(context) {
         captures: [], keptDesktop: [], withoutIndex: [], damaged: [], missing: [], unreadable: [], noRecordingsFolder: !hadRecordingsFolder,
         recentlyDeleted: await countRecentlyDeleted(path.join(userDataDir, 'recently-deleted')),
       },
+      // The IDs in the list of recordings. It stays null when that list is damaged or not there.
+      listedIds: null,
       signal,
     };
 
