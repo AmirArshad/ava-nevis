@@ -279,19 +279,16 @@ jobs:
       id: ffmpeg
       run: node scripts/stage-test-ffmpeg.js
 
-    - name: Run frontend regression tests
-      env:
-        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
-      # This runner has three processors, and the job is the last one to finish. The usual limit leaves one processor free.
-      run: npm run test:js -- --test-concurrency=3
-
-    - name: Run Python unit tests
-      # This and the steps below also run after failed tests, so that all report. Not after a failed set-up: then the staging did not succeed.
-      if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
+    # The owner's Mac has the processors for both test suites at once. A Mac of GitHub has three, and runs them in turn.
+    - name: Run Python unit tests beside the JavaScript tests
+      id: python-beside
+      if: runner.environment != 'github-hosted'
+      background: true
       env:
         # The three systems together run every recorder. Each runs the slow tests of its own only.
         AVANEVIS_OWN_RECORDER_ONLY: '1'
-      run: |
+        PROCESSES: 8
+      run: &macos-python-tests |
         # Without ffmpeg the tests that save a real recording skip themselves. Look it up the way they do,
         # so the job fails if they would skip or use a file that is not the pinned one. -rfEs lists every failure and skip.
         staged="$PWD/build/resources/ffmpeg/ffmpeg"
@@ -301,7 +298,25 @@ jobs:
           echo "::error::The Python tests must use the pinned ffmpeg at $staged, but would use: $found"
           exit 1
         fi
-        python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rfEs
+        python -m pytest tests/python -n "$PROCESSES" --dist worksteal --max-worker-restart=0 -rfEs
+
+    - name: Run frontend regression tests
+      env:
+        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
+      # On GitHub's three processors the usual limit would leave one free, and this job is the last one to finish.
+      run: npm run test:js -- --test-concurrency=${{ runner.environment == 'github-hosted' && 3 || 4 }}
+
+    - name: Wait for the Python unit tests beside the JavaScript tests
+      # Always runs, also after failed JavaScript tests, and fails when the Python tests failed.
+      wait: python-beside
+
+    - name: Run Python unit tests
+      # This and the steps below also run after failed tests, so that all report. Not after a failed set-up: then the staging did not succeed.
+      if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' && runner.environment == 'github-hosted' }}
+      env:
+        AVANEVIS_OWN_RECORDER_ONLY: '1'
+        PROCESSES: 4
+      run: *macos-python-tests
 
     - name: Verify native macOS build requirements closure
       if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}

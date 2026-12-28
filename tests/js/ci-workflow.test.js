@@ -503,33 +503,65 @@ test('each hosted system runs the recorder of its own, and the three together ru
   }
 });
 
-test('the macOS job stages the pinned ffmpeg, then runs the JavaScript tests, then the Python tests', () => {
-  const names = ci.jobs['test-backend-macos'].steps.map((step) => step.name);
+/** The steps of the macOS test job that run on one kind of Mac after a good set-up, or after `failed` steps. */
+function macosTestSteps(environment, { ffmpeg = 'success', cancelled = false, failed = false } = {}) {
+  const job = ci.jobs['test-backend-macos'];
+  const staging = getStep(job, 'Stage ffmpeg for the Python and JS tests');
+  return job.steps.slice(job.steps.indexOf(staging) + 1).filter((step) => {
+    if (step.wait) return true; // GitHub: a wait step always runs.
+    const condition = (step.if ?? 'true').replace(/^\$\{\{|\}\}$/g, '');
+    if (!condition.includes('cancelled()') && (failed || cancelled || ffmpeg !== 'success')) return false;
+    return evaluateWorkflowText(`\${{${condition}}}`, {
+      cancelled: () => cancelled,
+      runner: { environment },
+      steps: { [staging.id]: { outcome: ffmpeg } },
+    }) === 'true';
+  });
+}
+
+test('the macOS job stages the pinned ffmpeg, then runs both test suites', () => {
+  const job = ci.jobs['test-backend-macos'];
+  const names = job.steps.map((step) => step.name);
   const stage = 'Stage ffmpeg for the Python and JS tests';
-  assert.equal(getStep(ci.jobs['test-backend-macos'], stage).run, 'node scripts/stage-test-ffmpeg.js');
-  const order = ['Install Node dependencies', 'Cache verified build downloads', stage, 'Run frontend regression tests', 'Run Python unit tests'];
+  assert.equal(getStep(job, stage).run, 'node scripts/stage-test-ffmpeg.js');
+  const order = ['Install Node dependencies', 'Cache verified build downloads', stage, 'Run frontend regression tests'];
   assert.deepEqual(names.filter((name) => order.includes(name)), order);
-  const javaScriptTests = getStep(ci.jobs['test-backend-macos'], 'Run frontend regression tests');
-  assert.equal(javaScriptTests.run, 'npm run test:js -- --test-concurrency=3');
+  const javaScriptTests = getStep(job, 'Run frontend regression tests');
+  const command = (environment) => evaluateWorkflowText(javaScriptTests.run, { runner: { environment } });
+  assert.equal(command('github-hosted'), 'npm run test:js -- --test-concurrency=3');
+  assert.equal(command('self-hosted'), 'npm run test:js -- --test-concurrency=4');
   assert.equal(javaScriptTests.env.AVANEVIS_TEST_FFMPEG, 'build/resources/ffmpeg/ffmpeg');
 });
 
-test('every macOS step after the JavaScript tests also runs after failed tests, but not after a failed set-up or a cancel', () => {
-  const job = ci.jobs['test-backend-macos'];
-  const staging = getStep(job, 'Stage ffmpeg for the Python and JS tests');
-  // GitHub skips the staging when a step before it failed.
-  const runs = (step, outcome, cancelled = false) => evaluateWorkflowText(step.if, {
-    cancelled: () => cancelled,
-    steps: { [staging.id]: { outcome } },
-  });
-  assert.equal(staging.if, undefined);
-  const later = job.steps.slice(job.steps.findIndex((step) => step.name === 'Run frontend regression tests') + 1);
-  assert.equal(later.length, 4);
-  for (const step of later) {
-    assert.equal(runs(step, 'success'), 'true', step.name);
-    assert.equal(runs(step, 'failure'), 'false', step.name);
-    assert.equal(runs(step, 'skipped'), 'false', step.name);
-    assert.equal(runs(step, 'success', true), 'false', step.name);
+test("each kind of Mac runs the Python tests once, and the owner's Mac runs them beside the JavaScript tests", () => {
+  const isPython = (step) => step.run?.includes('-m pytest tests/python ');
+  const hosted = macosTestSteps('github-hosted');
+  const own = macosTestSteps('self-hosted');
+  for (const steps of [hosted, own]) {
+    assert.equal(steps.filter(isPython).length, 1);
+    assert.equal(steps.filter((step) => step.name === 'Run frontend regression tests').length, 1);
+  }
+  const [inTurn, beside] = [hosted.find(isPython), own.find(isPython)];
+  assert.equal(inTurn.background, undefined);
+  assert.equal(beside.background, true);
+  assert.equal(beside['continue-on-error'], undefined);
+  assert.equal(beside.run, inTurn.run);
+  assert.deepEqual([inTurn.env.PROCESSES, beside.env.PROCESSES], [4, 8]);
+  // The job counts their result before the steps that follow.
+  const order = own.map((step) => step.wait ?? step.id ?? step.name);
+  assert.deepEqual(order.slice(order.indexOf(beside.id), order.indexOf(beside.id) + 3), [beside.id, 'Run frontend regression tests', beside.id]);
+});
+
+test('every macOS step after the test suites also runs after failed tests, but not after a failed set-up or a cancel', () => {
+  for (const environment of ['github-hosted', 'self-hosted']) {
+    const names = (options) => macosTestSteps(environment, options).filter((step) => !step.wait).map((step) => step.name);
+    const all = names();
+    const later = all.slice(all.indexOf('Run frontend regression tests') + 1);
+    assert.equal(later.length, environment === 'github-hosted' ? 4 : 3);
+    assert.deepEqual(names({ failed: true }), later);
+    assert.deepEqual(names({ ffmpeg: 'failure' }), []);
+    assert.deepEqual(names({ ffmpeg: 'skipped' }), []);
+    assert.deepEqual(names({ cancelled: true }), []);
   }
 });
 
@@ -556,7 +588,7 @@ test('the macOS Python test step fails instead of skipping when it would not use
     fs.writeFileSync(path.join(root, '.bashrc'), 'echo "read .bashrc"; exit 9\n');
     const run = () => spawnSync('bash', ['--norc', '-e', '-c', step.run], {
       cwd: root,
-      env: { HOME: root, PATH: `${tools}:/usr/bin:/bin` },
+      env: { HOME: root, PATH: `${tools}:/usr/bin:/bin`, PROCESSES: '4' },
       encoding: 'utf8',
     });
 
