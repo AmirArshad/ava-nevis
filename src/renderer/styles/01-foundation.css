@@ -449,6 +449,7 @@ h5 {
   background: rgba(239, 68, 68, 0.12);
 }
 
+.recording-presence.no-audio,
 .recording-presence.recording-muted,
 #recording-presence.is-all-muted {
   color: #fde68a;

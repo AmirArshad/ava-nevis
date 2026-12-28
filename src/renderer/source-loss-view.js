@@ -38,6 +38,8 @@ function refreshSourceLoss() {
         source: 'mic', muted: activeRecordingMutedSources.mic, lost: lost.mic,
       });
       micWaveformCanvas.setAttribute('aria-label', canvasAriaLabel);
+      // On every other page the label of the top bar is the only sign.
+      updateRecordingPresenceUI();
     }
   }
   // Beside `recording` on the dot of the status chip: the dot and the words of the chip are amber.

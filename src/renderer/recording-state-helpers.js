@@ -115,7 +115,10 @@
       const muteState = resolveRecordingMuteSummary(captureMode, mutedSources, options);
       let label = 'Recording';
       let modifier = 'recording';
-      if (muteState.allMuted) {
+      if (isNoAudioRecorded(captureMode, mutedSources, options)) {
+        label = 'No audio being recorded';
+        modifier = 'no-audio';
+      } else if (muteState.allMuted) {
         label = 'Recording · Muted';
         modifier = 'recording-muted';
       } else if (muteState.micMuted) {

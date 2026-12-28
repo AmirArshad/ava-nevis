@@ -157,6 +157,37 @@ test('the chip of a microphone recording says that no audio is recorded, while S
   assert.deepEqual([p.text(), p.status(), p.isAmber()], ['', 'Recording mic only…', false], 'it goes with the line');
 });
 
+test('the label of the top bar, the only sign on other pages, follows the audio at once and is written once', () => {
+  const p = open();
+  const label = p.byId('recording-presence-label');
+  const pill = p.byId('recording-presence');
+  const textContent = Object.getOwnPropertyDescriptor(label, 'textContent');
+  let writes = 0;
+  Object.defineProperty(label, 'textContent', { configurable: true, get: () => textContent.get.call(label), set: (text) => { writes += 1; textContent.set.call(label, text); } });
+  const shown = () => [label.textContent, pill.classList.contains('no-audio'), pill.classList.contains('recording')];
+  p.record({ mode: 'mic-only' });
+  p.levels({ micOverdueMs: 0 });
+  assert.deepEqual(shown(), ['Recording', false, true]);
+  const before = writes;
+  for (const micOverdueMs of [5000, 5200, 90000]) { p.levels({ micOverdueMs }); p.page.updateRecordingPresenceUI(); }
+  assert.deepEqual(shown(), [NO_AUDIO, true, false]);
+  assert.equal(writes - before, 1, 'a screen reader hears it once');
+  p.mute({ mic: true });
+  assert.deepEqual(shown(), ['Recording · Muted', false, false]);
+  p.mute({});
+  assert.deepEqual(shown(), [NO_AUDIO, true, false]);
+  p.levels({ micOverdueMs: 0 });
+  assert.deepEqual(shown(), ['Recording', false, true], 'back with the first audio');
+
+  p.record();
+  p.levels({ micOverdueMs: 6000 });
+  assert.deepEqual(shown(), ['Recording', false, true], 'desktop audio is still recorded');
+  p.degrade();
+  assert.deepEqual(shown(), [NO_AUDIO, true, false]);
+  p.page.setRecordingState('stopping');
+  assert.deepEqual(shown(), ['Finishing recording…', false, false]);
+});
+
 test('a muted microphone beside failed desktop audio keeps the words of the mute', () => {
   const p = open();
   p.record();

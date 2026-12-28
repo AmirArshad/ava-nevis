@@ -363,10 +363,10 @@ function updateRecordingPresenceUI(elapsedTextOverride = null) {
     elapsedText,
     activeRecordingMutedSources,
     activeCaptureMode,
-    { desktopDegraded: activeDesktopDegraded },
+    { desktopDegraded: activeDesktopDegraded, micLost: typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost() },
   );
   recordingPresenceEl.hidden = !view.visible;
-  recordingPresenceEl.classList.remove('recording', 'recording-muted', 'is-all-muted', 'stopping', 'cancelling');
+  recordingPresenceEl.classList.remove('recording', 'recording-muted', 'is-all-muted', 'no-audio', 'stopping', 'cancelling');
   if (view.modifier) {
     recordingPresenceEl.classList.add(view.modifier);
   }

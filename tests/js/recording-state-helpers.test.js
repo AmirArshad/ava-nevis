@@ -405,6 +405,23 @@ test('getRecordingPresenceView shows recording, stopping, and cancelling pills',
   );
 });
 
+test('the label of the top bar warns only while a lost microphone leaves nothing that records', () => {
+  const view = (mode, muted, options) => {
+    const { label, timeText, modifier } = getRecordingPresenceView('recording', '02:14', muted, mode, options);
+    assert.equal(timeText, '02:14');
+    return [label, modifier];
+  };
+  const lost = { micLost: true };
+  const none = ['No audio being recorded', 'no-audio'];
+  assert.deepEqual(view('mic-only', {}, lost), none);
+  assert.deepEqual(view('mic-and-desktop', { desktop: true }, lost), none);
+  assert.deepEqual(view('mic-and-desktop', {}, { ...lost, desktopDegraded: true }), none);
+  assert.deepEqual(view('mic-and-desktop', {}, lost), ['Recording', 'recording'], 'desktop audio is still recorded');
+  assert.deepEqual(view('mic-only', { mic: true }, lost), ['Recording · Muted', 'recording-muted'], 'a mute is not a loss');
+  assert.deepEqual(view('mic-only', {}, {}), ['Recording', 'recording']);
+  assert.equal(getRecordingPresenceView('stopping', '02:14', {}, 'mic-only', lost).label, 'Finishing recording…');
+});
+
 test('hydrated Stop & Transcribe only needs main recording session state', () => {
   assert.equal(
     canHydratedRendererStopRecording({ state: 'recording', sessionId: 7, startedAt: 1 }),
