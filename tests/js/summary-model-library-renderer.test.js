@@ -1496,7 +1496,7 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
     assert.equal(row.className, 'footprint-row');
     assert.equal(row.children.length, 2);
     assert.equal(row.children[0].className, 'footprint-label');
-    assert.equal(row.children[1].className, 'footprint-value');
+    assert.ok(row.children[1].className.split(' ').includes('footprint-value'));
     return `${row.children[0].textContent}: ${row.children[1].textContent}`;
   });
   const footprintEl = makeFootprintEl();

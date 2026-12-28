@@ -227,6 +227,8 @@ test('the sources drawer lists each citation with its time, tag, speaker and exc
   assert.equal(all('chat-sources-drawer')[0].children[0].textContent, 'Sources (4)');
   const pills = all('chat-citation-pill');
   assert.deepEqual(pills.map((pill) => pill.textContent), ['Standup · 01:05', 'Recording · 00:05', 'Retro · Summary', 'Recording']);
+  assert.deepEqual(pills.map((pill) => pill.querySelectorAll('.chat-citation-time').map((time) => time.textContent)),
+    [['01:05'], ['00:05'], [], []]);
   const chips = all('chat-source-tag-chip');
   assert.deepEqual(chips.map((chip) => [chip.dataset.tag, chip.textContent]), [['lecture', 'Lecture / Study'], [undefined, 'custom']]);
   const head = all('chat-source-item-head')[0];

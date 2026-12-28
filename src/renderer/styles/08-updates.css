@@ -214,11 +214,8 @@
   border-radius: var(--r-xs);
   background: var(--surface-2);
   border: 1px solid var(--hairline);
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--text-secondary);
 }
 
@@ -274,7 +271,6 @@
   background: var(--surface-2);
   border: 1px solid var(--hairline-soft);
   color: var(--text-primary);
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   line-height: 1.4;
@@ -286,7 +282,6 @@
 
 .update-popover-title {
   margin: 0;
-  font-family: var(--font-display);
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
@@ -419,7 +414,6 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11px;
   color: var(--text-tertiary);
@@ -532,7 +526,6 @@
   background: var(--surface-0);
   border: 1px solid var(--hairline);
   color: var(--text-primary);
-  font-family: var(--font-mono);
   font-size: 11px;
   overflow-x: auto;
   white-space: nowrap;

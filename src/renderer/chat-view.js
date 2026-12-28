@@ -289,6 +289,8 @@ function renderChatOnboardingAndComposer() {
     headerTitle.textContent = chatState.activeThread
       ? chatState.activeThread.title
       : (isGeneralMode ? 'New chat' : 'Ask your recordings');
+    // A chat's own title is content; with no chat open the line is the name of the page.
+    headerTitle.classList.toggle('is-thread', Boolean(chatState.activeThread));
   }
   if (headerScope) {
     headerScope.hidden = !isGeneralMode;
@@ -868,11 +870,9 @@ function appendChatSources(wrap, msg, notice, openSources) {
       jumpPill.setAttribute('dir', 'auto');
       const tsLabel = formatCitationSeconds(citation.startSec);
       const isSummaryCitation = isUntimedSummaryCitation(citation);
-      jumpPill.textContent = tsLabel
-        ? `${citation.meetingTitle || 'Recording'} · ${tsLabel}`
-        : (isSummaryCitation
-          ? `${citation.meetingTitle || 'Recording'} · Summary`
-          : (citation.meetingTitle || 'Recording'));
+      const jumpTitle = citation.meetingTitle || 'Recording';
+      const jumpKind = tsLabel || (isSummaryCitation ? 'Summary' : '');
+      setCitationPillText(jumpPill, jumpKind ? `${jumpTitle} · ${jumpKind}` : jumpTitle, tsLabel, document);
       jumpPill.addEventListener('click', () => handleChatCitationClick(citation));
       head.appendChild(jumpPill);
 

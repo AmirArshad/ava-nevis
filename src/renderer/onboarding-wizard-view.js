@@ -174,6 +174,8 @@ function renderOnboardingCudaStep(ctx) {
       label.textContent = item.label;
       const value = document.createElement('span');
       value.className = `onboarding-kv-value${item.tone === 'success' ? ' is-success' : (item.tone === 'warning' ? ' is-warning' : '')}`;
+      // The GPU and its driver are values and are set in the typed face; the other rows are states.
+      if (item.id === 'gpu' || item.id === 'driver') value.classList.add('is-typed');
       value.textContent = item.detail ? `${item.value} (${item.detail})` : item.value;
       row.appendChild(label);
       row.appendChild(value);

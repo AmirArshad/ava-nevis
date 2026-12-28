@@ -295,6 +295,9 @@ test('deduplicates adjacent sub-second citations formatting to the same MM:SS pi
   const buttons = container.querySelectorAll('button');
   assert.equal(buttons.length, 1);
   assert.equal(buttons[0].textContent, 'Song Demo · 00:11');
+  // The time is an element of its own, set in the typed face like every time.
+  const time = buttons[0].childNodes.at(-1);
+  assert.deepEqual([time.className, time.textContent], ['chat-citation-time', '00:11']);
   assert.equal(buttons[0].dataset.evidenceId, 'E1');
   assert.equal(buttons[0].dataset.startSec, '11.1');
   assert.equal(container.querySelectorAll('p')[0].textContent, 'Verse one Song Demo · 00:11.');

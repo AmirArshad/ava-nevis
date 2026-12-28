@@ -101,6 +101,16 @@
     return compactTitle;
   }
 
+  /** Writes the words of a source chip. A time at their end stands in an element of its own: it has its own face. */
+  function setCitationPillText(pill, label, time, documentObj) {
+    pill.textContent = time ? label.slice(0, -time.length) : label;
+    if (!time) return;
+    const stamp = documentObj.createElement('span');
+    stamp.className = 'chat-citation-time';
+    stamp.textContent = time;
+    pill.appendChild(stamp);
+  }
+
   function isUntimedSummaryCitation(citation) {
     return String(citation?.kind || '').trim().toLowerCase() === 'summary'
       && !formatCitationSeconds(citation.startSec);
@@ -346,7 +356,7 @@
           } else if (isSummary) {
             btn.dataset.kind = 'summary';
           }
-          btn.textContent = formatCitationPillLabel(citation);
+          setCitationPillText(btn, formatCitationPillLabel(citation), formattedTs, doc);
           btn.title = formattedTs
             ? `Open ${citation.meetingTitle || 'recording'} at ${formattedTs}`
             : (isSummary
@@ -481,6 +491,7 @@
     isUntimedSummaryCitation,
     renderGroundedMarkdown,
     sanitizeMarkdownHtml,
+    setCitationPillText,
     splitQuotedText,
   };
 }));

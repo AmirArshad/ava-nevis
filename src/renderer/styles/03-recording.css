@@ -148,13 +148,12 @@
 }
 
 .timer {
-  font-family: var(--font-mono);
   font-size: 22px;
   line-height: 1;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   padding: 0 10px 0 6px;
-  letter-spacing: 0.01em;
+  font-weight: 400;
 }
 
 /* Before a recording the clock stands still. */
@@ -561,7 +560,6 @@
 }
 
 .record-result-text time {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 

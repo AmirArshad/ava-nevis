@@ -10,14 +10,6 @@ body {
   line-height: 1.5;
 }
 
-h1,
-h2,
-h3,
-h4,
-h5 {
-  font-family: var(--font-display);
-}
-
 :where(button, input, select, textarea, a[href], [tabindex]:not(#onboarding-wizard-step-title)):focus-visible {
   outline: 2px solid var(--accent-strong) !important;
   outline-offset: 2px !important;
@@ -108,11 +100,7 @@ h5 {
   box-shadow: none;
 }
 
-.recording-presence-time,
-.timer,
-.cap-time,
 .info-value {
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -139,10 +127,8 @@ h5 {
 
 .ai-addon-field label {
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.08em;
+  font-size: 11.5px;
+  font-weight: 400;
 }
 
 select.device-select {
@@ -374,7 +360,8 @@ select.device-select {
 
 /* A sixth smaller than the 18px of the system face, because this face is wide. */
 .meeting-header h2 {
-  font-size: 16px;
+  font-size: 17px;
+  font-weight: 500;
 }
 
 .audio-player-section {
@@ -416,44 +403,109 @@ select.device-select {
 
 .settings-section > h2 {
   padding: var(--space-1) 0 var(--space-2);
-  font-size: 17px;
 }
 
-/* The title of Chat, 16px in the system face. The id keeps this above the sheet of Chat, which loads later. */
+/* The line at the top of Chat is the page's name, and the title of the chat that is open. The id keeps
+   these above the sheet of Chat, which loads later. */
 #chat-thread-title {
-  font-size: 13.5px;
+  font-size: 19px;
+  letter-spacing: -0.01em;
 }
 
-/* ---- Titles, names of recordings and transcripts in the app's own faces ----
-   "font-feature-settings": the body turns on "ss01" for the system face, and in Vazirmatn that draws
-   every digit in another shape. "letter-spacing": space between letters breaks the joins of the Arabic
-   script. A right-to-left line is set whole in Vazirmatn; both lists name the same elements.
-   A transcript without times is the headings, paragraphs, lists and quotes that are direct children of
-   the pane. The messages of the app in that pane are placeholders or stand in a block of their own. */
-#meeting-title,
-#chat-thread-title,
-.settings-section > h2,
-.activity-row-title,
-.meeting-item-title,
-.history-transcript-text,
-#meeting-transcript.markdown-body > :is(h1, h2, h3, h4, h5, h6, p):not(.placeholder),
-#meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li),
-#meeting-transcript.markdown-body > :is(ul, ol) li > div {
-  font-family: var(--font-reading);
-  font-feature-settings: normal;
+#chat-thread-title.is-thread {
+  font-size: 17px;
+  font-weight: 500;
+}
+
+/* The same size while it is edited as when it is shown. */
+#meeting-title-input {
+  font-size: 17px;
+  font-weight: 500;
   letter-spacing: normal;
 }
 
+/* ---- The faces ----
+   01-foundation.css names them. The system face is the page's: page names, headings, labels, buttons,
+   hints, the lists of recordings and summaries, all of which inherit it from "body". The typed face is for
+   what was said, what the person picked and what was measured. The three rules here are the one place that
+   says which element gets it: content and picks, then times, logs and code.
+   "letter-spacing": space between letters breaks the joins of the Arabic script.
+   A transcript without times is the headings, paragraphs, lists and quotes that are direct children of
+   the pane. The messages of the app in that pane are placeholders or stand in a block of their own. */
+#meeting-title,
+#meeting-title-input,
+#chat-thread-title.is-thread,
+.history-transcript-text,
+#meeting-transcript.markdown-body > :is(h1, h2, h3, h4, h5, h6, p):not(.placeholder),
+#meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li),
+#meeting-transcript.markdown-body > :is(ul, ol) li > div,
+select,
+#chat-scope-btn-label,
+#chat-model-label,
+#summary-model-static-label,
+.recording-engine-name,
+.recording-summary-name,
+.recording-model-facts dd,
+.transcription-engine-fact dd,
+#qwen-custom-vocabulary,
+.transcription-vocabulary-count,
+#gpu-value-1:not(.warning),
+#gpu-value-2:not(.warning),
+.onboarding-kv-value.is-typed,
+[data-storage-category],
+#storage-usage-total,
+#storage-retired-whisper-list .info-value,
+.recently-deleted-storage .info-value,
+#update-settings-version,
+#app-version,
+#electron-version,
+#python-version,
+.footprint-value.is-value,
+.cuda-migration-list-size,
+.update-version-badge,
+.update-progress-stats,
+.transcript-export-option-ext,
+.download-facts-exact {
+  font-family: var(--font-reading);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+
+/* A right-to-left line is set whole in Vazirmatn. */
 #meeting-title:dir(rtl),
-#chat-thread-title:dir(rtl),
-.settings-section > h2:dir(rtl),
-.activity-row-title:dir(rtl),
-.meeting-item-title:dir(rtl),
+#meeting-title-input:dir(rtl),
+#chat-thread-title.is-thread:dir(rtl),
 .history-transcript-text:dir(rtl),
 #meeting-transcript.markdown-body > :is(h1, h2, h3, h4, h5, h6, p):not(.placeholder):dir(rtl),
 #meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li):dir(rtl),
-#meeting-transcript.markdown-body > :is(ul, ol) li > div:dir(rtl) {
+#meeting-transcript.markdown-body > :is(ul, ol) li > div:dir(rtl),
+select:dir(rtl),
+.recording-model-facts dd:dir(rtl),
+#qwen-custom-vocabulary:dir(rtl) {
   font-family: var(--font-reading-rtl);
+}
+
+.recording-presence-time,
+.timer,
+.cap-time,
+.history-transcript-timestamp,
+.meeting-transcript p > strong:only-child,
+.meeting-item-jump-pill,
+.speaker-preview,
+.chat-citation-time,
+.recording-fact-code,
+.progress-log,
+.log-output,
+.markdown-body code,
+.chat-markdown code,
+.about-credits code,
+.transcript-export-checkbox code,
+.download-facts-code,
+.update-manual-cmd,
+.error-details-text {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
 }
 
 .settings-content {
@@ -983,9 +1035,8 @@ select.device-select {
 
 .meeting-item-jump-pill {
   flex-shrink: 0;
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 400;
   color: var(--accent-strong);
   background: var(--accent-soft);
   border: 1px solid rgba(var(--accent-rgb), 0.28);
@@ -1123,7 +1174,6 @@ button.history-transcript-timestamp:focus-visible {
   border-radius: var(--r-xs);
   background: rgba(0, 0, 0, 0.28);
   color: var(--text-secondary);
-  font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 11.5px;
   line-height: 1.45;
   white-space: pre-wrap;

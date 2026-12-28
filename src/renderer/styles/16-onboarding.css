@@ -25,9 +25,7 @@
   align-items: center;
   gap: var(--space-3);
   color: var(--text-secondary);
-  font: 500 11px/1.4 var(--font-mono);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font: 500 11.5px/1.4 var(--font-sans);
   white-space: nowrap;
 }
 
@@ -474,6 +472,10 @@
   font-weight: 500;
   color: var(--text-primary);
   text-align: right;
+}
+
+.onboarding-kv-value.is-typed {
+  font-weight: 400;
 }
 
 .onboarding-kv-value.is-success {

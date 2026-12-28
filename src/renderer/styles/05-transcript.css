@@ -33,9 +33,9 @@
 .meeting-transcript {
   flex: 1;
   overflow-y: auto;
-  /* The text begins at the edge of the title and the player above it, and its lines are never wider than 760px. The
-     room is inside the box, so that the scrollbar stands at the edge of the pane. */
-  padding: var(--space-3) max(var(--space-5), 100% - 784px) var(--space-6) var(--space-5);
+  /* The text begins at the edge of the title and the player above it, and its lines are never wider than 92 characters of
+     its 13px face, 701px. The room is inside the box, so that the scrollbar stands at the edge of the pane. */
+  padding: var(--space-3) max(var(--space-5), 100% - var(--space-5) - 701px) var(--space-6) var(--space-5);
   color: var(--text-primary);
   line-height: 1.72;
   font-size: 15px;
@@ -44,11 +44,12 @@
 }
 
 .meeting-summary {
+  /* A line of a summary is 70 characters at most. */
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-4) max(var(--space-5), 100% - 784px) var(--space-6) var(--space-5);
+  padding: var(--space-4) max(var(--space-5), 100% - var(--space-5) - 70ch) var(--space-6) var(--space-5);
   color: var(--text-primary);
-  line-height: 1.72;
+  line-height: 1.62;
   font-size: 14px;
   letter-spacing: -0.005em;
   width: 100%;
@@ -146,13 +147,14 @@
   min-width: 0;
 }
 
-/* 0.92 of the 15px of the pane, for Cascadia Mono. The faces of Vazirmatn are scaled back up to 15px.
-   The messages of the app in the same pane keep its size. */
+/* 13px for Cascadia Mono; the faces of Vazirmatn are scaled to 14px of it. The messages of the app in the
+   same pane keep its size. */
 .history-transcript-text,
 #meeting-transcript.markdown-body > p:not(.placeholder),
 #meeting-transcript.markdown-body > :is(ul, ol, blockquote) :is(p, li) {
-  font-size: 13.8px;
-  font-weight: 350;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.6;
 }
 
 .history-transcript-meta {
@@ -178,7 +180,7 @@
 }
 
 .history-transcript-timestamp {
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-weight: 400;
 }
 
 .linked-speaker.speaker-tone-1 {
@@ -388,7 +390,6 @@ button.history-transcript-speaker:hover {
   min-height: 32px;
   border-radius: var(--r-xs);
   white-space: nowrap;
-  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--accent-strong);
 }
@@ -418,7 +419,7 @@ button.history-transcript-speaker:hover {
 }
 
 .speaker-preview-label {
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.2;
   color: var(--text-tertiary);
   letter-spacing: 0.02em;
@@ -483,7 +484,7 @@ button.history-transcript-speaker:hover {
 .markdown-body h3,
 .markdown-body h4 {
   color: var(--text-primary);
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.25;
   margin: 1.6em 0 0.6em;
@@ -505,11 +506,37 @@ button.history-transcript-speaker:hover {
 .markdown-body h3 {
   font-size: 15px;
   color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   font-weight: 600;
 }
 .markdown-body h4 { font-size: 14px; }
+
+/* The headings and lists of a summary, and of a transcript that came as Markdown. */
+:is(.meeting-summary, .meeting-transcript) :is(h1, h2, h3, h4) {
+  margin: 18px 0 5px;
+  padding: 0;
+  border: 0;
+  color: var(--text-primary);
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.005em;
+}
+
+:is(.meeting-summary, .meeting-transcript) :is(h1, h2, h3, h4):first-child {
+  margin-top: 0;
+}
+
+.meeting-summary :is(ul, ol) {
+  padding-inline-start: 18px;
+}
+
+.meeting-summary li {
+  margin: 3px 0;
+}
+
+.meeting-summary li::marker {
+  color: var(--text-tertiary);
+}
 
 .markdown-body p {
   margin: 0 0 0.9em;
@@ -523,9 +550,8 @@ button.history-transcript-speaker:hover {
 
 /* Timestamp lines like **[00:00 - 00:21]** render as a strong-only paragraph;
    give them a subtle accent treatment for scanability. */
-.markdown-body p > strong:only-child {
+.meeting-transcript.markdown-body p > strong:only-child {
   display: inline-block;
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   font-weight: 500;
   color: var(--accent-strong);
@@ -539,7 +565,6 @@ button.history-transcript-speaker:hover {
 .markdown-body em { color: var(--text-primary); }
 
 .markdown-body code {
-  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 0.88em;
   background: var(--surface-2);
   border: 1px solid var(--hairline);

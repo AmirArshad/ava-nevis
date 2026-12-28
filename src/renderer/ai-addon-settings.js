@@ -231,7 +231,7 @@ function renderFootprintRows(container, rows) {
     labelEl.className = 'footprint-label';
     labelEl.textContent = String(row.label || '');
     const valueEl = document.createElement('span');
-    valueEl.className = 'footprint-value';
+    valueEl.className = row.isValue ? 'footprint-value is-value' : 'footprint-value';
     valueEl.textContent = String(row.value || '');
     item.appendChild(labelEl);
     item.appendChild(valueEl);
@@ -241,8 +241,8 @@ function renderFootprintRows(container, rows) {
 
 /** An estimate has its own label, so it does not read as an installation that is there already. */
 function describeInstalledSize(installed, estimated) {
-  if (!installed && estimated) return { label: 'Estimated installed size', value: `about ${formatBytes(estimated)}` };
-  return { label: 'Installed', value: installed ? formatBytes(installed) : 'Not installed' };
+  if (!installed && estimated) return { label: 'Estimated installed size', value: `about ${formatBytes(estimated)}`, isValue: true };
+  return { label: 'Installed', value: installed ? formatBytes(installed) : 'Not installed', isValue: Boolean(installed) };
 }
 
 function updateDiarizationFootprint(diarization) {
@@ -300,11 +300,11 @@ function updateSummaryFootprint(summary) {
   );
   const downloadState = aiAddonDownloadState.summary;
   renderFootprintRows(document.getElementById('summary-footprint'), [
-    { label: 'Model', value: summary && summary.artifact && summary.artifact.label },
-    { label: 'Model download', value: estimatedModel ? formatBytes(estimatedModel) : null },
+    { label: 'Model', value: summary && summary.artifact && summary.artifact.label, isValue: true },
+    { label: 'Model download', value: estimatedModel ? formatBytes(estimatedModel) : null, isValue: true },
     isStoreBuild
       ? { label: 'Runtime', value: 'Included with app' }
-      : { label: 'Runtime download', value: estimatedRuntime ? formatBytes(estimatedRuntime) : null },
+      : { label: 'Runtime download', value: estimatedRuntime ? formatBytes(estimatedRuntime) : null, isValue: true },
     { label: 'Progress', value: downloadState.active ? `${Math.round(downloadState.percent || 0)}%` : null },
     describeInstalledSize(installed, estimatedInstalled),
     { label: 'Hardware', value: runtimeLabel },

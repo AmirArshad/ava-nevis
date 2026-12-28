@@ -122,7 +122,6 @@
   --shadow-3: 0 16px 36px rgba(0, 0, 0, 0.3);
 
   /* ---- Type ---- */
-  --font-display: "Segoe UI Variable Display", "SF Pro Display", "Segoe UI", system-ui, sans-serif;
   --font-sans: "Segoe UI Variable Text", "SF Pro Text", "Segoe UI", -apple-system,
     BlinkMacSystemFont, system-ui, sans-serif;
   --font-mono: "Cascadia Mono", "Cascadia Code",
@@ -163,7 +162,6 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  font-feature-settings: "cv11", "ss01", "ss03";
   overflow: hidden;
 }
 
@@ -497,7 +495,6 @@ body:has(#record-tab.active) .recording-presence {
 
 .recording-presence-time {
   font-variant-numeric: tabular-nums;
-  font-family: var(--font-mono, ui-monospace, monospace);
   opacity: 0.92;
 }
 

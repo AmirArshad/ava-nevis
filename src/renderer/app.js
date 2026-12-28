@@ -287,6 +287,7 @@ const {
   findUnderscoreEmphasisEnd,
   formatCitationSeconds,
   isUntimedSummaryCitation,
+  setCitationPillText,
   renderGroundedMarkdown,
 } = window.markdownRenderHelpers;
 const {
