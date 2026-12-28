@@ -439,6 +439,8 @@ test('assertNoForbiddenNvidiaPayload checks loose files, ZIP and ASAR contents, 
     fs.rmSync(asarPath);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
 
 test('a link in the staged package is refused', (t) => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-link-'));
@@ -456,8 +458,6 @@ test('a link in the staged package is refused', (t) => {
     return;
   }
   assert.throws(() => assertNoForbiddenNvidiaPayload(stagingRoot), { code: 'MSIX_FORBIDDEN_SYMLINK' });
-});
-  }
 });
 
 test('stageStoreRuntimes trims the staged Store Parakeet copy, leaves the source untouched, and fails closed on re-injected payload', () => {
