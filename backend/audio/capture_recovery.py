@@ -3,7 +3,7 @@
 CLI:
   python -m audio.capture_recovery --recordings-dir <dir> --list
   python -m audio.capture_recovery --recordings-dir <dir> --ffmpeg <path> --recover <capture-dir>
-      [--accept-missing-end <key>]
+      [--accept-missing-end <key> | --save-again]
 
 Discovery deletes only what is discarded or holds no audio. Recovery acquires ``session.lock`` with ``timeout=0``,
 marks the session ``finalizing``, and calls ``finalize_capture()``. Failure never
@@ -22,7 +22,12 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from filelock import FileLock, Timeout
 
-from .capture_desktop_mix import capture_must_be_kept, desktop_choice_is_unknown, segments_hold_committed_audio
+from .capture_desktop_mix import (
+    capture_must_be_kept,
+    desktop_choice_is_unknown,
+    desktop_goes_into_mix,
+    segments_hold_committed_audio,
+)
 from .capture_manifest import (
     CAPTURE_DIR_SUFFIX,
     MANIFEST_FILENAME,
@@ -75,6 +80,14 @@ class MissingEndError(CaptureRecoveryError):
         )
         self.code = "END_MISSING_CHANGED" if changed else "END_MISSING"
         self.missing = missing
+
+
+class SaveAgainError(CaptureRecoveryError):
+    """The recording cannot be saved again, because its saved file is there or may be elsewhere."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 def _is_capture_dir_name(name: str) -> bool:
@@ -284,6 +297,30 @@ def is_saved_without_its_desktop_audio(data: Dict[str, Any]) -> bool:
     return data.get("state") == "complete" and capture_must_be_kept(data)
 
 
+def find_recording_to_save_again(recordings_dir: PathLike, session_dir: Path, data: Dict[str, Any]) -> Any:
+    """The ``LostFile`` of a saved recording whose file is certainly gone and whose raw audio is whole, or None."""
+    from meetings.saved_file_gone import find_lost_file
+
+    used = [data.get("primaryTrack") or "mic", *(["desktop"] if desktop_goes_into_mix(data) else [])]
+    tracks = {name: track for name, track in (data.get("tracks") or {}).items() if name in used}
+    if not any(int(track.get("committedFrames") or 0) > 0 for track in tracks.values()):
+        return None
+    if not segments_hold_committed_audio(session_dir, {"tracks": tracks}):
+        return None
+    return find_lost_file(Path(recordings_dir), data)
+
+
+def has_no_saved_file_left(recordings_dir: PathLike, session_dir: Path, data: Dict[str, Any]) -> bool:
+    """Whether a complete capture is no longer an interrupted one, because its saved file is not there.
+
+    An earlier version left out the desktop audio of some captures. Those are still finished as before.
+    """
+    from meetings.saved_file_gone import has_lost_its_saved_file
+
+    return has_lost_its_saved_file(Path(recordings_dir), data) and not (
+        desktop_choice_is_unknown(data) and segments_hold_committed_audio(session_dir, data))
+
+
 def _try_read_manifest_readonly(session_dir: Path) -> Optional[Dict[str, Any]]:
     """Acquire session.lock with timeout=0, validate, release. Skip if locked."""
     lock_path = session_dir / SESSION_LOCK_FILENAME
@@ -307,17 +344,25 @@ def _try_read_manifest_readonly(session_dir: Path) -> Optional[Dict[str, Any]]:
 
 
 def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
+    """The recoverable ``*.capture`` sessions, see ``discover_captures``."""
+    return discover_captures(recordings_dir)[0]
+
+
+def discover_captures(recordings_dir: PathLike) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Discovery of recoverable ``*.capture`` sessions.
 
     Skips sessions whose ``session.lock`` cannot be acquired with ``timeout=0``.
     Orders valid candidates oldest-first by ``startedAtIso`` (nulls last).
     Also best-effort sweeps discarded sessions and folders without any audio (never promotes).
     A folder that holds audio but no manifest is neither removed nor offered.
+
+    The second list holds the captures of saved recordings whose file is gone. They can be saved again.
     """
     from meetings.scan_import import has_nothing_to_recover
 
     root = resolve_recordings_root(recordings_dir)
     candidates: List[Dict[str, Any]] = []
+    lost: List[Dict[str, Any]] = []
 
     # Sweep what can never become a recording: discarded sessions, sessions that ended before any
     # audio arrived, and folders without a manifest and without audio.
@@ -350,6 +395,13 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
         # Cancelled sessions are cleanup-only — never offer for recovery/promote.
         if is_discarded_manifest_data(data):
             continue
+        if has_no_saved_file_left(recordings_dir, resolved, data):
+            recording = find_recording_to_save_again(recordings_dir, resolved, data)
+            if recording is not None:
+                row = recording.row or {}
+                title = row.get("title") if isinstance(row.get("title"), str) else None
+                lost.append({**candidate_from_manifest(resolved, data), "meetingId": row.get("id"), "title": title})
+            continue
         if is_saved_without_its_desktop_audio(data):
             continue
         if has_nothing_to_recover(resolved):
@@ -365,7 +417,8 @@ def list_interrupted_captures(recordings_dir: PathLike) -> List[Dict[str, Any]]:
         return (1, item.get("captureDir") or "")
 
     candidates.sort(key=sort_key)
-    return candidates
+    lost.sort(key=sort_key)
+    return candidates, lost
 
 
 HANDOFF_SUFFIX = ".recovery-request.json"
@@ -511,6 +564,7 @@ def recover_capture(
     *,
     progress_callback=None,
     accepted_missing_end: Optional[str] = None,
+    save_again: bool = False,
 ) -> Dict[str, Any]:
     """Finalize one capture directory under the recordings root.
 
@@ -519,6 +573,9 @@ def recover_capture(
 
     ``accepted_missing_end`` is the key of the loss that the person chose to save the recording without.
     With another loss, or without the choice, ``MissingEndError`` leaves the capture exactly as it is.
+
+    ``save_again`` is the yes of the person to make the file of a saved recording anew. It does that only while
+    that file is certainly gone, else ``SaveAgainError``.
     """
     root = resolve_recordings_root(recordings_dir)
     session_dir = resolve_capture_under_recordings(root, capture_dir)
@@ -527,6 +584,8 @@ def recover_capture(
         raise CaptureRecoveryError(f"Missing capture manifest: {manifest_path}")
 
     ffmpeg_exe = ffmpeg_path or "ffmpeg"
+    from meeting_manager import MeetingManager
+    from meetings.saved_file_gone import find_settled_recording, put_audio_back_if_gone
 
     # Peek outputStem without holding the lock across finalize (finalize opens it).
     try:
@@ -538,6 +597,8 @@ def recover_capture(
 
     if is_discarded_manifest_data(peek):
         return _finish_discard(session_dir)
+    if save_again:
+        return _save_again(Path(recordings_dir), root, session_dir, peek, ffmpeg_exe, progress_callback)
 
     output_opus = _resolve_output_beside_root(root, stem, ".opus")
     output_wav = _resolve_output_beside_root(root, stem, ".wav")
@@ -545,6 +606,15 @@ def recover_capture(
     # If a verified, duration-complete final already exists, never overwrite it
     # with ffmpeg -y — and never delete the capture when the final is truncated.
     audio_only = peek.get("audioOnly") is True
+    settled = find_settled_recording(Path(recordings_dir), peek)
+
+    def tell_history(audio: str, duration: float) -> None:
+        if settled is not None:
+            put_audio_back_if_gone(MeetingManager(recordings_dir=str(recordings_dir)), settled, Path(audio))
+            return
+        write_recovery_handoff(root, stem, audio, duration, peek.get("transcriptionSelection"), audio_only=audio_only)
+
+    choice = {} if settled is not None else _captured_choice(peek, handoff=True)
     expected_duration = expected_output_duration_seconds(peek)
     preexisting_final: Optional[Path] = None
     preexisting_duration: Optional[float] = None
@@ -591,8 +661,7 @@ def recover_capture(
         try:
             sync_saved_file(preexisting_final)
             try:
-                write_recovery_handoff(root, stem, str(preexisting_final), duration,
-                                       peek.get("transcriptionSelection"), audio_only=audio_only)
+                tell_history(str(preexisting_final), duration)
                 coordinator.set_final_relative_path(preexisting_final.name)
                 coordinator.set_state("complete")
             except CaptureManifestError:
@@ -615,7 +684,7 @@ def recover_capture(
             "audioPath": str(preexisting_final),
             "duration": duration,
         }
-        result.update(_captured_choice(peek, handoff=True))
+        result.update(choice)
         return result
 
     # Without all the raw audio nothing is made again: finalize_capture takes the file that a complete
@@ -633,19 +702,28 @@ def recover_capture(
 
     # Stage to a non-meeting name so a failed compress cannot delete a sibling
     # final. Promote atomically inside finalize_capture before complete/cleanup.
+    result = _finalize_staged(
+        root, session_dir, stem,
+        ffmpeg_path=ffmpeg_exe,
+        progress_callback=progress_callback,
+        promote_to_path=output_opus,
+        accepted_lost_frames=missing.lost_frames if missing is not None else None,
+        before_cleanup=tell_history,
+    )
+    recovered = {
+        "captureDir": str(session_dir),
+        "audioPath": result.final_path,
+        "duration": float(result.duration),
+    }
+    recovered.update(choice)
+    return recovered
+
+
+def _finalize_staged(root: Path, session_dir: Path, stem: str, **options: Any) -> Any:
+    """``finalize_capture`` with a staging file, of which nothing is left in the end."""
     staging_path = _resolve_output_beside_root(root, stem, ".recovering.opus")
     try:
-        result = finalize_capture(
-            manifest_path,
-            staging_path,
-            ffmpeg_path=ffmpeg_exe,
-            progress_callback=progress_callback,
-            recovered=True,
-            promote_to_path=output_opus,
-            accepted_lost_frames=missing.lost_frames if missing is not None else None,
-            before_cleanup=lambda audio, duration: write_recovery_handoff(
-                root, stem, audio, duration, peek.get("transcriptionSelection"), audio_only=audio_only),
-        )
+        result = finalize_capture(session_dir / MANIFEST_FILENAME, staging_path, recovered=True, **options)
     except Timeout as exc:
         raise CaptureRecoveryError(
             f"Capture session is locked (recording may still be active): {session_dir}"
@@ -665,13 +743,67 @@ def recover_capture(
         raise
 
     _unlink_recovery_staging(root, stem)
-    recovered = {
-        "captureDir": str(session_dir),
-        "audioPath": result.final_path,
-        "duration": float(result.duration),
-    }
-    recovered.update(_captured_choice(peek, handoff=True))
-    return recovered
+    return result
+
+
+def _name_saved_file(session_dir: Path, name: str) -> None:
+    """The manifest names the file before it is there, so that a save that is cut off is known by it."""
+    try:
+        coordinator = CaptureManifestCoordinator.open_existing(session_dir, lock_timeout=0)
+    except Timeout as exc:
+        raise CaptureRecoveryError(
+            f"Capture session is locked (recording may still be active): {session_dir}"
+        ) from exc
+    try:
+        coordinator.set_final_relative_path(name)
+    finally:
+        coordinator.close()
+
+
+def _save_again(
+    recordings_dir: Path, root: Path, session_dir: Path, data: Dict[str, Any], ffmpeg_exe: str, progress_callback: Any,
+) -> Dict[str, Any]:
+    """Make the file of a saved recording anew. History keeps its one entry, with everything in it."""
+    from meeting_manager import MeetingManager
+    from meetings.saved_file_gone import has_lost_its_saved_file, put_audio_back
+
+    lost = find_recording_to_save_again(recordings_dir, session_dir, data)
+    if lost is None:
+        if not has_lost_its_saved_file(root, data):
+            raise SaveAgainError("SAVED_FILE_FOUND", "The saved file is there, so nothing was replaced")
+        raise SaveAgainError("SAVE_AGAIN_NOT_POSSIBLE", "It is not certain that the saved file is lost")
+    stem = _safe_output_stem(data["outputStem"])
+    target = _resolve_output_beside_root(root, _safe_output_stem(lost.stem), ".opus")
+    if data["finalRelativePath"] != target.name:
+        _name_saved_file(session_dir, target.name)
+    selection = data.get("transcriptionSelection")
+
+    def tell_history(audio: str, duration: float) -> None:
+        try:
+            if lost.row is not None:
+                # Its transcript, or the request that History holds, stays. A handoff could put the old one back.
+                put_audio_back(MeetingManager(recordings_dir=str(recordings_dir)), lost, Path(audio))
+            else:
+                write_recovery_handoff(root, lost.stem, audio, duration, selection,
+                                       audio_only=data.get("audioOnly") is True)
+        except Exception:
+            # The capture is whole and stays. A file that History does not know would become a second recording.
+            Path(audio).unlink(missing_ok=True)
+            raise
+
+    try:
+        result = _finalize_staged(
+            root, session_dir, stem, ffmpeg_path=ffmpeg_exe, progress_callback=progress_callback,
+            promote_to_path=target, saves_again=True, before_cleanup=tell_history,
+        )
+    except FinalizationError as exc:
+        if isinstance(exc.__cause__, FileExistsError):
+            raise SaveAgainError("SAVED_FILE_FOUND", "The saved file came back, so nothing was replaced") from exc
+        raise
+    saved = {"captureDir": str(session_dir), "audioPath": result.final_path, "duration": float(result.duration)}
+    if lost.row is None:
+        saved.update(_captured_choice(data, handoff=True))
+    return saved
 
 
 def recover_captures(
@@ -679,13 +811,15 @@ def recover_captures(
     capture_dirs: List[PathLike],
     ffmpeg_path: str = "ffmpeg",
     accepted_missing_end: Optional[str] = None,
+    save_again: bool = False,
 ) -> Dict[str, Any]:
     recovered: List[Dict[str, Any]] = []
     failed: List[Dict[str, Any]] = []
     for capture_dir in capture_dirs:
         try:
             item = recover_capture(
-                recordings_dir, capture_dir, ffmpeg_path=ffmpeg_path, accepted_missing_end=accepted_missing_end)
+                recordings_dir, capture_dir, ffmpeg_path=ffmpeg_path, accepted_missing_end=accepted_missing_end,
+                save_again=save_again)
             recovered.append(item)
         except (CaptureRecoveryError, FinalizationError, Timeout, OSError) as exc:
             code = "RECOVERY_FAILED"
@@ -693,7 +827,7 @@ def recover_captures(
                 code = "SESSION_LOCKED"
             elif isinstance(exc, CaptureNotFoundError):
                 code = "CAPTURE_NOT_FOUND"
-            elif isinstance(exc, MissingEndError):
+            elif isinstance(exc, (MissingEndError, SaveAgainError)):
                 code = exc.code
             elif isinstance(exc, CaptureRecoveryError):
                 if "locked (recording may still be active)" in str(exc).lower():
@@ -734,12 +868,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     group.add_argument("--ack-handoff", metavar="AUDIO_PATH", help="Acknowledge a durably staged recovery request")
     parser.add_argument("--accept-missing-end", metavar="KEY",
                         help="With --recover: save the capture although this end is missing")
+    parser.add_argument("--save-again", action="store_true",
+                        help="With --recover: make the file of a saved recording anew, because it is gone")
     args = parser.parse_args(argv)
 
     try:
         if args.list:
-            candidates = list_interrupted_captures(args.recordings_dir)
-            _emit_json({"success": True, "candidates": candidates,
+            candidates, lost = discover_captures(args.recordings_dir)
+            _emit_json({"success": True, "candidates": candidates, "savedFileGone": lost,
                         "handoffs": list_recovery_handoffs(args.recordings_dir)})
             return 0
 
@@ -753,6 +889,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             [args.recover],
             ffmpeg_path=args.ffmpeg,
             accepted_missing_end=args.accept_missing_end,
+            save_again=args.save_again,
         )
         _emit_json(result)
         return 0 if result["success"] else 1

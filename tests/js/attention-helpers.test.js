@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { formatBytes } = require('../../src/renderer/formatters');
-const { buildAttentionView, describeRecoveryFailure, listShownCaptures } = require('../../src/renderer/attention-helpers');
+const { buildAttentionView, describeRecoveryFailure, listShownCaptures, describeSavedFileGone } = require('../../src/renderer/attention-helpers');
 
 const EMPTY = { folderUnreadable: false, captures: [], damagedList: null, missingAudio: [], keptInDoubt: null, leftOut: [], scanFailure: null };
 const START = new Date(2026, 11, 14, 9, 30).toISOString();
@@ -212,4 +212,34 @@ test('each track is named when the recording has two', () => {
     'The last 3 minutes 20 seconds of the microphone audio are missing, and the last second of the desktop audio is missing');
   assert.equal(text({ ...mic, state: 'empty' }), 'None of the microphone audio is left');
   assert.match(text(mic, { track: 'desktop', seconds: 9, state: 'unreadable' }), /, and the desktop audio cannot be read$/);
+});
+
+test('a saved recording whose file is gone offers to save it again, in one row', () => {
+  const view = build({
+    captures: [capture('saved-gone', 'a', { meetingId: 7, title: 'Planning' })],
+    missingAudio: [{ id: '7', title: 'Planning', hasTranscript: true }, { id: '8', title: 'Other', hasTranscript: true }],
+  });
+  assert.equal(view.count, 2);
+  const [row, other] = view.rows;
+  assert.deepEqual(said(row), ['The saved file of "Planning" is gone',
+    'The original audio is still on this computer, so the recording can be saved again.']);
+  assert.deepEqual([row.recover.label, row.recover.name, row.recover.saveAgain], ['Save again', 'Save "Planning" again', true]);
+  assert.match(other.title, /"Other" has no audio file/);
+  const failed = one({ captures: [capture('saved-gone', 'a', { failure: { code: 'SAVE_AGAIN_NOT_POSSIBLE', message: 'x' } })] });
+  assert.match(failed.failure.message, /may have been deleted or moved/);
+  assert.equal(failed.recover.label, 'Save again');
+});
+
+test('original audio that may belong to a deleted recording is named and not offered', () => {
+  const row = one({ captures: [capture('raw-kept', 'a')] });
+  assert.deepEqual([row.recover, row.title], [null, 'The original audio of a recording was kept']);
+});
+
+test('the question about lost files names them, and not all of very many', () => {
+  const lostFiles = Array.from({ length: 7 }, (_, index) => ({ title: `T${index}`, startedAtIso: null }));
+  const { title, message } = describeSavedFileGone(lostFiles);
+  assert.equal(title, 'The saved files of 7 recordings are gone');
+  assert.match(message[0], /"T4" and 2 more\.$/);
+  assert.match(describeSavedFileGone([{ title: null, startedAtIso: null }]).message[0], /of "Recording without a title"\./);
+  assert.match(describeSavedFileGone([{ title: null, startedAtIso: '2026-12-14T08:30:00.000Z' }]).message[0], /of the recording started /);
 });

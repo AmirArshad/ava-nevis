@@ -32,7 +32,7 @@ function createLibraryAttention({ runAttention, whenLibraryIsIdle, getMutationEp
     return {
       ...reply,
       captures: reply.captures.map((capture) => (
-        capture.kind === 'recoverable' && Object.hasOwn(failures, capture.folderName)
+        (capture.kind === 'recoverable' || capture.kind === 'saved-gone') && Object.hasOwn(failures, capture.folderName)
           ? { ...capture, failure: failures[capture.folderName] } : capture
       )),
       scanFailure: getScanFailure(),

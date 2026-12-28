@@ -22,6 +22,28 @@ def _size_of(path: Path) -> int:
     return os.stat(path).st_size
 
 
+def move_to_free_name(source: Path, target: Path) -> None:
+    """Give a finished file its name, and raise FileExistsError rather than replace a recording.
+
+    A recording has one name in two formats, so a file in the other format stands in the way too.
+    """
+    for suffix in (".opus", ".wav"):
+        other = target.with_suffix(suffix)
+        if os.path.lexists(other):
+            raise FileExistsError(f"{other.name} already exists")
+    if os.name == "nt":
+        os.rename(source, target)  # Never replaces a file there.
+        return
+    try:
+        os.link(source, target)
+    except FileExistsError:
+        raise
+    except OSError:
+        os.replace(source, target)  # A disk without links. The look above has to do.
+        return
+    source.unlink()
+
+
 def copy_whole_wav(source: str | os.PathLike, target: str | os.PathLike) -> str:
     """Copy ``source`` to ``target`` and return its path. Raises when the copy is not whole.
 

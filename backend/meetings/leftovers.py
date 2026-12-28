@@ -48,6 +48,11 @@ def _find_leftovers(recordings_dir: Path) -> List[Path]:
     return [path for _time, path in sorted(found, reverse=True)]
 
 
+def names_of_leftovers(recordings_dir: Path) -> Set[str]:
+    """The names that the files of cut-off deletes had before. A scan can still put them back."""
+    return {_TOMBSTONE_NAME.fullmatch(path.name).group(1) for path in _find_leftovers(recordings_dir)}
+
+
 def _doubt_name(recordings_dir: Path, path: Path) -> str:
     return path.relative_to(recordings_dir).as_posix()
 

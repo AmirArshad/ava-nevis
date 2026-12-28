@@ -12,6 +12,8 @@
 ) {
   /** From this many on, the items of a kind stand behind one row with their count. */
   const GROUP_FROM = 3;
+  const SAVE_AGAIN_LABEL = 'Save again';
+  const NAMED_IN_QUESTION = 5;
 
   const RECOVERY_FAILURE_SENTENCES = {
     RECOVERY_TIMEOUT: 'Recovering took too long and was stopped. The audio is kept. Try again.',
@@ -26,6 +28,8 @@
     DISCOVERY_FAILED: 'AvaNevis could not look for this recording. Its files are kept. Try again.',
     END_MISSING: 'More than 5 seconds are missing at the end, so nothing was saved yet. Open Needs attention in History to see how much and save the rest.',
     END_MISSING_CHANGED: 'What is missing has changed, so nothing was saved. Check what is missing now, then choose again.',
+    SAVED_FILE_FOUND: 'A saved file of this recording is there again, so nothing was replaced. Refresh History to see it.',
+    SAVE_AGAIN_NOT_POSSIBLE: 'The recording may have been deleted or moved, so it was not saved again. Its original audio is kept.',
     SCAN_IMPORT_FAILED: 'The audio is recovered and kept, but it is not in History yet. Refresh History to add it.',
   };
   const RECOVERY_FAILURE_TEXTS = [
@@ -39,9 +43,11 @@
 
   const GROUP_TITLES = {
     recoverable: (count) => `${count} recordings were cut off before they were saved`,
+    'saved-gone': (count) => `The saved files of ${count} recordings are gone`,
     unreadable: (count) => `${count} recordings cannot be read right now`,
     'no-manifest': (count) => `${count} folders contain audio without a recording index`,
     'desktop-kept': (count) => `${count} recordings were saved without their desktop audio`,
+    'raw-kept': (count) => `The original audio of ${count} recordings was kept`,
     'damaged-list': (count) => `The list of recordings was damaged ${count} times`,
     'missing-audio': (count) => `${count} recordings have no audio file`,
   };
@@ -67,6 +73,34 @@
     if (Number.isNaN(date.getTime())) return null;
     const day = date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' });
     return `${day} at ${date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}`;
+  }
+
+  /** What is asked once about saved recordings whose file is gone. `lost` holds their `title` and `startedAtIso`. */
+  function describeSavedFileGone(lost) {
+    const names = lost.map(({ title, startedAtIso }) => {
+      const start = spokenStart(startedAtIso);
+      return String(title || '').trim() || !start ? nameOf(title) : `the recording started ${start}`;
+    });
+    const rest = names.length - NAMED_IN_QUESTION;
+    const one = lost.length === 1;
+    return {
+      title: one ? 'The saved file of a recording is gone' : GROUP_TITLES['saved-gone'](lost.length),
+      message: [
+        `AvaNevis cannot find the audio ${one ? 'file' : 'files'} of ${names.slice(0, NAMED_IN_QUESTION).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`,
+        `The original audio is still on this computer, so ${one ? 'the recording' : 'they'} can be saved again. After "Later" you find this in History under Needs attention.`,
+      ],
+      saveLabel: SAVE_AGAIN_LABEL,
+    };
+  }
+
+  function describeSaveAgain(capture, title, { recoveringName, recoveryBlocked }) {
+    const busy = recoveringName === capture.folderName;
+    return {
+      captureName: capture.folderName, acceptMissingEnd: null, saveAgain: true,
+      label: busy ? 'Saving…' : SAVE_AGAIN_LABEL,
+      name: `${busy ? 'Saving' : 'Save'} ${title ? nameOf(title) : 'the recording'} again`,
+      busy, disabled: recoveryBlocked && !busy,
+    };
   }
 
   function captureFacts(capture, formatBytes) {
@@ -113,6 +147,17 @@
       return row(kind, folderName, 'A recording was cut off before it was saved',
         'It may not be in History yet. Recover saves its audio to History.',
         { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });
+    }
+    if (kind === 'saved-gone') {
+      const title = state.titles?.get(String(capture.meetingId)) || capture.title;
+      const failure = state.recoveringName === folderName ? null : state.failures.get(folderName) || capture.failure || null;
+      return row(kind, folderName, `The saved file of ${title ? nameOf(title) : 'a recording'} is gone`,
+        'The original audio is still on this computer, so the recording can be saved again.',
+        { ...more, recover: describeSaveAgain(capture, title, state), failure: failure && describeRecoveryFailure(failure) });
+    }
+    if (kind === 'raw-kept') {
+      return row(kind, folderName, 'The original audio of a recording was kept',
+        'The recording was saved once. AvaNevis cannot tell whether its file was moved or deleted, so it keeps this audio and does not save it again.', more);
     }
     if (kind === 'unreadable') {
       return row(kind, folderName, 'A recording cannot be read right now',
@@ -206,12 +251,15 @@
     if (!reply) return { count: 0, rows: [] };
     const state = { formatBytes, titles, failures, recoveringName, recoveryBlocked };
     const captures = (kind) => reply.captures.filter((capture) => capture.kind === kind).map((capture) => describeCapture(capture, state));
-    const listed = reply.missingAudio.filter(({ id }) => !titles || titles.has(String(id)));
+    // A recording that can be saved again has its row already.
+    const savable = new Set(reply.captures.filter(({ kind }) => kind === 'saved-gone').map(({ meetingId }) => String(meetingId)));
+    const listed = reply.missingAudio.filter(({ id }) => (!titles || titles.has(String(id))) && !savable.has(String(id)));
 
     const rows = [
       ...(reply.folderUnreadable || reply.scanFailure ? [row('folder', 'folder', 'The recordings folder could not be checked',
         'New recordings may not be listed until the next check.', { details: reply.scanFailure?.message || '' })] : []),
-      ...captures('recoverable'), ...captures('unreadable'), ...captures('no-manifest'), ...captures('desktop-kept'),
+      ...captures('recoverable'), ...captures('saved-gone'), ...captures('unreadable'), ...captures('no-manifest'),
+      ...captures('desktop-kept'), ...captures('raw-kept'),
       ...describeDamagedList(reply.damagedList),
       ...describeEarlierCopies(reply.damagedList, formatBytes),
       ...listed.map(({ id, title, hasTranscript }) => row('missing-audio', `missing-audio-${id}`,
@@ -237,5 +285,5 @@
       .map((item) => item.recover.captureName));
   }
 
-  return { buildAttentionView, describeRecoveryFailure, listShownCaptures };
+  return { buildAttentionView, describeRecoveryFailure, describeSavedFileGone, listShownCaptures };
 }));

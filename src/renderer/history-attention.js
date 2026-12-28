@@ -193,7 +193,7 @@ function createAttentionItem(row) {
   return element;
 }
 
-function createAttentionRecoverButton({ captureName, acceptMissingEnd, label, name, busy, disabled }) {
+function createAttentionRecoverButton({ captureName, acceptMissingEnd, saveAgain = false, label, name, busy, disabled }) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn btn-secondary btn-small history-attention-recover';
@@ -210,7 +210,7 @@ function createAttentionRecoverButton({ captureName, acceptMissingEnd, label, na
   button.append(label);
   button.disabled = disabled;
   button.addEventListener('click', () => {
-    if (!busy) void recoverFromAttention(captureName, acceptMissingEnd);
+    if (!busy) void recoverFromAttention(captureName, acceptMissingEnd, saveAgain);
   });
   return button;
 }
@@ -266,8 +266,11 @@ function isAttentionFailureShown(captureName) {
     && window.attentionHelpers.listShownCaptures(historyAttention.view, historyAttention.openKinds).has(captureName);
 }
 
-/** Recovers the one recording of a row, or of the banner when it offers to save one without its missing end. */
-async function recoverFromAttention(captureName, acceptMissingEnd = null) {
+/**
+ * Recovers the one recording of a row, or of the banner when it offers to save one without its missing end.
+ * With `saveAgain` it makes the lost file of a saved recording anew.
+ */
+async function recoverFromAttention(captureName, acceptMissingEnd = null, saveAgain = false) {
   if (recoveryActionBusy || recordingState !== 'idle') return;
   historyAttention.failures.delete(captureName);
   // The same sentence is spoken again only when it was gone in between.
@@ -275,14 +278,14 @@ async function recoverFromAttention(captureName, acceptMissingEnd = null) {
   historyAttention.recoveringName = captureName;
   let result;
   try {
-    result = await handleRecoverRecordingAction(captureName, acceptMissingEnd);
+    result = await handleRecoverRecordingAction(captureName, acceptMissingEnd, saveAgain);
   } finally {
     historyAttention.recoveringName = null;
     updateRecordingRecoveryBanner();
   }
   if (!result) return;
   if (result.success) {
-    showRecoveredRecording(result.audioPath);
+    showRecoveredRecording(result.audioPath, saveAgain);
     return;
   }
   const { message, details } = window.attentionHelpers.describeRecoveryFailure(result);
@@ -292,8 +295,8 @@ async function recoverFromAttention(captureName, acceptMissingEnd = null) {
 }
 
 /** Opens the recording in the list, unless the user is doing something else by now. */
-function showRecoveredRecording(audioPath) {
-  showAppToast('The recording was recovered. It is in History now.', 'success');
+function showRecoveredRecording(audioPath, savedAgain) {
+  showAppToast(savedAgain ? 'The recording was saved again.' : 'The recording was recovered. It is in History now.', 'success');
   const meeting = findMeetingByAudioFile(audioPath);
   const { activeElement } = document;
   const isWaiting = !activeElement || activeElement === document.body || activeElement === refreshHistory

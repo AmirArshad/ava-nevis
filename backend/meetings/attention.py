@@ -16,6 +16,8 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set
 
 from audio.capture_recovery import (
     candidate_from_manifest,
+    find_recording_to_save_again,
+    has_no_saved_file_left,
     is_saved_without_its_desktop_audio,
     read_capture_manifest,
 )
@@ -98,12 +100,18 @@ def _describe_capture(session_dir: Path, rows: List[Dict]) -> Optional[Dict[str,
     else:
         known = candidate_from_manifest(session_dir, data)
         kept = is_saved_without_its_desktop_audio(data)
+        gone = has_no_saved_file_left(session_dir.parent, session_dir, data)
+        lost = find_recording_to_save_again(session_dir.parent, session_dir, data) if gone else None
+        kind = "saved-gone" if lost else "desktop-kept" if kept else "raw-kept" if gone else "recoverable"
         entry = _capture_entry(
-            "desktop-kept" if kept else "recoverable", session_dir,
+            kind, session_dir,
             **{key: known[key] for key in ("startedAtIso", "approxDurationSeconds", "approxBytes")},
             **({"missingEnd": known["missingEnd"]} if "missingEnd" in known else {}),
         )
-        if kept:
+        if lost:
+            row = lost.row or {}
+            entry.update(meetingId=row.get("id"), title=_text(row.get("title")))
+        elif kept:
             saved = next((row for row in rows if isinstance(row.get("audioPath"), str)
                           and Path(file_name_of(row["audioPath"])).stem == data["outputStem"]), {})
             entry.update(meetingId=saved.get("id"), title=_text(saved.get("title")))

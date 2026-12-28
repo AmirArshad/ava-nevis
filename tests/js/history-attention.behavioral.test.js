@@ -362,3 +362,17 @@ test('a row whose recording lacks its end passes the choice for exactly that los
   await settle();
   assert.deepEqual(page.main.recoveries.map(([options]) => ({ ...options })), [{ captureName: 'a.capture', acceptMissingEnd: 'mic:576000' }]);
 });
+
+test('"Save again" in a row saves the lost file of that recording, and says so', async () => {
+  const page = await open({
+    reply: { ...EMPTY, captures: [waiting('a', { kind: 'saved-gone', meetingId: 1, title: 'Title 1' })], missingAudio: [missing(1)] },
+    meetings: [meeting(1)],
+    recover: async () => ({ success: true, audioPath: 'C:\\r\\1.opus' }),
+  });
+  assert.deepEqual(page.titles(), ['The saved file of "Title 1" is gone']);
+  assert.equal(page.banner(), false);
+  page.recoverButton('a').click();
+  await settle(); await settle();
+  assert.deepEqual(page.main.recoveries.map(([options]) => ({ ...options })), [{ captureName: 'a.capture', saveAgain: true }]);
+  assert.deepEqual(page.main.toasts, [['success', 'The recording was saved again.', '']]);
+});

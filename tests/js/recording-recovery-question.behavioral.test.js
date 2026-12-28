@@ -12,10 +12,10 @@ const FOUND = {
 };
 
 /** The page with an interrupted recording. `calls` holds what main was asked to do. */
-async function open({ settings = { recordingReminderSeen: true }, values = {}, found = true, api = {} } = {}) {
+async function open({ settings = { recordingReminderSeen: true }, values = {}, found = true, state: first = null, api = {} } = {}) {
   const calls = [];
   const waiting = [];
-  let state = found ? FOUND : { status: 'idle' };
+  let state = first || (found ? FOUND : { status: 'idle' });
   const loaded = loadRendererPage({
     globals: { setTimeout: (run, ms) => { if (ms === 0) waiting.push(run); return 0; } },
     electronAPI: {
@@ -50,6 +50,7 @@ async function open({ settings = { recordingReminderSeen: true }, values = {}, f
   return {
     ...loaded, calls,
     isOpen: () => run('recoveryPromptOpen'),
+    tell: async (next) => { state = next; await page.queryRecordingRecoveryState(); await settle(); },
     find: async () => { state = FOUND; await page.queryRecordingRecoveryState(); await settle(); },
     press: async (id) => { byId(id).click(); await settle(); await settle(); },
     escape: async () => { document.fire('keydown', { key: 'Escape' }); await settle(); },
@@ -228,4 +229,78 @@ test('the banner offers the same after "Later", which saves nothing', async () =
   assert.equal(page.byId('recording-recovery-banner-primary').textContent, 'Save what is there');
   await page.press('recording-recovery-banner-primary');
   assert.deepEqual(page.calls[1], ['recover', { captureName: 'a.capture', acceptMissingEnd: 'mic:576000' }]);
+});
+
+// --- a saved recording whose file is gone --------------------------------------------------------
+
+const lostFile = (name, title = `Title ${name}`) => ({ captureName: `${name}.capture`, title, startedAtIso: '2026-12-14T08:30:00.000Z' });
+const withLost = (...names) => ({ status: 'idle', candidates: [], failed: [], savedFileGone: names.map((name) => lostFile(name)) });
+const told = (page) => page.page.loadSettings().savedFileGoneTold;
+
+test('a lost file is told once, and after "Later" or Escape the next start does not ask again', async () => {
+  for (const say of [(page) => page.answer('Later'), (page) => page.escape()]) {
+    const page = await open({ state: withLost('a') });
+    assert.match(page.question().textContent, /The saved file of a recording is gone.*"Title a"/);
+    await say(page);
+    await page.after();
+    assert.deepEqual([page.question(), page.calls, plain(told(page))], [null, [], ['a.capture']]);
+    await page.tell(withLost('a'));
+    assert.equal(page.question(), null);
+
+    const next = await open({ state: withLost('a'), settings: { recordingReminderSeen: true, savedFileGoneTold: ['a.capture'] } });
+    assert.equal(next.question(), null);
+    await next.tell(withLost('a', 'b'));
+    assert.match(next.question().textContent, /"Title b"/);
+    assert.doesNotMatch(next.question().textContent, /Title a/);
+  }
+});
+
+test('"Save again" saves each one that was named, and nothing else', async () => {
+  const page = await open({ state: withLost('a', 'b') });
+  await page.answer('Save again');
+  await settle();
+  assert.deepEqual(page.calls.filter((call) => Array.isArray(call)), [
+    ['recover', { captureName: 'a.capture', saveAgain: true }], ['recover', { captureName: 'b.capture', saveAgain: true }],
+  ]);
+  assert.deepEqual(plain(told(page)), ['a.capture', 'b.capture']);
+});
+
+test('it waits for the question about interrupted recordings, for other questions and for a recording', async () => {
+  const both = { ...FOUND, savedFileGone: [lostFile('a')] };
+  const page = await open({ state: both });
+  assert.deepEqual([page.isOpen(), page.question()], [true, null]);
+  await page.tell({ ...both, promptEligible: false });
+  await page.press('recording-recovery-later-btn');
+  await settle();
+  assert.ok(page.question());
+
+  const busy = await open({ found: false });
+  busy.set({ recordingState: 'recording' });
+  await busy.tell(withLost('a'));
+  assert.equal(busy.question(), null);
+  busy.page.setRecordingState('idle');
+  await settle();
+  assert.ok(busy.question());
+  // A recording that is found meanwhile closes it. That is no answer.
+  busy.page.setRecordingState('recording');
+  await settle();
+  assert.deepEqual([busy.question(), told(busy)], [null, undefined]);
+
+  const reminder = await open({ settings: {}, found: false });
+  void reminder.page.startRecording('mic-only');
+  await settle();
+  await reminder.tell(withLost('a'));
+  assert.match(reminder.question().textContent, /Before you record/);
+  await reminder.answer('Cancel');
+  await reminder.after();
+  assert.match(reminder.question().textContent, /saved file/);
+});
+
+test('settings that cannot be written do not make it ask twice in one start', async () => {
+  const page = await open({ state: withLost('a') });
+  page.page.saveSettings = () => {};
+  page.set({ saveSettings: () => {} });
+  await page.answer('Later');
+  await page.tell(withLost('a'));
+  assert.equal(page.question(), null);
 });

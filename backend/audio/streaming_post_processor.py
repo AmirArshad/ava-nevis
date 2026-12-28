@@ -66,7 +66,7 @@ from .processor import (
     apply_stereo_enhance_inplace,
 )
 from .wav_io import probe_wav_pcm_geometry
-from .whole_copy import copy_whole_wav
+from .whole_copy import copy_whole_wav, move_to_free_name
 
 ProgressCallback = Optional[Callable[[str, str], None]]
 
@@ -1134,6 +1134,8 @@ def _encode_final_audio(
     output_path: PathLike,
     ffmpeg_path: str,
     promote_to_path: Optional[PathLike],
+    *,
+    only_if_free: bool = False,
 ) -> tuple[str, Dict[str, Any]]:
     """Encode, check that the output is whole and decodes, and move it to its final name."""
     final_temp = final_pcm.path
@@ -1184,7 +1186,10 @@ def _encode_final_audio(
                 # First the bytes, then the name: after a power cut an empty file under the final name would
                 # stand in the way of a capture that lost its end, because nothing may replace it.
                 sync_saved_file(staged)
-                os.replace(staged, dest)
+                if only_if_free:
+                    move_to_free_name(staged, dest)
+                else:
+                    os.replace(staged, dest)
             final_path = str(dest)
             run.recoverable = final_path
         except OSError as exc:
@@ -1241,6 +1246,7 @@ def finalize_capture(
     promote_to_path: Optional[PathLike] = None,
     before_cleanup: Optional[Callable] = None,
     accepted_lost_frames: Optional[Dict[str, int]] = None,
+    saves_again: bool = False,
 ) -> FinalizationResult:
     """Finalize a capture session with bounded memory.
 
@@ -1255,6 +1261,9 @@ def finalize_capture(
 
     ``accepted_lost_frames`` names, by track, how many missing frames at the end the person chose to do
     without. Only a recovery passes it.
+
+    ``saves_again`` makes the file of a complete capture anew, because the person asked for it and the saved
+    one is gone. The capture stays "complete" until then, and no file that is there is replaced.
     """
     if chunk_frames <= 0:
         raise ValueError("chunk_frames must be positive")
@@ -1282,7 +1291,7 @@ def finalize_capture(
         if data["state"] == "discarded":
             raise FinalizationError("This recording was discarded and is not saved.")
 
-        completed = _finish_completed_capture(
+        completed = None if saves_again else _finish_completed_capture(
             coordinator,
             data,
             output_path,
@@ -1294,7 +1303,8 @@ def finalize_capture(
         if completed is not None:
             return completed
 
-        coordinator.set_state("finalizing")
+        if not saves_again:
+            coordinator.set_state("finalizing")
         settled = settle_recovered_mix(coordinator.session_dir, data) if recovered else {}
         if settled:
             coordinator.write_mix_settings(**settled)
@@ -1340,7 +1350,7 @@ def finalize_capture(
 
         _emit_progress(progress_callback, "audio_encoding", "Encoding audio...")
         final_path, compress_stats = _encode_final_audio(
-            run, final_pcm, output_path, ffmpeg_path, promote_to_path
+            run, final_pcm, output_path, ffmpeg_path, promote_to_path, only_if_free=saves_again
         )
 
         # The capture is deleted below. From here on this file is the only copy.

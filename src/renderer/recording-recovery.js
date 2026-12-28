@@ -32,6 +32,11 @@ let recoveryPromptOffer = null;
 let recoveryBannerOffer = null;
 /** Another question was open when this one was due. */
 let recoveryQuestionWaits = false;
+/** The capture folders whose lost file this window asked about. The settings keep it for the next starts. */
+const savedFileGoneAsked = new Set();
+let savedFileGoneQuestionOpen = false;
+/** How many names the settings keep. shortcut: older ones are asked about again, raise it when someone has more */
+const SAVED_FILE_GONE_TOLD_LIMIT = 200;
 
 function updateRecordingRecoveryBanner() {
   // Everything that changes the banner also changes the rows of the same recordings in History.
@@ -89,6 +94,7 @@ function applyRecoveryPromptView() {
     if (recoveryPromptOpen) {
       closeRecoveryPrompt();
     }
+    void askAboutSavedFileGone();
     return;
   }
   // Queue behind live capture — do not burn/show a blocking modal mid-recording.
@@ -105,6 +111,44 @@ function applyRecoveryPromptView() {
   }
   if (typeof standsInForRecoveryQuestion === 'function' && standsInForRecoveryQuestion()) return;
   openRecoveryPrompt(view);
+}
+
+/**
+ * Says once that the files of saved recordings are gone, and offers to save them again. After any answer only
+ * "Needs attention" offers it. A question that the page itself closed was not answered, and comes again.
+ */
+async function askAboutSavedFileGone() {
+  const stored = loadSettings()?.savedFileGoneTold;
+  const told = Array.isArray(stored) ? stored : [];
+  const lost = (recoveryState.savedFileGone || [])
+    .filter(({ captureName }) => !told.includes(captureName) && !savedFileGoneAsked.has(captureName));
+  if (lost.length === 0 || savedFileGoneQuestionOpen || recordingState !== 'idle' || recoveryActionBusy) return;
+  if (isQuestionDialogOpen() || startQuestionsOpen) {
+    recoveryQuestionWaits = true;
+    return;
+  }
+  const { title, message, saveLabel } = window.attentionHelpers.describeSavedFileGone(lost);
+  savedFileGoneQuestionOpen = true;
+  const answer = await showQuestionDialog({
+    title,
+    message,
+    actions: [
+      { id: 'later', label: 'Later', kind: 'secondary' },
+      { id: 'save', label: saveLabel, kind: 'primary' },
+    ],
+    cancelId: 'later',
+    closedId: 'closed',
+  });
+  savedFileGoneQuestionOpen = false;
+  if (answer === 'closed') return;
+  const names = lost.map(({ captureName }) => captureName);
+  names.forEach((name) => savedFileGoneAsked.add(name));
+  saveSettings({ savedFileGoneTold: [...told, ...names].slice(-SAVED_FILE_GONE_TOLD_LIMIT) });
+  if (answer !== 'save') return;
+  for (const name of names) {
+    // eslint-disable-next-line no-await-in-loop
+    await recoverFromAttention(name, null, true);
+  }
 }
 
 function openRecoveryPrompt(view) {
@@ -244,8 +288,9 @@ function tellRefusedRecovery(result) {
 /**
  * Recovers the recording of one capture folder, or without a name all of them. Returns what main says, or null.
  * `acceptMissingEnd` is the key of the missing end that the person was told and saves the recording without.
+ * `saveAgain` is their yes to make the lost file of a saved recording anew.
  */
-async function handleRecoverRecordingAction(captureName = null, acceptMissingEnd = null) {
+async function handleRecoverRecordingAction(captureName = null, acceptMissingEnd = null, saveAgain = false) {
   if (recoveryActionBusy || recordingState !== 'idle') {
     return null;
   }
@@ -259,7 +304,7 @@ async function handleRecoverRecordingAction(captureName = null, acceptMissingEnd
   }
   try {
     result = await window.electronAPI.recoverRecording(captureName === null ? undefined
-      : { captureName, ...(acceptMissingEnd === null ? {} : { acceptMissingEnd }) });
+      : { captureName, ...(acceptMissingEnd === null ? {} : { acceptMissingEnd }), ...(saveAgain ? { saveAgain } : {}) });
     if (result && result.success === false) {
       const message = result.message || result.code || 'Recovery could not start.';
       console.warn('Recover recording refused:', message);
@@ -316,6 +361,7 @@ async function handleDeferRecordingRecoveryAction() {
   } finally {
     recoveryActionBusy = false;
     updateRecordingRecoveryBanner();
+    void askAboutSavedFileGone();
   }
 }
 
@@ -324,6 +370,11 @@ function setupRecordingRecoveryUi() {
     return;
   }
   setupRecordingRecoveryUi._bound = true;
+
+  // The question must not cover the Stop button of a recording that was found meanwhile.
+  onRecordingStateChange((state) => {
+    if (savedFileGoneQuestionOpen && state !== 'idle') closeQuestionDialog();
+  });
 
   recoveryBannerPrimary?.addEventListener('click', () => {
     void recoverAsOffered(recoveryBannerOffer);

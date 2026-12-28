@@ -642,7 +642,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 - [ ] **Release note:** `v0.5.4` still deletes audio without a capture index, and does not know Recently Deleted. A person who goes back keeps the deleted recordings, but sees them again only in this version.
 - [ ] **A kept capture whose recording was saved can be recovered again,** and then the recording is there twice.
-- [ ] **A whole capture whose audio file is gone is offered for recovery at every start.** A file that is still there but damaged is made again since `e5106beb` (`2026-12-27`).
+- [x] **A whole capture whose audio file is gone is offered for recovery at every start.** Done `2026-12-28`: the app says once that the saved file is gone and offers to save it again. After **Later** only Needs attention offers it. A recording that may be deleted or elsewhere is named and not offered. A file that is still there but damaged is made again since `e5106beb` (`2026-12-27`).
 - [ ] **A text that is edited in the last milliseconds** before a new transcript replaces it is not noticed.
 - [ ] **An entry whose files another recording's file blocks** cannot be deleted permanently while its recording is in History. It can be restored, or go after that recording is deleted.
 - [ ] **A deleted recording beside a drive that is not connected:** a transcript that cannot be reached counts as missing, not as unknown (`src/main/transcription/transcript-replacement.js` and its Python side; from reading).

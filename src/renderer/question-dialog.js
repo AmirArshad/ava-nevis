@@ -4,7 +4,7 @@
  * read its state again after the answer. One question is open at a time.
  */
 
-/** The open question: `{ cancelId, finish }`, or null. */
+/** The open question: `{ closedId, finish }`, or null. */
 let openQuestionDialog = null;
 
 function isQuestionDialogOpen() {
@@ -13,7 +13,7 @@ function isQuestionDialogOpen() {
 
 /** Closes the open question with its safe answer. Does nothing when none is open. */
 function closeQuestionDialog() {
-  if (openQuestionDialog) openQuestionDialog.finish(openQuestionDialog.cancelId);
+  if (openQuestionDialog) openQuestionDialog.finish(openQuestionDialog.closedId);
 }
 
 function buildQuestionDialog({ title, subject, message, actions }) {
@@ -66,9 +66,10 @@ function buildQuestionDialog({ title, subject, message, actions }) {
  * closeQuestionDialog() answer with `cancelId`, which must be the answer that loses nothing.
  * `actions` is `[{ id, label, kind }]` in the order shown; `kind` is 'secondary', 'primary' or
  * 'danger'. `message` is one text or a list of paragraphs. `subject` names what the question is
- * about, such as a recording, and stands above the message. The focus starts on `focusId`.
+ * about, such as a recording, and stands above the message. The focus starts on `focusId`. `closedId` is
+ * for a caller that must tell closeQuestionDialog() from an answer of the person.
  */
-function showQuestionDialog({ title, subject, message, actions, cancelId, focusId = cancelId }) {
+function showQuestionDialog({ title, subject, message, actions, cancelId, focusId = cancelId, closedId = cancelId }) {
   closeQuestionDialog();
   const { overlay, buttons } = buildQuestionDialog({ title, subject, message, actions });
   const trigger = document.activeElement;
@@ -100,14 +101,14 @@ function showQuestionDialog({ title, subject, message, actions, cancelId, focusI
       }
     };
     const entry = {
-      cancelId,
+      closedId,
       finish(answer) {
         if (openQuestionDialog !== entry) return;
         openQuestionDialog = null;
         document.removeEventListener('keydown', onKey, true);
         overlay.remove();
         background.forEach((el) => { el.inert = false; });
-        if (answer === cancelId && trigger?.isConnected && typeof trigger.focus === 'function' && !trigger.disabled) {
+        if ((answer === cancelId || answer === closedId) && trigger?.isConnected && typeof trigger.focus === 'function' && !trigger.disabled) {
           trigger.focus();
         }
         resolve(answer);

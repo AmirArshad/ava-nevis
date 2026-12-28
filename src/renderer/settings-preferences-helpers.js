@@ -193,6 +193,7 @@
     delete cleaned.onboardingVersion;
     delete cleaned.onboardingOpenStep;
     delete cleaned.recordingReminderSeen;
+    delete cleaned.savedFileGoneTold;
     return {
       ...cleaned,
       defaultCaptureMode: normalized.defaultCaptureMode,

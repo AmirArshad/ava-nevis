@@ -160,6 +160,8 @@ test('the reminder before the first recording counts as seen only when it was st
   for (const recordingReminderSeen of [true, false, 'yes']) {
     assert.equal('recordingReminderSeen' in buildPortableSettingsSnapshot({ recordingReminderSeen }), false);
   }
+  // Which lost files this person was told about means nothing on another computer.
+  assert.equal('savedFileGoneTold' in buildPortableSettingsSnapshot({ savedFileGoneTold: ['a.capture'] }), false);
 });
 
 test('normalizeSettingsPreferences and portable snapshot prefer transcriptionLanguage over legacy whisper.language', () => {

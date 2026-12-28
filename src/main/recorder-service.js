@@ -162,6 +162,7 @@ function createRecorderState() {
     recoveryStatus: 'idle', // idle|discovering|available|recovering|error
     /** @type {Array<object>} */
     recoveryInternalCandidates: [],
+    savedFileGoneCandidates: [],
     /** @type {Array<object>} */
     recoveryFailed: [],
     recoveryActiveCandidateIndex: null,

@@ -163,11 +163,13 @@ Deletes from History, restores, permanent deletes and the check by age are **lib
 
 ### Needs attention
 
-`get-library-attention` (`getLibraryAttention`) takes no arguments, accepts only the app's own page and changes nothing. Main waits until no change of the library runs and asks Python again, up to three times in all, when one came in between. Questions at the same time share one answer. The fields are in `meeting-persistence.md`, "Needs attention". Main adds `scanFailure` and, to a `recoverable` capture, the `failure` of its last try in this session.
+`get-library-attention` (`getLibraryAttention`) takes no arguments, accepts only the app's own page and changes nothing. Main waits until no change of the library runs and asks Python again, up to three times in all, when one came in between. Questions at the same time share one answer. The fields are in `meeting-persistence.md`, "Needs attention". Main adds `scanFailure` and, to a `recoverable` or `saved-gone` capture, the `failure` of its last try in this session.
 
 `recover-recording` takes an optional `{ captureName }`, the name of a capture folder, which the recovery state also gives for each waiting recording. With a name it recovers only that one and never falls back to all: a name that is not waiting is looked for once and then refused with `CAPTURE_NOT_FOUND`, and anything that is no such name with `INVALID_CAPTURE`.
 
 A waiting recording that lacks more than 5 seconds at its end has `missingEnd`, in the recovery state and in `get-library-attention`: `{ key, tracks: [{ track, seconds, state }], ofSeveralTracks, secondsLeft }`, with the `state` `short`, `empty` or `unreadable`. `secondsLeft` is how much of the finished file will have captured audio in it. It is saved only by `recover-recording` with `{ captureName, acceptMissingEnd }`, where `acceptMissingEnd` is that `key`. Main refuses a value of another form with `INVALID_CAPTURE`, and Python compares it with the files as they are now. Without it the answer is `END_MISSING`, for another loss `END_MISSING_CHANGED`. A recovery of all recordings never carries a choice.
+
+The recovery state also has `savedFileGone`: `[{ captureName, title, startedAtIso }]`, the saved recordings whose file is gone (`recording.md`). They are not among `candidates` and raise no banner. Only `recover-recording` with `{ captureName, saveAgain: true }` saves one again. The answers `SAVED_FILE_FOUND` and `SAVE_AGAIN_NOT_POSSIBLE` mean that nothing was changed. The page asks once for each capture and keeps the names of those that were answered in its settings as `savedFileGoneTold`, which the portable settings leave out. After that only Needs attention has the offer.
 
 ### Local audio import
 

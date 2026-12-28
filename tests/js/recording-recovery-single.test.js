@@ -17,10 +17,10 @@ const capture = (name) => ({
 });
 
 /** `answers` gives the outcome of each capture: true, the message of its failure, or the whole failure. */
-function open({ listed = ['a', 'b', 'c'], answers = {}, missing = {}, scan = async () => ({}), listFails = false } = {}) {
+function open({ listed = ['a', 'b', 'c'], gone = [], answers = {}, missing = {}, scan = async () => ({}), listFails = false } = {}) {
   const userData = makeTempDir('avanevis-single-recovery-');
   // With `held` a call to Python answers only when the test takes its function from the list and calls it.
-  const main = { listed, answers, missing, listFails, recovered: [], accepted: [], lists: 0, scans: 0, quitting: false, held: null };
+  const main = { listed, gone, answers, missing, listFails, recovered: [], accepted: [], savedAgain: [], lists: 0, scans: 0, quitting: false, held: null };
   const channels = new Map();
   const gate = createRecordingsMaintenanceGate({ scanWaitMs: 50 });
   const service = createRecorderService({
@@ -34,12 +34,13 @@ function open({ listed = ['a', 'b', 'c'], answers = {}, missing = {}, scan = asy
       let reply;
       if (args.includes('--list')) {
         main.lists += 1;
-        reply = main.listFails ? { success: false, error: 'no access' } : { success: true, candidates: main.listed.map((name) => ({ ...capture(name), ...(main.missing[name] && { missingEnd: main.missing[name] }) })) };
+        reply = main.listFails ? { success: false, error: 'no access' } : { success: true, savedFileGone: main.gone, candidates: main.listed.map((name) => ({ ...capture(name), ...(main.missing[name] && { missingEnd: main.missing[name] }) })) };
       } else {
         const captureDir = args[args.indexOf('--recover') + 1];
         const name = path.win32.basename(captureDir, '.capture');
         main.recovered.push(name);
         main.accepted.push(args.includes('--accept-missing-end') ? args[args.indexOf('--accept-missing-end') + 1] : null);
+        if (args.includes('--save-again')) main.savedAgain.push(name);
         const answer = main.answers[name] ?? true;
         reply = answer === true
           ? { success: true, recovered: [{ captureDir, audioPath: `C:\\data\\recordings\\${name}.opus`, duration: 1 }], failed: [] }
@@ -66,7 +67,7 @@ function open({ listed = ['a', 'b', 'c'], answers = {}, missing = {}, scan = asy
       python.stdout.on('data', (data) => { stdout += data; });
       return { getStdout: () => stdout, getStderr: () => '', assertStdoutWithinLimit() {} };
     },
-    scanRecordings: async () => { main.scans += 1; return scan(); },
+    scanRecordings: async (options) => { main.scans += 1; return scan(options); },
   });
   service.registerIpc({ handle: (channel, handler) => channels.set(channel, handler) });
   const recover = (...options) => channels.get('recover-recording')({}, ...options);
@@ -289,4 +290,81 @@ test('a choice that names no loss is refused and starts nothing', async () => {
   }
   assert.equal((await recover({ acceptMissingEnd: 'mic:1' })).code, 'INVALID_CAPTURE', 'never for all of them');
   assert.deepEqual(main.recovered, []);
+});
+
+// --- a saved recording whose file is gone --------------------------------------------------------
+
+const gone = (name, fields = {}) => ({ ...capture(name), state: 'complete', title: `Title ${name}`, meetingId: '7', ...fields });
+
+test('a saved recording whose file is gone is told apart from the interrupted ones, without its path', async () => {
+  const { service, main, recover, waiting } = open({ listed: ['a'], gone: [gone('lost')] });
+  await service.discoverInterruptedCaptures();
+  const state = service.getRecordingRecoveryState();
+  assert.deepEqual(state.savedFileGone, [{ captureName: 'lost.capture', title: 'Title lost', startedAtIso: '2026-12-14T08:30:00.000Z' }]);
+  assert.deepEqual([waiting(), state.totals.count], [['a.capture'], 1]);
+
+  // "Recover all" and an ordinary recovery never touch it.
+  await recover();
+  assert.equal((await recover({ captureName: 'lost.capture' })).code, 'CAPTURE_NOT_FOUND');
+  assert.deepEqual([main.recovered, main.savedAgain], [['a'], []]);
+});
+
+test('it is saved again only when it is named with the yes', async () => {
+  const { service, main, gate, recover } = open({ listed: ['a'], gone: [gone('lost'), gone('other')] });
+  await service.discoverInterruptedCaptures();
+  assert.deepEqual(await recover({ captureName: 'lost.capture', saveAgain: true }), {
+    success: true, recovered: 1, failed: 0, audioPath: 'C:\\data\\recordings\\lost.opus',
+  });
+  const state = service.getRecordingRecoveryState();
+  assert.deepEqual([main.recovered, main.savedAgain, main.scans], [['lost'], ['lost'], 1]);
+  assert.deepEqual([state.savedFileGone.map((item) => item.captureName), state.status, state.candidates.length], [['other.capture'], 'available', 1]);
+  assert.equal(gate.getOwner(), 'idle');
+});
+
+test('an interrupted recording cannot be saved again, and a wrong choice is refused', async () => {
+  const { main, recover } = open({ gone: [gone('lost')] });
+  for (const [options, code] of [
+    [{ captureName: 'a.capture', saveAgain: true }, 'CAPTURE_NOT_FOUND'],
+    [{ captureName: 'lost.capture', saveAgain: 'yes' }, 'INVALID_CAPTURE'],
+    [{ captureName: 'lost.capture', saveAgain: true, acceptMissingEnd: 'mic:1' }, 'INVALID_CAPTURE'],
+    [{ saveAgain: true }, 'INVALID_CAPTURE'],
+  ]) assert.equal((await recover(options)).code, code, JSON.stringify(options));
+  assert.deepEqual(main.recovered, []);
+});
+
+test('a save that fails says why in its own row, raises no banner and keeps the offer', async () => {
+  const { service, main, gate, recover } = open({
+    listed: [], gone: [gone('lost')], answers: { lost: { code: 'SAVED_FILE_FOUND', message: 'The saved file came back' } },
+  });
+  await service.discoverInterruptedCaptures();
+  assert.equal((await recover({ captureName: 'lost.capture', saveAgain: true })).code, 'SAVED_FILE_FOUND');
+  const state = service.getRecordingRecoveryState();
+  assert.deepEqual([state.status, state.failed, state.savedFileGone.length, main.scans], ['idle', [], 1, 0]);
+  assert.equal(service.getRecoveryFailures()['lost.capture'].code, 'SAVED_FILE_FOUND');
+  assert.equal(gate.getOwner(), 'idle');
+});
+
+test('it waits for no quit and for no other recovery', async () => {
+  const { service, main, recover } = open({ listed: ['a'], gone: [gone('lost')] });
+  await service.discoverInterruptedCaptures();
+  main.held = [];
+  const first = recover({ captureName: 'a.capture' });
+  assert.equal((await recover({ captureName: 'lost.capture', saveAgain: true })).code, 'RECOVERY_IN_PROGRESS');
+  while (main.held.length === 0) await new Promise(setImmediate);
+  main.held.shift()();
+  await first;
+  main.held = null;
+  main.quitting = true;
+  assert.equal((await recover({ captureName: 'lost.capture', saveAgain: true })).code, 'QUIT_IN_PROGRESS');
+  assert.deepEqual(main.savedAgain, []);
+});
+
+test('a recording that never reached History needs the scan, and says so when that fails', async () => {
+  const scan = async () => { throw new Error('locked'); };
+  for (const [meetingId, success] of [['7', true], [null, false]]) {
+    const { service, recover } = open({ listed: [], gone: [gone('lost', { meetingId })], scan });
+    await service.discoverInterruptedCaptures();
+    const reply = await recover({ captureName: 'lost.capture', saveAgain: true });
+    assert.deepEqual([reply.success, reply.code], [success, success ? undefined : 'SCAN_IMPORT_FAILED']);
+  }
 });
