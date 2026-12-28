@@ -13,7 +13,7 @@ function createSeenAndHeard(tag, seen, heard) {
 }
 
 /** The one hint and the one menu that all rows share. Both are drawn above the page, so that no list cuts them off. */
-const recordingRowOverlay = { hint: null, hintRow: null, menu: null, menuButton: null };
+const recordingRowOverlay = { hint: null, hintRow: null, menu: null, menuButton: null, menuPlace: '' };
 
 const ROW_ICONS = Object.freeze({
   rename: ['M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
@@ -61,10 +61,14 @@ function getRowTranscriptionAction(row, busy) {
   return { label: first ? 'Transcribe' : 'Retry', name: first ? 'Transcribe' : 'Retry transcription', run: () => void retryActivityTranscription(row.meetingId) };
 }
 
-/** Opens the recording and its title for a new name. */
+/** Opens the recording and its title for a new name. The title is there before the text, which can take long to read. */
 async function renameRecordingFromRow(meetingId, open) {
-  await open();
-  if (meetingIdsEqual(currentMeetingId, meetingId)) document.getElementById('meeting-title-edit').click();
+  const isOpen = () => meetingIdsEqual(currentMeetingId, meetingId);
+  const opened = open();
+  if (!isOpen()) await opened;
+  // A title that is already being typed stays.
+  if (isOpen() && !isHistoryTitleEditorOpen()) document.getElementById('meeting-title-edit').click();
+  await opened;
 }
 
 /** The words of a row: what stands in it, and what a screen reader says. */
@@ -80,6 +84,59 @@ function describeRecordingRow(row, tag) {
     label: [row.title, tag?.shortLabel, state, [day, time].filter(Boolean).join(' '), formatSpokenLength(row.recordingLength)].filter(Boolean).join(', '),
     when: [[day, time].filter(Boolean).join(', '), length].filter(Boolean).join(' · '),
   };
+}
+
+function setOrRemoveAttribute(element, name, value) {
+  if (value) element.setAttribute(name, value);
+  else element.removeAttribute(name);
+}
+
+/** Writes what a step of a running job changes: the state, the line under it, and what a retry or the pace says. */
+function writeRecordingRowStep(item, row, tag) {
+  const words = describeRecordingRow(row, tag);
+  const state = item.querySelector('.recording-row-state');
+  if (state) state.textContent = words.facts.at(-1);
+  let line = item.querySelector('.recording-row-progress');
+  if (Number.isFinite(row.percent) && row.status === 'active') {
+    if (!line) {
+      line = createRowSpan('recording-row-progress');
+      line.setAttribute('aria-hidden', 'true');
+      item.querySelector('.recording-row-end').after(line);
+    }
+    line.style.setProperty('--done', `${Math.max(0, Math.min(100, row.percent))}%`);
+  } else {
+    line?.remove();
+  }
+  if (!row.meetingId) return;
+  const button = item.querySelector('.recording-row-open');
+  button.setAttribute('aria-label', words.label);
+  setOrRemoveAttribute(button, 'aria-description', row.pacingDetail);
+  const action = item.querySelector('.recording-row-action');
+  if (action) setOrRemoveAttribute(action, 'aria-description', row.pacingDetail);
+  if (row.pacingDetail) {
+    button.title = '';
+    item.dataset.hint = [words.when, row.pacingDetail].filter(Boolean).join('\n');
+  } else {
+    button.title = [row.title, [words.when, tag?.shortLabel].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
+    delete item.dataset.hint;
+  }
+  if (recordingRowOverlay.hintRow !== item) return;
+  if (item.dataset.hint) recordingRowOverlay.hint.textContent = item.dataset.hint;
+  else hideRecordingRowHint();
+}
+
+/**
+ * A running job says something new often, also between the press and the release of a button. Its row then stays the
+ * same element, or the press would be lost. `before` and `now` are what a list keeps of a row: JSON with the row first.
+ * Gives back false, and changes nothing, when anything else is different.
+ */
+function stepRecordingRow(item, before, now) {
+  const [[rowBefore, ...restBefore], [row, ...rest]] = [before, now].map((says) => JSON.parse(says));
+  if (rowBefore.status !== 'active' || row.status !== 'active') return false;
+  const kept = (of, others) => JSON.stringify([{ ...of, chip: '', percent: null, phase: '', pacingDetail: '' }, others]);
+  if (kept(rowBefore, restBefore) !== kept(row, rest)) return false;
+  writeRecordingRowStep(item, row, getTagMeta(item.querySelector('.recording-tag-dot')?.dataset.tag));
+  return true;
 }
 
 /**
@@ -113,23 +170,10 @@ function fillRecordingRow(item, row, { open, tag = null, busy = false, names }) 
   });
   end.append(facts);
   item.append(button, end);
-  if (Number.isFinite(row.percent) && row.status === 'active') {
-    const line = createRowSpan('recording-row-progress');
-    line.setAttribute('aria-hidden', 'true');
-    line.style.setProperty('--done', `${Math.max(0, Math.min(100, row.percent))}%`);
-    item.append(line);
-  }
   if (!row.meetingId) return { button, end };
 
   button.type = 'button';
-  button.setAttribute('aria-label', words.label);
   button.addEventListener('click', () => { void open(); });
-  if (row.pacingDetail) {
-    button.setAttribute('aria-description', row.pacingDetail);
-    item.dataset.hint = [words.when, row.pacingDetail].filter(Boolean).join('\n');
-  } else {
-    button.title = [row.title, [words.when, tag?.shortLabel].filter(Boolean).join(' · ')].filter(Boolean).join('\n');
-  }
 
   const actions = document.createElement('div');
   actions.className = 'recording-row-actions';
@@ -141,7 +185,6 @@ function fillRecordingRow(item, row, { open, tag = null, busy = false, names }) 
     act.className = `recording-row-action ${names.action}`;
     act.textContent = job.label;
     act.setAttribute('aria-label', `${busy ? job.label : job.name}: ${row.title}`);
-    if (row.pacingDetail) act.setAttribute('aria-description', row.pacingDetail);
     act.disabled = busy;
     act.addEventListener('click', (event) => { event.stopPropagation(); job.run(); });
     actions.append(act);
@@ -159,13 +202,14 @@ function fillRecordingRow(item, row, { open, tag = null, busy = false, names }) 
   end.append(actions);
   const more = createRowIconButton('more', 'recording-row-more', 'More actions', `More actions for "${row.title}"`, (from) => {
     openRecordingRowMenu(from, [
-      job && { label: job.label, note: row.pacingDetail, run: job.run, disabled: busy },
+      job && { label: job.label, note: item.querySelector('.recording-row-action').getAttribute('aria-description'), run: job.run, disabled: busy },
       { label: 'Rename', run: rename },
       { label: 'Delete', run: remove, isDanger: true },
     ].filter(Boolean));
   });
   more.setAttribute('aria-haspopup', 'menu');
   item.append(more);
+  writeRecordingRowStep(item, row, tag);
   return { button, end };
 }
 
@@ -186,13 +230,27 @@ function showRecordingRowHint(row) {
   placeAtAnchor(hint, row);
 }
 
+/** Where the button of the menu stands, or '' when its row is gone or was drawn again. */
+function getRowMenuPlace(button) {
+  if (!button.isConnected) return '';
+  const { left, top } = button.getBoundingClientRect();
+  return `${left} ${top}`;
+}
+
+/** The same button in the row that took the place of the one the menu was opened from. */
+function findRowMenuButton(button) {
+  const idOf = (row) => row.dataset.meetingId || row.dataset.id;
+  const id = idOf(button.closest('.recording-row'));
+  return [...document.querySelectorAll('.recording-row')].find((row) => idOf(row) === id && row.checkVisibility())?.querySelector('.recording-row-more');
+}
+
 function closeRecordingRowMenu({ restoreFocus = false } = {}) {
   const { menu, menuButton } = recordingRowOverlay;
   if (!menuButton) return;
   recordingRowOverlay.menuButton = null;
   menuButton.setAttribute('aria-expanded', 'false');
   menu.hidePopover();
-  if (restoreFocus && menuButton.isConnected) menuButton.focus({ preventScroll: true });
+  if (restoreFocus) (menuButton.isConnected ? menuButton : findRowMenuButton(menuButton))?.focus({ preventScroll: true });
 }
 
 function openRecordingRowMenu(button, entries) {
@@ -217,7 +275,7 @@ function openRecordingRowMenu(button, entries) {
     });
     return item;
   }));
-  recordingRowOverlay.menuButton = button;
+  Object.assign(recordingRowOverlay, { menuButton: button, menuPlace: getRowMenuPlace(button) });
   button.setAttribute('aria-expanded', 'true');
   menu.showPopover();
   placeAtAnchor(menu, button);
@@ -253,6 +311,8 @@ function setupRecordingRows() {
   recordingRowOverlay.menu = make('recording-row-menu', 'menu');
   recordingRowOverlay.menu.addEventListener('keydown', handleRecordingRowMenuKey);
 
+  const { menu } = recordingRowOverlay;
+  const closeMenu = () => closeRecordingRowMenu({ restoreFocus: menu.contains(document.activeElement) });
   for (const list of [activityListEl, meetingList]) {
     list.addEventListener('pointerover', (event) => {
       if (event.pointerType !== 'touch') showRecordingRowHint(event.target.closest('[data-hint]'));
@@ -262,21 +322,23 @@ function setupRecordingRows() {
       showRecordingRowHint(event.target.matches(':focus-visible') ? event.target.closest('[data-hint]') : null);
     });
     list.addEventListener('focusout', hideRecordingRowHint);
-    // A list that is drawn again takes the row of the hint with it.
-    new MutationObserver(() => { if (!recordingRowOverlay.hintRow?.isConnected) hideRecordingRowHint(); }).observe(list, { childList: true });
+    // A list that is drawn again takes the row of the hint with it, and moves the button that the menu hangs at.
+    new MutationObserver(() => {
+      if (!recordingRowOverlay.hintRow?.isConnected) hideRecordingRowHint();
+      const { menuButton, menuPlace } = recordingRowOverlay;
+      if (menuButton && getRowMenuPlace(menuButton) !== menuPlace) closeMenu();
+    }).observe(list, { childList: true });
   }
-  const { menu } = recordingRowOverlay;
   const closeOutside = ({ target }) => {
     const { menuButton } = recordingRowOverlay;
     if (menuButton && !menu.contains(target) && !menuButton.contains(target)) closeRecordingRowMenu();
   };
   document.addEventListener('pointerdown', closeOutside);
   document.addEventListener('focusin', closeOutside);
-  const closeBoth = (event) => {
-    if (menu.contains(event.target)) return;
+  const closeBoth = () => {
     hideRecordingRowHint();
-    closeRecordingRowMenu();
+    closeMenu();
   };
-  window.addEventListener('scroll', closeBoth, true);
+  window.addEventListener('scroll', (event) => { if (!menu.contains(event.target)) closeBoth(); }, true);
   window.addEventListener('resize', closeBoth);
 }

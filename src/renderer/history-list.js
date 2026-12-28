@@ -235,6 +235,10 @@ function refreshMeetingRows(ids) {
     const listed = meetingSearchResults?.find((result) => meetingIdsEqual(result.id, id));
     const row = createMeetingListItem(listed ? { ...listed, ...meeting } : meeting);
     if (row.dataset.says === item.dataset.says) continue;
+    if (stepRecordingRow(item, item.dataset.says, row.dataset.says)) {
+      item.dataset.says = row.dataset.says;
+      continue;
+    }
     markMeetingRow(row, id);
     item.after(row);
     item.remove();

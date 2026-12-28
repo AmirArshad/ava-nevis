@@ -122,16 +122,20 @@ test('a row offers a new name and the delete, and only Cancel while its transcri
   for (const status of ['active', 'queued']) assert.deepEqual(names({ jobs: [job(status)] }), ['Cancel transcription: Standup']);
 });
 
-test('a progress step of one job leaves the other rows as they are', () => {
+test('a progress step changes the words of its row and makes no row again', () => {
   const view = list({ jobs: [job('active', { percent: 10 })], meetings: [MEETING, other('8')] });
   const [first, second] = view.rows();
   opener(second).focus();
   view.draw();
   assert.deepEqual(view.listEl.children.map((item) => item), [first, second], 'nothing said differs');
   view.queue([job('active', { percent: 11 })]);
-  assert.notEqual(view.rows()[0], first);
+  assert.equal(view.rows()[0], first);
+  assert.match(first.textContent, /11%/);
   assert.equal(view.rows()[1], second);
   assert.equal(view.document.activeElement, opener(second));
+  // Other actions are another row: a press that began on Cancel does nothing there.
+  view.queue([job('failed')]);
+  assert.notEqual(view.rows()[0], first);
 });
 
 test('a row that is built again keeps the focus on the same button', () => {

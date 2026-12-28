@@ -181,6 +181,10 @@ function getActivityRow(row) {
   const says = JSON.stringify([row, busy, day, tag]);
   const known = activityRowCache.get(row.key);
   if (known?.says === says) return known.element;
+  if (known && stepRecordingRow(known.element, known.says, says)) {
+    known.says = says;
+    return known.element;
+  }
   const element = createActivityRow(row, { busy, tag });
   activityRowCache.set(row.key, { says, element });
   return element;

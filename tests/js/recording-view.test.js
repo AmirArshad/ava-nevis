@@ -147,6 +147,21 @@ test('the speakers panel closes, and saves, when its button goes into the menu o
   assert.deepEqual(journey('narrowingWithThePanelOpen'), { stays: [true, 4], open: false, focus: 'recording-menu-btn', recording: 'r2' });
 });
 
+test('the menu of a row closes when the window changes its size or its row moves or changes, and gives the focus back', () => {
+  assert.deepEqual(journey('rowMenuAsThePageChanges'), {
+    opened: true, resized: [false, 'r5', true], stepOfAnother: true, pushedDown: [false, 'r5', true], changed: [false, 'r6', true], errors: [],
+  });
+});
+
+test('Rename in a row opens the title before the text is read, and what is typed stays', () => {
+  assert.deepEqual(journey('renamingWhileItIsRead'), { early: 0, value: 'Typed early', focus: true });
+});
+
+test('a press on a running row, or on its Cancel, is not lost when the percentage goes on meanwhile', () => {
+  const pressed = ['r5', 'Transcribing 6%', true, '6%', ['r5']];
+  assert.deepEqual(journey('pressingARunningRow'), { record: pressed, history: pressed, line: false });
+});
+
 test('Retry in the box over a kept transcript, on Home, says there that it runs, and the box is gone meanwhile', () => {
   assert.deepEqual(journey('retryingAKeptTranscript'), {
     before: [true, true, 'Retry'], during: [false, false],

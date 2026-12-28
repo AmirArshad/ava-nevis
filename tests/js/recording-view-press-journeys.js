@@ -135,7 +135,97 @@ async function narrowingWithThePanelOpen() {
   return { stays, open: isPanelOpen(), focus: document.activeElement.id, recording: currentMeetingId };
 }
 
+/** The menu of a row hangs at its button, or it is closed. */
+async function rowMenuAsThePageChanges() {
+  await touchScreen();
+  const errors = [];
+  window.addEventListener('error', (event) => errors.push(event.message));
+  const menu = document.getElementById('recording-row-menu');
+  const open = (id) => {
+    const button = rowOf(id).querySelector('.recording-row-more');
+    button.focus();
+    button.click();
+    return menu.matches(':popover-open');
+  };
+  const now = () => [menu.matches(':popover-open'), document.activeElement.closest('.recording-row')?.dataset.meetingId, document.activeElement.classList.contains('recording-row-more')];
+  const seenThen = { opened: open('r5') };
+  await resize(1100);
+  seenThen.resized = now();
+  // A step of another row leaves it alone.
+  queue([{ meetingId: 'r2', title: 'Recording 2', status: 'active', phase: 'transcribing', percent: 5 }]);
+  await pause(30);
+  open('r5');
+  queue([{ meetingId: 'r2', title: 'Recording 2', status: 'active', phase: 'transcribing', percent: 6 }]);
+  await pause(30);
+  seenThen.stepOfAnother = menu.matches(':popover-open');
+  // A new recording comes on top, and the row moves down.
+  const { library } = window.__recordingView;
+  const older = [...library];
+  library.clear();
+  // Main lists the newest first.
+  library.set('new', { ...structuredClone(older[1][1]), id: 'new', title: 'New', date: '2026-12-27T10:15:00' });
+  older.forEach(([id, meeting]) => library.set(id, meeting));
+  await loadMeetingHistory();
+  await pause(30);
+  seenThen.pushedDown = now();
+  // Its own row gets something else to do.
+  open('r6');
+  queue([{ meetingId: 'r6', title: 'Recording 6', status: 'active', phase: 'transcribing', percent: 5 }]);
+  await pause(30);
+  seenThen.changed = now();
+  return { ...seenThen, errors };
+}
+
+/** Rename in a row whose recording takes long to read. */
+async function renamingWhileItIsRead() {
+  let read;
+  const usual = answerWith({ getMeeting: async (id) => { await new Promise((resolve) => { read = resolve; }); return usual.getMeeting(id); } });
+  rowOf('r5').querySelector('.recording-row-rename').click();
+  const input = document.getElementById('meeting-title-input');
+  await until(() => document.activeElement === input, 'the title field before the text is there');
+  const early = document.querySelectorAll('.history-transcript-segment').length;
+  document.execCommand('insertText', false, 'Typed early');
+  await until(() => read, 'the read');
+  read();
+  await until(() => document.querySelectorAll('.history-transcript-segment').length > 0, 'the text');
+  await pause(80);
+  return { early, value: input.value, focus: document.activeElement === input };
+}
+
+/** The percentage goes on between the press and the release, on the row and on its Cancel, in both lists. */
+async function pressingARunningRow() {
+  const step = (percent, status = 'active') => queue([{ meetingId: 'r5', title: 'Recording 5', status, phase: 'transcribing', percent }]);
+  const press = async (selector, whilePressed) => {
+    const element = rowOf('r5').querySelector(selector);
+    await mouse('mouseMoved', middleOf(element));
+    await mouse('mousePressed', middleOf(element));
+    whilePressed();
+    await mouse('mouseReleased', middleOf(element));
+    await pause(120);
+  };
+  const results = {};
+  for (const tab of ['record', 'history']) {
+    await goTo(tab);
+    step(5);
+    await press('.recording-row-open', () => step(6));
+    const row = rowOf('r5');
+    results[tab] = [
+      currentMeetingId, row.querySelector('.recording-row-state').textContent, row.querySelector('.recording-row-open').getAttribute('aria-label').includes('6%'),
+      row.querySelector('.recording-row-progress').style.getPropertyValue('--done'),
+    ];
+    window.__recordingView.calls.length = 0;
+    await press('.recording-row-actions button', () => step(7));
+    results[tab].push(callsOf('cancelPendingTranscription').map(([, { meetingId }]) => meetingId));
+    await closeRecording();
+  }
+  // The step that has no percentage takes the line away.
+  step(null);
+  results.line = Boolean(rowOf('r5').querySelector('.recording-row-progress'));
+  return results;
+}
+
 module.exports = {
   typingOnAfterARedraw, typingAsANewTranscriptComes, speakersFromTheMenuByKeyboard, narrowingWithThePanelOpen,
+  rowMenuAsThePageChanges, renamingWhileItIsRead, pressingARunningRow,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });
