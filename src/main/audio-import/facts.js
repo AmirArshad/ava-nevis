@@ -75,6 +75,7 @@ function createFactsReader(ext) {
         // One track that FFmpeg cannot describe leaves the list empty. Then nobody knows the number or the sample rate.
         unlisted: !IMPORT_TYPES[ext].keepsTags && seen.audioLine && !seen.tracks,
         cutOff: seen.cutOff,
+        codec: seen.codec,
         sampleRate: seen.listedSampleRate !== null ? seen.listedSampleRate : seen.stderrSampleRate,
         seconds: possible && !guessed ? seen.seconds : null,
         usualBytesPerSecond: usualOutputBytesPerSecond(seen.layout),

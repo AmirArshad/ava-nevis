@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const childProcess = require('child_process');
 const { performance } = require('perf_hooks');
-const { isCutOff } = require('./cut-off');
+const { isCutOff, secondsInOpenWav } = require('./cut-off');
 const { createFactsReader, factsArgs, saysCutOff } = require('./facts');
 const { IMPORT_TYPES, inputArgs } = require('./formats');
 const { IMPORT_LIMITS, refusals } = require('./limits');
@@ -189,6 +189,10 @@ function createAudioConverter({ ffmpegPath, spawn = childProcess.spawn, statfs =
     }
     if (facts.noAudio) throw refusals.noAudioTrack();
     if (facts.unlisted) throw invalidAudio();
+    if (ext === '.wav' && !facts.openEnded && facts.codec.startsWith('pcm_')) {
+      const seconds = await secondsInOpenWav(source, stat.size, operation);
+      if (seconds !== null) Object.assign(facts, { openEnded: true, seconds });
+    }
     const free = await readFreeBytes(path.dirname(output));
     checkFacts(facts, free);
     const room = free === null ? Infinity : free - limits.keepFreeBytes;

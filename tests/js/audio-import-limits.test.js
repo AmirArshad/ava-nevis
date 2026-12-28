@@ -89,6 +89,33 @@ function assertSeconds(result, seconds, name) {
   assert.ok(Math.abs(result.seconds - seconds) < 0.15, `${name}: ${JSON.stringify(result)}`);
 }
 
+test('a WAV that was cut off is imported as far as it goes, also when a `fact` part still states its whole length', async (t) => {
+  const { make, read, write, start } = await setUp(t);
+  const cut = async (codec) => {
+    await make(`${codec}.wav`, ...tone(6), '-ar', '16000', '-c:a', codec);
+    const whole = await read(`${codec}.wav`);
+    const sound = whole.indexOf('data', 0, 'latin1') + 8;
+    // Not at the end of a sample.
+    await write(`${codec}-cut.wav`, whole.subarray(0, sound + Math.floor((whole.length - sound) / 3) + 1));
+    const noLength = Buffer.from(whole);
+    noLength.writeUInt32LE(0, sound - 4);
+    await write(`${codec}-zero.wav`, noLength);
+    return whole.includes('fact');
+  };
+  const codecs = ['pcm_f32le', 'pcm_f64le', 'pcm_alaw', 'pcm_mulaw', 'pcm_s16le'];
+  assert.deepEqual(await Promise.all(codecs.map(cut)), [true, true, true, true, false]);
+  await Promise.all(codecs.map(async (codec) => {
+    assertSeconds(await start(`${codec}.wav`), 6, codec);
+    assertSeconds(await start(`${codec}-cut.wav`), 2, `${codec}, cut off`);
+    assertSeconds(await start(`${codec}-zero.wav`), 6, `${codec}, no length`);
+  }));
+  // Compressed sound is still refused, because its bytes say nothing about its length.
+  await make('adpcm.wav', ...tone(6), '-ar', '16000', '-c:a', 'adpcm_ms');
+  const whole = await read('adpcm.wav');
+  await write('adpcm-cut.wav', whole.subarray(0, Math.floor(whole.length / 3)));
+  assert.equal((await start('adpcm-cut.wav')).code, 'IMPORT_INVALID_AUDIO');
+});
+
 test('a sample rate outside 1,000 to 384,000 Hz is refused', async (t) => {
   const { write, start } = await setUp(t);
   const text = 'This file’s sample rate must be 1,000 to 384,000 Hz. Choose another file.';

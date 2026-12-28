@@ -105,4 +105,40 @@ async function isCutOff(source, ext, sourceBytes, operation) {
   }
 }
 
-module.exports = { isCutOff };
+/**
+ * How many seconds of sound a WAV really has when its header names more than there is, or no length. Else null.
+ * FFmpeg does not say so when a `fact` part states a length, as most writers of float and A-law add. Only for
+ * sound that is not compressed, where the bytes of a second are fixed.
+ */
+async function secondsInOpenWav(source, sourceBytes, operation) {
+  let file;
+  try {
+    file = await fs.promises.open(source, 'r');
+  } catch (error) {
+    if (error.code === 'ENOENT') return null; // The conversion says that the file has changed.
+    throw error;
+  }
+  try {
+    const read = createReader(file);
+    // RF64 keeps its length elsewhere.
+    if ((await read(0, 4)).toString('latin1') !== 'RIFF') return null;
+    let bytesPerSecond = 0;
+    for (let at = 12; at + 8 <= sourceBytes && !operation.cancelled;) {
+      const head = await read(at, 20);
+      if (head.length < 8) return null;
+      const type = head.toString('latin1', 0, 4);
+      const length = head.readUInt32LE(4);
+      if (type === 'fmt ' && head.length === 20) bytesPerSecond = head.readUInt32LE(16);
+      if (type === 'data') {
+        const there = sourceBytes - at - 8;
+        return bytesPerSecond && there > 0 && (!length || length > there) ? there / bytesPerSecond : null;
+      }
+      at += 8 + length + (length % 2);
+    }
+    return null;
+  } finally {
+    await file.close();
+  }
+}
+
+module.exports = { isCutOff, secondsInOpenWav };
