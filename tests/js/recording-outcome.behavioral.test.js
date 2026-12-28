@@ -12,6 +12,8 @@ const { loadRendererPage, settle } = require('./renderer-page-helpers');
 const PARAKEET = { engine: 'parakeet', modelId: 'parakeet-tdt-0.6b-v3', language: 'en' };
 const RUNNING = { state: 'recording', sessionId: 4, startedAt: 5000 };
 const SAVED = { id: '7', title: 'Standup', audioPath: '/r/a.opus', transcriptionStatus: 'pending', transcriptionRequest: PARAKEET };
+/** As the look for it adds it: the page does not know its length otherwise. */
+const FOUND = { ...SAVED, duration: '42:10' };
 const STOPPED = { success: true, audioPath: '/r/a.opus', duration: 2530 };
 const QUEUED = { success: true, enqueued: true, meeting: SAVED };
 const WAITING = 'Waiting to be transcribed with Parakeet v3.';
@@ -230,9 +232,10 @@ test('a discard that came too late does not stay silent when the recording could
   await failed.fail();
   assert.deepEqual([failed.page.text(), failed.page.buttons(), failed.page.toasts], [LOOK, ['Dismiss'], []]);
 
-  const found = await discardTooLate();
+  const found = await discardTooLate({ library: [] });
+  found.page.answers.library = [FOUND];
   await found.find();
-  assert.deepEqual([found.page.text(), found.page.toasts], ['', []]);
+  assert.deepEqual([found.page.text(), found.page.buttons(), found.page.toasts], [`Recording saved · 42:10 · ${WAITING}`, BOTH, []]);
 
   // Nobody sees the line on another screen.
   const elsewhere = await discardTooLate({ recordShown: false });
@@ -528,6 +531,7 @@ function openWithScans(options) {
   return { ...page, scans };
 }
 
+const OLDER = { ...SAVED, id: '3', audioPath: '/r/older.opus' };
 const KEPT = 'The recording may not be in History yet. The audio is kept on this computer.';
 const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in History.';
 /** The ways to a look for a recording: the page, what ends the recording, what the line says until the look ends, and what a failed look says. */
@@ -557,10 +561,11 @@ const LOOKS = {
 };
 
 for (const [name, [options, end, before, notSure]] of Object.entries(LOOKS)) {
-  test(`a look for the recording that fails is told, and one that works is not: ${name}`, async () => {
+  test(`a look for the recording that fails is told, and so is the recording that one finds: ${name}`, async () => {
     const LOOK = `${notSure} Open History and select Refresh to look for it.`;
     const ended = async (more) => {
       const page = openWithScans({ ...options, ...more });
+      page.set({ meetings: more?.library || [] });
       await end(page);
       assert.deepEqual([page.state(), page.text(), page.scans.length], ['idle', before, 1]);
       page.toasts.length = 0;
@@ -571,9 +576,20 @@ for (const [name, [options, end, before, notSure]] of Object.entries(LOOKS)) {
     await failed.scans[0].fail();
     assert.deepEqual([failed.text(), failed.buttons(), failed.toasts], [LOOK, ['Dismiss'], []]);
 
-    const found = await ended();
+    const found = await ended({ library: [OLDER] });
+    found.answers.library = [FOUND, OLDER];
     await found.scans[0].find();
-    assert.deepEqual([found.text(), found.toasts], [before, []]);
+    // An error that stands there stays: it is about the transcript, not about the audio.
+    const isError = before && before !== ENDED_UNSEEN;
+    assert.deepEqual([found.text(), found.toasts], [isError ? before : `Recording saved · 42:10 · ${WAITING}`, []]);
+
+    // Nothing says "saved" when nothing was added, or more than this look can tell apart.
+    for (const library of [[OLDER], ['8', '9'].map((id) => ({ ...SAVED, id, audioPath: `/r/${id}.opus` })).concat(OLDER)]) {
+      const unsure = await ended({ library: [OLDER] });
+      unsure.answers.library = library;
+      await unsure.scans[0].find();
+      assert.deepEqual([unsure.text(), unsure.toasts], [before, []]);
+    }
 
     const elsewhere = await ended({ recordShown: false });
     await elsewhere.scans[0].fail();

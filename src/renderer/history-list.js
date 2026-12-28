@@ -343,12 +343,13 @@ async function loadMeetingHistory({ scan = false, fromQueueEvent = false } = {})
   }
 
   const run = (async () => {
-    const outcome = { scanFailed: false, listFailed: false };
+    const outcome = { scanFailed: false, listFailed: false, added: 0 };
     if (scan) {
       try {
         const scanResult = await window.electronAPI.scanRecordings();
-        if (scanResult.added > 0) {
-          addLog(`Found ${scanResult.added} recording(s) not in database`);
+        outcome.added = Number(scanResult?.added) || 0;
+        if (outcome.added > 0) {
+          addLog(`Found ${outcome.added} recording(s) not in database`);
         }
       } catch (scanError) {
         console.warn('Scan failed:', scanError);

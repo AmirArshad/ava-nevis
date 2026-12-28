@@ -1,5 +1,7 @@
 // Two lines of the Record card: what became of the last recording, until the next start, and why the next one gets no transcript.
 
+/** The line about a recording whose end this window did not see. */
+const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in History.';
 /** How long History may take to answer before the line appears without a link to the recording. */
 const SAVED_RECORDING_LOOKUP_MS = 5000;
 /** The start, by startRecordingEpoch, whose recording main has saved by itself. The answer to a stop can say it again. */
@@ -176,6 +178,30 @@ function reportFailedLookForRecording(epoch, { audioKept = true } = {}) {
   if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingAlert(message, 'warning');
 }
 
+/**
+ * Looks for a recording of the start `epoch` that History may not have, and tells what became of it. `whenAdded` runs
+ * between the look and the news. A recording counts as found only when it is the one that is new since before the look.
+ */
+async function lookForRecording(epoch, { audioKept = true, whenAdded = async () => {} } = {}) {
+  const known = new Set(meetings.map((meeting) => String(meeting.id)));
+  const audioPath = currentAudioFile;
+  const outcome = await loadMeetingHistory({ scan: true });
+  if (outcome?.scanFailed) reportFailedLookForRecording(epoch, { audioKept });
+  await whenAdded();
+  if (!outcome?.added || epoch !== startRecordingEpoch || savedByMainEpoch === epoch) return;
+  const added = meetings.filter((meeting) => !known.has(String(meeting.id)));
+  const byFile = audioPath ? findMeetingByAudioFile(audioPath) : null;
+  // A file that is in no recording was not found. One that was there before belongs to an older recording.
+  const isOtherFile = audioPath && !byFile;
+  const meeting = added.includes(byFile) ? byFile : !isOtherFile && outcome.added === 1 && added.length === 1 && added[0];
+  const said = ensureRecordCardLines().result.querySelector('.record-result-text')?.textContent;
+  // Anything else that stands there says what went wrong, and that stays.
+  if (!meeting || (said && said !== ENDED_UNSEEN)) return;
+  const { describeSavedRecording, resolveTranscriptOutcome } = window.recordingOutcomeHelpers;
+  const view = describeSavedRecording({ transcript: resolveTranscriptOutcome({ meeting }) });
+  showRecordingOutcome({ ...view, duration: String(meeting.duration || ''), meetingId: meeting.id }, epoch);
+}
+
 /** The reason that main gave for the recording of the current start, or ''. */
 function getRecordingEndReason() {
   return recordingEndReason.epoch === startRecordingEpoch ? recordingEndReason.code : '';
@@ -212,7 +238,7 @@ onRecordingStateChange((state, previousState) => {
     if (previousState === 'idle') recordingOutcomeTold = false;
   } else if (previousState === 'stopping' && runningStopEpoch !== startRecordingEpoch && !recordingOutcomeTold) {
     // A stop that this window did not see through: it was loaded again meanwhile, or the stop took too long.
-    showRecordingOutcome({ title: 'Recording ended. If the audio was saved, it appears in History.' });
+    showRecordingOutcome({ title: ENDED_UNSEEN });
   }
 });
 

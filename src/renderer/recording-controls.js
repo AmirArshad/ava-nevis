@@ -144,7 +144,7 @@ function applySourceMuteButtonView(button, trackEl, canvasEl, view) {
 function syncSourceMuteControlsUI() {
   // First, because no text calls the microphone recorded or live while it is shown as lost.
   if (typeof refreshSourceLoss === 'function') refreshSourceLoss();
-  const micLost = typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost();
+  const lostSources = typeof getLostSources === 'function' ? getLostSources() : { desktopDegraded: activeDesktopDegraded };
   const { includeMic, includeDesktop } = getCaptureModeSources(activeCaptureMode);
   const isCapturingNow = recordingState === 'recording' && !isCaptureEnded();
   const canToggle = isCapturingNow
@@ -160,7 +160,7 @@ function syncSourceMuteControlsUI() {
     available: micAvailable,
     disabled: !canToggle || muteToggleInFlight.mic,
     pending: Boolean(canToggle && muteToggleInFlight.mic),
-    lost: micLost,
+    lost: lostSources.micLost,
   });
   const desktopView = getSourceMuteButtonView({
     source: 'desktop',
@@ -183,7 +183,7 @@ function syncSourceMuteControlsUI() {
       statusText.textContent = getRecordingSourceStatusText(
         activeCaptureMode,
         activeRecordingMutedSources,
-        { desktopDegraded: activeDesktopDegraded, micLost },
+        lostSources,
       );
     }
     if (statusIndicator && statusIndicator.classList) {
@@ -363,7 +363,7 @@ function updateRecordingPresenceUI(elapsedTextOverride = null) {
     elapsedText,
     activeRecordingMutedSources,
     activeCaptureMode,
-    { desktopDegraded: activeDesktopDegraded, micLost: typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost() },
+    typeof getLostSources === 'function' ? getLostSources() : { desktopDegraded: activeDesktopDegraded },
   );
   recordingPresenceEl.hidden = !view.visible;
   recordingPresenceEl.classList.remove('recording', 'recording-muted', 'is-all-muted', 'no-audio', 'stopping', 'cancelling');
@@ -466,7 +466,7 @@ function updateButtonUI() {
       statusText.textContent = getRecordingSourceStatusText(
         activeCaptureMode,
         mutedSources,
-        { desktopDegraded, micLost: typeof isMicrophoneShownLost === 'function' && isMicrophoneShownLost() },
+        typeof getLostSources === 'function' ? getLostSources() : { desktopDegraded },
       );
       lastStopProgressMessage = '';
       break;
@@ -722,6 +722,7 @@ function showRecordingFromMain(mainState) {
   activeCaptureMode = normalizeCaptureMode(mainState.captureMode);
   activeRecordingMutedSources = normalizeMutedSources(mainState.mutedSources);
   activeDesktopDegraded = Boolean(mainState.desktopDegraded);
+  if (mainState.desktopFailed) desktopProblemSessionId = mainState.sessionId;
   setRecordingState('recording');
   startTimer();
   if (audioVisualizer) {
@@ -808,10 +809,8 @@ function startRecordingPresencePoll() {
         return;
       }
       addLog('The recording has finished. Refreshing History…');
-      const endedEpoch = startRecordingEpoch;
       try {
-        const outcome = await loadMeetingHistory({ scan: true });
-        if (outcome?.scanFailed) reportFailedLookForRecording(endedEpoch, { audioKept: false });
+        await lookForRecording(startRecordingEpoch, { audioKept: false });
       } catch (error) {
         console.warn('History refresh after hydrated stop failed:', error);
       }

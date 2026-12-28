@@ -780,10 +780,10 @@ function reportUnsavedRecording(failure, epoch) {
  */
 async function lookForUnsavedRecording() {
   const epoch = startRecordingEpoch;
-  const outcome = await loadMeetingHistory({ scan: true });
-  if (outcome?.scanFailed) reportFailedLookForRecording(epoch);
-  await window.electronAPI.resumePendingTranscriptions();
-  await loadMeetingHistory();
+  await lookForRecording(epoch, { whenAdded: async () => {
+    await window.electronAPI.resumePendingTranscriptions();
+    await loadMeetingHistory();
+  } });
 }
 
 /** The audio is saved, but the request to transcribe it was refused before the recording came into History. */
@@ -973,10 +973,7 @@ async function discardRecording() {
         currentRecordingDurationSeconds = Number(result.duration || 0);
       }
       setRecordingState('idle');
-      const endedEpoch = startRecordingEpoch;
-      loadMeetingHistory({ scan: true }).then(({ scanFailed }) => {
-        if (scanFailed) reportFailedLookForRecording(endedEpoch);
-      }).catch((historyError) => {
+      lookForRecording(startRecordingEpoch).catch((historyError) => {
         console.warn('Could not refresh history after cancel-finalized race:', historyError);
       });
       return;
