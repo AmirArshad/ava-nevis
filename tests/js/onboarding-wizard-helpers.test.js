@@ -813,6 +813,33 @@ test('Finish is only ready for audio when the microphone that the mode needs is 
   assert.deepEqual(audio({ selectedMicId: '0', selectedMicName: 'Desk mic', defaultCaptureMode: 'mic-only' }), ['Ready', 'Desk mic · Microphone only', 'ready']);
 });
 
+test('Finish describes the engine in use, not the engine whose card was opened', () => {
+  const viewOf = (status) => buildOnboardingTranscriptionStepView({ ...LINUX_GPU, parakeetStatus: realLinuxStatus(LINUX_CPU_ID, { status }) });
+  const variants = [
+    { modelId: 'qwen3-asr-0.6b', shortLabel: '0.6B', installed: true, ready: true },
+    { modelId: 'qwen3-asr-1.7b', shortLabel: '1.7B', installed: false, ready: false },
+  ];
+  const untouched = { statusBadge: 'Not set up', selectedShortLabel: '1.7B', variants };
+  const row = (options) => {
+    const { label, status } = buildOnboardingFinishStepView(options).items.find(({ id }) => id === 'transcription');
+    return [label, status];
+  };
+  // Parakeet is in use and ready; the card of Qwen3-ASR was only opened.
+  const ready = viewOf('ready');
+  assert.deepEqual(row({ transcriptionView: ready, qwenView: untouched, selectedEngine: 'qwen3-asr' }),
+    ['Transcription (Parakeet v3)', ready.statusBadge]);
+  // Qwen3-ASR 0.6B is in use and ready; the card of Parakeet, or another size, was only opened.
+  const inUse = { modelId: 'qwen3-asr-0.6b', view: { ...untouched, isReady: true, statusBadge: 'Ready', selectedShortLabel: '0.6B' } };
+  assert.deepEqual(row({ transcriptionView: viewOf('not-installed'), activeQwen: inUse, qwenView: untouched, selectedEngine: 'parakeet' }),
+    ['Transcription (Qwen3-ASR 0.6B)', 'Ready']);
+  // Parakeet is in use but missing: another engine that is ready does not transcribe for it.
+  assert.deepEqual(row({ transcriptionView: viewOf('not-installed'), qwenView: { ...inUse.view, anyReady: true }, selectedEngine: 'qwen3-asr' }),
+    ['Transcription (Parakeet v3)', 'Not set up']);
+  // Nothing is set up: an opened card names no engine.
+  assert.deepEqual(row({ transcriptionView: viewOf('not-installed'), qwenView: untouched, selectedEngine: 'qwen3-asr' }),
+    ['Transcription', 'Not set up']);
+});
+
 test('Finish repeats the states of the earlier steps', () => {
   const transcription = (parakeetStatus, extra = {}) => {
     const transcriptionView = buildOnboardingTranscriptionStepView({
@@ -837,10 +864,8 @@ test('Finish repeats the states of the earlier steps', () => {
     ['Transcription', 'You can record now and set up transcription later in Settings > Transcription.']);
   const finish = (options) => buildOnboardingFinishStepView({ transcriptionView: fresh.transcriptionView, ...options }).items;
   const labelOf = (options) => finish(options).find(({ id }) => id === 'transcription').label;
-  assert.equal(labelOf({ selectedEngine: 'parakeet' }), 'Transcription (Parakeet v3)');
   const qwenView = { statusBadge: 'Not set up', selectedShortLabel: '1.7B' };
   assert.equal(labelOf({ qwenView }), 'Transcription');
-  assert.equal(labelOf({ qwenView, selectedEngine: 'qwen3-asr' }), 'Transcription (Qwen3-ASR 1.7B)');
   assert.equal(labelOf({ qwenView: { ...qwenView, statusBadge: 'Repair needed' } }), 'Transcription (Qwen3-ASR 1.7B)');
   assert.equal(labelOf({
     transcriptionView: transcription({ status: 'ready' }).transcriptionView, qwenView: { ...qwenView, statusBadge: 'Ready', anyReady: true },
@@ -1575,8 +1600,7 @@ test('Slice 4: collapsible onboarding Qwen3-ASR step, primary button rule, Finis
   // Finish step names Qwen3-ASR and variant
   const finish = buildOnboardingFinishStepView({
     transcriptionView: parakeetView,
-    qwenView: { ...qwenView, isBusy: true },
-    selectedEngine: 'qwen3-asr',
+    qwenView: { ...qwenView, isBusy: true, statusBadge: 'Setting up' },
     language: 'fa',
   });
   const transcriptionItem = finish.items.find((item) => item.id === 'transcription');

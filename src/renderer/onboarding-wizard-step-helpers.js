@@ -1232,19 +1232,29 @@
     return { status: view.statusBadge, detail: `You can record now and set up ${engineName} later in Settings > Transcription.`, tone: 'muted' };
   }
 
-  /** The transcription row of the last step. Without a choice it names an engine only once one was set up. */
-  function buildFinishTranscriptionItem(parakeet, qwen, selectedEngine) {
+  /**
+   * The transcription row of the last step: the engine in use, never the engine whose card was opened. Until
+   * something was set up it names none, because Parakeet is then in use only by default.
+   */
+  function buildFinishTranscriptionItem(parakeet, qwen, activeQwen) {
+    if (activeQwen?.view) {
+      const { modelId, view } = activeQwen;
+      const shortLabel = view.variants?.find((item) => item.modelId === modelId)?.shortLabel || view.selectedShortLabel || '0.6B';
+      // Only a model that can run comes here. The badge and the set-up of the view can belong to another size.
+      const ready = { isReady: true, statusBadge: view.isReady ? view.statusBadge : 'Ready' };
+      return { label: `Transcription (Qwen3-ASR ${shortLabel})`, ...buildFinishTranscriptionStatus(ready, 'Qwen3-ASR') };
+    }
     // Set up, being set up, or broken: anything but untouched.
     const isStarted = (view) => Boolean(view && !view.isUnsupported && view.setupOperation !== 'recheck' && (view.statusBadge !== 'Not set up' || view.errorText));
     if (parakeet.isReady && qwen?.anyReady) {
       return { label: 'Transcription (Parakeet v3 & Qwen3-ASR)', ...buildFinishTranscriptionStatus(parakeet) };
     }
-    const engine = selectedEngine || (isStarted(parakeet) ? 'parakeet' : (isStarted(qwen) ? 'qwen3-asr' : ''));
-    if (engine === 'qwen3-asr' && qwen) {
+    const isParakeet = isStarted(parakeet) || Boolean(qwen?.anyReady);
+    if (!isParakeet && isStarted(qwen)) {
       return { label: `Transcription (Qwen3-ASR ${qwen.selectedShortLabel || '0.6B'})`, ...buildFinishTranscriptionStatus(qwen, 'Qwen3-ASR') };
     }
     const status = buildFinishTranscriptionStatus(parakeet);
-    if (engine) return { label: 'Transcription (Parakeet v3)', ...status };
+    if (isParakeet) return { label: 'Transcription (Parakeet v3)', ...status };
     return {
       label: 'Transcription',
       ...(parakeet.isUnsupported && (!qwen || qwen.isUnsupported)
@@ -1301,7 +1311,6 @@
   function buildOnboardingFinishStepView({
     transcriptionView = null,
     qwenView = null,
-    selectedEngine = '',
     activeQwen = null, // Set while Qwen3-ASR is the engine in use: its model, and the view of that model.
     addonsView = null,
     selectedMicId = '',
@@ -1314,7 +1323,7 @@
     const transcriptionItem = {
       id: 'transcription',
       ...((activeQwen?.view && buildFinishUnusableQwenItem(transcription, activeQwen.view, activeQwen.modelId))
-        || buildFinishTranscriptionItem(transcription, qwenView, selectedEngine)),
+        || buildFinishTranscriptionItem(transcription, qwenView, activeQwen)),
     };
     const diarizationItem = {
       id: 'diarization',

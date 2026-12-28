@@ -741,7 +741,6 @@ function renderOnboardingFinishStep(ctx) {
     transcriptionView: getOnboardingTranscriptionView(ctx),
     activeQwen: activeQwenModelId ? { modelId: activeQwenModelId, view: getActiveOnboardingQwenView(ctx, activeQwenModelId) } : null,
     qwenView: getOnboardingQwenView(ctx),
-    selectedEngine: onboardingSelectedEngineId,
     addonsView: getOnboardingAddonsView(ctx),
     selectedMicId: String(mainMic?.value || ''),
     selectedMicName,
