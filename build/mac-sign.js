@@ -152,7 +152,8 @@ async function sign(opts) {
   if (typeof signAsync !== 'function') {
     throw new Error('mac-sign: @electron/osx-sign signAsync export is unavailable');
   }
-  const ignore = [opts.ignore || [], (filePath) => isSealedDataFile(opts.app, filePath)].flat();
+  // One function: osx-sign 1.3.3 silently drops a list.
+  const ignore = (filePath) => Boolean(opts.ignore?.(filePath)) || isSealedDataFile(opts.app, filePath);
   await runWithRetry(() => signAsync({ ...opts, ignore }));
 
   refreshMacOSSpeakrsIntegrity(opts.app);

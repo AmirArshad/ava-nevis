@@ -15,6 +15,7 @@ const {
   buildOuterBundleResealArgs,
   isSealedDataFile,
   refreshMacOSSpeakrsIntegrity,
+  sign: signMacApp,
 } = require('../../build/mac-sign');
 const {
   evaluateWindowsSigningConfig,
@@ -277,6 +278,38 @@ test('mac-sign skips only data files in a Resources folder, never code', () => {
     assert.equal(skipped(file('Frameworks/data.bin')), false);
     assert.equal(skipped(app), false);
   } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the macOS signing step gives codesign the code and no data files', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-sign-run-'));
+  const searchPath = process.env.PATH;
+  try {
+    const app = path.join(root, 'AvaNevis.app');
+    const names = ['a.so', 'b.pyc', 'c.kext'];
+    writeMinimalArm64MachO(path.join(app, 'Contents', 'Resources', 'a.so'), Buffer.alloc(32));
+    writeMinimalArm64MachO(path.join(app, 'Contents', 'Resources', 'c.kext'), Buffer.alloc(32));
+    fs.writeFileSync(path.join(app, 'Contents', 'Resources', 'b.pyc'), Buffer.alloc(64));
+    const log = path.join(root, 'signed.txt');
+    fs.mkdirSync(path.join(root, 'bin'));
+    fs.writeFileSync(path.join(root, 'bin', 'codesign'), `#!/bin/bash\n[ "$1" != --sign ] || echo "\${@: -1}" >> '${log}'\n`, { mode: 0o755 });
+    process.env.PATH = `${path.join(root, 'bin')}:${searchPath}`;
+    // The app has no Speakrs, so the step stops after the first signing round.
+    await assert.rejects(signMacApp({
+      app,
+      identity: '-',
+      identityValidation: false,
+      platform: 'darwin',
+      preAutoEntitlements: false,
+      ignore: (filePath) => filePath.endsWith('.kext'),
+      optionsForFile: () => ({}),
+    }));
+    const signed = fs.readFileSync(log, 'utf8').trim().split('\n').map((filePath) => path.basename(filePath));
+    assert.deepEqual(signed.filter((name) => names.includes(name)), ['a.so']);
+    assert.equal(signed.at(-1), 'AvaNevis.app');
+  } finally {
+    process.env.PATH = searchPath;
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
