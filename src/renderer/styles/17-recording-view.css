@@ -62,10 +62,24 @@
 .home-recording-back {
   display: none;
   flex: none;
-  align-self: stretch;
-  padding: 4px 14px;
-  border-bottom: 1px solid var(--hairline);
-  text-align: start;
+  align-items: center;
+  gap: 8px;
+  margin: var(--space-2) var(--space-5) 0;
+  color: var(--text-secondary);
+}
+
+.home-recording-back::before {
+  width: 6px;
+  height: 6px;
+  margin-left: 2px;
+  border: solid currentColor;
+  border-width: 0 0 1.25px 1.25px;
+  content: "";
+  transform: rotate(45deg);
+}
+
+#recording-menu > .recording-menu-narrow {
+  display: none;
 }
 
 .history-content .open-in-history {
@@ -79,10 +93,22 @@
   }
 
   .home-recording-back {
-    display: block;
+    display: flex;
   }
 
+  .home-recording .meeting-detail-header {
+    padding-top: var(--space-2);
   }
+
+  /* These two are in the menu instead. */
+  .home-recording :is(.open-in-history, #history-speaker-toggle) {
+    display: none;
+  }
+
+  .home-recording #recording-menu > .recording-menu-narrow {
+    display: block;
+  }
+}
 
 /* Only the list and the text scroll, never the recorder. In a low window, as the app opens, the text gets the line of
    the heading. */
@@ -137,6 +163,22 @@
 .history-detail-bar .history-detail-tab-btn {
   height: 32px;
   padding: 0;
+  font-weight: 400;
+}
+
+.history-detail-bar .history-detail-tab-btn.active {
+  font-weight: 600;
+}
+
+/* The same word in the weight of the open tab, unseen: it keeps the width, so a change of the tab moves nothing. */
+.history-detail-tab-btn::after {
+  display: block;
+  height: 0;
+  overflow: hidden;
+  content: attr(data-history-detail-tab) / "";
+  font-weight: 600;
+  text-transform: capitalize;
+  visibility: hidden;
 }
 
 .history-detail-bar .history-detail-tab-btn:hover {
@@ -485,6 +527,14 @@
 
 /* A narrow pane: less space around, so that each line stays one line. */
 @container history-detail (max-width: 519px) {
+  .meeting-detail-actions > #history-speaker-toggle {
+    display: none;
+  }
+
+  #recording-menu > #recording-menu-speakers {
+    display: block;
+  }
+
   .meeting-detail-header,
   .audio-player-section,
   .history-detail-bar,

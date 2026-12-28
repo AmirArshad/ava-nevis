@@ -7,11 +7,22 @@ function getRecordingMenuItems() {
   return [...recordingMenu.list.querySelectorAll('[role="menuitem"]')].filter((item) => item.checkVisibility());
 }
 
+/** What stands beside the tabs or the title, and has no room there in a narrow pane. The style shows it only then. */
+function createNarrowMenuItem(id, text) {
+  const item = document.createElement('button');
+  Object.assign(item, { type: 'button', id, className: 'recording-menu-narrow', tabIndex: -1, textContent: text });
+  item.setAttribute('role', 'menuitem');
+  return item;
+}
+
 function openRecordingMenu() {
   const { button, list } = recordingMenu;
   closeActiveTagPopover();
   const tagged = Boolean(document.getElementById('meeting-tag-btn').dataset.tag);
   document.getElementById('recording-menu-tag').textContent = tagged ? 'Change tag' : 'Add tag';
+  const speakers = document.getElementById('recording-menu-speakers');
+  speakers.hidden = document.getElementById('history-speaker-toggle').hidden;
+  speakers.textContent = `${document.getElementById('history-speaker-count').textContent}…`;
   recordingMenu.open = true;
   button.setAttribute('aria-expanded', 'true');
   list.showPopover();
@@ -39,6 +50,8 @@ function chooseRecordingMenuItem(event) {
   const item = event.target.closest('[role="menuitem"]');
   if (!item) return;
   closeRecordingMenu({ restoreFocus: true });
+  if (item.id === 'recording-menu-speakers') openHistorySpeakerPanel();
+  if (item.id === 'recording-menu-history') showOpenRecordingInHistory();
   if (item.id === 'recording-menu-rename') document.getElementById('meeting-title-edit').click();
   if (item.id === 'recording-menu-tag') openTagsFromTheMenu();
   // What this starts is shown, and stopped, on its own tab.
@@ -72,6 +85,7 @@ function setupRecordingMenu() {
   const button = document.getElementById('recording-menu-btn');
   const list = document.getElementById('recording-menu');
   Object.assign(recordingMenu, { button, list });
+  list.prepend(createNarrowMenuItem('recording-menu-speakers', ''), createNarrowMenuItem('recording-menu-history', 'Open in History'));
 
   button.addEventListener('click', () => {
     if (recordingMenu.open) closeRecordingMenu({ restoreFocus: true });

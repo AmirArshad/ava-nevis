@@ -375,7 +375,7 @@ async function renameAndTagFromTheMenu() {
 /** A question or a window that is closed without an answer gives the focus back to the menu button. */
 async function closedQuestions() {
   await openOnHome('r2');
-  chooseFromMenu('Delete');
+  chooseFromMenu('Delete recording');
   const question = await until(() => document.querySelector('.question-dialog'), 'the question');
   question.querySelector('button').click();
   await pause(60);
@@ -587,7 +587,7 @@ async function deletingOnHome() {
   const audio = document.getElementById('audio-player');
   document.getElementById('cap-play-btn').click();
   await until(() => audio.currentTime > 0.3, 'the sound');
-  chooseFromMenu('Delete');
+  chooseFromMenu('Delete recording');
   const ask = await until(() => document.querySelector('.question-dialog'), 'the question');
   [...ask.querySelectorAll('button')].at(-1).click();
   await until(() => !window.__recordingView.library.has('r2'), 'the delete');
@@ -883,6 +883,49 @@ async function lowAndNarrow() {
 }
 lowAndNarrow.size = [900, 700];
 
+/** A narrow window: the menu has what has no room beside the tabs and the title, is never cut, and its panel works. */
+async function menuInANarrowWindow() {
+  await openOnHome('r2');
+  const speakers = document.getElementById('history-speaker-toggle');
+  const beside = [seen('history-speaker-toggle'), document.querySelector('.open-in-history').checkVisibility()];
+  menuButton().click();
+  const list = document.getElementById('recording-menu');
+  const { top, bottom } = list.getBoundingClientRect();
+  const items = menuItems();
+  press('End');
+  const last = document.activeElement.getBoundingClientRect();
+  const whole = top >= 0 && bottom <= window.innerHeight && last.top >= top && last.bottom <= bottom;
+  press('Escape');
+  chooseFromMenu('2 speakers…');
+  const panel = document.getElementById('history-speaker-bar');
+  const box = panel.getBoundingClientRect();
+  const opened = [panel.matches(':popover-open'), speakers.getAttribute('aria-expanded'), box.right <= window.innerWidth && box.bottom <= window.innerHeight];
+  document.getElementById('history-speaker-name-Speaker-1').focus();
+  press('Escape');
+  const closed = [panel.matches(':popover-open'), document.activeElement.id, currentMeetingId];
+  document.getElementById('history-summary-tab-btn').click();
+  menuButton().click();
+  const onSummary = menuItems()[0];
+  menuButton().click();
+  chooseFromMenu('Open in History');
+  await pause(60);
+  return { beside, items, whole, opened, closed, onSummary, page: document.querySelector('.tab-pane.active').id, open: currentMeetingId };
+}
+menuInANarrowWindow.size = [820, 420];
+
+/** The word of the open tab is bolder. Neither tab may move for it. */
+async function changingTheTab() {
+  await openOnHome('r1');
+  const places = (tab) => {
+    document.getElementById(`history-${tab}-tab-btn`).click();
+    return ['transcript', 'summary'].map((name) => {
+      const { left, width } = document.getElementById(`history-${name}-tab-btn`).getBoundingClientRect();
+      return [left, width];
+    });
+  };
+  return { transcript: places('transcript'), summary: places('summary') };
+}
+
 /**
  * Recorder, list and Developer Console are three cards, one under the other to the bottom of the page. Only the list
  * and the text of a recording scroll, in the window the app opens with and with every line of the recorder filled.
@@ -1093,6 +1136,6 @@ module.exports = {
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, typingWhileATranscriptionEnds, retryingAKeptTranscript, regeneratingFromTheMenu,
   openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
-  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, threeCards,
+  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, menuInANarrowWindow, changingTheTab, threeCards,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });
