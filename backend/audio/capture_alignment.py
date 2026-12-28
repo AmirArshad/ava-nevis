@@ -16,8 +16,15 @@ from typing import Optional
 DESKTOP_OVERRUN_LIMIT_SECONDS = 5.0
 
 
-def finished_length(mic_end: float, desktop_end: float, rate: float = 1.0) -> float:
-    """Where the finished file ends, in frames of ``rate``, or in seconds."""
+def finished_length(
+    mic_end: float, desktop_end: float, rate: float = 1.0, *, mic_end_is_lost: bool = False
+) -> float:
+    """Where the finished file ends, in frames of ``rate``, or in seconds.
+
+    A microphone whose end is lost is only silence there, so nothing of the desktop audio is cut for it.
+    """
+    if mic_end_is_lost:
+        return max(mic_end, desktop_end)
     if mic_end <= 0 or desktop_end - mic_end > DESKTOP_OVERRUN_LIMIT_SECONDS * rate:
         return desktop_end
     return mic_end

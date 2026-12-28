@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from backend.audio import capture_tracks, streaming_post_processor as spp
@@ -23,8 +24,8 @@ from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_
 from backend.audio.capture_recovery import list_interrupted_captures, recover_captures
 from backend.audio.streaming_post_processor import FinalizationError, finalize_capture
 from backend.meetings.attention import library_attention
-from recorder_process import DESKTOP_HZ, MIC_HZ, RATE, decode, tone_strength
-from test_crash_recovery_desktop_audio import PLACED, STEM, crashed_capture
+from recorder_process import DESKTOP_HZ, MIC_HZ, RATE, decode, heard_between, tone, tone_strength
+from test_crash_recovery_desktop_audio import PLACED, STARTED, STEM, crashed_capture, set_file_times
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 FRAME = 8
@@ -204,6 +205,162 @@ def test_a_quiet_recording_past_the_trim_is_still_offered_and_saved(tmp_path):
     assert not session.exists()
 
 
+def late_desktop(root, *, mic, mic_left, desktop, at, profile="linux-v1", desktop_left=None):
+    """A crash with desktop audio that starts ``at`` seconds into the recording."""
+    places = {**PLACED, "desktopLeadingPadFrames": round(at * RATE)}
+    session = crashed_capture(
+        root, mic_seconds=mic, desktop_after=0.0, desktop_seconds=desktop, profile=profile,
+        change=lambda data: data.update(includeDesktop=True, alignment=places))
+    for name, left in (("mic", mic_left), ("desktop", desktop_left)):
+        if left is not None:
+            os.truncate(session / f"{name}_0000.pcm.part", round(left * RATE) * FRAME)
+    return session
+
+
+def seconds_heard(audio):
+    """How much of a file has one of the two tones in it."""
+    samples = decode(str(audio))
+    either = (tone_strength(samples, MIC_HZ) > 0.01) | (tone_strength(samples, DESKTOP_HZ) > 0.01)
+    return int(either.sum()) / 10
+
+
+@pytest.mark.parametrize("profile", ["linux-v1", "macos-v1", "windows-v1"])
+@pytest.mark.parametrize("mic, mic_left, desktop, at, heard, length", [
+    (20, 0, 4, 20, 4, 24), (3, 0, 4, 3, 4, 7), (20, 0, 4, 19, 4, 23), (1, 0, 4, 0, 4, 4),
+    (20, 8, 4, 20, 12, 24),
+    (20, 0, 6, 20, 6, 26),  # More than 5 seconds past the end were never cut.
+    (20, 8, 4, 6, 10, 20),  # What both tracks hold counts once.
+])
+def test_all_desktop_audio_past_a_lost_microphone_is_offered_and_heard(
+    tmp_path, profile, mic, mic_left, desktop, at, heard, length,
+):
+    session = late_desktop(tmp_path, mic=mic, mic_left=mic_left, desktop=desktop, at=at, profile=profile)
+    missing = offered(tmp_path)
+    assert missing["secondsLeft"] == pytest.approx(heard, abs=1e-6)
+    refusal(tmp_path, session)
+    result = recover(tmp_path, session, missing["key"])
+    assert result["success"], result
+    audio = result["recovered"][0]["audioPath"]
+    assert seconds_heard(audio) == pytest.approx(heard, abs=0.11)
+    assert heard_between(audio, DESKTOP_HZ) == pytest.approx((at, at + desktop), abs=0.11)
+    assert result["recovered"][0]["duration"] == pytest.approx(length, abs=0.001)
+    assert not session.exists()
+
+
+def test_a_short_loss_that_needs_no_question_keeps_the_late_desktop_audio_too(tmp_path):
+    session = late_desktop(tmp_path, mic=20, mic_left=17, desktop=4, at=19)
+    assert offered(tmp_path) is None
+    result = recover(tmp_path, session)
+    assert result["success"], result
+    assert heard_between(result["recovered"][0]["audioPath"], DESKTOP_HZ) == pytest.approx((19, 23), abs=0.11)
+    assert heard_until(result["recovered"][0]["audioPath"], MIC_HZ, 17) and not session.exists()
+
+
+@pytest.mark.parametrize("profile", ["linux-v1", "macos-v1", "windows-v1"])
+def test_a_whole_microphone_still_ends_the_file(tmp_path, profile):
+    session = late_desktop(tmp_path, mic=20, mic_left=None, desktop=4, at=19, profile=profile)
+    assert offered(tmp_path) is None
+    result = recover(tmp_path, session)
+    assert result["recovered"][0]["duration"] == pytest.approx(20, abs=0.001)
+    assert heard_between(result["recovered"][0]["audioPath"], DESKTOP_HZ) == pytest.approx((19, 20), abs=0.11)
+    assert not session.exists()
+
+
+def test_a_whole_microphone_with_short_desktop_audio_offers_what_the_file_will_hold(tmp_path):
+    session = late_desktop(tmp_path, mic=3, mic_left=None, desktop=12, at=2, desktop_left=5)
+    missing = offered(tmp_path)
+    assert missing["secondsLeft"] == pytest.approx(7, abs=1e-6)
+    result = recover(tmp_path, session, missing["key"])
+    assert seconds_heard(result["recovered"][0]["audioPath"]) == pytest.approx(7, abs=0.11)
+
+
+@pytest.mark.parametrize("mic_rate, desktop_rate", [(44100, 48000), (48000, 44100), (16000, 96000)])
+def test_other_device_rates_offer_and_keep_the_same(tmp_path, mic_rate, desktop_rate):
+    session = late_desktop(tmp_path, mic=6, mic_left=0, desktop=3, at=6)
+    manifest = session / MANIFEST_FILENAME
+    data = json.loads(manifest.read_text())
+    for name, rate, seconds in (("mic", mic_rate, 6), ("desktop", desktop_rate, 3)):
+        data["tracks"][name].update(sampleRate=rate, committedFrames=rate * seconds)
+    manifest.write_text(json.dumps(data))
+    wave = 0.2 * np.sin(2 * np.pi * DESKTOP_HZ * np.arange(3 * desktop_rate) / desktop_rate)
+    (session / "desktop_0000.pcm.part").write_bytes(np.repeat(wave.astype("<f4")[:, None], 2, axis=1).tobytes())
+    missing = offered(tmp_path)
+    assert missing["secondsLeft"] == pytest.approx(3, abs=1e-6)
+    result = recover(tmp_path, session, missing["key"])
+    assert result["success"], result
+    assert heard_between(result["recovered"][0]["audioPath"], DESKTOP_HZ) == pytest.approx((6, 9), abs=0.11)
+
+
+@pytest.mark.parametrize("step", ["mixing", "before publishing", "published", "before the handoff", "before complete",
+                                  "complete", "removing", "half removed"])
+def test_a_longer_file_beside_its_capture_is_taken_after_a_kill(tmp_path, step):
+    """The manifest alone gives 20 seconds, the file has 24. It must not look like a file of something else."""
+    session = late_desktop(tmp_path, mic=20, mic_left=8, desktop=4, at=20)
+    missing = offered(tmp_path)
+    killed_recovery("complete" if step == "half removed" else step, tmp_path, session, missing["key"])
+    audio = tmp_path / f"{STEM}.opus"
+    is_saved = step not in ("mixing", "before publishing")
+    assert audio.is_file() is is_saved
+    if step == "half removed":
+        (session / "mic_0000.pcm.part").unlink()
+    result = recover(tmp_path, session, None if is_saved else missing["key"])
+    assert result["success"], result
+    assert seconds_heard(audio) == pytest.approx(12, abs=0.11) and not session.exists()
+
+
+def saved_beside_its_capture(root, **places):
+    """A capture and the file of its save, as a crash before the clean-up leaves them."""
+    copy = root / "copy"
+    copy.mkdir()
+    audio = recover(copy, late_desktop(copy, **places))["recovered"][0]["audioPath"]
+    shutil.move(audio, root / f"{STEM}.opus")
+    shutil.rmtree(copy)
+    return late_desktop(root, **places)
+
+
+def test_a_file_that_was_made_before_the_microphone_lost_its_end_is_still_taken(tmp_path):
+    """Also one of v0.5.4, which saved only whole tracks. The power cut came between the save and the clean-up."""
+    session = saved_beside_its_capture(tmp_path, mic=20, mic_left=None, desktop=4, at=19)
+    os.truncate(session / "mic_0000.pcm.part", 19 * RATE * FRAME)
+    before = (tmp_path / f"{STEM}.opus").read_bytes()
+    result = recover(tmp_path, session)
+    assert result["success"], result
+    assert (tmp_path / f"{STEM}.opus").read_bytes() == before and not session.exists()
+
+
+def test_a_longer_file_does_not_end_a_capture_whose_microphone_is_whole(tmp_path):
+    places = {"mic": 20, "desktop": 4, "at": 20}
+    session = saved_beside_its_capture(tmp_path, mic_left=17, **places)
+    (session / "mic_0000.pcm.part").write_bytes(tone(MIC_HZ, 20 * RATE).tobytes())
+    before = everything_in(session)
+    assert not recover(tmp_path, session)["success"]
+    assert everything_in(session) == before
+
+
+def test_a_capture_of_an_old_version_offers_what_its_recovery_saves(tmp_path):
+    """v0.5.2 stored no places. The offer works them out as the recovery does, from the times of the files."""
+    session = crashed_capture(tmp_path, mic_seconds=3.0, desktop_after=3.0, desktop_seconds=4.0)
+    path = session / "mic_0000.pcm.part"
+    # Linux works the start out from the last write, so this loss may not be over 5 seconds there.
+    os.truncate(path, RATE * FRAME // 2)
+    set_file_times(path, STARTED + 0.3, STARTED + 0.8)
+    assert offered(tmp_path) is None
+    result = recover(tmp_path, session)
+    assert result["success"], result
+    assert heard_between(result["recovered"][0]["audioPath"], DESKTOP_HZ) == pytest.approx((3, 7), abs=0.11)
+
+
+@pytest.mark.parametrize("lost", ["mic", "desktop"])
+def test_an_old_capture_without_places_counts_the_seconds_at_their_place(tmp_path, lost):
+    session = crashed_capture(tmp_path, mic_seconds=12.0, desktop_after=2.0, desktop_seconds=12.0)
+    path = session / f"{lost}_0000.pcm.part"
+    os.truncate(path, 4 * RATE * FRAME)
+    missing = offered(tmp_path)
+    result = recover(tmp_path, session, missing["key"])
+    assert result["success"], result
+    assert seconds_heard(result["recovered"][0]["audioPath"]) == pytest.approx(missing["secondsLeft"], abs=0.11)
+
+
 def test_a_discard_that_was_cut_off_is_not_offered(tmp_path):
     """It deletes the microphone first. A power cut leaves its file, empty or short."""
     session = capture(tmp_path)
@@ -329,16 +486,20 @@ recovery.recover_captures(root, [session], accepted_missing_end=key)
 """
 
 
+def killed_recovery(step, root, session, key):
+    killed = subprocess.run(
+        [sys.executable, "-c", KILLED, step, str(root), str(session), key],
+        env={**os.environ, "PYTHONPATH": str(ROOT / "backend")}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    assert killed.returncode == 9, killed.stderr
+
+
 @pytest.mark.parametrize("step", ["mixing", "before publishing", "published", "before the handoff", "before complete",
                                   "complete", "removing"])
 def test_a_save_that_is_killed_loses_nothing_and_makes_no_double(tmp_path, step):
     session = capture(tmp_path, mic=8, desktop=9)
     missing = offered(tmp_path)
     raw = {name: data for name, data in everything_in(session).items() if name.endswith("0000.pcm.part")}
-    killed = subprocess.run(
-        [sys.executable, "-c", KILLED, step, str(tmp_path), str(session), missing["key"]],
-        env={**os.environ, "PYTHONPATH": str(ROOT / "backend")}, stdin=subprocess.DEVNULL, capture_output=True, text=True)
-    assert killed.returncode == 9, killed.stderr
+    killed_recovery(step, tmp_path, session, missing["key"])
     audio = tmp_path / f"{STEM}.opus"
     is_saved = step not in ("mixing", "before publishing")
     assert audio.is_file() is is_saved

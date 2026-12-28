@@ -48,8 +48,8 @@ from .streaming_post_processor import (
     FinalizationError,
     remove_completed_capture,
     expected_output_duration_seconds,
+    file_is_as_long_as_capture,
     finalize_capture,
-    final_duration_matches_expectation,
     finished_file_may_be_replaced,
     probe_audio_duration_seconds,
 )
@@ -558,8 +558,8 @@ def recover_capture(
         actual = probe_audio_duration_seconds(candidate, ffmpeg_exe)
         condition = look_at_finished_file(candidate, ffmpeg_exe)
         # Before "complete" a kill can have cut the file, and the raw audio is all still here.
-        if not lacks_desktop and condition == "sound" and final_duration_matches_expectation(
-            actual, expected_duration, whole=peek["state"] != "complete"
+        if not lacks_desktop and condition == "sound" and file_is_as_long_as_capture(
+            session_dir, peek, actual, whole=peek["state"] != "complete"
         ):
             preexisting_final = candidate
             preexisting_duration = actual

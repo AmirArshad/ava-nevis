@@ -50,6 +50,7 @@ from .capture_tracks import (  # noqa: F401 - some names are only imported from 
     _plan_stereo_enhance_from_stats,
     _profile_requires_native_48k,
     _read_float32_stereo_chunk,
+    lost_end_frames,
 )
 from .compressor import compress_and_report, find_decode_fault, look_at_finished_file
 from .constants import (
@@ -277,6 +278,7 @@ def _aligned_frame_count(
     include_desktop: bool,
     alignment: Dict[str, int],
     sample_rate: int = TARGET_RATE,
+    mic_end_is_lost: bool = False,
 ) -> tuple[int, int, int]:
     """Return (mic_start_pad, desk_start_pad_after_trim, total_frames). See ``finished_length``."""
     mic_pad = int(alignment.get("micLeadingPadFrames") or 0)
@@ -287,7 +289,8 @@ def _aligned_frame_count(
         return mic_pad, 0, mic_total
     desk_kept = max(0, desk_frames - desk_trim)
     desk_total = desk_kept + desk_pad
-    return mic_pad, desk_pad, int(finished_length(mic_total if mic_frames > 0 else 0, desk_total, sample_rate))
+    return mic_pad, desk_pad, int(finished_length(
+        mic_total if mic_frames > 0 else 0, desk_total, sample_rate, mic_end_is_lost=mic_end_is_lost))
 
 
 def _stream_final_wav_via_ffmpeg(
@@ -433,11 +436,12 @@ _WHOLE_FILE_SLACK_S = 0.1
 
 
 def expected_output_duration_seconds(
-    data: Dict[str, Any], *, cut_at_microphone: bool = False
+    data: Dict[str, Any], *, cut_at_microphone: bool = False, mic_end_is_lost: bool = False
 ) -> Optional[float]:
     """Expected final meeting duration, by the same rules as finalize, from the manifest alone.
 
-    ``cut_at_microphone`` gives the length that v0.5.2 and earlier saved.
+    ``cut_at_microphone`` gives the length that v0.5.2 and earlier saved, ``mic_end_is_lost`` that of a file
+    made after the microphone had lost its end. See ``file_is_as_long_as_capture``.
     """
     tracks = data.get("tracks") or {}
     try:
@@ -482,29 +486,20 @@ def expected_output_duration_seconds(
     if mic_frames <= 0 and not include_desktop:
         return None
 
-    alignment_frames = {
-        "micLeadingPadFrames": mic_pad,
-        "desktopTrimFrames": int(alignment.get("desktopTrimFrames") or 0),
-        "desktopLeadingPadFrames": int(alignment.get("desktopLeadingPadFrames") or 0),
-    }
+    # At TARGET_RATE, like the mix: the devices can have other rates, and the alignment counts in it.
+    mic_frames = round(mic_frames * TARGET_RATE / mic_rate)
+    if include_desktop:
+        desk_frames = round(desk_frames * TARGET_RATE / desk_rate)
     if cut_at_microphone and mic_frames > 0:
-        return (mic_frames + mic_pad) / float(mic_rate)
-    if not include_desktop or desk_rate == mic_rate:
-        _, _, total_frames = _aligned_frame_count(
-            mic_frames,
-            desk_frames,
-            include_desktop=include_desktop,
-            alignment=alignment_frames,
-            sample_rate=mic_rate,
-        )
-        return total_frames / float(mic_rate)
-
-    # Mismatched native rates: the same rule in seconds.
-    mic_seconds = (mic_frames + max(0, mic_pad)) / float(mic_rate) if mic_frames > 0 else 0.0
-    desk_trim = int(alignment_frames["desktopTrimFrames"])
-    desk_pad = int(alignment_frames["desktopLeadingPadFrames"])
-    desk_seconds = (max(0, desk_frames - desk_trim) + max(0, desk_pad)) / float(desk_rate)
-    return finished_length(mic_seconds, desk_seconds)
+        return (mic_frames + mic_pad) / float(TARGET_RATE)
+    _, _, total_frames = _aligned_frame_count(
+        mic_frames,
+        desk_frames,
+        include_desktop=include_desktop,
+        alignment=alignment,
+        mic_end_is_lost=mic_end_is_lost,
+    )
+    return total_frames / float(TARGET_RATE)
 
 
 def final_duration_matches_expectation(
@@ -531,6 +526,26 @@ def final_duration_matches_expectation(
         ),
     )
     return abs(actual_seconds - expected_seconds) <= slack + 1e-3
+
+
+def file_is_as_long_as_capture(
+    session_dir: Path, data: Dict[str, Any], actual_seconds: Optional[float], *, whole: bool = False
+) -> bool:
+    """Whether a file beside its capture has a length that a save of this capture gives.
+
+    There are two when the microphone lacks its end on the disk: the usual one, of a file that was made
+    before the end was lost, and the longer one of a recovery, which keeps all of the desktop audio.
+    A microphone that is gone says nothing before "complete", because no clean-up had begun.
+    """
+    if final_duration_matches_expectation(actual_seconds, expected_output_duration_seconds(data), whole=whole):
+        return True
+    if not desktop_goes_into_mix(data) or not isinstance(data["tracks"].get("mic"), dict):
+        return False
+    lost = lost_end_frames(session_dir, data["tracks"]["mic"])
+    if lost == 0 or (lost is None and data.get("state") != "complete"):
+        return False
+    return final_duration_matches_expectation(
+        actual_seconds, expected_output_duration_seconds(data, mic_end_is_lost=True), whole=whole)
 
 
 def finished_file_may_be_replaced(
@@ -764,7 +779,7 @@ def _finish_completed_capture(
                 if final_candidate.is_file()
                 else None
             )
-            complete = final_duration_matches_expectation(actual, expected)
+            complete = file_is_as_long_as_capture(coordinator.session_dir, data, actual)
             if not complete and final_duration_matches_expectation(
                 actual, expected_output_duration_seconds(data, cut_at_microphone=True)
             ):
@@ -903,11 +918,6 @@ def _align_capture_tracks(
     )
 
     desk_trim = max(0, int(alignment.get("desktopTrimFrames") or 0)) if settings.include_desktop else 0
-    # Count real desktop frames after pre-start alignment trim, at TARGET_RATE.
-    usable_desk_frames = max(0, tracks.desk_frames - desk_trim) if settings.include_desktop else 0
-    if not tracks.mic_frames and not usable_desk_frames:
-        raise FinalizationError("No audio of this recording is left")
-
     # By the length that each track had, also when its end is lost: the mix then has silence there and
     # keeps what the other track holds.
     mic_pad, desk_pad, total_frames = _aligned_frame_count(
@@ -919,7 +929,12 @@ def _align_capture_tracks(
             "desktopTrimFrames": desk_trim,
             "desktopLeadingPadFrames": int(alignment.get("desktopLeadingPadFrames") or 0),
         },
+        mic_end_is_lost=tracks.mic_stats.lost_end_frames > 0,
     )
+    # The capture is deleted after the save, so silence alone must never pass: only the desktop audio after
+    # the trim and before the end of the file counts.
+    if not tracks.mic_frames and min(tracks.desk_frames - desk_trim, total_frames - desk_pad) <= 0:
+        raise FinalizationError("No audio of this recording is left")
 
     # Windows/linux-v1 enhance mic before mix (faithful desktop).
     # macOS enhances after global mix limiting.
@@ -1082,15 +1097,16 @@ def _write_final_pcm(
     return _FinalPcm(path=final_temp, frames=geometry.get("frames", written_frames), duration=duration)
 
 
+def _seconds_of(path: PathLike, ffmpeg_path: str) -> Optional[float]:
+    geometry = probe_wav_pcm_geometry(path)
+    if geometry and geometry["sample_rate"]:
+        return geometry["frames"] / float(geometry["sample_rate"])
+    return probe_audio_duration_seconds(path, ffmpeg_path)
+
+
 def _is_as_long_as(path: PathLike, seconds: Optional[float], ffmpeg_path: str) -> bool:
     """False also when the length cannot be read."""
-    geometry = probe_wav_pcm_geometry(path)
-    actual = (
-        geometry["frames"] / float(geometry["sample_rate"])
-        if geometry and geometry["sample_rate"]
-        else probe_audio_duration_seconds(path, ffmpeg_path)
-    )
-    return final_duration_matches_expectation(actual, seconds, whole=True)
+    return final_duration_matches_expectation(_seconds_of(path, ffmpeg_path), seconds, whole=True)
 
 
 def _replace_short_output(final_pcm: _FinalPcm, final_path: str, ffmpeg_path: str) -> str:
@@ -1372,8 +1388,8 @@ def finalize_capture(
             final_candidate = Path(session_dir) / FINAL_CAPTURE_PCM_NAME
             if final_candidate.is_file():
                 if run.final_frames is None:  # An earlier run left it, so only the manifest knows its length.
-                    seconds = expected_output_duration_seconds(coordinator.to_dict())
-                    if _is_as_long_as(final_candidate, seconds, ffmpeg_path):
+                    seconds = _seconds_of(final_candidate, ffmpeg_path)
+                    if file_is_as_long_as_capture(session_dir, coordinator.to_dict(), seconds, whole=True):
                         run.final_frames = (probe_wav_pcm_geometry(final_candidate) or {}).get("frames")
                 promoted = _copy_recoverable_wav(
                     final_candidate, output_path, ffmpeg_path=ffmpeg_path, expected_frames=run.final_frames

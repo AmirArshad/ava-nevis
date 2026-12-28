@@ -433,7 +433,8 @@ def _normalize_track_to_stereo_file(
         lost = 0  # The track is whole, or reading it fails below.
     on_disk = committed - lost
     if lost:
-        stats.lost_end_frames = round(lost * target_rate / sample_rate)
+        # Never 0: that would say that the track is whole.
+        stats.lost_end_frames = max(1, round(lost * target_rate / sample_rate))
         print(f"Recovering without {lost / sample_rate:.3f} s missing at the end of the {track_role} track",
               file=sys.stderr)
 
