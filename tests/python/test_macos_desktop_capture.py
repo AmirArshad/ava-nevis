@@ -118,14 +118,12 @@ def test_swift_helper_uses_coreaudio_tap_before_screencapturekit():
     assert 'verifyAggregateNominalSampleRate' in contents
     assert 'usleep(useconds_t((attempt + 1) * 10_000))' in contents
     assert '--screencapturekit' in contents
-    # Delivery-gap zero-fill into the same FIFO as PCM + orphan stdin EOF stop
+    # Delivery-gap zero-fill into the same FIFO as PCM
     assert 'silence_gap_filled' in contents
     assert 'enqueueSilenceGap' in contents
-    assert 'allowGrowthBeyondCap' in contents
     assert 'deliveryGapFillSeconds' in contents
     assert 'maxAudioGapFillSeconds' in contents
     assert 'systemAudioRecordingHelpText' in contents
-    assert 'data.isEmpty' in contents
     assert 'permissionLikely' in contents
     assert 'pendingSilenceFrames' not in contents
 

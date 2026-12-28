@@ -33,7 +33,13 @@ struct Config {
 
 // MARK: - JSON Output Helpers
 
-var emittedStartupError = false
+/// Messages come from many threads.
+private let startupErrorLock = NSLock()
+private var hasEmittedStartupError = false
+var emittedStartupError: Bool {
+    get { startupErrorLock.withLock { hasEmittedStartupError } }
+    set { startupErrorLock.withLock { hasEmittedStartupError = newValue } }
+}
 
 func sendJSON(_ dict: [String: Any]) {
     if let type = dict["type"] as? String, type == "error" {
@@ -130,9 +136,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     private let sampleRate: Int
     private var isCapturing = false
     private let outputLock = NSLock()
-    private let queueLock = NSLock()
     private var sampleCount: Int = 0
-    private var totalBytesWritten: Int = 0
     private var firstAudioTime: Date?
     private var lastAudioTime: Date?
     private var lastAudioUptime: TimeInterval?
@@ -143,21 +147,10 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     private var hasLoggedAudioFormat = false
     private var extractionErrorCount = 0
     private let maxExtractionErrors = 5  // Only log first N errors to avoid spam
-    private var queue = PcmQueue(maxBytes: AudioCaptureDelegate.maxQueuedBytes)
     private var timeline: DeliveryTimeline
-    private static let maxQueuedBytes = 4 * 1024 * 1024
+    private let writer = PcmWriter()
     private let queueDropWarningInterval = 25
-    private let writerSignal = DispatchSemaphore(value: 0)
-    private let writerCompletionGroup = DispatchGroup()
-    private let writerQueue = DispatchQueue(label: "audio.capture.writer.queue", qos: .userInitiated)
-    private var writerIsRunning = false
     private var screenFrameCount = 0
-
-    private struct EnqueueResult {
-        let queuedBytes: Int
-        let droppedChunkCount: Int
-        let droppedDuringEnqueue: Bool
-    }
 
     init(expectedChannels: Int, sampleRate: Int = 48000) {
         self.expectedChannels = expectedChannels
@@ -170,7 +163,6 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         outputLock.lock()
         isCapturing = true
         sampleCount = 0
-        totalBytesWritten = 0
         screenFrameCount = 0
         firstAudioTime = nil
         lastAudioTime = nil
@@ -181,11 +173,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         extractionErrorCount = 0
         outputLock.unlock()
 
-        queueLock.lock()
-        queue = PcmQueue(maxBytes: AudioCaptureDelegate.maxQueuedBytes)
-        queueLock.unlock()
-
-        ensureWriterLoopStarted()
+        writer.start()
     }
 
     func stopCapturing() {
@@ -193,30 +181,25 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         isCapturing = false
         outputLock.unlock()
 
-        writerSignal.signal()
         waitForWriterDrain(timeout: 2.0)
 
         outputLock.lock()
         let finalSampleCount = sampleCount
-        let finalBytes = totalBytesWritten
         let finalScreenFrameCount = screenFrameCount
         let finalFirstAudioTimestamp = firstAudioTime?.timeIntervalSince1970
         let finalLastAudioTimestamp = lastAudioTime?.timeIntervalSince1970
         outputLock.unlock()
 
-        queueLock.lock()
-        let finalDroppedChunks = queue.droppedChunks
-        let finalQueuedBytes = queue.queuedBytes
-        queueLock.unlock()
+        let totals = writer.totals
 
         // Log final stats
         var stats: [String: Any] = [
             "type": "capture_stats",
             "totalSamples": finalSampleCount,
-            "totalBytes": finalBytes,
+            "totalBytes": totals.writtenBytes,
             "screenFrames": finalScreenFrameCount,
-            "droppedChunks": finalDroppedChunks,
-            "queuedBytesRemaining": finalQueuedBytes,
+            "droppedChunks": totals.droppedChunks,
+            "queuedBytesRemaining": totals.queuedBytes,
         ]
         if let finalFirstAudioTimestamp {
             stats["firstAudioTimestamp"] = finalFirstAudioTimestamp
@@ -306,23 +289,22 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
             ])
         }
 
-        let enqueueResult = enqueueAudioData(audioData)
+        let appended = writer.append(audioData)
 
         // Single lock region for counter updates
         outputLock.lock()
         sampleCount += 1
         let currentSampleCount = sampleCount
-        let currentBytesWritten = totalBytesWritten
         outputLock.unlock()
 
-        if enqueueResult.droppedDuringEnqueue &&
-            (enqueueResult.droppedChunkCount == 1 || enqueueResult.droppedChunkCount % queueDropWarningInterval == 0) {
+        if appended.droppedNow &&
+            (appended.droppedChunks == 1 || appended.droppedChunks % queueDropWarningInterval == 0) {
             sendJSON([
                 "type": "warning",
                 "code": "stdout_backpressure",
-                "message": "Audio output queue overflow; dropped \(enqueueResult.droppedChunkCount) chunks",
-                "droppedChunks": enqueueResult.droppedChunkCount,
-                "queuedBytes": enqueueResult.queuedBytes,
+                "message": "Audio output queue overflow; dropped \(appended.droppedChunks) chunks",
+                "droppedChunks": appended.droppedChunks,
+                "queuedBytes": appended.queuedBytes,
             ])
         }
 
@@ -339,9 +321,9 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
             sendJSON([
                 "type": "progress",
                 "samples": currentSampleCount,
-                "bytesWritten": currentBytesWritten,
-                "queuedBytes": enqueueResult.queuedBytes,
-                "droppedChunks": enqueueResult.droppedChunkCount,
+                "bytesWritten": writer.totals.writtenBytes,
+                "queuedBytes": appended.queuedBytes,
+                "droppedChunks": appended.droppedChunks,
             ])
         }
     }
@@ -368,53 +350,6 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         }
     }
 
-    private func ensureWriterLoopStarted() {
-        outputLock.lock()
-        let shouldStart = !writerIsRunning
-        if shouldStart {
-            writerIsRunning = true
-            writerCompletionGroup.enter()
-        }
-        outputLock.unlock()
-
-        guard shouldStart else { return }
-
-        writerQueue.async { [weak self] in
-            self?.writerLoop()
-        }
-    }
-
-    private func writerLoop() {
-        defer {
-            outputLock.lock()
-            writerIsRunning = false
-            outputLock.unlock()
-            writerCompletionGroup.leave()
-        }
-
-        while true {
-            writerSignal.wait()
-
-            while let chunk = dequeueAudioChunk() {
-                FileHandle.standardOutput.write(chunk)
-
-                outputLock.lock()
-                totalBytesWritten += chunk.count
-                outputLock.unlock()
-            }
-
-            if shouldStopWriterLoop() {
-                while let chunk = dequeueAudioChunk() {
-                    FileHandle.standardOutput.write(chunk)
-                    outputLock.lock()
-                    totalBytesWritten += chunk.count
-                    outputLock.unlock()
-                }
-                break
-            }
-        }
-    }
-
     /// Insert zero-fill into the same FIFO as real PCM, before the resuming buffer.
     /// Allows temporary growth past maxQueuedBytes so gap fills are not dropped ahead
     /// of prior audio under writer starvation (timeline order > backpressure here).
@@ -428,7 +363,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         while remaining > 0 {
             let n = min(remaining, chunkFrames)
             let byteCount = n * expectedChannels * MemoryLayout<Float>.size
-            _ = enqueueAudioData(Data(count: byteCount), isSilence: true)
+            _ = writer.append(Data(count: byteCount), isSilence: true)
             remaining -= n
         }
 
@@ -447,41 +382,8 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         }
     }
 
-    private func enqueueAudioData(_ data: Data, isSilence: Bool = false) -> EnqueueResult {
-        queueLock.lock()
-        let dropped = queue.append(data, isSilence: isSilence)
-        let result = EnqueueResult(
-            queuedBytes: queue.queuedBytes,
-            droppedChunkCount: queue.droppedChunks,
-            droppedDuringEnqueue: dropped
-        )
-        queueLock.unlock()
-
-        writerSignal.signal()
-        return result
-    }
-
-    private func dequeueAudioChunk() -> Data? {
-        queueLock.lock()
-        defer { queueLock.unlock() }
-        return queue.next()
-    }
-
-    private func shouldStopWriterLoop() -> Bool {
-        outputLock.lock()
-        let capturing = isCapturing
-        outputLock.unlock()
-
-        queueLock.lock()
-        let queueEmpty = queue.isEmpty
-        queueLock.unlock()
-
-        return !capturing && queueEmpty
-    }
-
     private func waitForWriterDrain(timeout: TimeInterval) {
-        let result = writerCompletionGroup.wait(timeout: .now() + timeout)
-        if result == .timedOut {
+        if !writer.finish(timeout: timeout) {
             sendJSON([
                 "type": "warning",
                 "code": "writer_drain_timeout",
@@ -726,10 +628,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
 class CoreAudioTapCapture: SystemAudioCaptureBackend {
     private let config: Config
     private let outputLock = NSLock()
-    private let queueLock = NSLock()
-    private let writerSignal = DispatchSemaphore(value: 0)
-    private let writerCompletionGroup = DispatchGroup()
-    private let writerQueue = DispatchQueue(label: "audio.capture.coreaudio.writer.queue", qos: .userInitiated)
+    private let writer = PcmWriter()
     private let callbackQueue = DispatchQueue(label: "audio.capture.coreaudio.io.queue", qos: .userInitiated)
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
@@ -737,14 +636,8 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
     private var ioProcID: AudioDeviceIOProcID?
     private var streamFormat = AudioStreamBasicDescription()
     private var isRunning = false
-    private var writerIsRunning = false
-    private var pendingAudioChunks: [Data] = []
-    private var pendingChunkStartIndex = 0
-    private var pendingChunkBytes = 0
     private var lastBufferFrames = 0
-    private var droppedChunkCount = 0
     private var totalBuffers = 0
-    private var totalBytesWritten = 0
     private var firstAudioTime: Date?
     private var lastAudioTime: Date?
     private var lastAudioUptime: TimeInterval?
@@ -752,16 +645,9 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
     private var audioFormatLogged = false
     private var extractionErrorCount = 0
 
-    private let maxQueuedBytes = 4 * 1024 * 1024
     private let queueDropWarningInterval = 25
     private let silenceThreshold: TimeInterval = 5.0
     private let maxExtractionErrors = 5
-
-    private struct EnqueueResult {
-        let queuedBytes: Int
-        let droppedChunkCount: Int
-        let droppedDuringEnqueue: Bool
-    }
 
     init(config: Config) {
         self.config = config
@@ -780,7 +666,6 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         outputLock.lock()
         isRunning = true
         totalBuffers = 0
-        totalBytesWritten = 0
         firstAudioTime = nil
         lastAudioTime = nil
         lastAudioUptime = nil
@@ -790,16 +675,9 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         extractionErrorCount = 0
         outputLock.unlock()
 
-        queueLock.lock()
-        pendingAudioChunks.removeAll(keepingCapacity: true)
-        pendingChunkStartIndex = 0
-        pendingChunkBytes = 0
-        droppedChunkCount = 0
-        queueLock.unlock()
-
         do {
             try createTapAndAggregateDevice()
-            ensureWriterLoopStarted()
+            writer.start()
             try createAndStartIOProc()
         } catch {
             cleanupAfterFailedStart()
@@ -839,30 +717,25 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
             }
         }
 
-        writerSignal.signal()
         waitForWriterDrain(timeout: 2.0)
         destroyAggregateAndTap()
 
         outputLock.lock()
         let finalBuffers = totalBuffers
-        let finalBytes = totalBytesWritten
         let finalFirstAudioTimestamp = firstAudioTime?.timeIntervalSince1970
         let finalLastAudioTimestamp = lastAudioTime?.timeIntervalSince1970
         outputLock.unlock()
 
-        queueLock.lock()
-        let finalDroppedChunks = droppedChunkCount
-        let finalQueuedBytes = pendingChunkBytes
-        queueLock.unlock()
+        let totals = writer.totals
 
         var stats: [String: Any] = [
             "type": "capture_stats",
             "captureBackend": "coreaudio_tap",
             "totalSamples": finalBuffers,
-            "totalBytes": finalBytes,
+            "totalBytes": totals.writtenBytes,
             "screenFrames": 0,
-            "droppedChunks": finalDroppedChunks,
-            "queuedBytesRemaining": finalQueuedBytes,
+            "droppedChunks": totals.droppedChunks,
+            "queuedBytesRemaining": totals.queuedBytes,
         ]
         if let finalFirstAudioTimestamp {
             stats["firstAudioTimestamp"] = finalFirstAudioTimestamp
@@ -1028,22 +901,21 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
             ])
         }
 
-        let enqueueResult = enqueueAudioData(audioData)
+        let appended = writer.append(audioData)
 
         outputLock.lock()
         totalBuffers += 1
         let currentBufferCount = totalBuffers
-        let currentBytesWritten = totalBytesWritten
         outputLock.unlock()
 
-        if enqueueResult.droppedDuringEnqueue &&
-            (enqueueResult.droppedChunkCount == 1 || enqueueResult.droppedChunkCount % queueDropWarningInterval == 0) {
+        if appended.droppedNow &&
+            (appended.droppedChunks == 1 || appended.droppedChunks % queueDropWarningInterval == 0) {
             sendJSON([
                 "type": "warning",
                 "code": "stdout_backpressure",
-                "message": "Audio output queue overflow; dropped \(enqueueResult.droppedChunkCount) chunks",
-                "droppedChunks": enqueueResult.droppedChunkCount,
-                "queuedBytes": enqueueResult.queuedBytes,
+                "message": "Audio output queue overflow; dropped \(appended.droppedChunks) chunks",
+                "droppedChunks": appended.droppedChunks,
+                "queuedBytes": appended.queuedBytes,
             ])
         }
 
@@ -1060,9 +932,9 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
                 "type": "progress",
                 "captureBackend": "coreaudio_tap",
                 "samples": currentBufferCount,
-                "bytesWritten": currentBytesWritten,
-                "queuedBytes": enqueueResult.queuedBytes,
-                "droppedChunks": enqueueResult.droppedChunkCount,
+                "bytesWritten": writer.totals.writtenBytes,
+                "queuedBytes": appended.queuedBytes,
+                "droppedChunks": appended.droppedChunks,
             ])
         }
     }
@@ -1331,53 +1203,6 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         }
     }
 
-    private func ensureWriterLoopStarted() {
-        outputLock.lock()
-        let shouldStart = !writerIsRunning
-        if shouldStart {
-            writerIsRunning = true
-            writerCompletionGroup.enter()
-        }
-        outputLock.unlock()
-
-        guard shouldStart else { return }
-
-        writerQueue.async { [weak self] in
-            self?.writerLoop()
-        }
-    }
-
-    private func writerLoop() {
-        defer {
-            outputLock.lock()
-            writerIsRunning = false
-            outputLock.unlock()
-            writerCompletionGroup.leave()
-        }
-
-        while true {
-            writerSignal.wait()
-
-            while let chunk = dequeueAudioChunk() {
-                FileHandle.standardOutput.write(chunk)
-
-                outputLock.lock()
-                totalBytesWritten += chunk.count
-                outputLock.unlock()
-            }
-
-            if shouldStopWriterLoop() {
-                while let chunk = dequeueAudioChunk() {
-                    FileHandle.standardOutput.write(chunk)
-                    outputLock.lock()
-                    totalBytesWritten += chunk.count
-                    outputLock.unlock()
-                }
-                break
-            }
-        }
-    }
-
     private func enqueueSilenceGap(duration: TimeInterval) {
         let sampleRate = max(config.sampleRate, 1)
         let channels = max(config.channels, 1)
@@ -1390,7 +1215,7 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         while remaining > 0 {
             let n = min(remaining, chunkFrames)
             let byteCount = n * channels * MemoryLayout<Float>.size
-            _ = enqueueAudioData(Data(count: byteCount), allowGrowthBeyondCap: true)
+            _ = writer.append(Data(count: byteCount), isSilence: true)
             remaining -= n
         }
 
@@ -1408,90 +1233,8 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         }
     }
 
-    private func enqueueAudioData(_ data: Data, allowGrowthBeyondCap: Bool = false) -> EnqueueResult {
-        queueLock.lock()
-        var droppedDuringEnqueue = false
-
-        if !allowGrowthBeyondCap {
-            while pendingChunkBytes + data.count > maxQueuedBytes && pendingChunkStartIndex < pendingAudioChunks.count {
-                let dropped = pendingAudioChunks[pendingChunkStartIndex]
-                pendingChunkStartIndex += 1
-                pendingChunkBytes -= dropped.count
-                droppedChunkCount += 1
-                droppedDuringEnqueue = true
-            }
-            compactPendingAudioChunksIfNeededLocked()
-
-            if pendingChunkBytes + data.count > maxQueuedBytes {
-                droppedChunkCount += 1
-                let result = EnqueueResult(
-                    queuedBytes: pendingChunkBytes,
-                    droppedChunkCount: droppedChunkCount,
-                    droppedDuringEnqueue: true
-                )
-                queueLock.unlock()
-                return result
-            }
-        }
-
-        pendingAudioChunks.append(data)
-        pendingChunkBytes += data.count
-
-        let result = EnqueueResult(
-            queuedBytes: pendingChunkBytes,
-            droppedChunkCount: droppedChunkCount,
-            droppedDuringEnqueue: droppedDuringEnqueue
-        )
-        queueLock.unlock()
-
-        writerSignal.signal()
-        return result
-    }
-
-    private func dequeueAudioChunk() -> Data? {
-        queueLock.lock()
-        defer { queueLock.unlock() }
-
-        guard pendingChunkStartIndex < pendingAudioChunks.count else {
-            compactPendingAudioChunksIfNeededLocked()
-            return nil
-        }
-
-        let chunk = pendingAudioChunks[pendingChunkStartIndex]
-        pendingChunkStartIndex += 1
-        pendingChunkBytes -= chunk.count
-        compactPendingAudioChunksIfNeededLocked()
-        return chunk
-    }
-
-    private func compactPendingAudioChunksIfNeededLocked() {
-        if pendingChunkStartIndex == pendingAudioChunks.count {
-            pendingAudioChunks.removeAll(keepingCapacity: true)
-            pendingChunkStartIndex = 0
-            return
-        }
-
-        if pendingChunkStartIndex > 32 && pendingChunkStartIndex * 2 >= pendingAudioChunks.count {
-            pendingAudioChunks.removeFirst(pendingChunkStartIndex)
-            pendingChunkStartIndex = 0
-        }
-    }
-
-    private func shouldStopWriterLoop() -> Bool {
-        outputLock.lock()
-        let capturing = isRunning
-        outputLock.unlock()
-
-        queueLock.lock()
-        let queueEmpty = pendingChunkStartIndex >= pendingAudioChunks.count
-        queueLock.unlock()
-
-        return !capturing && queueEmpty
-    }
-
     private func waitForWriterDrain(timeout: TimeInterval) {
-        let result = writerCompletionGroup.wait(timeout: .now() + timeout)
-        if result == .timedOut {
+        if !writer.finish(timeout: timeout) {
             sendJSON([
                 "type": "warning",
                 "code": "writer_drain_timeout",
@@ -1511,7 +1254,6 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
             self.ioProcID = nil
         }
 
-        writerSignal.signal()
         waitForWriterDrain(timeout: 1.0)
         destroyAggregateAndTap()
     }
@@ -1547,12 +1289,16 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
 
 @available(macOS 13.0, *)
 class AudioCapture {
-    private var stream: SCStream?
-    private var delegate: AudioCaptureDelegate?
-    private var coreAudioTapCapture: SystemAudioCaptureBackend?
-    private var activeBackend: String?
-    private var config: Config
-    private var isRunning = false
+    /// What runs, from the end of a start until its stop.
+    private enum Running {
+        case tap(SystemAudioCaptureBackend)
+        case screen(SCStream, AudioCaptureDelegate)
+    }
+
+    private let config: Config
+    /// Protects the two below: the start, a stop and the timer each come on their own thread.
+    private let lock = NSLock()
+    private var running: Running?
     private var silenceCheckTimer: DispatchSourceTimer?
 
     private func displayDimension(_ display: SCDisplay, _ key: String, fallback: Int) -> Int {
@@ -1576,24 +1322,30 @@ class AudioCapture {
         self.config = config
     }
 
-    private func startSilenceCheckTimer() {
+    private func begin(_ capture: Running) {
         let timer = DispatchSource.makeTimerSource(queue: .global())
         timer.schedule(deadline: .now() + 5.0, repeating: 5.0)
-        timer.setEventHandler { [weak self] in
-            guard let self else { return }
-            if self.activeBackend == "coreaudio_tap" {
-                self.coreAudioTapCapture?.checkForSilence()
-            } else {
-                self.delegate?.checkForSilence()
+        timer.setEventHandler {
+            switch capture {
+            case .tap(let tap): tap.checkForSilence()
+            case .screen(_, let delegate): delegate.checkForSilence()
             }
         }
+        lock.withLock {
+            running = capture
+            silenceCheckTimer = timer
+        }
         timer.resume()
-        silenceCheckTimer = timer
     }
 
-    private func stopSilenceCheckTimer() {
-        silenceCheckTimer?.cancel()
-        silenceCheckTimer = nil
+    /// Takes what runs, so that only one caller stops it.
+    private func takeRunning() -> Running? {
+        lock.withLock {
+            silenceCheckTimer?.cancel()
+            silenceCheckTimer = nil
+            defer { running = nil }
+            return running
+        }
     }
 
     func start() async throws {
@@ -1602,10 +1354,7 @@ class AudioCapture {
                 let tapCapture = CoreAudioTapCapture(config: config)
                 do {
                     try tapCapture.start()
-                    coreAudioTapCapture = tapCapture
-                    activeBackend = "coreaudio_tap"
-                    isRunning = true
-                    startSilenceCheckTimer()
+                    begin(.tap(tapCapture))
                     sendJSON([
                         "type": "capture_backend",
                         "backend": "coreaudio_tap",
@@ -1638,7 +1387,6 @@ class AudioCapture {
             }
         }
 
-        activeBackend = "screencapturekit"
         sendStatus("initializing", message: "Getting shareable content...")
 
         // Get available content to capture
@@ -1742,19 +1490,10 @@ class AudioCapture {
         ])
 
         // Create delegate
-        delegate = AudioCaptureDelegate(expectedChannels: config.channels, sampleRate: config.sampleRate)
+        let delegate = AudioCaptureDelegate(expectedChannels: config.channels, sampleRate: config.sampleRate)
 
         // Create stream
-        stream = SCStream(filter: filter, configuration: streamConfig, delegate: delegate)
-
-        guard let stream = stream, let delegate = delegate else {
-            sendJSON([
-                "type": "error",
-                "code": "stream_creation_failed",
-                "error": "Failed to create SCStream"
-            ])
-            throw NSError(domain: "AudioCapture", code: 2, userInfo: [NSLocalizedDescriptionKey: "Failed to create stream"])
-        }
+        let stream = SCStream(filter: filter, configuration: streamConfig, delegate: delegate)
 
         // Add a minimal screen output as well as audio. Some ScreenCaptureKit
         // paths start successfully but never deliver audio-only callbacks unless
@@ -1801,43 +1540,28 @@ class AudioCapture {
             throw error
         }
 
-        isRunning = true
-
-        // Start timer to periodically check for silence
-        startSilenceCheckTimer()
+        begin(.screen(stream, delegate))
 
         sendReady()
         sendStatus("recording", message: "Desktop audio capture active")
     }
 
+    /// Nothing is kept of a start that is not over. Then this returns at once.
     func stop() async {
-        guard isRunning else { return }
-        isRunning = false
-
-        // Stop the silence check timer
-        stopSilenceCheckTimer()
-
-        if activeBackend == "coreaudio_tap" || coreAudioTapCapture != nil {
-            coreAudioTapCapture?.stop()
-            coreAudioTapCapture = nil
-            activeBackend = nil
-            return
-        }
-
-        if let stream = stream {
+        switch takeRunning() {
+        case .tap(let tap):
+            tap.stop()
+        case .screen(let stream, let delegate):
             do {
                 try await stream.stopCapture()
                 sendStatus("stopped", message: "Audio capture stopped")
             } catch {
                 sendError("Error stopping capture: \(error.localizedDescription)")
             }
+            delegate.stopCapturing()
+        case nil:
+            break
         }
-
-        delegate?.stopCapturing()
-
-        stream = nil
-        delegate = nil
-        activeBackend = nil
     }
 }
 
@@ -1962,26 +1686,8 @@ func main() async {
 
     let capture = AudioCapture(config: config)
 
-    // Set up signal handlers for graceful shutdown
-    let signalSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-    signalSource.setEventHandler {
-        Task {
-            await capture.stop()
-            exit(0)
-        }
-    }
-    signalSource.resume()
-    signal(SIGTERM, SIG_IGN)
-
-    let intSource = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-    intSource.setEventHandler {
-        Task {
-            await capture.stop()
-            exit(0)
-        }
-    }
-    intSource.resume()
-    signal(SIGINT, SIG_IGN)
+    let helperStop = HelperStop { await capture.stop() }
+    helperStop.listenToSignals()
 
     // Start capture
     do {
@@ -1997,28 +1703,7 @@ func main() async {
         exit(1)
     }
 
-    // Listen for "stop" command on stdin; treat EOF as stop so orphans do not busy-spin.
-    let stdinSource = DispatchSource.makeReadSource(fileDescriptor: FileHandle.standardInput.fileDescriptor, queue: .global())
-    stdinSource.setEventHandler {
-        let data = FileHandle.standardInput.availableData
-        if data.isEmpty {
-            stdinSource.cancel()
-            Task {
-                await capture.stop()
-                exit(0)
-            }
-            return
-        }
-        if let str = String(data: data, encoding: .utf8)?.lowercased(),
-           str.contains("stop") {
-            stdinSource.cancel()
-            Task {
-                await capture.stop()
-                exit(0)
-            }
-        }
-    }
-    stdinSource.resume()
+    helperStop.listenToStdin()
 
     // Note: dispatchMain() in the entry point keeps the process alive
     // This function returns but the process continues running
