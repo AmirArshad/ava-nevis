@@ -149,6 +149,46 @@ test("macOS jobs use the owner's Mac only for the commit it is offered for, and 
   }
 });
 
+test("on the owner's Mac the macOS jobs use no cache of GitHub that brings nothing, and GitHub's Macs use them all", () => {
+  const cachesOn = (id, environment) => ci.jobs[id].steps.filter((step) => {
+    const used = [undefined, `runner.environment == '${environment}'`].includes(step.if);
+    const { cache = '' } = step.with ?? {};
+    return used && (/^(actions\/cache|Swatinem\/rust-cache)[@/]/.test(step.uses) || evaluateWorkflowText(cache, { runner: { environment } }));
+  }).map((step) => step.name);
+  assert.deepEqual(cachesOn('test-backend-macos', 'github-hosted'), ['Set up Python 3.14', 'Set up Node.js', 'Cache verified build downloads']);
+  assert.deepEqual(cachesOn('package-macos', 'github-hosted'), [
+    'Set up Python 3.14', 'Cache Swift helper build', 'Cache cargo', 'Cache Speakrs CPU smoke artifacts', 'Set up Node.js', 'Cache verified build downloads',
+  ]);
+  assert.deepEqual(cachesOn('test-backend-macos', 'self-hosted'), []);
+  // Both kinds of Mac find this one, so it is saved once for all.
+  assert.deepEqual(cachesOn('package-macos', 'self-hosted'), ['Cache Speakrs CPU smoke artifacts']);
+});
+
+test("on the owner's Mac the build downloads come from the folder that it keeps", (t) => {
+  if (process.platform === 'win32') {
+    t.skip('the step is a bash script of the macOS jobs');
+    return;
+  }
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'avanevis-ci-downloads-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [id, user] of [['test-backend-macos', 'Stage ffmpeg for the Python and JS tests'], ['package-macos', 'Build packaged macOS app smoke test']]) {
+    const job = ci.jobs[id];
+    const step = getStep(job, "Use the build downloads that the owner's Mac keeps");
+    assert.equal(step.if, "runner.environment != 'github-hosted'");
+    assert.ok(job.steps.indexOf(step) < job.steps.indexOf(getStep(job, user)));
+    assert.equal(job.env.AVANEVIS_DOWNLOAD_CACHE_DIR, '.cache/build-downloads');
+    const added = (env) => {
+      const GITHUB_ENV = path.join(root, 'env');
+      fs.writeFileSync(GITHUB_ENV, '');
+      const result = spawnSync('bash', ['-e', '-c', step.run], { env: { PATH: process.env.PATH, GITHUB_ENV, ...env }, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      return fs.readFileSync(GITHUB_ENV, 'utf8');
+    };
+    assert.equal(added({ MAC_CI_DOWNLOADS: '/kept/downloads' }), 'AVANEVIS_DOWNLOAD_CACHE_DIR=/kept/downloads\n');
+    assert.equal(added({}), '', 'a Mac that keeps none uses the folder of the job');
+  }
+});
+
 test('every job has a timeout so a hang ends long before the six-hour default', () => {
   for (const [name, workflow] of Object.entries({ ci, release })) {
     for (const [id, job] of Object.entries(workflow.jobs)) {
