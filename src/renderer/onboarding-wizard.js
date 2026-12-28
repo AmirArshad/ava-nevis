@@ -287,6 +287,8 @@ async function startOnboardingParakeetSetup() {
   const setupBtn = document.getElementById('onboarding-parakeet-setup-btn');
   const operation = setupBtn?.dataset?.operation === 'repair' ? 'repair' : 'install';
 
+  const shownFacts = onboardingParakeetShownFacts;
+
   const adapterId = setupBtn?.dataset?.adapterId || '';
   const device = setupBtn?.dataset?.device || '';
   if (adapterId && typeof persistTranscriptionEnginePreferences === 'function') {
@@ -298,7 +300,7 @@ async function startOnboardingParakeetSetup() {
   if (typeof ensureParakeetSetupProgressListener === 'function') {
     ensureParakeetSetupProgressListener();
   }
-  await setupParakeetEngine(operation, { skipConfirm: true });
+  await setupParakeetEngine(operation, { skipConfirm: true, shownFacts });
 }
 
 async function startOnboardingQwenSetup() {

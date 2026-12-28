@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { makeTempDir } = require('./temp-dir');
+const { getAcceptedParakeetDownload } = require('../../src/renderer/transcription-engine-helpers');
 const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 
 const {
@@ -749,7 +750,7 @@ test('repair reuses installed model files that match the pinned hash and downloa
     (error) => error.code === 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED',
   );
   assert.deepEqual(
-    (await repair('op-damaged-confirmed', { allowModelDownload: true })).downloaded,
+    (await repair('op-damaged-confirmed', { acceptedDownload: { model: 1000, vad: 1000 } })).downloaded,
     ['config.json', 'demo.whl'],
   );
 });
@@ -967,6 +968,7 @@ test('updating from the v0.5.0 CPU model asks for Repair and removes only that p
       lock,
       operation: 'repair',
       operationId: 'replace-previous-model',
+      acceptedDownload: { model: 1000, vad: 1000 },
       downloader: downloaderFor(lock),
       materializeRuntime: materializeFor(lock),
       probeDevice: async () => ({ device: 'cpu', deviceAvailable: true }),
@@ -1548,6 +1550,7 @@ test('H-5: cancel mid-Repair keeps the CUDA 12 generation unadmitted and leaves 
     setupParakeet(setupOptions(root, newLock, {
       operation: 'repair',
       operationId: 'op-h5-cancel',
+      acceptedDownload: { model: 1000, vad: 1000 },
       cancelSignal: controller.signal,
       downloader: async (options) => {
         const result = await downloaderFor(newLock)(options);
@@ -1565,7 +1568,9 @@ test('H-5: cancel mid-Repair keeps the CUDA 12 generation unadmitted and leaves 
   assert.equal(status.runtimeOutdated, true);
 
   // A later Repair still completes from the consistent state.
-  const repaired = await setupParakeet(setupOptions(root, newLock, { operation: 'repair', operationId: 'op-h5-retry' }));
+  const repaired = await setupParakeet(setupOptions(root, newLock, {
+    operation: 'repair', operationId: 'op-h5-retry', acceptedDownload: { model: 1000, vad: 1000 },
+  }));
   assert.equal(repaired.status, 'ready');
   assert.equal(fs.existsSync(oldGeneration), false);
 });
@@ -2019,7 +2024,7 @@ test('repair on a ready bundled Store install with same-size damage stops before
   const retried = await setupParakeet(setupOptions(root, lock, {
     operation: 'repair',
     operationId: 'op-store-same-size-confirmed',
-    allowModelDownload: true,
+    acceptedDownload: { model: 1000, vad: 1000 },
     adapterId,
     distributionMode: storeCaps,
     resourcesPath: resourcesRoot,
@@ -2156,7 +2161,7 @@ test('repair on a ready direct GPU install with same-size model damage stops bef
   const retried = await setupParakeet(setupOptions(root, lock, {
     operation: 'repair',
     operationId: 'op-gpu-same-size-confirmed',
-    allowModelDownload: true,
+    acceptedDownload: { model: 1000, vad: 1000 },
     downloader: async (req) => {
       downloadedUrls.push(req.url);
       return downloaderFor(lock)(req);
@@ -2164,4 +2169,93 @@ test('repair on a ready direct GPU install with same-size model damage stops bef
   }));
   assert.equal(retried.status, 'ready');
   assert.equal(downloadedUrls.length, 2);
+});
+
+const LINUX_CUDA = 'parakeet-onnx-linux-cuda-v1';
+/** A ready install, Store or Direct, with one repair per call. Its downloader is fake and lists what it was asked for. */
+async function readyInstall(t, build) {
+  const store = build === 'Store' ? bundledStoreFixture(t) : null;
+  const lock = store ? store.lock : fixtureLock();
+  if (!store) {
+    lock.bytes.vadBytes = Buffer.from('vad-bytes');
+    lock.vad = { repository: 'istupakov/silero-vad-onnx', revision: 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6',
+      files: [{ path: 'silero_vad.onnx', sizeBytes: lock.bytes.vadBytes.length, sha256: sha256(lock.bytes.vadBytes) }] };
+  }
+  const root = store ? store.root : userData();
+  const where = store
+    ? { adapterId: store.adapterId, distributionMode: store.storeCaps, resourcesPath: store.resourcesRoot }
+    : { adapterId: LINUX_CUDA };
+  await setupParakeet(setupOptions(root, lock, where));
+  const status = () => getStatus({ userDataDir: root, lock, device: 'cuda', ...where });
+  let run = 0;
+  return {
+    status,
+    model: path.join(modelDir(root, lock.model.revision), 'config.json'),
+    vad: path.join(root, 'ai-addons', 'models', 'transcription', 'parakeet', 'vad', lock.vad.revision, 'silero_vad.onnx'),
+    /** `shownFacts` is what the page had on the screen at the click. */
+    async repair(shownFacts, extra = {}) {
+      const requested = [];
+      const outcome = await setupParakeet(setupOptions(root, lock, {
+        ...where, operation: 'repair', operationId: `op-repair-${run += 1}`, acceptedDownload: getAcceptedParakeetDownload(shownFacts),
+        downloader: downloaderFor(lock, ({ name }) => requested.push(name)), ...extra,
+      })).catch((error) => error);
+      return { requested, outcome };
+    },
+  };
+}
+
+test('a repair asks before model or voice detection files, however old the status on the page is', async (t) => {
+  const HARM = { 'cut short': (file) => fs.truncateSync(file, 1), deleted: (file) => fs.rmSync(file) };
+  for (const build of ['Store', 'Direct']) {
+    for (const [harm, damage] of Object.entries(HARM)) {
+      for (const [kind, name] of [['model', 'config.json'], ['vad', 'silero_vad.onnx']]) {
+        const label = `${build} ${kind} ${harm}`;
+        const install = await readyInstall(t, build);
+        const onThePage = install.status();
+        assert.equal(onThePage.status, 'ready', label);
+        damage(install[kind]);
+        assert.equal(install.status().status, 'repair-required', label);
+
+        const first = await install.repair(onThePage.downloadFacts);
+        assert.deepEqual([first.outcome.code, first.requested], ['PARAKEET_DOWNLOAD_CONSENT_REQUIRED', []], label);
+        const wheels = build === 'Store' ? [] : ['demo.whl'];
+        assert.deepEqual(first.outcome.downloadFacts.parts.map((part) => part.kind), [kind, ...wheels.map(() => 'runtime')], label);
+        const second = await install.repair(first.outcome.downloadFacts);
+        assert.deepEqual([second.outcome.status, second.requested], ['ready', [name, ...wheels]], label);
+      }
+    }
+  }
+});
+
+test('a repair starts at once when the page had shown its download', async (t) => {
+  for (const build of ['Store', 'Direct']) {
+    const install = await readyInstall(t, build);
+    fs.rmSync(install.model);
+    const { outcome, requested } = await install.repair(install.status().downloadFacts);
+    assert.deepEqual([outcome.status, requested[0]], ['ready', 'config.json'], build);
+  }
+});
+
+test('a yes covers only the files it was asked for', async (t) => {
+  const noLinks = { ...fs, linkSync() { throw Object.assign(new Error('EXDEV'), { code: 'EXDEV' }); } };
+  for (const build of ['Store', 'Direct']) {
+    const install = await readyInstall(t, build);
+    fs.writeFileSync(install.model, 'no');
+    const first = await install.repair(null);
+    // Now the voice detection file cannot be taken over either.
+    const second = await install.repair(first.outcome.downloadFacts, { fsModule: noLinks });
+    assert.deepEqual([second.outcome.code, second.requested], ['PARAKEET_DOWNLOAD_CONSENT_REQUIRED', []], build);
+    assert.deepEqual(second.outcome.downloadFacts.parts.map((part) => part.kind).slice(0, 2), ['model', 'vad']);
+    const third = await install.repair(second.outcome.downloadFacts, { fsModule: noLinks });
+    assert.deepEqual([third.outcome.status, third.requested.slice(0, 2)], ['ready', ['config.json', 'silero_vad.onnx']], build);
+  }
+});
+
+test('only byte counts are a yes', async (t) => {
+  const install = await readyInstall(t, 'Direct');
+  fs.rmSync(install.model);
+  for (const acceptedDownload of [null, true, {}, { model: '1000' }, { model: 1 }, { model: NaN }, { model: Infinity }, { vad: 1000 }]) {
+    const { outcome, requested } = await install.repair(null, { acceptedDownload });
+    assert.deepEqual([outcome.code, requested], ['PARAKEET_DOWNLOAD_CONSENT_REQUIRED', []], JSON.stringify(acceptedDownload));
+  }
 });

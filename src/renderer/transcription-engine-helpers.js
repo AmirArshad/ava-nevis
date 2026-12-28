@@ -1215,6 +1215,18 @@
       ].join('\n');
     }
 
+    /**
+     * What a yes to these facts covers, for main: the model and voice detection bytes that were shown. Null
+     * when they name none. Main asks again when it would fetch more.
+     */
+    function getAcceptedParakeetDownload(downloadFacts) {
+      const accepted = {};
+      for (const { kind, bytes } of downloadFacts?.parts || []) {
+        if ((kind === 'model' || kind === 'vad') && Number.isSafeInteger(bytes)) accepted[kind] = (accepted[kind] || 0) + bytes;
+      }
+      return Object.keys(accepted).length > 0 ? accepted : null;
+    }
+
     /** The question when a repair finds model or voice detection files that must be downloaded again. */
     function getParakeetReplacementConsentMessage({ downloadFacts = null } = {}) {
       const { describeDownloadFacts, formatDownloadTotal } = downloadFactsHelpers();
@@ -1279,6 +1291,7 @@
       buildParakeetSetupClarityText,
       getParakeetDownloadConsentMessage,
       getParakeetRepairConsentMessage,
+      getAcceptedParakeetDownload,
       getParakeetReplacementConsentMessage,
       describeQwen3AsrModel,
       describeQwenDeviceShort,

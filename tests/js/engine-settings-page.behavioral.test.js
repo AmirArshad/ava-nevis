@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { facts, runtimePart, source } = require('./download-facts-fixtures');
+const { facts, part, runtimePart, source } = require('./download-facts-fixtures');
 const { loadRendererPage, plain } = require('./renderer-page-helpers');
 
 const settled = async () => { for (let i = 0; i < 30; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
@@ -110,87 +110,117 @@ test('Repair of a ready Parakeet with a downloaded runtime says what it download
   }
 });
 
-test('Repair that hits PARAKEET_DOWNLOAD_CONSENT_REQUIRED discloses model/VAD/runtime facts and only retries after yes', async () => {
-  const replacementFacts = facts({
-    totalBytes: 671000010,
-    parts: [
-      {
-        kind: 'model',
-        bytes: 671000000,
-        fileCount: 1,
-        licenses: ['CC-BY-4.0'],
-        licensesConfirmed: true,
-        sources: [source({ host: 'huggingface.co', repository: 'istupakov/parakeet-tdt-0.6b-v3-onnx', revision: 'abc123' })],
-      },
-      runtimePart({
-        bytes: 10,
-        fileCount: 1,
-        licenses: ['MIT'],
-        sources: [source({ host: 'files.example.org', repository: null, revision: null })],
+const modelPart = (bytes, kind = 'model') => part({
+  kind, bytes, licenses: ['CC-BY-4.0'], sources: [source({ repository: 'maker/parakeet', revision: 'abc123' })],
+});
+const REPLACED = facts({ totalBytes: 671000010, parts: [modelPart(671000000), runtimePart({ bytes: 10 })] });
+const REPLACED_MORE = facts({ totalBytes: 673000010, parts: [modelPart(671000000), modelPart(2000000, 'vad'), runtimePart({ bytes: 10 })] });
+const BUNDLED_READY = { ok: true, status: 'ready', installed: true, bundledRuntime: true, device: 'cuda', adapterId: 'store-gpu', downloadFacts: null, repairFacts: null };
+
+/** Main as the page sees it in a repair: each attempt has its own ID and its events, and ends when the test says so. */
+async function openRepair({ answers = [], parakeet = BUNDLED_READY }) {
+  const attempts = [];
+  const cancelled = [];
+  const questions = [];
+  const loaded = openEngineSettings({
+    parakeet,
+    globals: { confirm: (text) => { questions.push(text); return answers.shift(); } },
+    electronAPI: {
+      setupTranscriptionEngine: (request) => new Promise((resolve) => {
+        const operationId = `op-${attempts.length + 1}`;
+        const emit = (event) => loaded.page.handleParakeetSetupProgress({ operationId, operation: 'repair', downloadedBytes: 0, totalBytes: 0, ...event });
+        attempts.push({
+          request: plain(request),
+          emit,
+          ask: async (downloadFacts) => {
+            const code = 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED';
+            emit({ phase: 'cancelled', code });
+            resolve({ ok: false, code, message: 'More files are needed.', operationId, downloadFacts });
+            await settled();
+          },
+          finish: async (result) => { emit({ phase: result.ok ? 'completed' : 'cancelled' }); resolve(result); await settled(); },
+        });
       }),
-    ],
+      cancelTranscriptionEngineSetup: async ({ operationId }) => { cancelled.push(operationId); return { ok: true, operationId }; },
+    },
   });
-  const makePage = (answers, parakeet) => {
-    const calls = [];
-    const questions = [];
-    let attempt = 0;
-    const loaded = loadRendererPage({
-      globals: { confirm: (text) => { questions.push(text); return answers.shift() ?? false; } },
-      electronAPI: {
-        getTranscriptionEngineStatus: async (request) => (request?.engine === 'qwen3-asr' ? QWEN_READY : parakeet),
-        setupTranscriptionEngine: async (request) => {
-          calls.push(['setup', plain(request)]);
-          attempt += 1;
-          if (attempt === 1) {
-            return {
-              ok: false,
-              code: 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED',
-              message: 'Parakeet v3 needs to download model or voice detection files again.',
-              downloadFacts: replacementFacts,
-            };
-          }
-          return { ok: true, status: 'ready' };
-        },
-        validateTranscriptionEngine: async () => ({ ok: true, status: 'ready' }),
-        removeTranscriptionEngine: async () => ({ ok: true }),
-        cancelTranscriptionEngineSetup: async () => ({ canceled: true }),
-        getActiveDownloadsState: async () => ({ items: [] }),
-      },
-    });
-    loaded.page.setupTranscriptionEngineSettings();
-    return { ...loaded, calls, questions };
-  };
-
-  const bundledReady = { ok: true, status: 'ready', installed: true, bundledRuntime: true, device: 'cuda', adapterId: 'store-gpu', downloadFacts: null, repairFacts: null };
-
-  // Cancel on consent prompt stops without retrying.
-  const cancelled = makePage([false], bundledReady);
-  await cancelled.page.refreshTranscriptionEngineStatus();
-  cancelled.calls.length = 0;
-  cancelled.byId('parakeet-repair-btn').click();
+  await loaded.page.refreshTranscriptionEngineStatus();
+  loaded.byId('parakeet-repair-btn').click();
   await settled();
-  assert.equal(cancelled.questions.length, 1);
-  assert.match(cancelled.questions[0], /671 MB \(671,000,010 bytes\)/);
-  assert.match(cancelled.questions[0], /huggingface\.co/);
-  assert.match(cancelled.questions[0], /CC BY 4\.0/);
-  assert.match(cancelled.questions[0], /files\.example\.org/);
-  assert.match(cancelled.questions[0], /MIT/);
-  assert.equal(cancelled.calls.length, 1);
-  assert.equal(cancelled.calls[0][1].allowModelDownload, undefined);
-  assert.equal(cancelled.run('parakeetEngineOperationError'), '');
+  return { ...loaded, attempts, cancelled, questions };
+}
 
-  // Accept retries with explicit allowModelDownload: true.
-  const accepted = makePage([true], bundledReady);
-  await accepted.page.refreshTranscriptionEngineStatus();
-  accepted.calls.length = 0;
-  accepted.byId('parakeet-repair-btn').click();
+test('a repair that needs model files asks with their facts, and only a yes sends what was accepted', async () => {
+  const refused = await openRepair({ answers: [false] });
+  refused.attempts[0].emit({ phase: 'checking-device' });
+  assert.equal(refused.entries().length, 1);
+  await refused.attempts[0].ask(REPLACED);
+  assert.equal(refused.questions.length, 1);
+  assert.match(refused.questions[0], /671 MB \(671,000,010 bytes\)/);
+  assert.match(refused.questions[0], /huggingface\.co[\s\S]*CC BY 4\.0[\s\S]*github\.com[\s\S]*MIT/);
+  assert.equal(refused.attempts.length, 1);
+  assert.equal(refused.attempts[0].request.acceptedDownload, undefined);
+  assert.deepEqual([refused.run('parakeetEngineOperationError'), refused.entries(), refused.run('parakeetEngineSettingsBusy')], ['', [], false]);
+
+  // Main finds more in the next attempt than the question named, so it asks again.
+  const accepted = await openRepair({ answers: [true, true] });
+  await accepted.attempts[0].ask(REPLACED);
+  await accepted.attempts[1].ask(REPLACED_MORE);
+  await accepted.attempts[2].finish({ ok: true, status: 'ready' });
+  assert.equal(accepted.questions.length, 2);
+  assert.match(accepted.questions[1], /673 MB/);
+  assert.deepEqual(accepted.attempts.map(({ request }) => [request.operation, request.acceptedDownload]),
+    [['repair', undefined], ['repair', { model: 671000000 }], ['repair', { model: 671000000, vad: 2000000 }]]);
+
+  // Without facts there is nothing to say yes to.
+  const unknown = await openRepair({});
+  await unknown.attempts[0].ask(null);
+  assert.deepEqual([unknown.questions.length, unknown.attempts.length, unknown.run('parakeetEngineOperationError')], [0, 1, 'More files are needed.']);
+});
+
+test('a repair sends the download that its card showed', async () => {
+  const shown = await openRepair({ parakeet: { ...BUNDLED_READY, status: 'repair-required', downloadFacts: REPLACED_MORE } });
+  assert.deepEqual([shown.questions, shown.attempts[0].request.acceptedDownload], [[], { model: 671000000, vad: 2000000 }]);
+  await shown.attempts[0].finish({ ok: true, status: 'ready' });
+});
+
+test('after a yes the page follows the second run, and both Cancel buttons stop that one', async () => {
+  for (const where of ['Settings', 'the downloads list']) {
+    const { page, run, byId, attempts, cancelled, entries } = await openRepair({ answers: [true] });
+    attempts[0].emit({ phase: 'checking-device' });
+    assert.equal(run('parakeetSetupOperationId'), 'op-1');
+    await attempts[0].ask(REPLACED);
+    assert.equal(run('parakeetSetupProgress'), null);
+    attempts[1].emit({ phase: 'downloading', downloadedBytes: 5, totalBytes: 10 });
+    assert.deepEqual([run('parakeetSetupOperationId'), run('parakeetSetupProgress.downloadedBytes'), entries()[0].operationId], ['op-2', 5, 'op-2'], where);
+    if (where === 'Settings') byId('parakeet-cancel-btn').click();
+    else void page.cancelDownloadFromIndicator('parakeet');
+    await settled();
+    assert.deepEqual(cancelled, ['op-2'], where);
+    await attempts[1].finish({ ok: false, code: 'AI_ADDON_SETUP_CANCELLED' });
+    assert.deepEqual([entries(), run('parakeetEngineSettingsBusy')], [[], false]);
+  }
+});
+
+test('Cancel before the second run has sent anything reaches it with its first event', async () => {
+  const { byId, attempts, cancelled } = await openRepair({ answers: [true] });
+  attempts[0].emit({ phase: 'checking-device' });
+  await attempts[0].ask(REPLACED);
+  byId('parakeet-cancel-btn').click();
   await settled();
-  assert.equal(accepted.questions.length, 1);
-  assert.equal(accepted.calls.length, 2);
-  assert.equal(accepted.calls[0][1].operation, 'repair');
-  assert.equal(accepted.calls[0][1].allowModelDownload, undefined);
-  assert.equal(accepted.calls[1][1].operation, 'repair');
-  assert.equal(accepted.calls[1][1].allowModelDownload, true);
+  assert.deepEqual(cancelled, []);
+  attempts[1].emit({ phase: 'checking-device' });
+  await settled();
+  assert.deepEqual(cancelled, ['op-2']);
+  await attempts[1].finish({ ok: false, code: 'AI_ADDON_SETUP_CANCELLED' });
+});
+
+test('a repair that was cancelled does not ask any more', async () => {
+  const { byId, run, attempts, questions } = await openRepair({ answers: [true] });
+  attempts[0].emit({ phase: 'checking-device' });
+  byId('parakeet-cancel-btn').click();
+  await attempts[0].ask(REPLACED);
+  assert.deepEqual([questions, attempts.length, run('parakeetEngineOperationError')], [[], 1, '']);
 });
 
 test('events of another Parakeet run change neither the progress nor the run that Cancel stops', async () => {

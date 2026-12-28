@@ -1409,6 +1409,7 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
     }
     return elements.get(id);
   };
+  const shown = [];
   const setups = [];
   const context = vm.createContext({
     document: { getElementById },
@@ -1430,6 +1431,7 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
     setupParakeetEngine: async (operation, options) => {
       const { adapterId, device } = context.transcriptionEnginePreferences.parakeet;
       setups.push([operation, adapterId, device, options.skipConfirm]);
+      shown.push(options.shownFacts);
     },
   });
   context.persistTranscriptionEnginePreferences = (updates) => {
@@ -1449,6 +1451,8 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
   assert.equal(getElementById('onboarding-parakeet-setup-btn').textContent, 'Repair Parakeet v3');
   await context.startOnboardingParakeetSetup();
   assert.deepEqual(setups, [['repair', LINUX_CUDA_ID, 'cuda', true]]);
+  assert.ok(parakeetStatus.downloadFacts);
+  assert.deepEqual(shown, [parakeetStatus.downloadFacts], 'the yes covers what the wizard showed');
 
   // While an upgrade runs the button is disabled and a late click starts nothing.
   context.cudaMigrationUiState.busy = true;

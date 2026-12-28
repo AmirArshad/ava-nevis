@@ -385,11 +385,14 @@ async function startCudaMigration() {
         },
         repairParakeetCuda: async (step) => {
           cudaMigrationUiState.ranParakeetStep = true;
-          const repairResult = await window.electronAPI.setupTranscriptionEngine({
+          const repairResult = await requestParakeetSetup({
             engine: 'parakeet',
             adapterId: step.adapterId,
             device: 'cuda',
             operation: 'repair',
+          }, {
+            shownFacts: plan.downloads.find((item) => item.id === 'parakeet-cuda-runtime')?.facts,
+            isCancelled: () => cudaMigrationUiState.runnerState.cancelRequested,
           });
           if (repairResult && repairResult.ok === false) {
             return repairResult;

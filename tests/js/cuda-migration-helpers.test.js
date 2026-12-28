@@ -9,8 +9,9 @@ const vm = require('node:vm');
 const { ROOT, readUtf8 } = require('./source-scan-helpers');
 const { readAppSource, readStyles } = require('./renderer-source-helpers');
 const { loadRendererPage } = require('./renderer-page-helpers');
-const { facts, factsOf, runtimePart, source } = require('./download-facts-fixtures');
+const { facts, factsOf, part, runtimePart, source } = require('./download-facts-fixtures');
 const migrationHelpers = require('../../src/renderer/cuda-migration-helpers');
+const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 const {
   CUDA_MIGRATION_DOWNLOAD_ID,
   CUDA_MIGRATION_STEP_KINDS,
@@ -1284,6 +1285,9 @@ function createCudaMigrationRendererHarness(overrides = {}) {
       row.appendChild(block);
     },
     getPreferredScrollBehavior: () => 'auto',
+    getAcceptedParakeetDownload: engineHelpers.getAcceptedParakeetDownload,
+    getParakeetReplacementConsentMessage: engineHelpers.getParakeetReplacementConsentMessage,
+    confirm: (text) => overrides.confirm(text),
     homePromptContext: { platform: overrides.platform || 'linux' },
     cachedDistributionMode: overrides.distributionMode || { isStoreBuild: false, allowsRuntimeCodeDownload: true },
     lastCudaCheckInfo: overrides.cudaInfo || null,
@@ -1342,6 +1346,7 @@ function createCudaMigrationRendererHarness(overrides = {}) {
     'function requestCudaMigrationCancel()',
     'async function startCudaMigration()',
     'function setupCudaMigrationListeners()',
+    'async function requestParakeetSetup(options, { shownFacts = null, isCancelled = () => false, onRetry = () => {} } = {})',
   ];
   vm.runInContext(fns.map((sig) => extractBalancedFunction(appSource, sig)).join('\n'), context);
 
@@ -1439,7 +1444,8 @@ test('renderer behavioral: the preview is visible before any click and one click
 
   assert.deepEqual(JSON.parse(JSON.stringify(harness.ipcCalls.slice(0, 5))), [
     ['unloadHistoryQaModel'],
-    ['setupTranscriptionEngine', { engine: 'parakeet', adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda', operation: 'repair' }],
+    ['setupTranscriptionEngine', { engine: 'parakeet', adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda', operation: 'repair',
+      acceptedDownload: { model: 950_000_000 } }],
     ['setupSummaryModel', { modelId: 'm1', runtimeOnlyRepair: true, unloadLoadedModel: true }],
     ['setupSummaryModel', { modelId: 'm2', runtimeOnlyRepair: true, unloadLoadedModel: true }],
     ['uninstallGPU'],
@@ -1458,6 +1464,27 @@ test('renderer behavioral: the preview is visible before any click and one click
   assert.equal(view.activeCount, 0);
   assert.equal(view.errorCount, 0);
   assert.equal(view.totalCount, 0);
+});
+
+test('renderer behavioral: the upgrade asks before Parakeet files that its card did not show', async () => {
+  const more = facts({ totalBytes: 960_000_000, parts: [part({ bytes: 950_000_000 }), part({ kind: 'vad', bytes: 10_000_000 })] });
+  for (const answer of [true, false]) {
+    const questions = [];
+    const harness = makeFullLinuxHarness({
+      confirm: (text) => { questions.push(text); return answer; },
+      onRepairParakeet: (options) => (options.acceptedDownload.vad ? makeReadyParakeetResult(options)
+        : { ok: false, code: 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED', message: 'More files.', downloadFacts: more }),
+    });
+    harness.part('start-btn').click();
+    while (harness.context.cudaMigrationUiState.busy) await flush();
+    assert.equal(questions.length, 1);
+    assert.match(questions[0], /960 MB \(960,000,000 bytes\)/);
+    const asked = harness.ipcCalls.filter(([name]) => name === 'setupTranscriptionEngine').map(([, options]) => ({ ...options.acceptedDownload }));
+    assert.deepEqual(asked, [{ model: 950_000_000 }, ...(answer ? [{ model: 950_000_000, vad: 10_000_000 }] : [])]);
+    assert.equal(harness.context.cudaMigrationUiState.lastOutcome.status, answer ? 'completed' : 'cancelled');
+    assert.equal(mutatingCalls(harness).includes('uninstallGPU'), answer);
+    assert.equal(harness.getDownloadsView().totalCount, 0);
+  }
 });
 
 test('renderer behavioral: partial failure leaves clear step error and one pinned migration failure, then retry clears it', async () => {

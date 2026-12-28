@@ -11,6 +11,8 @@ let onboardingWizardStepIndex = 0;
 let onboardingWizardTriggerEl = null;
 let onboardingWizardInertEls = [];
 let onboardingSelectedParakeetAdapterId = '';
+/** The Parakeet download that the wizard shows now. */
+let onboardingParakeetShownFacts = null;
 let onboardingSelectedEngineId = '';
 let onboardingExpandedEngineId = null;
 let onboardingSelectedQwenModelId = '';
@@ -403,6 +405,7 @@ function renderOnboardingParakeetDrawer(view) {
   }
 
   const downloadSummaryEl = document.getElementById('onboarding-parakeet-download-summary');
+  onboardingParakeetShownFacts = view.canSetup ? view.downloadFacts : null;
   syncWizardDownloadFacts(downloadSummaryEl, 'onboarding-parakeet-setup-btn', {
     key: 'onboarding-parakeet', name: 'Parakeet v3', facts: view.downloadFacts, offered: Boolean(view.canSetup),
   });

@@ -806,13 +806,19 @@ downloadFacts: null | {
   when the runtime was downloaded, and `null` when it ships inside the app. The card stays without
   facts. **Repair** on a downloaded runtime opens the question of a first set-up with the exact size,
   the sources and the licences, and nothing is sent to main before the yes; without facts it still asks
-  and says that the size is not available. Healthy bundled repairs stay local with zero downloads. If
-  staging finds any model or voice detection file that cannot be reused (same-size damage, missing file,
-  or failed hard-linking) while `allowModelDownload` is not `true`, `setupParakeet` stops before making
-  any download request and fails with `PARAKEET_DOWNLOAD_CONSENT_REQUIRED`, attaching `downloadFacts` for
-  every file the confirmed retry will fetch (model, VAD, and runtime packages where applicable). The
-  page asks with those facts and retries with `allowModelDownload: true` only after confirmation;
-  cancelling makes zero requests.
+  and says that the size is not available. Healthy bundled repairs stay local with zero downloads.
+- **A repair never fetches model or voice detection files that nobody was asked about.** Main decides
+  that from its own download list, after it has seen which installed files can be used again, and never
+  from a status: the one on the page can be old. The page sends `acceptedDownload: { model?, vad? }`, the
+  bytes of each kind in the facts that the person saw at the click: the `downloadFacts` of the card in
+  Settings, of the wizard or of the CUDA upgrade card, nothing for a Parakeet that was ready. When the
+  list needs more of a kind than that, or a kind that was not shown, `setupParakeet` stops before the
+  first request with `PARAKEET_DOWNLOAD_CONSENT_REQUIRED` and the `downloadFacts` of every file it would
+  fetch, runtime packages included. `requestParakeetSetup` in the renderer, which every caller of a
+  repair goes through, asks with these facts and tries again with them. It asks once more when the next
+  attempt needs more than that. A no makes zero requests. For the progress and the downloads list the
+  question ends the operation as `cancelled`, so no failure stays behind; the next attempt has a new
+  operation ID, which progress and Cancel then follow. A first set-up (`install`) is not checked this way.
 - `totalBytes` is what the action transfers now, all parts together. Whenever it and the byte field
   beside it are numbers, they are equal. The parts' `bytes` add up to it.
 - `upperBound: true` means `totalBytes` is the most the action can transfer, because files already

@@ -952,15 +952,41 @@ function confirmParakeetDownload(operation) {
   return !question || confirm(question);
 }
 
-async function setupParakeetEngine(operation = 'install', { skipConfirm = false } = {}) {
+/**
+ * Starts a Parakeet set-up in main. `shownFacts` is the download that the page showed before the click. Main
+ * stops before the first request when a repair would fetch more, and then this asks with main's own facts.
+ */
+async function requestParakeetSetup(options, { shownFacts = null, isCancelled = () => false, onRetry = () => {} } = {}) {
+  let acceptedDownload = getAcceptedParakeetDownload(shownFacts);
+  for (;;) {
+    const result = await window.electronAPI.setupTranscriptionEngine({
+      ...options,
+      ...(acceptedDownload ? { acceptedDownload } : {}),
+    });
+    if (result?.ok !== false || result.code !== 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED') return result;
+    acceptedDownload = getAcceptedParakeetDownload(result.downloadFacts);
+    if (!isCancelled() && !acceptedDownload) return result; // Nothing to ask about, so its message is shown.
+    if (isCancelled() || !confirm(getParakeetReplacementConsentMessage({ downloadFacts: result.downloadFacts }))) {
+      return { ok: false, code: 'PARAKEET_SETUP_CANCELLED', message: 'Nothing was downloaded.' };
+    }
+    onRetry();
+  }
+}
+
+/** A new set-up has another operation ID: progress and Cancel must not follow the one before. */
+function forgetParakeetSetupRun() {
+  parakeetSetupProgress = null;
+  parakeetSetupOperationId = null;
+  parakeetSetupCancelSent = false;
+}
+
+async function setupParakeetEngine(operation = 'install', { skipConfirm = false, shownFacts = parakeetEngineStatus?.downloadFacts } = {}) {
   if (isParakeetActionBlocked()) return;
   if (!skipConfirm && !confirmParakeetDownload(operation)) return;
   parakeetEngineSettingsBusy = true;
   parakeetEngineOperation = operation === 'repair' ? 'repair' : 'install';
-  parakeetSetupProgress = null;
-  parakeetSetupOperationId = null;
+  forgetParakeetSetupRun();
   parakeetSetupCancelRequested = false;
-  parakeetSetupCancelSent = false;
   parakeetEngineOperationError = '';
   renderTranscriptionEngineSettings();
   updateHomeAiAddonCTA(aiAddonStatusSnapshot);
@@ -969,24 +995,14 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false 
   }
   let setupResult = null;
   try {
-    setupResult = await window.electronAPI.setupTranscriptionEngine(buildParakeetIpcOptions({
-      operation: parakeetEngineOperation,
-    }));
-    if (setupResult && setupResult.ok === false
-        && setupResult.code === 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED'
-        && !parakeetSetupCancelRequested) {
-      const confirmed = confirm(getParakeetReplacementConsentMessage({
-        downloadFacts: setupResult.downloadFacts || null,
-      }));
-      if (confirmed) {
-        setupResult = await window.electronAPI.setupTranscriptionEngine(buildParakeetIpcOptions({
-          operation: parakeetEngineOperation,
-          allowModelDownload: true,
-        }));
-      } else {
-        setupResult = { ok: false, code: 'PARAKEET_SETUP_CANCELLED' };
-      }
-    }
+    setupResult = await requestParakeetSetup(buildParakeetIpcOptions({ operation: parakeetEngineOperation }), {
+      shownFacts: parakeetEngineOperation === 'repair' ? shownFacts : null,
+      isCancelled: () => parakeetSetupCancelRequested,
+      onRetry: () => {
+        forgetParakeetSetupRun();
+        renderTranscriptionEngineSettings();
+      },
+    });
     if (setupResult && setupResult.status) parakeetEngineStatus = setupResult;
     if (setupResult && setupResult.ok === false
         && setupResult.code !== 'PARAKEET_SETUP_CANCELLED'

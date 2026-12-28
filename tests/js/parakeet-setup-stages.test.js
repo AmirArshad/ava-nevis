@@ -107,6 +107,8 @@ function withStagingParent(setup, before = {}) {
   return { ...before, [`${path.relative(setup.userDataDir, parent).split(path.sep).join('/')}/`]: '' };
 }
 
+/** A yes that covers every model and voice detection file. */
+const ACCEPTED = { model: 1000, vad: 1000 };
 const ALL_FILES = [['config.json', 11], ['silero_vad.onnx', 9], ['demo.whl', 11]];
 /** The log of a set-up that downloads `files`. */
 function stepsOf(kind, files = ALL_FILES) {
@@ -123,7 +125,7 @@ test('a set-up runs its stages in order and leaves only the new install', async 
     for (const kind of KINDS) {
       for (const old of [false, true]) {
         const label = `${target.platform} ${kind} ${old}`;
-        const setup = createSetup(t, target, kind, { operation: old ? 'repair' : 'install' });
+        const setup = createSetup(t, target, kind, { operation: old ? 'repair' : 'install', acceptedDownload: old ? ACCEPTED : null });
         if (old) setup.seedOld();
         const result = await setup.run();
         // The older speech detector is intact, so a repair takes it from there.
@@ -201,7 +203,7 @@ test('quitting or cancelling during a repair keeps every part of the older insta
       for (const [index, line] of steps.entries()) {
         if (steps.indexOf(line) !== index) continue;
         for (const code of [CANCELLED, QUIT]) {
-          const setup = createSetup(t, target, kind, { operation: 'repair',
+          const setup = createSetup(t, target, kind, { operation: 'repair', acceptedDownload: ACCEPTED,
             at: { [line]: ({ controller, state }) => { if (code === QUIT) state.quit = true; else controller.abort(); } } });
           setup.seedOld();
           const before = setup.tree();
@@ -288,7 +290,7 @@ test('a stage that fails keeps the older install and removes the staging folder'
   ];
   for (const target of TARGETS) {
     for (const [kind, options, expected, last] of cases) {
-      const setup = createSetup(t, target, kind, { operation: 'repair', ...options });
+      const setup = createSetup(t, target, kind, { operation: 'repair', acceptedDownload: ACCEPTED, ...options });
       setup.seedOld();
       const before = setup.tree();
       const code = expected || (setup.device === 'cpu' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_GPU_UNAVAILABLE');

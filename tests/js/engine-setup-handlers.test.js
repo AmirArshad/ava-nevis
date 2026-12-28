@@ -247,6 +247,23 @@ test('Parakeet set-up passes the request on, reports progress and forgets old pr
   assert.deepEqual([plain.calls['set up'][0].operation, plain.log.at(-2).status], ['install', 'ready']);
 });
 
+test('the download that a person accepted reaches Parakeet set-up, and its question comes back with the facts', async () => {
+  for (const [sent, passed] of [
+    [{ model: 5, vad: 2, other: 9 }, { model: 5, vad: 2 }], [{ model: 5 }, { model: 5, vad: undefined }],
+    [true, undefined], [null, undefined], [undefined, undefined],
+  ]) {
+    const harness = createHandlers();
+    await harness.invoke(SETUP, { engine: 'parakeet', operation: 'repair', acceptedDownload: sent });
+    assert.deepEqual(harness.calls['set up'][0].acceptedDownload, passed);
+  }
+  const downloadFacts = { totalBytes: 5, upperBound: false, parts: [] };
+  const code = 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED';
+  const asking = createHandlers({ points: { 'set up': () => { throw Object.assign(new Error('More files.'), { code, downloadFacts }); } } });
+  assert.deepEqual(await asking.invoke(SETUP, { engine: 'parakeet', operation: 'repair' }),
+    { ok: false, code, message: 'More files.', downloadFacts, named: true });
+  assert.equal(asking.log.at(-2).phase, 'cancelled', 'a question is no failure, so the downloads list keeps none');
+});
+
 test('Qwen3-ASR validation checks the files, then the program, and reports the status', async () => {
   const wait = 'GPU slot';
   let seen;

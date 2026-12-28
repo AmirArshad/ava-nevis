@@ -596,7 +596,9 @@ function registerEngineSetupIpc(ipcMain, context) {
         ...parakeetTargetOptions(opts),
         operationId,
         operation,
-        ...(opts.allowModelDownload === true ? { allowModelDownload: true } : {}),
+        ...(opts.acceptedDownload && typeof opts.acceptedDownload === 'object'
+          ? { acceptedDownload: { model: opts.acceptedDownload.model, vad: opts.acceptedDownload.vad } }
+          : {}),
         cancelSignal: controller.signal,
         downloader: downloadFile,
         emitProgress: (progress) => sendParakeetProgress(operationId, progress.phase, {
@@ -617,7 +619,9 @@ function registerEngineSetupIpc(ipcMain, context) {
       return { ...status, operationId };
     } catch (error) {
       const { isCancelled, code } = describeSetupFailure(error, controller, 'PARAKEET_ARTIFACT_INVALID');
-      sendParakeetProgress(operationId, isCancelled ? 'cancelled' : 'error', {
+      // A question for the person is no failure, so no list keeps one for it.
+      const hasEndedQuietly = isCancelled || code === 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED';
+      sendParakeetProgress(operationId, hasEndedQuietly ? 'cancelled' : 'error', {
         code,
         message: error.message,
       });

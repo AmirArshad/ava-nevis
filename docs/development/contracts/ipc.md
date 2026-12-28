@@ -254,7 +254,7 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
 `get-transcription-engine-status`, `setup-transcription-engine`,
 `validate-transcription-engine`, and `remove-transcription-engine` retain their
 channel names and preload signatures while forwarding optional `{ adapterId?,
-device?, gpuAvailable?, allowModelDownload? }`. On `PARAKEET_DOWNLOAD_CONSENT_REQUIRED`,
+device?, gpuAvailable? }`, and for set-up `acceptedDownload? { model?, vad? }` in bytes. On `PARAKEET_DOWNLOAD_CONSENT_REQUIRED`,
 `setup-transcription-engine` includes `downloadFacts` on its error reply. Status payloads expose `device`, `executionPrecision`
 (`'float32'`, `'bfloat16'`, or `'int8'`), `modelId`, `availableAdapters`, `legacyV2Installed`,
 and `legacyV2Bytes`; not-installed statuses also carry `requiredFreeBytes`, the

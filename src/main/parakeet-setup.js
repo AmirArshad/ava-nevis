@@ -468,13 +468,26 @@ async function recordDeviceEvidence({
   );
 }
 
+/**
+ * Whether `plan` fetches more model or voice detection data than a person said yes to. `accepted` has the
+ * bytes of each kind that was shown, from the page. Without a number nothing of that kind was accepted.
+ */
+function needsDownloadConsent(plan, accepted) {
+  return ['model', 'vad'].some((kind) => {
+    const files = plan.filter((file) => file.kind === kind);
+    const bytes = files.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0);
+    return files.length > 0 && !(Number.isSafeInteger(accepted?.[kind]) && bytes <= accepted[kind]);
+  });
+}
+
 // Downloads into staging every file that no installed copy can supply. Returns the download size.
 async function stageParakeetDownloads({
   operationId,
   target,
   bundled,
   storeMode,
-  requireModelDownloadConsent = false,
+  asksBeforeModelDownload = false,
+  acceptedDownload = null,
   stage,
   modelDestination,
   vadDestination,
@@ -500,7 +513,8 @@ async function stageParakeetDownloads({
       'Parakeet runtime wheel downloads are disabled in Store builds.',
     );
   }
-  if (requireModelDownloadConsent && plan.some((f) => f.kind === 'model' || f.kind === 'vad')) {
+  // Here and not by a status: what the page showed can be old, and only this list says what is fetched.
+  if (asksBeforeModelDownload && needsDownloadConsent(plan, acceptedDownload)) {
     const error = fail(
       'PARAKEET_DOWNLOAD_CONSENT_REQUIRED',
       'Parakeet v3 needs to download model or voice detection files again.',
@@ -784,7 +798,7 @@ async function setupParakeet({
   resourcesPath = process.resourcesPath,
   packaged = false,
   isQuitCommitted = () => false,
-  allowModelDownload = undefined,
+  acceptedDownload = null,
   runValidationAndPromotion = ({ action }) => action(),
 } = {}) {
   if (operation !== 'install' && operation !== 'repair') {
@@ -865,17 +879,12 @@ async function setupParakeet({
     code: 'INSUFFICIENT_DISK_SPACE',
     fsModule,
   });
-  const requireModelDownloadConsent = allowModelDownload === false
-    || (operation === 'repair' && allowModelDownload !== true && getStatus({
-      userDataDir, platform, arch, osRelease, fsModule, lock: target.lock, adapterId: target.adapterId,
-      device: target.device, expectedPythonVersion, distributionMode, resourcesPath, packaged,
-      includeStorage: false, _skipMetadata: true,
-    }).status === 'ready');
   try {
     removeTree(stage, fsModule);
     fsModule.mkdirSync(stage, { recursive: true });
     const total = await stageParakeetDownloads({
-      operationId, target, bundled, storeMode, requireModelDownloadConsent, stage, modelDestination, vadDestination,
+      operationId, target, bundled, storeMode, asksBeforeModelDownload: operation === 'repair', acceptedDownload,
+      stage, modelDestination, vadDestination,
       downloader, cancelSignal, emitProgress, assertSetupMayProceed, fsModule,
     });
     assertSetupMayProceed();
