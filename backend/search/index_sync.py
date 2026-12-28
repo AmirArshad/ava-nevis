@@ -847,6 +847,7 @@ def _try_noop_sync_fast_path(
         "schemaVersion": INDEX_SCHEMA_VERSION,
         "syncedMeetings": 0,
         "removedMeetings": 0,
+        "unreadMeetings": 0,
         "totalMeetings": int(total_meetings_raw),
         "totalPassages": int(total_passages_raw),
         "lastSyncedAt": meta.get("last_synced_at") or _utc_now_iso(),
@@ -1274,6 +1275,8 @@ def _sync_connection(
         "schemaVersion": INDEX_SCHEMA_VERSION,
         "syncedMeetings": added_or_updated,
         "removedMeetings": len(removed_ids),
+        # Recordings with a file that could not be read this time: the next sync has to try them again.
+        "unreadMeetings": sum(bool(snap.get("had_read_error")) for snap in snapshots),
         "totalMeetings": int(total_meetings),
         "totalPassages": int(total_passages),
         "lastSyncedAt": now_iso,

@@ -142,7 +142,7 @@ def test_a_fresh_build_fingerprints_before_the_list_and_after_the_reads(world):
         ("fingerprint", []), "manager", "list", ("read", "a"), ("read", "b"), ("fingerprint", ["imported"]),
     ]
     assert stats == {
-        "schemaVersion": index_sync.INDEX_SCHEMA_VERSION, "syncedMeetings": 2, "removedMeetings": 0,
+        "schemaVersion": index_sync.INDEX_SCHEMA_VERSION, "syncedMeetings": 2, "removedMeetings": 0, "unreadMeetings": 0,
         "totalMeetings": 2, "totalPassages": world.conn.execute("SELECT COUNT(*) FROM passages").fetchone()[0],
         "lastSyncedAt": world.meta("last_synced_at"),
     }

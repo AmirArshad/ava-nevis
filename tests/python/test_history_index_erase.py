@@ -235,6 +235,31 @@ def test_a_sync_removes_the_text_of_a_stopped_build_but_not_of_a_running_one(lib
     assert not left.exists()
 
 
+@pytest.mark.parametrize("through_search", [False, True])
+def test_a_transcript_that_could_not_be_read_during_the_build_is_reported_and_found_next_time(library, monkeypatch, through_search):
+    library.save(one="A plain sentence", two="The walrus sleeps")
+    library.sync()
+    library.v0_5_4()
+    read = index_sync._read_utf8_and_hash
+    held = [library.recordings / "two.md"]
+
+    def read_unless_held(path, *args):
+        if Path(path) in held:
+            held.clear()
+            return "", ""
+        return read(path, *args)
+
+    monkeypatch.setattr(index_sync, "_read_utf8_and_hash", read_unless_held)
+
+    def sync_once() -> dict:
+        return search_history_index(library.recordings, library.index, query="walrus") if through_search else library.sync()
+
+    assert sync_once()["unreadMeetings"] == 1
+    assert not library.finds("walrus")
+    assert sync_once()["unreadMeetings"] == 0
+    assert library.finds("walrus")
+
+
 def test_a_rebuild_on_request_is_not_made_twice(library):
     rebuild_history_index(library.recordings, library.index)
     assert library.sync()["rebuilt"] is False

@@ -411,6 +411,11 @@ function createHistorySearchService(deps) {
     });
   }
 
+  // A file that could not be read is missing from the index: the next search syncs again.
+  function leftUnread(result) {
+    return Number(result?.unreadMeetings) > 0;
+  }
+
   async function ensureSynced({ force = false } = {}) {
     if (isQuitCommitted()) {
       throw new Error('Cannot sync history index while the app is quitting.');
@@ -454,7 +459,7 @@ function createHistorySearchService(deps) {
       if (repairing) clearSearchCache();
       if (dirtyGeneration === syncGen) {
         const postDisk = await readRecordingsDiskFingerprintAsync({ fresh: true });
-        dirty = false;
+        dirty = leftUnread(result);
         lastSyncedDiskKey = preDisk.key === postDisk.key ? preDisk.key : null;
         if (result && ((result.syncedMeetings || 0) > 0 || (result.removedMeetings || 0) > 0 || result.rebuilt)) {
           clearSearchCache();
@@ -587,7 +592,7 @@ function createHistorySearchService(deps) {
         readIndexFileFingerprintAsync(indexPath),
       ]);
       if (shouldSync && dirtyGeneration === syncGen) {
-        dirty = false;
+        dirty = leftUnread(result);
         lastSyncedDiskKey = preDisk.key === postDisk.key ? preDisk.key : null;
       }
       if (

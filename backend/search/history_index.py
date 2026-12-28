@@ -635,16 +635,17 @@ def search_history_index(
     if conn is not None:
         return run_search(conn)
 
-    owned_conn, _stats = _ensure_synced_connection(rec_dir, target, perform_sync=sync)
+    owned_conn, stats = _ensure_synced_connection(rec_dir, target, perform_sync=sync)
     try:
         try:
-            return run_search(owned_conn)
+            result = run_search(owned_conn)
         except sqlite3.DatabaseError as error:
             _raise_if_busy(error)
             owned_conn.close()
-            rebuild_history_index(rec_dir, target)
+            stats = rebuild_history_index(rec_dir, target)
             owned_conn = _connect_sqlite(target)
-            return run_search(owned_conn)
+            result = run_search(owned_conn)
+        return {**result, "unreadMeetings": stats["unreadMeetings"]} if stats else result
     finally:
         try:
             owned_conn.close()

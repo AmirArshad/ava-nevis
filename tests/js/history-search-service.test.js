@@ -114,6 +114,32 @@ test('search-history stores index strictly under userData/search and skips redun
   assert.equal(spawned[2].args.includes('--no-sync'), false);
 });
 
+test('a sync that could not read a transcript is made again by the next search', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+
+  const unread = [1, 1, 0];
+  const { service, handlers, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    spawnImpl(args, proc) {
+      setImmediate(() => {
+        fs.mkdirSync(path.dirname(service.getIndexPath()), { recursive: true });
+        fs.writeFileSync(service.getIndexPath(), 'sqlite-placeholder');
+        const synced = args.includes('--no-sync') ? {} : { unreadMeetings: unread.shift() };
+        proc.stdout.emit('data', Buffer.from(JSON.stringify({ query: 'budget', meetings: [], ...synced })));
+        proc.emit('close', 0);
+      });
+    },
+  });
+
+  const search = () => handlers.get('search-history')({}, { query: 'budget' });
+  await service.ensureSynced();
+  await search();
+  await search();
+  await search();
+  assert.deepEqual(spawned.map(({ args }) => args.includes('--no-sync')), [false, false, false, true]);
+});
+
 test('dirtyGeneration stays dirty when mutation arrives while sync is in-flight', async (t) => {
   const tmpDir = makeTempDir();
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
