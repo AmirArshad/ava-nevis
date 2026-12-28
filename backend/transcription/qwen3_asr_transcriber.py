@@ -604,6 +604,10 @@ def _write_silent_wav(path: Path, *, duration_sec: float = 1.0, sample_rate: int
     return path
 
 
+# 10 ms at 16 kHz. CrispASR fails on less, and no word fits in it.
+_MIN_CHUNK_FRAMES = 160
+
+
 class Qwen3AsrTranscriber(BaseTranscriber):
     """BaseTranscriber implementation driving the prebuilt ``crispasr`` GGML CLI.
 
@@ -775,6 +779,9 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         language: str,
         context_terms: str,
     ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+        with wave.open(str(chunk.path), "rb") as wav:
+            if wav.getnframes() < _MIN_CHUNK_FRAMES:
+                return [], None
         cmd = build_crispasr_command(
             runtime_bin=self.runtime_bin,
             model_path=self.model_path,

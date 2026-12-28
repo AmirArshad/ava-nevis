@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from backend.transcription import qwen3_asr_bootstrap as bootstrap
+from backend.transcription.qwen3_asr_chunking import AudioChunk
 from backend.transcription.qwen3_asr_transcriber import (
     Qwen3AsrGpuError,
     Qwen3AsrProcessError,
@@ -180,6 +181,25 @@ def test_silence_stays_an_empty_transcript(tmp_path, program, stderr):
     says((stderr, ""))
     assert job("cpu").transcribe_file(_audio(tmp_path), str(tmp_path / "out.md"))["segments"] == []
     assert "No speech transcribed." in (tmp_path / "out.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("frames, runs", [(0, False), (1, False), (159, False), (160, True)])
+def test_a_window_under_ten_milliseconds_is_not_given_to_the_program(tmp_path, program, frames, runs):
+    says, job = program
+    says("crispasr[qwen3]: encoder failed")
+    path = tmp_path / "chunk.wav"
+    with wave.open(str(path), "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", ""))
+        wav.writeframes(b"\0\0" * frames)
+    transcriber = job("cpu")
+    transcriber.load_model()
+    chunk = AudioChunk(0, str(path), 0.0, frames / 16000, frames / 16000)
+    run = lambda: transcriber._run_chunk(chunk, output_prefix=tmp_path / "out", language="en", context_terms="")
+    if runs:
+        with pytest.raises(Qwen3AsrProcessError):
+            run()
+    else:
+        assert run() == ([], None)
 
 
 def test_settings_that_move_the_model_off_the_card_do_not_reach_the_program(tmp_path, program, monkeypatch):
