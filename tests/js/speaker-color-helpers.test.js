@@ -11,16 +11,17 @@ const { assignSpeakerTones } = require('../../src/renderer/speaker-color-helpers
 const says = (speaker, start = null) => ({ speaker, start, end: start, text: 'Words.' });
 const tones = (segments) => [...assignSpeakerTones(segments)].map(([speaker, tone]) => `${speaker} ${tone.match(/\d$/)[0]}`);
 
-test('speakers take the three colours in the order of their first timed speech, and the fourth starts again', () => {
+test('speakers take the six colours in the order of their first timed speech, and the seventh starts again', () => {
   assert.deepEqual(
-    tones([says('Speaker 3', '0:01'), says('SPEAKER_00', '0:06'), says('Speaker 3', '0:09'), says('Speaker 1', '59:59'), says('Speaker 2', '1:00:00')]),
-    ['Speaker 3 1', 'SPEAKER_00 2', 'Speaker 1 3', 'Speaker 2 1'],
+    tones([says('Speaker 3', '0:01'), says('SPEAKER_00', '0:06'), says('Speaker 3', '0:09'), says('Speaker 1', '59:59'), says('Speaker 2', '1:00:00'),
+      says('Speaker 4', '1:00:01'), says('Speaker 5', '1:00:02'), says('Speaker 6', '1:00:03')]),
+    ['Speaker 3 1', 'SPEAKER_00 2', 'Speaker 1 3', 'Speaker 2 4', 'Speaker 4 5', 'Speaker 5 6', 'Speaker 6 1'],
   );
 });
 
 test('the time decides and not the place in the list, and a speaker without a time comes last', () => {
   const segments = [says('Speaker 4'), says('Speaker 5'), says('Speaker 1'), says('Speaker 2', '0:30'), says('Speaker 1', '0:10')];
-  const expected = ['Speaker 1 1', 'Speaker 2 2', 'Speaker 4 3', 'Speaker 5 1'];
+  const expected = ['Speaker 1 1', 'Speaker 2 2', 'Speaker 4 3', 'Speaker 5 4'];
   assert.deepEqual(tones(segments), expected);
   assert.deepEqual(tones(segments), expected, 'the same list gives the same colours');
 });
@@ -70,9 +71,9 @@ async function open(speakerNames, transcript = TRANSCRIPT) {
 
 test('each name in the transcript and in the speaker bar has the colour of its speaker, and the header takes none', async () => {
   const view = await open({ 'Speaker 1': 'Mina', 'Speaker 3': 'Ali' });
-  assert.deepEqual(view.shown(), ['Speaker 2 1', 'Mina 2', 'Alex -', 'Ali 3', 'Speaker 2 1', 'Speaker 4 1']);
-  assert.deepEqual(view.chips(), ['Speaker 2 1', 'Mina 2', 'Ali 3', 'Speaker 4 1']);
-  assert.deepEqual(view.labels(), ['Speaker 2 1', 'Speaker 1 2', 'Speaker 3 3', 'Speaker 4 1']);
+  assert.deepEqual(view.shown(), ['Speaker 2 1', 'Mina 2', 'Alex -', 'Ali 3', 'Speaker 2 1', 'Speaker 4 4']);
+  assert.deepEqual(view.chips(), ['Speaker 2 1', 'Mina 2', 'Ali 3', 'Speaker 4 4']);
+  assert.deepEqual(view.labels(), ['Speaker 2 1', 'Speaker 1 2', 'Speaker 3 3', 'Speaker 4 4']);
 });
 
 test('the speaker bar has a chip for every speaker, and says how many have no name', async () => {
@@ -106,12 +107,12 @@ test('a new name keeps the colour, also when two speakers get the same name', as
   field.value = 'Mina';
   field.fire('keydown', { key: 'Enter' });
   await settle();
-  assert.deepEqual(view.shown(), ['Mina 1', 'Mina 2', 'Alex -', 'Speaker 3 3', 'Mina 1', 'Speaker 4 1']);
+  assert.deepEqual(view.shown(), ['Mina 1', 'Mina 2', 'Alex -', 'Speaker 3 3', 'Mina 1', 'Speaker 4 4']);
   view.page.setHistorySpeakersExpanded(false);
-  assert.deepEqual(view.chips(), ['Mina 1', 'Mina 2', 'Speaker 3 3', 'Speaker 4 1']);
+  assert.deepEqual(view.chips(), ['Mina 1', 'Mina 2', 'Speaker 3 3', 'Speaker 4 4']);
   await view.page.refreshMeetingDetails('m1');
   await settle();
-  assert.deepEqual(view.shown(), ['Mina 1', 'Mina 2', 'Alex -', 'Speaker 3 3', 'Mina 1', 'Speaker 4 1'], 'drawn again');
+  assert.deepEqual(view.shown(), ['Mina 1', 'Mina 2', 'Alex -', 'Speaker 3 3', 'Mina 1', 'Speaker 4 4'], 'drawn again');
 });
 
 test('the speaker question before a summary has no colours', async () => {
@@ -142,7 +143,7 @@ test('every colour of a name is readable where it stands, also in a cited part, 
   assert.deepEqual([...values(NAME, 'background|background-color')], ['transparent']);
   assert.deepEqual([...values(NAME, 'opacity|filter')], []);
   const colors = values(NAME, 'color');
-  assert.deepEqual([...colors].sort(), ['var(--accent-strong)', 'var(--emerald)', 'var(--speaker-blue)', 'var(--text-secondary)']);
+  assert.deepEqual([...colors].sort(), [...[1, 2, 3, 4, 5, 6].map((tone) => `var(--speaker-${tone})`), 'var(--text-secondary)']);
   // A name has no fill of its own: it stands on the pane, or on the tint that a cited part lays over it.
   const [cited] = values(/\.history-transcript-segment\.is-citation-highlight\s*$/, 'background');
   const share = Number(/^rgba\(var\(--accent-rgb\), ([\d.]+)\)$/.exec(cited)[1]);
@@ -151,6 +152,7 @@ test('every colour of a name is readable where it stands, also in a cited part, 
   const accent = parts(token('var(--accent)'));
   const tinted = `#${parts(pane).map((part, at) => Math.round(part + (accent[at] - part) * share).toString(16).padStart(2, '0')).join('')}`;
   for (const color of colors) {
+    assert.ok(!color.startsWith('var(--speaker-') || contrast(token(color), pane) >= 7, `${color} on the card`);
     for (const fill of [pane, tinted]) assert.ok(contrast(token(color), fill) >= 4.5, `${color} on ${fill}`);
   }
 });

@@ -8,7 +8,7 @@
   { isCanonicalSpeakerKey }, { parseTimestampStringToSeconds },
 ) {
   // The classes are in styles/05-transcript.css.
-  const TONES = [1, 2, 3].map((number) => `linked-speaker speaker-tone-${number}`);
+  const TONES = [1, 2, 3, 4, 5, 6].map((number) => `linked-speaker speaker-tone-${number}`);
 
   /**
    * The CSS classes for the name of each speaker, by speaker key. The first to speak gets the first colour; a

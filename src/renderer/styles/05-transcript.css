@@ -211,15 +211,27 @@
 }
 
 .linked-speaker.speaker-tone-1 {
-  color: var(--speaker-blue);
+  color: var(--speaker-1);
 }
 
 .linked-speaker.speaker-tone-2 {
-  color: var(--emerald);
+  color: var(--speaker-2);
 }
 
 .linked-speaker.speaker-tone-3 {
-  color: var(--accent-strong);
+  color: var(--speaker-3);
+}
+
+.linked-speaker.speaker-tone-4 {
+  color: var(--speaker-4);
+}
+
+.linked-speaker.speaker-tone-5 {
+  color: var(--speaker-5);
+}
+
+.linked-speaker.speaker-tone-6 {
+  color: var(--speaker-6);
 }
 
 /* The dot tells a name from a time chip. It has no text, so a screen reader passes it over. */

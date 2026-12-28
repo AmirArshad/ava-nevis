@@ -90,8 +90,13 @@
 
   --sky: #a8b0c8;
   --sky-rgb: 168, 176, 200;
-  /* The first speaker: deeper than --sky, which is too near to the grey of the text around the name. */
-  --speaker-blue: #6f9be0;
+  /* The speakers, in the order in which they first speak: one family around the accent, each at least 7 to 1 on a card. */
+  --speaker-1: #c9b8dc;
+  --speaker-2: #9fb0d8;
+  --speaker-3: #d3a9c0;
+  --speaker-4: #8fb6c4;
+  --speaker-5: #b0a0c0;
+  --speaker-6: #d8c6b8;
 
   /* ---- Geometry ---- */
   --r-xs: 4px;
