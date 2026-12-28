@@ -4,7 +4,7 @@ This document explains how to set up and run the regression test suite on a new 
 
 ## What Exists Today
 
-The current test setup is intentionally small and fast. It focuses on high-value regression coverage for pure logic and process contracts.
+About 10,000 automated tests cover logic, process contracts, stored data and the pages. A full run takes minutes on a computer with several processors.
 
 It includes:
 
@@ -139,7 +139,11 @@ Arguments after `--` go to pytest: `npm run test:python -- tests/python/test_x.p
 
 A full run uses up to eight processes (pytest-xdist): not more than the processors, and one for each 1.5 GB of memory. A run with a path, `-n`, `--dist` or `--pdb` takes only what you give it, so `npm run test:python -- -n 0` runs everything in one process. Without pytest-xdist the run says how to install it and uses one process. Tests of one file can run at the same time as each other: a test may not use a fixed port, a fixed path outside `tmp_path`, or a file that another test wrote.
 
-Recursive Python syntax check (all packages under `backend/`, including `meetings/`, `summaries/`, `diarization/`, `common/`):
+A single recorder or capture file can take minutes in one process. Give it several, not more than the processors: `npm run test:python -- tests/python/test_x.py -n 8`.
+
+**Read the skipped tests.** A test that lacks a tool skips itself and the run stays green. Without `ffmpeg` on the `PATH`, the tests that save a real recording skip. `npm run test:python -- -rs` lists the reasons, and `npm run test:js` prints the number at the end. A number that grew means that an area is no longer tested on that system.
+
+Recursive Python syntax check of `backend/`, `scripts/` and `build/`:
 
 ```bash
 npm run test:python-syntax
@@ -269,7 +273,7 @@ When changing IPC, recording, or local AI behavior, run `npm run test:all` and c
 | Compute queue | `runWallClockComputeAction`, `compute-queue-membership.test.js`, transcription/diarization/summary timeouts |
 | First-launch setup and Record prompts | `onboarding-wizard-helpers.test.js`, `record-banner-helpers.test.js`, `downloads-indicator-helpers.test.js`, `cuda-migration-helpers.test.js`, `test_audio_only_capture.py` |
 | Performance behavior | `perf-cold-start.test.js`, `perf-gpu-renderer.test.js`, `test_capture_efficiency.py` |
-| Updates | `pendingUpdateInfo`-only download, `https:` replay validation |
+| Updates | Download only of the update that the last check found, `https:` replay validation |
 | Privacy | `backend/common/sensitive_text.py`, redacted progress and AI error fields |
 | Idle network | `tests/js/network-privacy.test.js` (spellcheck dictionary downloads off for every session, main window `webPreferences`, renderer CSP); packaged idle capture method in `V0_5_QUALIFICATION.md` (`H-16`) |
 
@@ -336,7 +340,7 @@ If the change touches recorder failure handling or process messaging, also compa
 
 Check commands per toolchain — full setup lives in [CONTRIBUTING.md](../../CONTRIBUTING.md):
 
-- JS: `npm test` (regression suite + `node --check` over all `src/**/*.js`)
+- JS: `npm test` (regression suite and the syntax check of `src/`, `scripts/` and `build/`)
 - Python: `npm run test:python`, `npm run test:python-syntax`
 - Everything: `npm run test:all`
 - Device smoke: `python backend/device_manager.py`
@@ -348,6 +352,6 @@ Hardware-dependent paths are covered by manual checklists, not CI: `tests/manual
 
 **Fakes must model the real dependency.** A green suite is not evidence when the test double is shaped more conveniently than the library. The 2026-08-28 Linux pre-merge review found three defects hidden this way — `is_pulse_port_unavailable` matched every `FakePort` and no real `pulsectl.EnumValue`, and no tray test ever decoded an actual image file. When a helper interprets a third-party object or a shipped asset, assert against the real type (`pytest.importorskip`) or the real bytes, not only a hand-written stand-in.
 
-CI runs JS + Python tests, recursive backend `compileall`, JS syntax checks, manifest tests, and packaged-build smoke — **not** full end-to-end with real audio devices. Characterization gates worth knowing about: IPC/compute-queue source scans and facade export snapshots in `tests/js/`, plus recorder stdout contracts in `tests/js/recorder-event-contract.test.js` and `tests/python/test_recorder_event_contract.py`.
+CI runs JS + Python tests, Python and JS syntax checks, manifest tests, and packaged-build smoke — **not** full end-to-end with real audio devices. Characterization gates worth knowing about: IPC/compute-queue source scans and facade export snapshots in `tests/js/`, plus recorder stdout contracts in `tests/js/recorder-event-contract.test.js` and `tests/python/test_recorder_event_contract.py`.
 
 Non-obvious validation targets: transcript JSON shape still matches renderer expectations; complete-cache detection stays aligned across JS and Python; add-on status still covers `notConfigured`, `downloading`, `validating`, `ready`, `error`, `unsupported`; Speakrs uses driver-only CUDA (Turing+ NVIDIA GPU on Windows/Linux, CoreML on macOS) with no Hugging Face token; summary setup cancellation removes partial files **without** deleting a previously valid install.

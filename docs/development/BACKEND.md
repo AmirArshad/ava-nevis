@@ -79,7 +79,7 @@ Python tests:
 npm run test:python
 ```
 
-Syntax checks (recursive under `backend/`, including `meetings/`, `summaries/`, `diarization/`, `common/`):
+Syntax checks of `backend/`, `scripts/` and `build/`:
 
 ```bash
 npm run test:python-syntax
