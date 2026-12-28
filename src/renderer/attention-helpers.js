@@ -157,7 +157,7 @@
     }
     if (kind === 'raw-kept') {
       return row(kind, folderName, 'The original audio of a recording was kept',
-        'The recording was saved once. AvaNevis cannot tell whether its file was moved or deleted, so it keeps this audio and does not save it again.', more);
+        'The recording was saved once, and its original audio is still here. AvaNevis keeps it and does not save it again.', more);
     }
     if (kind === 'unreadable') {
       return row(kind, folderName, 'A recording cannot be read right now',
