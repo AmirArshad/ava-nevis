@@ -171,6 +171,7 @@ test('recording finalization preserves a cleared active tag and resets selection
   const requests = [];
   const messages = [];
   const failures = [];
+  let looks = 0;
   const context = {
     activeRecordingTag: null,
     selectedRecordingTag: 'lecture',
@@ -194,6 +195,7 @@ test('recording finalization preserves a cleared active tag and resets selection
     renderRecordingTagControl() {},
     setTranscriptMessage: (message) => messages.push(message),
     reportFailedRecording: (words, details) => failures.push({ words, details }),
+    lookForRefusedRecording() { looks += 1; },
   };
   vm.createContext(context);
   vm.runInContext(extractTopLevelFunctionSource(source, 'takeRecordingTag'), context);
@@ -206,6 +208,7 @@ test('recording finalization preserves a cleared active tag and resets selection
   assert.equal(failures.length, 1);
   assert.doesNotMatch(failures[0].words, /Could not save/);
   assert.match(failures[0].details, /Could not save/);
+  assert.equal(looks, 1);
   assert.equal(context.selectedRecordingTag, 'lecture');
   await context.transcribeAudio();
   assert.equal(Object.hasOwn(requests[1], 'tag'), false);
