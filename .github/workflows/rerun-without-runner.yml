@@ -1,7 +1,9 @@
-name: Rerun jobs that got no runner
+name: Rerun jobs without a runner
 
 # GitHub gives up on a macOS job when no runner is free for 15 minutes, and the whole run then counts as failed.
-# This starts such jobs again, at most twice, when nothing else failed. GitHub reads this file from the default branch only.
+# The owner's Mac can also drop out in the middle of a job, which GitHub notices after 10 minutes.
+# This starts such jobs again, at most twice, when nothing else failed, and a rerun always uses GitHub's Macs.
+# GitHub reads this file from the default branch only.
 on:
   workflow_run:
     workflows: [ 'CI - Tests & Validation' ]
@@ -18,17 +20,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-    - name: Rerun when every failed job never started
+    - name: Rerun when every failed job had no runner or lost it
       env:
         GH_TOKEN: ${{ github.token }}
         RUN: repos/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}
       run: |
         set -euo pipefail
-        # A job that no runner took has no steps.
-        read -r waiting broken < <(gh api --paginate "$RUN/jobs?filter=latest&per_page=100" | jq -rs '
+        # A job that no runner took has no steps. A job that lost its runner has a step that never ended.
+        read -r lost broken < <(gh api --paginate "$RUN/jobs?filter=latest&per_page=100" | jq -rs '
           [.[].jobs[] | select(.conclusion != "success" and .conclusion != "skipped")]
-          | "\(map(select(.conclusion == "cancelled" and (.steps | length) == 0)) | length) \(map(select(.conclusion != "cancelled" or (.steps | length) > 0)) | length)"')
-        echo "Without a runner: $waiting, failed for another reason: $broken"
-        if [[ "$waiting" -gt 0 && "$broken" -eq 0 ]]; then
+          | map((.conclusion == "cancelled" and (.steps | length) == 0)
+              or (.conclusion == "failure" and any(.steps[]; .status != "completed") and all(.steps[]; .conclusion != "failure")))
+          | "\(map(select(.)) | length) \(map(select(. | not)) | length)"')
+        echo "Without a runner: $lost, failed for another reason: $broken"
+        if [[ "$lost" -gt 0 && "$broken" -eq 0 ]]; then
           gh api --method POST "$RUN/rerun-failed-jobs"
         fi

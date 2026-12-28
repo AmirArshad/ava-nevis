@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const yaml = require('js-yaml');
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -81,6 +82,27 @@ test('no push replaces another one that waits, and a newer push to a pull reques
   assert.deepEqual(run('pull_request', 'refs/pull/7/merge', 'e5'), older);
   assert.equal(older.cancels, 'true');
   assert.notEqual(run('pull_request', 'refs/pull/8/merge', 'd4').group, older.group);
+});
+
+test('only jobs that had no runner or lost it are started again', { skip: spawnSync('jq', ['--version']).status !== 0 && 'needs jq' }, () => {
+  const workflow = yaml.load(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'rerun-without-runner.yml'), 'utf8'));
+  const [, filter] = workflow.jobs.rerun.steps[0].run.match(/jq -rs '([^']+)'/);
+  const count = (...jobs) => {
+    const result = spawnSync('jq', ['-rs', filter], { input: JSON.stringify({ jobs }), encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const step = (status, conclusion = null) => ({ status, conclusion });
+  const passed = { conclusion: 'success', steps: [step('completed', 'success')] };
+  const noRunner = { conclusion: 'cancelled', steps: [] };
+  // What GitHub reported for a job whose runner was killed.
+  const lostRunner = { conclusion: 'failure', steps: [step('completed', 'success'), step('in_progress'), step('pending')] };
+  const testFailure = { conclusion: 'failure', steps: [step('completed', 'failure'), step('completed', 'skipped')] };
+  const failedThenLost = { conclusion: 'failure', steps: [step('completed', 'failure'), step('in_progress')] };
+  const stopped = { conclusion: 'cancelled', steps: [step('completed', 'cancelled')] };
+  assert.equal(count(passed, noRunner, lostRunner), '2 0');
+  assert.equal(count(passed, testFailure, failedThenLost, stopped), '0 3');
+  assert.equal(count(lostRunner, testFailure), '1 1');
 });
 
 test("macOS jobs use the owner's Mac only for the commit it is offered for, and never for a fork or a rerun", () => {
