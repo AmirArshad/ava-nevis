@@ -117,13 +117,14 @@ test('stale staging folders of both engines go, and running set-ups, other names
 });
 
 test('the start of the app runs the clean-up, and not while the app is busy', async (t) => {
-  for (const busy of [false, true]) {
+  for (const { busy, noteIsFolder } of [{ busy: false }, { busy: true }, { busy: false, noteIsFolder: true }]) {
     const { userDataDir } = tempRoot(t);
     const [[dir, backup]] = partsOf(userDataDir);
     writeInstall(backup, 'only copy');
     const gpuResourceActionQueue = createAsyncActionQueue();
     const note = path.join(userDataDir, 'gpu-runtime-repair-recommended.json');
-    write(note, '{}');
+    const written = noteIsFolder ? path.join(note, 'kept.txt') : note;
+    write(written, '{}');
     const { scheduleStaleParakeetStagingCleanup } = createStartupCleanup({
       app: { getPath: () => userDataDir },
       appState: { transcriptionService: { hasActiveDownloadsOrSetup: () => busy, getActiveDownloadsSnapshot: () => [] } },
@@ -133,10 +134,13 @@ test('the start of the app runs the clean-up, and not while the app is busy', as
       isQuitCommitted: () => false,
     });
     t.mock.method(console, 'log', () => {});
+    const warn = t.mock.method(console, 'warn', () => {});
     scheduleStaleParakeetStagingCleanup();
     await gpuResourceActionQueue.drain();
     t.mock.restoreAll();
     assert.equal(fs.existsSync(dir), !busy);
-    assert.equal(fs.existsSync(note), busy, 'the note that a forced quit of an older version left');
+    // The note that a forced quit of an older version left. One that cannot be removed is only logged.
+    assert.equal(fs.existsSync(written), busy || Boolean(noteIsFolder));
+    assert.equal(warn.mock.callCount(), noteIsFolder ? 1 : 0);
   }
 });

@@ -119,8 +119,6 @@ function createStartupCleanup(context) {
         console.log('Speech engine setup cleanup skipped: local AI work or recording is active or the app is quitting. It runs again next start.');
         return;
       }
-      // Up to v0.5.4, a forced quit could write this file. Nothing reads it any more.
-      await fs.promises.rm(path.join(app.getPath('userData'), 'gpu-runtime-repair-recommended.json'), { force: true });
       const { cleanupEngineSetupLeftovers } = require('./transcription/engine-setup-leftovers');
       const report = await cleanupEngineSetupLeftovers({
         userDataDir: app.getPath('userData'),
@@ -137,6 +135,11 @@ function createStartupCleanup(context) {
       if (report.restored.length || report.removed.length || report.refused.length || report.errors.length || report.stopped) {
         console.log('Speech engine setup cleanup:', JSON.stringify(report));
       }
+      // Up to v0.5.4, a forced quit could write this file. Nothing reads it any more.
+      const oldNote = path.join(app.getPath('userData'), 'gpu-runtime-repair-recommended.json');
+      await fs.promises.rm(oldNote, { force: true }).catch((error) => {
+        console.warn('Could not remove the old GPU repair note:', error?.message || error);
+      });
     }).catch((error) => {
       console.warn('Speech engine setup cleanup failed:', error?.message || error);
     });
