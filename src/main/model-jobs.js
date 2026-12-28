@@ -85,8 +85,9 @@ function createModelJobs({
       forget() {
         try {
           fs.rmSync(recordPath(), { force: true });
+          ownRecords.delete(id);
         } catch (_error) {
-          // A record of an ended process matches nothing at the next start.
+          // Keep id in ownRecords while its record may still sit on disk.
         }
       },
     };

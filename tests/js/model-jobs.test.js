@@ -126,6 +126,86 @@ test('the record of a job goes when the job ends, and a job of this session is n
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 
+test('forgotten job IDs are released, failed spawns included, while a live own job and failed deletion stay protected', async (t) => {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  t.mock.method(console, 'warn', () => {});
+  const extractId = (job) => /^avanevis_job=([^:]+):/.exec(job.args[1])[1];
+  let failRemoveFor = null;
+  let blockFirstCheck = true;
+  const ended = [];
+  const blockerId = randomUUID();
+  const jobs = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20,
+    fs: {
+      ...fs,
+      readFileSync(target, ...rest) {
+        if (blockFirstCheck && path.basename(target) === `${blockerId}.json`) {
+          throw Object.assign(new Error('denied'), { code: 'EPERM' });
+        }
+        return fs.readFileSync(target, ...rest);
+      },
+      rmSync(target, options) {
+        if (failRemoveFor && path.basename(target) === `${failRemoveFor}.json`) {
+          throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+        }
+        return fs.rmSync(target, options);
+      },
+    },
+    alive: (pid) => pid === RECORD.pid,
+    end: async (pid) => { ended.push(pid); },
+    readCommand: async () => 'node /some/other/app.js',
+  });
+
+  // Keep one still-live own job active throughout.
+  const live = jobs.open();
+  const liveId = extractId(live);
+  live.remember({ pid: process.pid });
+
+  // Normal open/remember/forget and failed spawn (open/forget without remember) release their IDs.
+  const normal = jobs.open();
+  const normalId = extractId(normal);
+  normal.remember({ pid: RECORD.pid });
+  normal.forget();
+
+  const failedSpawn = jobs.open();
+  const failedSpawnId = extractId(failedSpawn);
+  failedSpawn.forget();
+
+  // Re-plant records for the forgotten IDs: endLeftovers must inspect and remove them
+  // (proving they are no longer pinned in ownRecords), without touching the live own job.
+  for (const id of [normalId, failedSpawnId]) {
+    fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify({ ...RECORD, pid: 99999 }));
+  }
+
+  // A job whose forget() fails to delete its record stays protected in ownRecords.
+  const stuck = jobs.open();
+  const stuckId = extractId(stuck);
+  stuck.remember({ pid: RECORD.pid });
+  failRemoveFor = stuckId;
+  stuck.forget();
+  assert.ok(fs.existsSync(path.join(dir, `${stuckId}.json`)), 'failed rmSync leaves record on disk');
+
+  // Unreadable blocker forces endLeftovers() to reject so the next call re-scans after retry.
+  fs.writeFileSync(path.join(dir, `${blockerId}.json`), JSON.stringify(RECORD));
+  await assert.rejects(jobs.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  assert.deepEqual(ended, []);
+  assert.deepEqual(fs.readdirSync(dir).sort(), [`${blockerId}.json`, `${liveId}.json`, `${stuckId}.json`].sort());
+
+  // Cleanup retry succeeds, deletes the stuck record, and releases its ID from ownRecords.
+  failRemoveFor = null;
+  stuck.forget();
+  assert.ok(!fs.existsSync(path.join(dir, `${stuckId}.json`)));
+  fs.writeFileSync(path.join(dir, `${stuckId}.json`), JSON.stringify({ ...RECORD, pid: 99999 }));
+
+  blockFirstCheck = false;
+  await jobs.endLeftovers();
+  assert.deepEqual(ended, []);
+  assert.deepEqual(fs.readdirSync(dir), [`${liveId}.json`]);
+
+  live.forget();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
 const ID = randomUUID();
 const RECORD = { pid: 4711, spawnedFromMs: 1_000_000, spawnedToMs: 1_000_050 };
 const OURS = `python -X avanevis_job=${ID}:12 -m transcription.qwen3_asr_bootstrap`;
