@@ -45,15 +45,17 @@ function createQuitDuringRecording(context) {
       stopped.savedTag = getChosenTag(stopped.sessionId);
       stopped.save = persistStoppedRecordingForQuit({ ...result, tag: stopped.savedTag }).finally(() => { stopped.save = null; });
     }
-    await stopped.save;
+    const meeting = await stopped.save;
     if (stopped.saved) {
       return;
     }
     stopped.saved = true;
-    markQuitPersistedAudioPath(result.audioPath, stopped.savedTag);
+    // History can give the file another name. The page finds the recording by that one.
+    const audioPath = meeting?.audioPath || result.audioPath;
+    markQuitPersistedAudioPath(result.audioPath, { savedTag: stopped.savedTag, audioPath });
     sendToRenderer('recording-saved-during-quit', {
       sessionId: stopped.sessionId,
-      audioPath: result.audioPath,
+      audioPath,
       duration: result.duration || 0,
       message,
       ...(stopped.savedTag && { savedTag: stopped.savedTag }),

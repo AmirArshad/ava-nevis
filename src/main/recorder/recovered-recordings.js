@@ -73,7 +73,7 @@ function createRecoveredRecordings(context) {
     });
     // The user asked for no transcript, so there is no request to save and nothing to queue.
     if (audioOnly) {
-      return;
+      return savedMeeting;
     }
     const requestSaved = Boolean(
       selection
@@ -105,6 +105,7 @@ function createRecoveredRecordings(context) {
         );
       }
     }
+    return savedMeeting;
   }
 
   function recoveredSelectionKey(item) {

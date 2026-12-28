@@ -258,7 +258,7 @@ function createRecorderService(deps) {
   // Single shared recording lifecycle state — never copy these lets into main.js.
   const recorderState = createRecorderState();
   // Audio paths persisted by quit-cancel recovery; stop IPC should not re-save/transcribe.
-  const quitPersistedAudioPaths = new Map(); // To the tag each was saved with, or null.
+  const quitPersistedAudioPaths = new Map(); // To the tag and the name in History of each.
 
   /** A system notification for a recording event, only when the user is not looking at the window. */
   function notifyWhenAway({ title, body }) {
@@ -401,9 +401,9 @@ function createRecorderService(deps) {
     return true;
   }
 
-  function markQuitPersistedAudioPath(audioPath, tag = null) {
+  function markQuitPersistedAudioPath(audioPath, saved) {
     if (audioPath) {
-      quitPersistedAudioPaths.set(String(audioPath), tag);
+      quitPersistedAudioPaths.set(String(audioPath), saved);
     }
   }
 
@@ -420,10 +420,11 @@ function createRecorderService(deps) {
     if (!quitPersistedAudioPaths.has(key)) {
       return result;
     }
-    const savedTag = quitPersistedAudioPaths.get(key);
+    const { savedTag, audioPath } = quitPersistedAudioPaths.get(key);
     quitPersistedAudioPaths.delete(key);
     return {
       ...result,
+      audioPath,
       alreadyPersistedForQuit: true,
       ...(savedTag && { savedTag }),
     };

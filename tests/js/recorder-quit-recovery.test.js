@@ -717,6 +717,31 @@ test('a save that is tried again takes the tag of that moment, and a stop call t
   assert.deepEqual([stop.value.alreadyPersistedForQuit, stop.value.savedTag], [true, 'lecture']);
 });
 
+test('the page hears the name that History gave the file, from a quit, a stop call that waits and a recorder that ended', async (t) => {
+  const renamed = '/r/meeting_7.opus';
+  const addMeetingToHistory = async (meeting) => ({ id: '7', ...meeting, audioPath: renamed });
+  await t.test('quit', async (t2) => {
+    const { h, quit } = openQuit(t2, { addMeetingToHistory });
+    await h.record();
+    const stop = h.stop();
+    const done = quit();
+    await h.write({ success: true, outputPath: h.audioFile('kept.opus'), duration: 12 });
+    await h.close(0);
+    await done;
+    await flush();
+    assert.equal(h.payloads('recording-saved-during-quit')[0].audioPath, renamed);
+    assert.deepEqual([stop.value.alreadyPersistedForQuit, stop.value.audioPath], [true, renamed]);
+  });
+  await t.test('ended', async (t2) => {
+    const { h } = openQuit(t2, { addMeetingToHistory });
+    await h.record();
+    await h.write({ success: true, outputPath: h.audioFile('ended.opus'), duration: 12 });
+    await h.close(1);
+    await flush();
+    assert.equal(h.payloads('recording-saved-during-quit')[0].audioPath, renamed);
+  });
+});
+
 test('the tag belongs to one recording, also when that one ended by itself', async (t) => {
   const { h, quit } = openQuit(t);
   await h.record();

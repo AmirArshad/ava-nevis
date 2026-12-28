@@ -112,10 +112,11 @@ function createStartExit(context) {
         // A stop that comes from now on has no recorder to ask. It gets the result of this, until the next recording starts.
         const save = Promise.resolve()
           .then(() => persistRecoveredRecordingAfterUnexpectedExit({ ...recovered, tag: savedTag }))
-          .then(() => {
+          .then((meeting) => {
+            const audioPath = meeting?.audioPath || recovered.audioPath;
             sendToRenderer('recording-saved-during-quit', {
               sessionId,
-              audioPath: recovered.audioPath,
+              audioPath,
               duration: recovered.duration || 0,
               message,
               alert: true,
