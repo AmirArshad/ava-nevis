@@ -691,7 +691,8 @@ A cancel of a set-up or a file check of either engine has one code,
 cancel caused.
 
 **What a person reads after a failure (`v0.5.5`).** The page calls the Retry of this
-contract **Retry transcription**; the channel `retry-transcription`, the codes and the DOM IDs
+contract **Retry transcription**, or **Retry** where the button is short (in a row and over a kept
+transcript), and a sentence uses the word of the button; the channel `retry-transcription`, the codes and the DOM IDs
 keep their names. `src/renderer/transcription-error-helpers.js` holds one sentence for every
 code that a job or a set-up can leave on a recording, and for the texts that main stores or
 throws without a code. A sentence says what happened and the next step, names the engine

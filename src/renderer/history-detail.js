@@ -1049,7 +1049,9 @@ async function retryMeetingTranscription() {
     retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
     // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
     if (String(currentMeetingId) !== meetingId) return;
-    const waits = waitsForSecondPress(meetingId, shown, retry, first ? 'Transcribe' : 'Retry transcription');
+    // Over a kept transcript the button is short.
+    const again = document.getElementById('meeting-transcript').dataset.markdown ? 'Retry' : 'Retry transcription';
+    const waits = waitsForSecondPress(meetingId, shown, retry, first ? 'Transcribe' : again);
     applyHistoryRetryButtonState(retryBtn, meeting);
     if (waits) return;
   }

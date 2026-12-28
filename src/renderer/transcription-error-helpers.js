@@ -97,7 +97,7 @@
    */
   const KNOWN_TEXTS = [
     [/^Parakeet ran out of memory\. /, JOB_SENTENCES.PARAKEET_OUT_OF_MEMORY],
-    [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry transcription.'],
+    [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry.'],
     [/^Set up (?:Parakeet v3|Qwen3-ASR) in Settings > Transcription first\./],
     [/^This recording was saved to use a graphics card \(GPU\), /],
     [/\bThis recording was made for /],

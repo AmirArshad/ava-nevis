@@ -538,6 +538,10 @@ test('a processor note that only the check brings is shown first, and a second p
       (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
     ['History, only audio', AUDIO_ONLY,
       (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
+    ['History, over a kept transcript', {}, (view) => {
+      view.set({ currentMeetingId: '7' });
+      view.byId('meeting-transcript').dataset.markdown = 'Kept.';
+    }, pressHistory, historyNote],
     ['Activity', {}, (view) => view.page.renderActivityList(), (view) => view.page.retryActivityTranscription('7'),
       (view) => said(view)],
     ['the export window', finished,
@@ -562,7 +566,10 @@ test('a processor note that only the check brings is shown first, and a second p
       }
       assert.deepEqual(view.retryOptions(), [], label);
       assert.match(shownNote(view), /Runs on your processor \(CPU\)/, label);
-      assert.match(view.logs.at(-1), /^Not started yet\. Runs on your processor .* To start, select (?:Transcribe|Retry transcription)\.$/, label);
+      // Each names its own button.
+      const button = { Activity: 'Retry', 'the export window': 'Retry transcription' }[name] || view.button.textContent.match(/^(?:Transcribe|Retry transcription|Retry)/)[0];
+      assert.match(view.logs.at(-1), /^Not started yet\. Runs on your processor /, label);
+      assert.ok(view.logs.at(-1).endsWith(` To start, select ${button}.`), `${label}: ${view.logs.at(-1)}`);
       if (name.startsWith('History')) assert.equal(view.button.disabled, false, label);
       if (name === 'the export window') assert.equal(view.byId('transcript-export-retranscribe-btn').disabled, false, label);
       void press(view);

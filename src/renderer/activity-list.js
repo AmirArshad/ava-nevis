@@ -602,7 +602,7 @@ async function retryActivityTranscription(meetingId) {
     const shown = retry;
     await checkRetryEngines(retry.uncheckedEngines);
     retry = getMeetingRetry(findMeetingById(id) || meeting);
-    if (waitsForSecondPress(id, shown, retry, first ? 'Transcribe' : 'Retry transcription')) return;
+    if (waitsForSecondPress(id, shown, retry, first ? 'Transcribe' : 'Retry')) return;
   }
   if (retry && !retry.available) {
     reportUnavailableTranscription(retry.reason, meeting.title);

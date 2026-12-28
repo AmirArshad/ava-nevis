@@ -240,6 +240,6 @@ test('the stored text about names that changed during the run is shown with the 
   assert.equal(TRANSCRIPT_CHANGED, 'TRANSCRIPT_CHANGED_DURING_ATTEMPT');
   const view = describeTranscriptionError(createTranscriptChangedError().message);
   assert.deepEqual([view.message, view.details], [
-    'Transcription failed. Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry transcription.', '',
+    'Transcription failed. Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry.', '',
   ]);
 });
