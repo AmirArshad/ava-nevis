@@ -149,7 +149,7 @@ test('startup loads the language preference once, migrating an unsupported langu
   );
 });
 
-test('renderTranscriptionEngineSettings shows engine status, adapter and storage without an engine switch (H-2)', () => {
+test('renderTranscriptionEngineSettings shows engine status, adapter and storage (H-2)', () => {
   const ids = [
     'parakeet-engine-row', 'parakeet-status-badge', 'parakeet-status-text', 'parakeet-active-warning',
     'parakeet-runs-on', 'parakeet-storage-used', 'parakeet-setup-btn', 'parakeet-repair-btn',
@@ -215,7 +215,6 @@ test('renderTranscriptionEngineSettings shows engine status, adapter and storage
     }
     if (scenario.setupLabel) assert.equal(nodes.get('parakeet-setup-btn').textContent, scenario.setupLabel);
   }
-  assert.doesNotMatch(source, /use-parakeet-engine-toggle|whisper/i);
 });
 
 test('History Retry is hidden with a plain reason when Parakeet v3 cannot transcribe the saved language (H-2)', () => {
@@ -241,12 +240,6 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
     assert.equal(button.style.display, display, JSON.stringify(meeting));
     assert.equal(button.textContent, 'Retry transcription');
   }
-
-  assert.match(extractBalancedSource(appSource, 'function getRetryNotice('), /Can’t transcribe this recording\. \$\{retry\.reason\}/);
-  // The generated "awaiting" placeholder stays hidden for any pending recording,
-  // including one Parakeet v3 cannot transcribe.
-  assert.match(extractBalancedSource(appSource, 'function drawMeetingDetails('), /if \(hasMeetingTranscript\(fullMeeting\)\)/);
-  assert.doesNotMatch(appSource, /retry-whisper-transcription-btn|whisper-retry-modal|buildWhisperRetryOptions/);
 });
 
 test('Store-mode Parakeet status copy and removal confirmation omit runtime downloads', async () => {
@@ -327,7 +320,6 @@ test('Store-mode Parakeet status copy and removal confirmation omit runtime down
   assert.equal(directNodes.get('parakeet-status-text').textContent, 'Download the Parakeet v3 model and runtime to use it on this device.');
   await directCtx.removeParakeetEngine();
   assert.equal(directPrompts[0], "Remove Parakeet v3 and its GPU runtime from this device? Your recordings and transcripts will be kept. Parakeet v3 can't transcribe new recordings until you download the model again.");
-  assert.doesNotMatch(directPrompts[0], /Whisper/);
 });
 
 test('getCachedDistributionMode does not cache direct fallback on IPC rejection and preserves missing-API fallback', async () => {
@@ -383,7 +375,6 @@ test('getCachedDistributionMode does not cache direct fallback on IPC rejection 
 
 test('Decision T2 UI copy makes clear Parakeet v3 auto-detects spoken language and choosing a language only labels the recording', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
-  assert.doesNotMatch(html, /can detect the language automatically/i);
   assert.match(html, /Parakeet v3 transcribes audio on this device\. It knows 25 European languages and finds the spoken one by itself\./);
   assert.match(html, /Parakeet v3 finds the spoken language by itself\./);
   assert.match(html, /Parakeet v3 finds the spoken language by itself\. Record uses the same choice\./);
@@ -486,14 +477,6 @@ test('refreshTranscriptionEngineStatus ignores stale out-of-order IPC responses'
   resolvers[0].resolve({ status: 'not-installed', adapterId: 'parakeet-onnx-linux-cuda-v1', device: 'cuda' });
   await first;
   assert.equal(ctx.parakeetEngineStatus.adapterId, 'parakeet-onnx-linux-cpu-v1', 'stale response must not overwrite newer adapter status');
-});
-
-test('Subtitle export modal disables Re-transcribe for unsupported-language recordings', () => {
-  const exportDialogSrc = extractBalancedSource(appSource, 'function getTranscriptExportConfig(');
-  const retranscribeSrc = extractBalancedSource(appSource, 'async function retranscribeMeetingForCaptions(');
-  assert.match(exportDialogSrc, /getMeetingRetry\(meeting\)/);
-  assert.match(exportDialogSrc, /config\.canRetranscribe = false/);
-  assert.match(retranscribeSrc, /getMeetingRetry\(contextMeeting\)/);
 });
 
 test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and describes the device', () => {

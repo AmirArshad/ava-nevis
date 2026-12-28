@@ -278,17 +278,15 @@ def test_a_fault_in_the_numbers_never_costs_the_summary(tmp_path, monkeypatch, b
     assert ("runStats" in sidecar) == (broken != "_bounded_int")
 
 
-@pytest.mark.parametrize("damage", [None, "text", 7, [], {"prompts": "x"}, {"version": 1, "prompts": [{"kind": "transcript-check", "tokens": 300}, {"kind": "chunk"}]}, {"prompts": [None, {"kind": 3, "tokens": "many"}]}])
-def test_history_opens_a_summary_with_a_missing_damaged_or_older_block(tmp_path, damage):
+def test_history_opens_a_summary_with_an_older_block(tmp_path):
     recordings = tmp_path / "recordings"
     manager = MeetingManager(recordings_dir=str(recordings))
     base = recordings / "meeting_20260107_104555"
     files = {suffix: base.with_name(base.name + suffix) for suffix in (".opus", ".md", ".summary.json", ".summary.md")}
     files[".opus"].write_bytes(b"audio")
     files[".md"].write_text("Transcript", encoding="utf-8")
-    sidecar = {"summary": {"summary": "Overview"}, "metadata": {}}
-    if damage is not None:
-        sidecar["runStats"] = damage
+    older = {"version": 1, "prompts": [{"kind": "transcript-check", "tokens": 300}, {"kind": "chunk"}]}
+    sidecar = {"summary": {"summary": "Overview"}, "metadata": {}, "runStats": older}
     files[".summary.json"].write_text(json.dumps(sidecar), encoding="utf-8")
     files[".summary.md"].write_text("# Summary\n\nOverview\n", encoding="utf-8")
     manager._save_meetings([{

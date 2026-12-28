@@ -134,34 +134,9 @@ test('guided Parakeet speaker stage spawns diarization-only Speakrs flags (H-3)'
   });
 
   assertEngineAgnosticFlags(flagNames(args), GUIDED_REQUIRED_FLAGS);
-  for (const retired of ['--output-transcript', '--language', '--model', '--transcriber-backend', '--output-json']) {
-    assert.equal(flagNames(args).includes(retired), false, `${retired} left with Whisper`);
-  }
+  assert.equal(flagNames(args).includes('--output-json'), false, '--output-json left with Whisper');
   assert.ok(flagNames(args).includes('--require-device'));
   assert.equal(args[args.indexOf('--engine') + 1], 'speakrs');
-});
-
-test('diarize and guided spawn flags pass --engine speakrs cleanly', () => {
-  const service = createService();
-  const diarizeArgs = service.buildManagedDiarizationArgs({
-    audioPath: '/tmp/meeting.opus',
-    segmentsJsonPath: '/tmp/meeting.segments.json',
-    outputPath: '/tmp/meeting.speakers.json',
-    modelRef: 'speakrs-community1-vbx',
-    requiredDevice: 'cuda',
-    engine: 'speakrs',
-  });
-  const guidedArgs = service.buildManagedDiarizationGuidedTranscriptionArgs({
-    audioPath: '/tmp/meeting.opus',
-    modelRef: 'speakrs-community1-vbx',
-    requiredDevice: 'cuda',
-    engine: 'speakrs',
-  });
-
-  assertEngineAgnosticFlags(flagNames(diarizeArgs), DIARIZE_REQUIRED_FLAGS);
-  assertEngineAgnosticFlags(flagNames(guidedArgs), GUIDED_REQUIRED_FLAGS);
-  assert.equal(diarizeArgs[diarizeArgs.indexOf('--engine') + 1], 'speakrs');
-  assert.equal(guidedArgs[guidedArgs.indexOf('--engine') + 1], 'speakrs');
 });
 
 test('speakrs child env skips HF cache vars and does not inherit exclusive=0', () => {

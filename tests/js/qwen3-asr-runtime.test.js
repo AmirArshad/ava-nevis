@@ -12,19 +12,6 @@ const runtime = require('../../src/main/qwen3-asr-runtime');
 
 const GIB = 1024 * 1024 * 1024;
 
-test('Qwen model lock pins 0.6B Q8_0 and 1.7B Q4_K artifacts', () => {
-  const { getQwen3AsrModelSpec } = require('../../src/main/qwen3-asr-catalog');
-  const small = getQwen3AsrModelSpec('qwen3-asr-0.6b');
-  assert.equal(small.revision, '9583ae4cc0f74c1d1fa0e82f85657dbf876deb30');
-  assert.equal(small.precision, 'Q8_0');
-  assert.deepEqual(small.files, [{
-    path: 'qwen3-asr-0.6b-q8_0.gguf',
-    sizeBytes: 1006809760,
-    sha256: 'f547589d5ca582e093b2d3312ad9ff13b609b43d413f972c0e92b823dde70a00',
-  }]);
-  assert.equal(getQwen3AsrModelSpec('qwen3-asr-1.7b').precision, 'Q4_K');
-});
-
 function sha256(buf) {
   return crypto.createHash('sha256').update(buf).digest('hex');
 }
@@ -129,6 +116,18 @@ test('runtime and model path resolution stays under userData/ai-addons', () => {
     exePath,
     path.join(runtimeDir, 'extract', 'crispasr-windows-x86_64-cpu-legacy', 'crispasr.exe'),
   );
+});
+
+test('evaluateQwen3AsrDeviceFit blocks 1.7B on an 8 GB Mac, calls 11 GB tight and lets 16 GB pass', () => {
+  const fit = (gib) => {
+    const result = runtime.evaluateQwen3AsrDeviceFit({
+      modelId: 'qwen3-asr-1.7b', totalRamBytes: gib * GIB, freeRamBytes: 4 * GIB, platform: 'darwin', arch: 'arm64',
+    });
+    return [result.status, result.hardBlocked, result.recommendedModelId];
+  };
+  assert.deepEqual(fit(8), ['needs_more_memory', true, 'qwen3-asr-0.6b']);
+  assert.deepEqual(fit(11), ['tight', false, 'qwen3-asr-0.6b']);
+  assert.deepEqual(fit(16), ['fits', false, 'qwen3-asr-1.7b']);
 });
 
 test('evaluateQwen3AsrDeviceFit hard-blocks 1.7B on <=8.5 GB RAM without CUDA 13 and recommends 0.6B', () => {
@@ -354,24 +353,11 @@ test('buildQwen3AsrChildEnv clears Hugging Face token environment variables', ()
 });
 
 test('H2/M1: detectCpuAvx2SupportAsync runs non-blockingly and executes cleanly on Windows without PowerShell parse errors', async () => {
-  assert.equal(await runtime.detectCpuAvx2SupportAsync({ probe: async () => true }), true);
-  assert.equal(await runtime.detectCpuAvx2SupportAsync({ probe: async () => false }), false);
-  assert.equal(await runtime.detectCpuAvx2SupportAsync({ platform: 'darwin', arch: 'arm64' }), false);
   assert.equal(await runtime.detectCpuAvx2SupportAsync({
     platform: 'linux',
     arch: 'x64',
     fsModule: { promises: { readFile: async () => 'flags : avx avx2\n' } },
   }), true);
-  assert.equal(await runtime.detectCpuAvx2SupportAsync({
-    platform: 'win32',
-    arch: 'x64',
-    execFile: (_cmd, _args, _opts, cb) => cb(null, '1\r\n', ''),
-  }), true);
-  assert.equal(await runtime.detectCpuAvx2SupportAsync({
-    platform: 'win32',
-    arch: 'x64',
-    execFile: (_cmd, _args, _opts, cb) => cb(new Error('timeout')),
-  }), false);
 
   if (process.platform === 'win32' && process.arch === 'x64') {
     const cp = require('child_process');

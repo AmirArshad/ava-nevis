@@ -112,7 +112,7 @@ test('recording selection is always Parakeet and does not change with later Sett
   );
 });
 
-test('a retry carries a selection only when the retry rule gives one, and no Whisper retry builder remains (H-2)', () => {
+test('a retry carries a selection only when the retry rule gives one (H-2)', () => {
   const { buildOrdinaryRetryOptions } = requireHelpers();
 
   assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', {
@@ -122,7 +122,6 @@ test('a retry carries a selection only when the retry rule gives one, and no Whi
   assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', { selection: transcriptionSelection }), { meetingId: 'meeting-1', transcriptionSelection });
   assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', { selection: null }), { meetingId: 'meeting-1' });
   assert.deepEqual(buildOrdinaryRetryOptions('meeting-1', null, 'stamp'), { meetingId: 'meeting-1', replacementStamp: 'stamp' });
-  assert.equal(requireHelpers().buildWhisperRetryOptions, undefined);
 });
 
 test('setup cancellation targets only its operation ID', () => {
@@ -145,7 +144,6 @@ test('Parakeet settings view covers all documented setup and removal states', ()
     const view = buildParakeetSettingsView({ status });
     assert.equal(view.state, expectedState);
     assert.deepEqual(view.actions, expectedActions, expectedState);
-    assert.ok(!view.actions.some((action) => /whisper|use-/.test(action)), `${expectedState} has no engine switch`);
     assert.equal(view.activeUnavailable, !['checking', 'ready'].includes(expectedState), expectedState);
   }
 
@@ -198,7 +196,7 @@ test('download, verification, validation wait, validation, and removal expose th
   assert.equal(validating.activeUnavailable, false);
 });
 
-test('settings view reports the adapter in use and Parakeet storage, with no engine switch (H-2)', () => {
+test('settings view reports the adapter in use and Parakeet storage (H-2)', () => {
   const { buildParakeetSettingsView } = requireHelpers();
   const formatBytes = (bytes) => `${bytes} B`;
   const cases = [
@@ -214,14 +212,7 @@ test('settings view reports the adapter in use and Parakeet storage, with no eng
     const view = buildParakeetSettingsView({ status, formatBytes });
     assert.equal(view.runsOn, runsOn, status.status);
     assert.equal(view.storageText, storageText, status.status);
-    assert.equal(view.activeEngine, undefined);
   }
-  const afterRemoval = buildParakeetSettingsView({ status: { status: 'not-installed' } });
-  assert.equal(afterRemoval.activeUnavailable, true);
-  assert.deepEqual(afterRemoval.actions, ['setup']);
-  const unavailable = buildParakeetSettingsView({ status: { status: 'device-unavailable', installed: true } });
-  assert.equal(unavailable.activeUnavailable, true);
-  assert.deepEqual(unavailable.actions, ['recheck', 'repair', 'remove']);
 });
 
 test('buildParakeetSettingsView switches copy to model-only in Store mode while preserving Direct-mode strings', () => {

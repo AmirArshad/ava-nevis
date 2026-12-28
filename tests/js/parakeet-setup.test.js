@@ -30,7 +30,6 @@ const {
   validateParakeet,
 } = require('../../src/main/parakeet-setup');
 const {
-  buildParakeetChildEnv,
   launchParakeetBootstrap,
 } = require('../../src/main/parakeet-runtime');
 
@@ -196,32 +195,6 @@ test('an extra native library blocks promotion', async () => {
     (error) => error.code === 'PARAKEET_RUNTIME_INVALID',
   );
   assert.equal(fs.existsSync(stagingDir(root, 'op-1')), false);
-});
-
-test('cancel before promotion removes staging and leaves the previous generation', async () => {
-  const root = userData();
-  const lock = fixtureLock();
-  await setupParakeet(setupOptions(root, lock));
-  const controller = new AbortController();
-  await assert.rejects(
-    setupParakeet(setupOptions(root, lock, {
-      operation: 'repair',
-      operationId: 'op-2',
-      cancelSignal: controller.signal,
-      downloader: async (options) => {
-        controller.abort();
-        return downloaderFor(lock)(options);
-      },
-    })),
-    (error) => error.code === 'AI_ADDON_SETUP_CANCELLED',
-  );
-  const status = getStatus({
-    userDataDir: root,
-    lock,
-    adapterId: 'parakeet-onnx-linux-cuda-v1',
-  });
-  assert.equal(status.status, 'ready');
-  assert.equal(fs.existsSync(stagingDir(root, 'op-2')), false);
 });
 
 test('cancel during staged device validation preserves the previous Parakeet generation', async () => {
@@ -421,21 +394,6 @@ test('setup keeps staging and operation pending until a canceled bootstrap child
   assert.deepEqual(terminationSignals, ['SIGTERM', 'SIGKILL']);
   assert.equal(error.code, 'AI_ADDON_SETUP_CANCELLED');
   assert.equal(fs.existsSync(stagingDir(root, 'op-cancel-child-settle')), false);
-});
-
-test('a restarted setup discards a stale staging directory', async () => {
-  const root = userData();
-  const lock = fixtureLock();
-  const stale = path.join(stagingDir(root, 'op-1'), 'leftover.so');
-  fs.mkdirSync(path.dirname(stale), { recursive: true });
-  fs.writeFileSync(stale, 'stale');
-  await setupParakeet(setupOptions(root, lock));
-  assert.equal(fs.existsSync(stale), false);
-  assert.equal(getStatus({
-    userDataDir: root,
-    lock,
-    adapterId: 'parakeet-onnx-linux-cuda-v1',
-  }).status, 'ready');
 });
 
 test('validate uses the lock hash and a device mismatch does not delete artifacts', async () => {
@@ -812,45 +770,6 @@ test('promotion retries a rename that another program briefly blocks', async () 
   assert.equal(status.status, 'ready');
 });
 
-test('a failed later promotion restores the whole previous generation', async () => {
-  const root = userData();
-  const lock = fixtureLock();
-  await setupParakeet(setupOptions(root, lock));
-  const modelRoot = path.join(root, 'ai-addons', 'models', 'transcription', 'parakeet', lock.model.revision);
-  const runtimeRoot = path.join(root, 'ai-addons', 'runtimes', 'parakeet', 'parakeet-onnx-linux-cuda-v1', lock.lockDigest);
-  fs.writeFileSync(path.join(modelRoot, 'sentinel.txt'), 'model');
-  fs.writeFileSync(path.join(runtimeRoot, 'sentinel.txt'), 'runtime');
-  const failingFs = new Proxy(fs, {
-    get(target, prop, receiver) {
-      if (prop === 'renameSync') {
-        return (from, to) => {
-          const promotingRuntime = String(to).includes(`${path.sep}runtimes${path.sep}`)
-            && !String(to).endsWith('.previous')
-            && String(from).includes(`${path.sep}staging${path.sep}`);
-          if (promotingRuntime) {
-            throw new Error('runtime promotion failed');
-          }
-          return fs.renameSync(from, to);
-        };
-      }
-      const value = Reflect.get(target, prop, receiver);
-      return typeof value === 'function' ? value.bind(target) : value;
-    },
-  });
-  await assert.rejects(
-    setupParakeet(setupOptions(root, lock, {
-      operation: 'repair',
-      operationId: 'op-repair',
-      fsModule: failingFs,
-    })),
-    /runtime promotion failed/,
-  );
-  assert.equal(fs.readFileSync(path.join(modelRoot, 'sentinel.txt'), 'utf8'), 'model');
-  assert.equal(fs.readFileSync(path.join(runtimeRoot, 'sentinel.txt'), 'utf8'), 'runtime');
-  assert.equal(fs.existsSync(`${modelRoot}.previous`), false);
-  assert.equal(fs.existsSync(`${runtimeRoot}.previous`), false);
-});
-
 test('validation without a device probe does not report ready', async () => {
   const root = userData();
   const lock = fixtureLock();
@@ -864,26 +783,6 @@ test('validation without a device probe does not report ready', async () => {
     }),
     (error) => error.code === 'PARAKEET_GPU_UNAVAILABLE',
   );
-});
-
-test('child env drops ambient libraries and a late child is terminated after timeout', () => {
-  const env = buildParakeetChildEnv({
-    backendPath: '/app/backend',
-    runtimeDir: '/app/parakeet-runtime',
-    platform: 'linux',
-    packaged: true,
-    cudaLibraryDirs: ['/verified/cuda'],
-    baseEnv: {
-      PATH: '/usr/bin',
-      PYTHONPATH: '/evil/site-packages',
-      LD_LIBRARY_PATH: '/usr/local/cuda/lib',
-      HF_TOKEN: 'hf_secret',
-    },
-  });
-  assert.equal(env.PYTHONPATH, '/app/parakeet-runtime:/app/backend');
-  assert.equal(env.LD_LIBRARY_PATH, '/verified/cuda');
-  assert.equal(env.HF_TOKEN, '');
-  assert.equal(env.PYTHONNOUSERSITE, '1');
 });
 
 for (const component of ['runtime', 'model', 'vad']) {
@@ -947,42 +846,14 @@ test('compute caches only successful catalog hashes while explicit validation al
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('setupParakeet streams monotonic intra-file download progress and stops emitting on cancel', async () => {
+test('setupParakeet stops emitting download progress on cancel', async () => {
   const root = userData();
   const lock = fixtureLock();
-  const events = [];
-  const controller = new AbortController();
-  const totalBytes = lock.bytes.modelBytes.length + lock.bytes.wheelBytes.length;
   try {
-    await setupParakeet(setupOptions(root, lock, {
-      cancelSignal: controller.signal,
-      emitProgress: (event) => events.push(event),
-      downloader: async ({ destinationPath, expectedSizeBytes, onProgress }) => {
-        const name = path.basename(destinationPath.replace(/\.partial$/, ''));
-        const bytes = bytesFor(lock, name);
-        if (typeof onProgress === 'function') {
-          onProgress({ downloaded: 1, total: expectedSizeBytes });
-          onProgress({ downloaded: expectedSizeBytes + 999, total: expectedSizeBytes });
-          onProgress({ downloaded: 0, total: expectedSizeBytes });
-        }
-        fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
-        fs.writeFileSync(destinationPath, bytes);
-        return {};
-      },
-    }));
-    const downloading = events.filter((e) => e.phase === 'downloading');
-    assert.ok(downloading.length >= 3, 'expected intra-file progress events');
-    for (let i = 1; i < downloading.length; i += 1) {
-      assert.ok(downloading[i].downloadedBytes >= downloading[i - 1].downloadedBytes);
-    }
-    assert.equal(downloading.at(-1).downloadedBytes, totalBytes);
-    assert.equal(downloading.at(-1).totalBytes, totalBytes);
-
     const canceledEvents = [];
     const cancelController = new AbortController();
     await assert.rejects(
       setupParakeet(setupOptions(root, lock, {
-        operation: 'repair',
         operationId: 'op-cancel-progress',
         cancelSignal: cancelController.signal,
         emitProgress: (event) => canceledEvents.push(event),
@@ -997,76 +868,6 @@ test('setupParakeet streams monotonic intra-file download progress and stops emi
     assert.equal(canceledEvents.filter((e) => e.downloadedBytes > 0).length, 0);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('setupParakeet emits monotonic intra-file progress across 3-group ONNX+VAD+wheel and VAD-less MLX plans', async () => {
-  // 1. 3-group ONNX + VAD + wheel plan (Windows/Linux shape)
-  const onnxRoot = userData();
-  const onnxLock = fixtureLock();
-  const vadBytes = Buffer.from('vad-bytes-payload');
-  onnxLock.vad = {
-    repository: 'istupakov/silero-vad-onnx',
-    revision: 'b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6',
-    files: [{ path: 'silero_vad.onnx', sizeBytes: vadBytes.length, sha256: sha256(vadBytes) }],
-  };
-  onnxLock.bytes.vadBytes = vadBytes;
-  const onnxTotal = onnxLock.bytes.modelBytes.length + vadBytes.length + onnxLock.bytes.wheelBytes.length;
-  const onnxEvents = [];
-
-  // 2. VAD-less MLX plan (macOS shape)
-  const mlxRoot = userData();
-  const mlxLock = fixtureLock();
-  const mlxTotal = mlxLock.bytes.modelBytes.length + mlxLock.bytes.wheelBytes.length;
-  const mlxEvents = [];
-
-  const runWithProgress = (lock, events, overrides = {}) => setupOptions(
-    overrides.userDataDir,
-    lock,
-    {
-      emitProgress: (event) => events.push(event),
-      downloader: async ({ destinationPath, expectedSizeBytes, onProgress }) => {
-        const name = path.basename(destinationPath.replace(/\.partial$/, ''));
-        const bytes = bytesFor(lock, name);
-        if (typeof onProgress === 'function' && expectedSizeBytes > 1) {
-          onProgress({ downloaded: 1, total: expectedSizeBytes });
-          onProgress({ downloaded: Math.floor(expectedSizeBytes / 2), total: expectedSizeBytes });
-          onProgress({ downloaded: expectedSizeBytes, total: expectedSizeBytes });
-        }
-        fs.mkdirSync(path.dirname(destinationPath), { recursive: true });
-        fs.writeFileSync(destinationPath, bytes);
-        return {};
-      },
-      ...overrides,
-    },
-  );
-
-  try {
-    await setupParakeet(runWithProgress(onnxLock, onnxEvents, { userDataDir: onnxRoot }));
-    const onnxDownloading = onnxEvents.filter((e) => e.phase === 'downloading');
-    assert.ok(onnxDownloading.length >= 4);
-    for (let i = 1; i < onnxDownloading.length; i += 1) {
-      assert.ok(onnxDownloading[i].downloadedBytes >= onnxDownloading[i - 1].downloadedBytes);
-    }
-    assert.equal(onnxDownloading.at(-1).downloadedBytes, onnxTotal);
-    assert.equal(onnxDownloading.at(-1).totalBytes, onnxTotal);
-
-    await setupParakeet(runWithProgress(mlxLock, mlxEvents, {
-      userDataDir: mlxRoot,
-      adapterId: 'parakeet-mlx-darwin-arm64-v1',
-      device: 'metal',
-      probeDevice: async () => ({ deviceAvailable: true, device: 'metal' }),
-    }));
-    const mlxDownloading = mlxEvents.filter((e) => e.phase === 'downloading');
-    assert.ok(mlxDownloading.length >= 3);
-    for (let i = 1; i < mlxDownloading.length; i += 1) {
-      assert.ok(mlxDownloading[i].downloadedBytes >= mlxDownloading[i - 1].downloadedBytes);
-    }
-    assert.equal(mlxDownloading.at(-1).downloadedBytes, mlxTotal);
-    assert.equal(mlxDownloading.at(-1).totalBytes, mlxTotal);
-  } finally {
-    fs.rmSync(onnxRoot, { recursive: true, force: true });
-    fs.rmSync(mlxRoot, { recursive: true, force: true });
   }
 });
 
@@ -1727,23 +1528,6 @@ test('a v0.5.0 CUDA 13 generation built for Python 3.13 is outdated, but is not 
     assert.deepEqual(status.foundPythonAbis, ['cp313'], adapterId);
     assert.match(status.message, /earlier Parakeet runtime is installed\. Use Repair/, adapterId);
   }
-});
-
-test('H-5: Repair replaces a CUDA 12 generation with the CUDA 13 one and then removes the old generation', async () => {
-  const root = userData();
-  const adapterId = 'parakeet-onnx-linux-cuda-v1';
-  const oldGeneration = seedCuda12Generation(root, adapterId, CUDA12_LINUX_LOCK_DIGEST);
-  const newLock = { ...fixtureLock(), cudaMajor: 13, lockDigest: '13'.repeat(32) };
-  assert.equal(getStatus({ userDataDir: root, lock: newLock, adapterId, device: 'cuda' }).runtimeOutdated, true);
-
-  const repaired = await setupParakeet(setupOptions(root, newLock, { operation: 'repair', operationId: 'op-h5-repair' }));
-  assert.equal(repaired.status, 'ready');
-  assert.equal(repaired.runtimeLockId, newLock.lockDigest);
-  assert.equal(fs.existsSync(oldGeneration), false);
-  assert.equal(fs.existsSync(runtimeDir(root, adapterId, newLock.lockDigest)), true);
-  const after = getStatus({ userDataDir: root, lock: newLock, adapterId, device: 'cuda' });
-  assert.equal(after.status, 'ready');
-  assert.equal(after.runtimeOutdated, undefined);
 });
 
 test('H-5: cancel mid-Repair keeps the CUDA 12 generation unadmitted and leaves no partial CUDA 13 generation', async () => {

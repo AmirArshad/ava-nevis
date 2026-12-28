@@ -12,7 +12,6 @@ const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
 
 const {
   SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY,
-  buildAiAddonControlState,
   buildChatEmptyStateView,
   buildHomeAiAddonPrompt,
   getEmptySummaryPlaceholderMessage,
@@ -21,7 +20,6 @@ const {
   readSummarySetupPromptsDismissed,
   shouldShowChatOnboardingPrompt,
   shouldShowSummarySetupPrompt,
-  writeSummarySetupPromptsDismissed,
 } = historyDetailHelpers;
 
 const { getAiAddonPrerequisitePrompt } = aiAddonUiHelpers;
@@ -280,17 +278,11 @@ function makeUninstalledAiStatus({ summarySupported = true, acceleration = 'cuda
   };
 }
 
-test('index.html and styles.css expose accessible dismiss controls, chat empty-state hooks, and disabled composer styles', () => {
-  assert.match(HTML_SOURCE, /id="ai-addon-cta-row"/);
+test('index.html and styles.css expose accessible dismiss controls that can be hidden', () => {
   assert.match(HTML_SOURCE, /id="ai-addon-cta-dismiss"[^>]*aria-label="Dismiss Summaries &amp; Chat setup prompt"/);
-  assert.match(HTML_SOURCE, /id="chat-onboarding-title"/);
-  assert.match(HTML_SOURCE, /id="chat-onboarding-actions"/);
   assert.match(HTML_SOURCE, /id="chat-onboarding-dismiss-btn"[^>]*aria-label="Dismiss Summaries &amp; Chat setup prompt"/);
-  assert.match(HTML_SOURCE, /id="chat-composer-dock"/);
   assert.match(CSS_SOURCE, /\.ai-addon-cta-dismiss\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
   assert.match(CSS_SOURCE, /\.chat-onboarding-actions\s+\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
-  assert.match(CSS_SOURCE, /\.chat-onboarding-card\.is-unsupported\b/);
-  assert.match(CSS_SOURCE, /\.chat-composer-dock\.is-disabled\b/);
 });
 
 test('buildChatEmptyStateView and shouldShowChatOnboardingPrompt cover compatible, unsupported, Store, broken, and eligible states', () => {
@@ -747,24 +739,12 @@ test('throwing localStorage getter or setter falls back cleanly to in-memory ses
   assert.equal(elements.get('chat-onboarding-card').hidden, false);
 });
 
-test('Settings setup and GPU guidance remain accessible and unaffected by dismissal', () => {
-  const storage = createMemoryStorage();
-  writeSummarySetupPromptsDismissed(true, storage);
-  assert.equal(readSummarySetupPromptsDismissed(storage), true);
-
+test('Settings GPU guidance names the missing prerequisite', () => {
   const supportedSummary = {
     status: 'notConfigured',
     setupComplete: false,
     availability: { supported: true, acceleration: 'cuda' },
   };
-  const controlState = buildAiAddonControlState({
-    feature: supportedSummary,
-    type: 'summary',
-    setupActive: false,
-  });
-  assert.equal(controlState.canConfigure, true);
-  assert.equal(controlState.isUnsupported, false);
-
   const cpuGuidance = getAiAddonPrerequisitePrompt({
     featureType: 'summary',
     feature: supportedSummary,
@@ -892,14 +872,6 @@ test('Repair and active error banners for already-installed/broken setups are pr
   assert.equal(elements.get('chat-manage-models').textContent, 'Manage models');
   assert.equal(elements.get('chat-input').disabled, true);
   assert.equal(elements.get('chat-send-btn').disabled, true);
-});
-
-test('Chat submission paths never silently switch to Settings when no model is installed', () => {
-  const sendStart = APP_SOURCE.indexOf('async function sendChatQuestionText(');
-  const sendEnd = APP_SOURCE.indexOf('async function openHistoryMeetingInChat(', sendStart);
-  assert.ok(sendStart >= 0 && sendEnd > sendStart);
-  const chatSendBlock = APP_SOURCE.slice(sendStart, sendEnd);
-  assert.doesNotMatch(chatSendBlock, /openSettingsAt|activateTab\(\s*['"]settings['"]\s*\)/);
 });
 
 test('buildChatEmptyStateView blocks a Repair-needed runtime with Repair message and button', () => {

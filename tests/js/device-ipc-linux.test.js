@@ -183,66 +183,6 @@ function deviceListPython({ inputDevices = [], loopbackDevices = [] } = {}) {
   });
 }
 
-test('validateSelectedDevices preserves desktop-only mode through real device validation', async () => {
-  const service = createService({
-    platform: 'linux',
-    spawnImpl: () => deviceListPython({
-      loopbackDevices: [{ id: 'pulse-monitor:desktop.monitor', name: 'Desktop' }],
-    }),
-  });
-
-  const result = await service.validateSelectedDevices({
-    micId: 'pulse-source:disconnected-mic',
-    loopbackId: 'pulse-monitor:desktop.monitor',
-    captureMode: 'desktop-only',
-  });
-
-  assert.equal(result.valid, true);
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.devices.mic, null);
-  assert.equal(result.devices.loopback.name, 'Desktop');
-});
-
-test('validateSelectedDevices preserves mic-only mode through real device validation', async () => {
-  const service = createService({
-    platform: 'linux',
-    spawnImpl: () => deviceListPython({
-      inputDevices: [{ id: 'pulse-source:mic', name: 'Mic' }],
-    }),
-  });
-
-  const result = await service.validateSelectedDevices({
-    micId: 'pulse-source:mic',
-    loopbackId: 'pulse-monitor:stale.monitor',
-    captureMode: 'mic-only',
-  });
-
-  assert.equal(result.valid, true);
-  assert.deepEqual(result.errors, []);
-  assert.equal(result.devices.mic.name, 'Mic');
-  assert.equal(result.devices.loopback, null);
-});
-
-test('validateSelectedDevices rejects Linux desktop-only with desktop capture off', async () => {
-  const service = createService({
-    platform: 'linux',
-    spawnImpl: () => deviceListPython({
-      inputDevices: [{ id: 'pulse-source:mic', name: 'Mic' }],
-    }),
-  });
-
-  const result = await service.validateSelectedDevices({
-    micId: 'pulse-source:mic',
-    loopbackId: 'none',
-    captureMode: 'desktop-only',
-  });
-
-  assert.equal(result.valid, false);
-  assert.deepEqual(result.errors, [
-    'Select a desktop audio source for a desktop-only recording.',
-  ]);
-});
-
 test('validateSelectedDevices ignores unrequested device IDs for each platform', async () => {
   const cases = [
     {

@@ -23,14 +23,6 @@ const track = (bytesPerSecond, seconds = 0, extra = {}) => ({ bytesPerSecond, wr
 const wholeRecording = (rates, seconds) => seconds
   * (rates.reduce((sum, rate) => sum + rate + NORMALIZED_BYTES_PER_SECOND, 0) + SAVED_BYTES_PER_SECOND);
 
-test('the figures of Stop are those of the finalizer: 48 kHz stereo float per source, and PCM and Opus once', () => {
-  assert.equal(NORMALIZED_BYTES_PER_SECOND, 384000);
-  assert.equal(SAVED_BYTES_PER_SECOND, 208000);
-  // The macOS example: about 2.1 GB an hour while recording, and about 3.5 GB more during Stop.
-  assert.equal(HOUR * (MAC_MONO + MAC_STEREO), 2_073_600_000);
-  assert.equal(HOUR * (2 * NORMALIZED_BYTES_PER_SECOND + SAVED_BYTES_PER_SECOND), 3_513_600_000);
-});
-
 test('the space for the whole of an hour gives an hour, for every platform and mode', () => {
   const formats = {
     'macOS, both, mono microphone': [MAC_MONO, MAC_STEREO],

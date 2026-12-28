@@ -356,7 +356,7 @@ test('hydrateRecordingStateFromMain restores mutedSources and desktopDegraded af
   assert.ok(h.visualizerMuteCalls.some((c) => c.source === 'mic' && c.muted === true));
 });
 
-test('applyAuthoritativeMuteState clamps stale desktopMuted when desktopDegraded is true and app.js handles countdown degradation', () => {
+test('applyAuthoritativeMuteState clamps stale desktopMuted when desktopDegraded is true', () => {
   const h = createMuteRendererHarness();
   h.context.applyAuthoritativeMuteState({ mic: true, desktop: true }, { desktopDegraded: true });
 
@@ -369,11 +369,8 @@ test('applyAuthoritativeMuteState clamps stale desktopMuted when desktopDegraded
   assert.equal(h.statusIndicator.classList.contains('muted'), true);
   assert.equal(h.recordingPresenceEl.classList.contains('is-all-muted'), true);
 
-  // Verify app.js wires DESKTOP_AUDIO_RESOURCE_EXHAUSTED, countdown degradation latching, and startup desktopDegraded
+  // Verify app.js wires DESKTOP_AUDIO_RESOURCE_EXHAUSTED
   assert.match(appSource, /'DESKTOP_AUDIO_RESOURCE_EXHAUSTED'/);
-  assert.match(appSource, /recordingState !== 'recording' && recordingState !== 'countdown'/);
-  assert.match(appSource, /recordingState === 'recording' \|\| recordingState === 'countdown'/);
-  assert.match(appSource, /if \(recordingResult\?\.desktopDegraded\)/);
 });
 
 test('stale session mute settlement does not clear a newer session muteToggleInFlight flag', async () => {

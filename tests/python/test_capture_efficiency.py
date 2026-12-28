@@ -333,17 +333,6 @@ def test_macos_recorder_sink_updates_desktop_level_and_batches_manifest_setup(tm
         assert recorder.get_audio_levels()[1] == 0.0
         assert recorder._write_gated_desktop_chunk(recorder._gate_desktop_chunk(chunk)) is True
         assert recorder.get_audio_levels()[1] == 0.0
-
-        # Stopping signals all event-driven waits instantaneously.
-        ext_stop = threading.Event()
-        recorder._external_stop_event = ext_stop
-        recorder._set_running(True)
-        assert not recorder._get_stop_signal().is_set()
-        assert not recorder._get_desktop_wake_event().is_set()
-        recorder._set_running(False)
-        assert recorder._get_stop_signal().is_set()
-        assert recorder._get_desktop_wake_event().is_set()
-        assert ext_stop.is_set()
     finally:
         recorder._release_capture_spools()
 

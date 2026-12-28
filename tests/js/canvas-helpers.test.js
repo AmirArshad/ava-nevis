@@ -36,10 +36,6 @@ test('roundedBar draws a closed rounded rectangle path on the injected ctx', () 
   assert.ok(calls.some((call) => call[0] === 'quadraticCurveTo'));
 });
 
-test('writeSignalTrace is retired from canvas-helpers exports', () => {
-  assert.equal(canvasHelpers.writeSignalTrace, undefined);
-});
-
 test('mapVisualizerLevel hits perceptual anchors, stays monotonic, and clamps invalid inputs', () => {
   // Floor & silence gate
   assert.equal(mapVisualizerLevel(0), 0);

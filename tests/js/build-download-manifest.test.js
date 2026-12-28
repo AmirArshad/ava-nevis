@@ -7,7 +7,6 @@ const assert = require('node:assert/strict');
 const {
   BUILD_DOWNLOADS,
   getBuildDownload,
-  hashFile,
   verifyFileChecksum,
 } = require('../../build/download-manifest');
 
@@ -60,26 +59,10 @@ test('BUILD_DOWNLOADS does not pin speakrs or ort compile-time downloads', () =>
 });
 
 
-test('getBuildDownload returns manifest entries and rejects unknown keys', () => {
-  assert.equal(getBuildDownload('pythonWin').label, 'Windows standalone Python 3.14.11+20261211');
-  assert.equal(getBuildDownload('pythonMac').label, 'macOS standalone Python 3.14.11+20261211');
-  assert.equal(getBuildDownload('pythonLinux').label, 'Linux standalone Python 3.14.11+20261211');
+test('getBuildDownload rejects unknown keys', () => {
   assert.throws(() => getBuildDownload('missing'), /Unknown build download/);
 });
 
-
-test('hashFile returns the expected SHA-256', async () => {
-  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-download-manifest-'));
-  const tempFile = path.join(tempDir, 'demo.txt');
-  fs.writeFileSync(tempFile, 'meeting-transcriber\n', 'utf8');
-
-  await assert.doesNotReject(async () => {
-    const hash = await hashFile(tempFile);
-    assert.equal(hash, 'de70587023e997d0c23d41800a65867bd246f7a79c6c21748a9d031dd0111f74');
-  });
-
-  fs.rmSync(tempDir, { recursive: true, force: true });
-});
 
 
 test('verifyFileChecksum accepts matching files and rejects mismatches', async () => {

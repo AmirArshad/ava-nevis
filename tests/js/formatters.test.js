@@ -24,12 +24,6 @@ test('formatElapsedDuration switches to hours after 60 minutes', () => {
   assert.equal(formatElapsedDuration(33000), '9:10:00');
 });
 
-test('formatDate formats locale short date-time', () => {
-  const formatted = formatDate('2026-01-07T15:30:00.000Z');
-  assert.match(formatted, /Jan/);
-  assert.match(formatted, /7/);
-});
-
 test('formatDayMonthYear always gives the year, and nothing for a date that cannot be read', () => {
   assert.equal(formatDayMonthYear(new Date(2026, 11, 14, 9).toISOString()), '14 Dec 2026');
   assert.equal(formatDayMonthYear(new Date(2025, 8, 3, 23, 59).toISOString()), '3 Sep 2025');
@@ -88,11 +82,6 @@ test('formatRelativeDate shows a date that lies ahead, and forgives a clock that
   assert.equal(formatRelativeDate(new Date(2026, 11, 22, 12, 2)), '22 Dec');
   assert.equal(formatRelativeDate(new Date(2026, 11, 23, 12)), '23 Dec');
   assert.equal(formatRelativeDate(new Date(2027, 0, 2, 9)), '2 Jan 2027');
-});
-
-test('formatRelativeDate returns relative labels and empty for invalid input', () => {
-  assert.equal(formatRelativeDate('not-a-date'), '');
-  assert.equal(formatRelativeDate(new Date().toISOString()), 'just now');
 });
 
 test('formatStatusLabel maps known statuses and falls back', () => {

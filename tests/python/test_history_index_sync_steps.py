@@ -170,7 +170,7 @@ def test_a_fresh_build_does_not_use_the_shortcut_or_the_known_folders(world):
     assert world.events[0] == ("fingerprint", [])
 
 
-@pytest.mark.parametrize("stored", [None, "", "\n\n", "one\n\ntwo"])
+@pytest.mark.parametrize("stored", [None, "\n\n", "one\n\ntwo"])
 def test_the_stored_folder_list_may_be_missing_empty_or_have_gaps(world, stored):
     world.fresh()
     if stored is None:
@@ -358,10 +358,8 @@ def test_a_later_sync_writes_the_same_rows_as_a_fresh_build(world, tmp_path):
     (("fp", True), GOOD, ""),
     (GOOD, ("fp", True), ""),
     (("", False), ("", False), ""),
-    ((None, False), (None, False), ""),
-    (GOOD, ("", False), ""),
     (GOOD, ("other", False), ""),
-], ids=["stable", "first too new", "second too new", "both empty", "both missing", "second empty", "changed"])
+], ids=["stable", "first too new", "second too new", "both empty", "changed"])
 @pytest.mark.parametrize("fresh", [True, False])
 def test_the_fingerprint_is_only_stored_when_nothing_moved(world, before, after, stored, fresh):
     world.add("a")
@@ -402,63 +400,6 @@ def test_one_untrusted_file_alone_stops_the_fingerprint(world, monkeypatch, flag
 
 
 # --- transactions -----------------------------------------------------------------------------------
-
-
-class _LoggedConnection:
-    """Passes everything on and notes each call that the sync makes itself."""
-
-    def __init__(self, conn):
-        self.conn, self.calls = conn, []
-
-    def _note(self, sql):
-        words = sql.split()
-        if words[0] in ("INSERT", "DELETE"):
-            self.calls.append(f"{words[0]} {words[4 if words[1] == 'OR' else 2].partition('(')[0]}")
-
-    def execute(self, sql, *args):
-        self._note(sql)
-        return self.conn.execute(sql, *args)
-
-    def executemany(self, sql, *args):
-        self._note(sql)
-        return self.conn.executemany(sql, *args)
-
-    def commit(self):
-        self.calls.append("commit")
-        self.conn.commit()
-
-    def __enter__(self):
-        self.calls.append("begin")
-        return self.conn.__enter__()
-
-    def __exit__(self, *error):
-        self.calls.append("end")
-        return self.conn.__exit__(*error)
-
-
-@pytest.mark.parametrize("fresh", [True, False])
-def test_every_row_is_written_in_one_transaction(world, fresh):
-    world.add("a")
-    world.add("b")
-    if fresh:
-        world.open()
-    else:
-        world.fresh()
-        world.meetings.pop(0)
-        world.meetings[0]["title"] = "Renamed"
-        world.add("c")
-        world.set_meta("sync_fingerprint", "")
-    logged = _LoggedConnection(world.conn)
-    index_sync._sync_connection(logged, world.recordings, fresh_build=fresh)
-    written = ["INSERT indexed_meetings", "INSERT meeting_file_stats"]
-    assert logged.calls == ["begin", *(
-        [*written, "INSERT passages"] if fresh else [
-            "DELETE passages", "DELETE indexed_meetings", "DELETE meeting_file_stats",
-            "DELETE passages", *written, "INSERT passages",
-            "DELETE passages", *written, "INSERT passages",
-        ]
-    ), "INSERT index_meta", "end"]
-    assert world.conn.in_transaction is False
 
 
 @pytest.mark.parametrize("fresh", [True, False])

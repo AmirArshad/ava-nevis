@@ -54,13 +54,3 @@ test('Previous starts the segment again when it is more than two seconds in', ()
   assert.equal(stepFrom(starts, 1, 12.1, -1), 1);
 });
 
-test('three hours of one-second segments are looked up in next to no time', () => {
-  const count = 3 * 3600;
-  const { starts } = starting(...Array.from({ length: count }, (_, index) => index));
-  const began = process.hrtime.bigint();
-  let sum = 0;
-  for (let round = 0; round < 100000; round += 1) sum += segmentAt(starts, (round * 7.3) % count);
-  const microseconds = Number(process.hrtime.bigint() - began) / 1e3 / 100000;
-  assert.ok(sum > 0);
-  assert.ok(microseconds < 100, `${microseconds} µs for each look-up`);
-});

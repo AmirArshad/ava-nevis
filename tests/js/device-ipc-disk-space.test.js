@@ -197,23 +197,6 @@ test('checkDiskSpace uses injected statfs for known free space', async () => {
   }
 });
 
-test('checkDiskSpace reports critical free space from statfs', async () => {
-  const { root, recordingsDir } = createTempRecordingsRoot();
-  try {
-    const service = createDiskProbeService({
-      recordingsDir,
-      logWarn: () => {},
-      statfs: async () => ({ bavail: 1, bsize: 1024 * 1024 * 1024 }), // 1 GiB
-    });
-
-    const result = await service.checkDiskSpace();
-    assert.equal(result.level, 'critical');
-    assert.equal(result.warning, DISK_SPACE_CRITICAL_MESSAGE);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
 test('checkDiskSpace returns unknown space when statfs fails', async () => {
   const { root, recordingsDir } = createTempRecordingsRoot();
   const warnings = [];

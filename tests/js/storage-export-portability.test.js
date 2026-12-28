@@ -12,6 +12,12 @@ const { Readable } = require('node:stream');
 
 const { createStorageExportService, redactHostPathsInDiagnosticText } = require('../../src/main/storage-export-service');
 const { buildTranscriptionPlaceholderMarkdown } = require('../../src/main-process/transcription-placeholder');
+const { pythonCommand } = require('./python-command');
+
+function runPython(args, options) {
+  const [python, ...pythonArgs] = pythonCommand();
+  return execFileSync(python, [...pythonArgs, ...args], options);
+}
 
 const HOST_PATHS = [
   'C:\\Users\\Jo Smith\\AppData\\Roaming\\AvaNevis\\models\\x.bin',
@@ -48,7 +54,7 @@ function library(t) {
     if (!result.success) return { result };
     const out = path.join(root, 'extracted');
     const script = 'import sys, zipfile\nz = zipfile.ZipFile(sys.argv[1])\nassert z.testzip() is None\nz.extractall(sys.argv[2])';
-    execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', script, target, out]);
+    runPython(['-c', script, target, out]);
     const files = new Map(fs.readdirSync(out, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
       .map((entry) => {
@@ -130,7 +136,7 @@ test('a sidecar without a path keeps its bytes and its time', async (t) => {
   const { text } = await lib.run();
   assert.equal(text('recordings/a.captions.json'), content);
   const script = 'import sys, zipfile\nprint(zipfile.ZipFile(sys.argv[1]).getinfo(sys.argv[2]).date_time)';
-  const time = execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', script, lib.target, 'recordings/a.captions.json'], { encoding: 'utf8' });
+  const time = runPython(['-c', script, lib.target, 'recordings/a.captions.json'], { encoding: 'utf8' });
   assert.equal(time.trim(), '(2024, 2, 3, 4, 5, 6)');
 });
 
@@ -316,7 +322,7 @@ function assertNoRest(lib, files) {
     '    end += 30 + len(i.filename.encode()) + 20 + i.compress_size + 24',
     'assert z.start_dir == end',
   ].join('\n');
-  execFileSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', script, lib.target]);
+  runPython(['-c', script, lib.target]);
   assert.deepEqual(fs.readdirSync(path.dirname(lib.target)), ['export.zip']);
   assert.equal(JSON.parse(files.get('manifest.json')).files.length, files.size - 1);
 }
@@ -326,7 +332,8 @@ async function holdFile(t, file, offset = null) {
   const script = offset === null
     ? 'import ctypes, sys\nf = ctypes.windll.kernel32.CreateFileW(sys.argv[1], 0x80000000, 0, None, 3, 0, None)\nassert f not in (-1, 0xffffffff)'
     : 'import msvcrt, sys\nf = open(sys.argv[1], "r+b")\nf.seek(int(sys.argv[2]))\nmsvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1000)';
-  const child = spawn('python', ['-c', `${script}\nprint("held", flush=True)\nsys.stdin.read()`, file, String(offset)], { windowsHide: true });
+  const [python, ...pythonArgs] = pythonCommand();
+  const child = spawn(python, [...pythonArgs, '-c', `${script}\nprint("held", flush=True)\nsys.stdin.read()`, file, String(offset)], { windowsHide: true });
   const closed = new Promise((resolve) => { child.once('close', resolve); });
   t.after(async () => { child.stdin.end(); await closed; });
   await Promise.race([

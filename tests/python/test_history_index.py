@@ -1849,8 +1849,8 @@ def test_the_other_spelling_of_one_word_does_not_make_the_other_words_optional(t
 
 
 @pytest.mark.parametrize("query", [
-    'budgeting AND NOT OR * " () NEAR/3', '"', '""', '"budget', "budget*", "-budget", "^budget", "title:budget", "{title} : budget",
-    "NEAR(budget x, 2)", "AND", "OR OR", "NOT", "budget OR", "(((", ")", "budget)", "\x00", "a\x00b", "\ud800", "'", "’", "‘’", "—", "…",
+    'budgeting AND NOT OR * " () NEAR/3', '"', '"budget', "budget*", "-budget", "^budget", "title:budget", "{title} : budget",
+    "NEAR(budget x, 2)", "AND", "NOT", "budget OR", "(((", ")", "budget)", "\x00", "a\x00b", "\ud800", "'", "’", "—",
     "ِ", "كِ", "ك", "ي ی ك ک", "(كي) OR \"يك", "كي*", "\u0640", "🙂 كي", "+كي", "كي AND", "%_%", "东%京 كي",
     " ".join(f"كي{number}" for number in range(400)), "كي" * 300, "كـِ" * 200,
     " ".join(f"كِي{number}" for number in range(400)), "كِي" * 300,

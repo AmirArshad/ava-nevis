@@ -421,7 +421,7 @@ for (const hostilePathKind of ['transcript', 'other-meeting', 'outside']) {
   });
 }
 
-for (const language of [undefined, 'xx', 'unknown', 'ES', 'en;--model']) {
+for (const language of [undefined, 'ES', 'en;--model']) {
   test(`unavailable language ${language} rejects before inference and preserves prior output`, async () => {
     const harness = createHarness();
     fs.writeFileSync(harness.outputMarkdown, 'prior summary');

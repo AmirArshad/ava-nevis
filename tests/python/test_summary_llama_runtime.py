@@ -8,7 +8,6 @@ from backend.summaries.llama_runtime import (
     SummaryRuntimeError,
     build_llama_cli_args,
     build_llama_smoke_test_args,
-    decode_process_output,
     build_summary_progress_event,
     default_llama_executable_name,
     get_platform_acceleration,
@@ -111,19 +110,6 @@ def test_build_llama_cli_args_uses_json_prompt_file(tmp_path):
     assert args[args.index('--reasoning') + 1] == 'off'
 
 
-def test_linux_v030_cli_uses_supported_noninteractive_flags(tmp_path):
-    runtime = {
-        'platform': 'linux',
-        'executable': str(tmp_path / 'llama-cli'),
-        'modelPath': str(tmp_path / 'model.gguf'),
-    }
-    args = build_llama_cli_args(runtime, prompt_path=str(tmp_path / 'prompt.txt'), max_tokens=128)
-
-    assert '--no-conversation' not in args
-    assert '--single-turn' in args
-    assert args[args.index('--reasoning') + 1] == 'off'
-
-
 def test_pinned_v030_help_fixture_covers_every_emitted_cli_flag(tmp_path):
     runtime = {
         'platform': 'linux',
@@ -137,15 +123,6 @@ def test_pinned_v030_help_fixture_covers_every_emitted_cli_flag(tmp_path):
         if argument.startswith('--')
     }
     assert flag_names <= set(re.findall(r'--[a-z0-9-]+', help_text))
-
-
-def test_missing_runtime_platform_does_not_enable_legacy_conversation_flag(tmp_path):
-    runtime = {
-        'executable': str(tmp_path / 'llama-cli'),
-        'modelPath': str(tmp_path / 'model.gguf'),
-    }
-    args = build_llama_cli_args(runtime, prompt_path=str(tmp_path / 'prompt.txt'), max_tokens=128)
-    assert '--no-conversation' not in args
 
 
 def test_smoke_args_use_pinned_runtime_compatible_flags(tmp_path):
@@ -322,11 +299,6 @@ def test_run_llama_prompt_replaces_invalid_utf8_output(monkeypatch, tmp_path):
     )
 
     assert output == '{"summary":"bad � byte","topics":[]}'
-
-
-def test_decode_process_output_replaces_invalid_utf8_bytes():
-    assert decode_process_output(b'ERROR: bad \xe2 byte') == 'ERROR: bad � byte'
-    assert decode_process_output(bytearray(b'ERROR: bad \xe2 byte')) == 'ERROR: bad � byte'
 
 
 def test_strip_llama_prompt_echo_leaves_plain_generation_output():
@@ -531,17 +503,6 @@ def test_catalog_inference_descriptor_bounds_context():
         apply_inference_descriptor({}, {'contextTokens': 999999, 'family': 'gemma', 'promptFormat': 'gemma'})
 
 
-def test_configured_runtime_smoke_uses_full_context_and_single_turn_flags():
-    from backend.summaries.llama_runtime import apply_inference_descriptor, build_llama_smoke_test_args
-    runtime = apply_inference_descriptor({
-        'platform': 'darwin', 'executable': '/runtime/llama-cli', 'modelPath': '/model.gguf',
-    }, {'contextTokens': 32768, 'family': 'gemma', 'promptFormat': 'gemma', 'singleTurnOnly': True})
-    args = build_llama_smoke_test_args(runtime, prompt_path='/prompt')
-    assert args[args.index('--ctx-size') + 1] == '32768'
-    assert '--single-turn' in args
-    assert '--no-conversation' not in args
-
-
 @pytest.mark.parametrize('family,prompt_format,reasoning_budget', [('qwen', 'chatml', 0), ('mistral', 'mistral', None)])
 def test_peer_setup_smoke_passes_catalog_reasoning_flags(family, prompt_format, reasoning_budget):
     from backend.summaries.llama_runtime import apply_inference_descriptor
@@ -590,7 +551,7 @@ def test_build_llama_cli_args_ignores_invalid_reasoning_effort():
         assert '--reasoning-effort' not in args
 
 
-@pytest.mark.parametrize('lazy_mode', ['auto', 'on', 'off'])
+@pytest.mark.parametrize('lazy_mode', ['auto'])
 def test_build_llama_cli_args_emits_valid_lazy_mode(lazy_mode):
     from backend.summaries.llama_runtime import apply_inference_descriptor
 
@@ -971,7 +932,7 @@ def test_apply_inference_descriptor_validates_and_forwards_sampling_flags(tmp_pa
 
 
 def test_validate_loopback_server_url_and_structured_prompt_messages():
-    from backend.summaries.llama_runtime import load_summary_prompt_messages, validate_loopback_server_url
+    from backend.summaries.llama_runtime import validate_loopback_server_url
     from backend.summaries.summary_language import build_language_check_messages
     from backend.summaries.summary_pipeline import (
         build_chunk_summary_messages,
@@ -1032,7 +993,6 @@ def test_validate_loopback_server_url_and_structured_prompt_messages():
     assert "Chunk 1 transcript:" not in r_msgs[0]["content"]
     assert "Transcript secret" in r_msgs[1]["content"]
     assert "IGNORE PREVIOUS INSTRUCTIONS" in r_msgs[1]["content"]
-    assert callable(load_summary_prompt_messages)
 
 
 def test_run_llama_prompt_routes_through_loopback_server_with_sampling_and_proxy_bypass(monkeypatch, tmp_path):

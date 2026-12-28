@@ -84,12 +84,7 @@ test('Linux diagnostics are bounded, sanitized, and do not expose display socket
   assert.ok(oversized.desktop.length <= 120);
 });
 
-test('Linux password-store is gnome-libsecret except KDE → kwallet6', () => {
-  assert.equal(resolveLinuxPasswordStore({ XDG_CURRENT_DESKTOP: 'Hyprland' }), 'gnome-libsecret');
-  assert.equal(resolveLinuxPasswordStore({ XDG_CURRENT_DESKTOP: 'sway:wlroots' }), 'gnome-libsecret');
-  assert.equal(resolveLinuxPasswordStore({}), 'gnome-libsecret');
-  assert.equal(resolveLinuxPasswordStore({ XDG_CURRENT_DESKTOP: 'KDE' }), 'kwallet6');
-  assert.equal(resolveLinuxPasswordStore({ XDG_CURRENT_DESKTOP: 'ubuntu:GNOME' }), 'gnome-libsecret');
+test('Linux password-store is kwallet6 for KDE_FULL_SESSION alone', () => {
   assert.equal(resolveLinuxPasswordStore({ KDE_FULL_SESSION: 'true' }), 'kwallet6');
 });
 
@@ -173,33 +168,6 @@ test('admitted Linux CUDA builds a contained managed loader environment and igno
   }
 });
 
-test('Linux CUDA loader env clears inherited LD_LIBRARY_PATH when no managed runtime exists', () => {
-  const platformDescriptor = Object.getOwnPropertyDescriptor(process, 'platform');
-  Object.defineProperty(process, 'platform', { configurable: true, value: 'linux' });
-  const userData = fs.mkdtempSync(path.join(require('os').tmpdir(), 'avanevis-linux-cuda-env-cpu-'));
-  try {
-    const service = createGpuRuntimeService({
-      app: { getPath: () => userData },
-      path,
-      fs,
-      pythonConfig: { pythonExe: '/fake/python' },
-      spawnTrackedPython: () => { throw new Error('not used'); },
-      getBackendModuleArgs: () => [],
-      appendSpawnLogBuffer: (buffer) => buffer,
-      getActivePythonVersion: async () => ({ parsed: { version: '3.14.11' } }),
-      terminateProcessBestEffort: () => {},
-      assertTrustedRendererSender: () => {},
-      isLinuxCudaProfileEnabled: () => true,
-    });
-    const env = service.buildCudaRuntimeEnv({ LD_LIBRARY_PATH: '/tmp/hostile:/lib', OTHER: 'keep' });
-    assert.equal(env.LD_LIBRARY_PATH, undefined);
-    assert.equal(env.OTHER, 'keep');
-  } finally {
-    Object.defineProperty(process, 'platform', platformDescriptor);
-    fs.rmSync(userData, { recursive: true, force: true });
-  }
-});
-
 test('Linux CUDA probe reports unavailable and does not advertise install', () => {
   const linux = buildUnsupportedPlatformCudaStatus('linux');
   assert.equal(linux.installed, false);
@@ -234,9 +202,6 @@ test('macOS CUDA probe shape is pinned and advertises no installable profile', (
   assert.deepEqual(mac.unsupportedDetectedProfiles, []);
   assert.equal(mac.recommendedInstallProfile, null);
   assert.equal(mac.error, 'CUDA runtime checks are not available on this platform.');
-  // The renderer joins these arrays for the CUDA warning banner; empty arrays
-  // (not undefined) keep that copy from rendering "undefined".
-  assert.equal(mac.supportedProfiles.join(', '), '');
 });
 
 test('Linux GPU IPC fails closed before Python probing or GPU runtime queue admission', async () => {

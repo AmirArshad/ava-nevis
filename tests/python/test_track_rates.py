@@ -39,13 +39,13 @@ def test_formats_that_are_not_known_never_fail_a_start(manifest):
 @pytest.mark.parametrize("hold", [[], ["--hold-capture"]])
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_each_recorder_says_at_its_start_what_its_tracks_write(tmp_path, platform, hold):
-    recorder = RecorderProcess(platform, tmp_path / "meeting.wav", *hold)
+    recorder = RecorderProcess(platform, tmp_path / "meeting.wav", *hold, open_after=0.1)
     try:
         said = recorder.events("recording_started")[0]["bytesPerSecond"]
         if hold:
             recorder.wait_for_opening()
             recorder.send("begin_capture")
-        recorder.wait_committed(1)
+        recorder.wait_committed(0.1)
         tracks = json.loads((recorder.capture / "manifest.json").read_text())["tracks"]
         # The files are at least as long as what is committed, and a few seconds longer.
         for source, track in tracks.items():

@@ -16,7 +16,6 @@ const {
   trimWindowsPackagedPython,
 } = require('../../build/windows-python-trim');
 const {
-  STORE_PARAKEET_PRUNE_RULES,
   findStoreParakeetTrimViolations,
   matchStoreParakeetPrunablePath,
   trimStoreParakeetRuntime,
@@ -260,9 +259,6 @@ test('trim rule definitions reject ambiguous or case-sensitive rules', () => {
   assert.throws(() => defineTrimRules([{ label: 'x', dir: '', pattern: /\.pdb$/ }]), /case-insensitive/);
   assert.throws(() => defineTrimRules([{ label: 'x', dir: '', names: ['a'], pattern: /a/i }]), /exactly one/);
   assert.throws(() => defineTrimRules([{ label: 'x', dir: '', names: ['a'], kind: 'link' }]), /Unknown trim rule kind/);
-  for (const rule of [...WINDOWS_PYTHON_PRUNE_RULES, ...STORE_PARAKEET_PRUNE_RULES]) {
-    assert.ok(Object.isFrozen(rule), rule.label);
-  }
 });
 
 test('prepare-resources applies Windows trims for fresh and existing Python and fingerprints the policy on win32 only', () => {

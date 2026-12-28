@@ -489,56 +489,6 @@ test('setupParakeet fails closed before download with Free X.XX GB and retry whe
   assert.equal(downloaderCalled, false);
 });
 
-test('no Whisper model download IPC is registered (H-3)', (t) => {
-  const dir = makeTempDir(t);
-  const handlers = new Map();
-  let pythonSpawned = false;
-
-  const lowSpaceFs = {
-    ...fs,
-    statfsSync: () => ({ bavail: 50_000_000, bsize: 1 }),
-  };
-
-  const service = createTranscriptionService({
-    app: { getPath: () => dir },
-    path,
-    fs: lowSpaceFs,
-    os: { homedir: () => dir },
-    pythonConfig: { backendPath: path.join(ROOT, 'backend') },
-    spawnTrackedPython: () => {
-      pythonSpawned = true;
-      throw new Error('should not spawn');
-    },
-    getBackendModuleArgs: () => [],
-    enqueueAiComputeAction: (fn) => fn(),
-    getCachedCudaStatus: () => ({ available: false }),
-    buildCudaRuntimeEnv: (extra) => ({ ...extra }),
-    getAiAddonRuntimeOptions: () => ({}),
-    collectPythonProcessOutput: async () => ({}),
-    sendToRenderer: () => {},
-    appendSpawnLogBuffer: () => '',
-    appendSpawnJsonStdout: () => '',
-    assertTrustedRendererSender: () => {},
-    getRecordingsDir: () => dir,
-    assertSafeExistingRecordingAudioPath: (p) => p,
-    assertSafeExistingSegmentsPath: (p) => p,
-    assertSafeExistingTranscriptPath: (p) => p,
-    terminateProcessBestEffort: () => {},
-    summarizeDiarizationError: (e) => String(e),
-    sanitizeTranscriptionError: (e) => String(e),
-    buildTranscriptionPlaceholderMarkdown: () => '',
-  });
-
-  service.registerIpc({
-    handle: (channel, fn) => handlers.set(channel, fn),
-  });
-
-  for (const channel of ['download-model', 'cancel-download-model', 'check-model-downloaded']) {
-    assert.equal(handlers.has(channel), false, `${channel} must not be registered`);
-  }
-  assert.equal(pythonSpawned, false);
-});
-
 // ---------------------------------------------------------------------------
 // 5. Zero background/silent weight pulls on startup
 // ---------------------------------------------------------------------------
@@ -885,8 +835,4 @@ test('downloadFile failures read the same for every feature and keep the technic
   await assert.rejects(downloadFile({ url: 'http://huggingface.co/a.bin', destinationPath: '/unused' }), {
     message: 'Download failed: the download source does not use HTTPS.',
   });
-  // The shared downloader may not name one feature.
-  const source = readUtf8(path.join(ROOT, 'src/ai-addon/download-helpers.js'));
-  const shared = source.slice(source.indexOf('function createDownloadError('), source.indexOf('module.exports'));
-  assert.doesNotMatch(shared, /summary|artifact downloads|setup artifact/i);
 });

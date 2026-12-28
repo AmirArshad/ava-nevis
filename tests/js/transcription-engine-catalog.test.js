@@ -3,19 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const catalog = require('../../src/main/transcription-engine-catalog');
 const qwen3Catalog = require('../../src/main/qwen3-asr-catalog');
-
-test('transcription-engine-catalog re-exports Qwen3-ASR constants without altering Parakeet exports', () => {
-  assert.equal(catalog.ENGINE_PARAKEET, 'parakeet');
-  assert.equal(catalog.ENGINE_WHISPER, 'whisper');
-  assert.equal(catalog.ENGINE_QWEN3_ASR, 'qwen3-asr');
-  assert.deepEqual(catalog.QWEN3_ASR_MODELS, ['qwen3-asr-0.6b', 'qwen3-asr-1.7b']);
-  assert.equal(catalog.QWEN3_ASR_DEFAULT_MODEL_ID, 'qwen3-asr-0.6b');
-  assert.equal(catalog.QWEN3_ASR_SUPPORTED_LANGUAGES.length, 30);
-  assert.equal(catalog.QWEN3_ASR_SUPPORTED_LANGUAGES.includes('fa'), true);
-  assert.equal(catalog.PARAKEET_SUPPORTED_LANGUAGES.length, 25);
-});
 
 test('qwen3-asr-catalog loads and freezes pinned lock with strict SHA-256 and HTTPS validation', () => {
   const lock = qwen3Catalog.loadQwen3AsrLock();

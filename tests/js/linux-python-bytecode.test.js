@@ -8,7 +8,6 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const {
-  LINUX_PYTHON_BYTECODE_COMPILE_FAILURE_ALLOWLIST,
   LINUX_PYTHON_PYC_MAGIC_HEX,
   LINUX_PYTHON_PYC_UNCHECKED_HASH_FLAGS,
   classifyLinuxPythonBytecodeCompileFailures,
@@ -310,9 +309,7 @@ test('compile runs the bundled interpreter in a clean, deterministic, non-writin
   });
 });
 
-test('compile-failure allowlist starts empty and classification reports every bucket', () => {
-  assert.deepEqual(LINUX_PYTHON_BYTECODE_COMPILE_FAILURE_ALLOWLIST, {});
-  assert.equal(Object.isFrozen(LINUX_PYTHON_BYTECODE_COMPILE_FAILURE_ALLOWLIST), true);
+test('compile-failure classification reports every bucket', () => {
   const failures = [{ path: 'a.py', error: 'SyntaxError' }, { path: 'b.py', error: 'SyntaxError' }];
   assert.deepEqual(classifyLinuxPythonBytecodeCompileFailures(failures, { 'a.py': 'reason', 'c.py': 'reason' }), {
     allowed: [failures[0]],

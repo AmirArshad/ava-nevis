@@ -6,7 +6,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { extractFile } = require('@electron/asar');
+const { createPackage, extractAll, extractFile } = require('@electron/asar');
 const yaml = require('js-yaml');
 const { Arch, Platform } = require('app-builder-lib');
 const { computeSafeArtifactNameIfNeeded } = require('app-builder-lib/out/platformPackager');
@@ -23,7 +23,7 @@ const {
 const { assertLinuxUpdateMetadata } = require('../../scripts/verify-linux-packaging');
 const { main: verifyPackagedAppCode } = require('../../scripts/verify-packaged-app-code');
 const { main: verifyWindowsUpdateMetadata } = require('../../scripts/verify-windows-update-metadata');
-const { buildAppAsar, writePackagedAppCode } = require('./fixtures/packaged-app-code');
+const { writePackagedAppCode } = require('./fixtures/packaged-app-code');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 
@@ -33,39 +33,51 @@ function tempDir(t, name) {
   return dir;
 }
 
-test('a package is compared file by file with the checkout it was built from', (t) => {
+test('a package is compared file by file with the checkout it was built from', async (t) => {
   const resources = tempDir(t, 'app-code');
   writePackagedAppCode(resources);
   assert.deepEqual(findPackagedAppCodeProblemsInDir(resources), []);
 
-  const check = (file, change, expected) => {
+  // The packed files, unpacked once; each other archive is packed from this tree.
+  const source = tempDir(t, 'app-source');
+  extractAll(path.join(resources, 'app.asar'), source);
+  /** Packs the tree to `target`, without `leaveOut` and with the values of `manifest` in package.json. */
+  const pack = async (target, leaveOut, manifest = {}) => {
+    const saved = new Map([...leaveOut, 'package.json'].map((file) => [file, fs.readFileSync(path.join(source, file))]));
+    fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify({ ...JSON.parse(saved.get('package.json')), ...manifest }, null, 2));
+    for (const file of leaveOut) fs.rmSync(path.join(source, file));
+    await createPackage(source, target);
+    for (const [file, bytes] of saved) fs.writeFileSync(path.join(source, file), bytes);
+  };
+
+  const check = async (file, change, expected) => {
     const target = path.join(resources, ...file.split('/'));
     const before = fs.readFileSync(target);
-    change(target);
+    await change(target);
     assert.deepEqual(findPackagedAppCodeProblemsInDir(resources), expected);
     fs.writeFileSync(target, before);
   };
-  check('backend/meetings/recently_deleted.py', fs.rmSync, ['missing: backend/meetings/recently_deleted.py']);
-  check('backend/meetings/attention.py', (file) => fs.appendFileSync(file, '\n'), ['differs: backend/meetings/attention.py']);
-  check('legal/vazirmatn-LICENSE.txt', fs.rmSync, ['missing: legal/vazirmatn-LICENSE.txt']);
-  check('legal/FFMPEG-COMPLIANCE.json', fs.rmSync, ['missing: legal/FFMPEG-COMPLIANCE.json']);
-  check('app.asar', fs.rmSync, ['missing: app.asar']);
+  await check('backend/meetings/recently_deleted.py', fs.rmSync, ['missing: backend/meetings/recently_deleted.py']);
+  await check('backend/meetings/attention.py', (file) => fs.appendFileSync(file, '\n'), ['differs: backend/meetings/attention.py']);
+  await check('legal/vazirmatn-LICENSE.txt', fs.rmSync, ['missing: legal/vazirmatn-LICENSE.txt']);
+  await check('legal/FFMPEG-COMPLIANCE.json', fs.rmSync, ['missing: legal/FFMPEG-COMPLIANCE.json']);
+  await check('app.asar', fs.rmSync, ['missing: app.asar']);
 
   const font = listTrackedFiles(REPO_ROOT, ['src/renderer/fonts']).find((file) => file.endsWith('.woff2'));
   const page = 'src/renderer/recording-view.js';
-  check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar([font, page])), [
+  await check('app.asar', (file) => pack(file, [font, page]), [
     `missing: app.asar/${font}`, `missing: app.asar/${page}`,
   ]);
   const { main, version } = JSON.parse(extractFile(path.join(resources, 'app.asar'), 'package.json').toString());
   assert.deepEqual([main, version], [packageJson.main, packageJson.version]);
-  check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar(['package.json'])), ['missing: app.asar/package.json']);
-  check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar([], { main: 'src/other.js' })), [
+  await check('app.asar', (file) => pack(file, ['package.json']), ['missing: app.asar/package.json']);
+  await check('app.asar', (file) => pack(file, [], { main: 'src/other.js' }), [
     'differs: app.asar/package.json (main)',
   ]);
-  check('app.asar', (file) => fs.writeFileSync(file, buildAppAsar([], { version: '0.0.1' })), [
+  await check('app.asar', (file) => pack(file, [], { version: '0.0.1' }), [
     'differs: app.asar/package.json (version)',
   ]);
-  check('app.asar', (file) => fs.truncateSync(file, fs.statSync(file).size - 200000), findCutOff(resources));
+  await check('app.asar', (file) => fs.truncateSync(file, fs.statSync(file).size - 200000), findCutOff(resources));
 });
 
 test('the check of an installed folder fails for one missing backend file and runs in the installer check', (t) => {

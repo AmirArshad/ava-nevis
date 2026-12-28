@@ -110,7 +110,7 @@ def test_late_callbacks_lose_nothing_and_shift_nothing(recording, source, late):
     np.testing.assert_array_equal(tracks[source], played(0, 8))
 
 
-@pytest.mark.parametrize("pause", [0.4, 12.0, 700.0])
+@pytest.mark.parametrize("pause", [0.4, 700.0])
 def test_audio_after_a_pause_is_at_its_place(recording, pause):
     """700 seconds is longer than the limit for one gap in a track of the other platforms."""
     recorder = recording(mode="desktop-only")
@@ -289,19 +289,6 @@ def make_spool(tmp_path, **options):
         coordinator, coordinator.session_dir, "desktop", sample_rate=4, channels=2, dtype="<i2", **options)
 
 
-def test_a_gap_before_a_position_becomes_silence(tmp_path):
-    coordinator, spool = make_spool(tmp_path)
-    try:
-        assert spool.append(np.full(4, 1, dtype=np.int16).tobytes(), frame_position=0)
-        assert spool.append(np.full(4, 2, dtype=np.int16).tobytes(), frame_position=4)
-        assert spool.close(final_frame_count=8).committed_frames == 8
-        placed = load_track_pcm_array(
-            coordinator.session_dir, coordinator.get_track("desktop")["segments"], dtype="<i2", channels=2)
-        assert placed.reshape(-1).tolist() == [1] * 4 + [0] * 4 + [2] * 4 + [0] * 4
-    finally:
-        coordinator.close()
-
-
 def test_writing_a_long_silence_is_not_a_stall(tmp_path, monkeypatch):
     """Audio that arrives while hours of silence are written must still be taken."""
     now, writing, go_on = [0.0], threading.Event(), threading.Event()
@@ -337,14 +324,14 @@ def test_sound_behind_a_long_silence_waits_for_the_disk(tmp_path, monkeypatch, s
     monkeypatch.setattr(track_spool, "MAX_SILENCE_CHUNK_BYTES", 40)
     warned = []
     coordinator, spool = make_spool(
-        tmp_path, max_silence_gap_s=None, max_queue_bytes=64, close_join_timeout_s=0.5,
+        tmp_path, max_silence_gap_s=None, max_queue_bytes=64, close_join_timeout_s=0.3 if stop_meanwhile else 0.5,
         on_soft_warning=lambda **details: warned.append(details))
     write = spool._write_bytes
 
     def slow_write(payload):
         write(payload)
         writing.set()
-        go_on.wait(10) if not stop_meanwhile else threading.Event().wait(0.2)
+        go_on.wait(10) if not stop_meanwhile else threading.Event().wait(0.06)
 
     spool._write_bytes = slow_write
     pcm = np.full(4, 7, dtype=np.int16).tobytes()

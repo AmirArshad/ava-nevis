@@ -8,7 +8,6 @@ const { EventEmitter } = require('node:events');
 
   const {
     createRecordingPresenceService,
-    getNextReminderAt,
     buildReminderCopy,
     buildTrayView,
     buildWindowCloseDialogOptions,
@@ -167,11 +166,6 @@ function createDeps(overrides = {}) {
     tray,
   };
 }
-
-test('getNextReminderAt schedules the next unmissed hourly milestone', () => {
-  assert.equal(getNextReminderAt(1_000, 1_000, 3_600_000), 3_601_000);
-  assert.equal(getNextReminderAt(1_000, 3_701_000, 3_600_000), 7_201_000);
-});
 
 test('buildReminderCopy uses whole elapsed hours', () => {
   assert.deepEqual(buildReminderCopy(3_600_000), {

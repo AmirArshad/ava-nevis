@@ -19,7 +19,6 @@ const {
   readUtf8,
   extractTopLevelFunctionSource,
 } = require('./source-scan-helpers');
-const { readAppSource } = require('./renderer-source-helpers');
 
 function createDeferredChildProcess() {
   const proc = new EventEmitter();
@@ -595,7 +594,7 @@ test('main.js does not cache a failed python --version probe so retries run live
   assert.equal(attempts, 2);
 });
 
-test('src/renderer/index.html defers all scripts in <head> in exact order and uses async image decoding', () => {
+test('src/renderer/index.html defers all scripts in <head> in exact order', () => {
   const html = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
   const headMatch = html.match(/<head>([\s\S]*?)<\/head>/i);
   const bodyMatch = html.match(/<body>([\s\S]*?)<\/body>/i);
@@ -611,12 +610,9 @@ test('src/renderer/index.html defers all scripts in <head> in exact order and us
     assert.match(attrs, /^src="[^"]+"\s+defer$/, `script must keep src before defer: ${attrs}`);
   }
   assert.match(headScripts[headScripts.length - 1][1], /^src="app\.js"\s+defer$/);
-  assert.match(html, /class="rail-logo-mark"[\s\S]*?decoding="async"/);
 });
 
-test('L5: preload forwards validated { refresh: true } for getAudioDevices and Refresh Devices uses it', () => {
+test('L5: preload forwards validated { refresh: true } for getAudioDevices', () => {
   const preloadSource = readUtf8(path.join(ROOT, 'src', 'preload.js'));
-  const appSource = readAppSource();
   assert.match(preloadSource, /getAudioDevices:\s*\(options\)\s*=>\s*ipcRenderer\.invoke\(\s*'get-audio-devices'[\s\S]*?options\.refresh === true/);
-  assert.match(appSource, /loadAudioDevices\(\{\s*refresh:\s*true\s*\}\)/);
 });

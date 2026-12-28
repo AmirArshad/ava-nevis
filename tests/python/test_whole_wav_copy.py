@@ -35,15 +35,9 @@ def names(folder):
     return sorted(path.name for path in folder.iterdir() if path.name != CAPTURE_CREATION_LOCK)
 
 
-def test_the_lock_that_guards_the_making_of_a_capture_is_no_recording_file(tmp_path):
-    (tmp_path / CAPTURE_CREATION_LOCK).write_bytes(b"")
-    (tmp_path / f"{STEM}.wav").write_bytes(AUDIO)
-    assert names(tmp_path) == [f"{STEM}.wav"]
-
-
-def stop(platform, tmp_path, encoder):
+def stop(platform, tmp_path, encoder, seconds=2):
     recorder = RecorderProcess(platform, tmp_path / f"{STEM}.wav", encoder=encoder)
-    recorder.wait_committed(2)
+    recorder.wait_committed(seconds)
     recorder.send("stop")
     result = recorder.finish()[-1]
     return recorder, result, result.get("audioPath") or result.get("outputPath")
@@ -55,7 +49,7 @@ def stop(platform, tmp_path, encoder):
 @needs_ffmpeg
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_stop_without_room_for_the_wav_leaves_no_file_and_names_none(tmp_path, platform):
-    recorder, result, path = stop(platform, tmp_path, "disk full")
+    recorder, result, path = stop(platform, tmp_path, "disk full", seconds=1)
     assert (result["success"], path) == (False, None)
     assert "No space left on device" in result["message"]
     assert recorder.process.returncode != 0
@@ -73,7 +67,7 @@ def test_a_stop_without_room_for_the_wav_leaves_no_file_and_names_none(tmp_path,
 @needs_ffmpeg
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_stop_without_an_encoder_still_saves_the_whole_wav(tmp_path, platform):
-    recorder, result, path = stop(platform, tmp_path, "fails")
+    recorder, result, path = stop(platform, tmp_path, "fails", seconds=1)
     assert (result["success"], recorder.process.returncode) == (True, 0)
     assert Path(path) == tmp_path / f"{STEM}.wav"
     assert names(tmp_path) == [f"{STEM}.wav"]
@@ -84,7 +78,7 @@ def test_a_stop_without_an_encoder_still_saves_the_whole_wav(tmp_path, platform)
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_file_that_was_there_before_a_stop_without_room_stays_as_it_is(tmp_path, platform):
     (tmp_path / f"{STEM}.wav").write_bytes(OLD)
-    recorder, result, _path = stop(platform, tmp_path, "disk full")
+    recorder, result, _path = stop(platform, tmp_path, "disk full", seconds=0.5)
     assert result["success"] is False
     assert names(tmp_path) == [f"{STEM}.capture", f"{STEM}.wav"]
     assert (tmp_path / f"{STEM}.wav").read_bytes() == OLD
@@ -230,7 +224,7 @@ def test_a_recovery_copies_over_what_an_earlier_crash_left(copy_wav, monkeypatch
 
 @needs_ffmpeg
 def test_a_recovery_without_room_leaves_the_capture_for_another_try(tmp_path, monkeypatch):
-    stop("linux", tmp_path, "disk full")
+    stop("linux", tmp_path, "disk full", seconds=0.5)
     capture = tmp_path / f"{STEM}.capture"
     before = {name: os.path.getsize(capture / name) for name in names(capture) if name.endswith(".pcm.part")}
     run = subprocess.run

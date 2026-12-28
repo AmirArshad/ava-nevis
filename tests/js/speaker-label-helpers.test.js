@@ -63,10 +63,6 @@ test('an exported transcript and subtitle hold the name as it is saved', () => {
   assert.match(serializeCuesToSrt([{ startMs: 0, endMs: 900, speaker: 'Speaker 1', text: 'Hi' }], { speakerNames: { 'Speaker 1': name } }), new RegExp(`^${name}: Hi$`, 'm'));
 });
 
-test('nested timestamp arrows are fully removed from names', () => {
-  assert.equal(normalizeSpeakerName('A--->->B'), 'AB');
-});
-
 test('extractSpeakerSamples prefers the first >=5s timed segment and preserves speaker order', () => {
   const segments = [
     { speaker: 'Speaker 2', text: 'Short intro', startSec: 0, endSec: 2 },

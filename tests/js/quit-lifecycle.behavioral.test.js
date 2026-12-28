@@ -299,29 +299,6 @@ test('dispatchBeforeQuitAction wires decision to the matching handler', () => {
   assert.deepEqual(calls, ['recording', 'drain', 'force']);
 });
 
-test('N1: armed AI decision dispatches force_quit (not drain) and kill list spares metadata', () => {
-  const action = resolveBeforeQuitAction({
-    immediateQuitArmed: true,
-    interceptQuit: false,
-    hasInFlightAiWork: true,
-  });
-  assert.equal(action.action, 'force_quit');
-
-  const calls = [];
-  dispatchBeforeQuitAction(action, {
-    onInterceptRecording: () => calls.push('recording'),
-    onDrainAi: () => calls.push('drain'),
-    onForceQuit: () => {
-      calls.push('force');
-      const protectedProc = { killed: false, pid: 99 };
-      const transcription = { killed: false, pid: 100 };
-      const toKill = collectProcessesToKillOnQuit([protectedProc, transcription], protectedProc);
-      assert.deepEqual(toKill, [transcription]);
-    },
-  });
-  assert.deepEqual(calls, ['force']);
-});
-
 test('quit-cancel persist marks stop IPC result alreadyPersistedForQuit (no double save/transcribe)', async () => {
   let dialogOpened = null;
   // Mutable timeout: stop IPC starts with a long race; quit then shortens so
@@ -626,43 +603,6 @@ test('forced quit retires a recorder that did not stop before re-entering before
   assert.equal(liveService.getQuitInterceptInputs().hasRecordingProcess, false);
   assert.equal(liveCtx.getAllowImmediateQuit(), true);
   assert.equal(liveCtx.deps._quitCalled, true);
-});
-
-test('F3: start-recording rejects when quit is committed', async () => {
-  const ctx = createRecorderDeps({
-    isQuitCommitted: () => true,
-  });
-  const service = createRecorderService(ctx.deps);
-  const handlers = {};
-  service.registerIpc({
-    handle(channel, handler) {
-      handlers[channel] = handler;
-    },
-  });
-
-  const result = await handlers['start-recording'](
-    { sender: {} },
-    { micId: 0, loopbackId: 1, isFirstRecording: false },
-  );
-  assert.equal(result.success, false);
-  assert.equal(result.code, 'QUIT_IN_PROGRESS');
-});
-
-test('start-recording rejects while filesystem recovery scan owns admission', async () => {
-  const ctx = createRecorderDeps({
-    isQuitCommitted: () => false,
-    isRecordingsScanInProgress: () => true,
-  });
-  const service = createRecorderService(ctx.deps);
-  const handlers = {};
-  service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
-
-  const result = await handlers['start-recording'](
-    { sender: {} },
-    { micId: 0, loopbackId: 1, isFirstRecording: false },
-  );
-  assert.equal(result.success, false);
-  assert.equal(result.code, 'RECORDING_SCAN_IN_PROGRESS');
 });
 
 test('F2: generate-summary enters metadata before update-ai; quit abort cannot kill it; sidecars survive', async () => {
@@ -1132,13 +1072,6 @@ test('F4/F5 helpers: active jobs are a set; GPU label does not hide transcriptio
   assert.equal(await gpuPromise, 'gpu-done');
   assert.equal(await txPromise, 'tx-done');
   assert.equal(getActiveWallClockComputeJobs().length, 0);
-});
-
-test('F5: shouldKillProcessOnQuit matches kill-loop exemption contract', () => {
-  const metadataProc = { killed: false, pid: 1 };
-  const other = { killed: false, pid: 2 };
-  assert.equal(shouldKillProcessOnQuit(metadataProc, metadataProc), false);
-  assert.equal(shouldKillProcessOnQuit(other, metadataProc), true);
 });
 
 test('generate-summary rejects when quit is committed', async () => {

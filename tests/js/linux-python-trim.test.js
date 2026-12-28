@@ -11,7 +11,6 @@ const { spawnSync } = require('node:child_process');
 const {
   LINUX_PYTHON_STRIP_DEBUG_TARGETS,
   findLinuxPythonTrimViolations,
-  listLinuxPythonPrunablePaths,
   readElfSectionNames,
   stripLinuxPythonDebugInfo,
   trimLinuxPackagedPython,
@@ -323,19 +322,6 @@ test('stripLinuxPythonDebugInfo strips a real debug ELF with GNU strip and keeps
     assert.equal(again.every((result) => result.stripped === false), true);
     assert.deepEqual(snapshotTree(pythonDir), before);
     assert.deepEqual(findLinuxPythonTrimViolations(pythonDir), []);
-  });
-});
-
-test('listLinuxPythonPrunablePaths leaves Decision E1 candidates alone', () => {
-  withTempDir('avanevis-linux-trim-e1-', (dir) => {
-    const pythonDir = makePythonTree(path.join(dir, 'python'));
-    const all = listLinuxPythonPrunablePaths(pythonDir)
-      .flatMap((category) => category.paths)
-      .map((target) => path.relative(pythonDir, target).split(path.sep).join('/'));
-    for (const kept of ['numpy/testing', 'onnxruntime', 'huggingface_hub', 'soxr', 'cffi', 'packaging']) {
-      const prefix = `${SITE}/${kept}`;
-      assert.equal(all.some((rel) => rel === prefix || rel.startsWith(`${prefix}/`)), false, kept);
-    }
   });
 });
 

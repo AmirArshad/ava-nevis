@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 import wave
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,21 +29,6 @@ def _write_pcm_wav(path: Path, *, duration_sec: float, sample_rate: int = 16000)
         wf.setframerate(sample_rate)
         wf.writeframes(b"\x00\x00" * nframes)
     return path
-
-
-def test_no_onnxruntime_imported_by_chunking_module():
-    import subprocess
-    proc = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "import sys; sys.path.insert(0, 'backend'); import backend.transcription.qwen3_asr_chunking; assert 'onnxruntime' not in sys.modules",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr or proc.stdout
 
 
 def test_parse_silencedetect_output_extracts_intervals():

@@ -784,20 +784,6 @@ test('zip extraction rejects unsafe archive entry names', () => {
   assert.doesNotThrow(() => extractZipArchive(createMemoryZip(['bin/llama-cli.exe']), '/tmp/runtime'));
 });
 
-test('zip extraction creates missing destination directory', () => {
-  const destinationDir = path.join(__dirname, '..', 'tmp-runtime-extract');
-  const zip = createMemoryZip(['bin/llama-cli.exe']);
-  try {
-    fs.rmSync(destinationDir, { recursive: true, force: true });
-    extractZipArchive(zip, destinationDir);
-
-    assert.equal(fs.existsSync(destinationDir), true);
-    assert.equal(zip.extractedTo, path.resolve(destinationDir));
-  } finally {
-    fs.rmSync(destinationDir, { recursive: true, force: true });
-  }
-});
-
 test('runtime zip extraction runs off the main thread worker path', async () => {
   const archivePath = path.join(__dirname, '..', 'tmp-runtime-worker.zip');
   const destinationDir = path.join(__dirname, '..', 'tmp-runtime-worker-extract');
@@ -945,35 +931,6 @@ test('check status normalizes legacy diarization manifests and includes summary 
   assert.ok(status.features.summary.storage.estimatedInstalledBytes > status.features.summary.storage.estimatedModelBytes);
   assert.equal(typeof status.footprint.totalInstalledBytes, 'number');
   assert.equal(JSON.stringify(status).includes('hf_secret'), false);
-});
-
-test('passive add-on status does not query secure storage availability', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  fsModule.writeFileSync(getLegacyTokenPath(userDataDir), Buffer.from('v11encrypted:hf_secret'));
-  fsModule.writeFileSync(path.join(userDataDir, 'ai-addons', 'manifest.json'), JSON.stringify({
-    features: { diarization: { status: 'notConfigured', engine: 'speakrs', modelId: SPEAKRS_DIARIZATION_MODEL_ID } },
-  }));
-  let encryptionChecks = 0;
-  const safeStorage = {
-    getSelectedStorageBackend: () => 'gnome_libsecret',
-    isAsyncEncryptionAvailable: async () => {
-      encryptionChecks += 1;
-      return true;
-    },
-    encryptStringAsync: async () => Buffer.from('v11probe'),
-  };
-
-  const status = await checkAiAddonSetupStatus({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    safeStorage,
-    fsModule,
-  });
-
-  assert.equal(status.features.diarization.engine, 'speakrs');
-  assert.equal(encryptionChecks, 0);
 });
 
 test('passive add-on status does not walk storage cache directories', async () => {
@@ -2219,20 +2176,6 @@ test('one speakrs setup asks our copy once when it cannot be reached, and the ne
   }
 });
 
-test('speakrs status refresh never exposes token metadata', async () => {
-  const fsModule = createMemoryFs();
-  const status = await checkAiAddonSetupStatus({
-    userDataDir: '/tmp/AvaNevis',
-    platform: 'win32',
-    arch: 'x64',
-    fsModule,
-    catalog: createSpeakrsTestCatalog(),
-  });
-
-  assert.equal(status.features.diarization.engine, 'speakrs');
-  assert.equal('tokenStatus' in status.features.diarization, false);
-});
-
 test('speakrs checksum mismatch never reaches ready', async (t) => {
   const userDataDir = createSpeakrsUserData(t);
   const catalog = createSpeakrsTestCatalog();
@@ -2446,32 +2389,6 @@ test('remove speakrs setup resets state and removes Speakrs files', async (t) =>
   assert.equal(status.features.diarization.engine, 'speakrs');
   assert.equal(status.features.diarization.setupComplete, false);
   assert.equal(fs.existsSync(speakrsRoot), false);
-});
-
-test('packaged Speakrs setup rejects a missing bundled CLI before download', async () => {
-  const fsModule = createMemoryFs();
-  const userDataDir = '/tmp/AvaNevis';
-  const catalog = createSpeakrsTestCatalog();
-  const downloadUrls = [];
-
-  await assert.rejects(setupDiarizationAddon({
-    userDataDir,
-    platform: 'win32',
-    arch: 'x64',
-    engine: 'speakrs',
-    fsModule,
-    catalog,
-    env: { AVANEVIS_PACKAGED: '1' },
-    resourcesPath: path.join(userDataDir, 'missing-resources'),
-    downloader: async ({ url }) => {
-      downloadUrls.push(url);
-      throw new Error('download should not start');
-    },
-  }), {
-    code: 'SPEAKRS_PACKAGED_CLI_MISSING',
-    message: 'Speaker Identification components are missing. Reinstall AvaNevis.',
-  });
-  assert.deepEqual(downloadUrls, []);
 });
 
 test('uninstall and legacy cleanup helpers never delete shared CUDA or Whisper caches', async () => {

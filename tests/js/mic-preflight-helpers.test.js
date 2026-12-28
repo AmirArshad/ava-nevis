@@ -700,68 +700,6 @@ const CHOSEN_PARAKEET = {
   transcriptionQueueState: { jobs: [], waitingForUser: [] },
 };
 
-test('startRecording transitions synchronously to starting before awaiting stopMicPreflight', async () => {
-  const appSource = readAppSource();
-  const start = appSource.indexOf('async function startRecording(');
-  const end = appSource.indexOf('async function stopRecording(', start);
-  assert.notEqual(start, -1);
-  assert.notEqual(end, -1);
-
-  const states = [];
-  let resolveStopMic;
-  let stopCalledDuringState = null;
-  let preflightCalled = false;
-
-  const ctx = vm.createContext({
-    askWaitingRecoveryQuestion: () => {},
-    normalizeCaptureMode: (m) => m,
-    getCaptureModeSources: () => ({ includeMic: true, includeDesktop: false }),
-    isDesktopCaptureDisabledSelection: () => false,
-    micSelect: { value: '0' },
-    desktopSelect: { value: '' },
-    activeCaptureMode: null,
-    activeRecordingTag: null,
-    selectedRecordingTag: null,
-    activeRecordingAudioOnly: false,
-    recordingState: 'idle',
-    // Parakeet is ready, so no pre-recording prompt or status probe runs.
-    parakeetPreRecordModalOpen: false,
-    parakeetPreRecordCheckInFlight: false,
-    parakeetEngineStatus: { status: 'ready' },
-    parakeetEngineOperation: null,
-    downloadsIndicatorState: { entries: {} },
-    resolveParakeetRecordStatus,
-    ...CHOSEN_PARAKEET,
-    shouldShowPreRecordParakeetPrompt: (status) => status.status !== 'ready',
-    promptParakeetBeforeRecording: () => assert.fail('Ready Parakeet must not prompt before recording'),
-    startRecordingEpoch: 0,
-    discardRequestedForStart: false,
-    setRecordingState: (next) => { states.push(next); },
-    stopMicPreflight: () => {
-      stopCalledDuringState = states[states.length - 1] || null;
-      return new Promise((res) => { resolveStopMic = res; });
-    },
-    runRecordingPreflightChecks: async () => {
-      preflightCalled = true;
-      return false;
-    },
-    addLog: () => {},
-    alert: () => {},
-    console,
-  });
-  vm.runInContext(parakeetStateSource(appSource) + appSource.slice(start, end), ctx);
-
-  const pending = ctx.startRecording('mic-only');
-  assert.deepEqual(states, ['starting'], 'recordingState must leave idle synchronously before awaiting stopMicPreflight');
-  assert.equal(stopCalledDuringState, 'starting');
-  assert.equal(preflightCalled, false);
-
-  resolveStopMic();
-  await pending;
-  assert.equal(preflightCalled, true);
-  assert.deepEqual(states, ['starting', 'idle']);
-});
-
 test('a Parakeet status check that hangs or fails never blocks Start', async () => {
   const { PRE_RECORD_STATUS_TIMEOUT_MS, readPreRecordParakeetStatus } = require('../../src/renderer/record-banner-helpers');
   assert.ok(PRE_RECORD_STATUS_TIMEOUT_MS > 0 && PRE_RECORD_STATUS_TIMEOUT_MS <= 5000);

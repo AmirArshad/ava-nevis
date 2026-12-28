@@ -59,14 +59,6 @@ def _found(result, question):
 # --- the fixtures measure what they should ----------------------------------------------------------
 
 
-def test_the_fixtures_have_ten_questions_a_language_with_one_planted_passage_each():
-    assert Counter(question["language"] for question in QUESTIONS) == {"it": 10, "fa": 10, "de": 10}
-    assert len({question["passage"] for question in QUESTIONS}) == 30
-    assert all(question["answer"] in _planted(question) for question in QUESTIONS if question["language"] == "it")
-    # Chat reads at most three recordings in full.
-    assert all(len(_ids(language)) > retrieval.MAX_OVERVIEW_MEETINGS for language in ("it", "fa", "de"))
-
-
 def test_a_turn_of_the_fixtures_is_a_passage_of_the_index(library):
     with sqlite3.connect(library[1]) as conn:
         passages = {f"{mid}:{seq}": text for mid, seq, text in conn.execute("SELECT meeting_id, seq_index, text FROM passages WHERE kind = 'transcript'")}

@@ -327,7 +327,6 @@ def test_diarization_only_stage_runs_speakrs_without_loading_transcriber(monkeyp
     assert result["hasUsableWindows"] is True
     assert result["speakerSegments"] == [{"start": 0.0, "end": 1.8, "speaker": "SPEAKER_00"}]
     assert result["briefSpeakerSegments"] == [{"start": 1.9, "end": 2.2, "speaker": "SPEAKER_01"}]
-    assert not hasattr(guided, "create_transcriber"), "Whisper transcription left with H-3"
 
 
 def test_diarization_only_stage_runs_speakrs_by_default_without_token(monkeypatch, tmp_path):

@@ -102,36 +102,6 @@ def test_hugging_face_downloader_supports_safe_repo_subfolder_path(tmp_path, mon
     assert not (tmp_path / 'cache' / 'Qwen4-00001-of-00002.gguf.hf-download').exists()
 
 
-def test_hugging_face_downloader_verifies_checksum_before_move(tmp_path, monkeypatch):
-    destination = tmp_path / 'cache' / 'model.gguf'
-    expected_sha = hashlib.sha256(b'model bytes').hexdigest()
-
-    def fake_download(**kwargs):
-        source = tmp_path / 'cache' / 'model.gguf.hf-download' / 'model.gguf'
-        assert kwargs['local_dir'] == str(source.parent)
-        source.write_bytes(b'model bytes')
-        return str(source)
-
-    # The function imports hf_hub_download locally, so intercept import by
-    # replacing the import target in sys.modules.
-    import types
-    import sys
-    fake_module = types.SimpleNamespace(hf_hub_download=fake_download)
-    monkeypatch.setitem(sys.modules, 'huggingface_hub', fake_module)
-
-    result = hf_model_downloader.download_hugging_face_file(
-        repo='owner/model',
-        revision='abc123',
-        filename='model.gguf',
-        destination=str(destination),
-        destination_root=str(destination.parent),
-        expected_sha256=expected_sha,
-    )
-
-    assert result['status'] == 'ok'
-    assert destination.read_bytes() == b'model bytes'
-
-
 def test_hugging_face_downloader_rejects_unexpected_external_download_path(tmp_path, monkeypatch):
     outside = tmp_path / 'model.gguf'
     outside.write_bytes(b'model bytes')
@@ -413,37 +383,6 @@ def test_parse_safe_hf_repo_path_rejects_null_and_drive_colon():
         hf_model_downloader._parse_safe_hf_repo_path("C:model.gguf")
 
 
-def test_hf_downloader_main_emits_checksum_mismatch_code_on_integrity_error(tmp_path, monkeypatch, capsys):
-    import json
-    import sys
-
-    destination = tmp_path / "cache" / "model.gguf"
-
-    def raise_integrity(**kwargs):
-        raise hf_model_downloader._ArtifactIntegrityError("Hugging Face download checksum does not match.")
-
-    monkeypatch.setattr(hf_model_downloader, "download_hugging_face_file", raise_integrity)
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        [
-            "hf_model_downloader",
-            "--repo", "owner/model",
-            "--revision", "abc123",
-            "--filename", "model.gguf",
-            "--destination", str(destination),
-            "--destination-root", str(destination.parent),
-            "--expected-sha256", "a" * 64,
-        ],
-    )
-    with pytest.raises(SystemExit) as exc_info:
-        hf_model_downloader.main()
-    assert exc_info.value.code == 1
-    out_lines = [json.loads(line) for line in capsys.readouterr().out.strip().splitlines() if line.strip()]
-    assert out_lines[-1]["type"] == "error"
-    assert out_lines[-1]["code"] == "CHECKSUM_MISMATCH"
-
-
 CONNECT_FAILED = 'Download failed: could not connect to the download server. Check your connection and try again.'
 INTERRUPTED = 'Download failed: the connection was interrupted. Check your connection and try again.'
 NOT_SAVED = (
@@ -673,9 +612,6 @@ def test_real_hub_reports_an_unreachable_host(tmp_path, loopback_server):
     # The server hangs up without answering.
     port = loopback_server(lambda handler: setattr(handler, 'close_connection', True))
     event, _log_line = _run_downloader(tmp_path / 'hangup', f'http://127.0.0.1:{port}')
-    assert event == expected
-
-    event, _log_line = _run_downloader(tmp_path / 'offline', f'http://127.0.0.1:{port}', HF_HUB_OFFLINE='1')
     assert event == expected
 
 

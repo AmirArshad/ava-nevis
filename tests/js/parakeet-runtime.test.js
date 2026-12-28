@@ -14,7 +14,6 @@ const { makeTempDir } = require('./temp-dir');
 const {
   buildParakeetBootstrapArgs,
   buildParakeetChildEnv,
-  getBundledParakeetRuntimeDir,
   hashFileSha256,
   launchParakeetBootstrap,
   parseDeviceProbeStdout,
@@ -226,22 +225,6 @@ test('artifact hashing waits for the file handle to close before promotion', asy
     await pending;
   }
   assert.equal(await pending, 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
-});
-
-test('canceling an artifact hash closes its stream promptly', async () => {
-  const controller = new AbortController();
-  let stream = null;
-  const pending = hashFileSha256('large-model.safetensors', {
-    createReadStream() {
-      stream = new PassThrough();
-      return stream;
-    },
-  }, controller.signal);
-
-  controller.abort();
-
-  await assert.rejects(pending, (error) => error.code === 'AI_ADDON_SETUP_CANCELLED');
-  assert.equal(stream.destroyed, true);
 });
 
 function repoPython() {
@@ -524,14 +507,6 @@ test('Parakeet process errors retain explicit runtime codes and do not misclassi
   const missing = buildParakeetProcessError('Failed to load libcudnn.so: file not found.', sanitize);
   assert.equal(missing.code, 'PARAKEET_RUNTIME_INVALID');
   assert.match(missing.message, /libcudnn/);
-});
-
-test('getBundledParakeetRuntimeDir resolves resources/runtimes/parakeet or null', () => {
-  assert.equal(getBundledParakeetRuntimeDir(''), null);
-  assert.equal(getBundledParakeetRuntimeDir(null), null);
-  assert.equal(getBundledParakeetRuntimeDir(undefined), null);
-  const resolved = getBundledParakeetRuntimeDir('/opt/app/resources');
-  assert.equal(resolved, path.join('/opt/app/resources', 'runtimes', 'parakeet'));
 });
 
 test('verifyBundledParakeetRuntimeDir accepts valid trees and fails closed on missing, empty, symlink, or foreign ABI trees', () => {

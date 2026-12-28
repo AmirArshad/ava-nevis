@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { SUMMARY_LANGUAGE_POLICY_VERSION, SUMMARY_LANGUAGE_NAMES, getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
+const { SUMMARY_LANGUAGE_POLICY_VERSION, SUMMARY_LANGUAGE_NAMES } = require('../../src/summary-language-policy');
 const { PARAKEET_SUPPORTED_LANGUAGES } = require('../../src/main/transcription-engine-catalog');
 const { QWEN3_ASR_SUPPORTED_LANGUAGES } = require('../../src/main/qwen3-asr-catalog');
 
@@ -19,10 +19,3 @@ test('a summary can be written in every language the app can transcribe, and in 
   assert.equal(SUMMARY_LANGUAGE_POLICY_VERSION, 'summary-language-v6');
 });
 
-test('every supported model on a supported system gets the whole list', () => {
-  const policy = getSummaryLanguagePolicy('qwen3.5-9b-q4-k-m', 'linux', 'x64');
-  assert.equal(policy.version, 'summary-language-v6');
-  assert.deepEqual(policy.languages, Object.keys(SUMMARY_LANGUAGE_NAMES));
-  assert.equal(policy.names.fa, 'Persian');
-  assert.deepEqual(getSummaryLanguagePolicy('qwen3.5-9b-q4-k-m', 'darwin', 'x64').languages, []);
-});

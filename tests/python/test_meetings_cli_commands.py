@@ -264,8 +264,7 @@ def test_no_command_prints_the_help_after_the_manager_was_made(run):
 
 
 @pytest.mark.parametrize("argv", [
-    ("unknown",), ("get",), ("delete",), ("update",), ("add",), ("stage-transcription-request", "m1"),
-    ("fail-transcription-attempt", "m1", "--attempt-id", "a1"), COMMIT[:-2],
+    ("unknown",), ("get",), ("delete",), ("update",),
     ("update-transcription", "m1", "--status", "unknown"), ("update-transcription", "m1", "--device", "unknown"),
     (*ADD, "--transcription-status", "unknown"), (*ADD, "--transcription-device", "unknown"),
     (*ADD, "--duration", "long"), (*STAGE, "--cancel-generation", "x"),

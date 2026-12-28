@@ -173,13 +173,16 @@ jobs:
 
     - name: Run Python unit tests
       shell: pwsh
+      env:
+        # The three systems together run every recorder. Each runs the slow tests of its own only.
+        AVANEVIS_OWN_RECORDER_ONLY: '1'
       run: |
-        # Without ffmpeg the tests that save a real recording skip themselves. -rs lists every skip.
+        # Without ffmpeg the tests that save a real recording skip themselves. -rfEs lists every failure and skip.
         $staged = Join-Path $PWD 'build\resources\ffmpeg\ffmpeg.exe'
         $env:PATH = "$(Split-Path $staged);$env:PATH"
         $found = python -c "import shutil; print(shutil.which('ffmpeg'))"
         if ($found -ne $staged) { throw "The Python tests must use the pinned ffmpeg at $staged, but would use: $found" }
-        python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rs
+        python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rfEs
 
     - name: Verify native Windows build requirements closure
       run: python scripts/check-build-requirements-closure.py windows
@@ -262,14 +265,18 @@ jobs:
     - name: Run frontend regression tests
       env:
         AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
-      run: npm run test:js
+      # This runner has three processors, and the job is the last one to finish. The usual limit leaves one processor free.
+      run: npm run test:js -- --test-concurrency=3
 
     - name: Run Python unit tests
       # This and the steps below also run after failed tests, so that all report. Not after a failed set-up: then the staging did not succeed.
       if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
+      env:
+        # The three systems together run every recorder. Each runs the slow tests of its own only.
+        AVANEVIS_OWN_RECORDER_ONLY: '1'
       run: |
         # Without ffmpeg the tests that save a real recording skip themselves. Look it up the way they do,
-        # so the job fails if they would skip or use a file that is not the pinned one. -rs lists every skip.
+        # so the job fails if they would skip or use a file that is not the pinned one. -rfEs lists every failure and skip.
         staged="$PWD/build/resources/ffmpeg/ffmpeg"
         export PATH="${staged%/*}:$PATH"
         found="$(python -c "import shutil; print(shutil.which('ffmpeg'))")"
@@ -277,7 +284,7 @@ jobs:
           echo "::error::The Python tests must use the pinned ffmpeg at $staged, but would use: $found"
           exit 1
         fi
-        python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rs
+        python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rfEs
 
     - name: Verify native macOS build requirements closure
       if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
@@ -776,6 +783,8 @@ jobs:
 
     - name: Run the full automated suite
       env:
+        # The three systems together run every recorder. Each runs the slow tests of its own only.
+        AVANEVIS_OWN_RECORDER_ONLY: '1'
         AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
       run: |
         # Without ffmpeg on the PATH the Python tests that save a real recording skip themselves.

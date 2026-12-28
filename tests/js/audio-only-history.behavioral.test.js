@@ -5,7 +5,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
 const { hideLinks } = require('./fake-element-links');
-const { readAppSource, readStyles } = require('./renderer-source-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const summaryUiHelpers = require('../../src/renderer/summary-ui-helpers');
 const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
 const retryHelpers = require('../../src/renderer/transcription-retry-helpers');
@@ -453,7 +453,3 @@ test('opening a recording in the narrow layout scrolls to its details, and refre
   assert.match(extractTopLevelFunctionSource(appSource, 'selectMeeting'), /\{ reveal = false\b[^}]*\} = \{\}/);
 });
 
-test('the separate audio-only setup button is gone', () => {
-  const styles = readStyles();
-  assert.doesNotMatch(appSource + styles, /audio-only-setup-parakeet-btn|Set up Parakeet in Settings/);
-});

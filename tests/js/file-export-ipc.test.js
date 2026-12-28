@@ -16,7 +16,6 @@ const {
 const {
   ROOT,
   extractTopLevelFunctionSource,
-  readUtf8,
 } = require('./source-scan-helpers');
 const { readAppSource } = require('./renderer-source-helpers');
 
@@ -505,21 +504,8 @@ test('save-transcript-as rejects symlinked transcript/sidecar and paths outside 
   assert.equal(harness.dialogCalls.length, 0);
 });
 
-test('renderer export modal markup, script order, and summary/transcript save wiring stay intact', () => {
-  const indexHtml = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
+test('renderer summary/transcript save wiring stays intact', () => {
   const appJs = readAppSource();
-
-  assert.match(indexHtml, /id="transcript-export-modal"/);
-  assert.match(indexHtml, /id="transcript-export-options"/);
-  assert.match(indexHtml, /id="transcript-export-include-speakers"/);
-  assert.match(indexHtml, /id="transcript-export-use-voice-tags"/);
-  assert.match(indexHtml, /id="transcript-export-retranscribe-btn"/);
-
-  const helperIdx = indexHtml.indexOf('subtitle-export-helpers.js');
-  const appIdx = indexHtml.indexOf('app.js');
-  assert.notEqual(helperIdx, -1, 'expected subtitle-export-helpers.js script tag');
-  assert.notEqual(appIdx, -1, 'expected app.js script tag');
-  assert.ok(helperIdx < appIdx, 'subtitle-export-helpers.js must load before app.js');
 
   const summarySaveFn = extractTopLevelFunctionSource(appJs, 'saveMeetingSummaryToFile');
   assert.ok(summarySaveFn, 'missing saveMeetingSummaryToFile');

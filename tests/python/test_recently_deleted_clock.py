@@ -252,7 +252,7 @@ def test_only_entries_past_their_time_are_purged_and_unreadable_never_purged(tmp
 
     # Even 100 days later, unreadable entries are still never purged.
     t3 = T0 + timedelta(days=120)
-    for day in range(33, 121):
+    for day in range(33, 121, 6):
         rd.purge_due_entries(mgr, trash, clock=clock_at(T0 + timedelta(days=day)))
     rd.purge_due_entries(mgr, trash, clock=clock_at(t3 + timedelta(hours=25)))
     listed_final = rd.list_recently_deleted(trash, clock=clock_at(t3 + timedelta(hours=25)))

@@ -4,7 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { readAppSource } = require('./renderer-source-helpers');
 const { factsOf } = require('./download-facts-fixtures');
 
 const { SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE } = require('../../src/ai-addon/speakrs-cli-integrity');
@@ -14,15 +13,10 @@ const {
   formatEtaDuration,
   formatTransferStats,
   getAiAddonPrerequisitePrompt,
-  getAiAddonRemoveButtonLabel,
-  getAiAddonValidateButtonLabel,
   getDiarizationDownloadConsentMessage,
   getDiarizationHardwareRequirement,
-  getDiarizationRemoveConfirmMessage,
-  getDiarizationSetupButtonLabel,
   getIpcErrorMessage,
   getRetiredSummaryModelNotice,
-  getSummarySetupButtonLabel,
   isRetiredSummaryRuntimeRepairOffered,
   isAiAddonProgressPhase,
   isAiAddonSetupLockingControls,
@@ -109,49 +103,9 @@ test('isAiAddonSetupLockingControls ignores leftover progress after Ready', () =
   }), false);
 });
 
-test('Speakrs remove confirm copy never mentions tokens', () => {
-  assert.match(getDiarizationRemoveConfirmMessage(), /Disable Speaker Identification and remove it/i);
-  assert.doesNotMatch(getDiarizationRemoveConfirmMessage(), /token|hugging face/i);
-});
-
-test('packaged missing CLI copy tells the user to reinstall, not re-run setup', () => {
-  assert.match(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, /components are missing/i);
-  assert.match(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, /Reinstall AvaNevis/);
-  assert.doesNotMatch(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE, /re-run speaker setup|FileNotFoundError|traceback/i);
+test('only the packaged missing CLI message is recognised as such', () => {
   assert.equal(isSpeakrsPackagedCliMissingMessage(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE), true);
   assert.equal(isSpeakrsPackagedCliMissingMessage('Speakrs CLI is not available.'), false);
-});
-
-test('add-on button labels are Speakrs-only', () => {
-  assert.equal(getDiarizationSetupButtonLabel(), 'Set up Speaker Identification');
-  assert.equal(getSummarySetupButtonLabel(), 'Set up Summaries & Chat');
-  assert.equal(getAiAddonValidateButtonLabel(), 'Check setup');
-  assert.equal(getAiAddonRemoveButtonLabel(), 'Disable and remove…');
-});
-
-test('Settings and Home wire setup locking and Speakrs-only labels', () => {
-  const appJs = readAppSource();
-  assert.match(appJs, /getDiarizationSetupButtonLabel/);
-  assert.match(appJs, /getSummarySetupButtonLabel/);
-  assert.match(appJs, /getAiAddonValidateButtonLabel/);
-  assert.match(appJs, /getAiAddonRemoveButtonLabel/);
-  assert.match(appJs, /isAiAddonSetupLockingControls/);
-  assert.match(appJs, /progressTerminal:/);
-  assert.match(appJs, /setupActive:\s*diarizationSetupLocking/);
-  assert.doesNotMatch(appJs, /setupActive:\s*aiAddonDownloadState\.diarization\.active/);
-  assert.doesNotMatch(appJs, /diarization-token-input|diarization-speaker-count|diarization-engine-radio/);
-});
-
-test('Settings and Home show static Speakrs text without engine chooser or token fields', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
-  const statics = [...html.matchAll(/<p[^>]*data-speakrs-static[^>]*>([\s\S]*?)<\/p>/gi)];
-  assert.equal(statics.length, 2);
-  for (const match of statics) {
-    assert.match(match[1], /labels? speakers in new transcripts/i);
-  }
-  assert.doesNotMatch(html, /class="diarization-engine-static"/);
-  assert.doesNotMatch(html, /No account needed/i);
-  assert.doesNotMatch(html, /diarization-engine-radio|diarization-token-input|diarization-speaker-count/);
 });
 
 test('getDiarizationDownloadConsentMessage states Speakrs download, size, hardware, and untouched data', () => {

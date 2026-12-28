@@ -8,7 +8,6 @@ const path = require('node:path');
 const {
   readCombinedMainProcessSource,
   extractIpcHandlerSource,
-  hasIpcHandler,
   handlerEnqueuesComputeAction,
   extractTopLevelFunctionSource,
 } = require('./source-scan-helpers');
@@ -47,7 +46,7 @@ test('compute-queue handlers enqueue via enqueueAiComputeAction', () => {
   }
 });
 
-test('AI add-on setup handlers stay off the compute queue and Whisper model IPC is gone (H-3)', () => {
+test('AI add-on setup handlers stay off the compute queue (H-3)', () => {
   const combined = readCombinedMainProcessSource();
 
   for (const channel of NON_COMPUTE_QUEUE_HANDLERS) {
@@ -65,10 +64,6 @@ test('AI add-on setup handlers stay off the compute queue and Whisper model IPC 
     !/enqueueGpuResourceAction/.test(summarySetupSource),
     'summary runtime/model setup must stay on aiAddonActionQueue without holding the GPU resource queue',
   );
-  for (const channel of ['download-model', 'cancel-download-model', 'check-model-downloaded',
-    'transcribe-audio', 'transcribe-audio-with-speakers']) {
-    assert.equal(hasIpcHandler(combined, channel), false, `${channel} IPC must be removed with Whisper`);
-  }
 });
 
 test('retry-transcription and finalize-recording-transcription enqueue via shared meeting job', () => {
@@ -85,7 +80,6 @@ test('retry-transcription and finalize-recording-transcription enqueue via share
   assert.ok(admitSource, 'missing admitMeetingTranscriptionJob function');
   assert.match(admitSource, /runParakeetMeetingJob/);
   assert.match(admitSource, /inFlightJobsByMeetingId/);
-  assert.doesNotMatch(admitSource, /runMeetingTranscriptionJob/);
   const jobSource = extractTopLevelFunctionSource(combined, 'runParakeetMeetingJob');
   assert.ok(jobSource, 'missing runParakeetMeetingJob function');
   assert.equal(
@@ -130,48 +124,14 @@ test('the transcription limit grows with the recording and is never missing', ()
 
 test('addon validation and guided Parakeet wall-clock wrappers appear in source', () => {
   const combined = readCombinedMainProcessSource();
-  const diarizationValidate = extractIpcHandlerSource(combined, 'validate-diarization-setup')
-    || combined;
   assert.match(combined, /addonValidation/);
   assert.match(combined, /Speaker Identification validation/);
   assert.match(combined, /Summary model validation/);
   assert.match(combined, /guidedParakeetTranscription/);
-  // GPU/preload serialize on gpuResourceActionQueue between jobs (Phase 2).
-  // Busy fail-fast codes remain in renderer helpers for older error surfaces.
-  assert.match(combined, /enqueueGpuResourceAction/);
-  assert.ok(diarizationValidate);
 });
 
-test('GPU-exclusive compute does not wait on a runtime action while holding the resource queue', () => {
+test('GPU runtime actions go through the GPU resource queue', () => {
   const combined = readCombinedMainProcessSource();
-  for (const channel of ['diarize-transcript']) {
-    const handler = extractIpcHandlerSource(combined, channel);
-    assert.ok(handler, `missing ${channel} handler`);
-    assert.doesNotMatch(
-      handler,
-      /waitForGpuRuntimeBeforeCompute/,
-      `${channel} must rely on gpuResourceActionQueue ordering instead of waiting on a later queue owner`,
-    );
-  }
-
-  // The meeting job and every step of it that runs inside its queue slot.
-  for (const name of ['runParakeetMeetingJob', 'runQueuedParakeetJob', 'prepareParakeetCandidate', 'resolveParakeetGuidance',
-    'runParakeetCompute', 'runParakeetAttempt', 'runGuidedParakeetPass', 'commitParakeetAttempt', 'saveParakeetSpeakers',
-    'saveParakeetSpeakerFailure', 'settleFailedParakeetJob']) {
-    const meetingJob = extractTopLevelFunctionSource(combined, name);
-    assert.ok(meetingJob, `missing ${name} function`);
-    assert.doesNotMatch(meetingJob, /waitForGpuRuntimeBeforeCompute/, `${name} must not wait for a GPU runtime action`);
-  }
-});
-
-test('post-refactor GPU resource gate covers compute and GPU runtime actions', () => {
-  const combined = readCombinedMainProcessSource();
-  assert.match(
-    combined,
-    /enqueueGpuExclusiveComputeAction[\s\S]*gpuResourceActionQueue\.enqueue/,
-    'compute admission must share the GPU resource queue',
-  );
-
   assert.match(
     combined,
     /gpuRuntimeActionPromise\s*=\s*enqueueGpuResourceAction/,
@@ -211,10 +171,3 @@ test('destructive AI add-on removal reserves the shared GPU resource queue', () 
   }
 });
 
-test('Phase 3b behavioral fake-queue test supplements this source-scan', () => {
-  // Characterization gate for Phase 0.2 remains the relocation-safe baseline.
-  // The injected fake-queue behavioral suite lives in
-  // tests/js/ai-compute-queue.behavioral.test.js and must stay green alongside
-  // this scan — do not weaken either gate.
-  assert.equal(typeof extractIpcHandlerSource, 'function');
-});

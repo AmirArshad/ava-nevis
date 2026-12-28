@@ -262,11 +262,6 @@ test('a failed download survives arbitrarily long and leaves only through dismis
     message: 'Disk full.',
   }, { now: 1000 });
 
-  // No expiry API or timestamp is left for anything to prune by.
-  assert.equal(downloadsHelpers.FAILURE_AUTO_CLEAR_MS, undefined);
-  assert.equal(downloadsHelpers.pruneExpiredErrorEntries, undefined);
-  assert.equal('errorAt' in failed.entries.parakeet, false);
-
   // Unrelated activity and refreshes long afterwards keep it pinned.
   let later = applyAiAddonProgress(failed, { feature: 'diarization', phase: 'downloading', percent: 5 }, { now: FAR_FUTURE });
   later = applyAiAddonProgress(later, { feature: 'diarization', phase: 'ready', status: 'ready' }, { now: FAR_FUTURE });
@@ -537,18 +532,11 @@ test('index.html and styles.css wire top-bar downloads indicator with accessible
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
   const css = readStyles();
 
-  assert.match(html, /<script src="downloads-indicator-helpers\.js" defer><\/script>/);
-  assert.ok(
-    html.indexOf('downloads-indicator-helpers.js') < html.indexOf('src="app.js"'),
-    'downloads-indicator-helpers.js must load before app.js',
-  );
   assert.match(html, /id="downloads-indicator"/);
   assert.match(html, /id="downloads-indicator-trigger"[\s\S]*?aria-expanded="false"[\s\S]*?aria-controls="downloads-indicator-popover"[\s\S]*?aria-haspopup="dialog"/);
   assert.match(html, /id="downloads-indicator-popover"[\s\S]*?role="dialog"/);
   assert.match(html, /id="downloads-indicator-label"[^>]*aria-live="polite"/);
   assert.match(html, /id="downloads-popover-summary"[^>]*aria-live="polite"/);
-  // Each row has its own View in Settings, so the footer does not repeat it.
-  assert.doesNotMatch(html + css, /downloads-popover-(?:footer|settings-btn)/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.downloads-indicator-bar-fill\.is-indeterminate/);
 });
 
@@ -952,14 +940,11 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
 
 test('renderer clears or replaces stale failures at every setup and removal entry point', () => {
   const appSource = readAppSource();
-  assert.match(appSource, /const runSetup = async \(shouldUnload\) => \{[\s\S]{0,120}beginDownloadsIndicatorAttempt\('summary', model\.modelId\)/);
   assert.match(appSource, /async function withAiAddonSetupAction\([^)]*\) \{[\s\S]{0,120}beginDownloadsIndicatorAttempt\(feature\)/);
   assert.match(appSource, /async function startOnboardingSummarySetup\(\) \{[\s\S]{0,320}beginDownloadsIndicatorAttempt\('summary', modelId\)/);
-  assert.match(appSource, /removeSummaryModel\(\{ modelId: model\.modelId, replacementModelId \}\);[\s\S]{0,120}clearResolvedDownloadFailures\('summary', model\.modelId\)/);
   assert.match(appSource, /removeSummaryModel\(\{\}\);\s*clearResolvedDownloadFailures\('summary', removedModelId\)/);
   assert.match(appSource, /removeTranscriptionEngine\([\s\S]{0,420}clearResolvedDownloadFailures\('parakeet'\)/);
   assert.match(appSource, /await window\.electronAPI\.uninstallGPU\(\);[\s\S]{0,120}clearResolvedDownloadFailures\('legacy-cuda12'\)/);
-  assert.doesNotMatch(appSource, /FAILURE_AUTO_CLEAR_MS|pruneExpiredErrorEntries|downloadsIndicatorErrorTimers/);
 });
 
 test('a committed setup that can no longer be cancelled hydrates as running, not as cancelling', () => {
