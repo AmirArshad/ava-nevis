@@ -45,6 +45,25 @@ STEM = "recording_2026-12-01T09-30-00"
 STARTED = 1_796_117_400.0
 
 
+def set_file_times(path, created, written):
+    # macOS keeps the creation time apart, and an earlier write time moves it back, so set that first.
+    os.utime(path, (created, created))
+    os.utime(path, (written, written))
+    if os.name != "nt":
+        return
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.SetFileTime.argtypes = [wintypes.HANDLE, *[ctypes.POINTER(wintypes.FILETIME)] * 3]
+    ticks = round((created + 11_644_473_600) * 10_000_000)  # 100 ns since 1601
+    with open(path, "r+b") as handle:
+        moment = wintypes.FILETIME(ticks & 0xFFFFFFFF, ticks >> 32)
+        if not kernel32.SetFileTime(msvcrt.get_osfhandle(handle.fileno()), ctypes.byref(moment), None, None):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+
 def crashed_capture(
     root, *, profile="linux-v1", desktop_after=1.0, mic_seconds=4.0, desktop_seconds=None, change=None,
 ):
@@ -69,10 +88,8 @@ def crashed_capture(
         frames = int(seconds * RATE)
         segment.write_bytes(tone(hz, frames).tobytes())
         start = STARTED + 0.3 + begin
-        # The segment is made when the first audio arrives. macOS keeps that time apart, and an
-        # earlier write time moves it back, so set the start first.
-        os.utime(segment, (start, start))
-        os.utime(segment, (start + seconds, start + seconds))
+        # The segment is made when the first audio arrives.
+        set_file_times(segment, start, start + seconds)
         coordinator.add_track(name, sample_rate=RATE, channels=2, dtype="<f4")
         coordinator.commit_track(name, [segment.name], committed_frames=frames)
     session = coordinator.session_dir
@@ -100,11 +117,6 @@ def test_a_killed_recorder_leaves_both_tracks_in_time(tmp_path, platform):
     assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(places[DESKTOP_HZ], abs=0.11)
 
 
-# These captures come from Linux and macOS. A test cannot set the creation time of a Windows file.
-needs_settable_times = pytest.mark.skipif(os.name == "nt", reason="file creation time cannot be set")
-
-
-@needs_settable_times
 @pytest.mark.parametrize("desktop_after", [1.0, -1.0], ids=["desktop-later", "desktop-earlier"])
 @pytest.mark.parametrize("profile", ["linux-v1", "macos-v1"])
 def test_a_capture_of_an_earlier_version_keeps_and_places_its_desktop_track(tmp_path, profile, desktop_after):
@@ -116,7 +128,6 @@ def test_a_capture_of_an_earlier_version_keeps_and_places_its_desktop_track(tmp_
     assert not session.exists()
 
 
-@needs_settable_times
 def test_a_desktop_track_that_ended_early_keeps_its_place(tmp_path):
     session = crashed_capture(tmp_path, desktop_after=1.0, mic_seconds=5.0, desktop_seconds=1.0)
     recovered = recover_capture(tmp_path, session)
@@ -130,7 +141,7 @@ def test_file_times_that_cannot_be_right_are_not_used(tmp_path, copied):
     for name in ("mic", "desktop") if copied else ():
         # A copied folder: every file has the time of the copy, long before the recording it names.
         moment = STARTED - 9000 + (name == "desktop")
-        os.utime(session / f"{name}_0000.pcm.part", (moment, moment))
+        set_file_times(session / f"{name}_0000.pcm.part", moment, moment)
     recovered = recover_capture(tmp_path, session)
     assert onset_seconds(recovered["audioPath"], DESKTOP_HZ) == pytest.approx(0.0, abs=0.11)
     assert recovered["duration"] == pytest.approx(4.0, abs=0.05)
