@@ -162,6 +162,10 @@ test('a press on a running row, or on its Cancel, is not lost when the percentag
   assert.deepEqual(journey('pressingARunningRow'), { record: pressed, history: pressed, line: false });
 });
 
+test('a new recording that main ended and saved opens by itself too', () => {
+  assert.deepEqual(journey('newRecordingThatMainSaved'), { open: 'r3', shown: true });
+});
+
 test('Retry in the box over a kept transcript, on Home, says there that it runs, and the box is gone meanwhile', () => {
   assert.deepEqual(journey('retryingAKeptTranscript'), {
     before: [true, true, 'Retry'], during: [false, false],

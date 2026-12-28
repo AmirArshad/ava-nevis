@@ -1252,7 +1252,8 @@ function setupRecordingProgressEvents() {
       if (isStartingRecording() || isOlderRecording(payload?.sessionId)) {
         // An older recording: the one on the screen has not begun yet, goes on, or has a line of its own.
         if (payload?.alert) showRecordingAlert(message, 'warning');
-        void loadMeetingHistory({ scan: true });
+        loadMeetingHistory({ scan: true }).then(() => markRecordingSavedByMainAsNew(payload?.audioPath))
+          .catch((error) => console.warn('Could not refresh history after a recording that main saved:', error));
         return;
       }
       stopTimer();

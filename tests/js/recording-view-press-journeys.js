@@ -224,8 +224,27 @@ async function pressingARunningRow() {
   return results;
 }
 
+/** Main ended the capture and saved it. Its transcript is the first one, as after Stop. */
+async function newRecordingThatMainSaved() {
+  const { library, listeners } = window.__recordingView;
+  const stored = library.get('r3');
+  const { transcript } = library.get('r2');
+  Object.assign(stored, { transcriptionStatus: 'pending', transcriptionError: undefined });
+  await loadMeetingHistory();
+  await goTo('record');
+  setRecordingState('recording');
+  listeners.onRecordingSavedDuringQuit({ audioPath: stored.audioPath, duration: 60, message: 'Saved.', alert: true });
+  await until(() => recordingState === 'idle' && document.querySelector('.record-result-text'), 'the news of the save');
+  await pause(60);
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
+  Object.assign(stored, { transcriptionStatus: 'completed', transcript });
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'ready' }]);
+  await pause(300);
+  return { open: currentMeetingId, shown: isRecordingViewShown() && document.querySelectorAll('.history-transcript-segment').length > 0 };
+}
+
 module.exports = {
   typingOnAfterARedraw, typingAsANewTranscriptComes, speakersFromTheMenuByKeyboard, narrowingWithThePanelOpen,
-  rowMenuAsThePageChanges, renamingWhileItIsRead, pressingARunningRow,
+  rowMenuAsThePageChanges, renamingWhileItIsRead, pressingARunningRow, newRecordingThatMainSaved,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });

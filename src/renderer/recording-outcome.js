@@ -112,6 +112,12 @@ async function tagRecordingSavedByMain(tag, savedTag, audioPath, historyRead) {
   if (normalizeTag(meeting.tag) === savedTag && !meetingTagMutationVersions.has(String(meeting.id))) await commitMeetingTagChange(meeting.id, tag);
 }
 
+/** What main saved by itself is new too: its first transcript opens on Home, as after Stop. */
+function markRecordingSavedByMainAsNew(audioPath) {
+  const meeting = findMeetingByAudioFile(audioPath);
+  if (meeting && meeting.transcriptionStatus !== 'completed' && !isAudioOnlyMeeting(meeting)) recordingView.fresh.add(String(meeting.id));
+}
+
 /** Main has saved the recording without this page. History is read first, so that the line can open it. */
 async function showRecordingSavedByMain({ audioPath, duration, savedTag = null, endedEarly = false, endReason = '' }) {
   const epoch = startRecordingEpoch;
@@ -122,6 +128,7 @@ async function showRecordingSavedByMain({ audioPath, duration, savedTag = null, 
     await loadMeetingHistory({ scan: true });
     // A newer request can have taken the place of that one.
     if (audioPath && !findMeetingByAudioFile(audioPath)) await loadMeetingHistory();
+    markRecordingSavedByMainAsNew(audioPath);
   };
   const historyRead = readHistory();
   // A page that was loaded again does not know the choice, so none here takes no tag away.

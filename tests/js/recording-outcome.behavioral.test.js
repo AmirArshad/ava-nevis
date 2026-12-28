@@ -273,6 +273,23 @@ test('a recording that main saved is shown once History is read again', async ()
   }
 });
 
+test('what main saved by itself counts as new, also when the next recording runs, but not without a first transcript to come', async () => {
+  const saved = { audioPath: '/r/a.opus', duration: 1082, message: 'Saved.', alert: true };
+  for (const [name, meeting, payload, fresh] of [
+    ['this one', {}, {}, ['7']],
+    ['an older one', {}, { sessionId: 3 }, ['7']],
+    ['audio only', { transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }, {}, []],
+    ['transcribed already', { transcriptionStatus: 'completed' }, {}, []],
+  ]) {
+    const page = open({ library: [{ ...SAVED, ...meeting }] });
+    page.set({ newestRecording: { epoch: page.run('startRecordingEpoch'), sessionId: 4 } });
+    page.send.onRecordingSavedDuringQuit({ ...saved, ...payload });
+    await settle(); await settle();
+    assert.equal(page.state(), name === 'an older one' ? 'recording' : 'idle', name);
+    assert.deepEqual([...page.run('recordingView').fresh], fresh, name);
+  }
+});
+
 test('a tag that is chosen or taken away in History meanwhile is never replaced by the one of the recording', async () => {
   const payload = { sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.', alert: true };
   for (const [choice, stored] of [['meeting', false], ['meeting', true], [null, false], [null, true]]) {
