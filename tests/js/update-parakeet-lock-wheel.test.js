@@ -151,22 +151,26 @@ test('a wheel that needs a newer macOS than the app promises is refused in every
   }
 });
 
-test('a CPU lock can be updated although it leaves out the numpy and ONNX Runtime of the app', async () => {
-  const lock = smallLock({ usesBundledOnnxRuntime: true });
-  const stub = (requires) => pypiStub({
-    native: { version: '1.0.0', files: [] },
-    pure: { version: '1.1.0', requires, files: ['pure-1.1.0-py3-none-any.whl'] },
-  });
-  const app = ['numpy>=1.22', 'onnxruntime>=1.18'];
-  const update = (requires, of = lock) => updateLockWheel(of, { packageName: 'pure', version: '1.1.0', ...stub(requires) });
-  const rebuild = (requires, of = lock) => rebuildLockClosure(of, {
-    set: [{ packageName: 'pure', version: '1.1.0', extras: [] }], ...stub(requires),
-  });
-  for (const run of [update, rebuild]) {
-    const { lock: next } = await run(app);
-    assert.equal(next.wheels.find((wheel) => wheel.packageName === 'pure').version, '1.1.0');
-    await assert.rejects(run([...app, 'absent>=1']), /absent, which is not in the lock/);
-    await assert.rejects(run(app, smallLock()), /numpy, which is not in the lock/);
+test('a CPU lock is updated against the numpy and ONNX Runtime of the app, which it leaves out', async () => {
+  for (const platform of ['win32', 'linux']) {
+    const wheels = smallLock().wheels.filter((wheel) => wheel.packageName === 'pure');
+    const target = { platform, arch: 'x64', python: '3.14', wheels };
+    const lock = smallLock({ ...target, usesBundledOnnxRuntime: true });
+    const stub = (version, requires) => pypiStub({ pure: { version, requires, files: [`pure-${version}-py3-none-any.whl`] } });
+    const update = (requires, of = lock) => updateLockWheel(of, { packageName: 'pure', version: '1.1.0', ...stub('1.1.0', requires) });
+    const rebuild = (requires, of = lock) => rebuildLockClosure(of, {
+      set: [{ packageName: 'pure', version: '1.1.0', extras: [] }], ...stub('1.1.0', requires),
+    });
+    const retarget = (requires, of = lock) => retargetLockPython(of, { python: '3.14', ...stub('1.0.0', requires) });
+    const app = ['numpy>=1.22', 'onnxruntime>=1.18'];
+    for (const run of [update, rebuild, retarget]) {
+      const { lock: next } = await run(app);
+      assert.deepEqual(next.wheels.map((wheel) => wheel.packageName), ['pure']);
+      await assert.rejects(run(['numpy>=99', 'onnxruntime>=1.18']), /requires numpy>=99, but would run with numpy \d/);
+      await assert.rejects(run(['numpy>=1.22', 'onnxruntime<1']), /requires onnxruntime<1, but would run with onnxruntime \d/);
+      await assert.rejects(run([...app, 'absent>=1']), /absent, which is not in the lock/);
+      await assert.rejects(run(app, smallLock(target)), /numpy, which is not in the lock/);
+    }
   }
 });
 

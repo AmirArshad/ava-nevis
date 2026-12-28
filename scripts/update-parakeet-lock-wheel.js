@@ -42,6 +42,7 @@ const {
   parseWheelFileName: parseCatalogWheelFileName,
   platformTagMatches,
 } = require('../src/main/transcription-engine-catalog');
+const { parsePinnedRequirements } = require('./generate-python-sbom');
 
 const LOCK_DIR = path.join(__dirname, '..', 'build', 'parakeet');
 const LOCK_NAMES = Object.freeze(['macos-metal', 'linux-cuda', 'linux-cpu', 'windows-cuda', 'windows-cpu']);
@@ -49,8 +50,9 @@ const PYPI_FILE_HOST = 'https://files.pythonhosted.org/';
 // The oldest macOS the app promises. A wheel for a newer one does not load there.
 const OLDEST_MACOS = Number.parseInt(require('../package.json').build.mac.extendInfo.LSMinimumSystemVersion, 10);
 // CPU locks run on the app's own numpy and ONNX Runtime, which the build requirements pin, so the
-// lock does not repeat them.
-const APP_PACKAGES = new Set(['numpy', 'onnxruntime']);
+// lock does not repeat them. A wheel that needs another version of them is still refused.
+const APP_PACKAGES = ['numpy', 'onnxruntime'];
+const BUILD_REQUIREMENTS = { win32: 'requirements-windows-build.txt', linux: 'requirements-linux-build.txt' };
 
 function assertWheelTargetCompatible(fileName, target) {
   assertWheelTags(fileName, target);
@@ -547,18 +549,22 @@ function assertDependencyClosure({ packages, environment, focusName }) {
         throw new Error(`${pkg.name} ${pkg.version} requires ${requirement.name}, which is not in the lock.`);
       }
       if (requirement.specifier && !specifierMatches(requirement.specifier, have.version)) {
-        throw new Error(`${pkg.name} ${pkg.version} requires ${requirement.raw}, but the lock has ${have.name} ${have.version}.`);
+        throw new Error(`${pkg.name} ${pkg.version} requires ${requirement.raw}, but would run with ${have.name} ${have.version}.`);
       }
     }
   }
 }
 
-/** What a wheel needs from the lock itself. */
-function lockRequirements(lock, requiresDist) {
-  const requirements = requiresDist || [];
-  return lock.usesBundledOnnxRuntime
-    ? requirements.filter((raw) => !APP_PACKAGES.has(normalizePackageName(parseRequirement(raw).name)))
-    : requirements;
+/** The packages of the app that a CPU lock runs on, in the versions that the installer holds. */
+function appPackagesFor(lock) {
+  if (!lock.usesBundledOnnxRuntime) return [];
+  const fileName = BUILD_REQUIREMENTS[lock.platform];
+  const pins = fileName ? parsePinnedRequirements(path.join(__dirname, '..', fileName)) : [];
+  return APP_PACKAGES.map((name) => {
+    const pin = pins.find((item) => normalizePackageName(item.name) === name);
+    if (!pin) throw new Error(`No pinned ${name} in the build requirements for ${lock.platform}.`);
+    return { name, version: pin.version };
+  });
 }
 
 function lockTarget(lock) {
@@ -605,11 +611,11 @@ async function updateLockWheel(lock, {
   }
   const next = replaceWheel(lock, entry);
   assertDependencyClosure({
-    packages: next.wheels.map((wheel) => ({
+    packages: [...next.wheels.map((wheel) => ({
       name: wheel.packageName,
       version: wheel.version,
-      requiresDist: lockRequirements(lock, requiresByPackage.get(normalizePackageName(wheel.packageName))),
-    })),
+      requiresDist: requiresByPackage.get(normalizePackageName(wheel.packageName)),
+    })), ...appPackagesFor(lock)],
     environment: environmentForLock(lock),
     focusName: entry.packageName,
   });
@@ -720,15 +726,15 @@ async function rebuildLockClosure(lock, {
     return left < right ? -1 : left > right ? 1 : 0;
   });
   assertDependencyClosure({
-    packages: wheels.map((wheel) => {
+    packages: [...wheels.map((wheel) => {
       const name = normalizePackageName(wheel.packageName);
       return {
         name: wheel.packageName,
         version: wheel.version,
-        requiresDist: lockRequirements(lock, requiresByPackage.get(name)),
+        requiresDist: requiresByPackage.get(name),
         extras: pins.has(name) ? pins.get(name).extras : [],
       };
-    }),
+    }), ...appPackagesFor(lock)],
     environment: environmentForLock(lock),
   });
   const next = { ...lock, wheels };
@@ -808,10 +814,10 @@ async function retargetLockPython(lock, {
     }
     assertWheelTargetCompatible(stored.fileName, target);
     wheels.push(stored);
-    packages.push({ name: wheel.packageName, version: wheel.version, requiresDist: lockRequirements(lock, requiresDist) });
+    packages.push({ name: wheel.packageName, version: wheel.version, requiresDist });
   }
   const next = { ...lock, python, wheels };
-  assertDependencyClosure({ packages, environment: environmentForLock(next) });
+  assertDependencyClosure({ packages: [...packages, ...appPackagesFor(lock)], environment: environmentForLock(next) });
   next.lockDigest = canonicalLockDigest(next);
   return { lock: next, summary: { python, changes, lockDigest: next.lockDigest } };
 }
