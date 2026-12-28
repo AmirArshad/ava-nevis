@@ -92,7 +92,8 @@ test('a note the app leaves in place of a transcript keeps its sentences and is 
 test('why the app ended a recording is read from its whole note, without the way to a place where the reader already is', () => {
   const reasons = NOTES.map(({ top, sentences }) => readEndedRecordingNote(top + sentences));
   assert.deepEqual(reasons, [
-    ...Array(2).fill('Transcription was not completed because the app quit while recording was active.'),
+    'Transcription was not completed because the app quit while recording was active.',
+    '', // From the time of the app's old name. Python takes it for a transcript too.
     'Desktop audio was lost, so the recording ended early. The audio up to that moment was saved.',
     'The recorder exited unexpectedly, but the audio file was recovered.',
     '',

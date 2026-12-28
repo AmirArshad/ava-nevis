@@ -49,13 +49,13 @@
     };
   }
 
-  // The whole note about a recording that the app ended by itself, as _RECOVERED_NOTE has it. The app had another name once.
+  // The whole note about a recording that the app ended by itself, in the words of _RECOVERED_NOTE.
   const ENDED_RECORDING_NOTE_RE = new RegExp([
     '^# Recording (?:Saved Before Quit|Ended Early|Recovered After Unexpected Exit)\\n\\n',
     '\\*\\*Date:\\*\\* .*\\n\\*\\*Duration:\\*\\* .*\\n\\n',
     '((?:Transcription was not completed because the app quit|Desktop audio was lost, so the recording ended early',
     '|The recorder exited unexpectedly, but the audio file was recovered).*)\\n',
-    'Open (?:(?:AvaNevis|Meeting Transcriber) again|History) .*\\n$',
+    'Open (?:AvaNevis again|History) .*\\n$',
   ].join(''));
 
   /**
