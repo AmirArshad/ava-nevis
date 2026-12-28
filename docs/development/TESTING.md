@@ -70,6 +70,8 @@ py -3.14 --version
 npm ci
 ```
 
+The test scripts use the Python of `.venv` when there is one. Without it they use `py -3.14` on Windows, and `python3.14` and then `python3` on macOS and Linux. Install the packages below with that same Python, for example with `.venv` activated and `python -m pip` in place of the command shown.
+
 ### Python test dependencies only
 
 #### Windows
@@ -139,7 +141,7 @@ Arguments after `--` go to pytest: `npm run test:python -- tests/python/test_x.p
 
 A full run uses up to eight processes (pytest-xdist): not more than the processors, and one for each 1.5 GB of memory. A run with a path, `-n`, `--dist` or `--pdb` takes only what you give it, so `npm run test:python -- -n 0` runs everything in one process. Without pytest-xdist the run says how to install it and uses one process. Tests of one file can run at the same time as each other: a test may not use a fixed port, a fixed path outside `tmp_path`, or a file that another test wrote.
 
-A single recorder or capture file can take minutes in one process. Give it several, not more than the processors: `npm run test:python -- tests/python/test_x.py -n 8`.
+A single recorder or capture file can take minutes in one process. Give it several, for example `npm run test:python -- tests/python/test_capture_efficiency.py -n 8`. Your own `-n` is not limited: use no more than the processors, and one for each 1.5 GB of memory.
 
 **Read the skipped tests.** A test that lacks a tool skips itself and the run stays green. Without `ffmpeg` on the `PATH`, the tests that save a real recording skip. `npm run test:python -- -rs` lists the reasons, and `npm run test:js` prints the number at the end. A number that grew means that an area is no longer tested on that system.
 
