@@ -54,7 +54,8 @@ function setupHistoryDetailTabs() {
   activateHistoryDetailTab(activeHistoryDetailTab);
 }
 
-function highlightTranscriptSegmentAtTime(startSec) {
+/** `words` were found in the segment. They tell apart the segments that start together. */
+function highlightTranscriptSegmentAtTime(startSec, words = []) {
   const transcriptEl = document.getElementById('meeting-transcript');
   if (!transcriptEl) {
     return;
@@ -82,12 +83,14 @@ function highlightTranscriptSegmentAtTime(startSec) {
     node,
   }));
 
-  const matchIdx = findClosestTranscriptSegmentIndex(descriptors, startSec);
-  if (matchIdx === -1 || !descriptors[matchIdx]) {
-    return;
-  }
+  const closest = descriptors[findClosestTranscriptSegmentIndex(descriptors, startSec)];
+  if (!closest) return;
 
-  const matchedNode = descriptors[matchIdx].node;
+  const holdsWords = ({ node }) => {
+    const text = node.querySelector('.history-transcript-text')?.textContent || '';
+    return words.every((word) => text.includes(word));
+  };
+  const matchedNode = (descriptors.find((item) => item.startSec === closest.startSec && holdsWords(item)) || closest).node;
   window.__transcriptFollow?.leave(); // The place that was asked for stays in sight.
   matchedNode.classList.add('is-citation-highlight');
   centreTranscriptSegment(matchedNode);
@@ -97,7 +100,7 @@ function highlightTranscriptSegmentAtTime(startSec) {
   }, 3600);
 }
 
-async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 'transcript') {
+async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 'transcript', { words } = {}) {
   const targetId = String(meetingId || '').trim();
   if (!targetId) {
     return false;
@@ -144,7 +147,7 @@ async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 't
     ? Number(startSec)
     : null;
   if (numericStart !== null && Number.isFinite(numericStart) && numericStart >= 0) {
-    highlightTranscriptSegmentAtTime(numericStart);
+    highlightTranscriptSegmentAtTime(numericStart, words);
     seekMeetingAudio(numericStart);
   }
   return true;
@@ -1152,7 +1155,8 @@ function releasePlayerForDelete(ids) {
   const released = {
     id: currentMeetingId,
     audioPath: findMeetingById(currentMeetingId)?.audioPath,
-    currentTime: player.currentTime,
+    // Before the audio has loaded, it is on its way to the place that a citation or a time asked for.
+    currentTime: pendingAudioSeekCleanup?.seconds ?? player.currentTime,
     playing: !player.paused,
   };
   setMeetingAudioSource(null);
@@ -1176,9 +1180,15 @@ function dropDeletedMeetings(ids) {
   const isDeleted = (id) => ids.some((deletedId) => meetingIdsEqual(id, deletedId));
   let focusAfter = null;
   if (currentMeetingId && isDeleted(currentMeetingId)) {
-    // On Home the focus goes on to the row that takes the place of this one.
-    if (typeof recordingView !== 'undefined' && recordingView.place === 'record' && isRecordingViewShown() && isFocusOfOpenRecording()) {
-      focusAfter = getHomeRows().findIndex((row) => isDeleted(row.dataset.meetingId));
+    // The buttons of the open recording go out of sight. The focus goes on to the row that takes the place of its own.
+    if (typeof recordingView !== 'undefined' && isRecordingViewShown() && isFocusOfOpenRecording()) {
+      if (recordingView.place === 'record') {
+        const place = Math.max(0, getHomeRows().findIndex((row) => isDeleted(row.dataset.meetingId)));
+        focusAfter = () => focusHomeRow('', place);
+      } else {
+        const focus = describeMeetingListFocus(currentMeetingId);
+        focusAfter = () => restoreMeetingListFocus(focus);
+      }
     }
     // It may have been opened while the delete ran.
     forgetOpenRecording();
@@ -1192,7 +1202,7 @@ function dropDeletedMeetings(ids) {
   if (typeof clearInFlightQueueHistoryRefresh === 'function') clearInFlightQueueHistoryRefresh();
   renderMeetingList();
   renderActivityList();
-  if (focusAfter !== null) focusHomeRow('', Math.max(0, focusAfter));
+  focusAfter?.();
 }
 
 // Delete meeting

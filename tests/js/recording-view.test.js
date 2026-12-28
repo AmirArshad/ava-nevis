@@ -184,6 +184,11 @@ test('a recording that plays on Home can be deleted there, and its view goes wit
   assert.deepEqual(journey('deletingOnHome'), { page: 'record-tab', view: false, paused: true, row: false, focus: 'r3' });
 });
 
+test('after a delete from the open recording in History the focus is on the row that took its place', () => {
+  const { focuses, order } = journey('deletingInHistory');
+  assert.deepEqual([focuses, order[0]], [[['r3', true], ['r3', true]], 'r3']);
+});
+
 test('while Recently Deleted stands in History, Home shows and steps through the recording, and History is silent', () => {
   assert.deepEqual(journey('behindRecentlyDeleted'), { onHome: true, plays: true, behind: false, paused: true });
 });

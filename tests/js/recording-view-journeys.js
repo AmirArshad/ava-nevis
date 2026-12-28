@@ -601,6 +601,24 @@ async function deletingOnHome() {
   };
 }
 
+/** The delete button goes out of sight with the recording. The focus goes to the row that takes its place in the list. */
+async function deletingInHistory() {
+  await goTo('history');
+  const focuses = [];
+  for (const id of ['r2', 'r1']) {
+    await openRecording(id);
+    chooseFromMenu('Delete recording');
+    const ask = await until(() => document.querySelector('.question-dialog'), 'the question');
+    [...ask.querySelectorAll('button')].at(-1).click();
+    await until(() => !window.__recordingView.library.has(id), 'the delete');
+    await until(() => currentMeetingId === null, 'the end of the view');
+    await pause(120);
+    const { activeElement } = document;
+    focuses.push([activeElement.closest('.meeting-item')?.dataset.id, activeElement.matches('.meeting-info')]);
+  }
+  return { focuses, order: [...document.querySelectorAll('.meeting-item')].map((row) => row.dataset.id) };
+}
+
 /** Recently Deleted stands in front of the recording in History, so its player must not run there. */
 async function behindRecentlyDeleted() {
   await goTo('history');
@@ -1260,7 +1278,7 @@ module.exports = {
   losingANameByOpeningAnother, closingAfterAFailedTitle, copyingWhileItIsRead,
   focusDuringACapture, pressingTwice, waitingWithoutAJob, escapeInTheUpdatePopover,
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, typingWhileATranscriptionEnds, retryingAKeptTranscript, regeneratingFromTheMenu,
-  openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
+  openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, deletingInHistory, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   newRecordingOpens, newRecordingWhileOneIsOpen, newRecordingDuringACapture, newRecordingAsACaptureStarts, newRecordingAsAnotherIsOpened,
   newRecordingInANarrowWindow, newRecordingOnAnotherPage, newRecordingWhileATagIsChosen, newRecordingThatFails, oldRecordingIsTranscribed,

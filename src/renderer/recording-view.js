@@ -151,10 +151,10 @@ async function closeRecording() {
   if (takesFocus) focusHomeRow(id);
 }
 
-/** Whether the focus is on the list and recording of Home, or nowhere. */
+/** Whether the focus is on the open recording, on the list of Home, or nowhere. */
 function isFocusOfOpenRecording() {
   const { activeElement } = document;
-  return activeElement === document.body || Boolean(recordingView.panes?.record.parentElement.contains(activeElement));
+  return activeElement === document.body || meetingDetails.contains(activeElement) || Boolean(recordingView.panes?.record.parentElement.contains(activeElement));
 }
 
 /** The rows that open a recording. The one of a running capture does not. */

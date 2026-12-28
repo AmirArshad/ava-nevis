@@ -70,9 +70,18 @@ function hasSelectionIn(box) {
   return Boolean(selection && !selection.isCollapsed && (box.contains(selection.anchorNode) || box.contains(selection.focusNode)));
 }
 
-/** The person is busy in the transcript: text is selected, a name is edited, or the keyboard is on something that would leave. */
-function holdsTranscriptStill(box, distance, frame) {
-  if (hasSelectionIn(box)) return true;
+/** Where the selected text begins and ends. The page keeps one selection and changes it, so its parts are compared. */
+function describeSelection() {
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = window.getSelection();
+  return [anchorNode, anchorOffset, focusNode, focusOffset];
+}
+
+/**
+ * The person is busy in the transcript: text is selected, a name is edited, or the keyboard is on something that would
+ * leave. `overruled` is a selection that no longer counts.
+ */
+function holdsTranscriptStill(box, distance, frame, overruled) {
+  if (hasSelectionIn(box) && !(overruled && describeSelection().every((part, index) => part === overruled[index]))) return true;
   const focused = document.activeElement;
   if (!focused) return false;
   if (document.getElementById('history-speaker-rows').contains(focused)) return true;
@@ -99,6 +108,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   let following = false;
   let offered = false; // The person scrolled away from the followed segment.
   let held = false; // The last scroll was not made, because the person is busy in the transcript.
+  let overruled = null; // The text that was selected when the person chose to follow again. It stays selected.
   let away = false; // Hardly anything of the spoken segment is in sight.
   let due = ''; // Bring the segment into sight although it stays the same: after 'play', or 'asked' for by the person.
 
@@ -155,7 +165,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
     // Measured before the marks change, so that no style has to be worked out twice.
     if (scroll && following && index !== -1) {
       scrollTranscriptTo(box, timeline.segments[index].node, (distance, frame) => {
-        held = !asked && holdsTranscriptStill(box, distance, frame);
+        held = !asked && holdsTranscriptStill(box, distance, frame, overruled);
         return !held;
       });
     }
@@ -173,11 +183,13 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
     transcriptJump += 1;
     if (!following || box.scrollHeight <= box.clientHeight) return;
     following = false;
+    overruled = null;
     offered = true;
     showControls();
   };
   const reset = () => {
     following = false;
+    overruled = null;
     offered = false;
     held = false;
     due = '';
@@ -203,7 +215,7 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
       centreTranscriptSegment(timeline.segments[current].node);
     } else {
       // Selected text would hold the page again with the next segment. The other two holds end with the click itself.
-      if (hasSelectionIn(box)) window.getSelection().removeAllRanges();
+      overruled = hasSelectionIn(box) ? describeSelection() : null;
       follow('asked');
       place(seconds);
     }

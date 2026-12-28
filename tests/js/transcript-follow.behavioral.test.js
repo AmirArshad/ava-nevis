@@ -332,6 +332,14 @@ test('"Follow playback" overrides selected text and a time that has the focus, a
     assert.deepEqual([view.scrolls, view.follow.hidden], [[[400, 'smooth']], true], name);
     view.play(110);
     assert.equal(view.scrolls.length, 2, `${name}: and it goes on following`);
+    if (name !== 'selection') continue;
+    assert.equal(view.selection.isCollapsed, false, 'the text stays selected, for Copy');
+    Object.assign(view.selection, { anchorNode: view.segments()[9] });
+    view.box.scrollTop = 0;
+    view.layOut();
+    view.play(119.5);
+    view.play(120);
+    assert.equal(view.scrolls.length, 2, 'text that is selected afterwards holds the page again');
   }
 });
 
@@ -475,6 +483,23 @@ test('of segments that start together a citation highlights the first, and the s
   await view.press();
   view.play(13);
   assert.deepEqual([cited(), view.current()], [['Yes.'], [2]]);
+});
+
+test('of segments that start together a search hit highlights the one with the words that were found', async () => {
+  const line = (start, end, speaker, text) => `**[00:${start} - 00:${end}]** **Speaker ${speaker}:**\n${text}\n`;
+  const view = await open({ transcript: [line('05', '12', 2, 'Budget?'), line('12', '12', 1, 'Yes.'), line('12', '20', 2, 'Then the Budget is final.'), line('30', '35', 1, 'The budget.')].join('\n') });
+  const cited = () => view.segments().flatMap((segment, index) => (segment.classList.contains('is-citation-highlight') ? [index] : []));
+  for (const [parts, expected] of [
+    [[{ text: 'Then the ', match: false }, { text: 'Budget', match: true }, { text: ' is ', match: false }, { text: 'final', match: true }], 2],
+    [[{ text: 'Yes', match: true }], 1],
+    [[{ text: 'gone', match: true }], 1],
+    [undefined, 1],
+  ]) {
+    view.page.createMeetingListItem({ ...view.stored[0], searchMeta: { bestPassage: { startSec: 12, text: 'x', snippetParts: parts } } })
+      .querySelector('.meeting-item-jump-pill').click();
+    await settle();
+    assert.deepEqual([cited(), view.audio.currentTime], [[expected], 12]);
+  }
 });
 
 test('a voice sample marks nothing, scrolls nothing and does not turn following on', async () => {

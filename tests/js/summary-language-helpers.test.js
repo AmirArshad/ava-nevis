@@ -536,6 +536,7 @@ test('single and bulk deletion clear the selected speaker bar and stop its previ
       closeRecordingMenu() {},
       closeRecordingFacts() {},
       recordingView: { panes: null },
+      isRecordingViewShown: () => false,
     }, deleteMethod, 'forgetOpenRecording', 'closeInlineTitleEditor', 'setRecordingViewOpen', 'clearHistorySpeakers', 'releasePlayerForDelete', 'dropDeletedMeetings', 'restorePlayerAfterFailedDelete',
     'whileDeleting', 'deleteAgreedMeetings');
     await context[deleteMethod](meetingId);

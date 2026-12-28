@@ -108,6 +108,19 @@ test('after a failed delete the player works again as before', async () => {
   }
 });
 
+test('a failed delete before the audio has loaded keeps the place that a citation asked for', async () => {
+  for (const method of ['deleteMeetingHandler', 'deleteCheckedMeetings']) {
+    const { page, check, player, playing } = history({ paused: true, answers: { b: locked } });
+    page.setMeetingAudioSource('b.opus');
+    page.seekMeetingAudio(30);
+    check('b');
+    await page[method]('b');
+    player.ready();
+    await settle();
+    assert.deepEqual(playing(), ['file:///b.opus', 30, false], method);
+  }
+});
+
 test('a partly failed bulk delete keeps the check marks and rows of the recordings that are left', async () => {
   const { page, check, checked, ids, run, player, alerts } = history({ answers: { a: locked, b: async (inPage) => { inPage.toggleMeetingChecked('c'); } } });
   check('a', 'b');

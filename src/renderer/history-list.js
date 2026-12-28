@@ -306,7 +306,8 @@ function createMeetingListItem(meeting) {
       jumpBtn.setAttribute('aria-label', `Jump to ${jumpTimeLabel} in ${meeting.title}`);
       jumpBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        void openMeetingAtTimestamp(meeting.id, bestPassage.startSec);
+        const words = parts.filter(({ match }) => match).map(({ text }) => text);
+        void openMeetingAtTimestamp(meeting.id, bestPassage.startSec, 'transcript', { words });
       });
       snippetRow.appendChild(jumpBtn);
     }
@@ -472,9 +473,14 @@ const LIST_ROW_CONTROLS = ['.meeting-info', '.meeting-checkbox', '.delete-btn-li
 function getMeetingListFocus() {
   const row = meetingList.contains(document.activeElement) ? document.activeElement.closest('.meeting-item') : null;
   if (!row) return null;
+  return describeMeetingListFocus(row.dataset.id, LIST_ROW_CONTROLS.find((selector) => document.activeElement.matches(selector)));
+}
+
+/** What `restoreMeetingListFocus` needs, read before the rows are built again. */
+function describeMeetingListFocus(id, control = LIST_ROW_CONTROLS[0]) {
   return {
-    id: row.dataset.id,
-    control: LIST_ROW_CONTROLS.find((selector) => document.activeElement.matches(selector)) || LIST_ROW_CONTROLS[0],
+    id: String(id),
+    control,
     order: [...meetingList.querySelectorAll('.meeting-item')].map((item) => item.dataset.id),
   };
 }
