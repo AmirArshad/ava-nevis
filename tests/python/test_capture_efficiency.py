@@ -431,7 +431,7 @@ def test_swift_capture_mid_batch_mute_and_unmute_preserve_capture_time_mute_stat
 
 
 @requires_selectable_pipes
-def test_swift_capture_batching_does_not_shift_first_audio_time():
+def test_swift_capture_batching_does_not_shift_first_audio_time(monkeypatch):
     """M8: first_audio_time reflects arrival of first contributing bytes, not delayed batch flush."""
     r_fd, w_fd = os.pipe()
     r_file = os.fdopen(r_fd, "rb", buffering=0)
@@ -446,6 +446,17 @@ def test_swift_capture_batching_does_not_shift_first_audio_time():
 
     ingested = threading.Event()
     ingest_times: list[float] = []
+    read_times: list[float] = []
+    real_read = os.read
+
+    def timed_read(fd, size):
+        # A busy machine may start the reader late. The arrival is the moment the read returns.
+        data = real_read(fd, size)
+        if fd == r_fd and data:
+            read_times.append(time.monotonic())
+        return data
+
+    monkeypatch.setattr(os, "read", timed_read)
 
     def sink(_arr: np.ndarray) -> bool:
         ingest_times.append(time.monotonic())
@@ -467,7 +478,6 @@ def test_swift_capture_batching_does_not_shift_first_audio_time():
     reader.start()
     try:
         small_chunk = np.full((256, 2), 0.25, dtype=np.float32).tobytes()
-        t_before_write = time.monotonic()
         os.write(w_fd, small_chunk)
         # Wait for the 60 ms batch deadline to flush this partial chunk.
         assert ingested.wait(timeout=2.0)
@@ -483,9 +493,9 @@ def test_swift_capture_batching_does_not_shift_first_audio_time():
         capture._close_wakeup_pipes()
 
     assert capture.first_audio_time is not None
-    # Flush happened ~60 ms after write, but first_audio_time stayed anchored to write arrival.
+    # Flush happened ~60 ms after the read, but first_audio_time stayed anchored to that read.
     assert (t_flushed - capture.first_audio_time) >= 0.035
-    assert abs(capture.first_audio_time - t_before_write) < 0.03
+    assert abs(capture.first_audio_time - read_times[0]) < 0.03
 
 
 def test_swift_capture_open_wakeup_pipes_closes_fds_on_partial_failure(monkeypatch):
