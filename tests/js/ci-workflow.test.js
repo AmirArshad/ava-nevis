@@ -108,6 +108,10 @@ test("macOS jobs use the owner's Mac only for the commit it is offered for, and 
       [pullRequest(false, 'b2'.repeat(20)), offer],
     ]) assert.equal(runner(text, github, value), hosted, `${id}: ${JSON.stringify([github, value])}`);
   }
+  // On a Mac this action installs Python for the whole computer.
+  for (const job of [ci.jobs['test-backend-macos'], ci.jobs['package-macos'], release.jobs['build-installer']]) {
+    assert.equal(getStep(job, 'Set up Python 3.14').if, "runner.environment == 'github-hosted'");
+  }
   const build = release.jobs['build-installer'];
   for (const matrix of build.strategy.matrix.include) {
     const text = build['runs-on'];
