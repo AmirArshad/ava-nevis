@@ -1253,6 +1253,33 @@
     };
   }
 
+  /**
+   * The transcription row while Qwen3-ASR is the engine in use and its model cannot run. It names that model,
+   * whatever card is open and whatever else is ready, and offers Parakeet. Null when the usual row is true.
+   */
+  function buildFinishUnusableQwenItem(parakeet, qwen, modelId) {
+    const model = qwen.variants.find((item) => item.modelId === modelId);
+    if (qwen.isBusy || (model ? model.ready : qwen.isReady)) return null;
+    const label = `Transcription (Qwen3-ASR ${model?.shortLabel || qwen.selectedShortLabel})`;
+    const status = buildFinishTranscriptionStatus({ ...qwen, isReady: false }, 'Qwen3-ASR');
+    if (!qwen.isUnsupported && (qwen.isChecking || qwen.setupOperation === 'recheck')) return { label, ...status };
+    // A model that this computer cannot run has no view of its own: `qwen` then describes another one.
+    const isBlocked = Boolean(model?.hardBlocked);
+    if (!qwen.isUnsupported && (isBlocked || (qwen.setupOperation !== 'repair' && !qwen.errorText))) {
+      Object.assign(status, {
+        status: 'Not installed',
+        detail: (isBlocked && model.fitNote) || 'Set up this model in Settings > Transcription to transcribe new recordings.',
+        tone: 'warning',
+      });
+    } else if (qwen.setupOperation === 'repair') {
+      status.status = 'Repair needed'; // The badge of the engine can stand for another model.
+    }
+    let action = null;
+    if (parakeet.isReady) action = { id: 'use-parakeet', label: 'Use Parakeet' };
+    else if (parakeet.canSetup && !parakeet.setupDisabled) action = { id: 'use-parakeet', label: 'Set up Parakeet' };
+    return { label, ...status, ...(action ? { action } : {}) };
+  }
+
   function buildFinishAddonStatus(view, readyDetail) {
     if (view.isBusy) return FINISH_ACTIVE_STATUS;
     if (view.isReady) return { status: view.statusBadge, detail: readyDetail, tone: 'ready' };
@@ -1266,6 +1293,7 @@
     transcriptionView = null,
     qwenView = null,
     selectedEngine = '',
+    activeQwen = null, // Set while Qwen3-ASR is the engine in use: its model, and the view of that model.
     addonsView = null,
     selectedMicId = '',
     selectedMicName = '',
@@ -1274,7 +1302,11 @@
   } = {}) {
     const transcription = transcriptionView || buildOnboardingTranscriptionStepView();
     const addons = addonsView || buildOnboardingAddonsStepView();
-    const transcriptionItem = { id: 'transcription', ...buildFinishTranscriptionItem(transcription, qwenView, selectedEngine) };
+    const transcriptionItem = {
+      id: 'transcription',
+      ...((activeQwen?.view && buildFinishUnusableQwenItem(transcription, activeQwen.view, activeQwen.modelId))
+        || buildFinishTranscriptionItem(transcription, qwenView, selectedEngine)),
+    };
     const diarizationItem = {
       id: 'diarization',
       label: 'Speaker Identification',

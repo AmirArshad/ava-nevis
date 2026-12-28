@@ -223,11 +223,11 @@ function getOnboardingTranscriptionView(ctx) {
   });
 }
 
-function getOnboardingQwenView(ctx) {
+function getOnboardingQwenView(ctx, selectedModelId = onboardingSelectedQwenModelId) {
   if (typeof buildOnboardingQwenStepView !== 'function') return null;
   return buildOnboardingQwenStepView({
     qwenStatus: ctx?.qwenStatus ?? (typeof qwenEngineStatus !== 'undefined' ? qwenEngineStatus : null),
-    selectedModelId: onboardingSelectedQwenModelId,
+    selectedModelId,
     savedModelId: transcriptionEnginePreferences?.qwen3Asr?.modelId || '',
     operation: typeof qwenEngineOperation !== 'undefined' ? qwenEngineOperation : null,
     operationModelId: typeof qwenEngineOperationModelId !== 'undefined' ? qwenEngineOperationModelId : '',
@@ -722,8 +722,13 @@ function renderOnboardingFinishStep(ctx) {
     ? normalizeSettingsPreferences(loadSettings())
     : { defaultCaptureMode: 'mic-and-desktop' };
 
+  const activeQwenModelId = transcriptionEnginePreferences?.activeEngine === 'qwen3-asr'
+    ? (transcriptionEnginePreferences.qwen3Asr?.modelId || 'qwen3-asr-0.6b')
+    : '';
+
   const view = buildOnboardingFinishStepView({
     transcriptionView: getOnboardingTranscriptionView(ctx),
+    activeQwen: activeQwenModelId ? { modelId: activeQwenModelId, view: getOnboardingQwenView(ctx, activeQwenModelId) } : null,
     qwenView: getOnboardingQwenView(ctx),
     selectedEngine: onboardingSelectedEngineId,
     addonsView: getOnboardingAddonsView(ctx),
@@ -739,13 +744,17 @@ function renderOnboardingFinishStep(ctx) {
     bgNote.hidden = !view.hasBackgroundDownloads;
   }
 
+  // Rows that say the same stay as they are, so the focus on a button in them stays too.
   const listEl = document.getElementById('onboarding-finish-summary-list');
-  if (listEl) {
+  const itemsKey = JSON.stringify(view.items);
+  if (listEl && listEl.dataset.items !== itemsKey) {
+    listEl.dataset.items = itemsKey;
     const frag = document.createDocumentFragment();
     for (const item of view.items || []) {
       const row = document.createElement('div');
       row.className = 'onboarding-finish-item';
       row.setAttribute('role', 'listitem');
+      row.dataset.finishItem = item.id;
       const copy = document.createElement('div');
       copy.className = 'onboarding-finish-copy';
       const label = document.createElement('span');
@@ -756,6 +765,14 @@ function renderOnboardingFinishStep(ctx) {
       detail.textContent = item.detail;
       copy.appendChild(label);
       copy.appendChild(detail);
+      if (item.action) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-secondary btn-small onboarding-finish-action';
+        button.textContent = item.action.label;
+        button.addEventListener('click', switchOnboardingToParakeet);
+        copy.appendChild(button);
+      }
 
       row.appendChild(copy);
       if (item.status) {

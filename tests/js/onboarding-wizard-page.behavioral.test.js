@@ -254,3 +254,67 @@ test('a Qwen3-ASR status that could not be read offers another check in the setu
   assert.deepEqual([parts()[0], parts()[3]], ['Set up Qwen3-ASR', '']);
   assert.deepEqual(changes(), []);
 });
+
+/** "Run setup again" on its last step, with Qwen3-ASR as the engine in use. */
+async function openLastStep({ parakeet, models = [], modelId = 'qwen3-asr-0.6b', qwen = {} }) {
+  const view = openPage();
+  const status = { ok: true, engine: 'qwen3-asr', status: 'not-installed', supported: true, models, ...qwen };
+  view.set({ parakeetEngineStatus: parakeet, qwenEngineStatus: status });
+  view.page.persistTranscriptionEnginePreferences({ activeEngine: 'qwen3-asr', qwen3Asr: { modelId } });
+  view.page.openOnboardingWizard({ mode: 'rerun' });
+  // The person looked at the Parakeet card, which stores nothing.
+  view.page.goToOnboardingStep(view.run("onboardingWizardSteps.findIndex((step) => step.id === 'transcription')"));
+  view.page.toggleOnboardingEngineCard('parakeet');
+  view.page.goToOnboardingStep(view.run('onboardingWizardSteps.length') - 1);
+  const list = view.byId('onboarding-finish-summary-list');
+  // The fake page finds rows only inside the element that is asked.
+  const find = view.document.querySelector;
+  view.document.querySelector = (selector) => (selector.startsWith('#onboarding-finish-summary-list ')
+    ? list.querySelector(selector.split(' ').at(-1)) : find(selector));
+  const row = () => list.children.find((item) => item.dataset.finishItem === 'transcription');
+  return {
+    ...view, row, button: () => row().querySelector('button'), text: () => row().textContent,
+    engine: () => view.page.loadSettings().activeEngine, step: () => view.run('onboardingWizardSteps[onboardingWizardStepIndex].id'),
+  };
+}
+const qwenModel = (size, ready) => ({ id: `qwen3-asr-${size}`, modelId: `qwen3-asr-${size}`, installed: ready, ready, status: ready ? 'ready' : 'not-installed' });
+
+test('the last step names the missing Qwen3-ASR model in use, and only its button changes to a ready Parakeet', async () => {
+  for (const models of [[qwenModel('0.6b', false), qwenModel('1.7b', false)], [qwenModel('0.6b', false), qwenModel('1.7b', true)]]) {
+    const view = await openLastStep({ parakeet: READY, models });
+    assert.equal(view.text(), 'Transcription (Qwen3-ASR 0.6B)Set up this model in Settings > Transcription to transcribe new recordings.Use ParakeetNot installed');
+    assert.equal(view.engine(), 'qwen3-asr');
+    const before = view.button();
+    view.page.renderOnboardingWizard();
+    assert.equal(view.button() === before, true, 'the focus can stay on the button');
+
+    before.click();
+    assert.equal(view.engine(), 'parakeet');
+    assert.match(view.text(), /^Transcription \(Parakeet v3.*New recordings are transcribed on this device\.Ready$/);
+    assert.equal(view.button(), null);
+    assert.equal(view.document.activeElement === view.row(), true, 'the changed row is read out');
+    assert.deepEqual(view.changes(), []);
+  }
+});
+
+test('without a ready Parakeet the button opens its card and stores nothing', async () => {
+  const view = await openLastStep({ parakeet: NOT_INSTALLED });
+  assert.equal(view.button().textContent, 'Set up Parakeet');
+  view.button().click();
+  assert.deepEqual([view.step(), view.run('onboardingExpandedEngineId'), view.engine()], ['transcription', 'parakeet', 'qwen3-asr']);
+  assert.deepEqual(view.changes(), []);
+});
+
+test('the last step offers no change of the engine while Qwen3-ASR works or its state is not known', async () => {
+  const ready = await openLastStep({ parakeet: NOT_INSTALLED, models: [qwenModel('0.6b', true)], qwen: { status: 'ready' } });
+  assert.equal(ready.button(), null);
+  const unknown = await openLastStep({ parakeet: READY, qwen: { status: 'unknown' } });
+  assert.equal(unknown.button(), null);
+  assert.match(unknown.text(), /Qwen3-ASR.*Not checked$/);
+  const broken = await openLastStep({
+    parakeet: READY, models: [{ ...qwenModel('0.6b', false), installed: true, status: 'repair-required' }, qwenModel('1.7b', true)],
+  });
+  assert.match(broken.text(), /^Transcription \(Qwen3-ASR 0\.6B\)Repair Qwen3-ASR.*Use ParakeetRepair needed$/);
+  const none = await openLastStep({ parakeet: { status: 'unsupported' } });
+  assert.equal(none.button(), null, 'nothing to change to');
+});

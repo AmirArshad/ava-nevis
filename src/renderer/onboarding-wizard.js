@@ -262,6 +262,26 @@ function maybeOpenOnboardingWizard() {
   return false;
 }
 
+/** Makes Parakeet the engine in use when it is ready. Otherwise its card opens, and nothing is stored or downloaded. */
+function switchOnboardingToParakeet() {
+  if (isParakeetActionBlocked()) return;
+  onboardingSelectedEngineId = 'parakeet';
+  if (parakeetEngineStatus?.status !== 'ready') {
+    onboardingExpandedEngineId = 'parakeet';
+    goToOnboardingStep(onboardingWizardSteps.findIndex((step) => step.id === 'transcription'));
+    return;
+  }
+  persistTranscriptionEnginePreferences({ activeEngine: 'parakeet' });
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+  renderOnboardingWizard();
+  // The button is gone, so the changed row takes the focus and is read out.
+  const row = document.querySelector('#onboarding-finish-summary-list [data-finish-item="transcription"]');
+  if (row) {
+    row.tabIndex = -1;
+    row.focus();
+  }
+}
+
 async function startOnboardingParakeetSetup() {
   if (isParakeetActionBlocked()) return;
   const setupBtn = document.getElementById('onboarding-parakeet-setup-btn');

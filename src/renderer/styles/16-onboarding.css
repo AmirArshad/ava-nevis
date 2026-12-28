@@ -609,6 +609,11 @@
   line-height: 1.4;
 }
 
+.onboarding-finish-action {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+
 .onboarding-wizard-footer {
   justify-content: space-between;
   align-items: center;
