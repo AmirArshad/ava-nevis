@@ -1,6 +1,7 @@
 'use strict';
 
 const { execFile } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const { promisify } = require('node:util');
 
@@ -11,7 +12,22 @@ const {
   inspectPackagedSpeakrsLayout,
 } = require('../src/ai-addon/speakrs-cli-integrity');
 
+const { isMachOFile } = require('../scripts/verify-parakeet-base-runtime');
+
 const execFileAsync = promisify(execFile);
+
+/**
+ * True for a data file in a Resources folder of the app. @electron/osx-sign signs every file that is not text,
+ * each with a timestamp from Apple. Only code needs that: the signature of the bundle covers its data files.
+ *
+ * @param {string} appPath
+ * @param {string} filePath
+ */
+function isSealedDataFile(appPath, filePath) {
+  return path.relative(appPath, filePath).split(path.sep).includes('Resources')
+    && fs.statSync(filePath).isFile()
+    && !isMachOFile(filePath);
+}
 
 /**
  * Build arguments to re-seal only the top-level macOS .app bundle after
@@ -123,7 +139,7 @@ async function runWithRetry(fn, { retries = 3, delayMs = 5000 } = {}) {
 
 /**
  * Custom electron-builder mac.sign hook:
- * 1. Signs the .app and nested binaries/frameworks via @electron/osx-sign.
+ * 1. Signs the .app and nested binaries/frameworks via @electron/osx-sign, without the data files.
  * 2. Refreshes Contents/Resources/bin/speakrs-integrity.json against the signed speakrs-cli.
  * 3. Re-seals only the outer .app bundle so CodeResources covers the updated manifest
  *    before electron-builder invokes notarization.
@@ -136,7 +152,8 @@ async function sign(opts) {
   if (typeof signAsync !== 'function') {
     throw new Error('mac-sign: @electron/osx-sign signAsync export is unavailable');
   }
-  await runWithRetry(() => signAsync(opts));
+  const ignore = [opts.ignore || [], (filePath) => isSealedDataFile(opts.app, filePath)].flat();
+  await runWithRetry(() => signAsync({ ...opts, ignore }));
 
   refreshMacOSSpeakrsIntegrity(opts.app);
 
@@ -160,6 +177,7 @@ async function sign(opts) {
 module.exports = Object.assign(sign, {
   buildOuterBundleResealArgs,
   default: sign,
+  isSealedDataFile,
   refreshMacOSSpeakrsIntegrity,
   sign,
 });

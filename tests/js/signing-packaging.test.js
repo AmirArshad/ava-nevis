@@ -13,6 +13,7 @@ const afterPack = require('../../build/after-pack');
 const { writeFiles, writeWindowsPythonTree } = require('./fixtures/windows-python-tree');
 const {
   buildOuterBundleResealArgs,
+  isSealedDataFile,
   refreshMacOSSpeakrsIntegrity,
 } = require('../../build/mac-sign');
 const {
@@ -251,6 +252,32 @@ test('mac-sign builds outer non-deep reseal args and refreshes Speakrs integrity
     );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('mac-sign skips only data files in a Resources folder, never code', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-sign-data-'));
+  try {
+    // A folder named Resources above the app must not count.
+    const app = path.join(root, 'Resources', 'AvaNevis.app');
+    const file = (relative, code) => {
+      const filePath = path.join(app, 'Contents', relative);
+      if (code) writeMinimalArm64MachO(filePath, Buffer.alloc(32));
+      else writeFiles(app, [`Contents/${relative}`]);
+      return filePath;
+    };
+    const skipped = (filePath) => isSealedDataFile(app, filePath);
+    assert.equal(skipped(file('Resources/python/lib/a.pyc')), true);
+    assert.equal(skipped(file('Frameworks/Electron Framework.framework/Versions/A/Resources/en.pak')), true);
+    assert.equal(skipped(file('Resources/python/lib/a.so', true)), false);
+    assert.equal(skipped(file('Resources/bin/without-extension', true)), false);
+    assert.equal(skipped(file('Resources/python/lib/code-with-a-data-name.pyc', true)), false);
+    // macOS wants a signature on everything in these folders.
+    assert.equal(skipped(file('MacOS/data.bin')), false);
+    assert.equal(skipped(file('Frameworks/data.bin')), false);
+    assert.equal(skipped(app), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
