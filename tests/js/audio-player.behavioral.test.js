@@ -237,6 +237,15 @@ test('no audio, an audio that is let go and a load that is called off are no fai
   assert.equal(view.line(), `${FAILED} This recording has no audio.`, 'Play answers');
 });
 
+test('the volume bar is filled up to the volume, as it has no handle to show it', () => {
+  const view = player();
+  const volume = view.byId('cap-volume');
+  assert.equal(volume.style['--cap-volume'], '100%');
+  volume.value = '0.35';
+  volume.fire('input');
+  assert.deepEqual([view.audio.volume, volume.style['--cap-volume']], [0.35, '35%']);
+});
+
 test('the speed is chosen by name and holds for the next recording', async () => {
   const view = player();
   view.open();

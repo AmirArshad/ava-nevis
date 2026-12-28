@@ -315,10 +315,13 @@ function setupCustomAudioPlayer() {
 
   // Volume
   if (volume) {
-    audio.volume = parseFloat(volume.value);
-    volume.addEventListener('input', () => {
+    // The slider shows no handle, so its bar is filled up to the volume.
+    const applyVolume = () => {
       audio.volume = parseFloat(volume.value);
-    });
+      volume.style.setProperty('--cap-volume', `${Math.round(audio.volume * 100)}%`);
+    };
+    applyVolume();
+    volume.addEventListener('input', applyVolume);
   }
 
   /** Whether the recording itself plays, and where. A voice sample on the same element is not the recording. */

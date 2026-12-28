@@ -1207,6 +1207,12 @@
   padding: 0 26px 0 8px;
   font-size: 12px;
   line-height: 26px;
+  /* The speed stands in the player as a word with its arrow, without a box, the word
+     beside the arrow however wide the field is. */
+  background-color: transparent;
+  border-color: transparent;
+  text-align: right;
+  text-align-last: right;
 }
 
 .cap-volume {
@@ -1221,15 +1227,22 @@
   display: inline-flex;
 }
 
+/* A thin bar, filled up to the volume. Its handle shows when the keyboard is on it. */
 .cap-volume-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 70px;
-  height: 4px;
-  background: var(--surface-4);
-  border-radius: var(--r-pill);
+  height: 24px;
+  background: transparent;
+  border-radius: var(--r-xs);
   outline: none;
   cursor: pointer;
+}
+
+.cap-volume-slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: linear-gradient(to right, var(--text-tertiary) var(--cap-volume, 100%), var(--surface-4) 0);
 }
 
 .cap-volume-slider::-webkit-slider-thumb {
@@ -1237,12 +1250,15 @@
   appearance: none;
   width: 11px;
   height: 11px;
+  margin-top: -4px;
   background: #fff;
   border-radius: 50%;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
   cursor: pointer;
-  transition: transform 0.12s var(--ease-out);
+  opacity: 0;
 }
 
-.cap-volume-slider::-webkit-slider-thumb:hover { transform: scale(1.2); }
+.cap-volume-slider:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
 
