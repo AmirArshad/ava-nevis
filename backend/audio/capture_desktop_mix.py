@@ -15,7 +15,13 @@ from typing import Any, Dict, Optional
 import numpy as np
 
 from .capture_alignment import compute_capture_alignment_frames
-from .capture_tracks import FinalizationError, TARGET_RATE, damaged_earlier_segment
+from .capture_tracks import (
+    FinalizationError,
+    LOST_TAIL_LIMIT_S,
+    TARGET_RATE,
+    damaged_earlier_segment,
+    full_segment_bytes,
+)
 
 # Windows places desktop audio on the microphone timeline while it records.
 _PROFILES_ALIGNED_AT_MIX = ("macos-v1", "linux-v1")
@@ -88,7 +94,11 @@ def _track_start(session_dir: Path, track: Dict[str, Any]) -> Optional[float]:
             return float(created)
         # The file was last written when its last audio arrived.
         frame_bytes = int(track["channels"]) * np.dtype(track["dtype"]).itemsize
-        return info.st_mtime - info.st_size / float(frame_bytes * int(track["sampleRate"]))
+        rate = int(track["sampleRate"])
+        should_hold = min(int(track["committedFrames"]) * frame_bytes, full_segment_bytes(track))
+        if should_hold - info.st_size > LOST_TAIL_LIMIT_S * rate * frame_bytes:
+            return None  # A file that lost much of its end would seem to start later.
+        return info.st_mtime - info.st_size / float(frame_bytes * rate)
     except (OSError, IndexError, KeyError, TypeError, ValueError):
         return None
 

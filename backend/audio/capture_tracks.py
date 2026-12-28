@@ -198,10 +198,10 @@ class TrackFrameReader:
 
 
 # A power cut can lose the last audio bytes although the manifest that counts them is on the disk.
-_LOST_TAIL_LIMIT_S = 5.0
+LOST_TAIL_LIMIT_S = 5.0
 
 
-def _full_segment_bytes(track: Dict[str, Any]) -> int:
+def full_segment_bytes(track: Dict[str, Any]) -> int:
     frame_bytes = frame_byte_size(int(track["channels"]), str(track["dtype"]))
     return DEFAULT_SEGMENT_BYTES // frame_bytes * frame_bytes
 
@@ -221,7 +221,7 @@ def damaged_earlier_segment(session_dir: Path, track: Dict[str, Any]) -> Optiona
     short one would move, and more audio in the last segment can hide that in the total. When nothing
     follows the short one, only the end of the track is missing.
     """
-    full_segment = _full_segment_bytes(track)
+    full_segment = full_segment_bytes(track)
     segments = track.get("segments") or []
     short = None
     for name in segments[:-1]:
@@ -258,7 +258,7 @@ def lost_end_frames(session_dir: Path, track: Dict[str, Any]) -> Optional[int]:
 
 def lost_end_needs_a_choice(track: Dict[str, Any], lost: int) -> bool:
     """More than a few seconds are missing, or nothing is left. Then only the person can say to save it."""
-    return lost > _LOST_TAIL_LIMIT_S * int(track["sampleRate"]) or 0 < lost == int(track["committedFrames"])
+    return lost > LOST_TAIL_LIMIT_S * int(track["sampleRate"]) or 0 < lost == int(track["committedFrames"])
 
 
 def _int16_frames_to_float(frames: np.ndarray) -> np.ndarray:

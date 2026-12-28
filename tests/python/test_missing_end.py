@@ -13,10 +13,12 @@ import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from backend.audio import capture_tracks
+from backend.audio import capture_tracks, streaming_post_processor as spp
+from backend.audio.capture_desktop_mix import settle_recovered_mix
 from backend.audio.capture_manifest import CaptureManifestCoordinator, MANIFEST_FILENAME
 from backend.audio.capture_recovery import list_interrupted_captures, recover_captures
 from backend.audio.streaming_post_processor import FinalizationError, finalize_capture
@@ -263,6 +265,9 @@ def die(*args, **kwargs):
     # The manifest is replaced by the same call. Only the finished file counts here.
     if step == "before publishing" and not str(args[1]).endswith(".opus"):
         return real(*args, **kwargs)
+    # The bytes are flushed once before the file gets its name, so that a power cut cannot leave an empty one.
+    if step == "published" and str(args[0]).endswith(".recovering.opus"):
+        return real(*args, **kwargs)
     os._exit(9)
 setattr(owner, name, die)
 recovery.recover_captures(root, [session], accepted_missing_end=key)
@@ -294,6 +299,41 @@ def test_a_save_that_is_killed_loses_nothing_and_makes_no_double(tmp_path, step)
     assert heard_until(audio, MIC_HZ, 8) and heard_until(audio, DESKTOP_HZ, 9)
     assert [path.name for path in tmp_path.iterdir() if path.suffix in (".opus", ".wav")] == [audio.name]
     assert not session.exists()
+
+
+def test_the_bytes_are_on_the_disk_before_the_file_gets_its_name(tmp_path, monkeypatch):
+    """Nothing may replace a finished file of a capture that lost its end, so an empty one would block it for good."""
+    session = capture(tmp_path, mic=8, change=mic_only)
+    calls = []
+    real_sync, real_replace = spp.sync_saved_file, os.replace
+    monkeypatch.setattr(spp, "sync_saved_file", lambda path: (calls.append(("flush", str(path))), real_sync(path)))
+    monkeypatch.setattr(os, "replace", lambda a, b: (calls.append(("name", str(a), str(b))), real_replace(a, b)))
+    assert recover(tmp_path, session, offered(tmp_path)["key"])["success"]
+    final = str(tmp_path / f"{STEM}.opus")
+    named = next(index for index, call in enumerate(calls) if call[0] == "name" and call[2] == final)
+    assert ("flush", calls[named][1]) in calls[:named]
+
+
+@pytest.mark.parametrize("mic, desktop", [(8, None), (None, 8)])
+def test_a_lost_end_does_not_move_a_track_of_an_old_capture(tmp_path, monkeypatch, mic, desktop):
+    """v0.5.2 stored no alignment. Linux tells no creation time, so the start comes from the last write and the size."""
+    session = crashed_capture(tmp_path, mic_seconds=20.0, desktop_after=0.0)
+    for name, left in (("mic", mic), ("desktop", desktop)):
+        if left is not None:
+            path = session / f"{name}_0000.pcm.part"
+            times = path.stat()
+            os.truncate(path, left * RATE * FRAME)
+            os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+    real_stat = Path.stat
+
+    def without_creation_time(self, **kwargs):
+        info = real_stat(self, **kwargs)
+        return SimpleNamespace(**{name: getattr(info, name) for name in ("st_size", "st_mtime")}) if (
+            self.name.endswith(".pcm.part")) else info
+
+    monkeypatch.setattr(Path, "stat", without_creation_time)
+    alignment = settle_recovered_mix(session, json.loads((session / MANIFEST_FILENAME).read_text()))["alignment"]
+    assert set(alignment.values()) == {0}
 
 
 def test_the_command_passes_the_choice(tmp_path):

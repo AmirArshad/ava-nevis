@@ -1160,6 +1160,9 @@ def _encode_final_audio(
             dest = dest.with_suffix(staged.suffix)
         try:
             if dest.resolve(strict=False) != staged.resolve(strict=False):
+                # First the bytes, then the name: after a power cut an empty file under the final name would
+                # stand in the way of a capture that lost its end, because nothing may replace it.
+                sync_saved_file(staged)
                 os.replace(staged, dest)
             final_path = str(dest)
             run.recoverable = final_path
