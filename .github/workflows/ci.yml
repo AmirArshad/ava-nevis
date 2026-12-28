@@ -152,7 +152,7 @@ jobs:
         pip install -r requirements-windows.txt -r requirements-dev.txt -c requirements-windows-build.txt
 
     - name: Run Python unit tests
-      run: python -m pytest tests/python
+      run: python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0
 
     - name: Verify native Windows build requirements closure
       run: python scripts/check-build-requirements-closure.py windows
@@ -224,9 +224,17 @@ jobs:
         key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
 
     - name: Stage ffmpeg for the Python and JS tests
+      id: ffmpeg
       run: node scripts/stage-test-ffmpeg.js
 
+    - name: Run frontend regression tests
+      env:
+        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
+      run: npm run test:js
+
     - name: Run Python unit tests
+      # Also after failed JavaScript tests, so that both report. Not after a failed set-up: then the staging did not succeed.
+      if: ${{ !cancelled() && steps.ffmpeg.outcome == 'success' }}
       run: |
         # Without ffmpeg the tests that save a real recording skip themselves. Look it up the way they do,
         # so the job fails if they would skip or use a file that is not the pinned one. -rs lists every skip.
@@ -237,7 +245,7 @@ jobs:
           echo "::error::The Python tests must use the pinned ffmpeg at $staged, but would use: $found"
           exit 1
         fi
-        python -m pytest tests/python -rs
+        python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rs
 
     - name: Verify native macOS build requirements closure
       run: python scripts/check-build-requirements-closure.py macos
@@ -264,11 +272,6 @@ jobs:
             print(f'✗ numpy import failed: {e}')
             sys.exit(1)
         "
-
-    - name: Run frontend regression tests
-      env:
-        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
-      run: npm run test:js
 
   package-macos:
     name: Build & Verify Packaged App (macOS)

@@ -55,9 +55,9 @@ function lines(value) {
 }
 
 /** The value of a workflow text with `${{ }}` parts, for the few operators and names that ci.yml uses there. */
-function evaluateWorkflowText(text, github) {
+function evaluateWorkflowText(text, context) {
   return text.replace(/\$\{\{(.*?)\}\}/g, (_match, expression) => (
-    String(new Function('github', `return (${expression});`)(github))
+    String(new Function(...Object.keys(context), `return (${expression});`)(...Object.values(context)))
   ));
 }
 
@@ -65,8 +65,8 @@ test('no push replaces another one that waits, and a newer push to a pull reques
   const run = (event_name, ref, sha) => {
     const github = { workflow: ci.name, event_name, ref, sha };
     return {
-      group: evaluateWorkflowText(ci.concurrency.group, github),
-      cancels: evaluateWorkflowText(ci.concurrency['cancel-in-progress'], github),
+      group: evaluateWorkflowText(ci.concurrency.group, { github }),
+      cancels: evaluateWorkflowText(ci.concurrency['cancel-in-progress'], { github }),
     };
   };
   const branch = 'refs/heads/release/1.0';
@@ -318,13 +318,34 @@ test('build download caches are scoped by runner and pinned download manifest', 
   }
 });
 
-test('the macOS Python tests run with the pinned ffmpeg, staged before them', () => {
+const PARALLEL_PYTEST = '-m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0';
+
+test('the Windows Python tests run in four processes', () => {
+  assert.equal(getStep(ci.jobs['test-backend-windows'], 'Run Python unit tests').run, `python ${PARALLEL_PYTEST}`);
+});
+
+test('the macOS job stages the pinned ffmpeg, then runs the JavaScript tests, then the Python tests', () => {
   const names = ci.jobs['test-backend-macos'].steps.map((step) => step.name);
   const stage = 'Stage ffmpeg for the Python and JS tests';
   assert.equal(getStep(ci.jobs['test-backend-macos'], stage).run, 'node scripts/stage-test-ffmpeg.js');
-  const order = ['Install Node dependencies', 'Cache verified build downloads', stage, 'Run Python unit tests', 'Run frontend regression tests'];
+  const order = ['Install Node dependencies', 'Cache verified build downloads', stage, 'Run frontend regression tests', 'Run Python unit tests'];
   assert.deepEqual(names.filter((name) => order.includes(name)), order);
-  assert.match(getStep(ci.jobs['test-backend-macos'], 'Run Python unit tests').run, /pytest tests\/python -rs$/m);
+  assert.equal(getStep(ci.jobs['test-backend-macos'], 'Run frontend regression tests').run, 'npm run test:js');
+});
+
+test('the macOS Python tests also run after failed JavaScript tests, but not after a failed set-up or a cancel', () => {
+  const job = ci.jobs['test-backend-macos'];
+  const staging = getStep(job, 'Stage ffmpeg for the Python and JS tests');
+  // GitHub skips the staging when a step before it failed.
+  const runs = (outcome, cancelled = false) => evaluateWorkflowText(getStep(job, 'Run Python unit tests').if, {
+    cancelled: () => cancelled,
+    steps: { [staging.id]: { outcome } },
+  });
+  assert.equal(staging.if, undefined);
+  assert.equal(runs('success'), 'true');
+  assert.equal(runs('failure'), 'false');
+  assert.equal(runs('skipped'), 'false');
+  assert.equal(runs('success', true), 'false');
 });
 
 test('the macOS Python test step fails instead of skipping when it would not use the staged ffmpeg', (t) => {
@@ -363,7 +384,7 @@ test('the macOS Python test step fails instead of skipping when it would not use
     script(staged, 'exit 0');
     const pinned = run();
     assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
-    assert.match(pinned.stdout, /^tests started: -m pytest tests\/python -rs$/m);
+    assert.ok(lines(pinned.stdout).includes(`tests started: ${PARALLEL_PYTEST} -rs`), pinned.stdout);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -586,8 +607,8 @@ test('the Windows package is checked after the build and before anything uses it
 
 test('installers of a manual run stay long enough to try them on several computers', () => {
   const days = getStep(release.jobs['build-installer'], 'Upload installer artifacts').with['retention-days'];
-  assert.equal(evaluateWorkflowText(days, { event_name: 'workflow_dispatch' }), '14');
-  assert.equal(evaluateWorkflowText(days, { event_name: 'push' }), '1');
+  assert.equal(evaluateWorkflowText(days, { github: { event_name: 'workflow_dispatch' } }), '14');
+  assert.equal(evaluateWorkflowText(days, { github: { event_name: 'push' } }), '1');
 });
 
 test('a version tag does not build while its release notes are missing or still a draft', (t) => {
