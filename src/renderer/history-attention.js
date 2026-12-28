@@ -43,6 +43,7 @@ async function refreshHistoryAttention() {
   if (request !== historyAttention.request) return;
   historyAttention.reply = reply;
   updateRecordingRecoveryBanner();
+  if (typeof noteRecordingsForChat === 'function') noteRecordingsForChat();
 }
 
 function getRecoveringCaptureName() {

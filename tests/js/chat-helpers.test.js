@@ -370,6 +370,8 @@ test('the label of a chat counts deleted recordings apart, and only once the lis
   assert.equal(label(['1', '2', 'gone']), '2 recordings · 1 deleted');
   assert.equal(label(['1', 'gone', 'lost', 'gone']), '1 recording · 2 deleted', 'each recording counts once');
   assert.equal(label(['gone']), '0 recordings · 1 deleted');
+  const damaged = formatChatScopeLabel({ type: 'selected_meetings', meetingIds: ['1', 'gone'] }, new Map([['1', {}]]), null, { isListKnown: true, isListDamaged: true });
+  assert.equal(damaged, '1 recording · 1 not available right now');
   assert.equal(label(['gone', '1'], undefined, { dateFrom: '2026-11-01', tags: ['call'] }), '1 recording · 1 deleted · Phone / Support Call · From 2026-11-01');
   assert.equal(label([1]), '\u2068Architecture Sync\u2069');
   assert.equal(label([]), 'No recordings selected');

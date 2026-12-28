@@ -352,6 +352,62 @@ test('Remove takes one deleted recording out, Apply stores it, and the last one 
   assert.deepEqual(calls, [['scope', 'a', { ...ALL, type: 'selected_meetings', meetingIds: [] }]]);
 });
 
+/** What main answers about the library: damaged, or in order. */
+const library = (damaged) => ({ captures: [], missingAudio: [], keptInDoubt: null, leftOut: [], damagedList: damaged ? { current: { copied: true, recordingsKept: 1 }, copies: [] } : null });
+
+test('while the list is damaged a chosen recording that is not in it is only not available, and cannot be removed', async () => {
+  const reply = { success: true, unreadable: [], entries: [{ token: 't', recordingId: 'lost', title: 'Budget' }] };
+  let damaged = true;
+  const { page, load, label, rows, removes, ids, list, byId, document, calls } = await openChatWithDeleted({ reply });
+  page.electronAPI.getLibraryAttention = async () => library(damaged);
+  await load(async () => [{ id: '7', title: 'Standup' }]);
+  await page.refreshHistoryAttention();
+  byId('chat-scope-btn').click();
+  assert.equal(label(), '1 recording · 3 not available right now');
+  assert.match(list.textContent, /1 recording · 3 not available right now/);
+  assert.deepEqual(rows(), ['Recording 1Not available right now', 'BudgetNot available right now', 'Recording 2Not available right now', 'Standup']);
+  assert.equal(removes().length, 0);
+
+  // In order again: what is gone is deleted, as before.
+  damaged = false;
+  await page.refreshHistoryAttention();
+  assert.equal(label(), '1 recording · 3 deleted');
+  assert.deepEqual(rows(), ['Deleted recording 1Remove', 'BudgetDeletedRemove', 'Deleted recording 2Remove', 'Standup']);
+
+  // Damaged while the keyboard is on Remove: the focus stays in the window.
+  removes()[0].focus();
+  damaged = true;
+  await page.refreshHistoryAttention();
+  assert.equal(document.activeElement === byId('chat-scope-meeting-filter'), true);
+  assert.deepEqual([ids(), calls], [['gone', '7', 'lost', 'kept'], []], 'nothing was taken out or stored');
+});
+
+test('until main has said once whether the list is damaged, nothing is called deleted, and a failed check says nothing new', async () => {
+  const { page, load, label } = await openChatWithDeleted();
+  let answer;
+  page.electronAPI.getLibraryAttention = () => new Promise((resolve, reject) => { answer = { resolve, reject }; });
+  let asked = page.refreshHistoryAttention();
+  await load(async () => [{ id: '7', title: 'Standup' }]);
+  assert.equal(label(), '4 recordings');
+  answer.resolve(library(true));
+  await asked;
+  assert.equal(label(), '1 recording · 3 not available right now');
+
+  asked = page.refreshHistoryAttention();
+  answer.reject(new Error('busy'));
+  await asked;
+  assert.equal(label(), '1 recording · 3 not available right now', 'what was known before still counts');
+  await load(async () => { throw new Error('locked'); });
+  assert.equal(label(), '4 recordings');
+
+  // Without any answer the list itself is all that is known.
+  const other = await openChatWithDeleted();
+  other.page.electronAPI.getLibraryAttention = async () => { throw new Error('busy'); };
+  await other.page.refreshHistoryAttention();
+  await other.load(async () => [{ id: '7', title: 'Standup' }]);
+  assert.equal(other.label(), '1 recording · 3 deleted');
+});
+
 /* The new chat: its text, its recordings and its model */
 
 const NONE = { ...ALL, type: 'none' };

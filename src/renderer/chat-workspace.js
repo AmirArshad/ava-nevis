@@ -212,7 +212,7 @@ function renderScopePopover(focusedTag) {
   if (listEl) renderScopeRecordings(listEl, draft);
 }
 
-/** What a deleted recording is called: the title that Recently Deleted still has, else a number of its own. */
+/** What a recording that is not in the list is called: the title that Recently Deleted still has, else a number of its own. */
 function describeDeletedScopeRecording(id) {
   const { reply } = recentlyDeleted;
   const entry = window.recentlyDeletedHelpers.isList(reply) ? reply.entries.find((item) => String(item.recordingId) === id) : null;
@@ -220,6 +220,7 @@ function describeDeletedScopeRecording(id) {
   if (title) return { title, button: `Remove "${title}" from chat`, isTitleKnown: true };
   const numbers = chatState.scopeDeletedNumbers;
   if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
+  if (chatState.recordingsDamaged) return { title: `Recording ${numbers.get(id)}` };
   return { title: `Deleted recording ${numbers.get(id)}`, button: `Remove deleted recording ${numbers.get(id)} from chat`, isTitleKnown: false };
 }
 
@@ -233,12 +234,14 @@ function createDeletedScopeRow(id) {
   name.textContent = title;
   name.title = title;
   row.append(name);
-  if (isTitleKnown) {
+  if (isTitleKnown || chatState.recordingsDamaged) {
     const state = document.createElement('span');
     state.className = 'chat-scope-meeting-date';
-    state.textContent = 'Deleted';
+    state.textContent = chatState.recordingsDamaged ? 'Not available right now' : 'Deleted';
     row.append(state);
   }
+  // It may come back with the list, so nothing offers to take it out.
+  if (chatState.recordingsDamaged) return row;
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.className = 'btn btn-secondary btn-small chat-scope-remove-btn';
@@ -264,7 +267,7 @@ function removeDeletedScopeRecording(id) {
   if (live) live.textContent = 'Removed from selection';
 }
 
-/** The recordings to choose from. Chosen ones that were deleted stand first, also during a search. */
+/** The recordings to choose from. Chosen ones that are not in the list stand first, also during a search. */
 function renderScopeRecordings(listEl, draft) {
   const popover = document.getElementById('chat-scope-popover');
   let live = popover?.querySelector('.chat-scope-live');
@@ -294,7 +297,8 @@ function renderScopeRecordings(listEl, draft) {
   listEl.append(...visible.map((m) => createScopeRecordingRow(m, selectedSet.has(String(m.id)))));
   if (focusedId === undefined) return;
   // The row with the keyboard was drawn again, also when its recording was deleted or restored meanwhile.
-  [...listEl.querySelectorAll('input, button')].find((control) => control.dataset.meetingId === focusedId)?.focus({ preventScroll: true });
+  const same = [...listEl.querySelectorAll('input, button')].find((control) => control.dataset.meetingId === focusedId);
+  (same || document.getElementById('chat-scope-meeting-filter'))?.focus({ preventScroll: true });
   listEl.scrollTop = scrollTop;
 }
 
@@ -335,12 +339,18 @@ function createScopeRecordingRow(m, isChosen) {
 
 /**
  * After the list of recordings was read, or could not be. Chat is only drawn again when recordings came or went,
- * so a chosen one is called deleted, and one that is restored counts again.
+ * so a chosen one is called deleted, and one that is restored counts again. "Needs attention" says whether the list
+ * is damaged. Until its first answer nothing is called deleted.
  */
-function noteRecordingsForChat(isKnown) {
+function noteRecordingsForChat(isRead = chatState.recordingsRead) {
+  chatState.recordingsRead = isRead;
+  const { request, reply } = historyAttention;
+  const isKnown = isRead && (request === 0 || reply !== null);
+  const isDamaged = Boolean(reply?.damagedList?.current);
   const key = isKnown ? meetings.map((meeting) => meeting.id).join('\n') : '';
-  if (chatState.recordingsKnown === isKnown && chatState.recordingsKey === key) return;
+  if (chatState.recordingsKnown === isKnown && chatState.recordingsDamaged === isDamaged && chatState.recordingsKey === key) return;
   chatState.recordingsKnown = isKnown;
+  chatState.recordingsDamaged = isDamaged;
   chatState.recordingsKey = key;
   renderChatThreadSidebar();
   renderChatOnboardingAndComposer();

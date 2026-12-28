@@ -114,14 +114,17 @@
     return `\u2068${title}\u2069`;
   }
 
-  /** The chosen recordings that are no longer in the library, each once. Without the list nothing can be said. */
+  /** The chosen recordings that are not in the list of recordings, each once. Without the list nothing can be said. */
   function listDeletedScopeIds(scope, meetingsById) {
     if (scope?.type !== 'selected_meetings' || !Array.isArray(scope.meetingIds) || !meetingsById) return [];
     return [...new Set(scope.meetingIds.filter(Boolean).map(String))].filter((id) => !meetingsById.has(id));
   }
 
-  /** `isListKnown` is false while the list of recordings was not read: a recording that is not in it is then not deleted. */
-  function formatChatScopeLabel(scope, meetingsById = null, tagLabelResolver = null, { isListKnown = false } = {}) {
+  /**
+   * `isListKnown` is false while the list of recordings was not read: a recording that is not in it is then not deleted.
+   * With `isListDamaged` it may still be on the disk, so it is only not available.
+   */
+  function formatChatScopeLabel(scope, meetingsById = null, tagLabelResolver = null, { isListKnown = false, isListDamaged = false } = {}) {
     const normalized = scope && typeof scope === 'object' ? scope : { type: 'all' };
     if (normalized.type === 'none') {
       return 'General chat · No recordings';
@@ -134,7 +137,7 @@
       const deleted = isListKnown ? listDeletedScopeIds(normalized, meetingsById).length : 0;
       if (deleted > 0) {
         const here = new Set(ids.map(String)).size - deleted;
-        base = `${here} ${here === 1 ? 'recording' : 'recordings'} · ${deleted} deleted`;
+        base = `${here} ${here === 1 ? 'recording' : 'recordings'} · ${deleted} ${isListDamaged ? 'not available right now' : 'deleted'}`;
       } else if (ids.length === 1) {
         const lookup = meetingsById instanceof Map
           ? meetingsById.get(String(ids[0]))
