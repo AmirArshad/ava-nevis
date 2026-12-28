@@ -41,6 +41,10 @@ const { resolveJailedQwen3AsrTempRoot } = require('./qwen3-asr-temp');
 const { removeAttemptFiles } = require('./attempt-files');
 const { TRANSCRIPT_CHANGED } = require('./transcript-replacement');
 
+// The Python job puts this code first when CrispASR did not use the graphics card it was asked to use.
+const GPU_NOT_USED_RE = /^ERROR: QWEN3_ASR_GPU_UNAVAILABLE\b/m;
+const GPU_NOT_USED_MESSAGE = 'Qwen3-ASR could not use the graphics card (GPU), and it does not switch to the processor on its own. Restart the computer, then try again.';
+
 function createQwen3AsrJob(context) {
   const {
     app, path, fs, pythonConfig, spawnTrackedPython, getBackendModuleArgs, enqueueAiComputeAction,
@@ -54,6 +58,13 @@ function createQwen3AsrJob(context) {
     createQwen3AsrStoreDisabledError, resolveCpuAvx2Support, detectHasCuda13, qwen3AsrTargetOptions,
     requestsHaveSameIdentity,
   } = context;
+
+  /** The error of a job that ended with another code than 0. */
+  function describeFailedChild(stderr, fallbackMessage, fallbackCode) {
+    return GPU_NOT_USED_RE.test(stderr)
+      ? createQwen3AsrError(GPU_NOT_USED_MESSAGE, 'QWEN3_ASR_GPU_UNAVAILABLE')
+      : createQwen3AsrError(sanitizeTranscriptionError(stderr.trim()) || fallbackMessage, fallbackCode);
+  }
 
   function resolveQwen3AsrModelFilePath(modelDir, modelSpec) {
     if (!modelDir || !modelSpec || !Array.isArray(modelSpec.files) || modelSpec.files.length === 0) {
@@ -125,9 +136,8 @@ function createQwen3AsrJob(context) {
           }
           if (spawnError) throw spawnError;
           if (code !== 0) {
-            const detail = sanitizeTranscriptionError(output.getStderr().trim())
-              || 'Qwen3-ASR runtime validation failed.';
-            throw createQwen3AsrError(detail, 'QWEN3_ASR_RUNTIME_INVALID');
+            throw describeFailedChild(
+              output.getStderr(), 'Qwen3-ASR runtime validation failed.', 'QWEN3_ASR_RUNTIME_INVALID');
           }
           const parsed = JSON.parse(output.getStdout());
           if (!parsed || parsed.ok !== true || parsed.engine !== ENGINE_QWEN3_ASR) {
@@ -252,9 +262,8 @@ function createQwen3AsrJob(context) {
             output.assertStdoutWithinLimit();
             if (spawnError) throw spawnError;
             if (code !== 0) {
-              const detail = sanitizeTranscriptionError(output.getStderr().trim())
-                || 'Qwen3-ASR transcription failed.';
-              throw createQwen3AsrError(detail, 'QWEN3_ASR_PROCESS_FAILED');
+              throw describeFailedChild(
+                output.getStderr(), 'Qwen3-ASR transcription failed.', 'QWEN3_ASR_PROCESS_FAILED');
             }
             const result = JSON.parse(output.getStdout());
             if (!result || result.engine !== ENGINE_QWEN3_ASR

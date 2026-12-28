@@ -523,6 +523,17 @@ keep native Qwen language reporting enabled and disable external language
 identification on decoding retries. Only catalog languages can contribute
 to the duration-weighted vote. CrispASR v0.8.61 echoes the language request
 in `crispasr.language`, so this field cannot establish a detection.
+CrispASR also ends with code 0 when it could not start the graphics card and used the
+processor, and when a calculation failed and text is missing. So after code 0 the job reads
+its stderr, in the setup check and for every chunk. For `cuda` and `metal` the line
+`crispasr_init_gpu_backend: using preferred GPU backend: CUDA<n>` or `MTL<n>` must be there
+(it is printed with `-np` too), and no `falling back to auto|CPU` and no `qwen3_asr: layer
+offload:` line; otherwise the job ends with `QWEN3_ASR_GPU_UNAVAILABLE` and writes nothing.
+`load_backend: loaded CUDA backend` and `ggml_cuda_init: found` prove nothing. On every device
+the exact lines in `_FAILED_INSIDE_RE` (encoder, prefill, no memory for a graph) fail the chunk;
+an empty transcript without one of them is silence. Check these texts in the source of a new
+CrispASR version before changing the pin. The child does not get `CRISPASR_N_GPU_LAYERS`,
+`CRISPASR_KV_ON_CPU` or `CRISPASR_ARG_DEVICE`, which move the model off the card.
 Keep CLI diagnostics private. See the [accuracy investigation](../qwen3-asr-accuracy.md).
 
 ### GPU compute serialization and timeouts

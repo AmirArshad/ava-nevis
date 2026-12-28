@@ -125,8 +125,48 @@ class Qwen3AsrProcessError(Qwen3AsrError):
         self.stderr = stderr
 
 
+class Qwen3AsrGpuError(Qwen3AsrError):
+    """Raised when CrispASR did not use the graphics card it was asked to use."""
+
+    def __init__(self) -> None:
+        # Main reads the code at the start of the text.
+        super().__init__(
+            "QWEN3_ASR_GPU_UNAVAILABLE: Qwen3-ASR could not use the graphics card (GPU), so nothing was transcribed.")
+
+
 class Qwen3AsrCancelledError(Qwen3AsrError):
     """Raised when transcription is cancelled mid-flight."""
+
+
+# CrispASR v0.8.61 ends with code 0 also when it could not start the graphics card and used the processor, and
+# when a calculation failed and text is missing. Only its own lines on stderr say so. They are printed with
+# `-np` too. The names of the devices are those of ggml: MTL0, CUDA0. Check these texts when the pin changes.
+_GPU_IN_USE_RE = {
+    "metal": re.compile(r"^crispasr_init_gpu_backend: using preferred GPU backend: MTL\d+\b", re.MULTILINE),
+    "cuda": re.compile(r"^crispasr_init_gpu_backend: using preferred GPU backend: CUDA\d+\b", re.MULTILINE),
+}
+_GPU_FALLBACK_RE = re.compile(
+    r"^(?:crispasr_init_gpu_backend: .*falling back to (?:auto|CPU)\b|qwen3_asr: layer offload:)", re.MULTILINE)
+_FAILED_INSIDE_RE = re.compile(
+    r"^(?:crispasr\[qwen3\]: (?:(?:encoder|tokenize|embed|kv_init|prefill) failed\b|could not resolve <\|audio_pad\|> id)"
+    r"|qwen3_asr: (?:failed to alloc (?:conv|encoder|embed|llm_kv) graph\b|failed to allocate kv buffer\b"
+    r"|(?:conv|encoder|embed|llm_kv) graph compute failed\b|kv overflow\b))",
+    re.MULTILINE,
+)
+# Settings of CrispASR that move a part of the model to the processor, or to another card.
+_DEVICE_ENV_KEYS = ("CRISPASR_N_GPU_LAYERS", "CRISPASR_KV_ON_CPU", "CRISPASR_ARG_DEVICE")
+
+
+def crispasr_env() -> Dict[str, str]:
+    """The environment of this process without the settings that change where CrispASR calculates."""
+    return {key: value for key, value in os.environ.items() if key.upper() not in _DEVICE_ENV_KEYS}
+
+
+def assert_gpu_used(gpu_backend: str, stderr_text: str) -> None:
+    """Refuse a run that was asked for a graphics card and does not prove that it had it."""
+    in_use = _GPU_IN_USE_RE.get(gpu_backend)
+    if in_use and (not in_use.search(stderr_text) or _GPU_FALLBACK_RE.search(stderr_text)):
+        raise Qwen3AsrGpuError()
 
 
 def default_cpu_threads(cpu_count: Optional[int] = None) -> int:
@@ -682,7 +722,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
             )
             try:
                 smoke_proc = run_program(
-                    smoke_cmd, timeout=inference_timeout_sec, cancel_check=self._check_cancelled)
+                    smoke_cmd, timeout=inference_timeout_sec, cancel_check=self._check_cancelled, env=crispasr_env())
             except subprocess.TimeoutExpired as exc:
                 raise Qwen3AsrValidationError(
                     f"CrispASR smoke inference timed out after {inference_timeout_sec:.0f}s."
@@ -696,6 +736,9 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                 raise Qwen3AsrValidationError(
                     f"CrispASR smoke inference exited with code {smoke_proc.returncode}: {snippet}"
                 )
+            assert_gpu_used(self.gpu_backend, smoke_proc.stderr or "")
+            if _FAILED_INSIDE_RE.search(smoke_proc.stderr or ""):
+                raise Qwen3AsrValidationError("CrispASR smoke inference failed inside the program.")
         finally:
             cleanup_jailed_temp_dir(job_dir, temp_root=resolved_root)
 
@@ -745,7 +788,8 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         )
 
         try:
-            proc = run_program(cmd, timeout=self.chunk_timeout_sec, cancel_check=self._check_cancelled)
+            proc = run_program(
+                cmd, timeout=self.chunk_timeout_sec, cancel_check=self._check_cancelled, env=crispasr_env())
         except subprocess.TimeoutExpired as exc:
             raise Qwen3AsrProcessError(
                 f"CrispASR timed out on chunk {chunk.index + 1} after {self.chunk_timeout_sec:.0f}s."
@@ -758,6 +802,11 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                 f"CrispASR failed on chunk {chunk.index + 1} (exit {proc.returncode}).",
                 exit_code=proc.returncode,
             )
+        assert_gpu_used(self.gpu_backend, proc.stderr or "")
+        if _FAILED_INSIDE_RE.search(proc.stderr or ""):
+            # Without this its missing text would look like silence.
+            raise Qwen3AsrProcessError(
+                f"CrispASR failed on chunk {chunk.index + 1} (exit 0).", exit_code=proc.returncode)
 
         json_path = Path(f"{output_prefix}.json")
         return parse_crispasr_output(

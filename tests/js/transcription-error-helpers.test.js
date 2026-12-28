@@ -122,7 +122,9 @@ test('a GPU that could not be used is explained for the computer at hand, whethe
   ]) {
     for (const [error, expected] of [
       ['PARAKEET_GPU_UNAVAILABLE', forParakeet], ['The Parakeet GPU is unavailable for this attempt.', forParakeet],
-      ['QWEN3_ASR_GPU_UNAVAILABLE', forQwen], ['Qwen3-ASR Metal acceleration is only available on Apple Silicon macOS.', forQwen],
+      ['QWEN3_ASR_GPU_UNAVAILABLE', forQwen],
+      ['Qwen3-ASR could not use the graphics card (GPU), and it does not switch to the processor on its own. Restart the computer, then try again.', forQwen],
+      ['Qwen3-ASR Metal acceleration is only available on Apple Silicon macOS.', forQwen],
     ]) {
       const view = describeTranscriptionError(received(error), { platform });
       assert.deepEqual([view.known, view.message, view.details], [true, expected, error], platform);

@@ -126,7 +126,7 @@
     [/^Qwen3-ASR (?:requires (?:Apple Silicon|macOS|Windows|Linux) |is not available on )/, JOB_SENTENCES.QWEN3_ASR_UNSUPPORTED_TARGET],
     [/^Qwen3-ASR runtime downloads are not available in Microsoft Store builds\.$/, JOB_SENTENCES.STORE_RUNTIME_DOWNLOAD_DISABLED],
     [/^Qwen3-ASR does not support the requested language\.$/, JOB_SENTENCES.QWEN3_ASR_UNSUPPORTED_LANGUAGE],
-    [/^Qwen3-ASR (?:CUDA|Metal) acceleration /, JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE],
+    [/^Qwen3-ASR (?:(?:CUDA|Metal) acceleration |could not use the graphics card )/, JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE],
     [/^(?:(?:The exact saved|Exact saved|Saved|Unknown|Unsupported) Qwen3-ASR |Qwen3-ASR (?:artifact revision|boundary policy|runtime) does not match )/, JOB_SENTENCES.QWEN3_ASR_SELECTION_UNAVAILABLE],
     [/^Qwen3-ASR needs Repair after /, JOB_SENTENCES.QWEN3_ASR_REPAIR_NEEDED],
     [/^Qwen3-ASR model /, JOB_SENTENCES.QWEN3_ASR_ARTIFACT_INVALID],

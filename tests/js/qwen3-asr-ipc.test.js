@@ -588,6 +588,21 @@ test('validate-transcription-engine for qwen3-asr runs qwen3_asr_bootstrap.py --
   assert.equal(capturedSpawn.opts.env.HF_TOKEN_PATH, os.devNull);
 });
 
+test('the setup check of qwen3-asr says when the graphics card was not used', async (t) => {
+  const h = createHarness({
+    immediateQueue: true,
+    validateQwen3AsrImplementation: async ({ modelId }) => ({
+      ok: true, modelId, device: 'cuda', modelDir: path.join(os.tmpdir(), 'model'), executablePath: path.join(os.tmpdir(), 'crispasr'),
+    }),
+    onSpawn: () => createFakeChild({ stderrLines: ['ERROR: QWEN3_ASR_GPU_UNAVAILABLE: no card'], exitCode: 1 }),
+  });
+  t.after(() => h.cleanup());
+  const res = await h.handlers['validate-transcription-engine']({}, { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b' });
+  assert.equal(res.ok, false);
+  assert.equal(res.code, 'QWEN3_ASR_GPU_UNAVAILABLE');
+  assert.match(res.message, /^Qwen3-ASR could not use the graphics card \(GPU\), and it does not switch/);
+});
+
 test('remove-transcription-engine for qwen3-asr rejects when compute is busy and removes model on queue when idle', async (t) => {
   const removedCalls = [];
   const h = createHarness({
@@ -634,6 +649,7 @@ test('remove-transcription-engine for qwen3-asr rejects when compute is busy and
 });
 
 test('queued Qwen3-ASR verifies artifacts, forwards progress and commits metadata', (t) => runQueuedQwen(t, 'success'));
+test('a Qwen3-ASR job that did not get the graphics card fails with a GPU error and leaves nothing', (t) => runQueuedQwen(t, 'no-gpu'));
 test('queued Qwen3-ASR 1.7B commits Q4_K metadata', (t) => runQueuedQwen(t, 'success', 'qwen3-asr-1.7b'));
 
 async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
@@ -662,6 +678,7 @@ async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
   assert.equal(resolved.ok, true);
   const request = resolved.request;
 
+  let failedReason = null;
   let committedPayload = null;
   let transcribeSpawn = null;
   let meetingRecord = null;
@@ -679,7 +696,8 @@ async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
       if (outcome !== 'success') throw new Error('commit unavailable');
       return { ...meetingRecord, transcriptionStatus: 'completed' };
     },
-    failTranscriptionAttempt: async () => {
+    failTranscriptionAttempt: async (_meetingId, _attemptId, reason) => {
+      failedReason = reason;
       if (outcome === 'lost') throw new Error('STALE_TRANSCRIPTION_ATTEMPT');
       return { transcriptionStatus: 'failed' };
     },
@@ -689,6 +707,12 @@ async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
       }
       if (args[0] === 'transcription.qwen3_asr_bootstrap') {
         transcribeSpawn = { args, opts };
+        if (outcome === 'no-gpu') {
+          return createFakeChild({ stderrLines: [
+            JSON.stringify({ type: 'progress', feature: 'transcription', phase: 'transcribing', message: 'Transcribed chunk 1 of 2...', percent: 50 }),
+            'ERROR: QWEN3_ASR_GPU_UNAVAILABLE: Qwen3-ASR could not use the graphics card (GPU), so nothing was transcribed.',
+          ], exitCode: 1 });
+        }
         const outMd = args[args.indexOf('--output-markdown') + 1];
         const outCap = args[args.indexOf('--output-captions') + 1];
         fs.writeFileSync(outMd, '# Test\n\n## Transcript\n\n[00:00] سلام دنیا\n', 'utf8');
@@ -746,6 +770,13 @@ async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
     request,
   });
 
+  if (outcome === 'no-gpu') {
+    await assert.rejects(job, { code: 'QWEN3_ASR_GPU_UNAVAILABLE', message: /^Qwen3-ASR could not use the graphics card / });
+    assert.equal(failedReason, 'QWEN3_ASR_GPU_UNAVAILABLE');
+    assert.equal(committedPayload, null);
+    assert.deepEqual(fs.readdirSync(h.recordingsDir).sort(), ['meeting-farsi.md', 'meeting-farsi.opus']);
+    return;
+  }
   if (outcome !== 'success') {
     await assert.rejects(job, /commit unavailable/);
     assert.equal(fs.existsSync(committedPayload.payload.candidatePath), outcome === 'lost');

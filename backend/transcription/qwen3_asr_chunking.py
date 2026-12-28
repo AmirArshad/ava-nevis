@@ -18,7 +18,7 @@ import uuid
 import wave
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterator, List, Optional, Sequence, Tuple, Union
+from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
 from common.wav_extent import verify_riff_wav_data_extent
 
@@ -60,6 +60,7 @@ def run_program(
     *,
     timeout: float,
     cancel_check: Optional[Callable[[], None]] = None,
+    env: Optional[Dict[str, str]] = None,
 ) -> "subprocess.CompletedProcess[str]":
     """Run a program to its end like ``subprocess.run``; it never outlives this call.
 
@@ -76,6 +77,7 @@ def run_program(
         stderr=subprocess.PIPE,
         encoding="utf-8",
         errors="replace",
+        env=env,
     )
     try:
         while True:
