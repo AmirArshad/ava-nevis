@@ -560,6 +560,30 @@ test('release keeps the installer and updater inventory, verified legal assets, 
   assert.match(tagPreflight.run, /docs\/releases\/v\$\{tag_version\}\.md/);
 });
 
+test('the Windows package is checked after the build and before anything uses it, signed or not', () => {
+  const appCode = {
+    name: "Verify the app's own code in the Windows package",
+    run: 'node scripts/verify-packaged-app-code.js --resources dist/win-unpacked/resources',
+  };
+  const updateFile = {
+    name: 'Verify the Windows update file against the installer',
+    run: 'node scripts/verify-windows-update-metadata.js',
+  };
+  const releaseJob = release.jobs['build-installer'];
+  const ciJob = ci.jobs['test-frontend'];
+  const inRelease = "matrix.os == 'Windows'";
+  for (const [job, step, condition, after, before] of [
+    [releaseJob, appCode, inRelease, 'Build installer (Windows)', 'Upload installer artifacts'],
+    [releaseJob, updateFile, inRelease, 'Build installer (Windows)', 'Upload installer artifacts'],
+    [ciJob, appCode, "needs.changes.outputs.windows_packaging == 'true'", 'Build packaged app smoke test', 'Verify Windows NSIS install and uninstall'],
+  ]) {
+    // The whole step: a further key could skip it, or let the job go on after a failure.
+    assert.deepEqual(getStep(job, step.name), { ...step, if: condition });
+    const place = (name) => job.steps.indexOf(getStep(job, name));
+    assert.ok(place(after) < place(step.name) && place(step.name) < place(before));
+  }
+});
+
 test('installers of a manual run stay long enough to try them on several computers', () => {
   const days = getStep(release.jobs['build-installer'], 'Upload installer artifacts').with['retention-days'];
   assert.equal(evaluateWorkflowText(days, { event_name: 'workflow_dispatch' }), '14');
