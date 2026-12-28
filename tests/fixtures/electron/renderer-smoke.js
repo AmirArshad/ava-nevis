@@ -238,6 +238,8 @@ async function runScenario(win, scenario) {
         input.dispatchEvent(new Event('input', { bubbles: true }));
         smoke.click('#chat-send-btn');
         await smoke.until('the question to be sent', () => !input.value);
+        const spoken = await smoke.until('the answer to be read out', () => smoke.find('#chat-answer-live').textContent);
+        if (!spoken.includes('approved') || spoken.includes('**')) throw new Error('the answer is not read out as plain text: ' + spoken);
       `);
     } else if (tab === 'settings') {
       await dialog('data-export-zip-modal', "smoke.click('#storage-export-zip-btn');");

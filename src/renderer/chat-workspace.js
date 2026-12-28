@@ -526,6 +526,8 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
   chatState.followsEnd = true;
   chatState.optimisticQuestion = question;
   chatState.streamingDraft = '';
+  sayInChat('');
+  let answered = null;
   chatState.progress = scope.type === 'none'
     ? { phase: 'generating', message: 'Thinking on this device…' }
     : { phase: 'retrieving', message: 'Searching your transcripts…' };
@@ -556,6 +558,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
         }
       }
       if (stillOpen) chatState.activeThread = res.thread;
+      answered = { threadKey, message: res.thread.messages?.at(-1) };
     }
     chatState.optimisticQuestion = null;
     chatState.streamingDraft = '';
@@ -606,6 +609,8 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
     renderChatOnboardingAndComposer();
     renderChatStream();
     if (navigation === chatState.navigation && input && isChatKeyboardFree()) input.focus();
+    // After the focus, which would cut off what is being read.
+    if (answered?.threadKey === chatState.draftKey) announceChatAnswer(answered.message);
   }
 }
 
@@ -725,6 +730,7 @@ function setupChatWorkspace() {
   }
   chatState.listenersBound = true;
 
+  setupChatAnnouncer();
   listenForChatModelEvents();
   document.getElementById('chat-stream-scroll')?.addEventListener('scroll', noteChatScrollPosition, { passive: true });
   setupChatSidebarListeners();

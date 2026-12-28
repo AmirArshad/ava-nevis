@@ -47,6 +47,10 @@ const chatState = {
 };
 
 const CHAT_END_MARGIN_PX = 40;
+// Long enough for a screen reader to take the text, then it is not a second copy of the answer on the page.
+const CHAT_ANNOUNCEMENT_MS = 5000;
+let chatAnnouncementTimer = null;
+let chatAnnouncer = null;
 
 /** After a scroll. A hidden page has no height and says nothing about the person. */
 function noteChatScrollPosition() {
@@ -61,6 +65,7 @@ function saveChatDraft() {
 }
 
 function switchChatDraft(key) {
+  sayInChat('');
   // The scope window holds a choice for the chat that is left.
   if (chatState.popoverOpen) toggleChatScopePopover(false);
   chatState.followsEnd = true;
@@ -811,7 +816,6 @@ function renderChatMarkdown(container, markdown, citations = []) {
 function appendChatRemark(wrap, text) {
   const remark = document.createElement('p');
   remark.className = 'language-advice setting-description';
-  remark.setAttribute('role', 'status');
   remark.textContent = text;
   wrap.appendChild(remark);
 }
@@ -974,6 +978,43 @@ function appendChatStreamingDraft(messagesEl) {
   renderChatMarkdown(streamBody, chatState.streamingDraft);
   streamWrap.appendChild(streamBody);
   messagesEl.appendChild(streamWrap);
+}
+
+/** The region has to be there before its first text, because only a change in it is read out. */
+function setupChatAnnouncer() {
+  chatAnnouncer = document.createElement('p');
+  chatAnnouncer.id = 'chat-answer-live';
+  chatAnnouncer.className = 'sr-only';
+  chatAnnouncer.setAttribute('role', 'status');
+  chatAnnouncer.setAttribute('dir', 'auto');
+  document.body.appendChild(chatAnnouncer);
+}
+
+/** Gives a screen reader a text to read out. The conversation itself is drawn again and again, so it is not live. */
+function sayInChat(text) {
+  if (!chatAnnouncer) return;
+  clearTimeout(chatAnnouncementTimer);
+  chatAnnouncer.textContent = text;
+  if (text) chatAnnouncementTimer = setTimeout(() => { chatAnnouncer.textContent = ''; }, CHAT_ANNOUNCEMENT_MS);
+}
+
+/** Reads out the answer that just ended, or why there is none. A failure or a stop is said by its short message. */
+function announceChatAnswer(msg) {
+  // A hidden page has no height.
+  if (msg?.role !== 'assistant' || !document.getElementById('chat-stream-scroll')?.clientHeight) return;
+  const notice = buildAssistantNoticeView(msg, getCurrentChatScope());
+  if (notice) {
+    sayInChat([notice.title, notice.explanation, notice.detail].filter(Boolean).join('\n'));
+    return;
+  }
+  const prose = document.createElement('div');
+  renderChatMarkdown(prose, msg.content || '', msg.citations || []);
+  // Without the message this gives the drawn text, so no Markdown signs are read out.
+  sayInChat([
+    extractChatAnswerCopyText(prose, null) || msg.content,
+    window.chatHelpers.describeLeftOutLines(msg),
+    window.chatHelpers.buildChatLanguageHintView(msg)?.text,
+  ].filter(Boolean).join('\n'));
 }
 
 function renderChatStream() {

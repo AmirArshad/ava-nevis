@@ -312,14 +312,14 @@ test('text of a person, a recording or the model follows its own direction', () 
   assert.equal(byId('chat-thread-list').querySelectorAll('.chat-thread-item-title')[0].getAttribute('dir'), 'auto');
 });
 
-test('an answer shows its language hint after its sources, as a status that is not an error', () => {
+test('an answer shows its language hint after its sources, which is not an error', () => {
   const answer = (extra) => ({ role: 'assistant', status: 'complete', content: 'Yes.', modelName: 'Bonsai', ...extra });
   const shown = (extra) => chat({ messages: [QUESTION, answer(extra)] }).all('language-advice');
   assert.equal(shown({}).length, 0);
   assert.equal(shown({ languageHint: 'something_new' }).length, 0);
   const [hint] = shown({ languageHint: 'recordings_in_other_language', hintLanguages: ['it', 'fa'] });
   assert.match(hint.textContent, /Italian.*Persian/);
-  assert.equal(hint.getAttribute('role'), 'status');
+  assert.equal(hint.getAttribute('role'), null, 'a redraw does not read it out again');
   assert.equal(hint.classList.contains('error'), false);
   assert.match(shown({ languageHint: 'model_best_in_english' })[0].textContent, /works best in English/);
 });
@@ -330,7 +330,7 @@ test('an answer with something left out says so right below it, and so does its 
   for (const leftOutLines of [1, 7]) {
     const { all, page, messagesEl } = chat({ messages: [QUESTION, answer({ leftOutLines })] });
     const [note] = all('language-advice');
-    assert.deepEqual([note.textContent, note.getAttribute('role'), all('chat-markdown')[0].textContent], [NOTE, 'status', 'Yes.']);
+    assert.deepEqual([note.textContent, note.getAttribute('role'), all('chat-markdown')[0].textContent], [NOTE, null, 'Yes.']);
     const order = messagesEl.children[1].children.map((element) => element.className);
     assert.deepEqual(order.slice(0, 3), ['chat-markdown', note.className, 'chat-sources-drawer']);
     const written = [];

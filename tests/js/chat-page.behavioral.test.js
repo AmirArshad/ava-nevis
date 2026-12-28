@@ -5,6 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { readRendererFile } = require('./renderer-source-helpers');
 
 const ALL = { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
 const thread = (id, extra = {}) => ({ id, title: `Chat ${id}`, scope: ALL, modelId: null, updatedAt: '2026-12-27T10:00:00Z', messages: [], ...extra });
@@ -181,6 +182,76 @@ test('the end of an answer takes the keyboard only when no other field has it', 
     await sending;
     assert.equal(document.activeElement.id, expected);
   }
+});
+
+/** Everything that the page gives a screen reader to say about answers, in order. */
+function hearAnswers({ run }) {
+  const heard = [];
+  const live = run('chatAnnouncer');
+  const replaceChildren = live.replaceChildren;
+  live.replaceChildren = (...nodes) => { replaceChildren(...nodes); if (live.textContent) heard.push(live.textContent); };
+  return heard;
+}
+
+test('a finished answer is read out once, and its pieces, a redraw and another chat are not', async () => {
+  assert.match(readRendererFile('index.html'), /id="chat-messages" role="log" aria-live="off"/, 'a redraw of the conversation says nothing');
+  const answer = deferred();
+  const chatPage = openChat({ threads: [talk('a'), talk('b')], electronAPI: { askHistory: () => answer.promise } });
+  const { page, listeners } = chatPage;
+  const heard = hearAnswers(chatPage);
+  assert.equal(chatPage.run('chatAnnouncer').getAttribute('role'), 'status');
+  await page.selectChatThread('a');
+  const sending = page.sendChatQuestionText('What now?');
+  listeners.progress({ phase: 'generating', threadId: 'a', draftMarkdown: 'We' });
+  listeners.progress({ phase: 'generating', threadId: 'a', draftMarkdown: 'We **ship** on' });
+  assert.deepEqual(heard, []);
+  const messages = [...talk('a').messages, { id: 'a3', role: 'user', content: 'What now?' },
+    { id: 'a4', role: 'assistant', status: 'answered', content: 'We ship on Monday.', leftOutLines: 1 }];
+  answer.resolve({ thread: thread('a', { messages }) });
+  await sending;
+  assert.equal(heard.length, 1);
+  assert.match(heard[0], /^We ship on Monday\.\s+Part of this answer was left out/);
+  page.renderChatStream();
+  await page.initChatTab();
+  await page.selectChatThread('b');
+  await page.selectChatThread('a');
+  await page.startNewChatThread();
+  assert.equal(heard.length, 1);
+  assert.equal(chatPage.run('chatAnnouncer').textContent, '', 'the text of the chat that was left is gone');
+});
+
+test('the same answer to a second question is read out again', async () => {
+  const chatPage = openChat({ electronAPI: { askHistory: async () => ({ thread: talk('a') }) } });
+  const heard = hearAnswers(chatPage);
+  await chatPage.page.selectChatThread('a');
+  await chatPage.page.sendChatQuestionText('What was decided?');
+  await chatPage.page.sendChatQuestionText('What was decided?');
+  assert.deepEqual(heard, ['Ship it.', 'Ship it.']);
+});
+
+test('a question without an answer is read out as such, and an answer in a chat that is not shown is not', async () => {
+  const ask = async ({ message, during = async () => {} }) => {
+    const answer = deferred();
+    const chatPage = openChat({ electronAPI: { askHistory: () => answer.promise } });
+    const heard = hearAnswers(chatPage);
+    await chatPage.page.selectChatThread('a');
+    const sending = chatPage.page.sendChatQuestionText('What now?');
+    await during(chatPage);
+    if (message instanceof Error) answer.reject(message);
+    else answer.resolve({ thread: thread('a', { messages: [{ role: 'user', content: 'What now?' }, message] }) });
+    await sending;
+    return { heard, toasts: chatPage.toasts };
+  };
+  const nothing = await ask({ message: { role: 'assistant', status: 'verification_failed', content: 'raw text' } });
+  assert.equal(nothing.heard.length, 1);
+  assert.match(nothing.heard[0], /^Couldn’t verify sources for this answer\..*Try again\.$/s);
+  const answered = { role: 'assistant', status: 'answered', content: 'Ship it.' };
+  assert.deepEqual((await ask({ message: answered, during: ({ page }) => page.selectChatThread('b') })).heard, []);
+  assert.deepEqual((await ask({ message: answered, during: async ({ scroll }) => { scroll.clientHeight = 0; } })).heard, []);
+  // The short message says these, with its own live region, so the answer region stays silent.
+  assert.deepEqual(await ask({ message: new Error('Response generation was stopped.') }), { heard: [], toasts: [['info', 'Response generation stopped.']] });
+  const failed = await ask({ message: new Error('boom') });
+  assert.deepEqual([failed.heard, failed.toasts], [[], [['error', 'Chat could not answer. Ask again.']]]);
 });
 
 test('a chat list that closes hands the keyboard to the button that opens it', async () => {
