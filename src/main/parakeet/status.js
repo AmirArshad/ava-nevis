@@ -28,6 +28,7 @@ const {
   verifyBundledRuntime,
   downloadTotalBytes,
   describeParakeetDownload,
+  describeParakeetRuntimeRepair,
   estimateParakeetRequiredDiskBytes,
   readJson,
   componentRecords,
@@ -198,11 +199,15 @@ function publicStatus(status, extra = {}) {
     engine: 'parakeet',
     status,
     downloadFacts: null,
+    repairFacts: null,
     ...extra,
   };
 }
 
-/** Adds what a set-up or repair would download now, or null when it would download nothing. */
+/**
+ * Adds what a set-up or repair would download now, or null when it would download nothing. A ready
+ * install offers no download by itself: what its Repair button fetches is in `repairFacts`.
+ */
 function withDownloadFacts(status, { lock, bundled, vadExists }) {
   // A set-up stops at a shipped runtime that is broken, before it downloads anything.
   const brokenShippedRuntime = Boolean(bundled && !status.runtimeDir);
@@ -212,7 +217,8 @@ function withDownloadFacts(status, { lock, bundled, vadExists }) {
       allowsRuntimeCodeDownload: !bundled,
       mayKeepFiles: status.status !== 'not-installed' || vadExists,
     });
-  return { ...status, downloadFacts };
+  const repairFacts = status.status === 'ready' && !bundled ? describeParakeetRuntimeRepair(lock) : null;
+  return { ...status, downloadFacts, repairFacts };
 }
 
 // NVIDIA's CUDA 12 wheels carry the major in their distribution name

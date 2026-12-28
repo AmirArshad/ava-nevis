@@ -935,30 +935,26 @@ function handleParakeetSetupProgress(event) {
   renderTranscriptionEngineSettings();
 }
 
+/** Asks before a download that Settings starts. A repair asks only where the card does not state the download. */
+function confirmParakeetDownload(operation) {
+  const options = {
+    status: parakeetEngineStatus,
+    runtimeBundled: Boolean(
+      cachedDistributionMode?.isStoreBuild
+      || parakeetEngineStatus?.bundledRuntime === true
+      || parakeetEngineStatus?.runtimeBundled === true,
+    ),
+    formatBytes,
+  };
+  const question = operation === 'repair'
+    ? getParakeetRepairConsentMessage(options)
+    : getParakeetDownloadConsentMessage(options);
+  return !question || confirm(question);
+}
+
 async function setupParakeetEngine(operation = 'install', { skipConfirm = false } = {}) {
   if (isParakeetActionBlocked()) return;
-  if (!skipConfirm
-      && operation !== 'repair'
-      && typeof confirm === 'function'
-      && typeof getParakeetDownloadConsentMessage === 'function') {
-    const isStoreBuild = Boolean(
-      typeof cachedDistributionMode !== 'undefined'
-      && cachedDistributionMode
-      && cachedDistributionMode.isStoreBuild,
-    );
-    const runtimeBundled = Boolean(
-      isStoreBuild
-      || (parakeetEngineStatus && (parakeetEngineStatus.bundledRuntime === true || parakeetEngineStatus.runtimeBundled === true)),
-    );
-    const consentMessage = getParakeetDownloadConsentMessage({
-      status: parakeetEngineStatus,
-      runtimeBundled,
-      formatBytes,
-    });
-    if (!confirm(consentMessage)) {
-      return;
-    }
-  }
+  if (!skipConfirm && !confirmParakeetDownload(operation)) return;
   parakeetEngineSettingsBusy = true;
   parakeetEngineOperation = operation === 'repair' ? 'repair' : 'install';
   parakeetSetupProgress = null;

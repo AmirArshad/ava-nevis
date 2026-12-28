@@ -801,6 +801,12 @@ downloadFacts: null | {
 - `null` means there is no download to describe: the state is ready, cannot be set up on this
   device or build, or the facts could not be built. A fault while building them never fails the
   status.
+- **Repair of a ready Parakeet.** Its set-up keeps the model and the speech detector and downloads every
+  runtime package again. A ready status therefore carries these packages in `repairFacts` (same shape)
+  when the runtime was downloaded, and `null` when it ships inside the app. The card stays without
+  facts. **Repair** opens the question of a first set-up with the exact size, the sources and the
+  licences, and nothing is sent to main before the yes. Without facts it still asks and says that the
+  size is not available.
 - `totalBytes` is what the action transfers now, all parts together. Whenever it and the byte field
   beside it are numbers, they are equal. The parts' `bytes` add up to it.
 - `upperBound: true` means `totalBytes` is the most the action can transfer, because files already

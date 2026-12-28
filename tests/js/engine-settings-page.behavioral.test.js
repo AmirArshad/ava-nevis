@@ -5,7 +5,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { facts } = require('./download-facts-fixtures');
+const { facts, runtimePart, source } = require('./download-facts-fixtures');
 const { loadRendererPage, plain } = require('./renderer-page-helpers');
 
 const settled = async () => { for (let i = 0; i < 30; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
@@ -72,6 +72,41 @@ test('each Parakeet button asks main for its own work', async () => {
     assert.equal(calls[0][0], name, button);
     assert.equal(calls[0][1].engine, 'parakeet', button);
     assert.equal(calls[0][1].operation, operation, button);
+  }
+});
+
+test('Repair of a ready Parakeet with a downloaded runtime says what it downloads, and only a yes starts it', async () => {
+  const ready = { ok: true, status: 'ready', installed: true, device: 'cuda', adapterId: 'gpu-1', downloadFacts: null };
+  const repairFacts = facts({
+    totalBytes: 1530427740,
+    parts: [runtimePart({
+      bytes: 1530427740, fileCount: 12, licenses: ['MIT', 'LicenseRef-NVIDIA-Proprietary'],
+      sources: [source({ host: 'files.example.org', repository: null, revision: null })],
+    })],
+  });
+  const repair = async (parakeet, answer, options = {}) => {
+    const page = openEngineSettings({ parakeet, answer, ...options });
+    await page.page.refreshTranscriptionEngineStatus();
+    page.calls.length = 0;
+    page.byId('parakeet-repair-btn').click();
+    await settled();
+    return page;
+  };
+  const refused = await repair({ ...ready, repairFacts }, false);
+  assert.deepEqual(refused.calls, []);
+  assert.equal(refused.questions.length, 1);
+  assert.match(refused.questions[0], /1\.53 GB \(1,530,427,740 bytes\)\nFrom files\.example\.org\nLicense: MIT, NVIDIA proprietary\n/);
+  assert.equal(refused.run('parakeetEngineSettingsBusy'), false);
+  assert.equal(refused.run('parakeetEngineStatus.status'), 'ready');
+
+  const accepted = await repair({ ...ready, repairFacts }, true);
+  assert.deepEqual([accepted.questions.length, accepted.calls.length, accepted.calls[0][1].operation], [1, 1, 'repair']);
+  const unknown = await repair({ ...ready, repairFacts: null }, false);
+  assert.match(unknown.questions[0], /size unavailable/, 'missing facts never skip the question');
+  assert.deepEqual(unknown.calls, []);
+  for (const silent of [{ ...ready, repairFacts: null, bundledRuntime: true }, { ...ready, status: 'repair-required', downloadFacts: repairFacts }]) {
+    const page = await repair(silent, false);
+    assert.deepEqual([page.questions.length, page.calls.length], [0, 1], silent.status);
   }
 });
 

@@ -55,6 +55,7 @@ const {
   resolveTranscriptionResumeAvailability,
   buildParakeetSettingsView,
   getParakeetDownloadConsentMessage,
+  getParakeetRepairConsentMessage,
   describeQwen3AsrModel,
   formatActiveTranscriptionEngineLabel,
   getQwen3AsrRemoveConfirmMessage,

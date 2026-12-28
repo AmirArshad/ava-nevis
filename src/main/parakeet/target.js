@@ -205,6 +205,11 @@ function describeParakeetDownload(lock, { allowsRuntimeCodeDownload, mayKeepFile
   return describeDownload(() => downloadPlan(lock, { allowsRuntimeCodeDownload }), { upperBound: mayKeepFiles });
 }
 
+/** What a repair of a ready install downloads: always every runtime package, never a model file that matches. */
+function describeParakeetRuntimeRepair(lock) {
+  return describeDownload(() => downloadPlan(lock).filter((file) => file.kind === 'wheel'));
+}
+
 function estimateParakeetRequiredDiskBytes(lock, { allowsRuntimeCodeDownload = true } = {}) {
   const downloadBytes = downloadTotalBytes(lock, { allowsRuntimeCodeDownload });
   const extractedRuntimeBytes = allowsRuntimeCodeDownload !== false
@@ -486,6 +491,7 @@ module.exports = {
   downloadPlan,
   downloadTotalBytes,
   describeParakeetDownload,
+  describeParakeetRuntimeRepair,
   estimateParakeetRequiredDiskBytes,
   readJson,
   componentRecords,

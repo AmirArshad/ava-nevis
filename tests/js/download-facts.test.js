@@ -9,7 +9,7 @@ const path = require('node:path');
 
 const { describeDownload } = require('../../src/ai-addon/download-facts');
 const { MODEL_MIRRORS, huggingFaceFileUrl, modelFileUrls } = require('../../src/ai-addon/model-mirrors');
-const { downloadPlan, getStatus } = require('../../src/main/parakeet-setup');
+const { downloadPlan, getStatus, storeDeviceRecordPath } = require('../../src/main/parakeet-setup');
 const { AI_MODEL_CATALOG, getSummaryArtifactForPlatform } = require('../../src/ai-addon-state');
 const { buildHuggingFaceModelSource } = require('../../src/ai-addon/catalog/catalog-helpers');
 const { checkAiAddonSetupStatus, getNativeSpeakrsModelDir, getSummaryArtifactFiles, saveAiAddonManifest } = require('../../src/ai-addon/manifest-store');
@@ -223,7 +223,14 @@ test('Parakeet says nothing when it is ready and names the most that a repair ca
       expectFacts('device-unavailable', true);
       if (kind === 'runtime') {
         seed('runtime');
-        assert.deepEqual([read().status, read().downloadFacts], ['ready', null]);
+        const ready = read();
+        assert.deepEqual([ready.status, ready.downloadFacts], ['ready', null]);
+        assertFacts(ready.repairFacts, target.platform);
+        assert.deepEqual([ready.repairFacts.totalBytes, ready.repairFacts.upperBound], [sumOf(lock.wheels), false]);
+        assert.deepEqual(ready.repairFacts.parts.map((part) => part.kind), ['runtime'], 'a repair keeps the model and the speech detector');
+      } else {
+        write(storeDeviceRecordPath(paths.userDataDir, target.base), { deviceAvailable: true, device: target.baseDevice });
+        assert.deepEqual([read().status, read().repairFacts], ['ready', null], 'a shipped runtime is never downloaded');
       }
     }
   }

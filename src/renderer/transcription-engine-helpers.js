@@ -1195,6 +1195,26 @@
       return lines.join('\n');
     }
 
+    /**
+     * The question before a repair of a ready Parakeet, which downloads its runtime again. Null when
+     * this repair downloads nothing or the card already shows its download.
+     */
+    function getParakeetRepairConsentMessage({ status = null, runtimeBundled = false } = {}) {
+      if (status?.status !== 'ready' || runtimeBundled) return null;
+      const { describeDownloadFacts, formatDownloadTotal } = downloadFactsHelpers();
+      const { parts } = describeDownloadFacts(status.repairFacts);
+      return [
+        'Repair Parakeet v3 and download its runtime again?',
+        '',
+        `Runtime download: ${formatDownloadTotal(status.repairFacts) || 'size unavailable'}`,
+        ...parts.flatMap((part) => part.lines.map((line) => `${line.text}${line.code}`)),
+        '',
+        'The model is kept. If one of its files is damaged, that file is downloaded again too.',
+        'Audio stays on this device.',
+        'You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.',
+      ].join('\n');
+    }
+
     function formatBytesFallback(value) {
       const bytes = Math.max(0, Number(value) || 0);
       if (bytes < 1000) return `${bytes} B`;
@@ -1234,6 +1254,7 @@
       buildParakeetSettingsView,
       buildParakeetSetupClarityText,
       getParakeetDownloadConsentMessage,
+      getParakeetRepairConsentMessage,
       describeQwen3AsrModel,
       describeQwenDeviceShort,
       formatActiveTranscriptionEngineLabel,
