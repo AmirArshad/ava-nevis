@@ -333,7 +333,6 @@ test('release workflow verifies remote checksums once and keeps packaged layout 
   assert.match(RELEASE_WORKFLOW, /name: Verify Speakrs release artifact checksums/);
   assert.match(RELEASE_WORKFLOW, /node scripts\/verify-speakrs-packaging\.js --verify-pack-checksums/);
   assert.equal((RELEASE_WORKFLOW.match(/--verify-pack-checksums/g) || []).length, 1);
-  assert.match(RELEASE_WORKFLOW, /needs: verify-speakrs-release-artifacts/);
   assert.match(RELEASE_WORKFLOW, /node scripts\/verify-speakrs-packaging\.js --packaged/);
   assert.equal(RELEASE_WORKFLOW.includes('--packaged --verify-pack-checksums'), false);
 });

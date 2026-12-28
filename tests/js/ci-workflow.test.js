@@ -832,7 +832,18 @@ test('installers of a manual run stay long enough to try them on several compute
   assert.equal(evaluateWorkflowText(days, { github: { event_name: 'push' } }), '1');
 });
 
-test('a version tag does not build while its release notes are missing or still a draft', (t) => {
+test('the installers do not wait for the checksum job, and nothing is published unless it and every installer passed', () => {
+  assert.equal(release.jobs['build-installer'].needs, undefined);
+  const publish = release.jobs['publish-release'];
+  assert.deepEqual(publish.needs.toSorted(), ['build-installer', 'stage-release-legal', 'verify-speakrs-release-artifacts']);
+  // Exactly this: a condition with always() or cancelled() would also run after a failed job.
+  assert.equal(publish.if, "startsWith(github.ref, 'refs/tags/')");
+  for (const id of publish.needs) {
+    for (const part of [release.jobs[id], ...release.jobs[id].steps]) assert.equal('continue-on-error' in part, false, id);
+  }
+});
+
+test('a version tag is not published while its release notes are missing or still a draft', (t) => {
   if (process.platform === 'win32') {
     t.skip('the step is a bash script of a Linux job');
     return;
