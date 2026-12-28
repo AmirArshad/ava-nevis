@@ -13,7 +13,9 @@ const afterPack = require('../../build/after-pack');
 const { writeFiles, writeWindowsPythonTree } = require('./fixtures/windows-python-tree');
 const {
   buildOuterBundleResealArgs,
+  isSealedDataFile,
   refreshMacOSSpeakrsIntegrity,
+  sign: signMacApp,
 } = require('../../build/mac-sign');
 const {
   evaluateWindowsSigningConfig,
@@ -251,6 +253,64 @@ test('mac-sign builds outer non-deep reseal args and refreshes Speakrs integrity
     );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('mac-sign skips only data files in a Resources folder, never code', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-sign-data-'));
+  try {
+    // A folder named Resources above the app must not count.
+    const app = path.join(root, 'Resources', 'AvaNevis.app');
+    const file = (relative, code) => {
+      const filePath = path.join(app, 'Contents', relative);
+      if (code) writeMinimalArm64MachO(filePath, Buffer.alloc(32));
+      else writeFiles(app, [`Contents/${relative}`]);
+      return filePath;
+    };
+    const skipped = (filePath) => isSealedDataFile(app, filePath);
+    assert.equal(skipped(file('Resources/python/lib/a.pyc')), true);
+    assert.equal(skipped(file('Frameworks/Electron Framework.framework/Versions/A/Resources/en.pak')), true);
+    assert.equal(skipped(file('Resources/python/lib/a.so', true)), false);
+    assert.equal(skipped(file('Resources/bin/without-extension', true)), false);
+    assert.equal(skipped(file('Resources/python/lib/code-with-a-data-name.pyc', true)), false);
+    // macOS wants a signature on everything in these folders.
+    assert.equal(skipped(file('MacOS/data.bin')), false);
+    assert.equal(skipped(file('Frameworks/data.bin')), false);
+    assert.equal(skipped(app), false);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the macOS signing step gives codesign the code and no data files', { skip: process.platform !== 'darwin' && 'macOS only' }, async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-sign-run-'));
+  const searchPath = process.env.PATH;
+  try {
+    const app = path.join(root, 'AvaNevis.app');
+    const names = ['a.so', 'b.pyc', 'c.kext'];
+    writeMinimalArm64MachO(path.join(app, 'Contents', 'Resources', 'a.so'), Buffer.alloc(32));
+    writeMinimalArm64MachO(path.join(app, 'Contents', 'Resources', 'c.kext'), Buffer.alloc(32));
+    fs.writeFileSync(path.join(app, 'Contents', 'Resources', 'b.pyc'), Buffer.alloc(64));
+    const log = path.join(root, 'signed.txt');
+    fs.mkdirSync(path.join(root, 'bin'));
+    fs.writeFileSync(path.join(root, 'bin', 'codesign'), `#!/bin/bash\n[ "$1" != --sign ] || echo "\${@: -1}" >> '${log}'\n`, { mode: 0o755 });
+    process.env.PATH = `${path.join(root, 'bin')}:${searchPath}`;
+    // The app has no Speakrs, so the step stops after the first signing round.
+    await assert.rejects(signMacApp({
+      app,
+      identity: '-',
+      identityValidation: false,
+      platform: 'darwin',
+      preAutoEntitlements: false,
+      ignore: (filePath) => filePath.endsWith('.kext'),
+      optionsForFile: () => ({}),
+    }));
+    const signed = fs.readFileSync(log, 'utf8').trim().split('\n').map((filePath) => path.basename(filePath));
+    assert.deepEqual(signed.filter((name) => names.includes(name)), ['a.so']);
+    assert.equal(signed.at(-1), 'AvaNevis.app');
+  } finally {
+    process.env.PATH = searchPath;
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 

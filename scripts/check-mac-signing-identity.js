@@ -276,6 +276,17 @@ function resolveElectronBuilderBin() {
   return path.join(path.dirname(pkgPath), pkg.bin['electron-builder']);
 }
 
+/**
+ * The built apps without a Developer ID signature, or a note that there is no app.
+ * electron-builder does not stop for this, even with forceCodeSigning: with a custom `mac.sign` it
+ * goes on in silence when it finds no valid identity.
+ */
+function appsWithoutDeveloperId(distDir, describe = (app) => spawnSync('codesign', ['-dvv', app], { encoding: 'utf8' }).stderr) {
+  const apps = fs.globSync('mac*/*.app', { cwd: distDir });
+  if (apps.length === 0) return ['no app in dist/'];
+  return apps.filter((app) => !/^Authority=Developer ID Application:/m.test(describe(path.join(distDir, app))));
+}
+
 function main() {
   const rawArgs = process.argv.slice(2);
   const preflightMode = rawArgs.includes('--preflight');
@@ -317,6 +328,13 @@ function main() {
     stdio: 'inherit',
     env: builderEnv,
   });
+  if (child.status === 0 && result.mode.startsWith('developer-id')) {
+    const unsigned = appsWithoutDeveloperId(path.join(__dirname, '..', 'dist'));
+    if (unsigned.length > 0) {
+      console.error(`\nERROR: A signing certificate is configured, but this has no Developer ID signature: ${unsigned.join(', ')}\n`);
+      process.exit(1);
+    }
+  }
   process.exit(child.status === null ? 1 : child.status);
 }
 
@@ -400,6 +418,7 @@ function verifyMacUpdateMetadata({ distDir, version } = {}) {
 
 module.exports = {
   AD_HOC_IDENTITY,
+  appsWithoutDeveloperId,
   SIGNING_CREDENTIAL_ENV_KEYS,
   evaluateMacSigningIdentity,
   evaluateNotarizationCredentials,

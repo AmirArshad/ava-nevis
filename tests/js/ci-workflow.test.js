@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const yaml = require('js-yaml');
 
 const ROOT = path.resolve(__dirname, '../..');
@@ -81,6 +82,65 @@ test('no push replaces another one that waits, and a newer push to a pull reques
   assert.deepEqual(run('pull_request', 'refs/pull/7/merge', 'e5'), older);
   assert.equal(older.cancels, 'true');
   assert.notEqual(run('pull_request', 'refs/pull/8/merge', 'd4').group, older.group);
+});
+
+test('only jobs that had no runner or lost it are started again', { skip: spawnSync('jq', ['--version']).status !== 0 && 'needs jq' }, () => {
+  const workflow = yaml.load(fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'rerun-without-runner.yml'), 'utf8'));
+  const [, filter] = workflow.jobs.rerun.steps[0].run.match(/jq -rs '([^']+)'/);
+  const count = (...jobs) => {
+    const result = spawnSync('jq', ['-rs', filter], { input: JSON.stringify({ jobs }), encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const step = (status, conclusion = null) => ({ status, conclusion });
+  const passed = { conclusion: 'success', steps: [step('completed', 'success')] };
+  const noRunner = { conclusion: 'cancelled', steps: [] };
+  // What GitHub reported for a job whose runner was killed.
+  const lostRunner = { conclusion: 'failure', steps: [step('completed', 'success'), step('in_progress'), step('pending')] };
+  const testFailure = { conclusion: 'failure', steps: [step('completed', 'failure'), step('completed', 'skipped')] };
+  const failedThenLost = { conclusion: 'failure', steps: [step('completed', 'failure'), step('in_progress')] };
+  const stopped = { conclusion: 'cancelled', steps: [step('completed', 'cancelled')] };
+  assert.equal(count(passed, noRunner, lostRunner), '2 0');
+  assert.equal(count(passed, testFailure, failedThenLost, stopped), '0 3');
+  assert.equal(count(lostRunner, testFailure), '1 1');
+});
+
+test("macOS jobs use the owner's Mac only for the commit it is offered for, and never for a fork or a rerun", () => {
+  const sha = 'a1'.repeat(20);
+  const offer = `${sha}-0123456789abcdef`;
+  const push = { run_attempt: 1, sha, event: {} };
+  const pullRequest = (fork, head = sha) => (
+    { run_attempt: 1, sha: 'f0'.repeat(20), event: { pull_request: { head: { sha: head, repo: { fork } } } } }
+  );
+  const runner = (text, github, MAC_RUNNER_OFFER, matrix = {}) => evaluateWorkflowText(
+    // GitHub reads a missing property of a missing object as empty, and an empty value as ''.
+    text.replaceAll('.pull_request.head', '.pull_request?.head'),
+    { github, matrix, vars: { MAC_RUNNER_OFFER }, startsWith: (value, start) => (value ?? '').startsWith(start) },
+  );
+  for (const [id, hosted] of [['test-backend-macos', 'macos-15'], ['package-macos', 'macos-26']]) {
+    const text = ci.jobs[id]['runs-on'];
+    assert.equal(runner(text, push, offer), offer);
+    assert.equal(runner(text, pullRequest(false), offer), offer);
+    for (const [github, value] of [
+      [push, undefined],
+      [push, 'none'],
+      [{ ...push, run_attempt: 2 }, offer],
+      [{ ...push, sha: 'b2'.repeat(20) }, offer],
+      [pullRequest(true), offer],
+      [pullRequest(false, 'b2'.repeat(20)), offer],
+    ]) assert.equal(runner(text, github, value), hosted, `${id}: ${JSON.stringify([github, value])}`);
+  }
+  // On a Mac this action installs Python for the whole computer.
+  for (const job of [ci.jobs['test-backend-macos'], ci.jobs['package-macos'], release.jobs['build-installer']]) {
+    assert.equal(getStep(job, 'Set up Python 3.14').if, "runner.environment == 'github-hosted'");
+  }
+  const build = release.jobs['build-installer'];
+  for (const matrix of build.strategy.matrix.include) {
+    const text = build['runs-on'];
+    assert.equal(runner(text, push, offer, matrix), matrix.os === 'macOS' ? offer : matrix.runner);
+    assert.equal(runner(text, push, 'none', matrix), matrix.runner);
+    assert.equal(runner(text, { ...push, run_attempt: 2 }, offer, matrix), matrix.runner);
+  }
 });
 
 test('every job has a timeout so a hang ends long before the six-hour default', () => {
@@ -261,7 +321,7 @@ test('the Linux Python tests find the pinned ffmpeg on the PATH', () => {
 test('each hosted system runs the recorder of its own, and the three together run all of them', () => {
   for (const [job, step, runner] of [
     ['test-backend-windows', 'Run Python unit tests', /^windows/],
-    ['test-backend-macos', 'Run Python unit tests', /^macos/],
+    ['test-backend-macos', 'Run Python unit tests', /'macos-\d+' \}\}$/],
     ['test-packaging-linux', 'Run the full automated suite', /^ubuntu/],
   ]) {
     assert.match(ci.jobs[job]['runs-on'], runner);

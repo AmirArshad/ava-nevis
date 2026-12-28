@@ -74,7 +74,8 @@ jobs:
 
   build-installer:
     name: Build ${{ matrix.os }} Installer
-    runs-on: ${{ matrix.runner }}
+    # macOS: the owner's Mac, when it is offered for exactly this commit and this is the first attempt.
+    runs-on: ${{ matrix.os == 'macOS' && github.run_attempt == 1 && startsWith(vars.MAC_RUNNER_OFFER, github.sha) && vars.MAC_RUNNER_OFFER || matrix.runner }}
     timeout-minutes: 150
     needs: verify-speakrs-release-artifacts
     env:
@@ -122,6 +123,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python 3.14
+        # Not on the owner's Mac: it would replace the Python of the whole computer. Its runner brings a new one.
+        if: runner.environment == 'github-hosted'
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
