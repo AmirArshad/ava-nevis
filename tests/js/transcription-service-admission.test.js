@@ -3178,7 +3178,7 @@ test('Retry of a recording with speaker names or edited text asks first and star
 
   const refusal = {
     success: false, code: 'REPLACEMENT_NOT_CONFIRMED',
-    replacement: { speakerNameCount: 3, textEdited: true, textMayBeEdited: false, stamp: 'stamp-1' },
+    replacement: { speakerNameCount: 3, textEdited: true, textMayBeEdited: false, textMissing: false, stamp: 'stamp-1' },
   };
   assert.deepEqual(await retry(), refusal);
   assert.deepEqual(await retry({ replacementStamp: 'stamp-of-another-state' }), refusal);
@@ -3187,14 +3187,14 @@ test('Retry of a recording with speaker names or edited text asks first and star
   assert.equal(harness.getQueueState().jobs.length, 0);
 
   meeting.transcriptReplacement = { ...SAVED_REPLACEMENT, speakerNameCount: 1, textEdited: false, stamp: 'stamp-2' };
-  assert.deepEqual((await retry({ replacementStamp: 'stamp-1' })).replacement, { speakerNameCount: 1, textEdited: false, textMayBeEdited: false, stamp: 'stamp-2' });
+  assert.deepEqual((await retry({ replacementStamp: 'stamp-1' })).replacement, { speakerNameCount: 1, textEdited: false, textMayBeEdited: false, textMissing: false, stamp: 'stamp-2' });
 
   await settleAdmitted(harness, retry({ replacementStamp: 'stamp-2' }));
   assert.equal(harness.stagedRequests.length, 1);
 });
 
 test('Retry asks too when nobody can tell whether the text was edited, and says that it is not known', async () => {
-  const replacement = { speakerNameCount: 0, textEdited: false, textMayBeEdited: true, stamp: 'stamp-3' };
+  const replacement = { speakerNameCount: 0, textEdited: false, textMayBeEdited: true, textMissing: false, stamp: 'stamp-3' };
   const harness = createRetryHarness({ ...TRANSCRIBED_MEETING, transcriptReplacement: { ...replacement, textReadable: true } });
   const retry = (options) => registerHandlers(harness)['retry-transcription']({}, { meetingId: TRANSCRIBED_MEETING.id, ...options });
   assert.deepEqual(await retry(), { success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement });
@@ -3226,6 +3226,25 @@ test('Retry starts nothing while the saved transcript cannot be read', async () 
   assert.equal(harness.stagedRequests.length, 0);
 });
 
+test('Retry says that the transcript file is missing and goes on only after a yes', async () => {
+  const replacement = { speakerNameCount: 0, textEdited: false, textMayBeEdited: false, textMissing: true, stamp: 'gone' };
+  const meeting = { ...TRANSCRIBED_MEETING, transcriptReplacement: { ...replacement, textReadable: true } };
+  const harness = createRetryHarness(meeting, {
+    assertSafeExistingTranscriptPath: () => { throw new Error('Meeting transcript file was not found.'); },
+  });
+  const retry = (options) => registerHandlers(harness)['retry-transcription']({}, { meetingId: meeting.id, ...options });
+  assert.deepEqual(await retry(), { success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement });
+  assert.deepEqual(await retry({ replacementStamp: 'another' }), { success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement });
+  assert.equal(harness.stagedRequests.length, 0);
+  // A file that is not found without being certainly gone keeps the refusal, whatever the page sends.
+  meeting.transcriptReplacement = { ...replacement, textMissing: false, textReadable: false };
+  await assert.rejects(retry({ replacementStamp: 'gone' }), /transcript file was not found/);
+  assert.equal(harness.stagedRequests.length, 0);
+  meeting.transcriptReplacement = { ...replacement, textReadable: true };
+  await settleAdmitted(harness, retry({ replacementStamp: 'gone' }));
+  assert.equal(harness.stagedRequests.length, 1);
+});
+
 test('Retry asks Python what would be lost with the lookup it already makes', async () => {
   const spawned = [];
   const harness = createServiceHarness({
@@ -3255,7 +3274,7 @@ test('a waiting recording with speaker names or edited text waits for the user a
   });
   const names = { ai: { diarization: { speakerNames: { 'Speaker 1': 'Mina' } } } };
   const hash = { transcriptionResult: { transcriptHash: `sha256:${'a'.repeat(64)}` } };
-  const rows = [waiting('named', names), waiting('edited', hash), waiting('unreadable', hash), waiting('untouched', hash), waiting('old'), waiting('fresh')];
+  const rows = [waiting('named', names), waiting('edited', hash), waiting('unreadable', hash), waiting('untouched', hash), waiting('old'), waiting('fresh'), waiting('gone', hash), waiting('no-note')];
   const replacements = {
     named: { speakerNameCount: 1, textEdited: false, textReadable: true, stamp: 'n' },
     edited: { speakerNameCount: 0, textEdited: true, textReadable: true, stamp: 'e' },
@@ -3264,6 +3283,9 @@ test('a waiting recording with speaker names or edited text waits for the user a
     // Its row looks like the one of a new recording, but there is a transcript.
     old: { speakerNameCount: 0, textEdited: false, textMayBeEdited: true, textReadable: true, stamp: 'o' },
     fresh: { speakerNameCount: 0, textEdited: false, textMayBeEdited: false, textReadable: true, stamp: 'f' },
+    // Nobody is there to say yes to a transcript file that is missing. A first transcription has none to miss.
+    gone: { speakerNameCount: 0, textEdited: false, textReadable: true, textMissing: true, stamp: 'g' },
+    'no-note': { speakerNameCount: 0, textEdited: false, textReadable: true, textMissing: true, stamp: 'm' },
   };
   const looked = [];
   const staged = [];
@@ -3283,23 +3305,24 @@ test('a waiting recording with speaker names or edited text waits for the user a
   });
 
   const first = await harness.service.resumePendingTranscriptions();
-  assert.deepEqual(first.meetingIds, ['untouched', 'fresh']);
+  assert.deepEqual(first.meetingIds, ['untouched', 'fresh', 'no-note']);
   assert.deepEqual(first.skipped.map((entry) => [entry.meetingId, entry.code]), [
     ['named', 'TRANSCRIPTION_WAITS_FOR_USER'], ['edited', 'TRANSCRIPTION_WAITS_FOR_USER'], ['unreadable', 'TRANSCRIPTION_WAITS_FOR_USER'],
-    ['old', 'TRANSCRIPTION_WAITS_FOR_USER'],
+    ['old', 'TRANSCRIPTION_WAITS_FOR_USER'], ['gone', 'TRANSCRIPTION_WAITS_FOR_USER'],
   ]);
-  assert.deepEqual(staged, ['untouched', 'fresh'], 'a held recording stays as it is in the library');
+  assert.match(first.skipped.at(-1).error, /transcript file is missing/);
+  assert.deepEqual(staged, ['untouched', 'fresh', 'no-note'], 'a held recording stays as it is in the library');
   assert.deepEqual(looked, rows.map((row) => row.id));
-  assert.deepEqual(harness.getQueueState().waitingForUser, ['named', 'edited', 'unreadable', 'old']);
+  assert.deepEqual(harness.getQueueState().waitingForUser, ['named', 'edited', 'unreadable', 'old', 'gone']);
 
   const second = await harness.service.resumePendingTranscriptions();
   assert.deepEqual(second.meetingIds, []);
-  assert.equal(second.skipped.length, 4);
+  assert.equal(second.skipped.length, 5);
   harness.computeQueue.rejectAll(new Error('test teardown'));
 
   // The user answered: the recording no longer waits for them.
   const job = harness.service.admitMeetingTranscriptionJob({ meetingId: 'named', request: hostParakeetRequest() });
-  assert.deepEqual(harness.getQueueState().waitingForUser, ['edited', 'unreadable', 'old']);
+  assert.deepEqual(harness.getQueueState().waitingForUser, ['edited', 'unreadable', 'old', 'gone']);
   harness.computeQueue.rejectAll(new Error('test teardown'));
   await assert.rejects(job);
 });

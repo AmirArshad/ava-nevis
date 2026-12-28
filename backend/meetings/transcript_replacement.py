@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -34,20 +35,45 @@ def _accessible(manager, raw_path: object, suffix: str, label: str) -> Optional[
         Path(str(raw_path)), allowed_suffixes=(suffix,), must_exist=True, label=label)
 
 
-def _read_transcript(manager, meeting: Dict) -> Tuple[Optional[bytes], bool]:
-    """The bytes of the saved transcript, None without one, and whether it could be read."""
-    path = _accessible(manager, meeting.get('transcriptPath'), '.md', 'transcript')
+def _is_certainly_missing(manager, path: Path) -> bool:
+    """Whether the recordings folder can be read and has no such file.
+
+    An error of the disk, a refused access, a folder in the place of the file and a drive that is not there
+    prove nothing. The app keeps transcripts in the recordings folder itself, so any other folder may be a drive.
+    """
+    try:
+        if path.parent != manager.recordings_dir.resolve(strict=True):
+            return False
+        os.listdir(path.parent)
+        path.lstat()
+    except FileNotFoundError:
+        return path.parent.is_dir()
+    except OSError:
+        return False
+    return False
+
+
+def _read_transcript(manager, meeting: Dict) -> Tuple[Optional[bytes], str]:
+    """The bytes of the saved transcript, or None, and ``there``, ``missing``, ``unreadable`` or ``none``.
+
+    ``none`` is a recording without a path that the app may use. Main refuses its Retry.
+    """
+    raw_path = meeting.get('transcriptPath')
+    if not isinstance(raw_path, str) or not raw_path:
+        return None, 'none'
+    path = manager._resolve_accessible_recordings_file(
+        Path(raw_path), allowed_suffixes=('.md',), must_exist=False, label='transcript')
     if path is None:
-        return None, True
+        return None, 'none'
     for delay in (*_READ_RETRY_DELAYS, None):
         try:
-            return path.read_bytes(), True
+            return path.read_bytes(), 'there'
         except FileNotFoundError:
-            return None, True
+            return None, 'missing' if _is_certainly_missing(manager, path) else 'unreadable'
         except OSError:
             if delay is not None:
                 time.sleep(delay)
-    return None, False
+    return None, 'unreadable'
 
 
 def _timing_file_hash(manager, meeting: Dict) -> object:
@@ -86,8 +112,8 @@ def describe(manager, meeting: Dict) -> Dict:
     ai = meeting.get('ai') if isinstance(meeting.get('ai'), dict) else {}
     diarization = ai.get('diarization') if isinstance(ai.get('diarization'), dict) else {}
     names = {key: name for key, name in normalize_speaker_names(diarization.get('speakerNames')).items() if name}
-    data, readable = _read_transcript(manager, meeting)
-    text_hash = '' if readable else 'unreadable'
+    data, state = _read_transcript(manager, meeting)
+    text_hash = state if state in ('missing', 'unreadable') else ''
     edited = may_be_edited = False
     if data is not None:
         lf_data = data.replace(b'\r\n', b'\n').replace(b'\r', b'\n')
@@ -101,18 +127,20 @@ def describe(manager, meeting: Dict) -> Dict:
         'speakerNameCount': len(names),
         'textEdited': edited,
         'textMayBeEdited': may_be_edited,
-        'textReadable': readable,
+        'textReadable': state != 'unreadable',
+        'textMissing': state == 'missing',
         'stamp': _hash_bytes(json.dumps(shown, sort_keys=True).encode('utf-8')),
     }
 
 
-def require_accepted(manager, meeting: Dict, stamp: Optional[str]) -> None:
+def require_accepted(manager, meeting: Dict, stamp: Optional[str]) -> Dict:
     """Refuse to replace a transcript in another state than the accepted one.
 
     Without a stamp nobody was asked, so there must be nothing to lose. With a stamp only the same
     state passes, also when the new one seems to lose nothing.
 
-    A transcript that cannot be read is never treated as having nothing to lose.
+    A transcript that cannot be read is never treated as having nothing to lose. One that is missing has
+    nothing left to lose: only main, before a Retry, asks about it. Returns the state that was accepted.
     """
     current = describe(manager, meeting)
     if stamp:
@@ -122,3 +150,4 @@ def require_accepted(manager, meeting: Dict, stamp: Optional[str]) -> None:
             current['speakerNameCount'] or current['textEdited'] or current['textMayBeEdited'])
     if not accepted:
         raise meeting_norm.TranscriptionMetadataError('TRANSCRIPT_CHANGED_DURING_ATTEMPT')
+    return current

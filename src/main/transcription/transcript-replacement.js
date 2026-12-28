@@ -8,6 +8,7 @@ const TRANSCRIPT_CHANGED = 'TRANSCRIPT_CHANGED_DURING_ATTEMPT';
 const TRANSCRIPT_CHANGED_MESSAGE = 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry to try again.';
 const TRANSCRIPT_NOT_READABLE_MESSAGE = 'Couldn’t read the saved transcript, so nothing was started. Close other apps using it and try again.';
 const WAITS_FOR_USER_MESSAGE = 'Replacing the transcript could lose speaker names or text edits. Open the recording in History to retry.';
+const MISSING_WAITS_FOR_USER_MESSAGE = 'The transcript file is missing. Open the recording in History to retry.';
 
 function createTranscriptChangedError() {
   return Object.assign(new Error(TRANSCRIPT_CHANGED_MESSAGE), { code: TRANSCRIPT_CHANGED });
@@ -27,30 +28,36 @@ function replacementRefusal(meeting, acceptedStamp) {
   if (replacement?.textReadable === false) {
     return { success: false, code: 'TRANSCRIPT_NOT_READABLE', error: TRANSCRIPT_NOT_READABLE_MESSAGE };
   }
-  if (!mayRemoveHandwork(replacement) || acceptedStamp === replacement.stamp) return null;
+  const textMissing = replacement?.textMissing === true;
+  if (!(textMissing || mayRemoveHandwork(replacement)) || acceptedStamp === replacement.stamp) return null;
   const { speakerNameCount, textEdited, textMayBeEdited = false, stamp } = replacement;
   return {
     success: false, code: 'REPLACEMENT_NOT_CONFIRMED',
-    replacement: { speakerNameCount, textEdited, textMayBeEdited, stamp },
+    replacement: { speakerNameCount, textEdited, textMayBeEdited, textMissing, stamp },
   };
 }
 
+/** Whether the record shows that the recording had a transcript, and not only the note that waits for one. */
+const hadTranscript = (meeting) => Boolean(meeting?.transcriptionResult || meeting?.ai?.diarization || meeting?.ai?.summary);
+
 /**
  * Look up a waiting recording's transcript state for startup resume.
- * Returns `{ waitsForUser, replacementStamp }` so a resumed job carries the stamp it was checked against.
+ * Returns `{ waitsForUser, message, replacementStamp }` so a resumed job carries the stamp it was checked against.
+ * It never answers the question about a missing transcript file. A first transcription has none to miss.
  */
 async function inspectReplacementForResume(meeting, { lookupMeetingById }) {
   const replacement = (await lookupMeetingById(meeting.id, { withReplacement: true }))?.transcriptReplacement;
-  const waitsForUser = mayRemoveHandwork(replacement) || replacement?.textReadable === false;
+  const isMissing = replacement?.textMissing === true && hadTranscript(meeting);
+  const waitsForUser = isMissing || mayRemoveHandwork(replacement) || replacement?.textReadable === false;
   return {
     waitsForUser,
+    message: isMissing ? MISSING_WAITS_FOR_USER_MESSAGE : WAITS_FOR_USER_MESSAGE,
     replacementStamp: !waitsForUser && typeof replacement?.stamp === 'string' && replacement.stamp ? replacement.stamp : null,
   };
 }
 
 module.exports = {
   TRANSCRIPT_CHANGED,
-  WAITS_FOR_USER_MESSAGE,
   createTranscriptChangedError,
   isTranscriptChangedRefusal,
   replacementRefusal,

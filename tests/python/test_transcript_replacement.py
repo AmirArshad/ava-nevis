@@ -370,3 +370,54 @@ def test_an_unreadable_unhashed_transcript_is_refused_without_a_stamp(tmp_path, 
     assert refused.value.code == 'TRANSCRIPT_CHANGED_DURING_ATTEMPT'
     monkeypatch.undo()
     assert transcript.read_bytes() == b'# User edit\n'
+
+
+def test_only_a_file_that_is_certainly_gone_counts_as_missing(tmp_path, monkeypatch):
+    skip_waits(monkeypatch)
+    manager, transcript = _library(tmp_path / 'gone', **_result(TEXT))
+    assert (_describe(manager)['textMissing'], _describe(manager)['textReadable']) == (False, True)
+    there = _describe(manager)['stamp']
+    transcript.unlink()
+    gone = _describe(manager)
+    assert (gone['textMissing'], gone['textReadable'], gone['textEdited']) == (True, True, False)
+    assert gone['stamp'] != there
+
+    # Something else in its place, or a place that may be another drive, is no missing file.
+    transcript.mkdir()
+    assert (_describe(manager)['textMissing'], _describe(manager)['textReadable']) == (False, False)
+    recordings = tmp_path / 'away' / 'recordings'
+    away, _transcript = _library(tmp_path / 'away', **_result(TEXT))
+    rows = away._load_meetings_unlocked()
+    rows[0]['transcriptPath'] = str(recordings / 'drive' / 'meeting_1.md')
+    away._save_meetings(rows)
+    assert (_describe(away)['textMissing'], _describe(away)['textReadable']) == (False, False)
+
+
+@pytest.mark.parametrize('refused', ['lstat', 'listdir'])
+def test_a_folder_that_refuses_to_be_looked_at_has_no_missing_file(tmp_path, monkeypatch, refused):
+    manager, transcript = _library(tmp_path, text=None, **_result(TEXT))
+    refuse = lambda *_args, **_options: (_ for _ in ()).throw(PermissionError('no access'))  # noqa: E731
+    if refused == 'listdir':
+        monkeypatch.setattr(os, 'listdir', refuse)
+    else:
+        lstat = Path.lstat
+        monkeypatch.setattr(Path, 'lstat', lambda path: refuse() if path.name == transcript.name else lstat(path))
+    described = _describe(manager)
+    monkeypatch.undo()
+    assert (described['textMissing'], described['textReadable']) == (False, False)
+
+
+def test_a_yes_to_a_missing_file_replaces_nothing_that_came_back(tmp_path):
+    manager, transcript = _library(tmp_path, text=None, names={'Speaker 1': 'Sara'}, **_result(TEXT))
+    accepted = _describe(manager)
+    assert (accepted['textMissing'], accepted['speakerNameCount']) == (True, 1)
+    transcript.write_text(TEXT, encoding='utf-8')
+    with pytest.raises(TranscriptionMetadataError):
+        _commit(manager, replacement_stamp=accepted['stamp'])
+    assert transcript.read_text(encoding='utf-8') == TEXT
+
+    transcript.unlink()
+    committed = _commit(manager, replacement_stamp=_describe(manager)['stamp'])
+    assert committed['transcriptionStatus'] == 'completed'
+    assert Path(committed['transcriptPath']).read_text(encoding='utf-8') == '# New\n'
+    assert committed['title'] == 'One'

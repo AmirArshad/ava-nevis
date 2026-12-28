@@ -1054,11 +1054,13 @@ class MeetingManager:
                 if not valid_captions:
                     raise meeting_norm.TranscriptionMetadataError('INVALID_TRANSCRIPTION_RESULT')
 
-            meeting_replacement.require_accepted(self, meeting, replacement_stamp)
+            replaced = meeting_replacement.require_accepted(self, meeting, replacement_stamp)
             previous_transcript, previous_captions = (
                 value if isinstance(value, str) else None
                 for value in (meeting.get('transcriptPath'), meeting.get('captionsPath'))
             )
+            if replaced['textMissing']:
+                previous_transcript = None  # A file that comes back from now on is not the one that was replaced.
             # Invalidate speakers in the same transaction as transcript replacement.
             # Failed attempts never reach this point; their prior AI outputs survive.
             if isinstance(meeting.get('ai'), dict):

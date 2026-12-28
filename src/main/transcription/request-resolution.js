@@ -22,7 +22,7 @@ const { normalizeTagStrict } = require('../../renderer/tag-helpers');
 const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');
 const { writeTranscriptNote } = require('../transcript-note');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
-const { WAITS_FOR_USER_MESSAGE, inspectReplacementForResume } = require('./transcript-replacement');
+const { inspectReplacementForResume } = require('./transcript-replacement');
 
 /**
  * The language for a new request of a recording: the one chosen with `request`, otherwise the recording's own.
@@ -562,7 +562,7 @@ function createRequestResolution(context) {
           if (resumeReplacement.waitsForUser) {
             transcriptionQueueState.waitingForUser.add(meetingId);
             publishTranscriptionQueueState();
-            return { waitsForUser: true, error: WAITS_FOR_USER_MESSAGE };
+            return { waitsForUser: true, error: resumeReplacement.message };
           }
 
           // Resume uses a persisted Parakeet or Qwen3-ASR request exactly, and after a failed save

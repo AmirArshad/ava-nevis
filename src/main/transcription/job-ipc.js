@@ -569,7 +569,9 @@ function registerJobIpc(ipcMain, context) {
         throw error;
       }
       assertSafeExistingRecordingAudioPath(meeting.audioPath);
-      assertSafeExistingTranscriptPath(meeting.transcriptPath);
+      // Python says `textMissing` only for a file that is certainly gone from the recordings folder. Then the user is
+      // asked. Any other file that is not found is refused here.
+      if (meeting.transcriptReplacement?.textMissing !== true) assertSafeExistingTranscriptPath(meeting.transcriptPath);
       const refusal = replacementRefusal(meeting, options.replacementStamp);
       if (refusal) return { reply: refusal };
       await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine: Boolean(explicitSelection) })

@@ -690,6 +690,23 @@ test('every Retry asks before it replaces names or edited text, and sends back w
   }
 });
 
+test('every Retry says that the transcript file is missing and offers no copy of it', async () => {
+  for (const caller of Object.keys(CALLERS)) {
+    const view = open({ meeting: failed(NAMED) });
+    view.byId('transcript-export-modal').classList.add('hidden');
+    await CALLERS[caller](view);
+    await settle();
+    view.retries[0].resolve({ ...REFUSAL, replacement: { speakerNameCount: 0, textEdited: false, textMissing: true, stamp: 'gone' } });
+    await settle();
+    assert.deepEqual(question(view).texts, ['Standup', 'The transcript file is missing. A new transcript will replace it.'], caller);
+    assert.deepEqual(question(view).labels, ['Cancel', 'Replace transcript']);
+    assert.equal(question(view).focused, 'Cancel');
+    assert.equal(view.retries.length, 1, 'nothing goes on without a yes');
+    await question(view).press('Replace transcript');
+    assert.equal(view.retryOptions()[1].replacementStamp, 'gone', caller);
+  }
+});
+
 test('Cancel keeps the transcript, starts nothing and gives the button back', async () => {
   for (const caller of Object.keys(CALLERS)) {
     const view = await askedBy(caller);
@@ -774,6 +791,8 @@ test('the replacement question shows the recording as what it is about', async (
   const { page } = loadRendererPage();
   const asked = page.transcriptionRetryHelpers.describeReplacementQuestion({ speakerNameCount: 2, textEdited: true }, 'Standup');
   assert.deepEqual([asked.subject, asked.message], ['Standup', '2 speaker names and your text edits will be lost.']);
+  const missing = page.transcriptionRetryHelpers.describeReplacementQuestion({ speakerNameCount: 2, textMissing: true }, 'Standup');
+  assert.equal(missing.message, 'The transcript file is missing. A new transcript will replace it. 2 speaker names will be lost.');
   const untitled = page.transcriptionRetryHelpers.describeReplacementQuestion({ textEdited: true });
   assert.deepEqual([untitled.subject, untitled.message], ['', 'Your text edits will be lost.']);
 });

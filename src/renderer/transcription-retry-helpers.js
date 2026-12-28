@@ -328,7 +328,8 @@
     };
   }
 
-  /** Whether main left a waiting recording alone, because a new transcript would remove what the user made. */
+  /** Whether main left a waiting recording alone, because a new transcript would remove what the user made,
+   * or because the transcript file is missing. */
   function waitsForReplacementAnswer(meeting, { waitingForUser = [] } = {}) {
     return meeting?.transcriptionStatus === 'pending' && waitingForUser.includes(String(meeting.id));
   }
@@ -383,18 +384,23 @@
    * The question before a new transcript replaces speaker names or text. `replacement` comes from main.
    * `textMayBeEdited` says that the app has nothing to compare the text with.
    */
-  function describeReplacementQuestion({ speakerNameCount = 0, textEdited = false, textMayBeEdited = false } = {}, title = '') {
+  function describeReplacementQuestion({
+    speakerNameCount = 0, textEdited = false, textMayBeEdited = false, textMissing = false,
+  } = {}, title = '') {
     const names = speakerNameCount > 0 ? `${speakerNameCount} speaker name${speakerNameCount === 1 ? '' : 's'}` : '';
     const edits = textEdited ? 'your text edits' : (textMayBeEdited ? 'any text edits' : '');
     const lost = [names, edits].filter(Boolean).join(' and ');
     const notKnown = textMayBeEdited && !textEdited ? ' AvaNevis can’t tell whether this transcript was edited.' : '';
+    const loss = lost ? `${lost.charAt(0).toUpperCase()}${lost.slice(1)} will be lost.${notKnown}` : '';
+    const missing = textMissing ? 'The transcript file is missing. A new transcript will replace it.' : '';
     return {
       title: 'Replace this transcript?',
       subject: title,
-      message: `${lost.charAt(0).toUpperCase()}${lost.slice(1)} will be lost.${notKnown}`,
+      message: [missing, loss].filter(Boolean).join(' '),
       actions: [
         { id: 'cancel', label: 'Cancel', kind: 'secondary' },
-        { id: 'save-copy', label: 'Save a copy first', kind: 'secondary' },
+        // Without the file there is nothing to copy.
+        ...(textMissing ? [] : [{ id: 'save-copy', label: 'Save a copy first', kind: 'secondary' }]),
         { id: 'replace', label: 'Replace transcript', kind: 'danger' },
       ],
       cancelId: 'cancel',
