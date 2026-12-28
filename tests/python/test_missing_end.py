@@ -150,6 +150,17 @@ def test_silence_alone_is_not_saved_when_the_rest_goes_after_the_choice(tmp_path
     assert session.is_dir() and not (tmp_path / f"{STEM}.opus").exists()
 
 
+def test_desktop_audio_that_would_land_after_the_end_of_the_file_is_not_a_reason_to_save(tmp_path, monkeypatch):
+    # The lengths rule this out today. The capture is deleted after a save, so the last check stands on its own.
+    session = capture(tmp_path, mic=0)
+    end = 20 * RATE
+    monkeypatch.setattr(spp, "_aligned_frame_count", lambda *_args, **_options: (0, end, end))
+    with pytest.raises(FinalizationError, match="No audio of this recording is left"):
+        finalize_capture(session / MANIFEST_FILENAME, tmp_path / f"{STEM}.opus", recovered=True,
+                         accepted_lost_frames={"mic": end})
+    assert session.is_dir() and not (tmp_path / f"{STEM}.opus").exists()
+
+
 def with_desktop_trim(trim_frames):
     def change(data):
         data.update(includeDesktop=True, alignment={**PLACED, "desktopTrimFrames": trim_frames})
