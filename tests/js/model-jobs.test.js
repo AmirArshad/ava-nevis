@@ -461,6 +461,27 @@ test('a full disk never erases the record of a job that still runs', async (t) =
   assert.deepEqual(left(), []);
 });
 
+test('a new job is noted also when the system refuses to rename its record, and an old record is not replaced', async (t) => {
+  const { dir, file, start, left } = leftoverRecord(t);
+  const refused = { ...fs, renameSync() {
+    throw Object.assign(new Error('in use'), { code: 'EPERM' });
+  } };
+  start(new Set(), { fs: refused }).open().remember({ pid: 1234 });
+  const added = left().filter((name) => name !== path.basename(file));
+  assert.equal(added.length, 1);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, added[0]), 'utf8')).pid, 1234);
+  await assert.rejects(start(new Set([-RECORD.pid]), { fs: refused }).endLeftovers(), STILL_RUNS);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), RECORD);
+
+  // The copy itself fails half way: nothing half written stays.
+  fs.rmSync(dir, { recursive: true });
+  start(new Set(), { fs: { ...refused, copyFileSync(_from, target) {
+    fs.writeFileSync(target, '{"pid"');
+    throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+  } } }).open().remember({ pid: 1234 });
+  assert.deepEqual(left(), []);
+});
+
 test('a job that is known to run is named also when another record or process cannot be read', async (t) => {
   const denied = Object.assign(new Error('denied'), { code: 'EPERM' });
   for (const readable of [true, false]) {

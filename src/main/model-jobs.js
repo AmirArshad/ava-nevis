@@ -102,7 +102,19 @@ function createModelJobs({
     const unfinished = `${filePath}.tmp`;
     try {
       fs.writeFileSync(unfinished, JSON.stringify(record), { mode: 0o600 });
-      fs.renameSync(unfinished, filePath);
+      try {
+        fs.renameSync(unfinished, filePath);
+      } catch (error) {
+        // Windows can refuse the rename of a file that another program reads. A new record has no old one to lose.
+        if (fs.existsSync(filePath)) throw error;
+        try {
+          fs.copyFileSync(unfinished, filePath);
+        } catch (copyError) {
+          fs.rmSync(filePath, { force: true });
+          throw copyError;
+        }
+        fs.rmSync(unfinished, { force: true });
+      }
     } catch (error) {
       try {
         fs.rmSync(unfinished, { force: true });
