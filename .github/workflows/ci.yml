@@ -479,10 +479,10 @@ jobs:
       if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       run: bash scripts/verify-macos-installer.sh
 
-  test-frontend:
-    name: Test Electron Frontend & Build Smoke
+  package-windows:
+    name: Build & Verify Packaged App (Windows)
     needs: changes
-    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.windows_packaging == 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -498,7 +498,6 @@ jobs:
         cache: 'npm'
 
     - name: Install Rust toolchain
-      if: needs.changes.outputs.windows_packaging == 'true'
       # dtolnay/rust-toolchain master as of 2026-12-09 (adds 1.100.1 patch release)
       uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
       with:
@@ -506,7 +505,6 @@ jobs:
         targets: x86_64-pc-windows-msvc
 
     - name: Cache cargo
-      if: needs.changes.outputs.windows_packaging == 'true'
       # Swatinem/rust-cache v2.9.3
       uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
       with:
@@ -517,17 +515,14 @@ jobs:
         cache-on-failure: true
 
     - name: Test speakrs-cli
-      if: needs.changes.outputs.windows_packaging == 'true'
       working-directory: native/speakrs-cli
       run: cargo test --locked
 
     - name: Build speakrs-cli Windows x64 CUDA release
-      if: needs.changes.outputs.windows_packaging == 'true'
       working-directory: native/speakrs-cli
       run: cargo build --release --locked --target x86_64-pc-windows-msvc
 
     - name: Cache Speakrs CPU smoke artifacts
-      if: needs.changes.outputs.windows_packaging == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/speakrs-cpu-smoke
@@ -537,41 +532,25 @@ jobs:
       run: npm ci
 
     - name: Verify product Speakrs rejects CPU and fast modes
-      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-pc-windows-msvc/release/speakrs-cli.exe
 
     - name: Build separate Speakrs CPU smoke tool
-      if: needs.changes.outputs.windows_packaging == 'true'
       working-directory: native/speakrs-cpu-smoke
       run: cargo build --release --locked --features ci-cpu-smoke
 
     - name: Speakrs CPU-mode inference smoke
-      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/run-speakrs-cpu-smoke.js
 
-    - name: Validate JavaScript syntax under src/
-      run: npm run test:syntax
-
     - name: Verify offline MSIX assets
-      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-msix-packaging.js --assets
 
     - name: Cache verified build downloads
-      if: needs.changes.outputs.windows_packaging == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/build-downloads
         key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
 
-    - name: Restore verified build downloads
-      if: needs.changes.outputs.windows_packaging != 'true'
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: .cache/build-downloads
-        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
-
     - name: Build packaged app smoke test
-      if: needs.changes.outputs.windows_packaging == 'true'
       shell: pwsh
       env:
         AVANEVIS_QUALIFY_INSTALLERS: ${{ inputs.qualify_installers }}
@@ -581,17 +560,16 @@ jobs:
         else { npm run build:dir }
         if ($LASTEXITCODE -ne 0) { throw 'Windows packaging failed' }
 
-    - name: Stage ffmpeg for JS regression tests
-      if: needs.changes.outputs.windows_packaging != 'true'
-      run: node scripts/stage-test-ffmpeg.js
-
-    - name: Run frontend regression tests
+    - name: Run the tests that need the prepared Windows Python
+      shell: cmd # In PowerShell npm can lose the "--", and with it the options.
       env:
-        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg.exe
-      run: npm run test:js
+        # Without the prepared Python these two skip themselves. Here that is an error, and so is a missing one.
+        AVANEVIS_REQUIRED_TESTS: |
+          private Windows embedded Python can import native stdlib without importing site
+          prepared Windows Python includes onnxruntime, no retired Whisper packages and no user site
+      run: npm run test:js -- --test-reporter=./scripts/required-tests-reporter.js --test-reporter-destination=stdout tests/js/parakeet-runtime.test.js tests/js/build-resource-manifest.test.js
 
     - name: Verify packaged build output
-      if: needs.changes.outputs.windows_packaging == 'true'
       shell: pwsh
       run: |
         if (-not (Test-Path "dist/win-unpacked")) {
@@ -633,21 +611,62 @@ jobs:
         node scripts/verify-speakrs-packaging.js --packaged
 
     - name: Verify Windows packaged Python trims
-      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-windows-python-trim.js
 
     - name: Verify the app's own code in the Windows package
-      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-packaged-app-code.js --resources dist/win-unpacked/resources
 
     - name: Verify bundled Windows Parakeet base runtime
-      if: needs.changes.outputs.windows_packaging == 'true'
       run: node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources
 
     - name: Verify Windows NSIS install and uninstall
-      if: needs.changes.outputs.windows_packaging == 'true' && github.event_name == 'workflow_dispatch' && inputs.qualify_installers
+      if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       shell: pwsh
       run: ./scripts/verify-windows-installer.ps1
+
+  test-frontend:
+    name: Test Electron Frontend (Windows, half ${{ matrix.half }} of 2)
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
+    env:
+      AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm ci
+
+    - name: Validate JavaScript syntax under src/
+      if: matrix.half == 1
+      run: npm run test:syntax
+
+    - name: Restore verified build downloads
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .cache/build-downloads
+        key: build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}
+
+    - name: Stage ffmpeg for JS regression tests
+      run: node scripts/stage-test-ffmpeg.js
+
+    - name: Run frontend regression tests
+      shell: cmd # In PowerShell npm can lose the "--", and with it the options.
+      env:
+        AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg.exe
+      run: npm run test:js -- --test-shard=${{ matrix.half }}/2
 
   package-linux:
     name: Build & Verify Packaged App (Linux)

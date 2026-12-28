@@ -22,6 +22,7 @@ const NON_SCHEDULE_JOBS = [
   'test-backend-windows',
   'test-backend-macos',
   'package-macos',
+  'package-windows',
   'test-frontend',
   'package-linux',
   'test-frontend-linux',
@@ -40,6 +41,7 @@ const DOCS_FILTERED_JOBS = [
   'test-backend-windows',
   'test-backend-macos',
   'package-macos',
+  'package-windows',
   'test-frontend',
   'package-linux',
   'test-frontend-linux',
@@ -231,11 +233,7 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
   assert.match(filterStep.run, /requirements-linux/);
 
   assert.equal(
-    getStep(ci.jobs['test-frontend'], 'Verify bundled Windows Parakeet base runtime').if,
-    "needs.changes.outputs.windows_packaging == 'true'",
-  );
-  assert.equal(
-    getStep(ci.jobs['test-frontend'], 'Verify bundled Windows Parakeet base runtime').run,
+    getStep(ci.jobs['package-windows'], 'Verify bundled Windows Parakeet base runtime').run,
     'node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources',
   );
 
@@ -253,37 +251,31 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
     ci.jobs['package-macos'].if.includes("needs.changes.outputs.macos_packaging == 'true'"),
     'package-macos must gate on macos_packaging output',
   );
-  assert.equal(
-    getStep(ci.jobs['test-frontend'], 'Build packaged app smoke test').if,
-    "needs.changes.outputs.windows_packaging == 'true'",
-  );
-  assert.equal(
-    getStep(ci.jobs['test-frontend'], 'Stage ffmpeg for JS regression tests').if,
-    "needs.changes.outputs.windows_packaging != 'true'",
+  assert.ok(
+    ci.jobs['package-windows'].if.includes("needs.changes.outputs.windows_packaging == 'true'"),
+    'package-windows must gate on windows_packaging output',
   );
   assert.ok(
     ci.jobs['package-linux'].if.includes("needs.changes.outputs.linux_packaging == 'true'"),
     'package-linux must gate on linux_packaging output',
   );
-  for (const jobName of ['test-frontend-linux', 'test-backend-linux']) {
+  for (const jobName of ['test-frontend', 'test-frontend-linux', 'test-backend-linux']) {
     assert.doesNotMatch(ci.jobs[jobName].if, /_packaging/, `${jobName} must run on every code push`);
   }
-  assert.equal(
-    getStep(ci.jobs['test-frontend'], 'Cache verified build downloads').if,
-    "needs.changes.outputs.windows_packaging == 'true'",
-  );
-  assert.equal(
-    getStep(ci.jobs['test-frontend'], 'Restore verified build downloads').uses,
-    CACHE_RESTORE_ACTION,
-  );
-  assert.equal(
-    getStep(ci.jobs['test-frontend'], 'Restore verified build downloads').if,
-    "needs.changes.outputs.windows_packaging != 'true'",
-  );
-  assert.equal(getStep(ci.jobs['package-linux'], 'Cache verified build downloads').uses, CACHE_ACTION);
-  for (const jobName of ['test-frontend-linux', 'test-backend-linux']) {
-    assert.equal(getStep(ci.jobs[jobName], 'Restore verified build downloads').uses, CACHE_RESTORE_ACTION);
-  }
+  // One job of each system saves the downloads. The others only read them.
+  const usesOfDownloads = Object.entries(ci.jobs).flatMap(([id, job]) => (job.steps ?? [])
+    .filter((step) => step.with?.key?.startsWith('build-downloads-'))
+    .map((step) => [id, step.uses]));
+  assert.deepEqual(Object.fromEntries(usesOfDownloads), {
+    'test-backend-windows': CACHE_RESTORE_ACTION,
+    'test-backend-macos': CACHE_RESTORE_ACTION,
+    'package-macos': CACHE_ACTION,
+    'package-windows': CACHE_ACTION,
+    'test-frontend': CACHE_RESTORE_ACTION,
+    'package-linux': CACHE_ACTION,
+    'test-frontend-linux': CACHE_RESTORE_ACTION,
+    'test-backend-linux': CACHE_RESTORE_ACTION,
+  });
   assert.equal('needs' in ci.jobs['validate-docs'], false);
   assert.equal(ci.jobs['validate-docs'].if.includes('docs_only'), false);
 });
@@ -313,6 +305,58 @@ test('the Linux Python tests find the pinned ffmpeg on the PATH', () => {
     'export PATH="$PWD/build/resources/ffmpeg:$PATH"',
     'npm run test:python -- -rfEs',
   ]);
+});
+
+test('the two Windows halves together hold every JavaScript test file exactly once', (t) => {
+  const os = require('node:os');
+  const { DEFAULT_REPORTER_ARGS, buildNodeTestArgs, collectTestFiles, DEFAULT_TEST_DIR } = require('../../scripts/run-js-tests');
+  const job = ci.jobs['test-frontend'];
+  const { half: halves } = job.strategy.matrix;
+  assert.equal(job.strategy['fail-fast'], false);
+  assert.match(job.name, /\$\{\{ matrix\.half \}\}/);
+  assert.deepEqual(job.steps.filter((step) => step.if).map((step) => [step.name, step.if]), [
+    ['Validate JavaScript syntax under src/', 'matrix.half == 1'],
+  ]);
+
+  // Node itself chooses the files of a half: here from files with the same names that only say that they ran.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-ci-halves-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  const files = collectTestFiles(DEFAULT_TEST_DIR);
+  for (const file of files) {
+    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    fs.writeFileSync(path.join(root, file), `require('node:fs').appendFileSync(process.env.SEEN, ${JSON.stringify(`${file}\n`)});`);
+  }
+  const { NODE_TEST_CONTEXT: _context, ...env } = process.env;
+  const ran = halves.map((half) => {
+    const command = evaluateWorkflowText(getStep(job, 'Run frontend regression tests').run, { matrix: { half } });
+    const [, options] = command.match(/^npm run test:js -- (.+)$/);
+    const SEEN = path.join(root, `half-${half}.txt`);
+    const args = ['--test', '--test-isolation=none', ...buildNodeTestArgs(options.split(' ')).slice(DEFAULT_REPORTER_ARGS.length)];
+    const result = spawnSync(process.execPath, args, { cwd: root, env: { ...env, SEEN }, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    return lines(fs.readFileSync(SEEN, 'utf8'));
+  });
+  assert.ok(files.length > 300);
+  assert.deepEqual(ran.flat().sort(), files);
+  assert.ok(Math.abs(ran[0].length - ran[1].length) <= 1);
+});
+
+test('the Windows package job fails when a test that needs the prepared Python skips itself or is gone', () => {
+  const job = ci.jobs['package-windows'];
+  const step = getStep(job, 'Run the tests that need the prepared Windows Python');
+  assert.ok(job.steps.indexOf(getStep(job, 'Build packaged app smoke test')) < job.steps.indexOf(step));
+  // run-js-tests.test.js shows that this reporter ends the run with an error.
+  const [, files] = step.run.match(
+    /^npm run test:js -- --test-reporter=\.\/scripts\/required-tests-reporter\.js --test-reporter-destination=stdout (.+)$/,
+  );
+  assert.deepEqual(files.split(' '), ['tests/js/parakeet-runtime.test.js', 'tests/js/build-resource-manifest.test.js']);
+  assert.deepEqual(Object.keys(step), ['name', 'shell', 'env', 'run']);
+  const sources = files.split(' ').map((file) => fs.readFileSync(path.join(ROOT, file), 'utf8'));
+  const required = lines(step.env.AVANEVIS_REQUIRED_TESTS);
+  // Every test that needs build/resources/python is named.
+  const needPrepared = sources.flatMap((source) => source.split(/^(?=test\()/m))
+    .filter((block) => block.includes('../../build/resources/python')).map((block) => block.match(/^test\('([^']+)'/)[1]);
+  assert.deepEqual(needPrepared, required);
 });
 
 test('the two Linux test jobs together run everything of test:all, each with the tools of its tests', () => {
@@ -455,7 +499,7 @@ test('Swift helper caches use the same source and toolchain inputs in CI and rel
   const macAppBuild = getStep(ciJob, 'Build packaged macOS app smoke test');
   assert.equal(macAppBuild.env.AVANEVIS_SKIP_SWIFT_BUILD, '1');
   assert.equal(macAppBuild.env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
-  assert.equal(getStep(ci.jobs['test-frontend'], 'Build packaged app smoke test').env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
+  assert.equal(getStep(ci.jobs['package-windows'], 'Build packaged app smoke test').env.AVANEVIS_SKIP_SPEAKRS_BUILD, '1');
   assert.equal(
     getStep(ci.jobs['package-linux'], 'Build Linux unpacked, AppImage, pacman, and deb packages').env.AVANEVIS_SKIP_SPEAKRS_BUILD,
     '1',
@@ -530,7 +574,7 @@ test('audit caches keep tool versions pinned and preserve the bootstrap audit an
 });
 
 test('Windows workflows verify checked-in Store artwork offline before packaging', () => {
-  const ciJob = ci.jobs['test-frontend'];
+  const ciJob = ci.jobs['package-windows'];
   const releaseJob = release.jobs['build-installer'];
   for (const [job, buildStep] of [
     [ciJob, 'Build packaged app smoke test'],
@@ -611,15 +655,15 @@ test('the Windows package is checked after the build and before anything uses it
     run: 'node scripts/verify-windows-update-metadata.js',
   };
   const releaseJob = release.jobs['build-installer'];
-  const ciJob = ci.jobs['test-frontend'];
+  const ciJob = ci.jobs['package-windows'];
   const inRelease = "matrix.os == 'Windows'";
   for (const [job, step, condition, after, before] of [
     [releaseJob, appCode, inRelease, 'Build installer (Windows)', 'Upload installer artifacts'],
     [releaseJob, updateFile, inRelease, 'Build installer (Windows)', 'Upload installer artifacts'],
-    [ciJob, appCode, "needs.changes.outputs.windows_packaging == 'true'", 'Build packaged app smoke test', 'Verify Windows NSIS install and uninstall'],
+    [ciJob, appCode, undefined, 'Build packaged app smoke test', 'Verify Windows NSIS install and uninstall'],
   ]) {
     // The whole step: a further key could skip it, or let the job go on after a failure.
-    assert.deepEqual(getStep(job, step.name), { ...step, if: condition });
+    assert.deepEqual(getStep(job, step.name), condition ? { ...step, if: condition } : step);
     const place = (name) => job.steps.indexOf(getStep(job, name));
     assert.ok(place(after) < place(step.name) && place(step.name) < place(before));
   }

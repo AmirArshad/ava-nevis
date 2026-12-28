@@ -150,7 +150,7 @@ test('one test has a time limit, and a run may be quiet for longer than that', (
 });
 
 /** The real runner on test files made here, with a short limit for a quiet run. */
-async function runOnFiles(t, files, { quietLimitMs, args = [] }) {
+async function runOnFiles(t, files, { quietLimitMs, args = [], extraEnv = {} }) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-run-js-tests-hang-'));
   t.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const paths = Object.entries(files).map(([name, source]) => {
@@ -164,7 +164,7 @@ async function runOnFiles(t, files, { quietLimitMs, args = [] }) {
   const { NODE_TEST_CONTEXT: _context, GITHUB_ACTIONS: _actions, ...env } = process.env;
   return new Promise((resolve) => {
     execFile(process.execPath, ['-e', start, JSON.stringify([quietLimitMs, ...args, ...paths])], {
-      env: { ...env, TEST_FOLDER: folder }, encoding: 'utf8', timeout: 90_000,
+      env: { ...env, ...extraEnv, TEST_FOLDER: folder }, encoding: 'utf8', timeout: 90_000,
     }, (error, stdout, stderr) => resolve({ status: error ? error.code : 0, folder, output: stdout + stderr }));
   });
 }
@@ -191,6 +191,34 @@ describe('a run with a hung or a slow test', { concurrency: true }, () => {
     assert.match(output, /process\.exit\(0\) was called in a test process/);
     assert.match(output, /✔ comes after/);
     assert.match(output, /✖ .*b\.test\.js/);
+  });
+
+  test('a required test that skips itself, fails or does not exist ends the run with an error', async (t) => {
+    const run = (names, source) => runOnFiles(t, { 'a.test.js': source }, {
+      quietLimitMs: 60_000,
+      args: [`--test-reporter=${require.resolve('../../scripts/required-tests-reporter')}`, '--test-reporter-destination=stdout'],
+      extraEnv: { AVANEVIS_REQUIRED_TESTS: names },
+    });
+    const missing = (output) => [...output.matchAll(/^::error title=Required test did not pass::(.*)$/gm)].map((match) => match[1]);
+    const both = 'first one\nsecond one\n';
+    const passes = "test('first one', () => {});";
+    const [good, ...bad] = await Promise.all([
+      run(both, `${passes} test('second one', () => {}); test('another one', (t) => t.skip());`),
+      run(both, `${passes} test('second one', (t) => { t.skip('no Python'); });`),
+      run(both, `${passes} test('second one', (t) => { t.skip(); });`),
+      run(both, `${passes} test('second one', { skip: 'no Python' }, () => {});`),
+      run(both, `${passes} test('second one', { todo: true }, () => {});`),
+      run(both, `${passes} test('second one', () => { throw new Error('broken'); });`),
+      run(both, `${passes} test('second one, with a new name', () => {});`),
+    ]);
+    assert.equal(good.status, 0, good.output);
+    assert.deepEqual(missing(good.output), []);
+    for (const { status, output } of bad) {
+      assert.equal(status, 1, output);
+      assert.deepEqual(missing(output), ['second one'], output);
+    }
+    const noNames = await run('', passes);
+    assert.notEqual(noNames.status, 0, noNames.output);
   });
 
   test('process.exit in a worker thread ends the thread as in the app', async (t) => {
