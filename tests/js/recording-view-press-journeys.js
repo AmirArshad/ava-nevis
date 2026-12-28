@@ -22,8 +22,11 @@ const tools = {
     return input('Input.dispatchMouseEvent', { type, ...at, button: type === 'mouseMoved' ? 'none' : 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
   },
   resize: async function resize(width, height = 900) {
+    // The new width can be read before the page hears of it.
+    let heard = window.innerWidth === width && window.innerHeight === height;
+    window.addEventListener('resize', () => { heard = true; }, { once: true });
     await input('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-    await until(() => window.innerWidth === width, `a window of ${width}`);
+    await until(() => heard && window.innerWidth === width, `a window of ${width}`);
     await pause(60);
   },
   /** As on a touch screen, where "⋯" stands in each row. */
