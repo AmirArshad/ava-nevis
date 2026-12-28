@@ -197,16 +197,14 @@
   }
 
   /**
-   * What the next Stop leads to, or '' while that is not known. `status` is the one that Start checks
+   * Why the next recording gets no transcript, or '' when it gets one and while that is not known. `status` is the one that Start checks
    * (getParakeetRecordStatus). When the engine is not ready, Start offers a recording of audio only.
    * `canSetUp` is false when Settings has no way to set up the chosen engine.
    */
   function describeNextStop(status, { canSetUp = true } = {}) {
     if (!isParakeetStatusKnown(status) || status.status === 'checking') return '';
     const label = status.engineLabel || 'Parakeet v3';
-    if (!shouldShowPreRecordParakeetPrompt(status)) {
-      return `After you stop, the recording is saved, then transcribed on this computer with ${label}.`;
-    }
+    if (!shouldShowPreRecordParakeetPrompt(status)) return '';
     if (status.status === 'unsupported' && !status.readyEngineLabel) return 'After you stop, the audio is saved on this computer. It is not transcribed.';
     return `After you stop, the recording is saved without a transcript. ${describeMissingEngine(status, label, canSetUp)}`;
   }

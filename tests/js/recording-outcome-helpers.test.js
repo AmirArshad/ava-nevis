@@ -63,12 +63,12 @@ test('the transcript state comes from what main saved', () => {
   ]) assert.deepEqual(resolveTranscriptOutcome(reply), expected, JSON.stringify(reply));
 });
 
-test('before a start, the line says what Stop leads to, by the readiness that Start uses', () => {
+test('before a start, the line says why there will be no transcript, by the readiness that Start uses, and nothing when there will be one', () => {
   const qwen = { engine: 'qwen3-asr', engineLabel: 'Qwen3-ASR 0.6B' };
   const NO_TRANSCRIPT = 'After you stop, the recording is saved without a transcript.';
   for (const [status, expected] of [
-    [{ status: 'ready', engineLabel: 'Parakeet v3' }, 'After you stop, the recording is saved, then transcribed on this computer with Parakeet v3.'],
-    [{ ...qwen, status: 'ready' }, 'After you stop, the recording is saved, then transcribed on this computer with Qwen3-ASR 0.6B.'],
+    [{ status: 'ready', engineLabel: 'Parakeet v3' }, ''],
+    [{ ...qwen, status: 'ready' }, ''],
     [{ ...qwen, status: 'not-installed' }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B in Settings to transcribe it.`],
     [{ ...qwen, status: 'not-installed', readyEngineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B or switch to Parakeet v3 in Settings to transcribe it.`],
     [{ status: 'downloading', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Parakeet v3 is still being set up.`],

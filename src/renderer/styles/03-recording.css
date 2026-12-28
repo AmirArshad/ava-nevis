@@ -14,8 +14,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
-  font-size: 12px;
+  min-width: 0;
+  font-size: 12.5px;
   line-height: 1.25;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
@@ -74,12 +74,23 @@
   }
 }
 
-/* One line: the buttons and the timer, and at the end the time left, the tag and the status. The sound stands below. */
+/* The state at the start, the time left and the tag at the end. It stands there before a recording too. */
+.recording-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: 20px;
+}
+
+/* The buttons and the timer, and beside them the sound of both sources, one above the other. The height is that of
+   two bars, so that nothing below moves when a recording starts. */
 .recording-controls-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2) 14px;
+  min-height: 52px;
 }
 
 .controls-group {
@@ -105,8 +116,10 @@
 .record-button.discard-recording-btn {
   min-width: 0;
   width: auto;
-  gap: 7px;
+  gap: 8px;
   padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 450;
 }
 
 .discard-recording-btn:hover {
@@ -136,13 +149,17 @@
 
 .timer {
   font-family: var(--font-mono);
-  font-size: 18px;
-  font-weight: 500;
+  font-size: 22px;
+  line-height: 1;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-  padding-left: 14px;
-  border-left: 1px solid var(--hairline);
-  letter-spacing: -0.01em;
+  padding: 0 10px 0 6px;
+  letter-spacing: 0.01em;
+}
+
+/* Before a recording the clock stands still. */
+.controls-group:has(#record-btn.idle) .timer {
+  color: var(--text-secondary);
 }
 
 /* ---- Record button (premium) ---- */
@@ -266,21 +283,22 @@
    ============================================================================ */
 
 #audio-visualizer {
-  --track-label-width: 144px;
+  --track-label-width: 126px;
   display: flex;
-  flex: 1 0 100%;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  flex-direction: column;
+  /* Without this room beside the timer the bars stand below it. */
+  flex: 1 1 220px;
+  min-width: 0;
+  gap: 4px;
 }
 
 #audio-visualizer .visualizer-track:not([hidden]) {
   --trace-rgb: var(--accent-rgb);
   display: grid;
-  flex: 1 1 340px;
   grid-template-columns: var(--track-label-width) minmax(0, 1fr);
   align-items: center;
   gap: var(--space-2);
-  min-height: 32px;
+  min-height: 24px;
 }
 
 /* A class selector with `display` outranks the UA `[hidden]` rule, so a
@@ -311,12 +329,12 @@
 
 #audio-visualizer .track-mute-btn {
   width: 100%;
-  min-height: 32px;
+  min-height: 24px;
   height: auto;
-  padding: 6px 10px;
-  border: 1px solid var(--hairline-strong);
-  border-radius: var(--r-sm);
-  background: var(--surface-2);
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
   appearance: none;
@@ -340,7 +358,6 @@
 #audio-visualizer .track-mute-btn:hover:not(:disabled) {
   background: var(--surface-4);
   color: var(--text-primary);
-  border-color: rgba(var(--accent-rgb), 0.45);
 }
 
 #audio-visualizer .track-mute-btn:active:not(:disabled) {
@@ -356,13 +373,11 @@
 #audio-visualizer .track-mute-btn.is-muted {
   color: var(--crimson);
   background: rgba(223, 107, 107, 0.12);
-  border-color: rgba(223, 107, 107, 0.42);
 }
 
 #audio-visualizer .track-mute-btn.is-muted:hover:not(:disabled) {
   color: var(--crimson);
   background: rgba(223, 107, 107, 0.19);
-  border-color: rgba(223, 107, 107, 0.62);
 }
 
 #audio-visualizer .track-mute-btn.is-muted:active:not(:disabled) {
@@ -381,8 +396,6 @@
 }
 
 #audio-visualizer .track-mute-btn.is-unavailable:disabled {
-  background: var(--surface-2);
-  border-color: var(--hairline-soft);
   cursor: not-allowed;
 }
 
@@ -408,7 +421,6 @@
 }
 
 #audio-visualizer .visualizer-track.is-muted .waveform-container {
-  border-color: rgba(223, 107, 107, 0.28);
   background: rgba(12, 12, 16, 0.72);
   opacity: 0.8;
 }
@@ -417,13 +429,11 @@
 #audio-visualizer .waveform-container {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 24px;
   background: var(--surface-0);
-  border-radius: var(--r-xs);
-  border: 1px solid var(--hairline-soft);
+  border-radius: 4px;
   overflow: hidden;
   position: relative;
-  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.26);
 }
 
 .waveform-container canvas {
@@ -486,6 +496,7 @@
 #audio-visualizer .track-mute-btn.is-unavailable:disabled {
   color: var(--text-secondary);
   opacity: 1;
+  padding-right: 0;
   white-space: normal;
 }
 
@@ -593,7 +604,7 @@
   color: var(--text-primary);
 }
 
-/* What the next Stop leads to. */
+/* Why the next recording gets no transcript. */
 .record-next-stop {
   color: var(--text-secondary);
 }

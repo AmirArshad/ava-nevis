@@ -1,4 +1,4 @@
-// Two lines of the Record card: what became of the last recording, until the next start, and what the next Stop leads to.
+// Two lines of the Record card: what became of the last recording, until the next start, and why the next one gets no transcript.
 
 /** How long History may take to answer before the line appears without a link to the recording. */
 const SAVED_RECORDING_LOOKUP_MS = 5000;
@@ -192,7 +192,7 @@ function canSetUpChosenEngine(status) {
 }
 
 /**
- * What the next Stop leads to. Runs after every recording state, and after every engine status and choice in Settings.
+ * Warns when the next recording gets no transcript. Runs after every recording state, and after every engine status and choice in Settings.
  * It is left out while the setup banner above says the same.
  */
 function renderNextStopHint() {

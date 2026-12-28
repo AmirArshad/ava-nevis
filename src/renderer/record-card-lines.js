@@ -2,7 +2,7 @@
  * The lines of the Record card that index.html does not hold. Under the controls, in this order: a chosen device that
  * was not found,
  * the sentence about a source that delivers no audio, the storage notice, the result of the last
- * recording, and what the next Stop leads to. In the head of the card: the recording time left.
+ * recording, and why the next one gets no transcript. In the head of the card: the recording time left.
  *
  * Each line has one owner that fills it with setRecordCardLine. An empty line holds no node and
  * takes no room. The lines that announce themselves are in the page from the start and are never

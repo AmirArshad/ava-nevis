@@ -448,6 +448,19 @@ h5 {
   display: none !important;
 }
 
+/* The Record card says it on its own page. Here it stays in reach of a screen reader, whose live region it is. */
+body:has(#record-tab.active) .recording-presence {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .recording-presence.recording {
   color: #fecaca;
   border-color: rgba(239, 68, 68, 0.45);

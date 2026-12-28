@@ -3,11 +3,10 @@
    ============================================================================ */
 
 .recording-header-right {
-  margin-inline-start: auto;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  flex-wrap: wrap;
 }
 
 .recording-tag-anchor {
@@ -36,7 +35,10 @@
 
 .recording-header-right .recording-tag-pill {
   min-height: 28px;
+  /* Its words end where the bars end, and its height moves nothing. */
+  margin: -4px -10px -4px 0;
   padding: 4px 10px;
+  font-size: 12.5px;
 }
 
 .recording-tag-pill:hover:not(:disabled) {

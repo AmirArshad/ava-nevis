@@ -1128,36 +1128,11 @@
 
             <section class="card recording-section">
               <h2 class="sr-only">Record Audio</h2>
-              <div class="recording-controls-row">
-                <div class="controls-group">
-                  <div class="record-split-control">
-                    <button id="record-btn" class="record-button idle">
-                      <span class="button-icon">▶</span>
-                      <span class="button-text">Start Recording</span>
-                    </button>
-                    <button id="record-mode-toggle" class="record-mode-toggle" type="button"
-                      aria-label="Choose recording source" aria-haspopup="menu"
-                      aria-controls="record-mode-menu" aria-expanded="false">
-                      ▾
-                    </button>
-                    <div id="record-mode-menu" class="record-mode-menu" role="menu"
-                      aria-labelledby="record-mode-toggle" hidden>
-                      <button type="button" role="menuitem" data-capture-mode="mic-only">Record mic only</button>
-                      <button type="button" role="menuitem" data-capture-mode="desktop-only">Record desktop only</button>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    id="discard-recording-btn"
-                    class="record-button discard-recording-btn"
-                    hidden
-                  >
-                    <span class="button-icon">✕</span>
-                    <span class="button-text">Discard</span>
-                  </button>
-                  <div class="timer" id="timer">00:00</div>
+              <div class="recording-head">
+                <div class="recording-status">
+                  <div class="status-indicator" id="status-indicator"></div>
+                  <span id="status-text">Ready</span>
                 </div>
-
                 <div class="recording-header-right">
                   <div class="recording-tag-anchor">
                     <button
@@ -1181,18 +1156,39 @@
                       hidden
                     ></div>
                   </div>
-                  <div class="recording-status">
-                    <div class="status-indicator" id="status-indicator"></div>
-                    <span id="status-text">Ready</span>
+                </div>
+              </div>
+              <div class="recording-controls-row">
+                <div class="controls-group">
+                  <div class="record-split-control">
+                    <button id="record-btn" class="record-button idle">
+                      <span class="button-icon">▶</span>
+                      <span class="button-text">Start Recording</span>
+                    </button>
+                    <button id="record-mode-toggle" class="record-mode-toggle" type="button"
+                      aria-label="Choose recording source" aria-haspopup="menu"
+                      aria-controls="record-mode-menu" aria-expanded="false">
+                      <span class="recording-tag-caret" aria-hidden="true">▾</span>
+                    </button>
+                    <div id="record-mode-menu" class="record-mode-menu" role="menu"
+                      aria-labelledby="record-mode-toggle" hidden>
+                      <button type="button" role="menuitem" data-capture-mode="mic-only">Record mic only</button>
+                      <button type="button" role="menuitem" data-capture-mode="desktop-only">Record desktop only</button>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    id="discard-recording-btn"
+                    class="record-button discard-recording-btn"
+                    hidden
+                  >
+                    <span class="button-icon">✕</span>
+                    <span class="button-text">Discard</span>
+                  </button>
+                  <div class="timer" id="timer">00:00</div>
                 </div>
 
-                <!-- Audio Visualizer -->
-                <div
-                  class="audio-visualizer"
-                  id="audio-visualizer"
-                  style="display: none"
-                >
+                <div class="audio-visualizer" id="audio-visualizer" style="display: none">
                   <div class="visualizer-track" id="mic-visualizer-track">
                     <button
                       type="button"

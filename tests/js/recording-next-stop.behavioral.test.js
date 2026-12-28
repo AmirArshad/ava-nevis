@@ -1,13 +1,14 @@
 'use strict';
 
-/** The line of the Record card that says, before a start, what the next Stop leads to. */
+/** The line of the Record card that says, before a start, that the next recording gets no transcript. */
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
-const PARAKEET_NEXT = 'After you stop, the recording is saved, then transcribed on this computer with Parakeet v3.';
 const NO_TRANSCRIPT = 'After you stop, the recording is saved without a transcript.';
+const CHECK_PARAKEET = `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`;
+const BUSY = { status: 'device-unavailable' };
 const QWEN = { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-0.6b' } };
 const qwenModel = (fields) => ({ status: 'ready', supported: true, models: [{ id: 'qwen3-asr-0.6b', ...fields }] });
 
@@ -19,7 +20,7 @@ function open(values = {}) {
     part.className = name;
     loaded.byId('record-btn').append(part);
   }
-  loaded.set({ recordingHydrated: true, isInitializing: false, recordingState: 'idle', parakeetEngineStatus: { status: 'ready' }, ...values });
+  loaded.set({ recordingHydrated: true, isInitializing: false, recordingState: 'idle', parakeetEngineStatus: BUSY, ...values });
   const line = () => loaded.page.ensureRecordCardLines().nextStop;
   return {
     ...loaded, line, text: () => line().textContent,
@@ -31,15 +32,17 @@ function open(values = {}) {
 test('the line follows the engine that Start checks, in every state', () => {
   const page = open();
   page.engineChanged();
-  assert.equal(page.text(), PARAKEET_NEXT);
+  assert.equal(page.text(), CHECK_PARAKEET);
   for (const [changed, expected] of [
+    // A recording that will be transcribed needs no line.
+    [{ parakeetEngineStatus: { status: 'ready' } }, ''],
     // The setup banner says the same for these, so the line does not.
     [{ parakeetEngineStatus: { status: 'repair-required' } }, ''],
     [{ parakeetEngineStatus: { status: 'not-installed' } }, ''],
     [{ parakeetEngineOperation: 'install' }, ''],
     [{ parakeetEngineOperation: null, parakeetEngineStatus: { status: 'unsupported' } }, 'After you stop, the audio is saved on this computer. It is not transcribed.'],
     [{ parakeetEngineStatus: { status: 'ready' }, transcriptionEnginePreferences: QWEN, qwenEngineStatus: qwenModel({ ready: true }) },
-      'After you stop, the recording is saved, then transcribed on this computer with Qwen3-ASR 0.6B.'],
+      ''],
     [{ qwenEngineStatus: qwenModel({ ready: false }) }, ''],
     // This build leaves Qwen3-ASR out, so nobody can set it up.
     [{ qwenEngineStatus: { status: 'unsupported', supported: false, models: [] } }, `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`],
@@ -52,7 +55,7 @@ test('the line follows the engine that Start checks, in every state', () => {
 
 test('the line offers to set up a model only when Settings has a button for it', () => {
   const blocked = { status: 'not-installed', supported: true, models: [{ id: 'qwen3-asr-1.7b', ready: false, fit: { status: 'needs_more_memory', hardBlocked: true } }, { id: 'qwen3-asr-0.6b', ready: false }] };
-  const page = open({ transcriptionEnginePreferences: { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-1.7b' } }, qwenEngineStatus: blocked });
+  const page = open({ transcriptionEnginePreferences: { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-1.7b' } }, parakeetEngineStatus: { status: 'ready' }, qwenEngineStatus: blocked });
   page.engineChanged();
   assert.equal(page.text(), `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`);
   page.engineChanged({ parakeetEngineStatus: { status: 'not-installed' } });
@@ -65,13 +68,13 @@ test('the line offers to set up a model only when Settings has a button for it',
 test('while the status is not known, the line is empty, also when it was known before', () => {
   const page = open();
   for (const parakeetEngineStatus of [null, { status: 'unknown' }, { status: 'checking' }]) {
-    page.engineChanged({ parakeetEngineStatus: { status: 'ready' } });
-    assert.equal(page.text(), PARAKEET_NEXT);
+    page.engineChanged({ parakeetEngineStatus: BUSY });
+    assert.equal(page.text(), CHECK_PARAKEET);
     page.engineChanged({ parakeetEngineStatus });
     assert.equal(page.line().childNodes.length, 0, JSON.stringify(parakeetEngineStatus));
   }
   // The status of Qwen3-ASR has not been read yet: the one of Parakeet does not answer for it.
-  page.engineChanged({ parakeetEngineStatus: { status: 'ready' }, transcriptionEnginePreferences: QWEN, qwenEngineStatus: null });
+  page.engineChanged({ parakeetEngineStatus: BUSY, transcriptionEnginePreferences: QWEN, qwenEngineStatus: null });
   assert.equal(page.text(), '');
 });
 
@@ -80,7 +83,7 @@ test('the line is there only while the screen is Ready', () => {
   page.engineChanged();
   for (const state of ['starting', 'countdown', 'recording', 'stopping', 'cancelling', 'initializing']) {
     page.page.setRecordingState('idle');
-    assert.equal(page.text(), PARAKEET_NEXT);
+    assert.equal(page.text(), CHECK_PARAKEET);
     page.page.setRecordingState(state);
     page.engineChanged();
     assert.equal(page.text(), '', state);
@@ -99,7 +102,7 @@ test('the line stands below the result, and dismissing the result leaves it', ()
   const lines = result.parentElement.children;
   assert.ok(lines.indexOf(result) < lines.indexOf(nextStop));
   result.querySelectorAll('button').at(-1).click();
-  assert.deepEqual([result.childNodes.length, page.text()], [0, PARAKEET_NEXT]);
+  assert.deepEqual([result.childNodes.length, page.text()], [0, CHECK_PARAKEET]);
 });
 
 test('the line is not announced, because it can change by itself', () => {
@@ -110,7 +113,7 @@ test('the line is not announced, because it can change by itself', () => {
  * The app from its start. The audio system warms up until warm(), and the look for new recordings ends with
  * scanned(). `main` answers what is recorded.
  */
-function launch({ main = { state: 'idle' }, status = { status: 'ready' } } = {}) {
+function launch({ main = { state: 'idle' }, status = BUSY } = {}) {
   let warm;
   let scanned;
   const answers = {
@@ -145,9 +148,9 @@ test('at launch the line comes with Start when the engine is known by then', asy
   const page = launch();
   // Settings reads the engine. It can be opened while the audio system still warms up.
   await page.openSettings();
-  assert.deepEqual([page.run('parakeetEngineStatus?.status'), page.canStart(), page.text()], ['ready', false, '']);
+  assert.deepEqual([page.run('parakeetEngineStatus?.status'), page.canStart(), page.text()], ['device-unavailable', false, '']);
   await page.warm();
-  assert.deepEqual([page.canStart(), page.text()], [true, PARAKEET_NEXT]);
+  assert.deepEqual([page.canStart(), page.text()], [true, CHECK_PARAKEET]);
 });
 
 test('at launch the line is empty until the engine is known, and then it comes by itself', async () => {
@@ -155,7 +158,7 @@ test('at launch the line is empty until the engine is known, and then it comes b
   await page.warm();
   assert.deepEqual([page.run('parakeetEngineStatus'), page.canStart(), page.text()], [null, true, '']);
   await page.scanned();
-  assert.deepEqual([page.canStart(), page.text()], [true, PARAKEET_NEXT]);
+  assert.deepEqual([page.canStart(), page.text()], [true, CHECK_PARAKEET]);
 });
 
 test('at launch the line stays empty when a recording runs, and when that or the engine is not known', async () => {

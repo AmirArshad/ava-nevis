@@ -366,3 +366,28 @@ test('closing a recording closes its title field, and nothing can be copied befo
   assert.deepEqual(journey('closingAfterAFailedTitle'), { open: null, editor: false });
   assert.deepEqual(journey('copyingWhileItIsRead'), { during: true, after: false });
 });
+
+test('the Record card: state and tag stand above, the bars beside the timer, and a start moves nothing', () => {
+  for (const [name, narrowest] of [['recordCard', 500], ['recordCardNarrow', 80]]) {
+    const { ready, recording, muted, full } = journey(name);
+    for (const [when, card] of [['ready', ready], ['recording', recording], ['muted', muted.card], ['full', full.card]]) {
+      assert.ok(card.stateAbove && card.sameLine && card.inside, `${name} ${when}`);
+      if (when !== 'ready') assert.ok(card.stacked && card.besideTheTimer && card.barWidth >= narrowest, `${name} ${when} ${JSON.stringify(card)}`);
+    }
+    assert.deepEqual(recording.places, ready.places, `${name}: a start moves nothing`);
+    assert.deepEqual(muted.card.places, ready.places, `${name}: a mute moves nothing`);
+    assert.deepEqual(muted.mic, ['Unmute mic', 'Unmute microphone', 'true', false, true]);
+    assert.deepEqual(muted.desktop, ['Mute desktop', 'Mute desktop audio', 'false', true, false]);
+    assert.match(muted.state, /mic muted/);
+    // An hour, a lost source, almost no storage and the open console, all at once.
+    assert.deepEqual([full.lines, full.apart, full.timer], [2, true, '1:02:']);
+  }
+});
+
+test('the sign at the top right is not seen on Home, where the card says it, but a screen reader still hears it', () => {
+  const { ready, recording, muted, elsewhere } = journey('recordCard');
+  assert.equal(ready.presence.shown, false);
+  assert.deepEqual(recording.presence, { shown: true, width: 1, label: 'Recording' });
+  assert.deepEqual([muted.card.presence.width, muted.card.presence.label], [1, 'Recording · Mic muted']);
+  assert.ok(elsewhere.shown && elsewhere.width > 80);
+});

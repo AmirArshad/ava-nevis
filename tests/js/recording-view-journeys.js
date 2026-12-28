@@ -1190,6 +1190,61 @@ async function closingAfterAFailedTitle() {
   return { open: currentMeetingId, editor: isHistoryTitleEditorOpen() };
 }
 
+/** Where the parts of the Record card stand and what is seen of them, from before a recording to one with everything in it. */
+async function recordCard() {
+  const box = (id) => {
+    const { left, right, top, bottom } = document.getElementById(id).getBoundingClientRect();
+    return { left, right, top, bottom, middle: (top + bottom) / 2 };
+  };
+  const look = () => {
+    const card = document.querySelector('.recording-section').getBoundingClientRect();
+    const [state, tag, start, timer, mic, desktop] = ['status-text', 'recording-tag-btn', 'record-btn', 'timer', 'mic-visualizer-track', 'desktop-visualizer-track'].map(box);
+    const presence = document.getElementById('recording-presence');
+    return {
+      stateAbove: state.bottom <= start.top && tag.middle < start.top, sameLine: Math.abs(state.middle - tag.middle) <= 1,
+      places: [state, tag, start].map(({ middle }) => Math.round(middle - card.top)).concat(Math.round(card.height)),
+      stacked: mic.bottom <= desktop.top && Math.abs(mic.left - desktop.left) < 1,
+      besideTheTimer: mic.left >= timer.right && mic.top >= state.bottom && desktop.bottom <= card.bottom && desktop.right <= card.right,
+      barWidth: Math.round(document.getElementById('mic-waveform').getBoundingClientRect().width),
+      inside: document.querySelector('.recording-section').scrollWidth <= Math.ceil(card.width),
+      presence: { shown: !presence.hidden, width: Math.round(presence.getBoundingClientRect().width), label: document.getElementById('recording-presence-label').textContent },
+    };
+  };
+  const button = (id) => {
+    const node = document.getElementById(id);
+    const icon = (name) => getComputedStyle(node.querySelector(name)).display !== 'none';
+    return [node.textContent.trim(), node.getAttribute('aria-label'), node.getAttribute('aria-pressed'), icon('.icon-unmuted'), icon('.icon-muted')];
+  };
+  const ready = look();
+  setRecordingState('initializing');
+  activeRecordingSessionId = 1;
+  activeCaptureMode = 'mic-and-desktop';
+  showRecordingStarted({ startedAt: Date.now() - 3725000 }, 'mic-and-desktop');
+  await pause(100);
+  const recording = look();
+  applyAuthoritativeMuteState({ mic: true, desktop: false });
+  await pause(60);
+  const muted = { mic: button('mic-mute-btn'), desktop: button('desktop-mute-btn'), state: document.getElementById('status-text').textContent, card: look() };
+  applyAuthoritativeMuteState({ mic: false, desktop: false });
+  noteArrivingAudio({ mic: 0, desktop: 0.4, micOverdueMs: 6000 });
+  takeDiskSpaceWarning({ sessionId: 1, secondsLeft: 240, isCritical: true, level: 'critical' });
+  document.getElementById('dev-console-toggle').click();
+  await pause(300);
+  const lines = [...document.querySelectorAll('.record-card-line:not(:empty)')].map((line) => line.getBoundingClientRect());
+  const bars = document.getElementById('desktop-visualizer-track').getBoundingClientRect();
+  const list = document.getElementById('home-activity').getBoundingClientRect();
+  const full = {
+    card: look(), lines: lines.length,
+    apart: lines.every((line, index) => line.top >= (index ? lines[index - 1].bottom : bars.bottom) && line.height > 0) && lines.at(-1).bottom <= list.top,
+    timer: document.getElementById('timer').textContent.slice(0, 5),
+  };
+  await goTo('history');
+  return { ready, recording, muted, full, elsewhere: look().presence };
+}
+
+async function recordCardNarrow() { return recordCard(); }
+recordCardNarrow.size = [820, 860];
+
 async function copyingWhileItIsRead() {
   const usual = answerWith({ getMeeting: async (id) => { await pause(150); return usual.getMeeting(id); } });
   document.querySelector('.activity-row[data-meeting-id="r2"] .activity-row-open').click();
@@ -1209,6 +1264,6 @@ module.exports = {
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   newRecordingOpens, newRecordingWhileOneIsOpen, newRecordingDuringACapture, newRecordingAsACaptureStarts, newRecordingAsAnotherIsOpened,
   newRecordingInANarrowWindow, newRecordingOnAnotherPage, newRecordingWhileATagIsChosen, newRecordingThatFails, oldRecordingIsTranscribed,
-  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, menuInANarrowWindow, changingTheTab, threeCards,
+  captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, menuInANarrowWindow, changingTheTab, threeCards, recordCard, recordCardNarrow,
 };
-Object.defineProperty(module.exports, 'tools', { value: { ...tools, finishingANewRecording }, enumerable: false });
+Object.defineProperty(module.exports, 'tools', { value: { ...tools, finishingANewRecording, recordCard }, enumerable: false });
