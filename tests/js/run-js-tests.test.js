@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, execFileSync } = require('node:child_process');
 const { EventEmitter } = require('node:events');
+const { pathToFileURL } = require('node:url');
 
 const {
   DEFAULT_REPORTER_ARGS,
@@ -196,7 +197,7 @@ describe('a run with a hung or a slow test', { concurrency: true }, () => {
   test('a required test that skips itself, fails or does not exist ends the run with an error', async (t) => {
     const run = (names, source) => runOnFiles(t, { 'a.test.js': source }, {
       quietLimitMs: 60_000,
-      args: [`--test-reporter=${require.resolve('../../scripts/required-tests-reporter')}`, '--test-reporter-destination=stdout'],
+      args: [`--test-reporter=${pathToFileURL(require.resolve('../../scripts/required-tests-reporter'))}`, '--test-reporter-destination=stdout'],
       extraEnv: { AVANEVIS_REQUIRED_TESTS: names },
     });
     const missing = (output) => [...output.matchAll(/^::error title=Required test did not pass::(.*)$/gm)].map((match) => match[1]);
