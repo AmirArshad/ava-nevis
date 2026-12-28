@@ -37,16 +37,61 @@ function openPage({ electronAPI = {}, ...options } = {}) {
   return { ...loaded, changes: () => asked.filter((name) => CHANGES_SOMETHING.test(name)) };
 }
 
-/** A new user on the Record page, whose first-run setup opens by itself. */
-async function openFirstLaunch({ page, document, byId, run, set }) {
+/** The app starts on the Record page. Returns whether the first-run setup opened by itself. */
+async function startApp({ page, document, byId, run, set }, { meetings = [] } = {}) {
   byId('onboarding-wizard-modal').classList.add('hidden');
   run('recordModeMenu.hidden = true');
   byId('record-tab').classList.add('active');
   document.querySelector('.tab-pane.active').id = 'record-tab';
-  set({ recordingState: 'idle', meetings: [], recoveryPromptOpen: false });
-  assert.deepEqual(Object.keys(page.loadSettings()).filter((name) => name.startsWith('onboarding')), [], 'a fresh profile');
-  assert.equal(await page.openOnboardingWizardAfterDeviceCheck({ attempts: 0 }), true);
+  set({ recordingState: 'idle', meetings, recoveryPromptOpen: false });
+  return page.openOnboardingWizardAfterDeviceCheck({ attempts: 0 });
 }
+
+/** A new user, whose first-run setup opens by itself. */
+async function openFirstLaunch(view) {
+  assert.deepEqual(Object.keys(view.page.loadSettings()).filter((name) => name.startsWith('onboarding')), [], 'a fresh profile');
+  assert.equal(await startApp(view), true);
+}
+
+const NOT_INSTALLED = { status: 'not-installed', supported: true };
+const READY = { status: 'ready', installed: true, supported: true };
+
+test('a first setup that was cut off opens at its step at the next start, and closing it is final', async () => {
+  const restart = async (from, options) => {
+    const view = openPage();
+    view.set({ parakeetEngineStatus: READY });
+    view.page.saveSettings(from.page.loadSettings());
+    return { ...view, opened: await startApp(view, options), step: () => view.run('onboardingWizardSteps[onboardingWizardStepIndex]?.id') };
+  };
+  const first = openPage();
+  first.set({ parakeetEngineStatus: NOT_INSTALLED });
+  await openFirstLaunch(first);
+  first.byId('onboarding-wizard-next-btn').click();
+  first.byId('onboarding-wizard-next-btn').click();
+  first.byId('onboarding-wizard-next-btn').click();
+  first.byId('onboarding-wizard-back-btn').click();
+  // The app ends here. Parakeet was set up meanwhile, which alone would mean an existing user.
+  const second = await restart(first);
+  assert.deepEqual([second.opened, second.step()], [true, 'settings']);
+  assert.equal(second.byId('onboarding-wizard-count').textContent, 'Step 3 of 5', 'the transcription step stays');
+  assert.equal(second.document.activeElement.id, 'onboarding-wizard-step-title');
+  assert.equal(second.byId('onboarding-wizard-back-btn').hidden, false);
+  assert.deepEqual(second.changes(), []);
+  assert.equal((await restart(second, { meetings: [{ id: 'one' }] })).opened, false, 'a recording was made since');
+
+  for (const button of ['skip', 'close']) {
+    const open = await restart(first);
+    open.byId(`onboarding-wizard-${button}-btn`).click();
+    assert.equal((await restart(open)).opened, false, button);
+  }
+});
+
+test('"Run setup again" leaves no step behind', async () => {
+  const { page } = openPage();
+  page.openOnboardingWizard({ mode: 'rerun' });
+  page.goToOnboardingStep(2);
+  assert.equal('onboardingOpenStep' in page.loadSettings(), false);
+});
 
 const RUNNING = { active: true, terminal: false, cancelling: false, percent: 40, message: 'Downloading…' };
 

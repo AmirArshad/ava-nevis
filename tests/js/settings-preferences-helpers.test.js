@@ -143,7 +143,9 @@ test('normalizeSettingsPreferences normalizes onboardingCompleted and onboarding
     defaultCaptureMode: 'mic-only',
     onboardingCompleted: true,
     onboardingVersion: 1,
+    onboardingOpenStep: 'settings',
   });
+  assert.equal('onboardingOpenStep' in snapshot, false);
   assert.equal(snapshot.onboardingCompleted, undefined);
   assert.equal(snapshot.onboardingVersion, undefined);
 });

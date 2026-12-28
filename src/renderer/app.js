@@ -112,6 +112,7 @@ const {
   isSummaryDeviceCheckPending = () => false,
   buildOnboardingCompletionPatch,
   computeOnboardingSteps,
+  findOnboardingResumeIndex,
   buildOnboardingStepAnnouncement,
   buildOnboardingStepperView,
   isOnboardingSetupPrimary,

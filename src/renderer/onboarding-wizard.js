@@ -65,6 +65,7 @@ function goToOnboardingStep(nextIndex) {
     onboardingSelectedSummaryModelId = '';
   }
   onboardingWizardStepIndex = clamped;
+  saveOpenOnboardingStep();
   renderOnboardingWizard();
   announceOnboardingStep(onboardingWizardSteps, onboardingWizardStepIndex);
   const titleEl = document.getElementById('onboarding-wizard-step-title');
@@ -73,20 +74,28 @@ function goToOnboardingStep(nextIndex) {
   }
 }
 
-function openOnboardingWizard({ mode = 'first-launch', triggerElement = null } = {}) {
+/** Keeps the step of a first setup, so that the next start can go on there. Closing setup removes it. */
+function saveOpenOnboardingStep() {
+  if (onboardingWizardMode !== 'first-launch') return;
+  saveSettings({ onboardingOpenStep: onboardingWizardSteps[onboardingWizardStepIndex].id });
+}
+
+function openOnboardingWizard({ mode = 'first-launch', triggerElement = null, openStep = '' } = {}) {
   const modal = document.getElementById('onboarding-wizard-modal');
   if (!modal) return false;
   if (typeof computeOnboardingSteps !== 'function') return false;
 
   const ctx = getOnboardingHardwareContext();
   onboardingWizardMode = mode === 'rerun' ? 'rerun' : 'first-launch';
-  onboardingWizardSteps = computeOnboardingSteps({ ...ctx, mode: onboardingWizardMode });
-  onboardingWizardStepIndex = 0;
+  onboardingWizardSteps = computeOnboardingSteps({ ...ctx, mode: onboardingWizardMode, openStep });
+  onboardingWizardStepIndex = openStep ? findOnboardingResumeIndex(onboardingWizardSteps, openStep) : 0;
+  saveOpenOnboardingStep();
   beginSetupLanguages();
   onboardingSelectedParakeetAdapterId = '';
   onboardingSelectedEngineId = onboardingWizardMode === 'rerun'
     ? (transcriptionEnginePreferences?.activeEngine || 'parakeet')
-    : '';
+    // Before setup was cut off, only a finished set-up of Qwen3-ASR can have made it the engine in use.
+    : (openStep && transcriptionEnginePreferences?.activeEngine === 'qwen3-asr' ? 'qwen3-asr' : '');
   onboardingExpandedEngineId = null;
   onboardingSelectedQwenModelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || '';
   onboardingSelectedSummaryModelId = '';
@@ -248,7 +257,7 @@ function maybeOpenOnboardingWizard() {
   }
 
   if (decision.action === 'show-wizard') {
-    return openOnboardingWizard({ mode: 'first-launch' });
+    return openOnboardingWizard({ mode: 'first-launch', openStep: decision.openStep });
   }
   return false;
 }

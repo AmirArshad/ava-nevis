@@ -97,7 +97,20 @@
     return {
       onboardingCompleted: true,
       onboardingVersion: version,
+      onboardingOpenStep: '',
     };
+  }
+
+  /** The step at which the first setup was left open when the app ended, or ''. */
+  function getOpenOnboardingStep(settings) {
+    const id = settings && settings.onboardingOpenStep;
+    return ONBOARDING_STEP_IDS.includes(id) ? id : '';
+  }
+
+  /** Where setup goes on: at the open step, or at the next one when this computer no longer has it. */
+  function findOnboardingResumeIndex(steps, openStep) {
+    const position = ONBOARDING_STEP_IDS.indexOf(openStep);
+    return Math.max(0, steps.findIndex((step) => ONBOARDING_STEP_IDS.indexOf(step.id) >= position));
   }
 
   // Parakeet status alone cannot tell a fresh profile from an upgrade: v0.4 used
@@ -106,6 +119,8 @@
     if (Number(recordingCount) > 0 || Boolean(settings && settings.hasRecordedBefore)) {
       return true;
     }
+    // The first setup itself can have installed the add-ons.
+    if (getOpenOnboardingStep(settings)) return false;
     const diarization = aiStatus && aiStatus.features && aiStatus.features.diarization;
     if (diarization && (diarization.status === 'ready' || diarization.setupComplete === true)) {
       return true;
@@ -165,7 +180,9 @@
 
     // Upgrade rule: existing installs that already have a transcription engine
     // set up are silently marked complete and never see the first-launch wizard.
-    if (parakeetAlreadyInstalled || qwenAlreadyInstalled) {
+    // A first setup that was cut off can have installed the engine itself, so there it says nothing.
+    const openStep = getOpenOnboardingStep(settings);
+    if (!openStep && (parakeetAlreadyInstalled || qwenAlreadyInstalled)) {
       return {
         action: 'mark-complete-silently',
         shouldShow: false,
@@ -225,7 +242,8 @@
       shouldShow: true,
       shouldMarkComplete: false,
       version: targetVersion,
-      reason: 'first-launch',
+      reason: openStep ? 'first-launch-cut-off' : 'first-launch',
+      openStep,
     };
   }
 
@@ -329,6 +347,7 @@
     parakeetCudaStatus = null,
     qwenStatus = null,
     aiStatus = null,
+    openStep = '',
   } = {}) {
     const ids = ['languages'];
 
@@ -352,7 +371,8 @@
       qwenStatus
       && (qwenStatus.ready === true || (Array.isArray(qwenStatus.models) && qwenStatus.models.some((m) => m && m.ready === true))),
     );
-    if (!(mode === 'first-launch' && (parakeetReady || qwenReady))) {
+    // A setup that goes on keeps the step, so it can be opened again and the numbers stay.
+    if (openStep || !(mode === 'first-launch' && (parakeetReady || qwenReady))) {
       ids.push('transcription');
     }
 
@@ -438,6 +458,7 @@
     evaluateOnboardingStartup,
     isSummaryDeviceCheckPending,
     buildOnboardingCompletionPatch,
+    findOnboardingResumeIndex,
     shouldShowOnboardingCudaStep,
     computeOnboardingSteps,
     buildOnboardingStepAnnouncement,

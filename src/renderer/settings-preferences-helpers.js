@@ -191,6 +191,7 @@
     delete cleaned.desktopDevice;
     delete cleaned.onboardingCompleted;
     delete cleaned.onboardingVersion;
+    delete cleaned.onboardingOpenStep;
     delete cleaned.recordingReminderSeen;
     return {
       ...cleaned,

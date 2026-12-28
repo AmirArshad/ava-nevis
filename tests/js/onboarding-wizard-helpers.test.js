@@ -22,6 +22,7 @@ const {
   buildOnboardingQwenStepView,
   buildOnboardingAddonsStepView,
   buildOnboardingFinishStepView,
+  findOnboardingResumeIndex,
   selectOnboardingSummaryModel,
   resolveOnboardingFocusTrapAction,
   buildOnboardingStepperView,
@@ -203,7 +204,35 @@ test('evaluateOnboardingStartup handles fresh install, upgrade rule, completed v
   assert.deepEqual(buildOnboardingCompletionPatch(), {
     onboardingCompleted: true,
     onboardingVersion: ONBOARDING_VERSION,
+    onboardingOpenStep: '',
   });
+});
+
+test('a first setup that was cut off goes on, unless it was closed or the app was used since', () => {
+  const ready = { status: 'ready', installed: true };
+  const qwenStatus = { ready: true };
+  const aiStatus = { features: { diarization: { status: 'ready' } }, summaryLibrary: { models: [{ installed: true }] } };
+  const start = (settings, extra = {}) => evaluateOnboardingStartup({ settings, parakeetStatus: ready, qwenStatus, aiStatus, ...extra });
+  const open = { onboardingOpenStep: 'settings' };
+  assert.deepEqual([start(open).action, start(open).openStep], ['show-wizard', 'settings']);
+  assert.equal(start({ ...open, onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION }).action, 'none');
+  assert.equal(start({ onboardingOpenStep: 'settings', ...buildOnboardingCompletionPatch() }).action, 'none');
+  for (const used of [start(open, { recordingCount: 1 }), start({ ...open, hasRecordedBefore: true })]) {
+    assert.equal(used.action, 'mark-complete-silently', 'a person who has recorded is an existing user');
+  }
+  // Nothing of v0.5.4 is such a mark, and neither is a damaged one.
+  for (const onboardingOpenStep of [undefined, null, '', 'other', true, 2, ['settings']]) {
+    assert.equal(start({ onboardingOpenStep }).action, 'mark-complete-silently', String(onboardingOpenStep));
+  }
+  assert.equal(start(open, { hasActiveDownload: true }).action, 'none');
+  assert.equal(start(open, { parakeetStatus: { status: 'unknown' } }).action, 'none');
+});
+
+test('setup goes on at the open step, or at the next one that this computer still has', () => {
+  const steps = (openStep) => computeOnboardingSteps({ platform: 'darwin', arch: 'arm64', parakeetStatus: { status: 'ready' }, openStep });
+  const at = (openStep) => { const list = steps(openStep); return list[findOnboardingResumeIndex(list, openStep)].id; };
+  for (const id of ['languages', 'transcription', 'settings', 'addons', 'finish']) assert.equal(at(id), id);
+  assert.equal(at('cuda'), 'transcription', 'the driver was repaired meanwhile');
 });
 
 // ============================================================================
@@ -1182,7 +1211,7 @@ test('openOnboardingWizardAfterDeviceCheck short-circuits before polling when co
   assert.equal(await withMeetings.context.openOnboardingWizardAfterDeviceCheck({ attempts: 60, delayMs: 200 }), false);
   assert.equal(withMeetings.getPollSleeps(), 0);
   assert.equal(withMeetings.opened.length, 0);
-  assert.deepEqual(withMeetings.saved, [{ onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION }]);
+  assert.deepEqual(withMeetings.saved, [buildOnboardingCompletionPatch()]);
 
   // Active AI / Parakeet downloads skip auto-opening
   for (const activeCase of [
