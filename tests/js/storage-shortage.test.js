@@ -173,6 +173,22 @@ test('a failure with enough space says nothing about storage', async (t) => {
   await checkBothWays(t, 'one byte short', { disk: { availableBytes: need - 1 }, capture: {} }, { storageFull: true, audioSafe: true, bytesToFree: 1 });
 });
 
+test('when the mix was made and only the WAV in place of the Opus file did not fit, its size counts', async (t) => {
+  const mix = SECONDS * 192000 + 44;
+  const opus = SAVED - SECONDS * 192000;
+  const half = { 'normalized_mic.f32.part': NORMALIZED, 'normalized_desktop.f32.part': NORMALIZED, 'final.pcm.tmp': mix };
+  const full = (bytesToFree) => ({ storageFull: true, audioSafe: true, bytesToFree });
+  await checkBothWays(t, 'space for the Opus file only', { disk: { availableBytes: opus + 10 }, capture: { half } }, full(mix - opus - 10));
+  await checkBothWays(t, 'one byte short', { disk: { availableBytes: mix - 1 }, capture: { half } }, full(1));
+  await checkBothWays(t, 'space for the WAV too', { disk: { availableBytes: mix }, capture: { half } }, {});
+  // Not even the Opus file fitted, so that is what the next try needs.
+  await checkBothWays(t, 'no space for the Opus file', { disk: { availableBytes: 1000 }, capture: { half } }, full(opus - 44 - 1000));
+  // Something else stopped the save before the file was made.
+  await checkBothWays(t, 'half a mix', {
+    disk: { availableBytes: mix / 2 + opus + 100 }, capture: { half: { ...half, 'final.pcm.tmp': mix / 2 } },
+  }, {});
+});
+
 test('what is not known is neither full nor safe', async (t) => {
   for (const [name, disk] of Object.entries({
     'free space -1': { availableBytes: -1 },

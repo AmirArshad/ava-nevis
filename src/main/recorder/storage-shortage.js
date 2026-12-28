@@ -7,7 +7,7 @@
  * What is not known is neither full nor safe: the failure then says what it says without this.
  */
 
-const { computeBytesToFree } = require('../../main-process/recording-space-helpers');
+const { MIX_BYTES_PER_SECOND, computeBytesToFree } = require('../../main-process/recording-space-helpers');
 
 /** A volume that does not answer must not hold back the message that the recording failed. */
 const LIMIT_MS = 2000;
@@ -18,7 +18,8 @@ const PROFILES = new Set(['windows-v1', 'macos-v1', 'linux-v1']);
 const SAMPLE_BYTES = { '<i2': 2, '<f4': 4 };
 const SEGMENT_NAME = /^(?!.*\.\.)[A-Za-z0-9._-]+\.pcm\.part$/;
 /** The next try writes these anew. The desktop file is only written when that audio goes into the mix. */
-const HALF_FINISHED = ['normalized_mic.f32.part', 'final.pcm.tmp'];
+const MIX = 'final.pcm.tmp';
+const HALF_FINISHED = [MIX, 'normalized_mic.f32.part'];
 const HALF_FINISHED_DESKTOP = 'normalized_desktop.f32.part';
 
 const isCount = (value) => Number.isInteger(value) && value >= 0;
@@ -80,10 +81,14 @@ function createStorageShortage({ fs, path, readDisk }) {
     if (!tracks) return {};
     const overwritten = tracks.saved.length > 1 ? [...HALF_FINISHED, HALF_FINISHED_DESKTOP] : HALF_FINISHED;
     const sizes = await Promise.all(overwritten.map((name) => sizeIfThere(captureDir, name)));
+    const sourceSeconds = tracks.saved.map((track) => track.committedFrames / track.sampleRate);
+    // The mix is as long as the main source, or longer. Resampling can leave out a little.
+    const isMixWhole = sizes[0] > 0 && sizes[0] >= sourceSeconds[0] * MIX_BYTES_PER_SECOND * 0.99;
     const bytesToFree = computeBytesToFree({
       availableBytes,
-      sourceSeconds: tracks.saved.map((track) => track.committedFrames / track.sampleRate),
+      sourceSeconds,
       reusedBytes: sizes.reduce((sum, size) => sum + size, 0),
+      standInBytes: isMixWhole ? sizes[0] : 0,
     });
     if (bytesToFree === null) return {};
     return { storageFull: true, audioSafe: await holdsCommittedAudio(captureDir, tracks.all), bytesToFree };

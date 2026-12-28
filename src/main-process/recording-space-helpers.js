@@ -15,7 +15,8 @@ const OPUS_BYTES_PER_SECOND = 128000 / 8;
 /** Per second of each source, during Stop. */
 const NORMALIZED_BYTES_PER_SECOND = OUTPUT_RATE * 2 * FLOAT_BYTES;
 /** Per second of the recording, during Stop. */
-const SAVED_BYTES_PER_SECOND = OUTPUT_RATE * 2 * INT16_BYTES + OPUS_BYTES_PER_SECOND;
+const MIX_BYTES_PER_SECOND = OUTPUT_RATE * 2 * INT16_BYTES;
+const SAVED_BYTES_PER_SECOND = MIX_BYTES_PER_SECOND + OPUS_BYTES_PER_SECOND;
 
 const CRITICAL_SECONDS = 10 * 60;
 const WARNING_SECONDS = 60 * 60;
@@ -61,14 +62,17 @@ function computeSecondsLeft({ availableBytes, tracks }) {
  * @param {number} availableBytes
  * @param {number[]} sourceSeconds the length of each source that goes into the file
  * @param {number} reusedBytes the half-finished files that the next try overwrites
+ * @param {number} standInBytes the size of the whole mix, when it was made but not saved: there was space for the
+ *   Opus file and still none was made, so the next try needs space for the WAV that stands in for it
  */
-function computeBytesToFree({ availableBytes, sourceSeconds, reusedBytes }) {
+function computeBytesToFree({ availableBytes, sourceSeconds, reusedBytes, standInBytes = 0 }) {
   if (!isAmount(availableBytes) || !isAmount(reusedBytes)) return null;
   if (!Array.isArray(sourceSeconds) || !sourceSeconds.every(isAmount)) return null;
   const needed = sourceSeconds.reduce((sum, seconds) => sum + seconds * NORMALIZED_BYTES_PER_SECOND, 0)
     + Math.max(0, ...sourceSeconds) * SAVED_BYTES_PER_SECOND;
   const missing = Math.ceil(needed - availableBytes - reusedBytes);
-  return missing > 0 ? missing : null;
+  if (missing > 0) return missing;
+  return isAmount(standInBytes) && standInBytes > availableBytes ? Math.ceil(standInBytes - availableBytes) : null;
 }
 
 function levelOfSecondsLeft(secondsLeft) {
@@ -113,6 +117,7 @@ function readTrackRates(value) {
 
 module.exports = {
   CRITICAL_SECONDS,
+  MIX_BYTES_PER_SECOND,
   NORMALIZED_BYTES_PER_SECOND,
   SAVED_BYTES_PER_SECOND,
   WARNING_SECONDS,
