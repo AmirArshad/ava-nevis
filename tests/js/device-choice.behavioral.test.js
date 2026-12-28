@@ -93,6 +93,8 @@ test('a device that is gone or not clear leaves the list empty, says so, and is 
   for (const [inputs, loopbacks, said] of [
     [[mic(0, BUILT_IN), mic(1, 'Webcam')], SPEAKERS, MIC_GONE],
     [[mic(0, USB), mic(1, 'Webcam'), mic(2, USB)], SPEAKERS, MIC_GONE],
+    // The list shows one of several devices with this name.
+    [[mic(0, BUILT_IN), { ...mic(2, USB), shares_name: true }], SPEAKERS, MIC_GONE],
     [[mic(0, BUILT_IN)], [out(8, 'TV')], `${MIC_GONE} ${DESKTOP_GONE}`],
   ]) {
     const page = open({ settings, lists: [list(inputs, loopbacks, { default_input: 0, default_output: 8 }), list(SHIFTED)] });
@@ -158,6 +160,8 @@ test('a start records the device that the list names, also when its number moved
   await page.start();
   assert.deepEqual(page.asked, [null, { refresh: true }]);
   assert.deepEqual(page.checks.map(({ micId }) => micId), ['1', '2'], 'main checks the device that is recorded');
+  // Main and the recorder read the list again. With the name they find the same device in it.
+  assert.deepEqual([page.checks[0].micDevice, page.checks[1].micDevice, page.starts[0].micDevice], [named('1', USB), named('2', USB), named('2', USB)]);
   assert.deepEqual([page.starts.map(({ micId }) => micId), page.shown()[0], page.saved().micId, page.run('recordingState')], [['2'], '2', '2', 'recording']);
 });
 

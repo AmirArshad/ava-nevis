@@ -27,6 +27,7 @@ const LINUX_AUDIO_SESSION_ERROR =
   'Could not reach the Pulse-compatible audio server. Install pipewire-pulse (or PulseAudio), then start or sign back into your user audio session and try again.';
 
 const {
+  buildChosenDevicesArg,
   coerceIntegerDeviceId,
   evaluateSelectedDevices,
   extractDeviceManagerError,
@@ -325,13 +326,15 @@ function createDeviceIpc(deps) {
    * Checks that selected devices exist and are accessible.
    * GRACEFUL: Returns valid=true with warning if check fails, allowing recording to proceed.
    */
-  async function validateSelectedDevices({ micId, loopbackId, captureMode }) {
+  async function validateSelectedDevices({ micId, micDevice, loopbackId, loopbackDevice, captureMode }) {
     const result = await runDeviceManagerEnumeration();
 
     if (result.ok) {
       const checked = evaluateSelectedDevices(result.data, {
         micId,
+        micDevice,
         loopbackId,
+        loopbackDevice,
         platform,
         captureMode,
       });
@@ -485,7 +488,8 @@ function createDeviceIpc(deps) {
 
   /**
    * @param {*} micId Selected microphone id (ignored when `skipMicrophoneCheck`).
-   * @param {{ skipMicrophoneCheck?: boolean }} [options] `skipMicrophoneCheck`
+   * @param {{ skipMicrophoneCheck?: boolean, micDevice?: object }} [options] `micDevice` has the name of the
+   *   microphone, whose number can have moved. `skipMicrophoneCheck`
    *   suppresses the microphone open-test entirely so a capture mode that does
    *   not record the microphone can never raise a macOS privacy prompt, while
    *   still collecting desktop-audio backend diagnostics.
@@ -506,9 +510,10 @@ function createDeviceIpc(deps) {
     }
 
     const integerMicId = coerceIntegerDeviceId(micId);
+    const chosenMicArg = buildChosenDevicesArg({ mic: { id: micId, device: options?.micDevice } });
     const probeKey = skipMicrophoneCheck
       ? 'skip'
-      : (integerMicId != null ? `mic:${integerMicId}` : 'default');
+      : (integerMicId != null ? `mic:${integerMicId}:${chosenMicArg}` : 'default');
     const existingProbe = inFlightMacOSPermissionProbes.get(probeKey);
     if (existingProbe) {
       return existingProbe;
@@ -522,6 +527,7 @@ function createDeviceIpc(deps) {
         extraArgs.push('--skip-microphone-check');
       } else if (integerMicId != null) {
         extraArgs.unshift('--mic-device-id', String(integerMicId));
+        if (chosenMicArg) extraArgs.push('--chosen-devices', chosenMicArg);
       }
       const args = getBackendModuleArgs('check_permissions', extraArgs);
 

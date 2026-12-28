@@ -198,7 +198,7 @@ def test_a_missing_helper_never_counts_as_a_screen_recording_grant(monkeypatch, 
 def test_check_permissions_can_skip_proactive_screen_recording_check(monkeypatch, capsys):
     monkeypatch.setattr(check_permissions_module.platform, 'system', lambda: 'Darwin')
     monkeypatch.setattr(check_permissions_module, 'check_macos_version_compatibility', lambda: (True, '14.0', None))
-    monkeypatch.setattr(check_permissions_module, 'check_microphone_permission', lambda mic_device_id=None: (True, ''))
+    monkeypatch.setattr(check_permissions_module, 'check_microphone_permission', lambda *_args: (True, ''))
     monkeypatch.setattr(
         check_permissions_module,
         'check_desktop_audio_capture_availability',
@@ -461,7 +461,7 @@ def test_desktop_audio_availability_uses_the_swift_helper(monkeypatch):
 def test_check_permissions_main_exits_nonzero_when_desktop_backend_missing(monkeypatch, capsys):
     monkeypatch.setattr(check_permissions_module.platform, 'system', lambda: 'Darwin')
     monkeypatch.setattr(check_permissions_module, 'check_macos_version_compatibility', lambda: (True, '14.0', None))
-    monkeypatch.setattr(check_permissions_module, 'check_microphone_permission', lambda mic_device_id=None: (True, ''))
+    monkeypatch.setattr(check_permissions_module, 'check_microphone_permission', lambda *_args: (True, ''))
     monkeypatch.setattr(
         check_permissions_module,
         'check_desktop_audio_capture_availability',
@@ -481,7 +481,7 @@ def test_check_permissions_main_exits_nonzero_when_desktop_backend_missing(monke
 def test_check_permissions_main_exits_zero_when_all_requirements_pass(monkeypatch, capsys):
     monkeypatch.setattr(check_permissions_module.platform, 'system', lambda: 'Darwin')
     monkeypatch.setattr(check_permissions_module, 'check_macos_version_compatibility', lambda: (True, '14.0', None))
-    monkeypatch.setattr(check_permissions_module, 'check_microphone_permission', lambda mic_device_id=None: (True, ''))
+    monkeypatch.setattr(check_permissions_module, 'check_microphone_permission', lambda *_args: (True, ''))
     monkeypatch.setattr(
         check_permissions_module,
         'check_desktop_audio_capture_availability',

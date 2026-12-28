@@ -22,6 +22,8 @@ const CAPTURE_MODES = new Set([
   'mic-only',
   'desktop-only',
 ]);
+const { buildChosenDevicesArg } = require('../main-process/device-id-helpers');
+
 const DEFAULT_CAPTURE_MODE = 'mic-and-desktop';
 const LATE_DESKTOP_FAILURE_WARNING_CODES = new Set([
   'DESKTOP_RECORDING_FAILED',
@@ -53,10 +55,11 @@ function unrequestedDeviceIdPlaceholder(platform) {
  *
  * A requested source must carry a real, non-empty selection; an unrequested
  * source is replaced by the platform placeholder so its id never reaches the
- * recorder child. Returns `{ micArg, loopbackArg }` on success, or
+ * recorder child. `chosenDevicesArg` has the names of the requested ones, for a recorder whose device list has
+ * moved, or is null. Returns `{ micArg, loopbackArg, chosenDevicesArg }` on success, or
  * `{ error: { code, message } }` for a missing requested selection.
  */
-function resolveRecorderDeviceArgs({ micId, loopbackId, captureMode, platform }) {
+function resolveRecorderDeviceArgs({ micId, micDevice, loopbackId, loopbackDevice, captureMode, platform }) {
   const placeholder = unrequestedDeviceIdPlaceholder(platform);
   const includeMic = captureMode !== 'desktop-only';
   const includeDesktop = captureMode !== 'mic-only';
@@ -83,7 +86,11 @@ function resolveRecorderDeviceArgs({ micId, loopbackId, captureMode, platform })
     };
   }
 
-  return { micArg, loopbackArg };
+  const chosenDevicesArg = platform === 'linux' ? null : buildChosenDevicesArg({
+    ...(includeMic && { mic: { id: micArg, device: micDevice } }),
+    ...(includeDesktop && { desktop: { id: loopbackArg, device: loopbackDevice } }),
+  });
+  return { micArg, loopbackArg, chosenDevicesArg };
 }
 
 const {

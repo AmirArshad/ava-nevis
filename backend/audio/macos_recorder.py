@@ -30,10 +30,12 @@ from .capture_spool_runtime import with_transcription_selection
 from .streaming_post_processor import FinalizationError, finalize_capture
 from .track_rates import track_bytes_per_second
 from .capture_mode import resolve_capture_mode
+from .device_choice import add_chosen_devices_argument, find_chosen_device
 from .mute_gate import RecorderMuteController
 from .macos_capture_spools import MacOSCaptureSpools
 from .macos_capture_state import MacOSCaptureState
 from .source_loss import SourceLoss, with_end_reason
+from .start_failure import StartFailure, cause_field
 from .macos_desktop_diagnostics import (
     build_desktop_diagnostics,
     format_desktop_diagnostics_summary,
@@ -174,10 +176,12 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
         transcription_selection=None,
         audio_only: bool = False,
         hold: CaptureHold = NOT_HELD,
+        chosen_devices=None,  # The names that the IDs had when they were chosen (``device_choice``)
     ):
         """Initialize the macOS recorder."""
         _send_configuring_devices_event()
         self.mic_device_id = mic_device_id
+        self._chosen_mic = (chosen_devices or {}).get("mic")
         self.desktop_device_id = desktop_device_id
         self.output_path = output_path
         self.sample_rate = sample_rate
@@ -366,6 +370,13 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
                 if sd.query_devices is None:
                     raise RuntimeError("sounddevice is not available")
                 devices = sd.query_devices()
+                mic_device_id = find_chosen_device(self.mic_device_id, self._chosen_mic, (
+                    (index, device.get('name', ''), None)
+                    for index, device in enumerate(devices) if device.get('max_input_channels', 0) > 0
+                ))
+                if mic_device_id is None:
+                    raise StartFailure("MIC_NOT_FOUND", "The chosen microphone was not found by its name")
+                self.mic_device_id = mic_device_id
                 if self.mic_device_id < 0 or self.mic_device_id >= len(devices):
                     raise ValueError(
                         f"Microphone device ID {self.mic_device_id} is out of range (0-{len(devices) - 1})"
@@ -385,7 +396,7 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
         except Exception as e:
             message = f"Error querying devices: {e}"
             print(message, file=sys.stderr)
-            _send_error_message("DEVICE_QUERY_FAILED", message)
+            _send_error_message("DEVICE_QUERY_FAILED", message, **cause_field(e))
             self._set_running(False)
             return False
 
@@ -1049,6 +1060,7 @@ def main():
     parser = argparse.ArgumentParser(description="macOS Audio Recorder CLI")
     parser.add_argument("--mic", type=int, required=True, help="Microphone device ID")
     parser.add_argument("--loopback", type=int, required=True, help="Desktop audio device ID (reserved for future use)")
+    add_chosen_devices_argument(parser)
     add_capture_arguments(parser)
 
     args = parser.parse_args()
@@ -1122,6 +1134,7 @@ def main():
             transcription_selection=parse_transcription_selection_argument(args.transcription_selection),
             audio_only=args.audio_only,
             hold=hold,
+            chosen_devices=args.chosen_devices,
         )
 
         # Start recording

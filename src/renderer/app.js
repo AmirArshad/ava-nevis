@@ -241,6 +241,7 @@ const {
   isDesktopCaptureDisabledSelection,
   resolveInitialDeviceSelection,
   resolveInitialDesktopSelection,
+  isPlaceInDeviceList,
 } = window.platformSelectionHelpers;
 const {
   roundedBar,

@@ -742,6 +742,7 @@ test('a Parakeet status check that hangs or fails never blocks Start', async () 
       discardRequestedForStart: false,
       setRecordingState: (next) => { states.push(next); },
       askWaitingRecoveryQuestion: () => {},
+      readStartDevices: () => ({ micId: '0', desktopId: '' }),
       runRecordingPreflightChecks: async () => false,
       addLog: () => {},
       alert: () => {},

@@ -108,6 +108,7 @@ from .track_spool import TrackSpool
 from .streaming_post_processor import FinalizationError, finalize_capture
 from .source_loss import end_without_source, with_end_reason
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE, resolve_capture_mode
+from .device_choice import add_chosen_devices_argument, find_chosen_device
 from .mute_gate import RecorderMuteController
 from .start_failure import StartFailure, cause_field
 
@@ -151,6 +152,7 @@ class AudioRecorder:
         transcription_selection=None,
         audio_only: bool = False,
         hold: CaptureHold = NOT_HELD,
+        chosen_devices=None,
     ):
         """
         Initialize the Windows audio recorder.
@@ -173,10 +175,9 @@ class AudioRecorder:
             capture_mode: One of ``mic-and-desktop``, ``mic-only``,
                 ``desktop-only``. Determines which sources are probed, opened,
                 threaded, spooled, and finalized.
+            chosen_devices: The names that the IDs had when they were chosen (``device_choice``).
         """
         _send_event_message("configuring_devices", "Configuring audio devices...")
-        self.mic_device_id = mic_device_id
-        self.loopback_device_id = loopback_device_id
         self.output_path = output_path
         self.target_sample_rate = sample_rate
         self.target_channels = channels  # Target output channels (always 2 for stereo)
@@ -198,7 +199,11 @@ class AudioRecorder:
         try:
             # Get device info and auto-detect channel counts
             device_count = self.pa.get_device_count()
+            chosen_devices = chosen_devices or {}
             if self.include_mic:
+                mic_device_id = self._find_device(mic_device_id, chosen_devices.get("mic"), loopback=False)
+                if mic_device_id is None:
+                    raise StartFailure("MIC_NOT_FOUND", "The chosen microphone was not found by its name")
                 if mic_device_id < 0 or mic_device_id >= device_count:
                     raise StartFailure(
                         "MIC_NOT_FOUND", f"Microphone device ID {mic_device_id} is out of range (0-{device_count - 1})"
@@ -216,6 +221,10 @@ class AudioRecorder:
                 self.mic_channels = int(mic_info['maxInputChannels'])
 
             if self.include_desktop:
+                loopback_device_id = self._find_device(
+                    loopback_device_id, chosen_devices.get("desktop"), loopback=True)
+                if loopback_device_id is None:
+                    raise StartFailure("DESKTOP_NOT_FOUND", "The chosen desktop audio source was not found by its name")
                 if loopback_device_id < 0 or loopback_device_id >= device_count:
                     raise StartFailure(
                         "DESKTOP_NOT_FOUND", f"Loopback device ID {loopback_device_id} is out of range (0-{device_count - 1})"
@@ -227,6 +236,8 @@ class AudioRecorder:
             self.pa.terminate()
             self.pa = None
             raise
+        self.mic_device_id = mic_device_id
+        self.loopback_device_id = loopback_device_id
 
         if self.include_desktop and loopback_info is not None:
             # COMPATIBILITY FIX: Probe actual working sample rate instead of trusting default
@@ -318,6 +329,21 @@ class AudioRecorder:
 
         # Store original chunk size before any modifications
         self.original_chunk_size = chunk_size
+
+    def _find_device(self, device_id, chosen, *, loopback):
+        """The ID that the chosen device has now, or None (``find_chosen_device``)."""
+        return find_chosen_device(device_id, chosen, self._read_devices(loopback))
+
+    def _read_devices(self, loopback):
+        for index in range(self.pa.get_device_count()):
+            try:
+                info = self.pa.get_device_info_by_index(index)
+                if info.get("maxInputChannels", 0) <= 0 or bool(info.get("isLoopbackDevice", False)) != loopback:
+                    continue
+                host_api = self.pa.get_host_api_info_by_index(info.get("hostApi", 0)).get("name")
+                yield index, info.get("name", "Unknown"), host_api
+            except Exception as error:  # The app's list leaves such a device out too.
+                print(f"Warning: Could not read device {index}: {error}", file=sys.stderr)
 
     def _probe_loopback_sample_rate(self, device_id, device_info):
         """
@@ -1216,6 +1242,7 @@ def main():
     parser = argparse.ArgumentParser(description="Audio Recorder CLI")
     parser.add_argument("--mic", type=int, required=True, help="Microphone device ID")
     parser.add_argument("--loopback", type=int, required=True, help="Loopback device ID")
+    add_chosen_devices_argument(parser)
     add_capture_arguments(parser)
     
     args = parser.parse_args()
@@ -1272,6 +1299,7 @@ def main():
             transcription_selection=parse_transcription_selection_argument(args.transcription_selection),
             audio_only=args.audio_only,
             hold=hold,
+            chosen_devices=args.chosen_devices,
         )
         recorder.start_recording()
         

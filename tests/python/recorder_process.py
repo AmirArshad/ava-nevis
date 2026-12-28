@@ -94,13 +94,15 @@ class RecorderProcess:
     """``places()`` says where the sound of each source belongs.
 
     A held capture opens ``open_after`` seconds after its devices did, however late the command comes.
+    ``devices`` is the list of macOS and Windows, in order: (name, whether it is desktop audio).
+    ``opened_devices()`` says which of them were opened.
     """
 
     def __init__(self, platform, output, *extra, desktop_delay=0.0, failing_writer="", hold_timeout=600.0,
                  wait_for="recording_started", clock_step=0.0, helper_process=False,
                  helper_ready_delay=0.0, mic_seconds=0.0, desktop_seconds=0.0, desktop_end="lost",
                  mic_no_data_seconds=10.0, desktop_pause="0,0", open_after=1.52,
-                 discard="works", encoder="works", unopenable=""):
+                 discard="works", encoder="works", unopenable="", devices=(("fake", False), ("fake", True))):
         # The fake macOS helper is a script that asks the PATH for python3. It gets this interpreter:
         # the one of the system can be missing for a moment while an installer replaces it.
         env = {**os.environ, "PATH": os.pathsep.join([os.path.dirname(sys.executable), os.environ["PATH"]]),
@@ -112,7 +114,8 @@ class RecorderProcess:
                "FAKE_MIC_SECONDS": str(mic_seconds), "FAKE_DESKTOP_SECONDS": str(desktop_seconds),
                "FAKE_DESKTOP_END": desktop_end, "FAKE_MIC_NO_DATA": str(mic_no_data_seconds),
                "FAKE_DESKTOP_PAUSE": desktop_pause, "FAKE_OPEN_AFTER": str(open_after),
-               "FAKE_DISCARD": discard, "FAKE_ENCODER": encoder, "FAKE_UNOPENABLE": unopenable}
+               "FAKE_DISCARD": discard, "FAKE_ENCODER": encoder, "FAKE_UNOPENABLE": unopenable,
+               "FAKE_DEVICES": json.dumps(devices)}
         if helper_process and os.name == "nt":
             pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
         self.platform, self.capture = platform, Path(output).with_suffix(".capture")
@@ -182,6 +185,10 @@ class RecorderProcess:
         first = re.findall(r"FAKE (\d+) Hz came ([\d.]+) after ([\d.]+)", said)
         return float(opened[-1]) if opened else None, {
             int(hz): (float(came), float(after)) for hz, came, after in first}
+
+    def opened_devices(self):
+        """The numbers of the devices that the recorder opened to record from them."""
+        return {int(index) for index in re.findall(r"FAKE opens device (\d+)", "".join(self.stderr))}
 
     def ended(self, hz):
         """How many seconds a source played, once it handed over the last of them, else None."""
@@ -455,8 +462,9 @@ def _install_linux(module, delay):
 
 def _install_macos(module, delay):
     class InputStream:
-        def __init__(self, callback, **_kwargs):
+        def __init__(self, callback, device, **_kwargs):
             self.callback, self.open = callback, True
+            _say(f"opens device {device}")
 
         def __enter__(self):
             _start_tone(MIC_HZ, 0.0, lambda data: self.callback(data, len(data), None, None), lambda: self.open)
@@ -554,8 +562,8 @@ def _install_macos(module, delay):
             if self.player is not None:
                 self.player.join()
 
-    device = {"name": "fake", "max_input_channels": 2}
-    module.sd = types.SimpleNamespace(InputStream=InputStream, query_devices=lambda: [device, device])
+    devices = [{"name": name, "max_input_channels": 2} for name, _desktop in json.loads(os.environ["FAKE_DEVICES"])]
+    module.sd = types.SimpleNamespace(InputStream=InputStream, query_devices=lambda: devices)
     module.SwiftAudioCapture = HelperProcess if os.environ["FAKE_HELPER_PROCESS"] else Helper
     module.SWIFT_CAPTURE_AVAILABLE = True
 
@@ -563,10 +571,11 @@ def _install_macos(module, delay):
 def _install_windows(module, delay):
     """FAKE_DESKTOP_END: "lost" (the stream ends), "silent" (it stays open and calls nobody)."""
     opened = []
+    devices = json.loads(os.environ["FAKE_DEVICES"])
 
     class Stream:
         def __init__(self, index, callback):
-            self.hz = MIC_HZ if index == 0 else DESKTOP_HZ
+            self.hz = DESKTOP_HZ if devices[index][1] else MIC_HZ
             self.callback, self.open = callback, True
 
         def start_stream(self):
@@ -590,14 +599,21 @@ def _install_windows(module, delay):
 
     class PyAudio:
         def get_device_count(self):
-            return 2
+            return len(devices)
 
-        def get_device_info_by_index(self, _index):
-            return {"name": "fake", "maxInputChannels": 2, "defaultSampleRate": RATE}
+        def get_device_info_by_index(self, index):
+            name, desktop = devices[index]
+            return {"name": name, "maxInputChannels": 2, "defaultSampleRate": RATE, "hostApi": 0,
+                    "isLoopbackDevice": desktop}
+
+        def get_host_api_info_by_index(self, _index):
+            return {"name": "Windows WASAPI"}
 
         def open(self, input_device_index, stream_callback=None, **_kwargs):
-            if ("mic", "desktop")[input_device_index] == os.environ["FAKE_UNOPENABLE"]:
+            if ("mic", "desktop")[devices[input_device_index][1]] == os.environ["FAKE_UNOPENABLE"]:
                 raise OSError(-9996, "Invalid input device")
+            if stream_callback is not None:
+                _say(f"opens device {input_device_index}")
             if stream_callback is not None and not opened:
                 opened.append(True)
                 _say(f"opened {CLOCK.now()}")

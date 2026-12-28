@@ -28,6 +28,24 @@ let sessionLostBeforeStarted = null;
 let currentAudioFile = null;
 let currentRecordingDurationSeconds = 0;
 
+/** What the lists show: the IDs, and for an ID that is only a place in the list also the name of the device there. */
+function readStartDevices() {
+  const devices = { micId: micSelect.value, desktopId: desktopSelect.value };
+  if (isPlaceInDeviceList(devices.micId)) devices.micDevice = readShownDevice('mic');
+  if (isPlaceInDeviceList(devices.desktopId)) devices.desktopDevice = readShownDevice('desktop');
+  return devices;
+}
+
+/** The devices of a start as main takes them. */
+function getDeviceRequest(devices) {
+  return {
+    micId: toOpaqueDeviceId(devices.micId),
+    loopbackId: toOpaqueDeviceId(devices.desktopId),
+    ...(devices.micDevice && { micDevice: devices.micDevice }),
+    ...(devices.desktopDevice && { loopbackDevice: devices.desktopDevice }),
+  };
+}
+
 /**
  * Reads the devices again and lets main check them. Main uses one reading for both, so a start does not wait longer
  * for the first; when it is late or fails, the start goes on without it. `devices` then holds what main has checked,
@@ -35,8 +53,7 @@ let currentRecordingDurationSeconds = 0;
  */
 async function askRecordingPreflight(devices, startWasDiscarded) {
   const ask = () => window.electronAPI.runRecordingPreflight({
-    micId: toOpaqueDeviceId(devices.micId),
-    loopbackId: toOpaqueDeviceId(devices.desktopId),
+    ...getDeviceRequest(devices),
     captureMode: devices.captureMode,
   });
   const refreshed = refreshDevicesBeforeStart();
@@ -51,7 +68,7 @@ async function askRecordingPreflight(devices, startWasDiscarded) {
 function takeShownDevices(devices) {
   dropDeviceListOfStart();
   const { micId, desktopId } = devices;
-  Object.assign(devices, { micId: micSelect.value, desktopId: desktopSelect.value });
+  Object.assign(devices, readStartDevices());
   return devices.micId !== micId || devices.desktopId !== desktopId;
 }
 
@@ -280,7 +297,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
   const startAttempt = createStartAttempt();
   const { isCurrentStartAttempt, startWasDiscarded, setIdleIfCurrentStart } = startAttempt;
   /** What is recorded. The lists are locked from here on, and only the checks change it. */
-  const devices = { micId: micSelect.value, desktopId: desktopSelect.value, captureMode };
+  const devices = { ...readStartDevices(), captureMode };
 
   try {
     if (typeof stopMicPreflight === 'function') {
@@ -353,8 +370,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       const cancelCountdown = startCountdown();
       // Answers when the recorder keeps audio, which is at the end of the countdown or later.
       const recordingResult = await window.electronAPI.startRecording({
-        micId: toOpaqueDeviceId(devices.micId),
-        loopbackId: toOpaqueDeviceId(devices.desktopId),
+        ...getDeviceRequest(devices),
         captureMode,
         isFirstRecording: isFirstRecording && attempt === 1, // Only use first-recording timeout on first attempt
         transcriptionSelection: activeRecordingTranscriptionSelection,

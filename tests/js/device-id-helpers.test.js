@@ -14,6 +14,7 @@ const {
 })();
 
 const {
+  buildChosenDevicesArg,
   deviceIdsEqual,
   evaluateSelectedDevices,
   extractDeviceManagerError,
@@ -197,3 +198,34 @@ test('extractDeviceManagerError reads the Python ERROR: line', () => {
   );
 });
 
+
+test('the check before a start takes the device with the chosen name, or none', () => {
+  const mic = (id, name) => ({ id, name, host_api: 'WASAPI' });
+  const chosen = { name: 'USB Mic', hostApi: 'WASAPI' };
+  const check = (inputs, { micId = '1', micDevice = chosen } = {}) => {
+    const { valid, devices } = evaluateSelectedDevices(
+      { input_devices: inputs, loopback_devices: [mic(8, 'TV'), mic(9, 'Speakers')] },
+      { micId, micDevice, loopbackId: '8', loopbackDevice: { name: 'Speakers', hostApi: 'WASAPI' }, platform: 'win32', captureMode: 'mic-and-desktop' },
+    );
+    return [valid, devices.mic?.id, devices.loopback?.id];
+  };
+  assert.deepEqual(check([mic(0, 'Headset'), mic(1, 'Webcam'), mic(2, 'USB Mic')]), [true, 2, 9]);
+  assert.deepEqual(check([mic(1, 'USB Mic'), mic(2, 'USB Mic')]), [true, 1, 9], 'the number still has the name');
+  assert.deepEqual(check([mic(0, 'Headset'), mic(1, 'Webcam')]), [false, undefined, 9]);
+  assert.deepEqual(check([mic(0, 'USB Mic'), mic(1, 'Webcam'), mic(2, 'USB Mic')]), [false, undefined, 9]);
+  assert.deepEqual(check([mic(1, 'Webcam')], { micDevice: null }), [true, 1, 9], 'without a name the number is all there is');
+});
+
+test('the names for a Python process are plain ASCII that gives the same names back, and only for a number', () => {
+  const name = 'Größe "麦克风" 😀 \\ \u0000\ud800';
+  const arg = buildChosenDevicesArg({
+    mic: { id: '3', device: { id: '3', name, hostApi: 'MME' } },
+    desktop: { id: 'pulse-monitor:3', device: { name: 'Monitor' } },
+  });
+  assert.match(arg, /^[ -~]+$/);
+  assert.deepEqual(JSON.parse(arg), { mic: { name, hostApi: 'MME' } });
+  for (const device of [undefined, null, {}, { name: '' }, { name: 3 }]) {
+    assert.equal(buildChosenDevicesArg({ mic: { id: '3', device } }), null);
+  }
+  assert.equal(buildChosenDevicesArg({ desktop: { id: '-1', device: { name: 'System Audio' } } }), null);
+});

@@ -99,7 +99,12 @@ list is late, fails, or is empty for a source, the choice stays and the checks d
 has checked. Before the second attempt of a start the list is read again, for up to 5 seconds, with the same rule: a
 device that is gone ends the start. A discarded start drops its list and asks nothing more, and a device that a person
 chooses is newer than any list of a start. The list of the set-up is locked together with the list of the Record card.
-Main and the recorders do not compare names yet.
+
+Main, the macOS permission check and the recorder each read the list again, so they get the names too:
+`run-recording-preflight` and `start-recording` accept `micDevice` and `loopbackDevice`, each `{ name, hostApi }`. The
+page sends them only for an ID that is a place in the list. Without them the ID counts alone, as before. The Python side
+is in `recording.md`, "The chosen devices". On Windows `get-audio-devices` shows one of several devices with the same
+name and marks it `shares_name: true` when another one has the same `host_api`: such a name finds nothing by itself.
 
 Test mic opens the microphone that the list names, also when the system has another default by then, and reads the names
 again once the browser may show them. When it cannot tell that it is that one, it says so and calls none the default.

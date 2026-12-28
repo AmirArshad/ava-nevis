@@ -1159,20 +1159,24 @@ function createPreflightHarness({ permissionCheck } = {}) {
   return { handlers, deviceOptions, permissionCalls };
 }
 
+const MIC = { id: '3', name: 'USB Mic', hostApi: 'Core Audio' };
+
 test('desktop-only preflight skips only the microphone probe, not desktop diagnostics', async () => {
   const { handlers, deviceOptions, permissionCalls } = createPreflightHarness();
 
   await withProcessPlatform('darwin', async () => {
     const result = await handlers['run-recording-preflight'](
       { sender: {} },
-      { micId: 3, loopbackId: -1, captureMode: 'desktop-only' },
+      { micId: 3, micDevice: MIC, loopbackId: -1, captureMode: 'desktop-only' },
     );
     assert.equal(result.canStart, true);
   });
 
   assert.deepEqual(deviceOptions, [{
     micId: 3,
+    micDevice: MIC,
     loopbackId: -1,
+    loopbackDevice: undefined,
     captureMode: 'desktop-only',
   }]);
   // The probe still runs (desktop-audio backend + Screen Recording stay
@@ -1180,7 +1184,7 @@ test('desktop-only preflight skips only the microphone probe, not desktop diagno
   // not even forwarded, so no macOS microphone prompt can appear.
   assert.equal(permissionCalls.length, 1);
   assert.equal(permissionCalls[0].micId, null);
-  assert.deepEqual(permissionCalls[0].options, { skipMicrophoneCheck: true });
+  assert.deepEqual(permissionCalls[0].options, { skipMicrophoneCheck: true, micDevice: MIC });
 });
 
 test('mic-and-desktop and mic-only preflight still open-test the microphone', async () => {
@@ -1189,12 +1193,12 @@ test('mic-and-desktop and mic-only preflight still open-test the microphone', as
     await withProcessPlatform('darwin', async () => {
       await handlers['run-recording-preflight'](
         { sender: {} },
-        { micId: 3, loopbackId: -1, captureMode },
+        { micId: 3, micDevice: MIC, loopbackId: -1, captureMode },
       );
     });
     assert.equal(permissionCalls.length, 1, captureMode);
     assert.equal(permissionCalls[0].micId, 3, captureMode);
-    assert.deepEqual(permissionCalls[0].options, { skipMicrophoneCheck: false }, captureMode);
+    assert.deepEqual(permissionCalls[0].options, { skipMicrophoneCheck: false, micDevice: MIC }, captureMode);
   }
 });
 

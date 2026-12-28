@@ -339,6 +339,24 @@ test('the state is ready for the recorder when it is spawned', async (t) => {
   assert.doesNotThrow(() => h.procs[0].stdin.emit('error', new Error('EPIPE')));
 });
 
+test('the recorder of Windows and macOS gets the names of the devices that it records', async (t) => {
+  const devices = { micId: '3', micDevice: { id: '3', name: 'Größe', hostApi: 'MME' }, loopbackId: '9', loopbackDevice: { id: '9', name: 'TV', hostApi: 'WASAPI' } };
+  for (const [platform, captureMode, names] of [
+    ['win32', 'mic-and-desktop', { mic: { name: 'Größe', hostApi: 'MME' }, desktop: { name: 'TV', hostApi: 'WASAPI' } }],
+    ['darwin', 'mic-only', { mic: { name: 'Größe', hostApi: 'MME' } }],
+    ['linux', 'mic-only', undefined],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(platform, async (t2) => {
+      const h = createStartHarness(t2, { platform });
+      h.start({ ...devices, captureMode });
+      const { args } = h.spawned[0];
+      const at = args.indexOf('--chosen-devices');
+      assert.deepEqual(at < 0 ? undefined : JSON.parse(args[at + 1]), names);
+    });
+  }
+});
+
 test('a recorder without output pipes fails the start, and its error event does not end the app', async (t) => {
   // Node gives such a process when it runs out of file handles. It has no pid and reports EMFILE right after.
   const h = createStartHarness(t, {

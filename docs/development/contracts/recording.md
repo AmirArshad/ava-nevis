@@ -6,6 +6,19 @@ Capture is separate durable mic/desktop spools, mixed only after stop at 48 kHz 
 
 Platform policy is deliberate: Windows emits `audioPath`; macOS/Linux emit `outputPath`; parsing accepts both. A desktop source lost while recording keeps its committed desktop frames on macOS and Linux (see "Lost sources"). The Linux long-lived locked Pulse watch client must never be closed during `source_list`, exact device resolution is required, and post-stop capture-thread exceptions are teardown noise. Desktop-only with no committed desktop frames fails stop with `DESKTOP_ONLY_NO_AUDIO_MESSAGE` and must not save an empty meeting; backends that still deliver silence frames (macOS CoreAudio tap at volume 0) save a quiet file. Preserve recorder temp recovery and never scan `.pcm.tmp` as a meeting.
 
+## The chosen devices
+
+On Windows and macOS `--mic` and `--loopback` are places in a list that moves, and the recorder reads that list again.
+Main sends the names with `--chosen-devices`, JSON in plain ASCII (`buildChosenDevicesArg`), and
+`backend/audio/device_choice.py` compares them before anything is opened: the device at the number counts when it has the
+name; otherwise the only one with that name. On Windows the host API must be the same too, because one microphone is
+listed once for each, and MME cuts its name to 31 characters. With none or several the recorder ends with the cause
+`MIC_NOT_FOUND` or `DESKTOP_NOT_FOUND`, without a capture folder, and the page asks for a choice. Never take another
+device instead. The macOS permission check opens the microphone by the same rule. Without a name the number counts alone.
+Linux IDs are names: that recorder has no such argument.
+
+Known limit: two devices with the same name that change places are not told apart.
+
 ## Recorder stdout control
 
 Recorder **control flow** rides structured **stdout** JSON — `levels`, `event`, `warning`, `error` — parsed line-by-line by `parseRecorderStdoutChunk`. **stderr is diagnostics-only and must never drive startup stages, warnings, errors, or recording-start state.**

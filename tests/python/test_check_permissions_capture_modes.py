@@ -33,7 +33,7 @@ def macos_probes(monkeypatch):
     """Patch every macOS-only probe and record whether the mic was opened."""
     calls = {"microphone": 0, "screen_recording": 0, "desktop_audio": 0}
 
-    def fake_microphone(device_id=None):
+    def fake_microphone(device_id=None, _chosen=None):
         calls["microphone"] += 1
         return True, ""
 
@@ -122,7 +122,7 @@ def test_denied_microphone_still_fails_when_it_is_requested(
     monkeypatch.setattr(
         cp,
         "check_microphone_permission",
-        lambda device_id=None: (False, "No input devices found"),
+        lambda *_args: (False, "No input devices found"),
     )
 
     payload, exit_code = _run_main(

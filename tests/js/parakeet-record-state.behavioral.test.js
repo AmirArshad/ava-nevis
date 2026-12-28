@@ -150,6 +150,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     setRecordingState: (state) => {
       if (state === 'starting') starts.push(context.activeRecordingAudioOnly ? 'audio-only' : 'record');
     },
+    readStartDevices: () => ({ micId: 'mic', desktopId: '' }),
     runRecordingPreflightChecks: async () => false,
   });
   const homeSource = readRendererFile('home-prompts.js');

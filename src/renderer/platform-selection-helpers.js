@@ -103,7 +103,8 @@
 
   /**
    * The ID that a chosen device has in this list, or ''. An ID that is only a place counts when the device there
-   * still has the name; otherwise the one device with that name. Two of them are not told apart by a guess.
+   * still has the name; otherwise the one device with that name. Two of them are not told apart by a guess, also
+   * when the list shows only one of them (`shares_name`).
    * Without a saved name the ID is all there is.
    */
   function findChosenDeviceId({ savedId, savedDevice, devices }) {
@@ -113,7 +114,7 @@
       && (!savedDevice.hostApi || String(device?.host_api ?? '') === savedDevice.hostApi);
     if (atId && isSame(atId)) return toOpaqueDeviceId(atId.id);
     const sameName = devices.filter(isSame);
-    return sameName.length === 1 ? toOpaqueDeviceId(sameName[0].id) : '';
+    return sameName.length === 1 && !sameName[0].shares_name ? toOpaqueDeviceId(sameName[0].id) : '';
   }
 
   /** `savedDevice` is `{ name, hostApi }` of the device that had `savedId` when it was chosen, or nothing. */
@@ -154,6 +155,8 @@
     toOpaqueDeviceId,
     decorateDesktopDevices,
     isDesktopCaptureDisabledSelection,
+    isPlaceInDeviceList,
+    findChosenDeviceId,
     resolveInitialDeviceSelection,
     resolveInitialDesktopSelection,
   };

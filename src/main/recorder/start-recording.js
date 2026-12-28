@@ -111,7 +111,9 @@ function createStartRecording(context) {
     // source's id is never forwarded to the recorder child.
     const deviceArgs = resolveRecorderDeviceArgs({
       micId: options?.micId,
+      micDevice: options?.micDevice,
       loopbackId: options?.loopbackId,
+      loopbackDevice: options?.loopbackDevice,
       captureMode,
       platform: process.platform,
     });
@@ -252,6 +254,9 @@ function createStartRecording(context) {
       '--capture-mode', captureMode,
       '--output', outputPath,
     ];
+    if (deviceArgs.chosenDevicesArg) {
+      recorderArgs.push('--chosen-devices', deviceArgs.chosenDevicesArg);
+    }
     if (resolvedTranscriptionRequest) {
       recorderArgs.push('--transcription-selection', JSON.stringify(resolvedTranscriptionRequest));
     }

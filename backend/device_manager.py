@@ -9,6 +9,7 @@ Platform-specific implementations:
 import json
 import sys
 import platform
+from collections import Counter
 from typing import Dict, List, Any, Optional
 
 from device_helpers import (
@@ -138,6 +139,7 @@ class DeviceManager:
         seen_inputs = {}
         seen_outputs = {}
         seen_loopbacks = {}
+        recordable = Counter()
 
         device_count = self.pa.get_device_count()
 
@@ -161,6 +163,8 @@ class DeviceManager:
 
                 is_loopback = device_info.get("isLoopbackDevice", False)
 
+                if device_data["channels"] > 0:
+                    recordable[bool(is_loopback), name, device_data["host_api"]] += 1
                 if is_loopback:
                     dedupe_device_by_name(seen_loopbacks, device_data)
                 elif device_info.get("maxInputChannels", 0) > 0:
@@ -179,6 +183,12 @@ class DeviceManager:
         inputs = list(seen_inputs.values())
         if default_mic is not None and default_mic not in inputs:
             inputs.append(default_mic)
+
+        # The list shows one of them, so whoever looks for it by its name must know of the others.
+        for is_loopback, shown in ((False, inputs), (True, seen_loopbacks.values())):
+            for device in shown:
+                if recordable[is_loopback, device["name"], device["host_api"]] > 1:
+                    device["shares_name"] = True
 
         return {
             "input_devices": sort_devices_by_name(inputs),

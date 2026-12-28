@@ -55,9 +55,19 @@ def check_macos_version_compatibility() -> tuple:
         )
 
 
-def check_microphone_permission(mic_device_id: int | None = None) -> tuple[bool, str]:
+def _load_device_choice():
+    try:
+        from audio import device_choice
+    except ImportError:
+        from backend.audio import device_choice
+    return device_choice
+
+
+def check_microphone_permission(mic_device_id: int | None = None, chosen: dict | None = None) -> tuple[bool, str]:
     """
     Check if the app has microphone permission.
+
+    ``chosen`` has the name of the microphone, whose ID can have moved (``audio/device_choice.py``).
 
     Returns:
         Tuple of (has_permission, error_message)
@@ -75,8 +85,12 @@ def check_microphone_permission(mic_device_id: int | None = None) -> tuple[bool,
             return False, "No input devices found (permission may be denied)"
 
         if mic_device_id is not None:
+            found_id = _load_device_choice().find_chosen_device(mic_device_id, chosen, (
+                (index, device.get('name', ''), None)
+                for index, device in enumerate(devices) if device.get('max_input_channels', 0) > 0
+            ))
             try:
-                selected_device = devices[mic_device_id]
+                selected_device = devices[found_id]
             except Exception:
                 # recording-preflight-helpers.js matches this text to tell unplugged from denied.
                 return False, f"Selected microphone device (ID: {mic_device_id}) not found"
@@ -95,7 +109,7 @@ def check_microphone_permission(mic_device_id: int | None = None) -> tuple[bool,
                 # Opening the selected stream verifies the specific TCC/device path
                 # that recording will use, not just that devices can be listed.
                 with sd.InputStream(
-                    device=mic_device_id,
+                    device=found_id,
                     channels=channels,
                     samplerate=sample_rate,
                     blocksize=256,
@@ -176,6 +190,7 @@ def main():
     """
     parser = argparse.ArgumentParser(description="Check macOS recording permissions")
     parser.add_argument("--mic-device-id", type=int, default=None, help="Selected microphone device ID to open-test")
+    _load_device_choice().add_chosen_devices_argument(parser)
     parser.add_argument(
         "--skip-screen-recording-check",
         action="store_true",
@@ -226,7 +241,7 @@ def main():
         mic_granted = None
         mic_error = ""
     else:
-        mic_granted, mic_error = check_microphone_permission(args.mic_device_id)
+        mic_granted, mic_error = check_microphone_permission(args.mic_device_id, args.chosen_devices.get("mic"))
 
     # Check whether the selected macOS runtime can capture desktop audio at all.
     if version_compatible:

@@ -107,7 +107,7 @@ function createRecorderIpc(context) {
       return deferRecordingRecovery();
     });
 
-    ipcMain.handle('run-recording-preflight', async (event, { micId, loopbackId, captureMode } = {}) => {
+    ipcMain.handle('run-recording-preflight', async (event, { micId, micDevice, loopbackId, loopbackDevice, captureMode } = {}) => {
       assertTrustedRendererSender(event);
       const normalizedCaptureMode = normalizeCaptureMode(captureMode);
       if (!normalizedCaptureMode) {
@@ -128,12 +128,12 @@ function createRecorderIpc(context) {
       // whichever source this mode did not request.
       const skipMicrophoneCheck = normalizedCaptureMode === 'desktop-only';
       const [deviceCheck, diskCheck, audioOutputCheck, permissionCheck] = await Promise.all([
-        validateSelectedDevices({ micId, loopbackId, captureMode: normalizedCaptureMode }),
+        validateSelectedDevices({ micId, micDevice, loopbackId, loopbackDevice, captureMode: normalizedCaptureMode }),
         checkDiskSpace(),
         checkAudioOutputSupport(),
         getMacOSPermissionStatus(
           skipMicrophoneCheck ? null : coerceIntegerDeviceId(micId),
-          { skipMicrophoneCheck },
+          { skipMicrophoneCheck, micDevice },
         ),
       ]);
 
