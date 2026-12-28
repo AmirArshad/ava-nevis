@@ -61,6 +61,8 @@ function createModelJobs({
 }) {
   let ending = null;
   const ownRecords = new Set();
+  /** Jobs whose Python is gone while a program of their group did not end. */
+  const hangingGroups = new Set();
 
   /** The mark of a new job: `args` go before every other argument of Python, and `remember` notes the process. */
   function open() {
@@ -120,6 +122,8 @@ function createModelJobs({
 
   /** Ends the job of one record. Returns false when it may still run. */
   async function endJob(id, record) {
+    // The number of a group is not given away while one of its programs lives.
+    if (hangingGroups.has(id)) return !alive(-record.pid);
     let state = await identify(id, record);
     if (state !== 'ours') return state !== 'unknown';
     await end(record.pid, { platform }).catch((error) => {
@@ -128,6 +132,10 @@ function createModelJobs({
     const deadline = Date.now() + endTimeoutMs;
     while (alive(record.pid) || (platform !== 'win32' && alive(-record.pid))) {
       if (Date.now() >= deadline) {
+        if (platform !== 'win32' && alive(-record.pid)) {
+          if (!alive(record.pid)) hangingGroups.add(id);
+          return false;
+        }
         state = await identify(id, record);
         return state === 'gone' || state === 'other';
       }
@@ -145,14 +153,30 @@ function createModelJobs({
       throw error;
     }
     let allEnded = true;
+    let unreadable = null;
     for (const name of names) {
       const id = RECORD_NAME_RE.exec(name)?.[1];
       if (!id || ownRecords.has(id)) continue;
       const filePath = path.join(getDir(), name);
-      const record = readRecord(filePath);
-      if (!record || await endJob(id, record)) fs.rmSync(filePath, { force: true });
-      else allEnded = false;
+      let record;
+      try {
+        record = readRecord(filePath);
+      } catch (error) {
+        unreadable = error; // The others are still looked at.
+        continue;
+      }
+      if (record && !(await endJob(id, record))) {
+        allEnded = false;
+        continue;
+      }
+      try {
+        fs.rmSync(filePath, { force: true });
+      } catch (error) {
+        // A record of an ended process matches nothing the next time either.
+        console.warn('Could not delete the note of an ended model job:', error?.code || error);
+      }
     }
+    if (unreadable) throw unreadable;
     if (!allEnded) throw stillRunningError();
   }
 

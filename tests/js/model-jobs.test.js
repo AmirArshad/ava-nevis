@@ -186,6 +186,38 @@ for (const [name, options, ended] of [
   });
 }
 
+test('no model starts while a program of the old job hangs after its Python is gone', async (t) => {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  fs.writeFileSync(path.join(dir, `${ID}.json`), JSON.stringify(RECORD));
+  t.mock.method(console, 'warn', () => {});
+  const running = new Set([RECORD.pid, -RECORD.pid]);
+  const jobs = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20, alive: (pid) => running.has(pid), end: async (pid) => { running.delete(pid); }, readCommand: async () => OURS,
+  });
+  for (let i = 0; i < 2; i += 1) await assert.rejects(jobs.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  running.clear();
+  await jobs.endLeftovers();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('a note that cannot be deleted blocks nothing, and one that cannot be read hides no other job', async (t) => {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  const ids = [ID, randomUUID()].sort();
+  for (const id of ids) fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(RECORD));
+  t.mock.method(console, 'warn', () => {});
+  const denied = () => { throw Object.assign(new Error('denied'), { code: 'EPERM' }); };
+  const ended = [];
+  const start = (files) => createModelJobs({
+    fs: { ...fs, ...files }, path, getDir: () => dir, platform: 'linux', endTimeoutMs: 20,
+    alive: (pid) => pid > 0 && ended.length === 0, end: async (pid) => { ended.push(pid); },
+    readCommand: async () => `python -X avanevis_job=${ids[1]}:12`,
+  });
+  const readFileSync = (file, ...rest) => (path.basename(file).startsWith(ids[0]) ? denied() : fs.readFileSync(file, ...rest));
+  await assert.rejects(start({ readFileSync }).endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  assert.deepEqual(ended, [RECORD.pid]);
+  await start({ rmSync: denied }).endLeftovers();
+});
+
 test('the real speech engine job ends with the program it runs when the app is killed', {
   skip: WINDOWS && 'a script cannot stand in for the program on Windows',
 }, async (t) => {
