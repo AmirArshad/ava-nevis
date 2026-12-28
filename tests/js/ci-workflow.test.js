@@ -83,6 +83,40 @@ test('no push replaces another one that waits, and a newer push to a pull reques
   assert.notEqual(run('pull_request', 'refs/pull/8/merge', 'd4').group, older.group);
 });
 
+test("macOS jobs use the owner's Mac only for the commit it is offered for, and never for a fork or a rerun", () => {
+  const sha = 'a1'.repeat(20);
+  const offer = `${sha}-0123456789abcdef`;
+  const push = { run_attempt: 1, sha, event: {} };
+  const pullRequest = (fork, head = sha) => (
+    { run_attempt: 1, sha: 'f0'.repeat(20), event: { pull_request: { head: { sha: head, repo: { fork } } } } }
+  );
+  const runner = (text, github, MAC_RUNNER_OFFER, matrix = {}) => evaluateWorkflowText(
+    // GitHub reads a missing property of a missing object as empty, and an empty value as ''.
+    text.replaceAll('.pull_request.head', '.pull_request?.head'),
+    { github, matrix, vars: { MAC_RUNNER_OFFER }, startsWith: (value, start) => (value ?? '').startsWith(start) },
+  );
+  for (const [id, hosted] of [['test-backend-macos', 'macos-15'], ['package-macos', 'macos-26']]) {
+    const text = ci.jobs[id]['runs-on'];
+    assert.equal(runner(text, push, offer), offer);
+    assert.equal(runner(text, pullRequest(false), offer), offer);
+    for (const [github, value] of [
+      [push, undefined],
+      [push, 'none'],
+      [{ ...push, run_attempt: 2 }, offer],
+      [{ ...push, sha: 'b2'.repeat(20) }, offer],
+      [pullRequest(true), offer],
+      [pullRequest(false, 'b2'.repeat(20)), offer],
+    ]) assert.equal(runner(text, github, value), hosted, `${id}: ${JSON.stringify([github, value])}`);
+  }
+  const build = release.jobs['build-installer'];
+  for (const matrix of build.strategy.matrix.include) {
+    const text = build['runs-on'];
+    assert.equal(runner(text, push, offer, matrix), matrix.os === 'macOS' ? offer : matrix.runner);
+    assert.equal(runner(text, push, 'none', matrix), matrix.runner);
+    assert.equal(runner(text, { ...push, run_attempt: 2 }, offer, matrix), matrix.runner);
+  }
+});
+
 test('every job has a timeout so a hang ends long before the six-hour default', () => {
   for (const [name, workflow] of Object.entries({ ci, release })) {
     for (const [id, job] of Object.entries(workflow.jobs)) {

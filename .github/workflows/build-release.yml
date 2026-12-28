@@ -74,7 +74,8 @@ jobs:
 
   build-installer:
     name: Build ${{ matrix.os }} Installer
-    runs-on: ${{ matrix.runner }}
+    # macOS: the owner's Mac, when it is offered for exactly this commit and this is the first attempt.
+    runs-on: ${{ matrix.os == 'macOS' && github.run_attempt == 1 && startsWith(vars.MAC_RUNNER_OFFER, github.sha) && vars.MAC_RUNNER_OFFER || matrix.runner }}
     timeout-minutes: 150
     needs: verify-speakrs-release-artifacts
     env:

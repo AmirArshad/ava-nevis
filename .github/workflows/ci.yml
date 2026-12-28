@@ -210,7 +210,10 @@ jobs:
     name: Test Python Backend (macOS)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
-    runs-on: macos-15  # Apple Silicon runner. Tests only; macos-26 often has no free runner.
+    # The owner's Mac, when it is offered for exactly this commit and this is the first attempt.
+    # Otherwise, and always for a fork or a rerun, a Mac of GitHub.
+    # Apple Silicon. Tests only; macos-26 often has no free runner.
+    runs-on: ${{ github.run_attempt == 1 && !github.event.pull_request.head.repo.fork && startsWith(vars.MAC_RUNNER_OFFER, github.event.pull_request.head.sha || github.sha) && vars.MAC_RUNNER_OFFER || 'macos-15' }}
     timeout-minutes: 45
     env:
       AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
@@ -307,7 +310,9 @@ jobs:
     name: Build & Verify Packaged App (macOS)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.macos_packaging == 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
-    runs-on: macos-26  # Apple Silicon runner
+    # The owner's Mac, when it is offered for exactly this commit and this is the first attempt.
+    # Otherwise, and always for a fork or a rerun, a Mac of GitHub.
+    runs-on: ${{ github.run_attempt == 1 && !github.event.pull_request.head.repo.fork && startsWith(vars.MAC_RUNNER_OFFER, github.event.pull_request.head.sha || github.sha) && vars.MAC_RUNNER_OFFER || 'macos-26' }}
     timeout-minutes: 90
     env:
       AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
