@@ -836,7 +836,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **The weekly download check and the [hosting page](docs/development/MODEL_HOSTING.md) cover the Core ML copy** that the iPhone and iPad app uses. Done `2026-12-26`: `2f1f4c0f`, `267abb6f`, `50cf9139`.
 - [x] **Exact size, source and licence before every download.** Done `2026-12-26`: from `fc01a474` to `ae1871aa`. Every size counts in thousands; memory stays in 1,024.
 - [x] **Licences of the Summaries & Chat models and runtime.** Done `2026-12-26`: `cf105e28`. Each model and runtime archive states its own licence, and the page shows it.
-- [ ] **Sizes:** "needs … free" figures round to the nearest, and three disk warnings before a recording count in 1,024.
+- [x] **Sizes:** "needs … free" figures round to the nearest, and three disk warnings before a recording count in 1,024. The warnings were done before (`d10b6582`). Done `2026-12-28`: one way to write a size everywhere, so one download has one number; free space that is needed rounds up, free space that is there rounds down.
 - [ ] **Owed for the downloads,** in each packaged app: the host of our copy blocked on a real set-up reaches the original, and offline gives one sentence; a computer with IPv6 off; the facts of a download on macOS and Linux.
 
 ### v0.6.1 — Storage location and Import/Restore

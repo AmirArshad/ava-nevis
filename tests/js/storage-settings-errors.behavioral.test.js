@@ -241,14 +241,14 @@ test('sizes that could not be read say so, and a later good reading takes the se
 
   fail = false;
   await view.page.refreshStorageUsage();
-  assert.equal(texts().at(-1), '3.0 KB');
+  assert.equal(texts().at(-1), '3 KB');
   assert.equal(texts().includes('Could not be read'), false);
   assert.deepEqual([view.statusText(), view.statusDetails(), view.byId('storage-action-status').hidden], ['', '', true]);
 
   // A failure after that keeps the sizes from before.
   fail = true;
   await view.page.refreshStorageUsage();
-  assert.equal(texts().at(-1), '3.0 KB');
+  assert.equal(texts().at(-1), '3 KB');
   assert.equal(view.statusText(), 'Could not calculate storage usage. Try again.');
 });
 
@@ -272,7 +272,7 @@ test('the total says when Recently Deleted is missing in it', async () => {
     listRecentlyDeleted: async () => ({ success: false, code: 'RECENTLY_DELETED_UNAVAILABLE', message: 'x' }),
   });
   await view.page.refreshStorageUsage();
-  assert.equal(view.byId('storage-usage-total').textContent, '3.0 KB without Recently Deleted');
+  assert.equal(view.byId('storage-usage-total').textContent, '3 KB without Recently Deleted');
 });
 
 test('the keyboard stays in the export window: on Cancel export while it runs, on Export after a failure', async () => {

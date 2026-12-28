@@ -23,19 +23,9 @@
   }
 
   function formatUpdateBytes(bytes) {
-    const num = Number(bytes);
-    if (!Number.isFinite(num) || num <= 0) {
-      return '0 B';
-    }
-    // A number that rounds to 1,000 is one of the next unit: 999,999 bytes are 1.0 MB.
-    const units = [['B', 0], ['KB', 0], ['MB', 1], ['GB', 1]];
-    let size = num;
-    let unit = 0;
-    while (unit < units.length - 1 && Number(size.toFixed(units[unit][1])) >= 1000) {
-      size /= 1000;
-      unit += 1;
-    }
-    return `${size.toFixed(units[unit][1])} ${units[unit][0]}`;
+    // Read when used: on the page the formatters load after this file.
+    const { formatCompactBytesForProgress } = root.formatters || require('./formatters');
+    return formatCompactBytesForProgress(bytes);
   }
 
   function formatUpdateSpeed(bytesPerSecond) {

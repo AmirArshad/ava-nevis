@@ -477,7 +477,7 @@ test('the preview states the free disk space the upgrade needs before it can sta
   const input = withSpace(2000 * MB);
   const plan = buildCudaMigrationPlan(input, format);
   const view = buildCudaMigrationCardView({ detection: detectCudaMigrationState(input), plan });
-  assert.equal(view.preview.downloadTotal, 'Total download: up to 1.57 GB (1,570,000,000 bytes). Requires about 3200 MB free disk space.');
+  assert.equal(view.preview.downloadTotal, 'Total download: up to 1.57 GB (1,570,000,000 bytes). Requires about 3.36 GB free disk space.');
   assert.notEqual(getCudaMigrationPlanSignature(plan), getCudaMigrationPlanSignature(buildCudaMigrationPlan(withSpace(2100 * MB), format)));
   // Unknown needs are left out rather than shown as zero.
   assert.equal(buildCudaMigrationPlan(makeDirectInput(), format).requiredFreeLabel, '');

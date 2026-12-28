@@ -8,6 +8,7 @@
       require('./transcription-engine-helpers'),
       require('./cuda-migration-helpers'),
       require('./app-repair-helpers'),
+      require('./formatters'),
     );
     return;
   }
@@ -19,6 +20,7 @@
     root.transcriptionEngineHelpers,
     root.cudaMigrationHelpers,
     root.appRepairHelpers,
+    root.formatters,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildOnboardingWizardStepHelpers(
   recordBannerHelpers,
@@ -27,6 +29,7 @@
   transcriptionEngineHelpers,
   cudaMigrationHelpers,
   appRepairHelpers,
+  formatters,
 ) {
   'use strict';
 
@@ -53,20 +56,8 @@
     { value: 'desktop-only', label: 'Desktop audio only' },
   ]);
 
-  function fallbackFormatBytes(bytes) {
-    const value = Number(bytes);
-    if (!Number.isFinite(value) || value <= 0) return '0 B';
-    const kb = 1000;
-    const mb = kb * 1000;
-    const gb = mb * 1000;
-    if (value < kb) return `${Math.round(value)} B`;
-    if (value < mb) return `${Math.round(value / kb)} KB`;
-    if (value < gb) return `${Math.round(value / mb)} MB`;
-    return `${(value / gb).toFixed(1)} GB`;
-  }
-
   function resolveFormatBytes(fn) {
-    return typeof fn === 'function' ? fn : fallbackFormatBytes;
+    return typeof fn === 'function' ? fn : formatters.formatBytes;
   }
 
   function compareDriverVersions(versionA, versionB) {
@@ -532,7 +523,7 @@
     const freeSpaceNote = (adapter) => {
       const requiredBytes = positiveBytes(adapter && adapter.requiredFreeBytes)
         ?? (adapter && adapter.adapterId === sourceStatus.adapterId ? positiveBytes(sourceStatus.requiredFreeBytes) : null);
-      return requiredBytes ? `Needs about ${fmt(requiredBytes)} of free disk space.` : '';
+      return requiredBytes ? `Needs about ${formatters.formatBytesRoundedUp(requiredBytes)} of free disk space.` : '';
     };
     const statusBadge = isReady
       ? 'Ready'
@@ -778,7 +769,7 @@
 
     const deviceLabel = settingsView ? settingsView.deviceLabel : 'processor (CPU)';
     const requiredFreeNote = chosenModel && chosenModel.requiredFreeBytes
-      ? ` · Needs ${fmt(chosenModel.requiredFreeBytes)} free`
+      ? ` · Needs ${formatters.formatBytesRoundedUp(chosenModel.requiredFreeBytes)} free`
       : '';
     const downloadSummary = isUnsupported || isUnknown
       ? ''
@@ -1108,7 +1099,7 @@
     );
 
     const summaryFreeSpaceNote = selectedModel?.requiredFreeBytes
-      ? `Needs about ${fmt(selectedModel.requiredFreeBytes)} of free disk space. ` : '';
+      ? `Needs about ${formatters.formatBytesRoundedUp(selectedModel.requiredFreeBytes)} of free disk space. ` : '';
     const summaryDownloadNote = `${summaryFreeSpaceNote}Runs on this device.`;
 
     return {

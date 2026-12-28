@@ -1,11 +1,11 @@
 (function initCudaMigrationHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./ai-addon-ui-helpers'), require('./download-facts-helpers'));
+    module.exports = factory(require('./ai-addon-ui-helpers'), require('./download-facts-helpers'), require('./formatters'));
     return;
   }
 
-  root.cudaMigrationHelpers = factory(root.aiAddonUiHelpers, root.downloadFactsHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildCudaMigrationHelpers(aiAddonUiHelpers, downloadFactsHelpers) {
+  root.cudaMigrationHelpers = factory(root.aiAddonUiHelpers, root.downloadFactsHelpers, root.formatters);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildCudaMigrationHelpers(aiAddonUiHelpers, downloadFactsHelpers, formatters) {
   'use strict';
 
   const { getIpcErrorMessage, isSetupCancelError } = aiAddonUiHelpers;
@@ -31,21 +31,6 @@
     const numeric = Number(value);
     if (!Number.isFinite(numeric) || numeric <= 0) return null;
     return Math.floor(numeric);
-  }
-
-  function defaultFormatBytes(bytes) {
-    const value = Number(bytes);
-    if (!Number.isFinite(value) || value < 0) return '';
-    if (value === 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let size = value;
-    let unitIndex = 0;
-    while (size >= 1000 && unitIndex < units.length - 1) {
-      size /= 1000;
-      unitIndex += 1;
-    }
-    const decimals = unitIndex >= 2 && size < 10 ? 1 : (unitIndex >= 3 ? 2 : 0);
-    return `${size.toFixed(decimals)} ${units[unitIndex]}`;
   }
 
   function isSummaryRepairBlockedOnlyByLoadedModel(repairFit, loadedModelState) {
@@ -454,7 +439,7 @@
     const detection = (detectionInput && typeof detectionInput === 'object' && Object.prototype.hasOwnProperty.call(detectionInput, 'mode'))
       ? detectionInput
       : detectCudaMigrationState(detectionInput || {});
-    const fmtBytes = typeof options.formatBytes === 'function' ? options.formatBytes : defaultFormatBytes;
+    const fmtBytes = typeof options.formatBytes === 'function' ? options.formatBytes : formatters.formatBytes;
 
     const emptyPlan = {
       visible: Boolean(detection.visible),
@@ -598,7 +583,7 @@
     const removalSize = summarizeSizes(removals, fmtBytes, 'unknown');
     const downloadSize = summarizeDownloads(downloads);
     // Old runtimes stay until their replacement works, so the steps' needs add up.
-    const freeSpace = summarizeSizes(downloads.map((item) => ({ bytes: item.requiredFreeBytes })), fmtBytes, '');
+    const freeSpace = summarizeSizes(downloads.map((item) => ({ bytes: item.requiredFreeBytes })), formatters.formatBytesRoundedUp, '');
 
     const notes = [
       'Any loaded model is unloaded first. Steps then run one at a time.',

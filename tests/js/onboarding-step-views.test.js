@@ -112,7 +112,7 @@ test('the transcription step describes each variant, its size and what is downlo
   assert.equal(macView({ adapterId: 'mlx-1', device: 'mps', downloadFacts: CPU.downloadFacts }).downloadFacts, CPU.downloadFacts);
   assert.equal(macView({ adapterId: 'mlx-1', device: 'metal' }).downloadFacts, null);
   assert.equal(transcriptionView({ status: 'not-installed', adapterId: 'saved-1', requiredFreeBytes: 50, availableAdapters: [] }).downloadSummary,
-    'Needs about 50 bytes of free disk space.');
+    'Needs about 50 B of free disk space.');
 });
 
 test('the transcription step explains why the GPU is not offered', () => {
@@ -227,7 +227,7 @@ test('the add-ons step names the model, its download and what the setup button d
     [null, '', 'Set up Summaries & Chat', true, 'Runs on this device.']);
   assert.match(addonsView({ models: [], isStoreBuild: true }).summary.downloadNote, /^Runs/);
   assert.equal(addonsView({ models: [{ ...MODEL, storageFit: { ok: true, requiredBytes: 900 } }] }).summary.downloadNote,
-    'Needs about 900 bytes of free disk space. Runs on this device.');
+    'Needs about 900 B of free disk space. Runs on this device.');
 
   const installed = { ...MODEL, installed: true, setupComplete: true, status: 'ready' };
   const second = { ...installed, modelId: 'm2', modelName: 'Model Two' };

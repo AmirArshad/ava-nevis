@@ -106,7 +106,7 @@ function summaryDownloadConfirmation(model, library) {
     isRepairAction ? `Repair ${model.modelName}?` : `Download ${model.modelName}?`,
     '',
     ...summaryDownloadSizeLines(model.downloadFacts, isStoreBuild),
-    `Peak free space needed: ${size(required)} (Available: ${size(available)})`,
+    `Peak free space needed: ${required == null ? 'unknown' : window.formatters.formatBytesRoundedUp(required)} (Available: ${size(available)})`,
     shortfall ? `Free another ${window.formatters.formatBytesRoundedUp(shortfall)} before setup.` : '',
     '',
     'Summaries & Chat run on this device. Your recordings stay on this device.',
@@ -761,7 +761,7 @@ function createSummaryDeviceCheckLine(checked, activeStorageFit) {
   if (activeStorageFit) {
     storage = storageFit.requiredBytes === 0
       ? 'Setup needs no additional disk space'
-      : `Storage — ${measuredDisk(storageFit.availableBytes)} available, ${measuredDisk(storageFit.requiredBytes)} needed for setup`;
+      : `Storage — ${measuredDisk(storageFit.availableBytes)} available, ${storageFit.requiredBytes == null ? 'unknown' : window.formatters.formatBytesRoundedUp(storageFit.requiredBytes)} needed for setup`;
   }
   const deviceDetailsEl = document.createElement('p');
   deviceDetailsEl.className = 'setting-description summary-library-model-device';

@@ -182,14 +182,14 @@ test('formatStorageBytes formats bytes across units accurately', () => {
   assert.equal(formatStorageBytes(-10), '0 B');
   assert.equal(formatStorageBytes(Number.NaN), '0 B');
   assert.equal(formatStorageBytes(512), '512 B');
-  assert.equal(formatStorageBytes(Math.round(12.4 * 1000)), '12.4 KB');
+  assert.equal(formatStorageBytes(Math.round(12.4 * 1000)), '12 KB');
   assert.equal(formatStorageBytes(Math.round(340.2 * 1000 * 1000)), '340.2 MB');
   assert.equal(formatStorageBytes(Math.round(2.15 * 1000 * 1000 * 1000)), '2.15 GB');
-  assert.equal(formatStorageBytes(1024 * 1024), '1.0 MB');
+  assert.equal(formatStorageBytes(1024 * 1024), '1 MB');
   assert.equal(formatStorageBytes(1024 ** 3), '1.07 GB');
   // A number that rounds to 1,000 belongs to the next unit.
   assert.deepEqual([999, 999.6, 1000, 999_949, 999_999, 999_949_999, 999_999_999, 999_994_999_999, 999_999_999_999, 5e15].map(formatStorageBytes),
-    ['999 B', '1.0 KB', '1.0 KB', '999.9 KB', '1.0 MB', '999.9 MB', '1.00 GB', '999.99 GB', '1.00 TB', '5000.00 TB']);
+    ['999 B', '1 KB', '1 KB', '1 MB', '1 MB', '999.9 MB', '1 GB', '999.99 GB', '1 TB', '5000 TB']);
 });
 
 test('buildStorageBreakdownRows builds structured display rows for all categories', () => {
@@ -205,10 +205,10 @@ test('buildStorageBreakdownRows builds structured display rows for all categorie
   assert.deepEqual(
     rows.map((r) => [r.id, r.label, r.formattedBytes]),
     [
-      ['recordings', 'Recordings', '50.0 MB'],
-      ['chat', 'Chat history', '24.0 KB'],
-      ['searchIndex', 'Search index', '512.0 KB'],
-      ['aiModels', 'AI models & runtimes', '2.00 GB'],
+      ['recordings', 'Recordings', '50 MB'],
+      ['chat', 'Chat history', '24 KB'],
+      ['searchIndex', 'Search index', '512 KB'],
+      ['aiModels', 'AI models & runtimes', '2 GB'],
       ['transientCaches', 'Transient caches', '0 B'],
     ],
   );
@@ -227,7 +227,7 @@ test('buildRetiredWhisperCacheRows lists only exact retired Whisper repo folders
     ],
   });
   assert.deepEqual(rows.map((row) => [row.id, row.label, row.formattedBytes]), [
-    ['models--Systran--faster-whisper-small', 'Whisper small (Systran)', '484.0 MB'],
+    ['models--Systran--faster-whisper-small', 'Whisper small (Systran)', '484 MB'],
     ['models--guillaumekln--faster-whisper-large-v3', 'Whisper large-v3 (guillaumekln)', '0 B'],
   ]);
 });

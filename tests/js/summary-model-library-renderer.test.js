@@ -580,7 +580,7 @@ test('rerender after device check reflects live storageFit and confirmation fall
   assert.ok(elements.some((el) => /Last device check ·.*Setup needs no additional disk space/.test(el.textContent)));
   assert.equal(elements.some((el) => /Free 10 B\./.test(el.textContent)), false);
   const confirmText = ctx.summaryDownloadConfirmation(installedModel, { availableBytes: 50 });
-  assert.match(confirmText, /Peak free space needed: 0 B \(Available: 50 B\)/);
+  assert.match(confirmText, /Peak free space needed: 0 MB \(Available: 50 B\)/);
 });
 
 test('usableSummaryModels retains ready model blocked only by loaded Chat model while rejecting total VRAM shortfall', () => {

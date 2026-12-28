@@ -94,15 +94,15 @@ test('formatBytes formats decimal byte sizes and formatMemoryBytes keeps binary 
   assert.equal(formatBytes(0), '0 MB');
   assert.equal(formatBytes(1000), '1 KB');
   assert.equal(formatBytes(1000000), '1 MB');
-  assert.equal(formatBytes(1048576), '1.05 MB');
+  assert.equal(formatBytes(1048576), '1 MB');
   assert.equal(formatBytes(5 * 1000 * 1000), '5 MB');
-  assert.equal(formatBytes(1000 ** 3), '1.0 GB');
-  assert.equal(formatBytes(1024 ** 3), '1.1 GB');
+  assert.equal(formatBytes(1000 ** 3), '1 GB');
+  assert.equal(formatBytes(1024 ** 3), '1.07 GB');
   assert.equal(formatMemoryBytes(8 * 1024 ** 3), '8.0 GB');
   assert.equal(formatMemoryBytes(16 * 1024 ** 3), '16.0 GB');
 });
 
-test('formatBytesRoundedUp never names less than the shortfall in either base', () => {
+test('formatBytesRoundedUp never names less than the shortfall ', () => {
   const base = formatBytes(1000) === '1 KB' ? 1000 : 1024;
   const parse = (label) => {
     const [, amount, unit] = label.match(/^(\d+(?:\.\d+)?)\s+(B|KB|MB|GB|TB)$/);
@@ -118,11 +118,26 @@ test('formatBytesRoundedUp never names less than the shortfall in either base', 
     9.96e9,
     23.4e9,
     23.4e9 + 1,
+    5_004_999_999,
+    999_950_001,
     1024 ** 3 + 1,
     1000 ** 3 + 1,
   ]) {
     const shown = formatBytesRoundedUp(shortfall);
     assert.ok(parse(shown) >= shortfall, `${shortfall} rounded to ${shown}, which is too small for base ${base}`);
+  }
+});
+
+test('one download has the same number in its facts, its progress, the downloads list and the storage list', () => {
+  const { formatDownloadSize } = require('../../src/renderer/download-facts-helpers');
+  const { formatTransferStats } = require('../../src/renderer/ai-addon-ui-helpers');
+  const { formatStorageBytes } = require('../../src/renderer/settings-preferences-helpers');
+  const { formatUpdateBytes } = require('../../src/renderer/update-notification-helpers');
+  const { formatParakeetTransferStats } = require('../../src/renderer/transcription-engine-helpers');
+  for (const [bytes, text] of [[670_619_803, '670.6 MB'], [1_006_809_760, '1.01 GB'], [999_960_000, '1 GB'], [8_190_000, '8.2 MB']]) {
+    assert.deepEqual([formatBytes, formatDownloadSize, formatStorageBytes, formatUpdateBytes].map((format) => format(bytes)), Array(4).fill(text));
+    const stats = { downloadedBytes: 0, totalBytes: bytes };
+    assert.deepEqual([formatTransferStats(stats), formatParakeetTransferStats?.(stats) ?? `0 B / ${text}`], Array(2).fill(`0 B / ${text}`));
   }
 });
 
@@ -154,7 +169,7 @@ test('formatAiAddonProgressText surfaces speed and ETA when provided', () => {
       etaSeconds: 27,
       percent: 30,
     }),
-    'Downloading model · 149 MB / 503 MB · 13.0 MB/s · 27s left (30%)',
+    'Downloading model · 148.9 MB / 503.3 MB · 13.0 MB/s · 27s left (30%)',
   );
   assert.equal(
     formatAiAddonProgressText({
@@ -162,7 +177,7 @@ test('formatAiAddonProgressText surfaces speed and ETA when provided', () => {
       downloadedBytes: 142 * MB,
       speedBytesPerSec: 12.4 * MB,
     }),
-    'Downloading model · 149 MB · 13.0 MB/s',
+    'Downloading model · 148.9 MB · 13.0 MB/s',
   );
 });
 

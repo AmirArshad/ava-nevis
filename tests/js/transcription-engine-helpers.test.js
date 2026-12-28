@@ -160,7 +160,7 @@ test('download, verification, validation wait, validation, and removal expose th
   const { buildParakeetSettingsView } = requireHelpers();
   const cases = [
     [{ phase: 'downloading' }, 'downloading', null, 'Downloading Parakeet v3 model and runtime…'],
-    [{ phase: 'downloading', downloadedBytes: 0, totalBytes: 100 }, 'downloading', 0, '0 B of 100 B downloaded (0%)'],
+    [{ phase: 'downloading', downloadedBytes: 0, totalBytes: 100 }, 'downloading', 0, '0 MB of 100 B downloaded (0%)'],
     [{ phase: 'downloading', downloadedBytes: 25, totalBytes: 100 }, 'downloading', 25, '25 B of 100 B downloaded (25%)'],
     [{ phase: 'verifying', downloadedBytes: 100, totalBytes: 100 }, 'verifying', null, null],
     [{ phase: 'waiting-for-validation' }, 'waiting-for-validation', null, null],
@@ -298,7 +298,7 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
     },
   });
   assert.equal(downloading.progressPercent, 30);
-  assert.equal(downloading.progressText, '149 MB / 503 MB · 13.0 MB/s · 27s left (30%)');
+  assert.equal(downloading.progressText, '148.9 MB / 503.3 MB · 13.0 MB/s · 27s left (30%)');
   assert.match(downloading.setupClarityText, /runs on this device/i);
   assert.match(downloading.setupClarityText, /any working Parakeet v3 setup/i);
 

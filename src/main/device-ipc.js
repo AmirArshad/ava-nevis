@@ -40,7 +40,6 @@ const {
  */
 function buildDiskSpaceResult(availableBytes) {
   const freeBytes = Number(availableBytes);
-  const freeGB = freeBytes / (1000 * 1000 * 1000);
   let warning = null;
   let level = null;
   if (freeBytes < DISK_CRITICAL_BYTES) {
@@ -54,7 +53,8 @@ function buildDiskSpaceResult(availableBytes) {
   return {
     success: true,
     availableBytes: freeBytes,
-    availableGB: freeGB.toFixed(2),
+    // Rounded down: a free amount must not read as more than there is.
+    availableGB: (Math.floor(freeBytes / 1e7) / 100).toFixed(2),
     warning,
     level,
   };

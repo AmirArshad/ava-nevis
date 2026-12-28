@@ -29,6 +29,7 @@ const {
   isOnboardingSetupPrimary,
 } = require('../../src/renderer/onboarding-wizard-helpers');
 
+const { formatBytesRoundedUp } = require('../../src/renderer/formatters');
 const formatTestBytes = (bytes) => {
   const value = Number(bytes) || 0;
   if (value >= 1024 ** 3) return `${(value / (1024 ** 3)).toFixed(1)} GB`;
@@ -1366,7 +1367,7 @@ test('a wizard re-run keeps an existing GPU install on its own adapter in every 
       assert.equal(view.canSetup, status !== 'ready', status);
       assert.equal(view.downloadBytes, cuda.downloadBytes, status);
       assert.deepEqual(view.downloadFacts, cuda.downloadFacts || null, status);
-      assert.ok(view.downloadSummary.includes(formatTestBytes(cuda.requiredFreeBytes)), status);
+      assert.ok(view.downloadSummary.includes(formatBytesRoundedUp(cuda.requiredFreeBytes)), status);
       if (status !== 'ready') assert.equal(view.setupOperation, 'repair', status);
     }
   }
@@ -1401,7 +1402,7 @@ test('a new install defaults to CPU, honours a saved or picked GPU, and shows do
     assert.equal(view.selectedAdapterId, adapterId);
     assert.equal(view.setupOperation, 'install');
     assert.deepEqual(view.downloadFacts, adapter.downloadFacts);
-    assert.equal(view.downloadSummary, `Needs about ${formatTestBytes(adapter.requiredFreeBytes)} of free disk space.`);
+    assert.equal(view.downloadSummary, `Needs about ${formatBytesRoundedUp(adapter.requiredFreeBytes)} of free disk space.`);
   };
   assert.notEqual(adapterOf(parakeetStatus, LINUX_CPU_ID).requiredFreeBytes, adapterOf(parakeetStatus, LINUX_CUDA_ID).requiredFreeBytes);
   expectAdapter(build({}), LINUX_CPU_ID);
@@ -1418,8 +1419,8 @@ test('a new install defaults to CPU, honours a saved or picked GPU, and shows do
   const macStatus = getRealParakeetStatus({
     userDataDir: path.join(ROOT, 'node_modules', '.no-such-avanevis-profile'), platform: 'darwin', arch: 'arm64', osRelease: '24.0.0',
   });
-  const mac = buildOnboardingTranscriptionStepView({ platform: 'darwin', arch: 'arm64', parakeetStatus: macStatus, formatBytes: formatTestBytes });
-  assert.ok(mac.downloadSummary.includes(`Needs about ${formatTestBytes(macStatus.availableAdapters[0].requiredFreeBytes)} of free disk space.`), mac.downloadSummary);
+  const mac = buildOnboardingTranscriptionStepView({ platform: 'darwin', arch: 'arm64', parakeetStatus: macStatus, formatBytes: formatBytesRoundedUp });
+  assert.ok(mac.downloadSummary.includes(`Needs about ${formatBytesRoundedUp(macStatus.availableAdapters[0].requiredFreeBytes)} of free disk space.`), mac.downloadSummary);
 });
 
 test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows, never CPU', async () => {

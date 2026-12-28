@@ -11,6 +11,7 @@
 
     // Read when used: in Node it is a module, on the page a script that may load later.
     const downloadFactsHelpers = () => root.downloadFactsHelpers || require('./download-facts-helpers');
+    const formatters = () => root.formatters || require('./formatters');
     const ENGINE_PARAKEET = 'parakeet';
     const ENGINE_QWEN3_ASR = 'qwen3-asr';
     const ENGINE_NAMES = Object.freeze(['whisper', ENGINE_PARAKEET, ENGINE_QWEN3_ASR]);
@@ -564,9 +565,9 @@
       errorModelId = '',
       cancelRequested = false,
       actionBlocked = false,
-      formatBytes = formatBytesFallback,
+      formatBytes = formatters().formatBytes,
     } = {}) {
-      const fmt = typeof formatBytes === 'function' ? formatBytes : formatBytesFallback;
+      const fmt = typeof formatBytes === 'function' ? formatBytes : formatters().formatBytes;
       const sourceStatus = status && typeof status === 'object' ? status : null;
       const isChecking = !sourceStatus || String(sourceStatus.status || '').toLowerCase() === 'checking';
       // A failed status check: nothing is known about the models, so nothing is offered but another check.
@@ -894,7 +895,7 @@
       operation = null,
       progress = null,
       error = null,
-      formatBytes = formatBytesFallback,
+      formatBytes = formatters().formatBytes,
       isStoreBuild = false,
       platform = '',
       arch = '',
@@ -1098,16 +1099,7 @@
       const hasDownloaded = stats && stats.downloadedBytes != null && Number.isFinite(downloaded) && downloaded >= 0;
       const hasTotal = stats && stats.totalBytes != null && Number.isFinite(total) && total > 0;
       if (!hasDownloaded && !hasTotal) return '';
-      const fmtCompact = (value) => {
-        const bytes = Math.max(0, Number(value) || 0);
-        if (bytes < 1000) return `${Math.round(bytes)} B`;
-        if (bytes < 1000 * 1000) return `${Math.round(bytes / 1000)} KB`;
-        if (bytes < 1000 * 1000 * 1000) {
-          const mb = bytes / (1000 * 1000);
-          return mb < 10 ? `${mb.toFixed(1)} MB` : `${Math.round(mb)} MB`;
-        }
-        return `${(bytes / (1000 * 1000 * 1000)).toFixed(2)} GB`;
-      };
+      const fmtCompact = formatters().formatCompactBytesForProgress;
       const parts = [
         hasTotal ? `${fmtCompact(hasDownloaded ? downloaded : 0)} / ${fmtCompact(total)}` : fmtCompact(downloaded),
       ];
@@ -1138,12 +1130,12 @@
       state = 'checking',
       status = null,
       runtimeBundled = false,
-      formatBytes = formatBytesFallback,
+      formatBytes = formatters().formatBytes,
     } = {}) {
       const sourceStatus = status && typeof status === 'object' ? status : {};
       const requiredFreeBytes = resolveParakeetRequiredFreeBytes(sourceStatus);
       const diskNote = requiredFreeBytes != null
-        ? `Requires about ${formatBytes(requiredFreeBytes)} free disk space. `
+        ? `Requires about ${formatters().formatBytesRoundedUp(requiredFreeBytes)} free disk space. `
         : '';
 
       if (ACTIVE_SETUP_STATES.has(state)) {
@@ -1165,7 +1157,7 @@
     function getParakeetDownloadConsentMessage({
       status = null,
       runtimeBundled = false,
-      formatBytes = formatBytesFallback,
+      formatBytes = formatters().formatBytes,
     } = {}) {
       const sourceStatus = status && typeof status === 'object' ? status : {};
       const total = downloadFactsHelpers().formatDownloadTotal(sourceStatus.downloadFacts) || 'size unavailable';
@@ -1185,7 +1177,7 @@
           : `Model and runtime download: ${total}`,
       );
       if (requiredFreeBytes != null) {
-        lines.push(`Free disk space needed: ${formatBytes(requiredFreeBytes)}`);
+        lines.push(`Free disk space needed: ${formatters().formatBytesRoundedUp(requiredFreeBytes)}`);
       }
       if (sourceStatus.legacyV2Installed) {
         lines.push('Parakeet v2 files are removed after Parakeet v3 is ready.');
@@ -1249,13 +1241,6 @@
         'You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.',
       );
       return lines.join('\n');
-    }
-
-    function formatBytesFallback(value) {
-      const bytes = Math.max(0, Number(value) || 0);
-      if (bytes < 1000) return `${bytes} B`;
-      if (bytes < 1000 * 1000) return `${Math.round(bytes / 1000)} KB`;
-      return `${(bytes / (1000 * 1000)).toFixed(1)} MB`;
     }
 
     return {

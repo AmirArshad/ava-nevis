@@ -57,7 +57,6 @@ const WRAPPED_MODULE_GLOBALS = ['module', 'require'];
  * fallback always runs. Recorded, not approved. Remove an entry with its last use.
  */
 const GUARDED_MISSING = [
-  'formatCompactBytesForProgress',
   'formatEtaForProgress',
   'formatSpeedForProgress',
 ];

@@ -41,6 +41,7 @@ test('the free space and both warnings count in thousands, like every other size
     [null, 'warning', 'warning', 'critical'],
   );
   assert.equal(buildDiskSpaceResult(9.5e9).availableGB, '9.50');
+  assert.equal(buildDiskSpaceResult(1_999_999_999).availableGB, '1.99', 'free space is never shown as more than there is');
 });
 
 test('buildUnknownDiskSpaceResult is non-blocking', () => {

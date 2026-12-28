@@ -9,7 +9,6 @@ const { factsOf } = require('./download-facts-fixtures');
 const { SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE } = require('../../src/ai-addon/speakrs-cli-integrity');
 const {
   buildAiAddonGpuGuidance,
-  formatBytesCompact,
   formatEtaDuration,
   formatTransferStats,
   getAiAddonPrerequisitePrompt,
@@ -135,14 +134,7 @@ test('getDiarizationDownloadConsentMessage states Speakrs download, size, hardwa
   assert.equal(getDiarizationHardwareRequirement({ platform: 'linux' }), 'NVIDIA GPU and driver (no CUDA Toolkit required)');
 });
 
-test('formatBytesCompact and formatEtaDuration format compact sizes and remaining times', () => {
-  assert.equal(formatBytesCompact(0), '0 B');
-  assert.equal(formatBytesCompact(512), '512 B');
-  assert.equal(formatBytesCompact(4096), '4 KB');
-  assert.equal(formatBytesCompact(3.2 * 1024 * 1024), '3.4 MB');
-  assert.equal(formatBytesCompact(142 * 1024 * 1024), '149 MB');
-  assert.equal(formatBytesCompact(1.2 * 1024 * 1024 * 1024), '1.29 GB');
-
+test('formatEtaDuration formats remaining times', () => {
   assert.equal(formatEtaDuration(null), '');
   assert.equal(formatEtaDuration(-5), '');
   assert.equal(formatEtaDuration(0.4), '< 1s left');
@@ -163,7 +155,7 @@ test('formatTransferStats covers known total, unknown total, and missing speed/E
       speedBytesPerSec: 12.4 * MB,
       etaSeconds: 27,
     }),
-    '149 MB / 503 MB · 13.0 MB/s · 27s left',
+    '148.9 MB / 503.3 MB · 13.0 MB/s · 27s left',
   );
   assert.equal(
     formatTransferStats({
@@ -179,20 +171,20 @@ test('formatTransferStats covers known total, unknown total, and missing speed/E
       downloadedBytes: 142 * MB,
       totalBytes: 480 * MB,
     }),
-    '149 MB / 503 MB',
+    '148.9 MB / 503.3 MB',
   );
   assert.equal(
     formatTransferStats({
       downloadedBytes: 142 * MB,
       speedBytesPerSec: 12.4 * MB,
     }),
-    '149 MB · 13.0 MB/s',
+    '148.9 MB · 13.0 MB/s',
   );
   assert.equal(
     formatTransferStats({
       downloadedBytes: 142 * MB,
     }),
-    '149 MB',
+    '148.9 MB',
   );
   assert.equal(formatTransferStats({}), '');
 });

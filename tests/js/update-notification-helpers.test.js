@@ -60,7 +60,7 @@ test('formatters format bytes, speed, relative last-checked time, and update mod
   assert.equal(formatUpdateBytes(912 * 1000), '912 KB');
   assert.equal(formatUpdateBytes(48.2 * 1000 * 1000), '48.2 MB');
   assert.equal(formatUpdateBytes(1.2 * 1000 * 1000 * 1000), '1.2 GB');
-  assert.deepEqual([999, 999_499, 999_999, 999_949_999, 999_999_999, 5e12].map(formatUpdateBytes), ['999 B', '999 KB', '1.0 MB', '999.9 MB', '1.0 GB', '5000.0 GB']);
+  assert.deepEqual([999, 999_499, 999_999, 999_949_999, 999_999_999, 5e12].map(formatUpdateBytes), ['999 B', '999 KB', '1 MB', '999.9 MB', '1 GB', '5 TB']);
 
   assert.equal(formatUpdateSpeed(0), '');
   assert.equal(formatUpdateSpeed(-1), '');

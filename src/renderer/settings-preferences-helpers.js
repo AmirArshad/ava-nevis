@@ -1,11 +1,11 @@
 (function initSettingsPreferencesHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(() => require('./formatters'));
     return;
   }
 
-  root.settingsPreferencesHelpers = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSettingsPreferencesHelpers() {
+  root.settingsPreferencesHelpers = factory(() => root.formatters);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSettingsPreferencesHelpers(getFormatters) {
   'use strict';
 
   const ONBOARDING_VERSION = 1;
@@ -206,19 +206,7 @@
   }
 
   function formatStorageBytes(bytes) {
-    const value = Number(bytes);
-    if (!Number.isFinite(value) || value <= 0) {
-      return '0 B';
-    }
-    // A number that rounds to 1,000 is one of the next unit: 999,999 bytes are 1.0 MB.
-    const units = [['B', 0], ['KB', 1], ['MB', 1], ['GB', 2], ['TB', 2]];
-    let size = value;
-    let unit = 0;
-    while (unit < units.length - 1 && Number(size.toFixed(units[unit][1])) >= 1000) {
-      size /= 1000;
-      unit += 1;
-    }
-    return `${size.toFixed(units[unit][1])} ${units[unit][0]}`;
+    return Number(bytes) > 0 ? getFormatters().formatBytes(bytes) : '0 B';
   }
 
   function readUsageBytes(entry) {

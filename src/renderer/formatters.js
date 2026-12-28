@@ -150,85 +150,51 @@
     return labels[status] || 'Unknown';
   }
 
-  const BYTE_BASE = 1000;
-  const MEMORY_BYTE_BASE = 1024;
+  const MEMORY_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+  // Files, downloads and free space count in thousands: MB with one decimal place, GB and TB with two.
+  const BYTE_UNITS = [['B', 1], ['KB', 1], ['MB', 10], ['GB', 100], ['TB', 100]];
 
-  function formatWithBase(bytes, base) {
+  function formatDecimalBytes(bytes, round) {
     const value = Number(bytes) || 0;
-    if (value <= 0) {
-      return '0 MB';
+    if (value <= 0) return '0 MB';
+    let unit = 0;
+    let unitBytes = 1;
+    // Rounded with whole numbers: 670.1 MB must not become 670.2 MB because of a binary fraction.
+    let amount = round(value);
+    // A number that rounds to 1,000 is one of the next unit: 999,999 bytes are 1 MB.
+    while (unit < BYTE_UNITS.length - 1 && amount >= 1000) {
+      unit += 1;
+      unitBytes *= 1000;
+      const scale = BYTE_UNITS[unit][1];
+      amount = round(value / (unitBytes / scale)) / scale;
     }
-
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let size = value;
-    let unitIndex = 0;
-    while (size >= base && unitIndex < units.length - 1) {
-      size /= base;
-      unitIndex += 1;
-    }
-
-    if (base === BYTE_BASE && unitIndex === 2 && size < 10) {
-      return `${Number(size.toFixed(2))} MB`;
-    }
-    const precision = unitIndex >= 3 ? 1 : 0;
-    return `${size.toFixed(precision)} ${units[unitIndex]}`;
+    return `${amount} ${BYTE_UNITS[unit][0]}`;
   }
 
+  /** The one way to write a size, so the same file or download has the same number everywhere. */
   function formatBytes(bytes) {
-    return formatWithBase(bytes, BYTE_BASE);
+    return formatDecimalBytes(bytes, Math.round);
   }
 
   /** Memory (RAM, VRAM, unified memory) stays in binary units (1 GiB = 1,024³ bytes). */
   function formatMemoryBytes(bytes) {
-    return formatWithBase(bytes, MEMORY_BYTE_BASE);
+    let size = Number(bytes) || 0;
+    if (size <= 0) return '0 MB';
+    let unit = 0;
+    while (size >= 1024 && unit < MEMORY_UNITS.length - 1) {
+      size /= 1024;
+      unit += 1;
+    }
+    return `${size.toFixed(unit >= 3 ? 1 : 0)} ${MEMORY_UNITS[unit]}`;
   }
 
-  /**
-   * Formats a shortfall rounded up so freeing the named amount is always enough.
-   * Uses `BYTE_BASE`, with whole MB and one decimal place for GB and TB.
-   */
+  /** For free space that is needed or must be freed: rounded up, so the amount named is always enough. */
   function formatBytesRoundedUp(bytes) {
-    const value = Number(bytes) || 0;
-    if (value <= 0) {
-      return '0 MB';
-    }
-
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    let unitIndex = 0;
-    let unitValue = 1;
-    while (unitIndex < units.length - 1 && value / unitValue >= BYTE_BASE) {
-      unitValue *= BYTE_BASE;
-      unitIndex += 1;
-    }
-
-    const precision = unitIndex >= 3 ? 1 : 0;
-    const scale = 10 ** precision;
-    const rounded = Math.ceil((value * scale) / unitValue) / scale;
-    if (rounded >= BYTE_BASE && unitIndex < units.length - 1) {
-      unitIndex += 1;
-      unitValue *= BYTE_BASE;
-      const nextPrecision = unitIndex >= 3 ? 1 : 0;
-      const nextScale = 10 ** nextPrecision;
-      return `${(Math.ceil((value * nextScale) / unitValue) / nextScale).toFixed(nextPrecision)} ${units[unitIndex]}`;
-    }
-    return `${rounded.toFixed(precision)} ${units[unitIndex]}`;
+    return formatDecimalBytes(bytes, Math.ceil);
   }
 
   function formatCompactBytesForProgress(bytes) {
-    const value = Number(bytes);
-    if (!Number.isFinite(value) || value <= 0) {
-      return '0 B';
-    }
-    const kb = 1000;
-    const mb = kb * 1000;
-    const gb = mb * 1000;
-    if (value < kb) return `${Math.round(value)} B`;
-    if (value < mb) return `${Math.round(value / kb)} KB`;
-    if (value < gb) {
-      const mbs = value / mb;
-      return mbs < 10 ? `${mbs.toFixed(1)} MB` : `${Math.round(mbs)} MB`;
-    }
-    return `${(value / gb).toFixed(2)} GB`;
+    return Number(bytes) > 0 ? formatBytes(bytes) : '0 B';
   }
 
   function formatSpeedForProgress(speedBytesPerSec) {
@@ -298,6 +264,7 @@
     formatAiAddonProgressText,
     formatBytes,
     formatBytesRoundedUp,
+    formatCompactBytesForProgress,
     formatMemoryBytes,
     formatDate,
     formatDayMonthYear,

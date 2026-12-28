@@ -353,7 +353,6 @@ function renderDownloadsIndicator() {
   if (!container || typeof buildDownloadsIndicatorView !== 'function') return;
 
   const view = buildDownloadsIndicatorView(downloadsIndicatorState, {
-    formatCompactBytes: typeof formatCompactBytesForProgress === 'function' ? formatCompactBytesForProgress : undefined,
     formatSpeed: typeof formatSpeedForProgress === 'function' ? formatSpeedForProgress : undefined,
     formatEta: typeof formatEtaForProgress === 'function' ? formatEtaForProgress : undefined,
   });

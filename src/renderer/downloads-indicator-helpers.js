@@ -1,11 +1,11 @@
 (function initDownloadsIndicatorHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(() => require('./formatters'));
     return;
   }
 
-  root.downloadsIndicatorHelpers = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildDownloadsIndicatorHelpers() {
+  root.downloadsIndicatorHelpers = factory(() => root.formatters);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildDownloadsIndicatorHelpers(getFormatters) {
   'use strict';
 
   const AI_ADDON_ACTIVE_PHASES = new Set([
@@ -70,21 +70,6 @@
     'extracting-runtime': 'Extracting runtime…',
     validating: 'Validating setup…',
   });
-
-  function formatCompactBytes(bytes) {
-    const value = Number(bytes);
-    if (!Number.isFinite(value) || value <= 0) return '0 B';
-    const kb = 1000;
-    const mb = kb * 1000;
-    const gb = mb * 1000;
-    if (value < kb) return `${Math.round(value)} B`;
-    if (value < mb) return `${Math.round(value / kb)} KB`;
-    if (value < gb) {
-      const mbs = value / mb;
-      return mbs < 10 ? `${mbs.toFixed(1)} MB` : `${Math.round(mbs)} MB`;
-    }
-    return `${(value / gb).toFixed(2)} GB`;
-  }
 
   function formatCompactSpeed(speedBytesPerSec) {
     const speed = Number(speedBytesPerSec);
@@ -717,7 +702,7 @@
 
     const fmtBytes = typeof options.formatCompactBytes === 'function'
       ? options.formatCompactBytes
-      : formatCompactBytes;
+      : getFormatters().formatCompactBytesForProgress;
     const fmtSpeed = typeof options.formatSpeed === 'function'
       ? options.formatSpeed
       : formatCompactSpeed;

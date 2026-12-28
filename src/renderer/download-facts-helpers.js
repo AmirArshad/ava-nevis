@@ -3,12 +3,12 @@
 
 (function initDownloadFactsHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require('./formatters'));
     return;
   }
 
-  root.downloadFactsHelpers = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildDownloadFactsHelpers() {
+  root.downloadFactsHelpers = factory(root.formatters);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildDownloadFactsHelpers(formatters) {
   'use strict';
 
   const SIZE_UNAVAILABLE_TEXT = 'Download size unavailable';
@@ -44,11 +44,7 @@
   function formatDownloadSize(bytes) {
     if (!isByteCount(bytes)) return null;
     if (bytes === 0) return '0 bytes';
-    const kilobytes = Math.max(1, Math.round(bytes / 1e3));
-    if (kilobytes < 1000) return `${kilobytes} KB`;
-    const megabytes = Math.round(bytes / 1e5) / 10;
-    if (megabytes < 1000) return `${megabytes} MB`;
-    return `${Math.round(bytes / 1e7) / 100} GB`;
+    return bytes < 1000 ? '1 KB' : formatters.formatBytes(bytes);
   }
 
   /** `1.01 GB (1,006,809,760 bytes)`, or null. */

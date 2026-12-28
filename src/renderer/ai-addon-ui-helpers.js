@@ -3,6 +3,7 @@
     module.exports = factory(
       require('./history-detail-helpers'),
       () => require('./download-facts-helpers'),
+      () => require('./formatters'),
     );
     return;
   }
@@ -10,8 +11,9 @@
   root.aiAddonUiHelpers = factory(
     root.historyDetailHelpers,
     () => root.downloadFactsHelpers,
+    () => root.formatters,
   );
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildAiAddonUiHelpers(historyDetailHelpers, getDownloadFactsHelpers) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildAiAddonUiHelpers(historyDetailHelpers, getDownloadFactsHelpers, getFormatters) {
   const {
     buildAiAddonGpuGuidance,
     getDiarizationHardwareRequirement,
@@ -77,31 +79,6 @@
     return `Download Speaker Identification (${sizeLabel})?\n\n${origin}Requires ${requirement}.\n\nExisting recordings, transcripts, and speaker names remain untouched.`;
   }
 
-  function formatBytesCompact(bytes) {
-    const value = Number(bytes);
-    if (!Number.isFinite(value) || value <= 0) {
-      return '0 B';
-    }
-    const kb = 1000;
-    const mb = kb * 1000;
-    const gb = mb * 1000;
-    const tb = gb * 1000;
-    if (value < kb) {
-      return `${Math.round(value)} B`;
-    }
-    if (value < mb) {
-      return `${Math.round(value / kb)} KB`;
-    }
-    if (value < gb) {
-      const mbs = value / mb;
-      return mbs < 10 ? `${mbs.toFixed(1)} MB` : `${Math.round(mbs)} MB`;
-    }
-    if (value < tb) {
-      return `${(value / gb).toFixed(2)} GB`;
-    }
-    return `${(value / tb).toFixed(2)} TB`;
-  }
-
   function formatTransferSpeed(speedBytesPerSec) {
     const speed = Number(speedBytesPerSec);
     if (!Number.isFinite(speed) || speed <= 0) {
@@ -157,9 +134,9 @@
 
     const parts = [];
     if (hasTotal) {
-      parts.push(`${formatBytesCompact(hasDownloaded ? downloaded : 0)} / ${formatBytesCompact(total)}`);
+      parts.push(`${getFormatters().formatCompactBytesForProgress(hasDownloaded ? downloaded : 0)} / ${getFormatters().formatCompactBytesForProgress(total)}`);
     } else {
-      parts.push(formatBytesCompact(downloaded));
+      parts.push(getFormatters().formatCompactBytesForProgress(downloaded));
     }
 
     const speedLabel = formatTransferSpeed(speedBytesPerSec);
@@ -293,7 +270,6 @@
 
   return {
     buildAiAddonGpuGuidance,
-    formatBytesCompact,
     formatEtaDuration,
     formatTransferSpeed,
     formatTransferStats,
