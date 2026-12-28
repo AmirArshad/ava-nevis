@@ -63,7 +63,7 @@ function createHarness({
   if (linkedStore) {
     const realDir = makeTempDir('avanevis-summary-other-disk-');
     fs.symlinkSync(realDir, recordingsDir, process.platform === 'win32' ? 'junction' : 'dir');
-    if (linkedStore === 'folder behind it') listedDir = fs.realpathSync(realDir);
+    if (linkedStore === 'folder behind it') listedDir = fs.realpathSync.native(realDir);
   }
   fs.mkdirSync(recordingsDir, { recursive: true });
   const transcriptPath = path.join(listedDir, transcriptName);

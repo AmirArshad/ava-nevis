@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -378,6 +379,7 @@ def test_recover_captures_reports_capture_not_found_only_for_missing_capture_fol
     assert recover_captures(tmp_path, [wrong_suffix])["failed"][0]["code"] == "INVALID_CAPTURE"
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_recovery_after_final_before_manifest_complete(tmp_path, monkeypatch):
     """Kill after verified output exists but before complete+cleanup."""
     _patch_finalize_io(monkeypatch)
@@ -1032,7 +1034,6 @@ def test_handoff_write_failure_keeps_manifest_and_promoted_audio(tmp_path, monke
 
 
 def test_real_ffmpeg_recovery_retains_selection_for_restart_cli(tmp_path):
-    import shutil
     import subprocess
     import sys
     ffmpeg = shutil.which('ffmpeg')
@@ -1060,7 +1061,6 @@ def test_real_ffmpeg_recovery_retains_selection_for_restart_cli(tmp_path):
 
 
 def test_legacy_recovery_without_selection_preserves_duration_on_scan(tmp_path):
-    import shutil
     from backend.meeting_manager import MeetingManager
 
     ffmpeg = shutil.which('ffmpeg')

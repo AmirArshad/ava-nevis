@@ -672,8 +672,8 @@ def test_an_empty_file_with_the_note_of_a_missing_transcript_is_no_recording(sca
 
 def _odd_name(folder):
     """An audio file whose name is not UTF-8, as an old ZIP leaves it. Not every disk takes one."""
-    file = folder / os.fsdecode(b"caf\xe9.wav")
     try:
+        file = folder / os.fsdecode(b"caf\xe9.wav")
         file.write_bytes(b"audio")
     except (OSError, UnicodeError):
         pytest.skip("this disk refuses such names")

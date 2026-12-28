@@ -1,6 +1,7 @@
 """What a recorder answers from its own process, and that its stand-in needs only the interpreter."""
 
 import os
+import shutil
 
 import pytest
 from recorder_process import PLATFORMS, RecorderProcess
@@ -31,6 +32,7 @@ def test_a_discard_that_leaves_audio_answers_with_one_sentence_and_saves_nothing
     assert [path.name for path in recorder.capture.glob("*.part")] == ["mic_0000.pcm.part"]
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_recorder_makes_the_recordings_folder_when_it_is_missing(tmp_path, platform):
     """The app does not look at the folder before a start, because a disk that hangs would freeze it."""

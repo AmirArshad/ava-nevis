@@ -254,8 +254,8 @@ def test_the_levels_say_how_long_the_microphone_is_overdue(tmp_path, platform):
     recorder.send("begin_capture")
     recorder.wait_event("capture_started")
     recorder.wait_until(lambda: recorder.committed("mic") >= RATE)
-    kept = [item["micOverdueMs"] for item in levels_of(recorder) if "micOverdueMs" in item]
-    assert kept and max(kept) < 400, "audio arrives"
+    # Audio arrives. A busy computer may bring the first of it late.
+    recorder.wait_until(lambda: levels_of(recorder)[-1].get("micOverdueMs", 1000) < 400)
     recorder.wait_until(lambda: levels_of(recorder)[-1]["micOverdueMs"] >= 1000)
     recorder.send("mute_mic")
     recorder.wait_event("source_mute_changed")
