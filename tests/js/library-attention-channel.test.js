@@ -98,13 +98,13 @@ test('a failed scan is told until a scan succeeds, and a refused one is no failu
 test('it waits for a running scan and never blocks one', async () => {
   const { client, runs, ask } = open();
   const scanned = client.scanRecordings();
-  await tick();
+  await until(() => runs.length > 0); // The disk is asked first.
   const asked = ask();
   await tick();
   assert.deepEqual(runs.map((run) => run.command), ['scan']);
   await runs[0].end({ added: 1 });
   await scanned;
-  await tick();
+  await until(() => runs.length > 1);
   assert.deepEqual(runs.map((run) => run.command), ['scan', 'attention']);
   await runs[1].end(REPLY);
   await asked;
