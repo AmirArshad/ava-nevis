@@ -68,8 +68,26 @@ test('a transcript without speech shows one sentence and not its header', async 
   }
 });
 
-test('a note in place of a transcript shows its sentences without speakers and without an engine', async () => {
-  const sentences = 'Desktop audio was lost, so the recording ended early. The audio up to that moment was saved.\nOpen History to continue with this recording.';
+test('a recording that the app ended by itself has no transcript, and says why it ended', async () => {
+  const reason = 'Desktop audio was lost, so the recording ended early. The audio up to that moment was saved.';
+  const transcript = `# Recording Ended Early\n\n**Date:** 2026-12-14T12:00:00.000Z\n**Duration:** 0:12\n\n${reason}\nOpen History to continue with this recording.\n`;
+  const waiting = { transcript, transcriptionResult: undefined, transcriptionStatus: 'pending', transcriptionRequest: { engine: 'parakeet', language: 'en' } };
+  const view = open([waiting, { ...waiting, transcriptionStatus: 'completed' }, { ...waiting, transcriptionStatus: 'failed', transcriptionError: 'boom' }]);
+  view.set({ parakeetEngineStatus: { status: 'ready' } });
+  for (const [id, said] of [['m1', /^Queued for transcription\.$/], ['m2', /^This recording has no transcript\.$/], ['m3', /^Transcription failed/]]) {
+    await view.select(id);
+    const text = view.byId('meeting-transcript').textContent;
+    assert.ok(text.startsWith(`${reason} `), text);
+    assert.match(text.slice(reason.length + 1), said);
+    assert.equal(view.byId('meeting-transcript').dataset.markdown, undefined);
+    assert.equal(view.byId('copy-transcript-btn').disabled, true, 'there is nothing to copy');
+    assert.equal(view.button().hidden, true);
+  }
+  assert.equal(view.stored[0].transcript, transcript, 'the stored text stays');
+});
+
+test('a note that somebody wrote below is a transcript, and shows its sentences without speakers and without an engine', async () => {
+  const sentences = 'Desktop audio was lost, so the recording ended early. The audio up to that moment was saved.\nOpen History to continue with this recording.\nThe budget was agreed.';
   const transcript = `# Recording Ended Early\n\n**Date:** 2026-12-14T12:00:00.000Z\n**Duration:** 0:12\n\n${sentences}\n`;
   const view = open([{ transcript, transcriptionResult: undefined }]);
   await view.select('m1');

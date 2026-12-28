@@ -1,12 +1,12 @@
 (function initSummaryUiHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./speaker-label-helpers'), () => require('./transcription-error-helpers'));
+    module.exports = factory(require('./speaker-label-helpers'), require('./transcript-header-helpers'), () => require('./transcription-error-helpers'));
     return;
   }
 
   // The page loads the error sentences after this file, so they are looked up when they are needed.
-  root.summaryUiHelpers = factory(root.speakerLabelHelpers, () => root.transcriptionErrorHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSummaryUiHelpers({ hasUnnamedSpeakers }, getTranscriptionErrorHelpers) {
+  root.summaryUiHelpers = factory(root.speakerLabelHelpers, root.transcriptHeaderHelpers, () => root.transcriptionErrorHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSummaryUiHelpers({ hasUnnamedSpeakers }, { readEndedRecordingNote }, getTranscriptionErrorHelpers) {
   const AUDIO_ONLY_TRANSCRIPTION_ERROR = 'AUDIO_ONLY_NOT_TRANSCRIBED';
 
   function isAudioOnlyMeeting(meeting) {
@@ -93,12 +93,12 @@
     return status === 'failed' || status === 'pending';
   }
 
-  /** Real transcript text, not the note main writes while a recording waits for one. */
+  /** Real transcript text, not the note main writes while a recording waits for one or after it ended by itself. */
   function hasMeetingTranscript(meeting) {
     const transcript = String((meeting && meeting.transcript) || '');
     const isPlaceholder = /^# Recording Awaiting Transcription\s*\n/.test(transcript)
       && transcript.includes('The recording was saved successfully, but a transcript is not available yet.');
-    return Boolean(transcript.trim()) && !isPlaceholder;
+    return Boolean(transcript.trim()) && !isPlaceholder && !readEndedRecordingNote(transcript);
   }
 
   const TRANSCRIPT_GATES = Object.freeze({
@@ -185,12 +185,14 @@
   /**
    * What stands where a transcript is missing, or above a kept one; null when there is nothing to say. `running`: a
    * transcription holds the recording. `held`: its text is ready and not read yet, because a capture runs.
+   * `ended` says why the app ended the recording by itself, and stands before what is said about its transcript.
    * `notice` is what getMeetingTranscriptionStatusView says about a recording that can be transcribed.
    */
   function getTranscriptPlaceView(meeting, {
-    hasText = false, running = false, held = false, unreadable = false, cancelling = false, notice = null, isError = false,
+    hasText = false, running = false, held = false, unreadable = false, cancelling = false, notice = null, isError = false, ended = '',
   } = {}) {
     const view = (message, extra = {}) => ({ message, details: '', action: '', isError: false, ...extra });
+    const afterEnd = (message) => [ended, message].filter(Boolean).join(' ');
     if (unreadable) return view('Couldn’t load this recording.', { action: 'Try again', isError: true });
     if (held) return view('The transcript is ready.', { action: 'Show transcript' });
     if (running) {
@@ -202,9 +204,9 @@
       const said = { details: notice.details || '', isError: isError && !(hasText && notice.endedByPerson), isNotice: true };
       return hasText ? view(getKeptTranscriptLine(notice.message), {
         ...said, title: said.isError ? 'The new transcription failed' : 'The new transcription didn’t finish',
-      }) : view(notice.message, said);
+      }) : view(afterEnd(notice.message), said);
     }
-    return hasText || isMeetingTranscriptionRetryable(meeting) ? null : view('This recording has no transcript.');
+    return hasText || isMeetingTranscriptionRetryable(meeting) ? null : view(afterEnd('This recording has no transcript.'));
   }
 
   /** What stands under the heading over a kept transcript: the reason without what the heading says, and what is below. */

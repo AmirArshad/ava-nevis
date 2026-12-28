@@ -271,6 +271,7 @@ async function selectMeeting(meetingId, { reveal = false, isRefresh = false } = 
   transcriptEl.classList.remove('markdown-body');
   clearHistorySpeakers();
   delete transcriptEl.dataset.markdown;
+  delete transcriptEl.dataset.ended;
   delete transcriptEl.dataset.unreadable;
   clearElement(transcriptEl);
   document.getElementById('history-transcript-panel')?.classList.add('is-missing-transcript');
@@ -374,6 +375,7 @@ function paintTranscriptPlace(meeting) {
     unreadable: Boolean(transcriptEl.dataset.unreadable),
     cancelling: activityActionBusyMeetingId === id,
     notice: retryable ? getRetryNotice(meeting, retry) : null,
+    ended: transcriptEl.dataset.ended,
     // A recording that this engine cannot take is explained, not reported as an error.
     isError: retryable && retry.available && !isAudioOnlyMeeting(meeting) && meeting.transcriptionStatus === 'failed',
   });
@@ -486,6 +488,8 @@ function drawMeetingDetails(targetId, fullMeeting) {
     renderHistorySpeakers(fullMeeting, segments);
     renderHistoryTranscriptMarkdown(transcriptEl, transcript, segments);
   } else {
+    const ended = window.transcriptHeaderHelpers.readEndedRecordingNote(transcript);
+    if (ended) transcriptEl.dataset.ended = ended;
     historySpeakers?.reportLostNames();
     clearHistorySpeakers();
   }
@@ -577,8 +581,12 @@ function waitsForSecondPress(meetingId, shown, retry, buttonName) {
   if (!addsProcessorNote(shown, retry)) return false;
   askedProcessorMoves.set(String(meetingId), getProcessorMoveKey(retry));
   renderActivityList();
-  addLog(`Not started yet. ${retry.note} To start, select ${buttonName}.`, 'warning');
+  addLog(describeSecondPress(retry, buttonName), 'warning');
   return true;
+}
+
+function describeSecondPress(retry, buttonName) {
+  return `Not started yet. ${retry.note} To start, select ${buttonName}.`;
 }
 
 async function checkParakeetForRetry() {
@@ -620,6 +628,11 @@ function getAudioOnlyTexts(meeting, retry) {
  */
 function getRetryNotice(meeting, retry) {
   if (!retry.available) return { message: `Can’t transcribe this recording. ${retry.reason}`, details: '' };
+  // Its row says "Queued": the resume at start-up takes it. Until the engines are read, nobody knows.
+  if (!retry.needsCheck && meeting.transcriptionStatus === 'pending' && isFirstTranscription(meeting)
+    && resolveTranscriptionResumeAvailability(meeting).available && !waitsForTranscribe(meeting, getTranscriptionRetryContext())) {
+    return { message: 'Queued for transcription.', details: '' };
+  }
   return getMeetingTranscriptionStatusView(meeting, getAudioOnlyTexts(meeting, retry));
 }
 

@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { splitTranscriptHeader } = require('../../src/renderer/transcript-header-helpers');
+const { readEndedRecordingNote, splitTranscriptHeader } = require('../../src/renderer/transcript-header-helpers');
 const { isTranscriptWithoutSpeech } = require('../../src/main-process/transcript-speech');
 
 const FIELDS = [
@@ -86,6 +86,21 @@ test('a note the app leaves in place of a transcript keeps its sentences and is 
       const windows = splitTranscriptHeader((top + sentences + added).replace(/\n/g, '\r\n'));
       assert.deepEqual([windows.isNote, windows.body.replace(/\r/g, '')], [true, sentences + added]);
     }
+  }
+});
+
+test('why the app ended a recording is read from its whole note, without the way to a place where the reader already is', () => {
+  const reasons = NOTES.map(({ top, sentences }) => readEndedRecordingNote(top + sentences));
+  assert.deepEqual(reasons, [
+    ...Array(2).fill('Transcription was not completed because the app quit while recording was active.'),
+    'Desktop audio was lost, so the recording ended early. The audio up to that moment was saved.',
+    'The recorder exited unexpectedly, but the audio file was recovered.',
+    '',
+  ]);
+  const { top, sentences } = NOTES[2];
+  assert.equal(readEndedRecordingNote((top + sentences).replace(/\n/g, '\r\n')), reasons[2]);
+  for (const text of [`${top}${sentences}\nTyped by hand.\n`, `Typed.\n${top}${sentences}`, `${top}Desktop audio was lost, so the recording ended early.\n`, header(), '', null]) {
+    assert.equal(readEndedRecordingNote(text), '', text);
   }
 });
 

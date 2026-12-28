@@ -315,6 +315,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     retry = getMeetingRetry(contextMeeting);
     const waits = waitsForSecondPress(id, shown, retry, 'Retry transcription');
     if (isShown()) refreshTranscriptExportNotice();
+    else if (waits) showAppToast(describeSecondPress(retry, 'Retry transcription'), 'warning');
     if (waits) {
       captionRetranscriptionIds.delete(id);
       renderTranscriptExportRetranscribeState();

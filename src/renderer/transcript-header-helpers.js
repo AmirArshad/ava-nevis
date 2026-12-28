@@ -49,5 +49,22 @@
     };
   }
 
-  return { splitTranscriptHeader };
+  // The whole note about a recording that the app ended by itself, as _RECOVERED_NOTE has it. The app had another name once.
+  const ENDED_RECORDING_NOTE_RE = new RegExp([
+    '^# Recording (?:Saved Before Quit|Ended Early|Recovered After Unexpected Exit)\\n\\n',
+    '\\*\\*Date:\\*\\* .*\\n\\*\\*Duration:\\*\\* .*\\n\\n',
+    '((?:Transcription was not completed because the app quit|Desktop audio was lost, so the recording ended early',
+    '|The recorder exited unexpectedly, but the audio file was recovered).*)\\n',
+    'Open (?:(?:AvaNevis|Meeting Transcriber) again|History) .*\\n$',
+  ].join(''));
+
+  /**
+   * Why the app ended the recording, when `markdown` is only its note about that, else ''. With anything written to it
+   * the text counts as a transcript. The last sentence of the note leads to History, where it is read.
+   */
+  function readEndedRecordingNote(markdown) {
+    return ENDED_RECORDING_NOTE_RE.exec(String(markdown || '').replace(/\r\n/g, '\n'))?.[1] || '';
+  }
+
+  return { readEndedRecordingNote, splitTranscriptHeader };
 }));

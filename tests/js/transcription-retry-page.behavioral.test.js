@@ -229,8 +229,8 @@ test('a waiting recording that only the chosen engine can take is offered with T
   // A waiting recording that Parakeet v3 can take is still taken by the resume at start-up.
   const resumed = open({ meeting: { ...meeting, language: 'en' }, parakeet: { status: 'ready' } });
   await resumed.page.selectMeeting('7');
-  assert.equal(resumed.pane(), 'No transcript yet.', 'nothing is on its way before the queue has it');
-  assert.equal(resumed.button.disabled, false);
+  assert.equal(resumed.pane(), 'Queued for transcription.', 'as its row says');
+  assert.equal(resumed.button.disabled, false, 'and it can be started at once');
   assert.match(resumed.activity().textContent, /Queued/);
   resumed.page.applyTranscriptionQueueState(queued());
   assert.match(resumed.pane(), /^Your transcript will appear here/);
@@ -614,6 +614,28 @@ test('a second press starts although Settings is busy and the saved engine stays
       await settle();
       assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: selection }], busy);
       assert.equal(view.logs.filter((line) => line.startsWith('Not started yet')).length, 1, busy);
+    }
+  }
+});
+
+test('what a second press agrees to is also said when the export window was closed meanwhile', async () => {
+  const finished = { transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing' };
+  for (const closes of [true, false]) {
+    const probes = { parakeet: [] };
+    const view = open({ meeting: failed({ ...finished, transcriptionRequest: { engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cuda' } }), activeEngine: 'parakeet', parakeet: null, qwen: QWEN_MISSING, probes });
+    const toasts = [];
+    view.page.showAppToast = (text, kind) => { toasts.push([text, kind]); };
+    view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting: view.stored.get('7') });
+    void view.page.retranscribeMeetingForCaptions('7');
+    await settle();
+    if (closes) view.page.closeTranscriptExportDialog();
+    probes.parakeet.forEach((probe) => probe.resolve({ status: 'ready', device: 'cpu' }));
+    await settle();
+    assert.deepEqual(view.retryOptions(), []);
+    assert.equal(toasts.length, closes ? 1 : 0);
+    if (closes) {
+      assert.match(toasts[0][0], /^Not started yet\. Runs on your processor .* To start, select Retry transcription\.$/);
+      assert.equal(toasts[0][1], 'warning');
     }
   }
 });

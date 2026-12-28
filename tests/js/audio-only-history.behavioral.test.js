@@ -94,6 +94,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     window: {
       transcriptionErrorHelpers,
       errorMessageHelpers,
+      transcriptHeaderHelpers: require('../../src/renderer/transcript-header-helpers'),
       electronAPI: {
         getMeeting: async (id) => stored.get(id),
         retryTranscription: (options) => new Promise((resolve, reject) => {
