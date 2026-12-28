@@ -17,7 +17,7 @@ const capture = (name) => ({
 });
 
 /** `answers` gives the outcome of each capture: true, the message of its failure, or the whole failure. */
-function open({ listed = ['a', 'b', 'c'], gone = [], answers = {}, missing = {}, scan = async () => ({}), listFails = false } = {}) {
+function open({ listed = ['a', 'b', 'c'], gone = [], answers = {}, missing = {}, requests = {}, service: more = {}, scan = async () => ({}), listFails = false } = {}) {
   const userData = makeTempDir('avanevis-single-recovery-');
   // With `held` a call to Python answers only when the test takes its function from the list and calls it.
   const main = { listed, gone, answers, missing, listFails, recovered: [], accepted: [], savedAgain: [], lists: 0, scans: 0, quitting: false, held: null };
@@ -34,7 +34,7 @@ function open({ listed = ['a', 'b', 'c'], gone = [], answers = {}, missing = {},
       let reply;
       if (args.includes('--list')) {
         main.lists += 1;
-        reply = main.listFails ? { success: false, error: 'no access' } : { success: true, savedFileGone: main.gone, candidates: main.listed.map((name) => ({ ...capture(name), ...(main.missing[name] && { missingEnd: main.missing[name] }) })) };
+        reply = main.listFails ? { success: false, error: 'no access' } : { success: true, savedFileGone: main.gone, candidates: main.listed.map((name) => ({ ...capture(name), ...(main.missing[name] && { missingEnd: main.missing[name] }), ...(requests[name] && { transcriptionSelection: requests[name] }) })) };
       } else {
         const captureDir = args[args.indexOf('--recover') + 1];
         const name = path.win32.basename(captureDir, '.capture');
@@ -68,6 +68,7 @@ function open({ listed = ['a', 'b', 'c'], gone = [], answers = {}, missing = {},
       return { getStdout: () => stdout, getStderr: () => '', assertStdoutWithinLimit() {} };
     },
     scanRecordings: async (options) => { main.scans += 1; return scan(options); },
+    ...more,
   });
   service.registerIpc({ handle: (channel, handler) => channels.set(channel, handler) });
   const recover = (...options) => channels.get('recover-recording')({}, ...options);
@@ -367,4 +368,19 @@ test('a recording that never reached History needs the scan, and says so when th
     const reply = await recover({ captureName: 'lost.capture', saveAgain: true });
     assert.deepEqual([reply.success, reply.code], [success, success ? undefined : 'SCAN_IMPORT_FAILED']);
   }
+});
+
+test('a request that the recovery does not answer with is settled, and is not staged from the earlier look', async () => {
+  const request = { attemptId: '12345678-1234-4234-8234-123456789abc', engine: 'parakeet', language: 'fr' };
+  const staged = [];
+  const { recover, waiting } = open({
+    listed: ['a'], requests: { a: request },
+    scan: async ({ beforeAutoResume }) => { await beforeAutoResume?.(); return {}; },
+    service: {
+      listMeetings: async () => [{ id: '7', audioPath: 'C:\\data\\recordings\\a.opus', transcriptionStatus: 'completed' }],
+      stageTranscriptionRequest: async (id, selection) => { staged.push([id, selection.attemptId]); return { id, transcriptionRequest: selection }; },
+    },
+  });
+  assert.equal((await recover({ captureName: 'a.capture' })).success, true);
+  assert.deepEqual([staged, waiting()], [[], []]);
 });

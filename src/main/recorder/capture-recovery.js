@@ -564,10 +564,8 @@ function createCaptureRecovery(context) {
             candidate, only && acceptMissingEnd ? ['--accept-missing-end', acceptMissingEnd] : [],
           );
           if (outcome.ok && outcome.recovered) {
-            const selection = outcome.recovered.transcriptionSelection || candidate.transcriptionSelection;
-            recoveredItems.push(selection
-              ? { ...outcome.recovered, transcriptionSelection: selection }
-              : outcome.recovered);
+            // Without a request in the answer History has settled it: the one that the look found is older.
+            recoveredItems.push(outcome.recovered);
           }
           if (!outcome.ok) {
             const failure = {
