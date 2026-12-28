@@ -23,6 +23,8 @@ const PRUNED = [
   'lib/python3.14/tkinter/__init__.py',
   'lib/python3.14/turtle.py',
   'lib/python3.14/turtledemo/clock.py',
+  'lib/python3.14/site-packages/numpy/tests/test_a.py',
+  'lib/python3.14/site-packages/numpy/ma/tests/data/a.npy',
 ];
 const KEPT = [
   'bin/python3.14',
@@ -31,9 +33,10 @@ const KEPT = [
   'lib/python3.14/threading.py',
   'lib/python3.14/lib-dynload/_ctypes.cpython-314-darwin.so',
   'lib/python3.14/site-packages/numpy/__init__.py',
+  'lib/python3.14/site-packages/numpy/testing/__init__.py',
 ];
 
-test('the macOS trim removes Tcl/Tk, keeps the runtime and is idempotent', () => {
+test('the macOS trim removes Tcl/Tk and test suites, keeps the runtime and is idempotent', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-macos-trim-'));
   try {
     for (const relPath of [...PRUNED, ...KEPT]) {

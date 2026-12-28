@@ -1,14 +1,13 @@
 'use strict';
 
 /**
- * macOS packaged-Python trim: Tcl/Tk and the stdlib GUI code that needs it.
+ * macOS packaged-Python trim: Tcl/Tk with the stdlib GUI code that needs it, and test suites of packages.
  *
  * Applied by build/prepare-resources.js on every macOS prepare and asserted by
  * scripts/verify-macos-packaged-app.sh. No backend, Parakeet or Speakrs flow
- * imports tkinter, and the Linux and Windows builds already remove it.
+ * imports them, and the Linux and Windows builds already remove both.
  *
- * shortcut: Tcl/Tk only; headers, pydoc data and test suites stay, extend the
- * rules to match build/linux-python-trim.js when macOS bundle size matters.
+ * shortcut: headers and pydoc data stay, extend the rules to match build/linux-python-trim.js when macOS bundle size matters.
  */
 
 const {
@@ -37,6 +36,13 @@ const MACOS_PYTHON_PRUNE_RULES = defineTrimRules([
     label: 'IDLE launcher',
     dir: 'bin',
     pattern: /^idle3(?:\.\d+)?$/i,
+  },
+  {
+    label: 'site-packages test suites (tests/)',
+    dir: 'lib/python3.14/site-packages',
+    names: ['tests'],
+    kind: 'directory',
+    recursive: true,
   },
 ]);
 

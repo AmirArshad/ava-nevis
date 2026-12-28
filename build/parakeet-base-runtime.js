@@ -16,8 +16,10 @@ const {
   BUNDLED_BASE_RUNTIME_SEGMENTS,
   getBundledBaseParakeetRuntimeDir,
   verifyRuntimeHashes,
+  verifyRuntimeTree,
 } = require('../src/main/parakeet-runtime');
 const { validateZipEntries } = require('../src/ai-addon-archive-helpers');
+const { lockOfBundledRuntime, trimParakeetBaseRuntime } = require('./parakeet-base-trim');
 
 const NATIVE_LIB_RE = /\.(?:dylib|so)(?:\.\d+)*$/i;
 
@@ -132,7 +134,7 @@ function extractWheel(wheelPath, destination, executableRelPaths) {
 
 /**
  * Stage (or confirm) the base adapter runtime for this build host. Idempotent:
- * an existing tree that matches every pinned path, size, SHA-256 and safe
+ * an existing tree that matches every shipped path, size, SHA-256 and safe
  * POSIX mode is kept; anything else under runtimes/parakeet-base is replaced
  * atomically only after the new tree is verified. Wheel downloads use the
  * caller's hash-verifying downloader.
@@ -155,10 +157,8 @@ async function stageParakeetBaseRuntime({
   const resolvedAdapterId = adapterId || resolveBuildBaseAdapter({ platform, arch });
   const resolvedLock = lock || catalog.loadLock(resolvedAdapterId);
   const wheels = Array.isArray(resolvedLock && resolvedLock.wheels) ? resolvedLock.wheels : [];
-  const expectedFiles = wheels.reduce(
-    (count, wheel) => count + (wheel.extractedFiles || []).length,
-    0,
-  );
+  const bundledLock = lockOfBundledRuntime({ ...resolvedLock, wheels });
+  const expectedFiles = bundledLock.wheels.reduce((count, wheel) => count + wheel.extractedFiles.length, 0);
   if (wheels.length === 0 || expectedFiles === 0) {
     throw new Error(`Parakeet base runtime lock for ${resolvedAdapterId} has no pinned wheel files.`);
   }
@@ -174,7 +174,7 @@ async function stageParakeetBaseRuntime({
     && isRealDirectory(adapterDir)
     && fs.readdirSync(adapterDir).length === 1
     && isRealDirectory(target);
-  if (onlyTarget && await treeMatchesLock(target, resolvedLock)) {
+  if (onlyTarget && await treeMatchesLock(target, bundledLock)) {
     log(`✓ Parakeet base runtime already prepared (${resolvedAdapterId}, ${expectedFiles} files)`);
     return { adapterId: resolvedAdapterId, lockDigest: resolvedLock.lockDigest, dir: target, reused: true, fileCount: expectedFiles };
   }
@@ -201,6 +201,8 @@ async function stageParakeetBaseRuntime({
     }
     normalizePosixTreePermissions(runtimeStage, executableRelPaths);
     await verifyRuntimeHashes(runtimeStage, resolvedLock, fs);
+    trimParakeetBaseRuntime(runtimeStage);
+    verifyRuntimeTree(runtimeStage, bundledLock, fs);
     fs.rmSync(root, { recursive: true, force: true });
     fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
     fs.renameSync(runtimeStage, target);

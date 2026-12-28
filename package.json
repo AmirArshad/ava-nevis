@@ -206,6 +206,7 @@
     "mac": {
       "identity": "-",
       "sign": "build/mac-sign.js",
+      "compression": "normal",
       "target": [
         {
           "target": "dmg",
@@ -252,6 +253,7 @@
       }
     },
     "dmg": {
+      "format": "ULFO",
       "contents": [
         {
           "x": 130,
