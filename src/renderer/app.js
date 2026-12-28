@@ -744,7 +744,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('beforeunload', runCleanup);
 
 // ============================================================================
-// Developer Console drawer
+// Recorder & Transcriber Log drawer
 // ============================================================================
 
 function setupDevConsole() {

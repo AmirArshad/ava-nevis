@@ -629,7 +629,7 @@ test('settings listener setup binds the status retry button exactly once across 
   assert.deepEqual(listenersById.get('retry-ai-addon-status-btn'), ['click']);
 });
 
-test('AI Add-on Log keeps exactly 250 entries across single and multiline appends', () => {
+test('Download Log keeps exactly 250 entries across single and multiline appends', () => {
   const appSource = readAppSource();
   const start = appSource.indexOf('function appendAiAddonLog(text) {');
   assert.notEqual(start, -1);

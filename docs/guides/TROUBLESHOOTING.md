@@ -216,7 +216,7 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 **Cause:** AvaNevis allows only one recorder workflow at a time. If a recorder is still starting, recording, or finishing stop/post-processing, a new `start-recording` returns `RECORDER_BUSY`.
 
-**What to do:** Wait for stop to finish (including the post-recording mix step). If the UI looks stuck, quit and relaunch; check the developer console for recorder errors.
+**What to do:** Wait for stop to finish (including the post-recording mix step). If the UI looks stuck, quit and relaunch; open **Recorder & Transcriber Log** at the foot of Home for recorder errors.
 
 ---
 

@@ -1015,7 +1015,7 @@ async function changingTheTab() {
 }
 
 /**
- * Recorder, list and Developer Console are three cards, one under the other to the bottom of the page. Only the list
+ * Recorder, list and Recorder & Transcriber Log are three cards, one under the other to the bottom of the page. Only the list
  * and the text of a recording scroll, in the window the app opens with and with every line of the recorder filled.
  */
 async function threeCards() {

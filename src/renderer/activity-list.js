@@ -90,7 +90,7 @@ onRecordingStateChange((state, previousState) => {
   failureMessageClosers = [];
 });
 
-/** The result of a recording. The log is in the closed Developer Console, so an error is a message too, and the rest is the result line. */
+/** The result of a recording. The log is in the closed Recorder & Transcriber Log, so an error is a message too, and the rest is the result line. */
 function setTranscriptMessage(message, isError = false, details = '') {
   addLog(details ? `${message} ${details}` : message, isError ? 'error' : 'info');
   if (isError) {
