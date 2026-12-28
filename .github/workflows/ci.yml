@@ -704,9 +704,23 @@ jobs:
         cache-dependency-path: requirements-linux-build.txt
 
     - name: Install missing Ubuntu packages
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends zstd libarchive-tools libpulse0 fakeroot dpkg
+      env:
+        # The check of the package loads the recorder, which needs libpulse0.
+        PACKAGES: libarchive-tools libpulse0
+        TOOLS: bsdtar zstd fakeroot dpkg-deb
+      run: &install-ubuntu-packages |
+        # First with the package lists of the image. A slow server gets a second try, with new lists.
+        # Only the download has a time limit: an installation that is stopped half way breaks the next one.
+        download() { sudo timeout -k 5 "$1" apt-get install -y --no-install-recommends --download-only $PACKAGES; }
+        if ! download 60; then
+          echo "::warning::The first download of $PACKAGES failed or took too long. Trying again with new package lists."
+          sudo timeout -k 5 120 apt-get update
+          download 120
+        fi
+        sudo apt-get install -y --no-install-recommends --no-download $PACKAGES
+        for tool in $TOOLS; do
+          command -v "$tool" || { echo "::error::$tool is missing on this machine."; exit 1; }
+        done
 
     - name: Install Rust toolchain
       # dtolnay/rust-toolchain master as of 2026-12-09 (adds 1.100.1 patch release)
@@ -806,11 +820,6 @@ jobs:
           requirements-linux-build.txt
           requirements-dev.txt
 
-    - name: Install missing Ubuntu packages
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends xvfb
-
     - name: Install Python dependencies
       run: |
         # Some JavaScript tests start the real backend, and skip themselves without its packages.
@@ -863,9 +872,9 @@ jobs:
           requirements-dev.txt
 
     - name: Install missing Ubuntu packages
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends libpulse0
+      env:
+        PACKAGES: libpulse0
+      run: *install-ubuntu-packages
 
     - name: Install Python dependencies
       run: |
@@ -896,10 +905,16 @@ jobs:
     - name: Validate Python syntax (recursive)
       run: npm run test:python-syntax
 
+    - name: Install strace
+      if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
+      env:
+        PACKAGES: strace
+        TOOLS: strace
+      run: *install-ubuntu-packages
+
     - name: Qualify CPU ONNX VAD against the previous runtime
       if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       run: |
-        sudo apt-get install -y --no-install-recommends strace
         python -m pip install --only-binary=:all: --no-deps --target "$RUNNER_TEMP/ort-baseline" onnxruntime==1.31.1
         # Pinned Parakeet Silero VAD (src/main/transcription-engine-catalog.js VAD_FILES).
         curl -fsSL -o "$RUNNER_TEMP/silero_vad.onnx" https://huggingface.co/istupakov/silero-vad-onnx/resolve/b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6/silero_vad.onnx

@@ -394,6 +394,53 @@ test('the two Linux test jobs together run everything of test:all, each with the
   assert.equal(getStep(ci.jobs['test-backend-linux'], 'Set up Node.js').if, undefined);
 });
 
+test('the Linux jobs install the Ubuntu packages that the image lacks, and name the tools that they need', () => {
+  const packageStep = getStep(ci.jobs['package-linux'], 'Install missing Ubuntu packages');
+  const backend = ci.jobs['test-backend-linux'];
+  assert.deepEqual(packageStep.env, { PACKAGES: 'libarchive-tools libpulse0', TOOLS: 'bsdtar zstd fakeroot dpkg-deb' });
+  assert.deepEqual(getStep(backend, 'Install missing Ubuntu packages'), { ...packageStep, env: { PACKAGES: 'libpulse0' } });
+  const qualification = getStep(backend, 'Qualify CPU ONNX VAD against the previous runtime');
+  const strace = getStep(backend, 'Install strace');
+  assert.deepEqual(strace, { name: 'Install strace', if: qualification.if, env: { PACKAGES: 'strace', TOOLS: 'strace' }, run: packageStep.run });
+  assert.ok(backend.steps.indexOf(strace) < backend.steps.indexOf(qualification));
+});
+
+test('Ubuntu packages come from the lists of the image, and a slow server gets one more try with new lists', (t) => {
+  if (process.platform === 'win32') {
+    t.skip('the step is a bash script of the Linux jobs');
+    return;
+  }
+  const step = getStep(ci.jobs['package-linux'], 'Install missing Ubuntu packages');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'avanevis-ci-apt-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // Stands in for apt-get and its time limit: notes the call, and lets the first downloads fail.
+  fs.writeFileSync(path.join(root, 'sudo'), `#!/bin/bash
+[ "$1" = timeout ] && { limit="$4 s: "; shift 4; }
+echo "$limit$*" >> "$CALLS"
+[[ "$*" != *--download-only* ]] || [ "$(grep -c download-only "$CALLS")" -gt "$FAILING" ]
+`, { mode: 0o755 });
+  const run = (failing, tools) => {
+    const CALLS = path.join(root, `calls-${failing}-${tools}`);
+    const result = spawnSync('bash', ['--norc', '-e', '-c', step.run], {
+      env: { HOME: root, PATH: `${root}:/usr/bin:/bin`, CALLS, FAILING: String(failing), PACKAGES: 'one two', TOOLS: tools }, encoding: 'utf8',
+    });
+    const calls = lines(fs.readFileSync(CALLS, 'utf8')).map((call) => call.replace('-y --no-install-recommends ', ''));
+    return { status: result.status, output: result.stdout, calls };
+  };
+  const install = 'apt-get install --no-download one two';
+  const first = ['60 s: apt-get install --download-only one two'];
+  const second = [...first, '120 s: apt-get update', '120 s: apt-get install --download-only one two'];
+  assert.deepEqual(run(0, 'bash').calls, [...first, install]);
+  assert.equal(run(0, 'bash').status, 0);
+  assert.deepEqual(run(1, 'bash').calls, [...second, install]);
+  const failed = run(2, 'bash');
+  assert.deepEqual(failed.calls, second);
+  assert.notEqual(failed.status, 0);
+  const withoutTool = run(0, 'bash no-such-tool');
+  assert.equal(withoutTool.status, 1);
+  assert.match(withoutTool.output, /^::error::no-such-tool is missing/m);
+});
+
 test('the Linux package job tests the Speakrs program that it built, and fails when it is missing', () => {
   const job = ci.jobs['package-linux'];
   const step = getStep(job, 'Test the built Speakrs CLI');
