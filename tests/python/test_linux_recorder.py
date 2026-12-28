@@ -892,6 +892,9 @@ def test_late_desktop_vanish_keeps_committed_desktop_audio(tmp_path, monkeypatch
     mic_spool = recorder._mic_spool
     assert desktop_spool is not None
     assert mic_spool is not None
+    # The blocks that came before the loss can still wait for the disk. On a slow computer that is more than one.
+    recorder.desktop_thread.join(timeout=3.0)
+    assert _wait_until(lambda: desktop_spool._queued_bytes == 0, timeout=3.0)
     desktop_at_vanish = desktop_spool.written_frames
     # A fixed 0.1s sleep is not enough for another mic block on a loaded macOS
     # runner (the CI flake was desktop == mic == 15360). Wait until the mic
