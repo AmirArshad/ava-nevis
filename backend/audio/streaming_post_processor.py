@@ -902,6 +902,12 @@ def _align_capture_tracks(
         else _OneSidedDecision(False)
     )
 
+    desk_trim = max(0, int(alignment.get("desktopTrimFrames") or 0)) if settings.include_desktop else 0
+    # Count real desktop frames after pre-start alignment trim, at TARGET_RATE.
+    usable_desk_frames = max(0, tracks.desk_frames - desk_trim) if settings.include_desktop else 0
+    if not tracks.mic_frames and not usable_desk_frames:
+        raise FinalizationError("No audio of this recording is left")
+
     # By the length that each track had, also when its end is lost: the mix then has silence there and
     # keeps what the other track holds.
     mic_pad, desk_pad, total_frames = _aligned_frame_count(
@@ -910,11 +916,10 @@ def _align_capture_tracks(
         include_desktop=settings.include_desktop,
         alignment={
             "micLeadingPadFrames": int(alignment.get("micLeadingPadFrames") or 0),
-            "desktopTrimFrames": int(alignment.get("desktopTrimFrames") or 0),
+            "desktopTrimFrames": desk_trim,
             "desktopLeadingPadFrames": int(alignment.get("desktopLeadingPadFrames") or 0),
         },
     )
-    desk_trim = int(alignment.get("desktopTrimFrames") or 0)
 
     # Windows/linux-v1 enhance mic before mix (faithful desktop).
     # macOS enhances after global mix limiting.

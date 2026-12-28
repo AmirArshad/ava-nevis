@@ -149,6 +149,61 @@ def test_silence_alone_is_not_saved_when_the_rest_goes_after_the_choice(tmp_path
     assert session.is_dir() and not (tmp_path / f"{STEM}.opus").exists()
 
 
+def with_desktop_trim(trim_frames):
+    def change(data):
+        data.update(includeDesktop=True, alignment={**PLACED, "desktopTrimFrames": trim_frames})
+    return change
+
+
+@pytest.mark.parametrize("desktop", [0.25, 0.5])
+def test_nothing_is_offered_or_saved_when_only_pre_start_desktop_audio_is_left(tmp_path, desktop):
+    trim = RATE // 2
+    session = capture(tmp_path, mic=0, desktop=desktop, change=with_desktop_trim(trim))
+    assert offered(tmp_path) is None
+    before = {name: data for name, data in everything_in(session).items() if name.endswith(".pcm.part")}
+    lost_desktop = round((20.0 - desktop) * RATE)
+    for key in (None, f"mic:{20 * RATE}", f"mic:{20 * RATE},desktop:{lost_desktop}"):
+        assert not recover(tmp_path, session, key)["success"]
+    with pytest.raises(FinalizationError):
+        finalize_capture(
+            session / MANIFEST_FILENAME,
+            tmp_path / f"{STEM}.opus",
+            recovered=True,
+            accepted_lost_frames={"mic": 20 * RATE, "desktop": lost_desktop},
+        )
+    assert before.items() <= everything_in(session).items()
+    assert not list(tmp_path.glob("*.opus")) + list(tmp_path.glob("*.wav"))
+
+
+def test_surviving_desktop_audio_past_the_trim_is_offered_and_saved(tmp_path):
+    trim = RATE // 2
+    session = capture(tmp_path, mic=0, desktop=1.0, change=with_desktop_trim(trim))
+    missing = offered(tmp_path)
+    assert missing is not None
+    assert missing["secondsLeft"] == pytest.approx(0.5, abs=1e-6)
+    refusal(tmp_path, session)
+    result = recover(tmp_path, session, missing["key"])
+    assert result["success"], result
+    audio = result["recovered"][0]["audioPath"]
+    assert result["recovered"][0]["duration"] == pytest.approx(20.0, abs=0.001)
+    assert heard_until(audio, DESKTOP_HZ, 0.5)
+    assert not session.exists()
+
+
+def test_a_quiet_recording_past_the_trim_is_still_offered_and_saved(tmp_path):
+    trim = RATE // 2
+    session = capture(tmp_path, mic=0, desktop=1.0, change=with_desktop_trim(trim))
+    # Replace the surviving desktop frames with digital silence: recovery checks frame counts, not amplitude.
+    (session / "desktop_0000.pcm.part").write_bytes(b"\x00" * (RATE * FRAME))
+    missing = offered(tmp_path)
+    assert missing is not None
+    assert missing["secondsLeft"] == pytest.approx(0.5, abs=1e-6)
+    result = recover(tmp_path, session, missing["key"])
+    assert result["success"], result
+    assert result["recovered"][0]["duration"] == pytest.approx(20.0, abs=0.001)
+    assert not session.exists()
+
+
 def test_a_discard_that_was_cut_off_is_not_offered(tmp_path):
     """It deletes the microphone first. A power cut leaves its file, empty or short."""
     session = capture(tmp_path)

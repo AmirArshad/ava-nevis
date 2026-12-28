@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from .capture_desktop_mix import desktop_goes_into_mix
-from .capture_tracks import lost_end_frames, lost_end_needs_a_choice
+from .capture_tracks import TARGET_RATE, lost_end_frames, lost_end_needs_a_choice
 
 # A complete capture is being deleted, so files that are gone say nothing about a loss.
 _STATES_TO_SAVE = ("recording", "finalizing", "error")
@@ -43,7 +43,14 @@ def find_missing_end(session_dir: Path, data: Dict[str, Any]) -> Optional[Missin
     tracks = []
     seconds_left = 0.0
     asks = False
-    names = [primary, *(["desktop"] if desktop_goes_into_mix(data) else [])]
+    include_desktop = desktop_goes_into_mix(data)
+    names = [primary, *(["desktop"] if include_desktop else [])]
+    alignment = data.get("alignment")
+    desktop_trim = (
+        max(0, int(alignment.get("desktopTrimFrames") or 0))
+        if include_desktop and isinstance(alignment, dict)
+        else 0
+    )
     for name in names:
         track = data["tracks"].get(name)
         committed = int(track.get("committedFrames") or 0) if isinstance(track, dict) else 0
@@ -54,14 +61,21 @@ def find_missing_end(session_dir: Path, data: Dict[str, Any]) -> Optional[Missin
             return None  # As before: a microphone with a gap, or without its files, is never saved.
         left = 0 if lost is None else committed - lost
         rate = int(track["sampleRate"])
-        seconds_left = max(seconds_left, left / rate)
+        if name == "desktop" and name != primary and desktop_trim > 0:
+            # desktopTrimFrames is in TARGET_RATE units, matching the post-normalization mixer.
+            usable_seconds = max(0, left * TARGET_RATE - desktop_trim * rate) / (rate * TARGET_RATE)
+        else:
+            usable_seconds = left / rate
+        seconds_left = max(seconds_left, usable_seconds)
         if lost == 0:
             continue
         lost_frames[name] = committed - left
         state = "unreadable" if lost is None else "short" if left else "empty"
         tracks.append({"track": name, "seconds": (committed - left) / rate, "state": state})
         # A recovery saves the microphone without desktop audio that cannot be read, and keeps the capture.
-        asks = asks or (lost is not None and lost_end_needs_a_choice(track, lost) and (left > 0 or name == primary))
+        asks = asks or (
+            lost is not None and lost_end_needs_a_choice(track, lost) and (usable_seconds > 0 or name == primary)
+        )
     if not asks or seconds_left <= 0:
         return None
     return MissingEnd(lost_frames, {
