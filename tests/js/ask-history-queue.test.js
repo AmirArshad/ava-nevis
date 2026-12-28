@@ -59,6 +59,11 @@ const startProbe = (then) => (h, options) => {
 };
 /** Cancels while the action waits for this step, as a click does. */
 const cancelLater = async (h) => { await nextTurn(); cancel()(h); await nextTurn(); };
+/** Cancels once the first search process has ended. Before that, a cancel asks it to end a second time, which does no harm. */
+const cancelAfterFirstChild = async (h) => {
+  while (!h.processes['two-phase'].closed) await nextTurn(); // eslint-disable-line no-await-in-loop
+  cancel()(h);
+};
 
 const EXITS = [
   // Waiting for the slot. The caller hears at once, the slot is freed when the action ends.
@@ -71,7 +76,7 @@ const EXITS = [
     on: { queue: changeUsed }, result: 'answered', threads: [2], state: 'loaded/ready', trace: `${WAIT} ${AGAIN} ${REST} ${SAVED}`,
   }],
   ['cancelled during the second search', {
-    on: { queue: changeOther, 'sync#2': cancel() }, error: REASON, cancelled: true,
+    on: { queue: changeOther, 'sync#2': cancelAfterFirstChild }, error: REASON, cancelled: true,
     trace: `${WAIT} ${END_CHILD} >retrieving sync >cancelled settled slot-free`,
   }],
   ['a setup starts while queued', {
