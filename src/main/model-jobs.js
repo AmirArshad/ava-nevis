@@ -8,6 +8,11 @@
  * before the first model job. The mark is the proof: a process number may belong to another program by then.
  * Recorders and library commands get no mark, so they are never ended here.
  *
+ * On macOS and Linux a job leads its own process group. When its Python is gone, nothing proves whose the rest
+ * of the group is, so that is never signalled: no model starts until it has ended. The system gives the number
+ * of a group to nobody else while one of its programs lives, but it can after a restart of the computer. So a
+ * record also has the ID of the boot it was made in, which no change of the clock touches.
+ *
  * The single-instance lock belongs to the same userData folder, so a record that is there at the start is one
  * of an app that is gone. Another copy of the app with its own folder has its own records.
  */
@@ -43,6 +48,28 @@ function isAlive(pid) {
   }
 }
 
+/** An ID that is new after each restart of the computer, or null when it cannot be read. */
+async function readBootSession({ platform, fs, run = runCommand }) {
+  try {
+    const text = platform === 'darwin'
+      ? await run('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'])
+      : await fs.promises.readFile('/proc/sys/kernel/random/boot_id', 'utf8');
+    return text.trim() || null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+/**
+ * Whether this is the command line of a process that has ended and is not cleared away yet. That can last when
+ * a part of it hangs in a driver. Linux then gives an empty one; ps gives `<defunct>`, or only the name in
+ * brackets when the process is on its way out.
+ */
+function isOfEndedProcess(commandLine, platform) {
+  const text = commandLine.replaceAll('\0', ' ').trim();
+  return text === '' || text === '<defunct>' || (platform === 'darwin' && /^\([^()]*\)$/.test(text));
+}
+
 /** The command line of a process, null when there is none. Rejects when that cannot be read. */
 async function readCommandLine(pid, { platform, fs, run = runCommand }) {
   if (platform === 'linux') {
@@ -63,12 +90,28 @@ async function readCommandLine(pid, { platform, fs, run = runCommand }) {
 
 function createModelJobs({
   fs, path, getDir, platform = process.platform, appPid = process.pid, alive = isAlive, end = endProcess,
-  readCommand = readCommandLine, inspectWindows = inspectProcess, endTimeoutMs = END_TIMEOUT_MS,
+  readCommand = readCommandLine, readBoot = readBootSession, inspectWindows = inspectProcess, endTimeoutMs = END_TIMEOUT_MS,
 }) {
   let ending = null;
+  /** Null until the first check has read it. */
+  let bootSession = null;
   const ownRecords = new Set();
-  /** Jobs whose Python is gone while a program of their group did not end. */
-  const hangingGroups = new Set();
+
+  /** Writes beside the record and renames, so that a full disk leaves the old one or none, never half of one. */
+  function writeRecord(filePath, record) {
+    const unfinished = `${filePath}.tmp`;
+    try {
+      fs.writeFileSync(unfinished, JSON.stringify(record), { mode: 0o600 });
+      fs.renameSync(unfinished, filePath);
+    } catch (error) {
+      try {
+        fs.rmSync(unfinished, { force: true });
+      } catch (_error) {
+        // The next start removes it.
+      }
+      throw error;
+    }
+  }
 
   /** The mark of a new job: `args` go before every other argument of Python, and `remember` notes the process. */
   function open() {
@@ -82,7 +125,9 @@ function createModelJobs({
         if (!Number.isInteger(proc?.pid)) return;
         try {
           fs.mkdirSync(getDir(), { recursive: true, mode: 0o700 });
-          fs.writeFileSync(recordPath(), JSON.stringify({ pid: proc.pid, spawnedFromMs, spawnedToMs: Date.now() }), { mode: 0o600 });
+          writeRecord(recordPath(), {
+            pid: proc.pid, spawnedFromMs, spawnedToMs: Date.now(), ...(bootSession ? { bootSession } : {}),
+          });
         } catch (error) {
           // The job still watches the app itself.
           console.warn('Could not note a model job:', error?.code || error);
@@ -104,7 +149,7 @@ function createModelJobs({
     if (!alive(record.pid)) return 'gone';
     if (platform !== 'win32') {
       const commandLine = await readCommand(record.pid, { platform, fs });
-      if (commandLine === null) return 'gone';
+      if (commandLine === null || isOfEndedProcess(commandLine, platform)) return 'gone';
       return commandLine.includes(`avanevis_job=${id}:`) ? 'ours' : 'other';
     }
     const found = await inspectWindows(record.pid, { platform });
@@ -127,26 +172,35 @@ function createModelJobs({
     }
   }
 
-  function markHangingGroup(id, record, filePath) {
-    hangingGroups.add(id);
-    if (record.hangingGroup) return;
-    record.hangingGroup = true;
-    try {
-      fs.writeFileSync(filePath, JSON.stringify(record), { mode: 0o600 });
-    } catch (error) {
-      // In-memory state still blocks this session.
-      console.warn('Could not update the note of a model job:', error?.code || error);
+  /**
+   * Waits for the rest of a group whose Python is gone. Returns false when it stays. Without a boot ID, in the
+   * record or now, the group counts as ours.
+   */
+  async function waitForGroup(record, filePath) {
+    if (record.bootSession && bootSession && record.bootSession !== bootSession) return true;
+    const deadline = Date.now() + endTimeoutMs;
+    while (alive(-record.pid)) {
+      if (Date.now() >= deadline) {
+        if (!record.bootSession && bootSession) {
+          // So that a restart of the computer ends this wait in any case.
+          try {
+            writeRecord(filePath, { ...record, bootSession });
+          } catch (error) {
+            console.warn('Could not update the note of a model job:', error?.code || error);
+          }
+        }
+        return false;
+      }
+      await delay(POLL_MS);
     }
+    return true;
   }
 
   /** Ends the job of one record. Returns false when it may still run. */
   async function endJob(id, record, filePath) {
-    // The number of a group is not given away while one of its programs lives.
-    const groupKnown = platform !== 'win32' && (hangingGroups.has(id) || record.hangingGroup === true);
     let state = await identify(id, record);
-    if (state === 'gone') return groupKnown ? !alive(-record.pid) : true;
+    if (state === 'gone') return platform === 'win32' || waitForGroup(record, filePath);
     if (state !== 'ours') return state !== 'unknown';
-    if (platform !== 'win32') markHangingGroup(id, record, filePath);
     await end(record.pid, { platform }).catch((error) => {
       console.warn('Could not end a model job of the last session:', error?.code || error?.name || 'unknown error');
     });
@@ -163,6 +217,7 @@ function createModelJobs({
   }
 
   async function run() {
+    if (platform !== 'win32') bootSession ||= await readBoot({ platform, fs });
     let names;
     try {
       names = fs.readdirSync(getDir());
@@ -173,18 +228,17 @@ function createModelJobs({
     let allEnded = true;
     let unreadable = null;
     for (const name of names) {
-      const id = RECORD_NAME_RE.exec(name)?.[1];
+      const id = RECORD_NAME_RE.exec(name.replace(/\.tmp$/, ''))?.[1];
       if (!id || ownRecords.has(id)) continue;
       const filePath = path.join(getDir(), name);
-      let record;
       try {
-        record = readRecord(filePath);
+        const record = name.endsWith('.tmp') ? null : readRecord(filePath);
+        if (record && !(await endJob(id, record, filePath))) {
+          allEnded = false;
+          continue;
+        }
       } catch (error) {
         unreadable = error; // The others are still looked at.
-        continue;
-      }
-      if (record && !(await endJob(id, record, filePath))) {
-        allEnded = false;
         continue;
       }
       try {
@@ -194,8 +248,9 @@ function createModelJobs({
         console.warn('Could not delete the note of an ended model job:', error?.code || error);
       }
     }
-    if (unreadable) throw unreadable;
+    // What is known to run comes first: its message says what helps.
     if (!allEnded) throw stillRunningError();
+    if (unreadable) throw unreadable;
   }
 
   /**

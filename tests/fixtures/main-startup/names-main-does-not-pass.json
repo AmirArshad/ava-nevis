@@ -46,6 +46,7 @@
   "createModelJobs.endTimeoutMs",
   "createModelJobs.inspectWindows",
   "createModelJobs.platform",
+  "createModelJobs.readBoot",
   "createModelJobs.readCommand",
   "createPythonRuntime.platform",
   "createRecorderService.clearIntervalFn",

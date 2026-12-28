@@ -372,6 +372,163 @@ test('an unrelated process reusing the PID of a previously confirmed job is neve
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 
+/** One record of a job, and a start of the app on made-up processes: `running` has their numbers, groups negative. */
+function leftoverRecord(t, record = RECORD) {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  const file = path.join(dir, `${ID}.json`);
+  fs.writeFileSync(file, JSON.stringify(record));
+  t.mock.method(console, 'warn', () => {});
+  const signalled = [];
+  const start = (running, extra = {}) => nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20, alive: (pid) => running.has(pid), end: async (pid) => { signalled.push(pid); },
+    readCommand: async () => null, readBoot: async () => 'boot-1', ...extra,
+  });
+  return { dir, file, start, signalled, left: () => fs.readdirSync(dir) };
+}
+const STILL_RUNS = { code: 'MODEL_JOB_STILL_RUNNING' };
+
+for (const [name, platform, running, commandLine] of [
+  ['is gone', 'linux', [-RECORD.pid], null],
+  ['is not cleared away on Linux', 'linux', [RECORD.pid, -RECORD.pid], ''],
+  ['is not cleared away on macOS', 'darwin', [RECORD.pid, -RECORD.pid], '<defunct>\n'],
+  ['hangs on its way out on macOS', 'darwin', [RECORD.pid, -RECORD.pid], '(python3.14)\n'],
+]) {
+  test(`the first start already waits for the rest of a job whose Python ${name}, and signals nothing`, async (t) => {
+    const { start, signalled, left } = leftoverRecord(t);
+    const processes = new Set(running);
+    const options = { platform, readCommand: async () => commandLine };
+    const jobs = start(processes, options);
+    await assert.rejects(jobs.endLeftovers(), STILL_RUNS);
+    await assert.rejects(start(processes, options).endLeftovers(), STILL_RUNS);
+    assert.deepEqual([signalled, left()], [[], [`${ID}.json`]]);
+    processes.delete(-RECORD.pid);
+    await jobs.endLeftovers();
+    assert.deepEqual([signalled, left()], [[], []]);
+  });
+}
+
+test('a live program with its own command line frees the record, whatever its group is', async (t) => {
+  for (const [platform, commandLine] of [['linux', '(sd-pam)\0'], ['linux', 'node\0app.js\0'], ['darwin', 'node (app.js)'], ['darwin', '/Applications/Other (2).app/x']]) {
+    const { start, signalled, left } = leftoverRecord(t);
+    await start(new Set([RECORD.pid, -RECORD.pid]), { platform, readCommand: async () => commandLine }).endLeftovers();
+    assert.deepEqual([signalled, left()], [[], []], commandLine);
+  }
+});
+
+test('a group that ends a moment later stops nobody', async (t) => {
+  const { start, left } = leftoverRecord(t);
+  const running = new Set([-RECORD.pid]);
+  setTimeout(() => running.clear(), 150);
+  await start(running, { endTimeoutMs: 10_000 }).endLeftovers();
+  assert.deepEqual(left(), []);
+});
+
+test('a group with the number of an old job stops nobody after a restart of the computer', async (t) => {
+  const group = new Set([-RECORD.pid]);
+  const old = leftoverRecord(t, { ...RECORD, bootSession: 'boot-0' });
+  await old.start(group).endLeftovers();
+  assert.deepEqual([old.signalled, old.left()], [[], []]);
+
+  // Without an ID in the record it counts as ours, and gets one, so that the next restart ends it.
+  const unknown = leftoverRecord(t);
+  await assert.rejects(unknown.start(group).endLeftovers(), STILL_RUNS);
+  assert.deepEqual(JSON.parse(fs.readFileSync(unknown.file, 'utf8')), { ...RECORD, bootSession: 'boot-1' });
+  await assert.rejects(unknown.start(group).endLeftovers(), STILL_RUNS);
+  await unknown.start(group, { readBoot: async () => 'boot-2' }).endLeftovers();
+  assert.deepEqual([unknown.signalled, unknown.left()], [[], []]);
+
+  // An ID that cannot be read now proves nothing.
+  const unreadable = leftoverRecord(t, { ...RECORD, bootSession: 'boot-0' });
+  await assert.rejects(unreadable.start(group, { readBoot: async () => null }).endLeftovers(), STILL_RUNS);
+  assert.deepEqual(unreadable.left(), [`${ID}.json`]);
+});
+
+test('a full disk never erases the record of a job that still runs', async (t) => {
+  const { dir, file, start, left } = leftoverRecord(t);
+  const group = new Set([-RECORD.pid]);
+  const full = { ...fs, writeFileSync(target) {
+    fs.writeFileSync(target, '');
+    throw Object.assign(new Error('no space'), { code: 'ENOSPC' });
+  } };
+  await assert.rejects(start(group, { fs: full }).endLeftovers(), STILL_RUNS);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), RECORD);
+  await assert.rejects(start(group).endLeftovers(), STILL_RUNS);
+  start(group, { fs: full }).open().remember({ pid: 1234 });
+  assert.deepEqual(left(), [`${ID}.json`], 'nothing half written stays');
+  // What a crash in the middle of a write leaves.
+  fs.writeFileSync(path.join(dir, `${randomUUID()}.json.tmp`), '{"pid"');
+  await start(new Set()).endLeftovers();
+  assert.deepEqual(left(), []);
+});
+
+test('a job that is known to run is named also when another record or process cannot be read', async (t) => {
+  const denied = Object.assign(new Error('denied'), { code: 'EPERM' });
+  for (const readable of [true, false]) {
+    const { dir, start, signalled } = leftoverRecord(t);
+    const other = randomUUID();
+    fs.writeFileSync(path.join(dir, `${other}.json`), JSON.stringify({ ...RECORD, pid: 5000 }));
+    const jobs = start(new Set([-RECORD.pid, 5000]), {
+      readCommand: async () => { throw denied; },
+      fs: { ...fs, readFileSync(target, ...rest) {
+        if (!readable && path.basename(target) === `${other}.json`) throw denied;
+        return fs.readFileSync(target, ...rest);
+      } },
+    });
+    await assert.rejects(jobs.endLeftovers(), STILL_RUNS);
+    assert.deepEqual([signalled, fs.readdirSync(dir).length], [[], 2]);
+  }
+});
+
+/** Starts a job of two real programs, below a process that can be stopped so that it clears nothing away. */
+const HOLDER = `require('node:child_process').spawn('/bin/sh', ['-c', 'sleep 600 >/dev/null & echo $$ $!; wait'],
+  { detached: true, stdio: ['ignore', 'inherit', 'ignore'] }); setInterval(() => {}, 1000);`;
+
+for (const cleared of [true, false]) {
+  test(`real processes: a program outlives a leader that is ${cleared ? 'gone' : 'not cleared away'}`, { skip: WINDOWS && 'Windows has no process groups' }, async (t) => {
+    const dir = makeTempDir('avanevis-model-jobs-');
+    t.mock.method(console, 'warn', () => {});
+    const holder = spawn(process.execPath, ['-e', HOLDER], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const mine = [holder.pid];
+    t.after(() => mine.filter(isRunning).forEach((pid) => process.kill(pid, 'SIGKILL')));
+    const [line] = await once(readline.createInterface({ input: holder.stdout }), 'line');
+    const [leader, program] = line.split(' ').map(Number);
+    mine.push(program, leader);
+
+    if (!cleared) holder.kill('SIGSTOP');
+    process.kill(leader, 'SIGKILL');
+    if (cleared) await until(() => !isRunning(leader), 'the leader is still there');
+    else await delay(300);
+    assert.equal(isRunning(leader), !cleared);
+    fs.writeFileSync(path.join(dir, `${ID}.json`), JSON.stringify({ pid: leader, spawnedFromMs: Date.now() - 1000, spawnedToMs: Date.now() }));
+
+    const jobs = nextApp(dir, { endTimeoutMs: 200 });
+    await assert.rejects(jobs.endLeftovers(), STILL_RUNS);
+    await assert.rejects(nextApp(dir, { endTimeoutMs: 200 }).endLeftovers(), STILL_RUNS);
+    assert.ok(isRunning(program), 'it was not signalled');
+
+    process.kill(program, 'SIGKILL');
+    holder.kill('SIGCONT');
+    await until(() => !isRunning(leader) && !isRunning(program), 'they were not cleared away');
+    await jobs.endLeftovers();
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+}
+
+test('a record names the boot of this computer', { skip: WINDOWS && 'Windows has no process groups' }, async (t) => {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  const noted = [];
+  for (let start = 0; start < 2; start += 1) {
+    const jobs = nextApp(dir);
+    await jobs.endLeftovers();
+    const job = jobs.open();
+    job.remember({ pid: process.pid });
+    noted.push(JSON.parse(fs.readFileSync(path.join(dir, fs.readdirSync(dir)[0]), 'utf8')).bootSession);
+    job.forget();
+  }
+  assert.match(noted[0], /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
+  assert.equal(noted[0], noted[1]);
+});
+
 test('Windows never checks negative PIDs for hanging groups', async (t) => {
   const dir = makeTempDir('avanevis-model-jobs-');
   fs.writeFileSync(path.join(dir, `${ID}.json`), JSON.stringify(RECORD));
