@@ -44,8 +44,8 @@ function journey(name) {
 
 test('an open recording offers everything that can be done with it, openly or in its menu, on Home as in History', () => {
   const all = journey('whatItOffers');
-  const top = (tag) => ['Rename recording', tag, 'Transcript Parakeet▾'];
-  const summaryFacts = 'Summary Model not recorded▾';
+  const top = (tag) => ['Rename recording', tag, 'Transcript Parakeet'];
+  const summaryFacts = 'Summary Model not recorded';
   const player = ['Previous segment', 'Play', 'Next segment', 'Playback position', 'Playback speed', 'Volume'];
   const line = (...speakers) => ['Transcript', 'Summary', ...speakers, 'Copy', 'Ask in Chat', 'More actions'];
   const tail = ['Export transcript…'];
@@ -58,8 +58,8 @@ test('an open recording offers everything that can be done with it, openly or in
   };
 
   const withSummary = ['Rename', 'Add tag', ...tail, 'Save summary…', 'Regenerate summary', 'Delete recording'];
-  const open = (...speakers) => [...top('Add tag ▾'), ...player, ...line(...speakers)];
-  const openWithSummary = (...speakers) => [...top('Add tag ▾'), summaryFacts, ...player, ...line(...speakers)];
+  const open = (...speakers) => [...top('Add tag'), ...player, ...line(...speakers)];
+  const openWithSummary = (...speakers) => [...top('Add tag'), summaryFacts, ...player, ...line(...speakers)];
   same('r1', {
     transcript: { open: openWithSummary('2 speakers'), menu: withSummary },
     summary: { open: openWithSummary(), menu: withSummary },

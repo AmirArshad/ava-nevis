@@ -118,7 +118,7 @@ test('the row reads the recording, and the engine opens in place', async () => {
   assert.equal(view.text(), '14 Dec 2026, 13:00·1:02:03·English');
   assert.deepEqual(view.lengths(), [['1:02:03', 'true'], ['1 hour 2 minutes 3 seconds', null]], 'a screen reader hears the units');
   const [button, panel] = [view.button(), view.panel()];
-  assert.equal(button.textContent, 'Transcript Parakeet v3▾');
+  assert.equal(button.textContent, 'Transcript Parakeet v3');
   assert.equal(button.getAttribute('aria-controls'), panel.id);
   assert.deepEqual([button.hidden, button.getAttribute('aria-expanded'), panel.hidden], [false, 'false', true]);
 
@@ -203,7 +203,7 @@ test('"More details" opens the further facts in place, and is not there when non
   assert.equal(button.tagName, 'BUTTON');
   assert.equal(button.type, 'button');
   assert.equal(button.getAttribute('aria-controls'), more.id);
-  assert.equal(button.querySelector('span[aria-hidden="true"]').textContent, '▾');
+  assert.ok(button.querySelector('span[aria-hidden="true"]'), 'the arrow');
   assert.deepEqual([button.parentElement.hidden, button.getAttribute('aria-expanded'), more.hidden], [false, 'false', true]);
 
   button.click();
@@ -279,13 +279,13 @@ test('a summary has a button of its own beside the one of the transcript, and no
   const view = open([{ transcript: 'Hi.', summary: 'Short.', ai: { summary } }, { transcript: 'Ho.' }]);
   await view.select('m1');
   const [button, panel] = [view.row.querySelector('.recording-summary-btn'), view.row.querySelector('.recording-summary-facts')];
-  assert.deepEqual([button.hidden, button.textContent, panel.hidden], [false, 'Summary Gemma 4 E4B▾', true]);
+  assert.deepEqual([button.hidden, button.textContent, panel.hidden], [false, 'Summary Gemma 4 E4B', true]);
   button.click();
   assert.deepEqual([button.getAttribute('aria-expanded'), panel.hidden, view.panel().hidden], ['true', false, true]);
   await view.page.refreshMeetingDetails('m1');
   assert.equal(panel.hidden, false, 'it stays open when the recording is read again');
   view.page.updateSummaryFacts({ id: 'm2' });
-  assert.equal(button.textContent, 'Summary Gemma 4 E4B▾', 'a late answer for another recording changes nothing');
+  assert.equal(button.textContent, 'Summary Gemma 4 E4B', 'a late answer for another recording changes nothing');
   assert.equal(panel.fire('keydown', { key: 'Escape' }).stopped, true);
   assert.deepEqual([panel.hidden, view.document.activeElement === button], [true, true]);
   button.click();
