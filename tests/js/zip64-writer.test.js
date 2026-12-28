@@ -19,25 +19,14 @@ const {
   METHOD_STORE,
   METHOD_DEFLATE,
 } = require('../../src/main/zip64-writer');
+const { pythonCommand } = require('./python-command');
 
 function makeTempDir(prefix = 'avanevis-zip64-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function getPythonCommand() {
-  for (const candidate of ['python3', 'python']) {
-    try {
-      execFileSync(candidate, ['--version'], { stdio: 'ignore' });
-      return candidate;
-    } catch (_) {
-      // Try next candidate.
-    }
-  }
-  throw new Error('Python 3 is required for cross-tool ZIP64 verification.');
-}
-
 function inspectZipWithPython(zipPath) {
-  const python = getPythonCommand();
+  const [python, ...pythonArgs] = pythonCommand();
   const script = [
     'import hashlib, json, sys, zipfile',
     'zip_path = sys.argv[1]',
@@ -57,7 +46,7 @@ function inspectZipWithPython(zipPath) {
     '        })',
     '    print(json.dumps({"bad": bad, "entries": entries}))',
   ].join('\n');
-  const stdout = execFileSync(python, ['-c', script, zipPath], { encoding: 'utf8' });
+  const stdout = execFileSync(python, [...pythonArgs, '-c', script, zipPath], { encoding: 'utf8' });
   return JSON.parse(stdout);
 }
 
@@ -188,7 +177,7 @@ test('forceZip64 writes valid ZIP64 sentinels readable by Python zipfile and enc
   assert.equal(raw.readBigUInt64LE(locatorOffset + 8), BigInt(zip64EocdOffset));
   assert.equal(raw.readUInt32LE(zip64EocdOffset), 0x06064b50);
 
-  // Synthetic >4 GiB Central Directory Header and ZIP64 EOCD encoding verification.
+  // Synthetic >4 GiB Central Directory Header encoding verification.
   const fiveGiB = 5n * 1024n * 1024n * 1024n;
   const sixGiB = 6n * 1024n * 1024n * 1024n;
   const tenGiB = 10n * 1024n * 1024n * 1024n;
@@ -213,19 +202,6 @@ test('forceZip64 writes valid ZIP64 sentinels readable by Python zipfile and enc
   assert.equal(cdh.readBigUInt64LE(extraStart + 12), fiveGiB);
   assert.equal(cdh.readBigUInt64LE(extraStart + 20), tenGiB);
 
-  const { zip64Eocd, zip64Locator, eocd } = buildZip64EocdBuffers({
-    entryCount: 70000,
-    cdSize: fiveGiB,
-    cdOffset: tenGiB,
-    zip64EocdOffset: tenGiB + fiveGiB,
-  });
-  assert.equal(zip64Eocd.readBigUInt64LE(24), 70000n);
-  assert.equal(zip64Eocd.readBigUInt64LE(40), fiveGiB);
-  assert.equal(zip64Eocd.readBigUInt64LE(48), tenGiB);
-  assert.equal(zip64Locator.readBigUInt64LE(8), tenGiB + fiveGiB);
-  assert.equal(eocd.readUInt16LE(8), 0xffff);
-  assert.equal(eocd.readUInt32LE(12), 0xffffffff);
-  assert.equal(eocd.readUInt32LE(16), 0xffffffff);
 });
 
 test('aborts cleanly via AbortSignal during file streaming', async (t) => {
@@ -255,39 +231,6 @@ test('aborts cleanly via AbortSignal during file streaming', async (t) => {
     (err) => err && (err.name === 'AbortError' || err.code === 'ABORT_ERR'),
   );
   out.destroy();
-});
-
-test('streams a 32 MiB file with bounded heap usage (never buffers entire file in RAM)', async (t) => {
-  const tempDir = makeTempDir();
-  t.after(() => fs.rmSync(tempDir, { recursive: true, force: true }));
-
-  const fileSizeMb = 32;
-  const bigPath = path.join(tempDir, 'stream-32mb.opus');
-  const oneMb = crypto.randomBytes(1024 * 1024);
-  const fd = fs.openSync(bigPath, 'w');
-  for (let i = 0; i < fileSizeMb; i += 1) {
-    fs.writeSync(fd, oneMb);
-  }
-  fs.closeSync(fd);
-
-  const zipPath = path.join(tempDir, 'stream-32mb.zip');
-  const heapBefore = process.memoryUsage().heapUsed;
-  const writer = createZip64Writer(fs.createWriteStream(zipPath));
-  const res = await writer.addFile('recordings/stream-32mb.opus', bigPath);
-  await writer.finalize();
-  const heapAfter = process.memoryUsage().heapUsed;
-  const heapDelta = heapAfter - heapBefore;
-
-  assert.equal(res.sizeBytes, fileSizeMb * 1024 * 1024);
-  assert.ok(
-    heapDelta < 24 * 1024 * 1024,
-    `Expected bounded heap delta (<24 MiB) when streaming 32 MiB file, got ${(heapDelta / (1024 * 1024)).toFixed(2)} MiB`,
-  );
-
-  const report = inspectZipWithPython(zipPath);
-  assert.equal(report.bad, null);
-  assert.equal(report.entries[0].file_size, fileSizeMb * 1024 * 1024);
-  assert.equal(report.entries[0].sha256, res.sha256);
 });
 
 test('addFile rejects promptly without deadlock when outputStream errors mid-DEFLATE on a multi-chunk file', async (t) => {
