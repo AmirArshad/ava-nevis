@@ -807,6 +807,27 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **Going from this version back to `v0.5.4` and forward again** with one library was not tried.
 - [ ] **Left for after the release,** because they are channels, export names or the library code: `diarize-transcript`, `install-gpu`, `ensure-compatible-gpu-runtime`, `classifyRecorderStdoutChunk`, unused export names of `src/ai-addon-state.js`, and `_add_meeting_direct`, `delete_permanently` and `list_captures_without_manifest`, which only tests call. Three page scripts still have their own format for size, speed and time.
 
+**Open decisions from the full check of `2026-12-27`.** All of these are in `v0.5.4` too, unless a line says otherwise. Each line ends with what is recommended.
+
+- [ ] **The recorder knows a microphone on Windows and macOS only by its place in the list.** The page finds it again by name since `v0.5.5`. A device that moves between that look and the start can still be the wrong one. Recommended: the recorder compares the name too, after a try with real devices.
+- [ ] **macOS desktop audio, four points that need a Mac:** a refused permission may give a silent track without a warning; a change of the sample rate during a recording is not looked at; a second stop signal can cut the last audio; the queue of the CoreAudio tap drops real audio before silence. Recommended: look at the first two before the release, and fix the others later.
+- [ ] **A capture that misses more than 5 seconds at its end** cannot be recovered, and its files stay. Recommended: offer to save what is there.
+- [ ] **A transcription goes on when the app is killed,** and the next start runs a second one beside it. Recommended: end the old one at the start; it needs a check on each system.
+- [ ] **The time a computer sleeps may count against the limit of a job.** Retry works afterwards. Recommended: try it on a laptop first.
+- [ ] **Qwen3-ASR can run on the processor when the graphics card was asked for,** and the recording then says it used the card. Recommended: stop with an error. One real run on NVIDIA and one on Apple Silicon must first show the exact line that the engine writes.
+- [ ] **Words at the borders of long audio:** Parakeet can double or lose one at each 18-second border, Qwen3-ASR can repeat text in languages without spaces, and very quiet speech can be cut inside a word. Recommended: measure with real recordings, then fix.
+- [ ] **Repair of a Parakeet that works on the graphics card** downloads its runtime again without showing size and source first. Recommended: show them, as every other download does.
+- [ ] **The last step of "Run setup again" can say that Parakeet is ready** while Qwen3-ASR is still the chosen engine and is not installed. Recommended: offer to switch there.
+- [ ] **A first set-up that is cut off by closing the app** does not go on at the next start. Recommended: go on at the open step.
+- [ ] **A chat about chosen recordings still counts deleted ones,** and they cannot be taken out one by one. Recommended: show them as deleted, with a way to remove them.
+- [ ] **The label at the top right says "Recording"** when the only microphone is lost. Recommended: show the warning there too.
+- [ ] **A screen reader may read a whole chat again** after each answer. Recommended: listen first, then announce only the new answer.
+- [ ] **Words of a deleted or replaced transcript can stay inside the search index file** after **Delete now**. Search no longer finds them. Recommended: overwrite them and build old indexes again once, after a check that `v0.5.4` can still open such an index.
+- [ ] **Paths of a `recordings/` folder that is a link:** a library that already stored the place behind the link keeps it, so a moved disk shows empty transcripts. Recommended: repair them with the data folder work (`4.1`).
+- [ ] **Speaker names stand in the process list** while a summary runs, so another user of the same computer could read them. Recommended: hand them over in a private file.
+- [ ] **The speaker program on Linux** stops without a clear error on a path that is not valid text, and its archive test does not test our own code. Recommended: a later release.
+- [ ] **Two video import tests failed with FFmpeg 8.0.1.** Recommended: run them with the shipped 8.1.2 on Linux.
+
 **Downloads**
 
 - [x] **Use the original when our model copy cannot be reached.** Done `2026-12-26`: `0b02a24d`, `34f1cdf4`, `fd0da3a0`. A wrong size or checksum is refused from either source.
