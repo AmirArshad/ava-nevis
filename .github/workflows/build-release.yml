@@ -372,13 +372,14 @@ jobs:
         wait: installer-upload
 
       # A failed or cancelled job leaves only this note under the name of its installers.
+      # An upload that never started has no outcome at all: then the installers of an earlier attempt stay.
       - name: Write the note that replaces the installers
-        if: ${{ !success() && steps.installer-upload.outcome != 'skipped' }}
+        if: ${{ !success() && contains(fromJSON('["success","failure","cancelled"]'), steps.installer-upload.outcome) }}
         shell: bash
         run: echo "A check of this build failed or was cancelled. Its installers were removed. Use another run." > CHECKS-FAILED.txt
 
       - name: Replace the uploaded installers with the note
-        if: ${{ !success() && steps.installer-upload.outcome != 'skipped' }}
+        if: ${{ !success() && contains(fromJSON('["success","failure","cancelled"]'), steps.installer-upload.outcome) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact-name }}

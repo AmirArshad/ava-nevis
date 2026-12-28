@@ -854,12 +854,12 @@ test('a build that fails or is cancelled leaves a note instead of its installers
   assert.equal(steps.at(-1), replace);
   assert.equal(note.if, replace.if);
   const runs = (passed, outcome) => evaluateWorkflowText(note.if.replaceAll('installer-upload', 'upload'), {
-    success: () => passed, steps: { upload: { outcome } },
+    success: () => passed, contains: (list, value) => list.includes(value), fromJSON: JSON.parse, steps: { upload: { outcome } },
   });
   assert.equal(runs(true, 'success'), 'false');
   // success() is also false in a cancelled job.
   for (const outcome of ['success', 'failure', 'cancelled']) assert.equal(runs(false, outcome), 'true', outcome);
-  assert.equal(runs(false, 'skipped'), 'false', 'a build that failed before the upload has nothing to replace');
+  for (const outcome of ['skipped', undefined]) assert.equal(runs(false, outcome), 'false', 'a build that failed before the upload has nothing to replace');
 
   assert.equal(replace.uses, upload.uses);
   assert.ok(note.run.endsWith(`> ${replace.with.path}`));
