@@ -415,10 +415,12 @@ test('closing a recording closes its title field, and nothing can be copied befo
 });
 
 test('the Record card: state and tag stand above, the bars beside the timer, and a start moves nothing', () => {
-  for (const [name, narrowest] of [['recordCard', 500], ['recordCardNarrow', 80]]) {
+  for (const name of ['recordCard', 'recordCardNarrow']) {
     const { ready, recording, muted, full } = journey(name);
     for (const [when, card] of [['ready', ready], ['recording', recording], ['muted', muted.card], ['full', full.card]]) {
       assert.ok(card.stateAbove && card.sameLine && card.inside, `${name} ${when}`);
+      // A small screen makes the wide window smaller, and most of that comes off the bars.
+      const narrowest = 80 + Math.max(0, card.window - 820) * 0.9;
       if (when !== 'ready') assert.ok(card.stacked && card.besideTheTimer && card.barWidth >= narrowest, `${name} ${when} ${JSON.stringify(card)}`);
     }
     assert.deepEqual(recording.places, ready.places, `${name}: a start moves nothing`);

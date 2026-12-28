@@ -1222,7 +1222,7 @@ async function recordCard() {
       places: [state, tag, start].map(({ middle }) => Math.round(middle - card.top)).concat(Math.round(card.height)),
       stacked: mic.bottom <= desktop.top && Math.abs(mic.left - desktop.left) < 1,
       besideTheTimer: mic.left >= timer.right && mic.top >= state.bottom && desktop.bottom <= card.bottom && desktop.right <= card.right,
-      barWidth: Math.round(document.getElementById('mic-waveform').getBoundingClientRect().width),
+      window: window.innerWidth, barWidth: Math.round(document.getElementById('mic-waveform').getBoundingClientRect().width),
       inside: document.querySelector('.recording-section').scrollWidth <= Math.ceil(card.width),
       presence: { shown: !presence.hidden, width: Math.round(presence.getBoundingClientRect().width), label: document.getElementById('recording-presence-label').textContent },
     };
