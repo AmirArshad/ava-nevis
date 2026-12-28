@@ -120,22 +120,33 @@ function createModelJobs({
     }
   }
 
+  function markHangingGroup(id, record, filePath) {
+    hangingGroups.add(id);
+    if (record.hangingGroup) return;
+    record.hangingGroup = true;
+    try {
+      fs.writeFileSync(filePath, JSON.stringify(record), { mode: 0o600 });
+    } catch (error) {
+      // In-memory state still blocks this session.
+      console.warn('Could not update the note of a model job:', error?.code || error);
+    }
+  }
+
   /** Ends the job of one record. Returns false when it may still run. */
-  async function endJob(id, record) {
+  async function endJob(id, record, filePath) {
     // The number of a group is not given away while one of its programs lives.
-    if (hangingGroups.has(id)) return !alive(-record.pid);
+    const groupKnown = platform !== 'win32' && (hangingGroups.has(id) || record.hangingGroup === true);
     let state = await identify(id, record);
+    if (state === 'gone') return groupKnown ? !alive(-record.pid) : true;
     if (state !== 'ours') return state !== 'unknown';
+    if (platform !== 'win32') markHangingGroup(id, record, filePath);
     await end(record.pid, { platform }).catch((error) => {
       console.warn('Could not end a model job of the last session:', error?.code || error?.name || 'unknown error');
     });
     const deadline = Date.now() + endTimeoutMs;
     while (alive(record.pid) || (platform !== 'win32' && alive(-record.pid))) {
       if (Date.now() >= deadline) {
-        if (platform !== 'win32' && alive(-record.pid)) {
-          if (!alive(record.pid)) hangingGroups.add(id);
-          return false;
-        }
+        if (platform !== 'win32' && alive(-record.pid)) return false;
         state = await identify(id, record);
         return state === 'gone' || state === 'other';
       }
@@ -165,7 +176,7 @@ function createModelJobs({
         unreadable = error; // The others are still looked at.
         continue;
       }
-      if (record && !(await endJob(id, record))) {
+      if (record && !(await endJob(id, record, filePath))) {
         allEnded = false;
         continue;
       }

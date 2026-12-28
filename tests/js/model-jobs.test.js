@@ -200,6 +200,115 @@ test('no model starts while a program of the old job hangs after its Python is g
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 
+test('a fresh manager remembers a hanging model group across a second restart without signalling it again', async (t) => {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  fs.writeFileSync(path.join(dir, `${ID}.json`), JSON.stringify(RECORD));
+  t.mock.method(console, 'warn', () => {});
+  const running = new Set([RECORD.pid, -RECORD.pid]);
+  const firstEnded = [];
+  const first = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20, alive: (pid) => running.has(pid),
+    end: async (pid) => { firstEnded.push(pid); running.delete(pid); },
+    readCommand: async () => OURS,
+  });
+  await assert.rejects(first.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  assert.deepEqual(firstEnded, [RECORD.pid]);
+  assert.equal(running.has(RECORD.pid), false);
+  assert.equal(running.has(-RECORD.pid), true);
+  assert.deepEqual(fs.readdirSync(dir), [`${ID}.json`]);
+
+  // A second restart creates a fresh manager over the same directory.
+  const secondEnded = [];
+  const second = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20, alive: (pid) => running.has(pid),
+    end: async (pid) => { secondEnded.push(pid); },
+    readCommand: async () => { assert.fail('leader is gone; readCommand should not run'); },
+  });
+  await assert.rejects(second.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  assert.deepEqual(secondEnded, [], 'must not signal an unverified group by number alone');
+  assert.deepEqual(fs.readdirSync(dir), [`${ID}.json`]);
+
+  // Once the group disappears, a fresh manager removes the record and admits work.
+  running.clear();
+  await second.endLeftovers();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('a leader that exits between timeout and retry still keeps the surviving group blocked', async (t) => {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  fs.writeFileSync(path.join(dir, `${ID}.json`), JSON.stringify(RECORD));
+  t.mock.method(console, 'warn', () => {});
+  const running = new Set([RECORD.pid, -RECORD.pid]);
+  const ended = [];
+  const jobs = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20, alive: (pid) => running.has(pid),
+    end: async (pid) => { ended.push(pid); }, // Leader is still alive at timeout.
+    readCommand: async () => OURS,
+  });
+  await assert.rejects(jobs.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  assert.deepEqual(ended, [RECORD.pid]);
+
+  // Leader finishes exiting between the timeout and the retry, leaving its group alive.
+  running.delete(RECORD.pid);
+  const retryEnded = [];
+  const fresh = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20, alive: (pid) => running.has(pid),
+    end: async (pid) => { retryEnded.push(pid); },
+    readCommand: async () => { assert.fail('leader is gone'); },
+  });
+  await assert.rejects(jobs.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  await assert.rejects(fresh.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+  assert.deepEqual(ended, [RECORD.pid]);
+  assert.deepEqual(retryEnded, []);
+  assert.deepEqual(fs.readdirSync(dir), [`${ID}.json`]);
+
+  running.clear();
+  await fresh.endLeftovers();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('an unrelated process reusing the PID of a previously confirmed job is never signalled', async (t) => {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  fs.writeFileSync(path.join(dir, `${ID}.json`), JSON.stringify(RECORD));
+  t.mock.method(console, 'warn', () => {});
+  const running = new Set([RECORD.pid, -RECORD.pid]);
+  const first = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20, alive: (pid) => running.has(pid),
+    end: async (pid) => { running.delete(pid); },
+    readCommand: async () => OURS,
+  });
+  await assert.rejects(first.endLeftovers(), { code: 'MODEL_JOB_STILL_RUNNING' });
+
+  // PID is now occupied by an unrelated program.
+  running.add(RECORD.pid);
+  const secondEnded = [];
+  const second = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 20, alive: (pid) => running.has(pid),
+    end: async (pid) => { secondEnded.push(pid); },
+    readCommand: async () => 'node /some/other/app.js',
+  });
+  await second.endLeftovers();
+  assert.deepEqual(secondEnded, []);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('Windows never checks negative PIDs for hanging groups', async (t) => {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  fs.writeFileSync(path.join(dir, `${ID}.json`), JSON.stringify(RECORD));
+  t.mock.method(console, 'warn', () => {});
+  const checkedPids = [];
+  const running = new Set([RECORD.pid, -RECORD.pid]);
+  const jobs = nextApp(dir, {
+    platform: 'win32', endTimeoutMs: 20,
+    alive: (pid) => { checkedPids.push(pid); return running.has(pid); },
+    end: async (pid) => { running.delete(pid); },
+    inspectWindows: async () => ({ startedAtMs: 1_000_010, commandLine: OURS }),
+  });
+  await jobs.endLeftovers();
+  assert.ok(checkedPids.every((pid) => pid > 0), `negative PID checked on Windows: ${checkedPids}`);
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
 test('a note that cannot be deleted blocks nothing, and one that cannot be read hides no other job', async (t) => {
   const dir = makeTempDir('avanevis-model-jobs-');
   const ids = [ID, randomUUID()].sort();
