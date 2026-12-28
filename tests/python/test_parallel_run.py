@@ -21,8 +21,9 @@ def test_a_hung_test_ends_the_parallel_run_at_once_and_is_named(tmp_path):
         "import time\nimport pytest\n\n@pytest.mark.parametrize('n', range(120))\ndef test_rest(n):\n    time.sleep(0.5)\n",
         encoding="utf-8")
 
+    # Without confcutdir pytest also reads the folders above, and fails when another test removes its own folder there.
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-c", str(ROOT / "pytest.ini"), "--rootdir", str(tmp_path), "-p", "no:cacheprovider",
+        [sys.executable, "-m", "pytest", "-c", str(ROOT / "pytest.ini"), "--rootdir", str(tmp_path), "--confcutdir", str(tmp_path), "-p", "no:cacheprovider",
          "-o", "faulthandler_timeout=2", "-n", "2", "--dist", "worksteal", "--max-worker-restart=0", str(tmp_path)],
         cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
     )
