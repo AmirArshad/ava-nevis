@@ -799,7 +799,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **The npm packages inside the app are named in the notices.** Done: `87585004`.
 - [x] **Tests that could pass without checking anything** now fail or count as skipped, and size limits cover all source folders. Done: from `baa9aed4` to `7adba868`.
 - [x] **Unused code is gone.** Done: from `9794c07b` to `be1329fa`. A failed GPU set-up of an older version left a note that nothing read; the start removes it.
-- [x] **The new steps of the test workflow and of the package checks** passed one full run with installers on Windows, macOS and Linux on `2026-12-28`, at `061febd7`. The release workflow itself runs only with a tag.
+- [x] **The new steps of the test workflow and of the package checks** passed one full run with installers on Windows, macOS and Linux on `2026-12-28`, at `061febd7`. The release workflow was not run yet; the release checklist has that step.
 - [ ] **The release workflow does not run the full check of the Windows installer.** It cannot be tried before a tag; decide it for a later release.
 - [ ] **`npm run clean:windows-dev -- -Apply` can remove a temporary folder that a job still uses,** when nothing at its top level changed for an hour. Only developers run it, and the fix needs Windows.
 - [ ] **The macOS app may accept `DYLD_` settings from outside.** Taking that right away needs a try with a signed build on a Mac.
