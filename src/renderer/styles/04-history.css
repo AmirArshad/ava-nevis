@@ -1066,6 +1066,7 @@
 
 /* Six lines, then the list scrolls. */
 .recording-fact-typed dd {
+  margin-top: 4px;
   max-height: 9em;
   overflow-y: auto;
   line-height: 1.5;
