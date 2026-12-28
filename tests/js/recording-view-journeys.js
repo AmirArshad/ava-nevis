@@ -756,6 +756,77 @@ async function finishingWhileOpen() {
   };
 }
 
+/**
+ * A recording that was made just now is transcribed. `before` runs before its transcript is ready, `meanwhile` while the
+ * page reads the finished one. Gives back which recording is open then.
+ */
+async function finishingANewRecording({ before = async () => {}, meanwhile = null, made = true, status = 'ready' } = {}) {
+  const { library } = window.__recordingView;
+  const stored = library.get('r3');
+  const { transcript } = library.get('r2');
+  Object.assign(stored, { transcriptionStatus: 'pending', transcriptionError: undefined, transcript: '' });
+  let slow = false;
+  const usual = answerWith({
+    finalizeRecordingTranscription: async () => ({ success: true, enqueued: true, meeting: structuredClone(stored) }),
+    getMeeting: async (id) => {
+      if (slow) {
+        slow = false;
+        // It was decided to open it, and only its text is missing.
+        await until(() => recordingView.fresh.size === 0, 'the decision');
+        meanwhile();
+        await pause(60);
+      }
+      return usual.getMeeting(id);
+    },
+  });
+  await loadMeetingHistory();
+  await goTo('record');
+  if (made) {
+    currentAudioFile = '/made-up/new.wav';
+    await transcribeAudio();
+  }
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
+  await before();
+  const focus = document.activeElement;
+  Object.assign(stored, { transcriptionStatus: status === 'ready' ? 'completed' : status, transcript: status === 'ready' ? transcript : '' });
+  slow = Boolean(meanwhile);
+  queue([{ meetingId: 'r3', title: 'Recording 3', status }]);
+  await pause(300);
+  return { open: currentMeetingId, shown: isRecordingViewShown() && meetingDetails.checkVisibility(), focusStays: document.activeElement === focus };
+}
+
+/** The new recording opens by itself, with its text, and only this once. */
+async function newRecordingOpens() {
+  const first = await finishingANewRecording({ before: async () => document.getElementById('record-btn').focus() });
+  const seenThen = [document.querySelectorAll('.history-transcript-segment').length > 0, activeHistoryDetailTab, document.querySelectorAll('.activity-row.is-open, .activity-row [aria-current="true"]').length > 0];
+  await closeRecording();
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'active' }]);
+  queue([{ meetingId: 'r3', title: 'Recording 3', status: 'ready' }]);
+  await pause(200);
+  return { ...first, seenThen, again: currentMeetingId };
+}
+const newRecordingWhileOneIsOpen = async () => finishingANewRecording({ before: () => openRecording('r1') });
+const newRecordingDuringACapture = async () => {
+  const during = await finishingANewRecording({ before: async () => setRecordingState('recording') });
+  setRecordingState('stopping');
+  setRecordingState('idle');
+  await pause(150);
+  return { ...during, after: currentMeetingId };
+};
+const newRecordingAsACaptureStarts = async () => finishingANewRecording({ meanwhile: () => setRecordingState('starting') });
+const newRecordingAsAnotherIsOpened = async () => finishingANewRecording({
+  meanwhile: () => document.querySelector('.activity-row[data-meeting-id="r2"] .activity-row-open').click(),
+});
+const newRecordingInANarrowWindow = async () => finishingANewRecording();
+newRecordingInANarrowWindow.size = [820, 900];
+const newRecordingOnAnotherPage = async () => finishingANewRecording({ before: () => goTo('settings') });
+const newRecordingWhileATagIsChosen = async () => {
+  const seenThen = await finishingANewRecording({ before: async () => { document.getElementById('recording-tag-btn').click(); await pause(60); } });
+  return { ...seenThen, menu: activeOpenTagPopover !== null };
+};
+const newRecordingThatFails = async () => finishingANewRecording({ status: 'failed' });
+const oldRecordingIsTranscribed = async () => finishingANewRecording({ made: false });
+
 async function finishingDuringACapture() {
   const stored = window.__recordingView.library.get('r3');
   const { transcript } = window.__recordingView.library.get('r2');
@@ -1136,6 +1207,8 @@ module.exports = {
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, typingWhileATranscriptionEnds, retryingAKeptTranscript, regeneratingFromTheMenu,
   openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
+  newRecordingOpens, newRecordingWhileOneIsOpen, newRecordingDuringACapture, newRecordingAsACaptureStarts, newRecordingAsAnotherIsOpened,
+  newRecordingInANarrowWindow, newRecordingOnAnotherPage, newRecordingWhileATagIsChosen, newRecordingThatFails, oldRecordingIsTranscribed,
   captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, menuInANarrowWindow, changingTheTab, threeCards,
 };
-Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });
+Object.defineProperty(module.exports, 'tools', { value: { ...tools, finishingANewRecording }, enumerable: false });

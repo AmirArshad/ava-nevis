@@ -313,6 +313,26 @@ test('a change between Transcript and Summary moves neither tab', () => {
   assert.deepEqual(summary, transcript);
 });
 
+test('a new recording opens by itself on Home when its transcript is ready, once, and the focus stays', () => {
+  assert.deepEqual(journey('newRecordingOpens'), { open: 'r3', shown: true, focusStays: true, seenThen: [true, 'transcript', true], again: null });
+});
+
+test('a new recording does not open over another one, during a capture, in a narrow window, on another page or in front of a menu', () => {
+  const nothing = { open: null, shown: false, focusStays: true };
+  assert.deepEqual(journey('newRecordingWhileOneIsOpen'), { open: 'r1', shown: true, focusStays: true });
+  assert.deepEqual(journey('newRecordingDuringACapture'), { ...nothing, after: null });
+  assert.deepEqual(journey('newRecordingInANarrowWindow'), nothing);
+  assert.deepEqual(journey('newRecordingOnAnotherPage'), nothing);
+  assert.deepEqual(journey('newRecordingWhileATagIsChosen'), { ...nothing, menu: true });
+  assert.deepEqual(journey('newRecordingThatFails'), nothing);
+  assert.deepEqual(journey('oldRecordingIsTranscribed'), nothing);
+});
+
+test('a capture that starts, or a click on another row, while the new recording is read keeps it closed', () => {
+  assert.deepEqual(journey('newRecordingAsACaptureStarts'), { open: null, shown: false, focusStays: true });
+  assert.equal(journey('newRecordingAsAnotherIsOpened').open, 'r2');
+});
+
 test('recorder, list and Developer Console are three cards to the bottom of the page, and only list and text scroll', () => {
   const gaps = [12, 12, 0];
   assert.deepEqual(journey('threeCards'), {

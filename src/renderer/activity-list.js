@@ -689,6 +689,7 @@ function setupQueueEvents() {
       const jobs = payload && Array.isArray(payload.jobs) ? payload.jobs : [];
       const seenIds = new Set();
       let hasNewTerminalTransition = false;
+      const ready = [];
       for (const job of jobs) {
         const meetingId = String(job && job.meetingId || '').trim();
         const status = String(job && job.status || '');
@@ -706,7 +707,10 @@ function setupQueueEvents() {
           hasNewTerminalTransition = true;
           lastSeenTerminalTranscriptionStatuses.set(meetingId, status);
           invalidateMeetingDetailCache(meetingId);
-          if (status === 'ready') showCompletionToast(job);
+          if (status === 'ready') {
+            ready.push(meetingId);
+            showCompletionToast(job);
+          }
           announceJobOutcome(meetingId, status, job.title);
           if (String(currentMeetingId) === meetingId) {
             void showFinishedTranscription(meetingId, status);
@@ -724,6 +728,7 @@ function setupQueueEvents() {
         // The reason of a failure comes with the list. During a capture nothing else is read for the open recording.
         loadMeetingHistory({ fromQueueEvent: true }).then(() => {
           if (isCapturing()) refreshCurrentMeetingAudioOnlyUI();
+          return Promise.all(ready.map(showFreshRecording));
         }).catch((error) => {
           console.warn('Could not refresh history after queue-state update:', error);
         });

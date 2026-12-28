@@ -5,7 +5,8 @@
  * `place` is the page that holds the view. `panes` are its two places, null until the page has started. `restoring` is
  * the jump that brings the text back to `reading`, until the person was seen to read there.
  */
-const recordingView = { place: 'history', panes: null, reading: null, restoring: null };
+// `fresh`: the recordings made since the app started whose transcript has not been ready yet.
+const recordingView = { place: 'history', panes: null, reading: null, restoring: null, fresh: new Set() };
 
 function setupRecordingView() {
   // On Home the view stands beside the list, or in its place where both do not fit.
@@ -198,6 +199,28 @@ function revealRecordingOnHome() {
   const { activeElement } = document;
   if (!activityListEl.contains(activeElement)) return;
   if (!activityListEl.checkVisibility() || activeElement.matches(':focus-visible')) focusOpenRecordingTitle();
+}
+
+/** Whether a recording could open beside the list of Home and take nothing from the person. The place is there only then. */
+function isPlaceOnHomeFree() {
+  return currentMeetingId === null && !isCapturing() && !isRecentlyDeletedOpen() && !activeOpenTagPopover
+    && document.querySelector('.home-nothing-open').checkVisibility();
+}
+
+/**
+ * Opens a new recording on Home, the first time its transcript is ready and only if nothing is open. It is read first,
+ * so that a recording which starts meanwhile, or a click, is seen before anything is shown. The focus stays.
+ */
+async function showFreshRecording(meetingId) {
+  const id = String(meetingId);
+  if (!recordingView.fresh.delete(id) || !isPlaceOnHomeFree()) return;
+  const selection = meetingSelectionRequestEpoch;
+  // Where it cannot be read, a click on its row says so.
+  if (!await fetchMeetingDetailsCoalesced(id, { storePrefetch: true }).catch(() => null)) return;
+  if (selection !== meetingSelectionRequestEpoch || !isPlaceOnHomeFree() || !findMeetingById(id)) return;
+  activateHistoryDetailTab('transcript');
+  recordingView.panes.record.scrollTop = 0;
+  await selectMeeting(id);
 }
 
 /** Opens a recording of the list beside it, on its summary when it has one. */

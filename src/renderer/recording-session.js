@@ -1069,6 +1069,7 @@ async function transcribeAudio(options = {}) {
         addLog('Audio saved to History without a transcript.');
       } else {
         addLog(`Queued transcription for ${meeting.title || meeting.id}`);
+        recordingView.fresh.add(String(meeting.id));
       }
       // Merge locally so History/Activity update without blocking Start on list-meetings.
       const existingIdx = meetings.findIndex((entry) => meetingIdsEqual(entry.id, meeting.id));
