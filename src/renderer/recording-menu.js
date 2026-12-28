@@ -8,9 +8,9 @@ function getRecordingMenuItems() {
 }
 
 /** What stands beside the tabs or the title, and has no room there in a narrow pane. The style shows it only then. */
-function createNarrowMenuItem(id, text) {
+function createNarrowMenuItem(text) {
   const item = document.createElement('button');
-  Object.assign(item, { type: 'button', id, className: 'recording-menu-narrow', tabIndex: -1, textContent: text });
+  Object.assign(item, { type: 'button', className: 'recording-menu-narrow', tabIndex: -1, textContent: text });
   item.setAttribute('role', 'menuitem');
   return item;
 }
@@ -85,7 +85,11 @@ function setupRecordingMenu() {
   const button = document.getElementById('recording-menu-btn');
   const list = document.getElementById('recording-menu');
   Object.assign(recordingMenu, { button, list });
-  list.prepend(createNarrowMenuItem('recording-menu-speakers', ''), createNarrowMenuItem('recording-menu-history', 'Open in History'));
+  const speakers = createNarrowMenuItem('');
+  speakers.id = 'recording-menu-speakers';
+  const history = createNarrowMenuItem('Open in History');
+  history.id = 'recording-menu-history';
+  list.prepend(speakers, history);
 
   button.addEventListener('click', () => {
     if (recordingMenu.open) closeRecordingMenu({ restoreFocus: true });

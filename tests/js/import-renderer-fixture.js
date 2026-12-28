@@ -79,9 +79,9 @@ app.whenReady().then(async () => {
       const finalFocus = document.activeElement.id;
       window.__importTest.status = 'failed';
       window.__importTest.queue({ seq: 100, jobs: [{ meetingId: 'new', status: 'failed' }] });
-      await until(() => element('retry-transcription-btn').style.display !== 'none' && /transcription/i.test(element('meeting-transcript').textContent));
+      await until(() => element('retry-transcription-btn').style.display !== 'none' && /transcription failed/.test(element('transcript-retry').textContent));
       const failedRetryVisible = document.getElementById('retry-transcription-btn').style.display !== 'none';
-      const failedText = document.getElementById('meeting-transcript').textContent;
+      const failedText = document.getElementById('transcript-retry').textContent;
       window.__importTest.status = 'completed';
       window.__importTest.transcript = 'Finished transcript';
       window.__importTest.queue({ seq: 101, jobs: [{ meetingId: 'new', status: 'ready' }] });
