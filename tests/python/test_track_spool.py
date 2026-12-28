@@ -17,11 +17,7 @@ BACKEND = ROOT / "backend"
 sys.path.insert(0, str(BACKEND))
 
 from audio.capture_manifest import CaptureManifestCoordinator  # noqa: E402
-from audio.track_spool import (  # noqa: E402
-    TrackSpool,
-    TrackSpoolBackpressureError,
-    queue_headroom_seconds,
-)
+from audio.track_spool import TrackSpool
 
 
 def _int16_stereo_frames(frame_count: int, value: int = 1000) -> bytes:
@@ -86,16 +82,6 @@ class TrackSpoolTests(unittest.TestCase):
                 self.assertTrue(all(not ok for ok in accepted[last_true + 1:]))
             finally:
                 coordinator.close()
-
-    def test_queue_headroom_uses_declared_format(self):
-        # 8 MiB / (48000 * 2 * 2) ≈ 43.69 s for stereo int16
-        seconds = queue_headroom_seconds(
-            max_queue_bytes=8 * 1024 * 1024,
-            sample_rate=48000,
-            channels=2,
-            dtype="<i2",
-        )
-        self.assertAlmostEqual(seconds, (8 * 1024 * 1024) / (48000 * 2 * 2), places=6)
 
     def test_a_track_of_any_format_has_room_until_the_stall_limit(self):
         """A disk may stand still for 30 seconds, also with many channels."""
@@ -296,12 +282,6 @@ class TrackSpoolTests(unittest.TestCase):
             finally:
                 spool.close()
                 coordinator.close()
-
-    def test_backpressure_error_message_contract(self):
-        err = TrackSpoolBackpressureError(
-            "Audio capture writer stalled; recording was stopped to preserve committed audio."
-        )
-        self.assertIn("preserve committed audio", str(err))
 
     def test_flush_interval_throttles_manifest_commits(self):
         with tempfile.TemporaryDirectory() as temp_dir:

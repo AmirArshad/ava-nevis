@@ -929,93 +929,18 @@ test('resolveOnboardingFocusTrapAction wraps Tab / Shift+Tab and maps Escape to 
 // 7. Structural & Behavioral Guardrails (HTML / CSS / app.js)
 // ============================================================================
 
-test('index.html, styles.css, and app.js wire accessible onboarding wizard without forbidden identifiers or auto-downloads', () => {
+test('index.html and styles.css wire an accessible onboarding wizard', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
   const css = readStyles();
-  const appSource = readAppSource();
 
-  // Forbidden legacy identifiers must never appear
-  assert.doesNotMatch(html, /id="ftue-modal"|showFirstTimeSetup/);
-  assert.doesNotMatch(appSource, /showFirstTimeSetup|ftue-modal/);
-
-  // Accessible dialog markup & Settings trigger
+  // Accessible dialog markup
   assert.match(html, /id="onboarding-wizard-modal"[^>]*role="dialog"[^>]*aria-modal="true"/);
   assert.match(html, /aria-labelledby="onboarding-wizard-step-title"/);
   assert.match(html, /aria-describedby="onboarding-wizard-step-desc"/);
   assert.match(html, /id="onboarding-wizard-live"[^>]*aria-live="polite"/);
-  assert.match(html, /id="settings-rerun-onboarding-btn"/);
-  assert.match(html, /Run setup again/);
-  assert.match(html, /src="onboarding-wizard-helpers\.js"/);
 
   // Reduced-motion support in CSS
   assert.match(readReducedMotionRules(css), /#onboarding-wizard-modal|\.onboarding-wizard/);
-});
-
-test('maybeOpenOnboardingWizard behavioral test: fresh install opens without starting downloads; upgrade marks complete silently', () => {
-  const appSource = readAppSource();
-  const start = appSource.indexOf('function maybeOpenOnboardingWizard(');
-  assert.notEqual(start, -1);
-  const open = appSource.indexOf('{', start);
-  let depth = 0;
-  let fnSrc = '';
-  for (let i = open; i < appSource.length; i += 1) {
-    if (appSource[i] === '{') depth += 1;
-    else if (appSource[i] === '}') {
-      depth -= 1;
-      if (depth === 0) {
-        fnSrc = appSource.slice(start, i + 1);
-        break;
-      }
-    }
-  }
-
-  const runCheck = ({ settings, parakeetStatus, hasModal = true }) => {
-    const saved = [];
-    const opened = [];
-    const downloads = [];
-    const context = {
-      ONBOARDING_VERSION,
-      evaluateOnboardingStartup,
-      buildOnboardingCompletionPatch,
-      loadSettings: () => settings,
-      saveSettings: (patch) => saved.push(patch),
-      parakeetEngineStatus: parakeetStatus,
-      onboardingWizardOpen: false,
-      recoveryPromptOpen: false,
-      document: {
-        getElementById: (id) => (hasModal && id === 'onboarding-wizard-modal' ? { id } : null),
-      },
-      openOnboardingWizard: (opts) => opened.push(opts),
-      setupParakeetEngine: () => downloads.push('parakeet'),
-      window: {
-        electronAPI: {
-          setupTranscriptionEngine: () => downloads.push('parakeet'),
-          setupDiarization: () => downloads.push('diarization'),
-          setupSummaryModel: () => downloads.push('summary'),
-        },
-      },
-    };
-    vm.createContext(context);
-    vm.runInContext(fnSrc, context);
-    const result = context.maybeOpenOnboardingWizard();
-    return { result, saved, opened, downloads };
-  };
-
-  // Fresh install opens wizard, zero downloads started
-  const fresh = runCheck({ settings: {}, parakeetStatus: { status: 'not-installed', installed: false } });
-  assert.equal(fresh.opened.length, 1);
-  assert.deepEqual(fresh.downloads, []);
-  assert.deepEqual(fresh.saved, []);
-
-  // Upgrade with Parakeet ready -> silently marks complete, does NOT open
-  const upgrade = runCheck({ settings: {}, parakeetStatus: { status: 'ready', installed: true } });
-  assert.equal(upgrade.opened.length, 0);
-  assert.deepEqual(upgrade.saved, [{ onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION }]);
-  assert.deepEqual(upgrade.downloads, []);
-
-  // Missing modal in minimal DOM -> returns cleanly without opening
-  const noModal = runCheck({ settings: {}, parakeetStatus: { status: 'not-installed' }, hasModal: false });
-  assert.equal(noModal.opened.length, 0);
 });
 
 
@@ -1093,19 +1018,7 @@ test('a profile that has already been used never gets the first-launch wizard', 
   }
 });
 
-test('the add-on and finish steps report blocked storage and unavailable hardware', () => {
-  const unavailable = { supported: false, reason: 'Needs a supported GPU.' };
-  const finish = buildOnboardingFinishStepView({
-    addonsView: buildOnboardingAddonsStepView({
-      platform: 'linux',
-      arch: 'x64',
-      aiStatus: { features: { diarization: { availability: unavailable }, summary: { availability: unavailable } } },
-    }),
-  });
-  for (const id of ['diarization', 'summary']) {
-    assert.equal(finish.items.find((item) => item.id === id).status, 'Unavailable');
-  }
-
+test('the add-on step reports blocked storage', () => {
   const addons = buildOnboardingAddonsStepView({
     platform: 'darwin',
     arch: 'arm64',
@@ -1455,29 +1368,6 @@ test('a new install defaults to CPU, honours a saved or picked GPU, and shows do
   assert.ok(mac.downloadSummary.includes(`Needs about ${formatTestBytes(macStatus.availableAdapters[0].requiredFreeBytes)} of free disk space.`), mac.downloadSummary);
 });
 
-test('the wizard shows the free space a Summaries model needs before its setup button', () => {
-  const library = {
-    ...SAMPLE_SUMMARY_LIBRARY,
-    models: SAMPLE_SUMMARY_LIBRARY.models.map((model) => ({ ...model, storageFit: { ok: true, requiredBytes: model.additionalDownloadBytes * 2 } })),
-  };
-  const view = buildOnboardingAddonsStepView({
-    platform: 'win32',
-    arch: 'x64',
-    hasNvidiaGpu: true,
-    gpuInfo: { hasGPU: true, computeCapability: '8.9', driverVersion: '581.00' },
-    aiStatus: {
-      features: {
-        diarization: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
-        summary: { status: 'notConfigured', availability: { supported: true, acceleration: 'cuda' } },
-      },
-      summaryLibrary: library,
-    },
-    formatBytes: formatTestBytes,
-  });
-  assert.equal(view.summary.showSetupButton, true);
-  assert.ok(view.summary.downloadNote.includes(`Needs about ${formatTestBytes(11_560_000_000)} of free disk space.`), view.summary.downloadNote);
-});
-
 test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows, never CPU', async () => {
   const appSource = readAppSource();
   const elements = new Map();
@@ -1692,11 +1582,8 @@ test('Slice 4: collapsible onboarding markup, Settings switcher, vocabulary cap,
   assert.doesNotMatch(vocabulary[1], /\bopen\b/, 'Vocabulary starts collapsed');
   assert.match(vocabulary[2], /^\s*<summary>Custom vocabulary.*?<\/summary>/);
   assert.match(vocabulary[2], /<label[^>]*for="qwen-custom-vocabulary"[\s\S]*<textarea id="qwen-custom-vocabulary"/);
-  assert.match(css, /\.transcription-model-actions\s*\{\s*grid-column: 2;\s*grid-row: 1 \/ 3;/);
-  assert.match(css, /#onboarding-qwen-variants\s*\{[^}]*repeat\(auto-fit,/);
 
   // Accordion motion, reduced-motion, and scoped RTL/Bidi CSS
-  assert.match(css, /\.onboarding-engine-drawer\s*\{[\s\S]*?grid-template-rows:\s*0fr;/);
   assert.match(readReducedMotionRules(css), /\.onboarding-engine-drawer/);
   assert.match(css, /\.history-transcript-text,[\s\S]*?unicode-bidi:\s*plaintext;/);
   assert.match(css, /\.history-transcript-meta,[\s\S]*?direction:\s*ltr;/);

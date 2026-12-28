@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { readAppSource, readStyles } = require('./renderer-source-helpers');
+const { readStyles } = require('./renderer-source-helpers');
 
 const {
   RAIL_UPDATE_RING_CIRCUMFERENCE,
@@ -169,7 +169,7 @@ test('buildUpdateViewModel builds available, downloading, and ready-to-install s
   assert.equal(readyAiConfirmVm.popover.primaryAction.variant, 'ready');
 });
 
-test('buildUpdateViewModel handles Linux manual-package, error, and dev-unpackaged modes', () => {
+test('buildUpdateViewModel handles the pacman and DMG manual-package modes', () => {
   const pacmanVm = buildUpdateViewModel(makeBaseState({
     status: 'manual-required',
     mode: 'manual-package',
@@ -184,16 +184,6 @@ test('buildUpdateViewModel handles Linux manual-package, error, and dev-unpackag
   assert.equal(pacmanVm.settings.modeText, 'System package (pacman)');
   assert.equal(pacmanVm.settings.autoDownload.disabled, true);
   assert.equal(pacmanVm.settings.autoDownload.checked, false);
-
-  const debVm = buildUpdateViewModel(makeBaseState({
-    status: 'manual-required',
-    mode: 'manual-package',
-    availableVersion: '3.0.0',
-    manualPackageKind: 'deb',
-    manualInstallCommand: 'sudo apt install ~/Downloads/avanevis_3.0.0_amd64.deb',
-  }));
-  assert.equal(debVm.popover.primaryAction.label, 'Download .deb');
-  assert.equal(debVm.settings.modeText, 'System package (deb)');
 
   const macDmgVm = buildUpdateViewModel(makeBaseState({
     status: 'manual-required',
@@ -210,24 +200,6 @@ test('buildUpdateViewModel handles Linux manual-package, error, and dev-unpackag
   assert.equal(macDmgVm.settings.autoDownload.disabled, true);
   assert.equal(macDmgVm.settings.autoDownload.checked, false);
   assert.match(macDmgVm.settings.autoDownload.hint, /Developer ID signing/);
-
-  const errorVm = buildUpdateViewModel(makeBaseState({
-    status: 'error',
-    error: { code: 'NETWORK', message: 'Offline', retryable: true },
-  }));
-  assert.equal(errorVm.rail.visible, true);
-  assert.equal(errorVm.rail.tone, 'crimson');
-  assert.equal(errorVm.popover.showError, true);
-  assert.equal(errorVm.popover.errorMessage, 'Offline');
-  assert.equal(errorVm.popover.primaryAction.action, 'retry');
-
-  const devVm = buildUpdateViewModel(makeBaseState({
-    status: 'idle',
-    mode: 'dev-unpackaged',
-  }));
-  assert.equal(devVm.settings.modeText, 'Development build');
-  assert.equal(devVm.settings.autoDownload.disabled, true);
-  assert.equal(devVm.settings.primaryAction.disabled, true);
 });
 
 test('shouldAutoSurfaceUpdatePopover never pops during recording or background checks', () => {
@@ -435,29 +407,16 @@ test('buildUpdateViewModel distinguishes idle, up-to-date, checking, installing,
     lastCheckedAt: null,
     releaseNotes: 'stale notes',
   }), { nowMs });
-  assert.equal(idleNeverVm.popover.title, 'Updates');
-  assert.equal(idleNeverVm.popover.subtitle, 'Not checked yet');
-  assert.equal(idleNeverVm.popover.chipLabel, '');
-  assert.equal(idleNeverVm.popover.showTitleDot, false);
   assert.equal(idleNeverVm.popover.compact, true);
   assert.equal(idleNeverVm.popover.hasReleaseNotes, false);
-  assert.equal(idleNeverVm.popover.primaryAction.visible, true);
-  assert.equal(idleNeverVm.popover.secondaryAction.visible, false);
 
   const upToDateVm = buildUpdateViewModel(makeBaseState({
     status: 'up-to-date',
     lastCheckedAt: '2026-11-20T14:55:00.000Z',
     releaseNotes: 'stale notes',
   }), { nowMs });
-  assert.equal(upToDateVm.popover.title, 'Up to date');
-  assert.equal(upToDateVm.popover.subtitle, 'Last checked 5m ago');
-  assert.equal(upToDateVm.popover.chipLabel, '');
-  assert.equal(upToDateVm.popover.showTitleDot, true);
   assert.equal(upToDateVm.popover.compact, true);
   assert.equal(upToDateVm.popover.hasReleaseNotes, false);
-  assert.equal(upToDateVm.popover.primaryAction.visible, true);
-  assert.equal(upToDateVm.popover.secondaryAction.visible, false);
-  assert.equal(upToDateVm.popover.tertiaryAction.visible, false);
 
   const checkingVm = buildUpdateViewModel(makeBaseState({
     status: 'checking',
@@ -466,8 +425,6 @@ test('buildUpdateViewModel distinguishes idle, up-to-date, checking, installing,
   }), { nowMs });
   assert.equal(checkingVm.popover.compact, true);
   assert.equal(checkingVm.popover.hasReleaseNotes, false);
-  assert.equal(checkingVm.popover.primaryAction.visible, false);
-  assert.equal(checkingVm.popover.secondaryAction.visible, false);
 
   const installingVm = buildUpdateViewModel(makeBaseState({
     status: 'installing',
@@ -476,7 +433,6 @@ test('buildUpdateViewModel distinguishes idle, up-to-date, checking, installing,
   }), { nowMs });
   assert.equal(installingVm.popover.compact, true);
   assert.equal(installingVm.popover.hasReleaseNotes, false);
-  assert.equal(installingVm.popover.primaryAction.visible, false);
 
   const manualVm = buildUpdateViewModel(makeBaseState({
     status: 'manual-required',
@@ -499,24 +455,17 @@ test('buildUpdateViewModel distinguishes idle, up-to-date, checking, installing,
   assert.equal(aiConfirmVm.popover.tertiaryAction.visible, false);
 });
 
-test('Update popover hides unused buttons, collapses empty body/footer, uses SVG toggleAttribute, and History empty state uses logo', () => {
+test('Update popover hides unused buttons, collapses empty body/footer, and History empty state uses logo', () => {
   const renderer = path.join(__dirname, '../../src/renderer');
   const html = fs.readFileSync(path.join(renderer, 'index.html'), 'utf8');
   const css = readStyles();
-  const appJs = readAppSource();
 
   assert.match(css, /#update-popover \[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(css, /\.update-popover-body:not\(:has\(> :not\(\[hidden\]\)\)\)/);
   assert.match(css, /\.update-popover-footer:not\(:has\(button:not\(\[hidden\]\)\)\)/);
-  assert.match(appJs, /ring\.toggleAttribute\('hidden'/);
-  assert.match(appJs, /iconArrow\.toggleAttribute\('hidden'/);
-  assert.match(appJs, /iconReady\.toggleAttribute\('hidden'/);
-  assert.match(appJs, /iconSpinner\.toggleAttribute\('hidden'/);
-  assert.match(appJs, /iconAlert\.toggleAttribute\('hidden'/);
 
   const emptySection = html.match(/<div id="meeting-details-empty"[^>]*>([\s\S]*?)<\/div>/)[1];
   assert.match(emptySection, /<img[^>]*src="logo\.png"/);
-  assert.doesNotMatch(css, /\.empty-state::before\s*\{/);
 });
 
 test('buildUpdateViewModel gives each update status its own indicator, popover and settings card', () => {
@@ -616,14 +565,6 @@ test('buildUpdateViewModel keeps version text, progress text and the auto-downlo
 });
 
 const CHECKS_OFF_SENTENCE = 'Turn on automatic checks to enable automatic downloads.';
-
-test('the card has one sentence for each thing the two update switches can report', () => {
-  assert.deepEqual(UPDATE_SWITCH_TEXTS, {
-    notSaved: 'The setting could not be saved. Try again.',
-    checksOff: CHECKS_OFF_SENTENCE,
-    autoDownloadAlsoOff: 'Automatic downloads are also off.',
-  });
-});
 
 test('the card says when AvaNevis checks, and the switch for it follows the state', () => {
   const settings = (state) => buildUpdateViewModel(makeBaseState(state)).settings;

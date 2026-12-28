@@ -46,7 +46,7 @@ def test_the_command_settles_what_a_scan_has_no_time_for(folder):
     assert run(folder, 0, "delete", ID).returncode == 9
     assert f"meeting_{ID}.opus" not in media(folder)
     with pytest.raises(subprocess.TimeoutExpired):
-        run(folder, 6, "scan", limit=4)
+        run(folder, 3, "scan", limit=1.5)
     assert f"meeting_{ID}.opus" not in media(folder), "the scan that was stopped has nothing done"
 
     settled = run(folder, 0.2, "settle-recently-deleted")

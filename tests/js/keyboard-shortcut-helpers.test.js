@@ -2,8 +2,6 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
 
 const {
   ACTIONS,
@@ -134,15 +132,6 @@ test('suppression covers editables, menus, and dialogs', () => {
   assert.equal(shouldSuppressKeyboardShortcut(makeEvent(), { isMenuOpen: true }), true);
   assert.equal(shouldSuppressKeyboardShortcut(makeEvent(), { isDialogOpen: true }), true);
   assert.equal(shouldSuppressKeyboardShortcut(makeEvent({ target: { tagName: 'BODY' } })), false);
-});
-
-test('renderer loads keyboard shortcuts before app.js with a unique global', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'), 'utf8');
-  const scriptSrcs = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map((match) => match[1]);
-  assert.ok(scriptSrcs.includes('keyboard-shortcut-helpers.js'));
-  assert.ok(scriptSrcs.indexOf('keyboard-shortcut-helpers.js') < scriptSrcs.indexOf('app.js'));
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'renderer', 'keyboard-shortcut-helpers.js'), 'utf8');
-  assert.match(source, /root\.keyboardShortcutHelpers\s*=/);
 });
 
 test('macOS navigation uses Command with unshifted number keys', () => {

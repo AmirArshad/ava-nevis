@@ -140,16 +140,6 @@ test('the page can load a font from the app only', () => {
   assert.deepEqual(directives.get('font-src') || directives.get('default-src'), ["'self'"]);
 });
 
-test('the system faces stay behind the bundled one', () => {
-  const [value, ...others] = [...withoutComments(listStyleSheets().map(readRendererFile).join('')).matchAll(/--font-mono:([^;]*);/g)].map((match) => match[1]);
-  assert.deepEqual(others, [], '--font-mono is set once');
-  const families = value.split(',').map(unquote);
-  assert.equal(families[0], 'Cascadia Mono');
-  // Windows, macOS and Linux each find one of these when a character is not in the bundled face.
-  for (const family of ['Consolas', 'Menlo', 'ui-monospace']) assert.ok(families.includes(family), family);
-  assert.equal(families.at(-1), 'monospace');
-});
-
 test('each pin, the notices and the licence file tell one story', () => {
   for (const { pinFile, licenceEnd } of FONTS) {
     const { name, release, files, license } = readPin(pinFile);

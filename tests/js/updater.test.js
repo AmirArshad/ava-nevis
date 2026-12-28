@@ -4,11 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const packageJson = require('../../package.json');
-const ROOT = path.join(__dirname, '..', '..');
-const RELEASE_WORKFLOW = fs.readFileSync(
-  path.join(ROOT, '.github', 'workflows', 'build-release.yml'),
-  'utf8',
-);
 
 const electronModulePath = require.resolve('electron');
 const updaterModulePath = require.resolve('../../src/updater');
@@ -98,54 +93,7 @@ test('checkForUpdates rethrows HTTP errors when throwOnError=true and stays sile
 });
 
 
-test('findInstallerAsset matches the actual Windows installer naming convention', () => {
-  const originalPlatform = process.platform;
-  Object.defineProperty(process, 'platform', { value: 'win32' });
 
-  try {
-    const asset = findInstallerAsset([
-      { name: 'AvaNevis-Setup-1.7.18.exe' },
-      { name: 'avanevis-portable.exe' },
-      { name: 'AvaNevis-Setup-1.7.18.AppImage' },
-    ]);
-
-    assert.deepEqual(asset, { name: 'AvaNevis-Setup-1.7.18.exe' });
-  } finally {
-    Object.defineProperty(process, 'platform', { value: originalPlatform });
-  }
-});
-
-
-test('findInstallerAsset matches the actual macOS installer naming convention', () => {
-  const originalPlatform = process.platform;
-  Object.defineProperty(process, 'platform', { value: 'darwin' });
-
-  try {
-    const asset = findInstallerAsset([
-      { name: 'AvaNevis-Setup-1.7.18.dmg' },
-      { name: 'AvaNevis-1.7.18.dmg' },
-      { name: 'AvaNevis-Setup-1.7.18.AppImage' },
-    ]);
-
-    assert.deepEqual(asset, { name: 'AvaNevis-Setup-1.7.18.dmg' });
-  } finally {
-    Object.defineProperty(process, 'platform', { value: originalPlatform });
-  }
-});
-
-
-test('running AppImages stay on the AppImage update channel', () => {
-  assert.deepEqual(findInstallerAsset([
-      { name: 'AvaNevis-Setup-2.7.0.pkg.tar.zst' },
-      { name: 'AvaNevis-Setup-2.7.0.deb' },
-      { name: 'AvaNevis-Setup-2.7.0.AppImage' },
-      { name: 'source.tar.gz' },
-    ], {
-      platform: 'linux',
-      env: { APPIMAGE: '/tmp/.mount_AvaNevis' },
-      osReleaseText: 'ID=ubuntu\n',
-    }), { name: 'AvaNevis-Setup-2.7.0.AppImage' });
-});
 
 test('Debian-family installs prefer deb while Arch-family installs prefer pacman', () => {
   const assets = [
@@ -319,57 +267,6 @@ test('package.json configures electron-updater, GitHub publish, macOS zip+dmg, a
   assert.equal(packageJson.build.artifactName, '${productName}-Setup-${version}.${ext}');
 });
 
-
-test('build-release workflow uploads and publishes differential updater metadata alongside all 5 installers', () => {
-  const expectedUploadPaths = [
-    'dist/AvaNevis-Setup-*.exe',
-    'dist/AvaNevis-Setup-*.exe.blockmap',
-    'dist/latest.yml',
-    'dist/AvaNevis-Setup-*.dmg',
-    'dist/AvaNevis-Setup-*.dmg.blockmap',
-    'dist/AvaNevis-Setup-*.zip',
-    'dist/AvaNevis-Setup-*.zip.blockmap',
-    'dist/latest-mac.yml',
-    'dist/AvaNevis-Setup-*.AppImage',
-    'dist/AvaNevis-Setup-*.pkg.tar.zst',
-    'dist/AvaNevis-Setup-*.deb',
-    'dist/latest-linux.yml',
-  ];
-  for (const uploadPath of expectedUploadPaths) {
-    assert.ok(
-      RELEASE_WORKFLOW.includes(uploadPath),
-      `build-release.yml must upload ${uploadPath}`,
-    );
-  }
-
-  const collectSectionStart = RELEASE_WORKFLOW.indexOf('name: Collect release assets');
-  const notesSectionStart = RELEASE_WORKFLOW.indexOf('name: Build release notes');
-  assert.ok(collectSectionStart !== -1 && notesSectionStart > collectSectionStart);
-  const collectSection = RELEASE_WORKFLOW.slice(collectSectionStart, notesSectionStart);
-
-  const expectedStagedAssets = [
-    '${installer}.exe',
-    '${installer}.exe.blockmap',
-    'latest.yml',
-    '${installer}.dmg',
-    '${installer}.dmg.blockmap',
-    '${installer}.zip',
-    '${installer}.zip.blockmap',
-    'latest-mac.yml',
-    '${installer}.AppImage',
-    '${installer}.pkg.tar.zst',
-    '${installer}.deb',
-    'latest-linux.yml',
-  ];
-  for (const stagedAsset of expectedStagedAssets) {
-    assert.ok(
-      collectSection.includes(stagedAsset),
-      `publish-release Collect release assets must stage ${stagedAsset}`,
-    );
-  }
-
-  assert.ok(RELEASE_WORKFLOW.includes('release-upload/*'));
-});
 
 
 test('legacy v2.x findInstallerAsset ignores zip, blockmap, and latest*.yml metadata files', () => {

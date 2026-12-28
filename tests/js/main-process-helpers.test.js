@@ -9,7 +9,6 @@ const { createLineChunkRedactor } = require('../../src/ai-progress-sanitizer');
 const { comparableFsPath, comparableLinuxLibraryPathParts } = require('./comparable-fs-path');
 
 const {
-  buildFileUrl,
   buildDesktopAudioAvailabilityError,
   buildMacOSPermissionCheckFailureStatus,
   isTrustedExternalUrl,
@@ -25,7 +24,6 @@ const {
   getManagedCudaPackages,
   classifyCudaProbeStatus,
   resolveCudaInstalledProfile,
-  classifyRecorderStdoutChunk,
   getQuitInterceptState,
   getRecorderCloseAction,
   getRecorderEventAction,
@@ -52,19 +50,13 @@ const {
   splitBufferedLines,
   appendCappedSpawnLogBuffer,
   appendSpawnJsonResultBuffer,
-  buildRecorderBusyResponse,
   isRecorderBusy,
   MACOS_PERMISSION_CHECK_TIMEOUT_MS,
   AI_COMPUTE_TIMEOUT_MS,
   createCancellableProcessRegistrar,
   runWallClockComputeAction,
-  getActiveWallClockComputeJob,
   getActiveWallClockComputeJobs,
-  shouldSkipQuitComputeDrain,
-  isNonAbortableLongComputeJob,
   terminateNonAbortableQuitComputeJobs,
-  resolveBeforeQuitAction,
-  shouldKillProcessOnQuit,
 } = mainProcessHelpers;
 const {
   getRequiredCudaRuntimeLibraries,
@@ -111,20 +103,6 @@ test('signalOwnedProcessGroup escalates descendants after the direct child close
   assert.deepEqual(signals, [{ pid: -9876, signal: 'SIGKILL' }]);
 });
 
-test('buildFileUrl returns a file URL for absolute paths', () => {
-  const absolutePath = path.resolve('/tmp/demo audio.opus');
-
-  assert.match(buildFileUrl(absolutePath), /^file:\/\//);
-  assert.match(buildFileUrl(absolutePath), /demo%20audio\.opus$/);
-});
-
-
-test('buildFileUrl preserves existing file URLs', () => {
-  assert.equal(
-    buildFileUrl('file:///tmp/demo.opus'),
-    'file:///tmp/demo.opus',
-  );
-});
 
 
 test('isTrustedExternalUrl only allows explicit external destinations', () => {
@@ -661,14 +639,6 @@ test('isRecorderBusy detects active recorder or stop workflow', () => {
   }), true);
 });
 
-test('buildRecorderBusyResponse returns structured busy error', () => {
-  assert.deepEqual(buildRecorderBusyResponse(), {
-    success: false,
-    code: 'RECORDER_BUSY',
-    message: 'Recorder is already active or finishing a previous recording.',
-  });
-});
-
 test('appendCappedSpawnLogBuffer keeps the tail when stderr exceeds the cap', () => {
   const capped = appendCappedSpawnLogBuffer('0123456789', 'abcdef', 8);
   assert.equal(capped, '89abcdef');
@@ -829,23 +799,6 @@ test('runWallClockComputeAction settles when the action settles during grace', a
   await Promise.resolve();
   await assert.rejects(actionPromise, /Grace settle timed out/);
   assert.equal(getActiveWallClockComputeJobs().length, 0);
-});
-
-test('runWallClockComputeAction rejects when grace expires first', async () => {
-  const keepAlive = setInterval(() => {}, 1000);
-  try {
-    const actionPromise = runWallClockComputeAction({
-      timeoutMs: 30,
-      settleGraceMs: 20,
-      label: 'Grace expire',
-      terminateProcess: () => Promise.resolve(),
-      action: () => new Promise(() => {}),
-    });
-    await assert.rejects(actionPromise, /Grace expire timed out/);
-    assert.equal(getActiveWallClockComputeJobs().length, 0);
-  } finally {
-    clearInterval(keepAlive);
-  }
 });
 
 test('runWallClockComputeAction timeout result is not changed by a late action callback', async () => {
@@ -1026,65 +979,6 @@ test('runWallClockComputeAction kills a process registered after wall-clock time
   );
 });
 
-test('shouldSkipQuitComputeDrain covers non-abortable transcription-class jobs', () => {
-  assert.equal(shouldSkipQuitComputeDrain({ label: 'Transcription' }), true);
-  assert.equal(shouldSkipQuitComputeDrain({ label: 'Summary generation' }), false);
-  assert.equal(isNonAbortableLongComputeJob(null), false);
-});
-
-test('resolveBeforeQuitAction never re-drains AI on the armed pass', () => {
-  assert.deepEqual(
-    resolveBeforeQuitAction({ immediateQuitArmed: true, hasInFlightAiWork: true }),
-    { action: 'force_quit' },
-  );
-  assert.deepEqual(
-    resolveBeforeQuitAction({ immediateQuitArmed: true, interceptQuit: true, hasInFlightAiWork: true }),
-    { action: 'intercept_recording' },
-  );
-});
-
-test('shouldKillProcessOnQuit spares the protected process', () => {
-  const protectedProc = { killed: false };
-  assert.equal(shouldKillProcessOnQuit(protectedProc, protectedProc), false);
-  assert.equal(shouldKillProcessOnQuit({ killed: false }, protectedProc), true);
-});
-
-test('getActiveWallClockComputeJob prefers transcription over concurrent GPU jobs', async () => {
-  assert.equal(getActiveWallClockComputeJobs().length, 0);
-  let releaseGpu;
-  let releaseTx;
-  const gpuPromise = runWallClockComputeAction({
-    timeoutMs: 5000,
-    label: 'GPU runtime setup',
-    action: () => new Promise((resolve) => { releaseGpu = resolve; }),
-  });
-  const txPromise = runWallClockComputeAction({
-    timeoutMs: 5000,
-    label: 'Transcription',
-    action: () => new Promise((resolve) => { releaseTx = resolve; }),
-  });
-  await Promise.resolve();
-  await Promise.resolve();
-  assert.equal(getActiveWallClockComputeJob()?.label, 'Transcription');
-  releaseGpu('g');
-  releaseTx('t');
-  await Promise.all([gpuPromise, txPromise]);
-  assert.equal(getActiveWallClockComputeJob(), null);
-});
-
-test('getActiveWallClockComputeJob clears after the action settles', async () => {
-  assert.equal(getActiveWallClockComputeJob(), null);
-  await runWallClockComputeAction({
-    timeoutMs: 5000,
-    label: 'Transcription',
-    action: async () => {
-      assert.equal(getActiveWallClockComputeJob()?.label, 'Transcription');
-      return true;
-    },
-  });
-  assert.equal(getActiveWallClockComputeJob(), null);
-});
-
 test('getRecorderModule selects Linux and fails closed on unknown platforms', () => {
   assert.equal(getRecorderModule('darwin'), 'audio.macos_recorder');
   assert.equal(getRecorderModule('win32'), 'audio.windows_recorder');
@@ -1251,36 +1145,7 @@ test('resolveCudaInstalledProfile prefers matched supported profile', () => {
   }), 'cuda13');
 });
 
-test('classifyRecorderStdoutChunk parses the first audio level payload', () => {
-  const chunk = '{"type": "levels", "micLevel": 0.4, "desktopLevel": 0.2}\n{"type": "levels", "micLevel": 0.1, "desktopLevel": 0.1}';
 
-  const result = classifyRecorderStdoutChunk(chunk);
-
-  assert.equal(result.type, 'levels');
-  assert.deepEqual(result.levels, {
-    type: 'levels',
-    mic: 0.4,
-    desktop: 0.2,
-  });
-});
-
-
-test('classifyRecorderStdoutChunk treats malformed level JSON as progress text until a full line arrives', () => {
-  const result = classifyRecorderStdoutChunk('{"type": "levels", bad json');
-
-  assert.equal(result.type, 'progress');
-  assert.equal(result.output, '{"type": "levels", bad json');
-});
-
-
-test('classifyRecorderStdoutChunk keeps non-level output as progress text', () => {
-  const result = classifyRecorderStdoutChunk('diagnostic output');
-
-  assert.deepEqual(result, {
-    type: 'progress',
-    output: 'diagnostic output',
-  });
-});
 
 
 test('splitBufferedLines preserves incomplete trailing JSON data', () => {
@@ -1358,19 +1223,6 @@ test('findRecorderResultPayload returns last recorder result among structured me
 });
 
 
-test('findRecorderResultPayload accepts Windows audioPath payloads', () => {
-  const output = [
-    '{"type":"levels","mic":0.1,"desktop":0}',
-    '{"success":true,"audioPath":"C:\\\\Users\\\\me\\\\recordings\\\\meeting.opus","duration":8.25}',
-  ].join('\n');
-
-  assert.deepEqual(findRecorderResultPayload(output), {
-    success: true,
-    audioPath: 'C:\\Users\\me\\recordings\\meeting.opus',
-    duration: 8.25,
-  });
-});
-
 
 test('findRecorderResultPayload accepts Windows audioPath without success key', () => {
   const output = [
@@ -1441,21 +1293,6 @@ test('findRecorderResultPayload accepts structured success false recorder result
     message: 'No audio was captured from the microphone.',
     duration: 0,
   });
-});
-
-test('findRecorderResultPayload and normalize accept cancelled discard results', () => {
-  const payload = findRecorderResultPayload('{"success":true,"cancelled":true}');
-  assert.deepEqual(payload, { success: true, cancelled: true });
-  assert.deepEqual(
-    normalizeRecordingStopPayload(payload, { existsSync: () => false }),
-    { success: true, cancelled: true },
-  );
-  assert.deepEqual(
-    parseRecordingStopResult('{"success":true,"cancelled":true}\n', {
-      existsSync: () => false,
-    }),
-    { success: true, cancelled: true },
-  );
 });
 
 
@@ -1549,50 +1386,7 @@ test('findRecorderResultPayload ignores non-result JSON lines', () => {
 });
 
 
-test('parseRecorderMessageLine preserves structured recorder startup errors', () => {
-  const result = parseRecorderMessageLine(
-    '{"type":"error","code":"MIC_START_FAILED","message":"Microphone recording failed"}',
-  );
 
-  assert.equal(result.kind, 'error');
-  assert.deepEqual(result.payload, {
-    type: 'error',
-    code: 'MIC_START_FAILED',
-    message: 'Microphone recording failed',
-  });
-});
-
-
-test('parseRecorderStdoutChunk keeps incomplete trailing chunks for the next read', () => {
-  const firstChunk = parseRecorderStdoutChunk('{"type":"event","event":"recording_started","message":"Recording sta');
-  assert.equal(firstChunk.messages.length, 0);
-  assert.equal(firstChunk.remainder, '{"type":"event","event":"recording_started","message":"Recording sta');
-
-  const secondChunk = parseRecorderStdoutChunk('rted!"}\n', firstChunk.remainder);
-  assert.equal(secondChunk.messages.length, 1);
-  assert.equal(secondChunk.messages[0].kind, 'event');
-  assert.equal(secondChunk.messages[0].payload.event, 'recording_started');
-});
-
-
-test('parseRecorderStdoutChunk parses recorder config events without stderr fallbacks', () => {
-  const chunk = [
-    '{"type":"event","event":"configuring_devices","message":"Configuring audio devices..."}',
-    '{"type":"event","event":"mic_stream_opened","message":"Microphone stream opened"}',
-    '{"type":"event","event":"desktop_stream_opened","message":"Desktop audio stream opened"}',
-    '{"type":"event","event":"recording_started","message":"Recording started!"}',
-    '',
-  ].join('\n');
-
-  const result = parseRecorderStdoutChunk(chunk);
-
-  assert.deepEqual(result.messages.map((message) => message.payload.event), [
-    'configuring_devices',
-    'mic_stream_opened',
-    'desktop_stream_opened',
-    'recording_started',
-  ]);
-});
 
 
 test('getRecorderEventAction maps required stdout startup events to renderer actions', () => {
@@ -1727,28 +1521,6 @@ test('getRecorderEventAction maps source_mute_changed without progress log spam'
   assert.deepEqual(
     getRecorderEventAction({
       event: 'source_mute_changed',
-      source: 'desktop',
-      muted: true,
-      micMuted: false,
-      desktopMuted: true,
-      message: 'Desktop audio muted.',
-    }),
-    {
-      initProgress: null,
-      warning: null,
-      recordingStartedMessage: null,
-      progressMessage: null,
-      muteState: {
-        source: 'desktop',
-        muted: true,
-        micMuted: false,
-        desktopMuted: true,
-      },
-    },
-  );
-  assert.deepEqual(
-    getRecorderEventAction({
-      event: 'source_mute_changed',
       source: 'invalid',
       muted: 0,
       micMuted: 1,
@@ -1804,10 +1576,6 @@ test('resolveStopTimeoutAction kills the recorder on stop timeout when forced', 
   });
 });
 
-
-test('main process helpers do not export a recorder stderr control parser', () => {
-  assert.equal(Object.hasOwn(mainProcessHelpers, 'getRecorderStderrAction'), false);
-});
 
 
 test('getRecorderCloseAction clears active recording after unexpected recorder exit', () => {

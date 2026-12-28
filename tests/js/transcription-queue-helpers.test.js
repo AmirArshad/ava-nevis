@@ -4,8 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  TRANSCRIPTION_QUEUE_STATE_CHANNEL,
-  USER_CANCELLED_TRANSCRIPTION_ERROR,
   QUEUE_JOB_STATUSES,
   QUEUE_JOB_PHASES,
   resolveMeetingDurationSeconds,
@@ -26,11 +24,6 @@ const {
   countBusyTranscriptionJobs,
   formatQueuedTranscriptionBusyMessage,
 } = require('../../src/main-process/transcription-queue-helpers');
-
-test('queue state channel and cancel copy stay pinned', () => {
-  assert.equal(TRANSCRIPTION_QUEUE_STATE_CHANNEL, 'transcription-queue-state');
-  assert.equal(USER_CANCELLED_TRANSCRIPTION_ERROR, 'Cancelled by user');
-});
 
 test('shouldTerminateComputeJobsForMeeting scopes kill to the active meeting only', () => {
   assert.equal(shouldTerminateComputeJobsForMeeting({

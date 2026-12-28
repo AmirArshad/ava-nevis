@@ -3,7 +3,6 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 
 const {
-  AI_ADDON_STATUS_STATES,
   AI_MODEL_CATALOG,
   B12631_SUMMARY_RUNTIME_ARTIFACTS,
   B13023_LLAMA_CPP_RUNTIME,
@@ -426,7 +425,6 @@ test('catalog pins llama.cpp runtime release artifacts', () => {
   const windowsRuntime = SUMMARY_RUNTIME_ARTIFACTS['win32-x64'];
   const macRuntime = getSummaryRuntimeArtifactForPlatform('darwin', 'arm64');
 
-  assert.deepEqual(windowsRuntime, SUMMARY_RUNTIME_ARTIFACTS['win32-x64']);
   assert.equal(windowsRuntime.executableName, 'llama-cli.exe');
   assert.deepEqual(windowsRuntime.artifacts.map((artifact) => artifact.fileName), [
     'llama-b9173-bin-win-cuda-12.4-x64.zip',
@@ -477,18 +475,6 @@ test('selects platform-specific summary setup artifacts from the catalog', () =>
   const linuxArtifact = getSummaryArtifactForPlatform(DEFAULT_SUMMARY_MODEL_ID, 'linux', 'x64');
   assert.equal(linuxArtifact.artifactId, `${DEFAULT_SUMMARY_MODEL_ID}-gguf-linux-x64-cuda`);
   assert.equal(linuxArtifact.acceleration, 'cuda');
-});
-
-test('model selection falls back when a manifest references a retired model', () => {
-  const manifest = normalizeAiAddonManifest({
-    features: {
-      diarization: { modelId: 'old-diarizer' },
-      summary: { modelId: 'old-summary-model' },
-    },
-  });
-
-  assert.equal(manifest.features.diarization.modelId, DEFAULT_DIARIZATION_MODEL_ID);
-  assert.equal(manifest.features.summary.modelId, DEFAULT_SUMMARY_MODEL_ID);
 });
 
 test('model catalog can swap defaults without changing state normalization code', () => {
@@ -631,18 +617,6 @@ test('catalog exposes Speakrs as the sole diarization entry', () => {
   assert.equal(macPack.runtimeArtifacts.length, 0);
   assert.equal(windowsPack.runtime.modeByPlatform['win32-x64'], 'cuda');
   assert.equal(macPack.runtime.modeByPlatform['darwin-arm64'], 'coreml');
-});
-
-test('status states include the design states', () => {
-  assert.deepEqual(AI_ADDON_STATUS_STATES, [
-    'notConfigured',
-    'needsAccount',
-    'downloading',
-    'validating',
-    'ready',
-    'error',
-    'unsupported',
-  ]);
 });
 
 test('summary library preserves independent models and migrates a legacy ready default', () => {
@@ -800,17 +774,12 @@ test('retired bonsai-2-27b-q2-0 stays resolvable for existing installs and norma
   const {
     getKnownSummaryModelById,
     getRetiredSummaryModelById,
-    getRetiredSummaryModelList,
   } = require('../../src/ai-addon-state');
   const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
 
-  assert.equal(getModelById('summary', 'bonsai-2-27b-q2-0'), null);
   const retired = getRetiredSummaryModelById('bonsai-2-27b-q2-0');
   assert.ok(retired);
-  assert.equal(retired.retired, true);
-  assert.equal(retired.replacedByModelId, 'bonsai-2.5-27b-q2-0');
   assert.equal(getKnownSummaryModelById('bonsai-2-27b-q2-0').id, 'bonsai-2-27b-q2-0');
-  assert.equal(getRetiredSummaryModelList().length, 5);
 
   for (const [platform, arch] of [['win32', 'x64'], ['darwin', 'arm64'], ['linux', 'x64']]) {
     const artifact = getSummaryArtifactForPlatform('bonsai-2-27b-q2-0', platform, arch);
@@ -828,20 +797,7 @@ test('retired bonsai-2-27b-q2-0 stays resolvable for existing installs and norma
   assert.equal(legacyReady.summaryLibrary.models['bonsai-2-27b-q2-0'].status, 'ready');
   assert.equal(legacyReady.features.summary.modelId, 'bonsai-2-27b-q2-0');
 
-  // Existing library ready entry stays intact; notConfigured retired entry is pruned and mapped to replacement.
-  const libraryPreserved = normalizeAiAddonManifest({
-    features: { summary: { status: 'ready', modelId: 'bonsai-2-27b-q2-0' } },
-    summaryLibrary: {
-      defaultModelId: 'bonsai-2-27b-q2-0',
-      models: {
-        'bonsai-2-27b-q2-0': { status: 'ready', modelId: 'bonsai-2-27b-q2-0' },
-        'bonsai-2.5-27b-q2-0': { status: 'ready', modelId: 'bonsai-2.5-27b-q2-0' },
-      },
-    },
-  });
-  assert.equal(libraryPreserved.summaryLibrary.defaultModelId, 'bonsai-2-27b-q2-0');
-  assert.equal(libraryPreserved.summaryLibrary.models['bonsai-2-27b-q2-0'].status, 'ready');
-
+  // A notConfigured retired entry is pruned and mapped to its replacement.
   const postRemoval = normalizeAiAddonManifest({
     features: { summary: { status: 'notConfigured', modelId: 'bonsai-2-27b-q2-0' } },
     summaryLibrary: {

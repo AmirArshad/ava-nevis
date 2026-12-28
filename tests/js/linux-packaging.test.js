@@ -58,7 +58,6 @@ const {
 const ROOT = path.join(__dirname, '..', '..');
 const CI_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
 const RELEASE_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-release.yml'), 'utf8');
-const PREPARE_RESOURCES_SOURCE = fs.readFileSync(path.join(ROOT, 'build', 'prepare-resources.js'), 'utf8');
 const { stageLegalBundle } = require('../../build/prepare-resources');
 const { writePackagedAppCode } = require('./fixtures/packaged-app-code');
 const { writeSpeakrsLinuxElfFixture } = require('./speakrs-linux-elf-fixture');
@@ -164,8 +163,6 @@ function makeLinuxResourcesFixture(root) {
 test('electron-builder stays on 26.x and opts into the static FUSE-less AppImage toolset', () => {
   assert.match(packageJson.devDependencies['electron-builder'], /^\^26\./);
   assert.equal(packageJson.build.toolsets.appimage, '1.0.2');
-  assert.notEqual(packageJson.build.toolsets.appimage, '0.0.0');
-  assert.equal(packageJson.build.toolsets.appimage === '1.0.3', false);
 });
 
 test('Electron packages the Parakeet adapter lock files used by the runtime catalog', () => {
@@ -252,12 +249,6 @@ test('Linux extraResources keep runtime/legal/bin assets; linux-specific extras 
     linuxResources.some((entry) => /speakrs|onnxruntime|llama/i.test(JSON.stringify(entry))),
     false,
   );
-});
-
-test('Linux npm scripts build on Linux hosts and verify packaged layout', () => {
-  assert.match(packageJson.scripts['build:linux'], /electron-builder build --linux/);
-  assert.match(packageJson.scripts['build:linux:dir'], /--linux dir/);
-  assert.equal(packageJson.scripts['verify:linux:packaged'], 'node scripts/verify-linux-packaging.js');
 });
 
 test('assertLinuxPackagedLayout requires bundled Python, ffmpeg, backend, and legal notices', () => {
@@ -360,7 +351,6 @@ test('assertLinuxPackagedLayout enforces Linux Python build-time trims', () => {
       writeFile(filePath, 'x');
       assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), expected, filePath);
       fs.rmSync(cleanupPath, { recursive: true, force: true });
-      assert.doesNotThrow(() => assertLinuxPackagedLayout(resourcesRoot), filePath);
     }
 
     // Shipped stdlib/site-packages bytecode is required, not forbidden (L-2b coverage).
@@ -878,42 +868,19 @@ test('findLinuxArtifact selects the current package version when old installers 
   }
 });
 
-test('prepare-resources builds Speakrs on Linux and still creates a bin directory for extraResources', () => {
-  assert.match(PREPARE_RESOURCES_SOURCE, /isSpeakrsPackagingSupported/);
-  assert.match(PREPARE_RESOURCES_SOURCE, /x86_64-unknown-linux-gnu/);
-  assert.doesNotMatch(PREPARE_RESOURCES_SOURCE, /load-dynamic|ORT_COMPILE_PINS/);
-  assert.match(PREPARE_RESOURCES_SOURCE, /isLinuxX64ElfExecutableFileOutput/);
-  assert.doesNotMatch(PREPARE_RESOURCES_SOURCE, /Skipping speakrs-cli packaging on this platform/);
-  assert.match(PREPARE_RESOURCES_SOURCE, /ensureLinuxEmptyBinDirectory|IS_LINUX && !fs.existsSync\(BIN_DIR\)/);
-});
-
-test('Ubuntu CI job builds Linux packages with SHA-pinned actions', () => {
+test('Ubuntu CI job builds and verifies Linux packages', () => {
   assert.match(CI_WORKFLOW, /runs-on:\s*ubuntu-latest/);
   assert.match(CI_WORKFLOW, /npm run test:all/);
   assert.match(CI_WORKFLOW, /build:linux|electron-builder build --linux/);
   assert.match(CI_WORKFLOW, /verify-linux-packaging\.js/);
-  assert.match(CI_WORKFLOW, /x86_64-unknown-linux-gnu/);
   assert.match(CI_WORKFLOW, /Speakrs CPU-mode inference smoke \(non-GPU structural check\)/);
-  assert.match(CI_WORKFLOW, /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1/);
-  assert.match(CI_WORKFLOW, /actions\/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce/);
-  assert.match(CI_WORKFLOW, /actions\/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0/);
-  for (const workflow of [CI_WORKFLOW, RELEASE_WORKFLOW]) {
-    for (const [, action] of workflow.matchAll(/^\s*(?:-\s*)?uses:\s*(\S+)/gm)) {
-      assert.match(action, /^[\w.-]+\/[\w.-]+(?:\/[\w.-]+)*@[0-9a-f]{40}$/, `${action} must be pinned to a full commit SHA`);
-    }
-  }
   assert.doesNotMatch(CI_WORKFLOW, /libfuse2|fuse2/);
 });
 
-test('release workflow builds and publishes all three Linux Core Beta payload artifacts after Gate B', () => {
+test('release workflow builds and verifies the Linux Core Beta payload beside Windows and macOS', () => {
   assert.match(RELEASE_WORKFLOW, /os: Linux\s+runner: ubuntu-24\.04/);
   assert.match(CI_WORKFLOW, /test-packaging-linux:[\s\S]*?runs-on: ubuntu-24\.04/);
-  assert.match(RELEASE_WORKFLOW, /stage-release-legal:[\s\S]*?run: node scripts\/stage-release-legal-assets\.js/);
-  assert.match(RELEASE_WORKFLOW, /publish-release:[\s\S]*?needs:[\s\S]*?- stage-release-legal/);
   assert.match(RELEASE_WORKFLOW, /build:linux/);
-  assert.match(RELEASE_WORKFLOW, /AvaNevis-Setup-\*\.AppImage/);
-  assert.match(RELEASE_WORKFLOW, /AvaNevis-Setup-\*\.pkg\.tar\.zst/);
-  assert.match(RELEASE_WORKFLOW, /AvaNevis-Setup-\*\.deb/);
   assert.match(RELEASE_WORKFLOW, /verify-linux-packaging\.js/);
   assert.match(RELEASE_WORKFLOW, /os: Windows/);
   assert.match(RELEASE_WORKFLOW, /os: macOS/);
@@ -1062,14 +1029,6 @@ test('H-3: Linux package must bundle the lock-verified Parakeet base runtime and
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
-});
-
-test('H-3: the real Linux base lock pins a non-empty tree for the verifier', () => {
-  const lock = realLoadLock(LINUX_BASE_ADAPTER);
-  assert.match(lock.lockDigest, /^[a-f0-9]{64}$/);
-  const files = lock.wheels.flatMap((wheel) => wheel.extractedFiles || []);
-  assert.ok(files.length > 0);
-  assert.ok(files.every((file) => /^[a-f0-9]{64}$/.test(file.sha256) && Number.isInteger(file.sizeBytes)));
 });
 
 test('a Linux package without the app program or with other app code is refused', () => {

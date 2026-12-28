@@ -947,18 +947,4 @@ describe('importing a video', { concurrency: 4 }, () => {
     assert.equal((await result).reply.code, 'IMPORT_INVALID_AUDIO', 'only the empty output is refused');
   });
 
-  test('a real import of a video that is cancelled in the middle leaves nothing behind', needsFfmpeg, async (t) => {
-    const { put, copy, begin, file } = await setUp(t);
-    await put('long.wav', wavBytes({ rate: 1000, seconds: 10000, pitch: 100 }));
-    await copy(file('long.wav'), 'long.mkv');
-    const { service, result, recordings } = await begin('long.mkv');
-    const written = async () => {
-      const [staging] = await fs.readdir(recordings).catch(() => []);
-      return staging && fs.stat(path.join(recordings, staging, 'audio.opus')).then(({ size }) => size > 0, () => false);
-    };
-    while (service.hasActive() && !await written()) await new Promise((resolve) => { setImmediate(resolve); });
-    assert.ok(service.hasActive(), 'the conversion is still running');
-    await service.cancel();
-    assert.deepEqual((await result).reply, { success: false, code: 'IMPORT_CANCELLED', error: 'Import cancelled.', audioTracks: 1 });
-  });
 });

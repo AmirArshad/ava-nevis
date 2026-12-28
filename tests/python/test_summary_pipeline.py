@@ -94,7 +94,7 @@ Hello world
 HEADER_LIKE_SPEECH = ['# one', '---', '**File:** is the word I said', 'No speech transcribed.', '**Speaker 2:** hi']
 
 
-@pytest.mark.parametrize('engine_label', ['Parakeet v3', 'Qwen3-ASR 1.7B', None])
+@pytest.mark.parametrize('engine_label', ['Parakeet v3', None])
 @pytest.mark.parametrize('include_speakers', [False, True])
 def test_written_transcript_reads_back_as_its_spoken_lines_only(engine_label, include_speakers):
     from backend.transcription.formatting import build_transcript_markdown

@@ -1109,7 +1109,6 @@ test('index.html loads cuda-migration-helpers.js and places #cuda-migration-card
   assert.match(indexHtml, /id="cuda-migration-card"[^>]*\bhidden\b/);
   const cardHtml = indexHtml.slice(cardPos, addonListPos);
   // One button starts the upgrade and is described by the always-visible preview.
-  assert.doesNotMatch(indexHtml, /cuda-migration-(?:consent|confirm-btn)/);
   assert.match(cardHtml, /id="cuda-migration-start-btn"[^>]*aria-describedby="[^"]*\bcuda-migration-preview\b/);
   // A single live region, outside every part that gets hidden, so nothing is announced twice.
   assert.equal(cardHtml.match(/aria-live=/g).length, 1);
@@ -1120,27 +1119,10 @@ test('index.html loads cuda-migration-helpers.js and places #cuda-migration-card
   }
 });
 
-test('styles.css styles .cuda-migration-card and honors prefers-reduced-motion', () => {
-  assert.match(stylesCss, /\.cuda-migration-card\b/);
-  assert.match(stylesCss, /\.cuda-migration-preview\b/);
-  assert.doesNotMatch(stylesCss, /\.cuda-migration-consent/);
+test('styles.css hides hidden upgrade buttons and honors prefers-reduced-motion', () => {
   // .btn sets display, so hidden buttons need an explicit rule to disappear.
   assert.match(stylesCss, /\.cuda-migration-actions \.btn\[hidden\] \{\s*display: none;/);
-  assert.match(stylesCss, /\.cuda-migration-steps\b/);
   assert.match(stylesCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*\.cuda-migration/);
-});
-
-test('app.js wires passive Parakeet CUDA status, existing Repair/Uninstall IPCs, and Task D indicator cleanup', () => {
-  assert.match(appSource, /window\.cudaMigrationHelpers/);
-  assert.match(appSource, /parakeetCudaMigrationStatus/);
-  assert.match(appSource, /getTranscriptionEngineStatus\(\{\s*engine:\s*'parakeet',\s*device:\s*'cuda',\s*includeStorage:\s*false\s*,?\s*\}\)/);
-  assert.match(appSource, /window\.electronAPI\.unloadHistoryQaModel/);
-  assert.match(appSource, /window\.electronAPI\.uninstallGPU/);
-  assert.match(appSource, /runtimeOnlyRepair:\s*true/);
-  assert.match(appSource, /unloadLoadedModel:\s*true/);
-  assert.match(appSource, /operation:\s*'repair'/);
-  assert.match(appSource, /avanevisDownloadsIndicator\.upsertEntry/);
-  assert.match(appSource, /avanevisDownloadsIndicator\.removeEntry/);
 });
 
 // ============================================================================

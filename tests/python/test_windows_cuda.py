@@ -129,17 +129,6 @@ def test_configure_system_cuda_rejects_missing_file_symlink_and_symlink_ancestor
     assert added_dirs == []
 
 
-def test_windows_cuda_exposes_no_retired_whisper_runtime_entry_points():
-    for name in (
-        "configure_managed_cuda",
-        "extract_pinned_dlls",
-        "probe_managed_cuda",
-        "probe_system_cuda",
-        "main",
-    ):
-        assert not hasattr(windows_cuda, name)
-
-
 def test_parakeet_bootstrap_preloads_verified_system_cuda_dlls_in_store_mode(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

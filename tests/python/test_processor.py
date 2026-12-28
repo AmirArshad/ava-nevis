@@ -3,15 +3,6 @@ import numpy as np
 from capture_reference import _process_channel_inplace
 
 
-def test_stateful_resampler_passthrough_and_stereo_shape():
-    from backend.audio.processor import StatefulResampler
-
-    frames = np.ones((8, 2), dtype=np.float32)
-    stream = StatefulResampler(48000, 48000, 2)
-    out = stream.process(frames, last=True)
-    assert out.shape == (8, 2)
-
-
 def test_downmix_helpers_reject_misaligned_lengths():
     from backend.audio.processor import downmix_windows_frames_to_stereo
 

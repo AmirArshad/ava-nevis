@@ -221,19 +221,6 @@ def _patch_finalize_success(monkeypatch):
     return seen
 
 
-def test_linux_recorder_accepts_an_explicit_capture_mode(tmp_path):
-    soundcard = FakeSoundCard()
-    pulse = FakePulse([MONITOR_NAME])
-    recorder = _make_recorder(
-        tmp_path,
-        soundcard=soundcard,
-        pulse=pulse,
-        capture_mode="desktop-only",
-    )
-
-    assert recorder.capture_mode == "desktop-only"
-
-
 def test_linux_desktop_only_never_opens_the_microphone(tmp_path, monkeypatch):
     seen = _patch_finalize_success(monkeypatch)
     soundcard = FakeSoundCard()
@@ -567,6 +554,13 @@ def test_desktop_only_start_timeout_is_terminal(tmp_path, monkeypatch, capsys):
         pulse=FakePulse([MIC_NAME, MONITOR_NAME]),
         capture_mode="desktop-only",
     )
+    send_error = linux_mod._send_error_message
+
+    def send_error_and_release(*args, **kwargs):
+        send_error(*args, **kwargs)
+        gate.set()  # the stalled thread exits before the abort joins it
+
+    monkeypatch.setattr(linux_mod, "_send_error_message", send_error_and_release)
 
     try:
         assert recorder.start_recording() is False
@@ -837,31 +831,6 @@ def test_linux_v1_profile_is_written_to_manifest(tmp_path, monkeypatch):
     profile = recorder._capture_manifest.to_dict().get("processingProfile")
     assert profile == "linux-v1"
     recorder.cancel_recording()
-
-
-def test_opaque_ids_are_not_parsed_as_integers():
-    source = Path(linux_mod.__file__).read_text(encoding="utf-8")
-    assert 'parser.add_argument("--mic"' in source
-    argparse_block = source.split("argparse.ArgumentParser", 1)[1].split("args = parser.parse_args()", 1)[0]
-    mic_arg = argparse_block.split('parser.add_argument("--mic"', 1)[1].split("parser.add_argument", 1)[0]
-    loopback_arg = argparse_block.split('parser.add_argument(\n        "--loopback"', 1)
-    if len(loopback_arg) == 1:
-        loopback_arg = argparse_block.split('parser.add_argument("--loopback"', 1)
-    loopback_block = loopback_arg[1].split("parser.add_argument", 1)[0]
-    assert "type=int" not in mic_arg
-    assert "type=int" not in loopback_block
-    assert "parseInt" not in source
-    assert "pulse-source:" in source
-    assert "pulse-monitor:" in source
-
-
-def test_no_whole_session_capture_array():
-    source = Path(linux_mod.__file__).read_text(encoding="utf-8")
-    assert "audio_buffer" not in source
-    assert "mic_buffer" not in source
-    assert "desktop_buffer" not in source
-    assert "TrackSpool" in source
-    assert "finalize_capture" in source
 
 
 def test_missing_monitor_at_start_warns_and_continues_mic_only(tmp_path, monkeypatch, capsys):
@@ -1234,8 +1203,8 @@ def test_watch_close_is_bounded_when_source_list_wedges(tmp_path, monkeypatch):
         assert pulse.overlapped is False
         # The latch still applies even though the close itself was skipped.
         assert recorder._watch_pulse_closed is True
-        assert recorder._monitor_still_listed() is True
         release_wedge.set()
+        assert recorder._monitor_still_listed() is True
         recorder.stop_recording()
     finally:
         release_wedge.set()

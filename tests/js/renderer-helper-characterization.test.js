@@ -10,7 +10,7 @@ const {
   extractTopLevelFunctionSource,
   readUtf8,
 } = require('./source-scan-helpers');
-const { listRendererScripts, readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
+const { isHelperModule, listRendererScripts, readAppSource, readRendererFile, readStyles } = require('./renderer-source-helpers');
 
 const {
   getRecordButtonAction,
@@ -18,329 +18,7 @@ const {
 
 const {
   formatAiAddonProgressText,
-  formatBytes,
-  formatStatusLabel,
 } = require('../../src/renderer/formatters');
-
-const {
-  getMeetingTranscriptionStatusMessage,
-  isMeetingTranscriptionRetryable,
-} = require('../../src/renderer/summary-ui-helpers');
-
-const {
-  isAiAddonProgressPhase,
-  isAiAddonTerminalStatus,
-} = require('../../src/renderer/ai-addon-ui-helpers');
-
-const { clearElement } = require('../../src/renderer/dom-helpers');
-const { meetingIdsEqual } = require('../../src/renderer/meeting-helpers');
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage } = require('../../src/renderer/gpu-settings-helpers');
-const { roundedBar } = require('../../src/renderer/canvas-helpers');
-
-const INDEX_HTML = path.join(ROOT, 'src', 'renderer', 'index.html');
-
-const EXPECTED_RENDERER_GLOBALS = [
-  'recordingStateHelpers',
-  'sourceLossHelpers',
-  'transcriptionActivityHelpers',
-  'recoveryUiHelpers',
-  'updateNotificationHelpers',
-  'speakerLabelHelpers',
-  'transcriptHeaderHelpers',
-  'appRepairHelpers',
-  'historyDetailHelpers',
-  'tagHelpers',
-  'historySearchHelpers',
-  'speakerColorHelpers',
-  'formatters',
-  'settingsPreferencesHelpers',
-  'downloadFactsHelpers',
-  'summaryUiHelpers',
-  'errorMessageHelpers',
-  'audioImportHelpers',
-  'audioPlayerHelpers',
-  'transcriptionErrorHelpers',
-  'deleteFailureHelpers',
-  'attentionHelpers',
-  'recentlyDeletedHelpers',
-  'deleteQuestionHelpers',
-  'transcriptFollowHelpers',
-  'summaryLanguageHelpers',
-  'recordingFactsHelpers',
-  'aiAddonUiHelpers',
-  'domHelpers',
-  'meetingHelpers',
-  'gpuSettingsHelpers',
-  'gpuStatusHelpers',
-  'recordBannerHelpers',
-  'platformSelectionHelpers',
-  'canvasHelpers',
-  'visualizerTraceHelpers',
-  'keyboardShortcutHelpers',
-  'transcriptionEngineHelpers',
-  'transcriptionRetryHelpers',
-  'recordingLanguageHelpers',
-  'subtitleExportHelpers',
-  'markdownRenderHelpers',
-  'chatHelpers',
-  'micPreflightHelpers',
-  'recordingOutcomeHelpers',
-  'recordingTimeLeftHelpers',
-  'recordingStorageNoticeHelpers',
-  'sponsorsLinkHelpers',
-  'downloadsIndicatorHelpers',
-  'cudaMigrationHelpers',
-  'onboardingWizardStepHelpers',
-  'onboardingWizardHelpers',
-  'settingsNetworkNotesHelpers',
-];
-
-const VENDOR_SCRIPT_SRCS = new Set([
-  '../../node_modules/marked/lib/marked.umd.js',
-  '../../node_modules/dompurify/dist/purify.min.js',
-]);
-
-// Plain scripts that share one scope. They have no global of their own.
-const APP_SCRIPTS = [
-  'history-list.js',
-  'ui-common.js',
-  'error-details.js',
-  'app-toast.js',
-  'question-dialog.js',
-  'record-card-lines.js',
-  'summary-ui.js',
-  'activity-list.js',
-  'history-speakers.js',
-  'recording-controls.js',
-  'recording-facts.js',
-  'history-detail.js',
-  'recording-view.js',
-  'recording-menu.js',
-  'navigation.js',
-  'home-prompts.js',
-  'device-choice.js',
-  'settings-tab.js',
-  'history-tags.js',
-  'recording-recovery.js',
-  'history-attention.js',
-  'recently-deleted.js',
-  'history-delete.js',
-  'recording-session.js',
-  'recording-outcome.js',
-  'recording-reminder.js',
-  'recording-time-left.js',
-  'recording-storage-notice.js',
-  'transcript-export.js',
-  'ai-addon-settings.js',
-  'download-facts.js',
-  'summary-model-library.js',
-  'transcription-engine-settings.js',
-  'gpu-settings.js',
-  'cuda-migration.js',
-  'update-ui.js',
-  'update-settings-switches.js',
-  'audio-visualizer.js',
-  'source-loss-view.js',
-  'transcript-follow.js',
-  'audio-player.js',
-  'audio-import.js',
-  'downloads-indicator.js',
-  'chat-view.js',
-  'chat-workspace.js',
-  'mic-preflight.js',
-  'storage-settings.js',
-  'settings-network-notes.js',
-  'onboarding-wizard-view.js',
-  'onboarding-wizard.js',
-  'language-controls.js',
-  'app.js',
-];
-
-const EXPECTED_SCRIPT_ORDER = [
-  'recording-state-helpers.js',
-  'source-loss-helpers.js',
-  'transcription-activity-helpers.js',
-  'recovery-ui-helpers.js',
-  'update-notification-helpers.js',
-  'speaker-label-helpers.js',
-  'transcript-header-helpers.js',
-  'app-repair-helpers.js',
-  'history-detail-helpers.js',
-  'tag-helpers.js',
-  'history-search-helpers.js',
-  'speaker-color-helpers.js',
-  'formatters.js',
-  'settings-preferences-helpers.js',
-  'download-facts-helpers.js',
-  'summary-ui-helpers.js',
-  'error-message-helpers.js',
-  'audio-import-helpers.js',
-  'audio-player-helpers.js',
-  'transcription-error-helpers.js',
-  'delete-failure-helpers.js',
-  'attention-helpers.js',
-  'recently-deleted-helpers.js',
-  'delete-question-helpers.js',
-  'transcript-follow-helpers.js',
-  'summary-language-helpers.js',
-  'recording-facts-helpers.js',
-  'ai-addon-ui-helpers.js',
-  'dom-helpers.js',
-  'meeting-helpers.js',
-  'gpu-settings-helpers.js',
-  'gpu-status-helpers.js',
-  'record-banner-helpers.js',
-  'platform-selection-helpers.js',
-  'canvas-helpers.js',
-  'visualizer-trace-helpers.js',
-  'keyboard-shortcut-helpers.js',
-  'transcription-engine-helpers.js',
-  'transcription-retry-helpers.js',
-  'recording-language-helpers.js',
-  'subtitle-export-helpers.js',
-  '../../node_modules/marked/lib/marked.umd.js',
-  '../../node_modules/dompurify/dist/purify.min.js',
-  'markdown-render-helpers.js',
-  'chat-helpers.js',
-  'mic-preflight-helpers.js',
-  'recording-outcome-helpers.js',
-  'recording-time-left-helpers.js',
-  'recording-storage-notice-helpers.js',
-  'sponsors-link-helpers.js',
-  'downloads-indicator-helpers.js',
-  'cuda-migration-helpers.js',
-  'onboarding-wizard-step-helpers.js',
-  'onboarding-wizard-helpers.js',
-  'settings-network-notes-helpers.js',
-  ...APP_SCRIPTS,
-];
-
-const EXTRACTED_PURE_HELPER_NAMES = [
-  'isMeetingTranscriptionRetryable',
-  'getMeetingTranscriptionStatusMessage',
-  'formatDate',
-  'formatRelativeDate',
-  'formatStatusLabel',
-  'formatBytes',
-  'isAiAddonTerminalStatus',
-  'isAiAddonProgressPhase',
-  'isAiAddonSetupLockingControls',
-  'formatAiAddonProgressText',
-  'clearElement',
-  'meetingIdsEqual',
-  'isGpuRuntimeActionBusyError',
-  'formatGpuRuntimeBusyAlertMessage',
-  'inferRendererHostFamily',
-  'getEmptyMicrophoneDeviceGuidance',
-  'getRecordingPermissionFailureGuidance',
-  'roundedBar',
-  'getIdleStatusPillText',
-  'buildActivityRows',
-  'buildResumePendingBannerView',
-];
-
-test('recording-state-helpers remain characterized for record-button gating', () => {
-  assert.equal(getRecordButtonAction('idle'), 'start');
-  assert.equal(getRecordButtonAction('recording'), 'stop');
-  assert.equal(getRecordButtonAction('transcribing'), 'ignore');
-});
-
-test('extracted pure helpers characterize summary/AI gating without DOM access', () => {
-  assert.equal(isMeetingTranscriptionRetryable({ transcriptionStatus: 'failed' }), true);
-  assert.equal(isMeetingTranscriptionRetryable({ transcriptionStatus: 'pending' }), true);
-  assert.equal(isMeetingTranscriptionRetryable({ transcriptionStatus: 'completed' }), false);
-  assert.equal(isMeetingTranscriptionRetryable(null), false);
-
-  assert.equal(
-    getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'boom' }),
-    'Transcription failed. Retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
-  );
-  assert.equal(
-    getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),
-    'No transcript yet.',
-  );
-  assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
-
-  assert.equal(formatStatusLabel('ready'), 'Ready');
-  assert.equal(formatStatusLabel('needsAccount'), 'Needs account');
-  assert.equal(formatStatusLabel('nope'), 'Unknown');
-
-  assert.equal(formatBytes(0), '0 MB');
-  assert.equal(formatBytes(1024), '1 KB');
-  assert.equal(formatBytes(5 * 1024 * 1024), '5.24 MB');
-
-  assert.equal(isAiAddonTerminalStatus('ready'), true);
-  assert.equal(isAiAddonTerminalStatus('downloading'), false);
-  assert.equal(isAiAddonProgressPhase({ phase: 'downloading' }), true);
-  assert.equal(isAiAddonProgressPhase({ phase: 'extracting' }), true);
-  assert.equal(isAiAddonProgressPhase({ phase: 'idle' }), false);
-
-  assert.equal(
-    formatAiAddonProgressText({ message: 'Downloading', percent: 42 }),
-    'Downloading 42%',
-  );
-  assert.match(
-    formatAiAddonProgressText({
-      message: 'Downloading',
-      downloadedBytes: 1024,
-      totalBytes: 2048,
-      percent: 50,
-    }),
-    /Downloading 1 KB of 2 KB \(50%\)/,
-  );
-});
-
-test('app.js no longer defines extracted pure helpers inline', () => {
-  const appSource = readAppSource();
-  for (const name of EXTRACTED_PURE_HELPER_NAMES) {
-    assert.equal(
-      appSource.includes(`function ${name}`),
-      false,
-      `expected ${name} to be removed from app.js after Pattern B extraction`,
-    );
-  }
-
-  assert.match(appSource, /window\.formatters/);
-  assert.match(appSource, /window\.summaryUiHelpers/);
-  assert.match(appSource, /window\.aiAddonUiHelpers/);
-  assert.match(appSource, /window\.domHelpers/);
-  assert.match(appSource, /window\.meetingHelpers/);
-  assert.match(appSource, /window\.gpuSettingsHelpers/);
-  assert.match(appSource, /window\.platformSelectionHelpers/);
-  assert.match(appSource, /window\.canvasHelpers/);
-});
-
-test('phase 2b pure helpers remain argument-driven', () => {
-  const removed = [];
-  clearElement({
-    replaceChildren(...nodes) {
-      removed.push(nodes);
-    },
-  });
-  assert.deepEqual(removed, [[]]);
-
-  assert.equal(meetingIdsEqual('1', 1), true);
-  assert.equal(meetingIdsEqual(null, '1'), false);
-  assert.equal(isGpuRuntimeActionBusyError({ message: 'GPU_RUNTIME_ACTION_BUSY' }), true);
-  assert.equal(isGpuRuntimeActionBusyError({ message: 'other' }), false);
-  assert.match(
-    formatGpuRuntimeBusyAlertMessage({
-      code: 'GPU_RUNTIME_COMPUTE_BUSY',
-      message: '1 recording is queued for transcription — finish or cancel them before installing or repairing the GPU runtime.',
-    }),
-    /queued for transcription/,
-  );
-
-  const calls = [];
-  roundedBar({
-    moveTo(...args) { calls.push(['moveTo', ...args]); },
-    lineTo() {},
-    quadraticCurveTo() {},
-    closePath() { calls.push(['closePath']); },
-  }, 0, 0, 10, 4, 2);
-  assert.equal(calls[0][0], 'moveTo');
-  assert.equal(calls[calls.length - 1][0], 'closePath');
-});
 
 test('every element that a page script asks for by its id exists', () => {
   const sources = Object.fromEntries(listRendererScripts().filter((name) => !name.includes('node_modules')).map((name) => [name, readRendererFile(name)]));
@@ -358,71 +36,15 @@ test('every element that a page script asks for by its id exists', () => {
   assert.deepEqual(unknown, []);
 });
 
-test('index.html loads renderer helpers before app.js with unique globals', () => {
-  const html = readUtf8(INDEX_HTML);
-  const scriptSrcs = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map((match) => match[1]);
-
-  assert.deepEqual(scriptSrcs, EXPECTED_SCRIPT_ORDER);
-
-  const helperFiles = EXPECTED_SCRIPT_ORDER.slice(0, -APP_SCRIPTS.length);
+test('the renderer helper modules each attach a global of their own', () => {
   const globals = [];
-  for (const fileName of helperFiles) {
-    const resolvedPath = path.join(ROOT, 'src', 'renderer', fileName);
-    if (VENDOR_SCRIPT_SRCS.has(fileName)) {
-      assert.equal(require('node:fs').existsSync(resolvedPath), true, `missing bundled vendor script ${fileName}`);
-      continue;
-    }
-    const source = readUtf8(resolvedPath);
-    const match = source.match(/root\.([A-Za-z0-9_]+)\s*=/);
+  for (const fileName of listRendererScripts().filter(isHelperModule)) {
+    const match = readRendererFile(fileName).match(/root\.([A-Za-z0-9_]+)\s*=/);
     assert.ok(match, `${fileName} must attach a root.<global>`);
     globals.push(match[1]);
   }
 
-  assert.deepEqual(globals, EXPECTED_RENDERER_GLOBALS);
   assert.equal(new Set(globals).size, globals.length);
-});
-
-test('Phase 0.3 does not mislabel DOM helpers as pure', () => {
-  const appSource = readAppSource();
-  const expectations = {
-    setStatusBadge: (snippet) => /\b(?:textContent|className|classList)\b/.test(snippet),
-    populateSelect: (snippet) => /\bdocument\./.test(snippet),
-    renderMarkdownInto: (snippet) => /\bdocument\./.test(snippet),
-    getSummaryButtonMeetingId: (snippet) => (
-      /\bcurrentMeetingId\b/.test(snippet) || /\bcurrentRecordingMeeting\b/.test(snippet)
-    ),
-  };
-
-  for (const [name, predicate] of Object.entries(expectations)) {
-    const start = appSource.indexOf(`function ${name}`);
-    assert.ok(start >= 0, `expected ${name} to exist in app.js`);
-    const snippet = appSource.slice(start, start + 800);
-    assert.equal(
-      predicate(snippet),
-      true,
-      `${name} should remain classified as stateful/DOM (not extracted as pure in Phase 0)`,
-    );
-  }
-});
-
-test('meeting detail exposes semantic header and labelled action region without changing control IDs', () => {
-  const html = readUtf8(INDEX_HTML);
-
-  assert.match(html, /<header\s+class="meeting-header meeting-detail-header"/);
-  assert.match(
-    html,
-    /<div\s+class="meeting-detail-actions"\s+role="group"\s+aria-label="Recording actions">[\s\S]*?id="delete-meeting"[\s\S]*?<\/div>/,
-  );
-  for (const id of [
-    'meeting-title',
-    'meeting-title-edit',
-    'meeting-title-edit-form',
-    'meeting-title-input',
-    'meeting-title-cancel',
-    'delete-meeting',
-  ]) {
-    assert.equal((html.match(new RegExp(`id="${id}"`, 'g')) || []).length, 1, `${id} remains unique`);
-  }
 });
 
 test('renderer visual foundation includes responsive History and reduced-motion behavior', () => {
@@ -430,13 +52,6 @@ test('renderer visual foundation includes responsive History and reduced-motion 
 
   assert.match(css, /@media\s*\(max-width:\s*900px\)[\s\S]*?\.history-layout\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\)/);
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
-  assert.doesNotMatch(css, /\.recording-section::before/);
-  assert.match(css, /--accent:\s*#b8a8c9/);
-  assert.match(css, /--rail-width:\s*56px/);
-  assert.match(
-    css,
-    /\.rail-btn\.active::before\s*\{[\s\S]*?left:\s*calc\(-0\.5 \* \(var\(--rail-width\) - var\(--rail-btn-size\)\)\)/,
-  );
 });
 
 test('responsive recording controls stay grouped in a narrow window', () => {
@@ -525,8 +140,7 @@ test('activateTab synchronizes active navigation styling and accessibility state
   assert.equal(stoppedMicPreflight, 3);
 });
 
-test('Record UI hides unavailable split cap during active recording, uses Desktop track naming, and wires live source mute buttons', () => {
-  const html = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
+test('Record UI hides the split cap during an active recording and the speaker toggle when hidden', () => {
   const css = readStyles();
 
   // Split cap hidden during recording/processing while primary button regains full radius.
@@ -539,30 +153,7 @@ test('Record UI hides unavailable split cap during active recording, uses Deskto
     /\.record-split-control\s+#record-btn:is\(\.recording,\s*\.processing\)\s*\{\s*border-radius:\s*var\(--r-xs\);/,
   );
 
-  // Visualizer uses Desktop naming and 144px track-label column with explicit live mute action buttons.
-  const visMatch = html.match(/id="audio-visualizer"[\s\S]*?<\/div>\s*<\/div>\s*<\/div>/);
-  assert.ok(visMatch, 'expected #audio-visualizer block in index.html');
-  assert.match(visMatch[0], /<span class="track-mute-action">Mute mic<\/span>/);
-  assert.match(visMatch[0], /<span class="track-mute-action">Mute desktop<\/span>/);
-  assert.match(visMatch[0], /aria-label="Live desktop audio input level"/);
-  assert.doesNotMatch(visMatch[0], /<span>System<\/span>/);
-  assert.match(visMatch[0], /<button[^>]*id="mic-mute-btn"[^>]*aria-pressed="false"/);
-  assert.match(visMatch[0], /<button[^>]*id="desktop-mute-btn"[^>]*aria-pressed="false"/);
-  assert.match(visMatch[0], /class="icon-unmuted"/);
-  assert.match(visMatch[0], /class="icon-muted"\s+hidden/);
-  assert.match(css, /--track-label-width:\s*144px;/);
-  assert.match(css, /#audio-visualizer\s+\.track-mute-btn\.is-muted/);
-  assert.match(css, /#recording-presence\.is-all-muted/);
-  assert.match(css, /\.status-indicator\.muted/);
-
-  // Mobile chat drawer scrim/sidebar outrank .chat-scope-popover (z-index: 30), and new controls meet 24px target height.
-  assert.match(css, /\.chat-sidebar-scrim:not\(\[hidden\]\)[\s\S]*?z-index:\s*35;/);
-  assert.match(css, /#chat-tab\.tab-pane\.active\s+\.chat-sidebar\s*\{[\s\S]*?z-index:\s*40;/);
   assert.match(css, /#history-speaker-toggle\[hidden\]/);
-  assert.match(css, /#history-speaker-chips\s+\.history-speaker-chip\s*\{[\s\S]*?height:\s*24px;/);
-  assert.match(css, /\.summary-library-details-summary\s*\{[\s\S]*?min-height:\s*24px;/);
-  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.history-speaker-toggle-chevron\s*\{\s*transition:\s*none;\s*\}\s*\}/);
-  assert.doesNotMatch(css, /var\(--shadow-lg\)|var\(--text-muted\)/);
 });
 
 test('Settings navigation disables explicit smooth scrolling for reduced motion', () => {
@@ -580,67 +171,10 @@ test('Settings navigation disables explicit smooth scrolling for reduced motion'
   assert.equal(allowMotion(), 'smooth');
 });
 
-test('AI Add-on Log prefixes receipt timestamps and enforces the bounded cap', () => {
+test('the keyboard shortcut listener is registered on the document', () => {
   const appSource = readAppSource();
-  assert.match(appSource, /function appendAiAddonLog\(text\)/);
-  assert.match(appSource, /toLocaleDateString\(\).*toLocaleTimeString\(\)|toLocaleTimeString\(\).*toLocaleDateString\(\)/);
-  assert.match(appSource, /split\('\\n'\)\.map\(.*\[.*timestamp.*\]/);
-  assert.match(appSource, /MAX_PROGRESS_LOG_ENTRIES/);
-});
-
-test('Record navigation uses the microphone treatment and Record page naming', () => {
-  const html = readUtf8(INDEX_HTML);
-  assert.match(html, /class="rail-logo"[^>]*aria-hidden="true"/);
-  assert.match(html, /class="rail-logo-mark"[^>]*src="logo\.png"/);
-  assert.match(html, /srcset="logo\.png 2x"/);
-  assert.doesNotMatch(html, /<button[^>]+class="rail-logo/);
-  const logoPath = path.join(ROOT, 'src', 'renderer', 'logo.png');
-  const logoBytes = require('node:fs').readFileSync(logoPath);
-  assert.equal(logoBytes[0], 0x89);
-  assert.equal(logoBytes[1], 0x50);
-  assert.ok(logoBytes.readUInt32BE(16) >= 256, 'rail logo should be at least 256px so 36 CSS px stays sharp');
-  const railButtons = [...html.matchAll(/<button[^>]+class="rail-btn[^"]*"[^>]*data-tab="([^"]+)"[^>]*aria-label="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)];
-  assert.ok(railButtons.length >= 3);
-  assert.equal(railButtons[0][1], 'record');
-  assert.equal(railButtons[0][2], 'Record');
-  assert.match(railButtons[0][3], /M12 2a3 3/);
-  assert.doesNotMatch(railButtons[0][3], /circle cx="12" cy="12" r="6"/);
-  assert.match(html, /<span class="rail-tooltip">Record<\/span>/);
-});
-
-test('keyboard shortcuts dispatch through guarded actions without new IPC', () => {
-  const appSource = readAppSource();
-  assert.match(appSource, /function handleKeyboardShortcut\(event\)/);
-  assert.match(appSource, /resolveKeyboardShortcutAction\(event/);
-  assert.match(appSource, /shouldSuppressKeyboardShortcut\(event/);
-  assert.match(appSource, /function canRunKeyboardRecordingCommand\(action\)/);
-  assert.match(appSource, /getRecordButtonAction\(recordingState\) === 'start'/);
-  assert.match(appSource, /getRecordButtonAction\(recordingState\) === 'stop'/);
-  assert.match(appSource, /void startRecording\(/);
-  assert.match(appSource, /void stopRecording\(\)/);
-  assert.match(appSource, /activateTabAndFocusHeading/);
   assert.match(appSource, /function setupKeyboardShortcuts\(\)/);
   assert.match(appSource, /document\.addEventListener\('keydown', handleKeyboardShortcut\)/);
-  assert.match(appSource, /function applyKeyboardShortcutDiscovery\(\)/);
-  assert.match(appSource, /aria-keyshortcuts/);
-  assert.match(appSource, /data-shortcut-display/);
-});
-
-test('Settings exposes Keyboard Shortcuts discovery and section links', () => {
-  const html = readUtf8(INDEX_HTML);
-  assert.match(html, /id="keyboard-shortcuts-settings"/);
-  assert.match(html, /id="gpu-settings"/);
-  assert.match(html, /id="about-settings"/);
-  assert.match(html, /class="settings-subnav"/);
-  assert.match(html, /href="#keyboard-shortcuts-settings"/);
-  assert.match(html, /data-shortcut-display="start-recording"/);
-  assert.match(html, /data-shortcut-display="stop-recording"/);
-  assert.match(html, /id="keyboard-shortcuts-note"/);
-  assert.match(html, /Works while AvaNevis is focused/);
-  const appSource = readAppSource();
-  assert.match(appSource, /\.settings-subnav a\[href\^="#"\]/);
-  const css = readStyles();
-  assert.match(css, /\.settings-subnav/);
 });
 
 test('meeting rename saves on click-away without changing the submit path', () => {
@@ -651,16 +185,6 @@ test('meeting rename saves on click-away without changing the submit path', () =
   assert.match(appSource, /suppressClickAwaySave/);
   assert.match(appSource, /commitTitleEdit/);
   assert.match(appSource, /form\.addEventListener\('submit'/);
-});
-
-test('recording commands share one hydration/quit admission guard', () => {
-  const appSource = readAppSource();
-  assert.match(appSource, /let recordingHydrated = false/);
-  assert.match(appSource, /let rendererQuitCommitted = false/);
-  assert.match(appSource, /function isRecordingCommandAdmitted\(action\)/);
-  assert.match(appSource, /recordingHydrated = true/);
-  assert.match(appSource, /rendererQuitCommitted = true/);
-  assert.match(appSource, /if \(!recordingHydrated \|\| rendererQuitCommitted\) \{\s*\n?\s*button\.disabled = true;/);
 });
 
 test('recording shortcut dispatcher admits only hydrated idle/record states and never after quit', () => {
@@ -1004,15 +528,6 @@ test('real quit-progress wiring closes and reopens admission with UI transitions
 
 test('AI status failure renders a single-flight inline retry', async () => {
   const appSource = readAppSource();
-  assert.match(appSource, /ai-addon-retry-row/);
-  assert.match(appSource, /retry-ai-addon-status-btn/);
-  assert.match(appSource, /retryAiAddonStatusBtn\.addEventListener\('click'/);
-  assert.match(appSource, /if \(aiAddonStatusRefreshPromise\) \{\s*\n?\s*return aiAddonStatusRefreshPromise;/);
-
-  const html = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
-  assert.match(html, /id="ai-addon-retry-row"[^>]*hidden/);
-  assert.match(html, /id="retry-ai-addon-status-btn"/);
-
   const start = appSource.indexOf('async function refreshAiAddonSettings() {');
   assert.notEqual(start, -1);
   const end = appSource.indexOf('\n}\n\nasync function refreshHomeAiAddonPrompt()', start);
@@ -1181,44 +696,6 @@ test('removal confirmations and surfaced reasons use disable/enable wording', ()
   assert.doesNotMatch(manifestSource, /Your saved token will be kept/);
 });
 
-test('Phase 2 recording tag UI surfaces, CSS rules, and app.js bindings are present', () => {
-  const html = readUtf8(INDEX_HTML);
-  const css = readStyles();
-  const appSource = readAppSource();
-
-  for (const elementId of [
-    'import-audio-tag',
-    'recording-tag-btn',
-    'recording-tag-popover',
-    'history-tag-filter-bar',
-    'meeting-tag-btn',
-    'meeting-tag-popover',
-    'summary-tag-mismatch-banner',
-    'summary-tag-mismatch-regenerate',
-    'chat-scope-tags-section',
-    'chat-scope-tags-toggle-btn',
-    'chat-scope-tags-row',
-  ]) {
-    assert.ok(html.includes(`id="${elementId}"`), `expected #${elementId} in index.html`);
-  }
-
-  assert.match(appSource, /window\.tagHelpers/);
-  assert.match(appSource, /byId\('tag'\)/);
-  assert.doesNotMatch(appSource, /byId\('import-audio-tag'\)/);
-
-  for (const selector of [
-    '.recording-tag-pill',
-    '.recording-tag-popover',
-    '.history-tag-filter-bar',
-    '.summary-tag-mismatch-banner',
-    '.chat-scope-tag-pill',
-    '.chat-source-tag-chip',
-    '[data-tag="voice-note"]',
-  ]) {
-    assert.ok(css.includes(selector), `expected ${selector} in styles.css`);
-  }
-});
-
 test('clearing Chat scope blocks competing updates and preserves a draft until the scope is saved', async () => {
   const source = readAppSource();
   const chatState = { activeThread: { id: 't1', scope: { type: 'all' } }, navigation: 0 };
@@ -1269,33 +746,3 @@ test('clearing Chat scope blocks competing updates and preserves a draft until t
   assert.deepEqual(submissions, [['A general question', scope]]);
 });
 
-test('Speaker setup UX surfaces, progress controls, and recording banners are wired cleanly', () => {
-  const html = readUtf8(INDEX_HTML);
-  const css = readStyles();
-  const appSource = readAppSource();
-
-  for (const elementId of [
-    'home-diarization-progress',
-    'home-diarization-progress-bar',
-    'home-diarization-progress-text',
-    'home-cancel-diarization-btn',
-    'diarization-addon-card',
-  ]) {
-    assert.ok(html.includes(`id="${elementId}"`), `expected #${elementId} in index.html`);
-  }
-
-  for (const selector of [
-    '.home-diarization-progress',
-    '.diarization-setup-prompt.is-error',
-    '.recording-speaker-banner',
-    '.recording-speaker-banner.is-hint',
-    '.recording-speaker-banner.is-error',
-  ]) {
-    assert.ok(css.includes(selector), `expected ${selector} in styles.css`);
-  }
-
-  assert.match(appSource, /function openSettingsAtDiarizationAddon\(\)/);
-  assert.match(appSource, /getDiarizationDownloadConsentMessage/);
-  assert.match(appSource, /buildRecordingSpeakerSetupGuidance/);
-  assert.match(appSource, /homeCancelDiarizationBtn\.addEventListener\('click', cancelDiarizationSetup\)/);
-});

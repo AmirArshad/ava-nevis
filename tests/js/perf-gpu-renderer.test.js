@@ -47,12 +47,6 @@ test('styles.css eliminates animated box-shadow keyframes and keeps pulse-dot co
     );
   }
 
-  assert.equal(
-    keyframes.some((kf) => kf.name === 'record-glow'),
-    false,
-    'dead @keyframes record-glow should be removed',
-  );
-
   const pulseDot = keyframes.find((kf) => kf.name === 'pulse-dot');
   assert.ok(pulseDot, 'expected @keyframes pulse-dot');
   assert.match(pulseDot.body, /\btransform\s*:\s*scale\(/);
@@ -106,9 +100,6 @@ test('styles.css avoids persistent idle will-change, fixed body::before, and hid
 
 test('canvas-helpers computeCanvasBackingSize and releaseCanvasBackingStore enforce DPR cap and idle teardown', () => {
   const { computeCanvasBackingSize, releaseCanvasBackingStore } = canvasHelpers;
-  assert.equal(typeof computeCanvasBackingSize, 'function');
-  assert.equal(typeof releaseCanvasBackingStore, 'function');
-
   // Clamps DPR to maxDpr (default 2) and rejects hidden/subpixel/invalid dimensions
   assert.deepEqual(computeCanvasBackingSize(280, 30, 3), {
     cssWidth: 280,
@@ -391,16 +382,3 @@ test('prefetchReadyMeetingDetails + fetchMeetingDetailsCoalesced deduplicates ge
   }
 });
 
-test('L6: __resetCustomAudioPlayer resets lastFormattedCurrent and lastAriaValueNow', () => {
-  const resetMatch = appSource.match(/window\.__resetCustomAudioPlayer\s*=\s*\(\)\s*=>\s*\{([\s\S]*?)\n\s*\};/);
-  assert.ok(resetMatch, 'expected window.__resetCustomAudioPlayer');
-  assert.match(resetMatch[1], /lastFormattedCurrent\s*=\s*'0:00'/);
-  assert.match(resetMatch[1], /lastAriaValueNow\s*=\s*'0'/);
-});
-
-test('renderHistoryTranscriptMarkdown and renderMeetingList batch DOM insertions via DocumentFragment', () => {
-  const renderTranscriptSrc = extractTopLevelFunctionSource(appSource, 'renderHistoryTranscriptMarkdown');
-  const renderListSrc = extractTopLevelFunctionSource(appSource, 'renderMeetingList');
-  assert.match(renderTranscriptSrc, /document\.createDocumentFragment\(\)/);
-  assert.match(renderListSrc, /document\.createDocumentFragment\(\)/);
-});

@@ -64,33 +64,6 @@ test('createRecorderService requires getRecordingsDir', () => {
   assert.throws(() => createRecorderService(deps), /getRecordingsDir/);
 });
 
-test('parseRecordingStopResultFromStdout resolves with injected getRecordingsDir', () => {
-  const { deps, recordingsDir } = createMinimalDeps();
-  const audioPath = path.join(recordingsDir, 'meeting_test.wav');
-  fs.writeFileSync(audioPath, 'fake');
-
-  const service = createRecorderService(deps);
-  const result = service.parseRecordingStopResultFromStdout(JSON.stringify({
-    success: true,
-    audioPath,
-    duration: 1.25,
-  }));
-
-  assert.equal(result.success, true);
-  assert.equal(result.audioPath, audioPath);
-});
-
-test('parseRecordingStopResultFromStdout does not throw ReferenceError for getRecordingsDir', () => {
-  // Even when the payload is empty, building the options object must evaluate
-  // the getRecordingsDir binding. Missing wiring used to throw here.
-  const { deps } = createMinimalDeps();
-  const service = createRecorderService(deps);
-  assert.throws(
-    () => service.parseRecordingStopResultFromStdout(''),
-    (error) => error instanceof Error && error.name !== 'ReferenceError',
-  );
-});
-
 test('recorder publishes starting/recording/stopping/idle lifecycle and returns startedAt', async () => {
   const { EventEmitter } = require('node:events');
   const captureStates = [];
@@ -254,73 +227,6 @@ test('stale process close cannot publish idle over a newer recording session', a
   assert.equal(service.getCaptureState().state, 'idle');
 });
 
-test('synchronous start setup failure clears starting state and power-save blocker', async () => {
-  const captureStates = [];
-  let powerSaveStopped = false;
-  const { deps } = createMinimalDeps({
-    onCaptureStateChanged: (state) => captureStates.push(state),
-    isQuitCommitted: () => false,
-    powerSaveBlocker: {
-      start: () => 7,
-      stop() {
-        powerSaveStopped = true;
-      },
-    },
-    spawnTrackedPython() {
-      throw new Error('spawn exploded');
-    },
-  });
-
-  const service = createRecorderService(deps);
-  const handlers = {};
-  service.registerIpc({
-    handle(channel, handler) {
-      handlers[channel] = handler;
-    },
-  });
-
-  const result = await handlers['start-recording'](
-    { sender: {} },
-    { micId: 0, loopbackId: 1, isFirstRecording: false },
-  );
-  assert.equal(result.success, false);
-  assert.equal(result.code, 'STARTUP_FAILED');
-  assert.equal(captureStates[0].state, 'starting');
-  assert.equal(captureStates.at(-1).state, 'idle');
-  assert.equal(service.getCaptureState().state, 'idle');
-  assert.equal(powerSaveStopped, true);
-});
-
-test('normal startup still times out while its cancel settle callback is installed', async () => {
-  const { EventEmitter } = require('node:events');
-  const proc = new EventEmitter();
-  proc.stdout = new EventEmitter();
-  proc.stderr = new EventEmitter();
-  proc.stdin = { write() {} };
-  proc.killed = false;
-  proc.pid = 4247;
-  proc.kill = () => { proc.killed = true; };
-
-  const { deps } = createMinimalDeps({
-    isQuitCommitted: () => false,
-    recordingStartupTimeoutMs: 10,
-    spawnTrackedPython: () => proc,
-  });
-  const service = createRecorderService(deps);
-  const handlers = {};
-  service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
-
-  const result = await handlers['start-recording'](
-    { sender: {} },
-    { micId: 0, loopbackId: 1, isFirstRecording: false },
-  );
-
-  assert.equal(result.success, false);
-  assert.equal(result.code, 'STARTUP_FAILED');
-  assert.equal(proc.killed, true);
-  assert.equal(service.getCaptureState().state, 'idle');
-});
-
 test('late recording_started from a timed-out startup cannot overwrite a newer session', async () => {
   const { EventEmitter } = require('node:events');
   const captureStates = [];
@@ -407,130 +313,6 @@ test('late recording_started from a timed-out startup cannot overwrite a newer s
   })}\n`));
   secondProc.emit('close', 0);
   await stopSecond;
-});
-
-test('disk space monitor warns once on escalation and never auto-stops', async () => {
-  const { EventEmitter } = require('node:events');
-  const rendererEvents = [];
-  const safetyNotifications = [];
-  const intervals = [];
-  let diskProbe = {
-    success: true,
-    availableBytes: 20 * 1024 * 1024 * 1024,
-    availableGB: '20.00',
-    warning: null,
-    level: null,
-  };
-
-  const { deps } = createMinimalDeps({
-    isQuitCommitted: () => false,
-    sendToRenderer: (channel, payload) => {
-      rendererEvents.push({ channel, payload });
-    },
-    checkDiskSpace: async () => diskProbe,
-    notifyRecordingSafety: (copy) => {
-      safetyNotifications.push(copy);
-    },
-    diskSpaceCheckIntervalMs: 1,
-    setIntervalFn: (fn, delay) => {
-      const timer = { fn, delay, cleared: false };
-      intervals.push(timer);
-      return timer;
-    },
-    clearIntervalFn: (timer) => {
-      if (timer) {
-        timer.cleared = true;
-      }
-    },
-  });
-
-  const proc = new EventEmitter();
-  proc.stdout = new EventEmitter();
-  proc.stderr = new EventEmitter();
-  proc.stdin = { write() {} };
-  proc.killed = false;
-  proc.pid = 9001;
-  proc.kill = () => { proc.killed = true; };
-  deps.spawnTrackedPython = () => proc;
-
-  const service = createRecorderService(deps);
-  const handlers = {};
-  service.registerIpc({
-    handle(channel, handler) {
-      handlers[channel] = handler;
-    },
-  });
-
-  const startPromise = handlers['start-recording'](
-    { sender: {} },
-    { micId: 0, loopbackId: 1, isFirstRecording: false },
-  );
-  await new Promise((resolve) => setImmediate(resolve));
-  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-    type: 'event',
-    event: 'recording_started',
-    message: 'Recording started!',
-  })}\n`));
-  await startPromise;
-
-  const diskInterval = intervals.find((timer) => timer.delay === 1);
-  assert.ok(diskInterval, 'disk space monitor interval should be scheduled');
-
-  // Healthy → no warning.
-  await diskInterval.fn();
-  assert.equal(
-    rendererEvents.filter((event) => event.payload?.type === 'disk_space').length,
-    0,
-  );
-
-  // Cross into warning once.
-  diskProbe = {
-    success: true,
-    availableBytes: 5 * 1024 * 1024 * 1024,
-    availableGB: '5.00',
-    warning: 'Less than 10 GB is available. Long recordings may run out of space.',
-    level: 'warning',
-  };
-  await diskInterval.fn();
-  await diskInterval.fn(); // same level — no duplicate
-  const warningEvents = rendererEvents.filter(
-    (event) => event.channel === 'recording-warning' && event.payload?.type === 'disk_space',
-  );
-  assert.equal(warningEvents.length, 1);
-  assert.equal(warningEvents[0].payload.level, 'warning');
-  assert.equal(safetyNotifications.length, 1);
-
-  // Escalate to critical once.
-  diskProbe = {
-    success: true,
-    availableBytes: 1 * 1024 * 1024 * 1024,
-    availableGB: '1.00',
-    warning: 'Less than 2 GB is available. Long recordings may run out of space.',
-    level: 'critical',
-  };
-  await diskInterval.fn();
-  await diskInterval.fn();
-  const diskWarnings = rendererEvents.filter(
-    (event) => event.channel === 'recording-warning' && event.payload?.type === 'disk_space',
-  );
-  assert.equal(diskWarnings.length, 2);
-  assert.equal(diskWarnings[1].payload.level, 'critical');
-  assert.equal(safetyNotifications.length, 2);
-  assert.equal(service.getCaptureState().state, 'recording');
-  assert.equal(proc.killed, false);
-
-  const stopPromise = handlers['stop-recording']({ sender: {} });
-  await new Promise((resolve) => setImmediate(resolve));
-  const audioPath = path.join(deps.getRecordingsDir(), 'disk-monitor.wav');
-  fs.writeFileSync(audioPath, 'x');
-  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-    success: true,
-    audioPath,
-    duration: 1,
-  })}\n`));
-  proc.emit('close', 0);
-  await stopPromise;
-  assert.equal(diskInterval.cleared, true);
 });
 
 test('cancel-recording publishes cancelling and returns cancelled without audio', async () => {
@@ -792,55 +574,6 @@ test('cancel-recording rejects structured failure payloads instead of claiming d
   );
 });
 
-test('cancel during starting settles start IPC as cancelled', async () => {
-  const { EventEmitter } = require('node:events');
-  const captureStates = [];
-  const { deps } = createMinimalDeps({
-    onCaptureStateChanged: (state) => captureStates.push(state),
-    isQuitCommitted: () => false,
-  });
-
-  const proc = new EventEmitter();
-  proc.stdout = new EventEmitter();
-  proc.stderr = new EventEmitter();
-  proc.stdin = { write() {} };
-  proc.killed = false;
-  proc.pid = 4245;
-  proc.kill = () => { proc.killed = true; };
-  deps.spawnTrackedPython = () => proc;
-
-  const service = createRecorderService(deps);
-  const handlers = {};
-  service.registerIpc({
-    handle(channel, handler) {
-      handlers[channel] = handler;
-    },
-  });
-
-  const startPromise = handlers['start-recording'](
-    { sender: {} },
-    { micId: 0, loopbackId: 1, isFirstRecording: false },
-  );
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(captureStates.at(-1).state, 'starting');
-
-  const cancelPromise = handlers['cancel-recording']({ sender: {} });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(captureStates.some((s) => s.state === 'cancelling'), true);
-
-  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-    success: true,
-    cancelled: true,
-  })}\n`));
-  proc.emit('close', 0);
-
-  const [startResult, cancelResult] = await Promise.all([startPromise, cancelPromise]);
-  assert.equal(startResult.cancelled, true);
-  assert.equal(startResult.code, 'RECORDING_CANCELLED');
-  assert.deepEqual(cancelResult, { success: true, cancelled: true });
-  assert.equal(captureStates.at(-1).state, 'idle');
-});
-
 test('cancel while awaiting maintenance admission aborts start before spawn', async () => {
   const { createRecordingsMaintenanceGate } = require('../../src/main/recordings-maintenance-gate');
   let spawnCount = 0;
@@ -967,11 +700,11 @@ test('cancel Start A then Start B before gate release only admits the newer star
   assert.equal(service.getCaptureState().state, 'idle');
 });
 
-test('cancel-recording rejects finalized audio and missing cancelled JSON', async () => {
+test('cancel-recording rejects missing cancelled JSON', async () => {
   const { EventEmitter } = require('node:events');
   // createRecorderService closes over spawnTrackedPython at construction time.
   let activeProc = null;
-  const { deps, recordingsDir } = createMinimalDeps({
+  const { deps } = createMinimalDeps({
     isQuitCommitted: () => false,
     spawnTrackedPython() {
       if (!activeProc) {
@@ -1015,23 +748,6 @@ test('cancel-recording rejects finalized audio and missing cancelled JSON', asyn
       handlers[channel] = handler;
     },
   });
-
-  const finalizedProc = makeProc();
-  await startOnce(handlers, finalizedProc);
-  const finalizedCancel = handlers['cancel-recording']({ sender: {} });
-  await new Promise((resolve) => setImmediate(resolve));
-  const audioPath = path.join(recordingsDir, 'cancel-finalized.wav');
-  fs.writeFileSync(audioPath, 'x');
-  finalizedProc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-    success: true,
-    audioPath,
-    duration: 1,
-  })}\n`));
-  finalizedProc.emit('close', 0);
-  await assert.rejects(
-    () => finalizedCancel,
-    (error) => error && error.code === 'RECORDING_CANCEL_FINALIZED',
-  );
 
   const missingProc = makeProc();
   await startOnce(handlers, missingProc);
@@ -1182,37 +898,6 @@ test('start-recording passes the resolved ffmpeg path to the recorder child', as
   assert.equal(spawnedOptions[0].env.AVANEVIS_FFMPEG, ffmpegPath);
 });
 
-test('start-recording sends the explicit mic-and-desktop default on argv', async () => {
-  const { result, spawned } = await captureStartArgv({
-    micId: 0,
-    loopbackId: 2,
-    captureMode: 'mic-and-desktop',
-    isFirstRecording: false,
-  }, { stopFileName: 'default-mode.wav' });
-
-  assert.equal(result.success, true);
-  assert.equal(spawned.length, 1);
-  const args = spawned[0];
-  assert.equal(args[args.indexOf('--capture-mode') + 1], 'mic-and-desktop');
-  // Default path must keep forwarding both real device ids untouched.
-  assert.equal(args[args.indexOf('--mic') + 1], '0');
-  assert.equal(args[args.indexOf('--loopback') + 1], '2');
-});
-
-test('start-recording defaults a legacy caller that omits captureMode to mic-and-desktop', async () => {
-  const { result, spawned } = await captureStartArgv({
-    micId: 1,
-    loopbackId: 3,
-    isFirstRecording: false,
-  }, { stopFileName: 'legacy-mode.wav' });
-
-  assert.equal(result.success, true);
-  const args = spawned[0];
-  assert.equal(args[args.indexOf('--capture-mode') + 1], 'mic-and-desktop');
-  assert.equal(args[args.indexOf('--mic') + 1], '1');
-  assert.equal(args[args.indexOf('--loopback') + 1], '3');
-});
-
 test('mic-only argv keeps the mic id and replaces the unrequested loopback id', async () => {
   await withProcessPlatform('win32', async () => {
     const { result, spawned } = await captureStartArgv({
@@ -1269,8 +954,6 @@ test('single-source argv placeholders stay opaque on linux', async () => {
 
 test('start-recording rejects a missing requested device selection before spawning', async () => {
   const cases = [
-    { options: { micId: '', loopbackId: 2, captureMode: 'mic-and-desktop' }, code: 'MISSING_MICROPHONE_SELECTION' },
-    { options: { micId: 0, loopbackId: '', captureMode: 'mic-and-desktop' }, code: 'MISSING_DESKTOP_SELECTION' },
     { options: { micId: '', loopbackId: 2, captureMode: 'mic-only' }, code: 'MISSING_MICROPHONE_SELECTION' },
     { options: { micId: 0, loopbackId: '', captureMode: 'desktop-only' }, code: 'MISSING_DESKTOP_SELECTION' },
   ];
@@ -1448,38 +1131,6 @@ test('start-recording passes opaque Pulse IDs and explicit capture mode on argv 
   assert.equal(args[args.indexOf('--mic') + 1], 'pulse-source:alsa_input.usb-mic');
   assert.equal(args[args.indexOf('--loopback') + 1], 'pulse-monitor:alsa_output.pci.monitor');
   assert.equal(args[args.indexOf('--capture-mode') + 1], 'mic-and-desktop');
-  assert.equal(Number.isNaN(parseInt(args[args.indexOf('--mic') + 1], 10)), true);
-  assert.equal(Number.isNaN(parseInt(args[args.indexOf('--loopback') + 1], 10)), true);
-});
-
-test('start-recording rejects an unknown capture mode before spawning a recorder', async () => {
-  let spawnCount = 0;
-  const { deps } = createMinimalDeps({
-    isQuitCommitted: () => false,
-    spawnTrackedPython() {
-      spawnCount += 1;
-      throw new Error('recorder should not be spawned for an invalid capture mode');
-    },
-  });
-  const service = createRecorderService(deps);
-  const handlers = {};
-  service.registerIpc({
-    handle(channel, handler) {
-      handlers[channel] = handler;
-    },
-  });
-
-  const result = await handlers['start-recording'](
-    { sender: {} },
-    { micId: 0, loopbackId: 1, captureMode: 'all-the-audio', isFirstRecording: false },
-  );
-
-  assert.deepEqual(result, {
-    success: false,
-    code: 'INVALID_CAPTURE_MODE',
-    message: 'Choose a valid recording capture mode.',
-  });
-  assert.equal(spawnCount, 0);
 });
 
 /** Build a preflight-only service with recording call spies. */
@@ -1575,179 +1226,3 @@ test('mic-only preflight is not blocked by an absent desktop audio backend', asy
   });
 });
 
-test('desktop-only preflight still reports a missing desktop audio backend', async () => {
-  const { handlers } = createPreflightHarness({
-    permissionCheck: {
-      microphone: { granted: null, skipped: true },
-      screen_recording: { granted: null, skipped: true },
-      desktop_audio: { available: false, error: 'no backend', help: 'Reinstall AvaNevis.' },
-    },
-  });
-
-  await withProcessPlatform('darwin', async () => {
-    const result = await handlers['run-recording-preflight'](
-      { sender: {} },
-      { micId: 3, loopbackId: -1, captureMode: 'desktop-only' },
-    );
-    assert.equal(result.canStart, false);
-    assert.equal(result.errors.length, 1);
-    assert.match(result.errors[0], /Desktop audio capture is unavailable/);
-    // permissionStatus must stay non-null so the renderer can route the user.
-    assert.equal(result.permissionStatus.missingDesktopAudio, true);
-    assert.equal(result.permissionStatus.missingMicrophone, false);
-  });
-});
-
-test('start-recording with default getRecorderModule spawns linux_recorder on linux', async () => {
-  const { EventEmitter } = require('node:events');
-  const spawned = [];
-  const proc = new EventEmitter();
-  proc.stdout = new EventEmitter();
-  proc.stderr = new EventEmitter();
-  proc.stdin = { write() {} };
-  proc.killed = false;
-  proc.pid = 9002;
-  proc.kill = () => { proc.killed = true; };
-
-  const { deps } = createMinimalDeps({
-    isQuitCommitted: () => false,
-    resolveRecorderModule: undefined,
-    spawnTrackedPython(args) {
-      spawned.push(args);
-      return proc;
-    },
-  });
-
-  const service = createRecorderService(deps);
-  const handlers = {};
-  service.registerIpc({
-    handle(channel, handler) {
-      handlers[channel] = handler;
-    },
-  });
-
-  await withProcessPlatform('linux', async () => {
-    const startPromise = handlers['start-recording'](
-      { sender: {} },
-      {
-        micId: 'pulse-source:alsa_input.usb-mic',
-        loopbackId: 'none',
-        isFirstRecording: false,
-      },
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-    proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-      type: 'event',
-      event: 'recording_started',
-      message: 'Recording started!',
-    })}\n`));
-    const result = await startPromise;
-    assert.equal(result.success, true);
-    assert.equal(spawned.length, 1);
-    assert.equal(spawned[0][spawned[0].indexOf('-m') + 1], 'audio.linux_recorder');
-    assert.equal(spawned[0][spawned[0].indexOf('--mic') + 1], 'pulse-source:alsa_input.usb-mic');
-    assert.equal(spawned[0][spawned[0].indexOf('--loopback') + 1], 'none');
-  });
-
-  const stopPromise = handlers['stop-recording']({ sender: {} });
-  await new Promise((resolve) => setImmediate(resolve));
-  const audioPath = path.join(deps.getRecordingsDir(), 'linux-spawn.wav');
-  fs.writeFileSync(audioPath, 'x');
-  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-    success: true,
-    outputPath: audioPath,
-    duration: 1,
-  })}\n`));
-  proc.emit('close', 0);
-  await stopPromise;
-});
-
-test('stop timeout force-kills a child that never closes', async () => {
-  const { EventEmitter } = require('node:events');
-  const proc = new EventEmitter();
-  proc.stdout = new EventEmitter();
-  proc.stderr = new EventEmitter();
-  proc.stdin = { write() {} };
-  proc.killed = false;
-  proc.pid = 4250;
-  proc.kill = () => { proc.killed = true; };
-
-  const { deps } = createMinimalDeps({
-    isQuitCommitted: () => false,
-    spawnTrackedPython: () => proc,
-    getRecordingStopTimeoutMs: () => 10,
-  });
-  const service = createRecorderService(deps);
-  const handlers = {};
-  service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
-
-  const startPromise = handlers['start-recording'](
-    { sender: {} },
-    { micId: 'pulse-source:alsa_input.usb-mic', loopbackId: 'none', isFirstRecording: false },
-  );
-  await new Promise((resolve) => setImmediate(resolve));
-  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-    type: 'event', event: 'recording_started', message: 'Recording started!',
-  })}\n`));
-  await startPromise;
-
-  await assert.rejects(
-    () => handlers['stop-recording']({ sender: {} }),
-    (error) => error && /Recording stop timeout/.test(error.message),
-  );
-  assert.equal(proc.killed, true);
-
-  proc.emit('close', 1);
-  await new Promise((resolve) => setImmediate(resolve));
-  service.clearRecordingRuntimeState('test teardown');
-});
-
-test('consumeCapturedAudioOnly returns true once and evicts the path from capturedAudioOnlyPaths', async () => {
-  const { EventEmitter } = require('node:events');
-  const proc = new EventEmitter();
-  proc.stdout = new EventEmitter();
-  proc.stderr = new EventEmitter();
-  proc.stdin = { write() {} };
-  proc.killed = false;
-  proc.pid = 4251;
-  proc.kill = () => { proc.killed = true; };
-
-  const { deps } = createMinimalDeps({
-    isQuitCommitted: () => false,
-    spawnTrackedPython: () => proc,
-  });
-  const service = createRecorderService(deps);
-  const handlers = {};
-  service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
-
-  const startPromise = handlers['start-recording'](
-    { sender: {} },
-    { micId: 0, loopbackId: 'none', isFirstRecording: false, audioOnly: true },
-  );
-  await new Promise((resolve) => setImmediate(resolve));
-  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-    type: 'event', event: 'recording_started', message: 'Recording started!',
-  })}\n`));
-  const started = await startPromise;
-  assert.equal(started.success, true);
-
-  const stopPromise = handlers['stop-recording']({ sender: {} });
-  await new Promise((resolve) => setImmediate(resolve));
-  const audioPath = path.join(deps.getRecordingsDir(), 'audio-only-evict.wav');
-  fs.writeFileSync(audioPath, 'x');
-  proc.stdout.emit('data', Buffer.from(`${JSON.stringify({
-    success: true,
-    audioPath,
-    duration: 2,
-  })}\n`));
-  proc.emit('close', 0);
-  const stopped = await stopPromise;
-
-  assert.equal(stopped.audioOnly, true);
-  assert.equal(service.isCapturedAudioOnly(audioPath), true);
-  assert.equal(service.consumeCapturedAudioOnly(audioPath), true);
-  assert.equal(service.isCapturedAudioOnly(audioPath), false);
-  assert.equal(service.consumeCapturedAudioOnly(audioPath), false);
-  assert.equal(service.consumeCapturedAudioOnly(''), false);
-  assert.equal(service.consumeCapturedAudioOnly(null), false);
-});

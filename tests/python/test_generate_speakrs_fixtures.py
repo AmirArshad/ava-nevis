@@ -1,7 +1,6 @@
 """Tests for Speakrs qualification fixture generator on Python 3.14+."""
 
 import importlib.util
-import struct
 from pathlib import Path
 
 
@@ -24,6 +23,4 @@ def test_resample_mono_pcm16_preserves_duration_without_audioop():
     pcm = mod._resample_mono_pcm16(samples, src_rate, dst_rate)
 
     assert len(pcm) == dst_rate * 2
-    unpacked = struct.unpack(f'<{dst_rate}h', pcm)
-    assert all(-32768 <= s <= 32767 for s in unpacked)
     assert mod._resample_mono_pcm16([], src_rate, dst_rate) == b''

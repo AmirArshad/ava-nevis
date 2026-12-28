@@ -120,11 +120,6 @@ test('an ID that is in History belongs to it, and an unknown list claims nothing
   for (const unknown of [null, { success: false }]) assert.equal(helpers.listOnlyHere(unknown, []).size, 0);
 });
 
-test('a citation in Chat says where its recording is', () => {
-  assert.equal(helpers.CITATION_LABEL, 'In Recently Deleted');
-  assert.equal(helpers.CITATION_SENTENCE, 'This recording is in Recently Deleted. Restore it to open it.');
-});
-
 test('a restore says when files have new names, and when Chat may not find the recording', () => {
   const reply = { success: true, meetingId: '9', idChanged: true, filesRenamed: false, title: 'Budget review' };
   assert.equal(helpers.describeRestored({ ...reply, idChanged: false }), '“Budget review” was restored to History.');

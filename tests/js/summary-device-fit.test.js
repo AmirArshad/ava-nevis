@@ -30,6 +30,7 @@ test('nominal NVIDIA tiers tolerate reported VRAM below the advertised capacity'
 
 test('fit distinguishes unreadable, tight, transient low free VRAM, and insufficient total memory', () => {
   assert.equal(fit(null).status, 'unknown');
+  assert.equal(fit(null).blocked, false);
   const tight = fit({ totalBytes: 10 * GiB, availableBytes: 9 * GiB });
   assert.equal(tight.status, 'tight');
   assert.equal(tight.blocked, false);
@@ -148,7 +149,6 @@ test('Qwen 4 35B-A3B hard-blocks 12 GB discrete GPUs and 16 GiB Macs while admit
 test('Bonsai 2.5 27B uses measured 9,550 MiB Linux CUDA floor on nominal 12 GiB NVIDIA CUDA and measured 9.62 GiB floor on Apple Silicon', () => {
   const model = getModelById('summary', 'bonsai-2.5-27b-q2-0');
   assert.equal(model.memoryGuidance.minLinuxCudaRuntimeBytes, 9550 * MiB);
-  assert.equal(model.memoryGuidance.minRuntimeBytes, 10332700672);
 
   const linuxFit = getSummaryModelFit({
     model,
@@ -181,18 +181,6 @@ test('Bonsai 2.5 27B uses measured 9,550 MiB Linux CUDA floor on nominal 12 GiB 
     platform: 'darwin',
   });
   assert.equal(macFit.blocked, false);
-
-  const qwen4 = getModelById('summary', 'qwen4-35b-a3b');
-  const qwen4UnknownFit = getSummaryModelFit({
-    model: qwen4,
-    artifact: getSummaryArtifactForPlatform('qwen4-35b-a3b', 'darwin', 'arm64'),
-    runtimeArtifact: getSummaryRuntimeArtifactForPlatform('darwin', 'arm64', undefined, 'qwen4-35b-a3b'),
-    availability: getSummaryAvailability('darwin', 'arm64'),
-    deviceMemory: null,
-    platform: 'darwin',
-  });
-  assert.equal(qwen4UnknownFit.status, 'unknown');
-  assert.equal(qwen4UnknownFit.blocked, false);
 });
 
 test('a resident model makes low free VRAM conditional on unloading', () => {

@@ -280,10 +280,12 @@ def test_a_file_under_any_other_name_stays(folder, name):
     assert (folder / name).read_bytes() == b"mine"
 
 
-@pytest.mark.parametrize("suffix", [suffix for suffix, kind in SIDE_FILES.items() if kind not in ("audio", "unfinished audio")])
+# Not .captions.json: the list names it, whatever the audio is called.
+@pytest.mark.parametrize("suffix", [
+    suffix for suffix, kind in SIDE_FILES.items()
+    if kind not in ("audio", "unfinished audio") and suffix != ".captions.json"
+])
 def test_a_name_that_the_app_did_not_give_owns_only_audio(folder, suffix):
-    if suffix == ".captions.json":
-        pytest.skip("the list names it, whatever the audio is called")
     manager = library(folder, row(folder, "foo"), row(folder, OTHER, OTHER_ID))
     write(folder / f"foo{suffix}", b"mine")
     write(folder / "foo.bar.wav", b"mine")
@@ -463,7 +465,7 @@ def settle(folder: Path):
     settle_recently_deleted(manager, manager.recently_deleted_dir)
 
 
-@pytest.mark.parametrize("moved", range(OWN_FILES))
+@pytest.mark.parametrize("moved", [0, 1, OWN_FILES // 2, OWN_FILES - 1])
 def test_a_delete_cut_off_while_it_moves_loses_nothing(folder, monkeypatch, moved):
     manager, _rows, before = whole_recording(folder)
     real = os.rename

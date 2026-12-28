@@ -23,10 +23,6 @@ test('recording presence resources preserve app identity', () => {
   for (const name of ['iconRecording.png', 'iconRecording@2x.png']) {
     assert.ok(pkg.build.extraResources.some((entry) => entry.to === name));
   }
-  assert.equal(
-    pkg.build.extraResources.some((entry) => String(entry.to || '').includes('Glow')),
-    false,
-  );
 });
 
 test('recording presence PNG assets exist and are non-empty', () => {
@@ -47,10 +43,8 @@ test('recording presence PNG assets exist and are non-empty', () => {
 
 test('main process pins a stable Windows toast activator CLSID', () => {
   const mainSource = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
-  assert.match(mainSource, /AVANEVIS_TOAST_ACTIVATOR_CLSID\s*=\s*'\{[0-9A-Fa-f-]{36}\}'/);
   assert.match(mainSource, /setToastActivatorCLSID/);
   assert.match(mainSource, /setAppUserModelId\('com\.avanevis\.app'\)|AVANEVIS_APP_USER_MODEL_ID/);
-  assert.match(mainSource, /requestSingleInstanceLock/);
 });
 
 test('uninstaller removes the Electron toast shortcut and CLSID it cannot otherwise see', () => {

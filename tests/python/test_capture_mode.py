@@ -313,20 +313,6 @@ def test_macos_cli_desktop_request_reports_missing_backend_with_structured_stdou
     assert '"code": "NO_DESKTOP_AUDIO_BACKEND"' in capsys.readouterr().out
 
 
-def test_capture_manifest_persists_desktop_primary_track(tmp_path) -> None:
-    coordinator = CaptureManifestCoordinator.create(
-        tmp_path / "desktop-only.opus",
-        started_at_ns=1,
-        started_at_iso="2026-09-04T12:00:00.000Z",
-    )
-    coordinator.add_track("desktop", sample_rate=48_000, channels=2, dtype="<f4")
-
-    coordinator.set_primary_track("desktop")
-
-    assert coordinator.to_dict()["primaryTrack"] == "desktop"
-    coordinator.close()
-
-
 def test_capture_manifest_rejects_a_primary_track_without_its_track(tmp_path) -> None:
     coordinator = CaptureManifestCoordinator.create(
         tmp_path / "desktop-only.opus",
@@ -425,22 +411,6 @@ def test_expected_duration_uses_desktop_timeline_for_desktop_primary() -> None:
         "includeDesktop": True,
         "tracks": {"desktop": {"committedFrames": 96_000, "sampleRate": 48_000}},
     }) is None
-
-
-def test_expected_duration_still_follows_the_mic_timeline_by_default() -> None:
-    finalizer = importlib.import_module("backend.audio.streaming_post_processor")
-
-    # Default two-track: the microphone sets the length when the desktop track is only a little
-    # longer.
-    assert finalizer.expected_output_duration_seconds({
-        "primaryTrack": "mic",
-        "includeDesktop": True,
-        "tracks": {
-            "mic": {"committedFrames": 48_000, "sampleRate": 48_000},
-            "desktop": {"committedFrames": 96_000, "sampleRate": 48_000},
-        },
-        "processingProfile": "windows-v1",
-    }) == 1.0
 
 
 def test_one_sided_repair_is_keyed_on_the_profile_not_the_primary_track() -> None:

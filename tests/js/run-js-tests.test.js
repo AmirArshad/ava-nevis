@@ -173,7 +173,7 @@ async function runOnFiles(t, files, { quietLimitMs, args = [] }) {
 describe('a run with a hung or a slow test', { concurrency: true }, () => {
   test('a test that waits for ever fails with its name, and the run goes on', async (t) => {
     const { status, output } = await runOnFiles(t, {
-      'a.test.js': "test('waits for ever', () => new Promise(() => {}));\ntest('keeps it alive', () => new Promise((r) => { setTimeout(r, 3000); }));",
+      'a.test.js': "test('waits for ever', () => new Promise(() => {}));\ntest('keeps it alive', () => new Promise((r) => { setTimeout(r, 1500); }));",
       'b.test.js': "test('comes after', () => {});",
     }, { quietLimitMs: 60_000, args: ['--test-timeout=1000'] });
     assert.equal(status, 1, output);
@@ -235,9 +235,9 @@ describe('a run with a hung or a slow test', { concurrency: true }, () => {
     // The one test of a takes longer than the limit, and the results of b are held back until a has ended.
     const wait = (ms) => `() => new Promise((r) => { setTimeout(r, ${ms}); })`;
     const { status, output } = await runOnFiles(t, {
-      'a.test.js': `test('long', ${wait(9000)});`,
-      'b.test.js': `for (let i = 0; i < 10; i += 1) test('short ' + i, ${wait(1000)});`,
-    }, { quietLimitMs: 6000, args: ['--test-concurrency=2'] });
+      'a.test.js': `test('long', ${wait(4500)});`,
+      'b.test.js': `for (let i = 0; i < 10; i += 1) test('short ' + i, ${wait(500)});`,
+    }, { quietLimitMs: 3000, args: ['--test-concurrency=2'] });
     assert.equal(status, 0, output);
     assert.match(output, /pass 11/);
   });

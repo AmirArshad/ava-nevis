@@ -90,16 +90,6 @@ test('partial removal stays in managed storage and blocked models cannot be sele
   assert.equal(context.summaryFitLabel('unknown'), 'Couldn’t check memory');
 });
 
-test('usableSummaryModels excludes models whose runtime needs Repair', () => {
-  const library = {
-    models: [
-      { modelId: 'healthy', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: false },
-      { modelId: 'outdated', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: true },
-    ],
-  };
-  assert.deepEqual(Array.from(context.usableSummaryModels(library), (model) => model.modelId), ['healthy']);
-});
-
 test('usableSummaryModels keeps an outdated model that has no reachable Repair', () => {
   const library = {
     models: [

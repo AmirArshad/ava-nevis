@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { PLAYBACK_SPEEDS, describePlaybackFailure, formatClock, formatSpokenPosition } = require('../../src/renderer/audio-player-helpers');
+const { describePlaybackFailure, formatClock, formatSpokenPosition } = require('../../src/renderer/audio-player-helpers');
 
 test('the clock shows hours from one hour on', () => {
   const shown = [[0, '0:00'], [5.9, '0:05'], [725, '12:05'], [3599.99, '59:59'], [3600, '1:00:00'], [3723, '1:02:03'], [36000, '10:00:00'], [NaN, '0:00'], [Infinity, '0:00'], [-3, '0:00'], [undefined, '0:00']];
@@ -20,10 +20,6 @@ test('the position is spoken in hours, minutes and seconds, without the parts th
     [61, Infinity, '1 minute 1 second'],
   ];
   for (const [position, length, text] of spoken) assert.equal(formatSpokenPosition(position, length), text);
-});
-
-test('the speeds run from 0.75 to 2', () => {
-  assert.deepEqual(PLAYBACK_SPEEDS, [{ value: 0.75, label: '0.75×' }, { value: 1, label: '1×' }, { value: 1.25, label: '1.25×' }, { value: 1.5, label: '1.5×' }, { value: 2, label: '2×' }]);
 });
 
 const FAILED = 'The audio could not be played.';

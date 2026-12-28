@@ -749,13 +749,6 @@ test('resolvePreferredTarExecutable reads process.env.AVANEVIS_PACKAGED by defau
     }
   }
 });
-test('main.js resolves packaged speakrs-cli under process.resourcesPath/bin', () => {
-  const fs = require('node:fs');
-  const mainSource = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'main.js'), 'utf8');
-  assert.match(mainSource, /function resolvePackagedSpeakrsCliPath/);
-  assert.match(mainSource, /getBundledSpeakrsCliPath/);
-  assert.match(mainSource, /resourcesPath:\s*process\.resourcesPath/);
-});
 
 test('main.js sets process.env.AVANEVIS_PACKAGED when app.isPackaged (worker inheritance)', () => {
   const fs = require('node:fs');

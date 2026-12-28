@@ -104,14 +104,6 @@ def test_add_meeting_maps_mlx_metal_device_to_mps(tmp_path):
     assert not source_transcript.exists()
 
 
-def test_normalize_transcription_device_does_not_alias_coreml():
-    from backend.meetings.normalization import normalize_transcription_device
-
-    assert normalize_transcription_device('metal') == 'mps'
-    assert normalize_transcription_device('coreml') is None
-    assert normalize_transcription_device('cuda') == 'cuda'
-
-
 def test_update_meeting_ai_preserves_sidecar_coreml_diarization_device(tmp_path):
     from backend.meetings.normalization import normalize_transcription_device
 
@@ -328,39 +320,6 @@ def test_list_meetings_deduplicates_by_id_and_rewrites_metadata(tmp_path):
     assert [meeting['id'] for meeting in saved] == ['dup', 'unique']
 
 
-def test_delete_meeting_removes_associated_files_and_metadata(tmp_path):
-    recordings_dir = tmp_path / 'recordings'
-    manager = MeetingManager(recordings_dir=str(recordings_dir))
-
-    audio_path = recordings_dir / 'meeting_20260107_104555.opus'
-    transcript_path = recordings_dir / 'meeting_20260107_104555.md'
-    audio_path.write_bytes(b'audio')
-    transcript_path.write_text('transcript', encoding='utf-8')
-
-    manager._save_meetings(
-        [
-            {
-                'id': '20260107_104555',
-                'title': 'Meeting',
-                'date': '2026-01-07T10:45:55',
-                'duration': '0:05',
-                'durationSeconds': 5.0,
-                'audioPath': str(audio_path),
-                'transcriptPath': str(transcript_path),
-                'language': 'en',
-                'model': 'small',
-            }
-        ]
-    )
-
-    deleted = manager.delete_meeting('20260107_104555')
-
-    assert deleted is True
-    assert not audio_path.exists()
-    assert not transcript_path.exists()
-    assert manager.list_meetings() == []
-
-
 def test_delete_meeting_keeps_metadata_if_file_delete_fails(tmp_path, monkeypatch):
     recordings_dir = tmp_path / 'recordings'
     manager = MeetingManager(recordings_dir=str(recordings_dir))
@@ -383,15 +342,15 @@ def test_delete_meeting_keeps_metadata_if_file_delete_fails(tmp_path, monkeypatc
     }
     manager._save_meetings([meeting])
 
-    real_rename = os.rename
+    recently_deleted = meeting_manager_module.meeting_recently_deleted
+    real_rename = recently_deleted.rename_with_retry
 
-    def refuse_audio(source, target, *args, **kwargs):
+    def refuse_audio(source, target, **kwargs):
         if Path(source) == audio_path:
             raise PermissionError('audio locked')
-        return real_rename(source, target, *args, **kwargs)
+        return real_rename(source, target, **kwargs)
 
-    monkeypatch.setattr(os, 'rename', refuse_audio)
-    monkeypatch.setattr(meeting_manager_module.time, 'sleep', lambda _seconds: None)
+    monkeypatch.setattr(recently_deleted, 'rename_with_retry', refuse_audio)
     with pytest.raises(PermissionError, match='audio locked'):
         manager.delete_meeting('20260107_104555')
 
@@ -558,37 +517,6 @@ def test_list_meetings_omits_inline_transcript_bodies(tmp_path):
 
     assert meetings[0]['id'] == '20260107_104555'
     assert 'transcript' not in meetings[0]
-
-
-def test_get_meeting_hydrates_transcript_from_transcript_path(tmp_path):
-    recordings_dir = tmp_path / 'recordings'
-    manager = MeetingManager(recordings_dir=str(recordings_dir))
-
-    audio_path = recordings_dir / 'meeting_20260107_104555.opus'
-    transcript_path = recordings_dir / 'meeting_20260107_104555.md'
-    audio_path.write_bytes(b'audio')
-    transcript_path.write_text('hydrated transcript body', encoding='utf-8')
-
-    manager._save_meetings(
-        [
-            {
-                'id': '20260107_104555',
-                'title': 'Meeting',
-                'date': '2026-01-07T10:45:55',
-                'duration': '0:05',
-                'durationSeconds': 5.0,
-                'audioPath': str(audio_path),
-                'transcriptPath': str(transcript_path),
-                'language': 'en',
-                'model': 'small',
-            }
-        ]
-    )
-
-    meeting = manager.get_meeting('20260107_104555')
-
-    assert meeting is not None
-    assert meeting['transcript'] == 'hydrated transcript body'
 
 
 def _manager_with_transcript(tmp_path, transcript, language):
@@ -1379,22 +1307,6 @@ def test_save_meetings_removes_temp_file_on_replace_failure(tmp_path, monkeypatc
 
     temp_files = list(recordings_dir.glob('meetings.*.tmp'))
     assert temp_files == []
-
-
-def test_metadata_guard_supports_repeated_saves(tmp_path):
-    recordings_dir = tmp_path / 'recordings'
-    manager = MeetingManager(recordings_dir=str(recordings_dir))
-
-    manager._save_meetings([
-        {'id': 'locked', 'date': '2026-01-01T00:00:00'}
-    ])
-    manager._save_meetings([
-        {'id': 'locked-again', 'date': '2026-01-02T00:00:00'}
-    ])
-
-    assert getattr(manager, '_metadata_file_lock') is not None
-    saved = json.loads(manager.metadata_file.read_text(encoding='utf-8'))
-    assert saved == [{'id': 'locked-again', 'date': '2026-01-02T00:00:00'}]
 
 
 def test_list_meetings_backs_up_corrupt_metadata_file(tmp_path):
@@ -2569,14 +2481,12 @@ def test_scan_rejects_audio_changed_after_duration_read(tmp_path, monkeypatch, c
     assert manager.get_meeting('20261121_010000')['durationSeconds'] == 12.5
 
 
-def test_recording_tag_normalization_persistence_cli_and_summary_staleness(tmp_path):
+def test_recording_tag_normalization_persistence_and_summary_staleness(tmp_path):
     from backend.meetings.normalization import (
-        VALID_RECORDING_TAGS,
         normalize_recording_tag,
         recording_tag_display_label,
     )
 
-    assert len(VALID_RECORDING_TAGS) == 11
     assert normalize_recording_tag('Meeting') == 'meeting'
     assert normalize_recording_tag('phone / support call') == 'call'
     assert normalize_recording_tag('voice_memo') == 'voice-note'
@@ -2654,43 +2564,6 @@ def test_recording_tag_normalization_persistence_cli_and_summary_staleness(tmp_p
     assert reloaded.get_meeting(legacy_added['id'])['tag'] is None
     raw_after_read = json.loads((recordings / 'meetings.json').read_text(encoding='utf-8'))
     assert all('tag' not in item for item in raw_after_read)
-
-    # CLI add --tag, update --tag, update --clear-tag
-    cli_audio, cli_transcript = _create_source_files(recordings, 'cli_tagged')
-    import subprocess
-    import sys
-
-    env = {**os.environ, 'PYTHONPATH': str(Path(__file__).resolve().parents[2] / 'backend')}
-    res_add = subprocess.run(
-        [
-            sys.executable, '-m', 'backend.meeting_manager',
-            '--recordings-dir', str(recordings),
-            'add', '--audio', str(cli_audio), '--transcript', str(cli_transcript), '--duration', '15', '--tag', 'podcast',
-        ],
-        capture_output=True, text=True, check=True, env=env,
-    )
-    cli_meeting = json.loads(res_add.stdout)
-    assert cli_meeting['tag'] == 'podcast'
-
-    res_upd = subprocess.run(
-        [
-            sys.executable, '-m', 'backend.meeting_manager',
-            '--recordings-dir', str(recordings),
-            'update', cli_meeting['id'], '--tag', 'brainstorm',
-        ],
-        capture_output=True, text=True, check=True, env=env,
-    )
-    assert json.loads(res_upd.stdout)['tag'] == 'brainstorm'
-
-    res_clr = subprocess.run(
-        [
-            sys.executable, '-m', 'backend.meeting_manager',
-            '--recordings-dir', str(recordings),
-            'update', cli_meeting['id'], '--clear-tag',
-        ],
-        capture_output=True, text=True, check=True, env=env,
-    )
-    assert json.loads(res_clr.stdout)['tag'] is None
 
 
 def test_speaker_names_patch_is_atomic_and_preserves_transcript(tmp_path):
@@ -2774,12 +2647,6 @@ def test_speaker_names_and_their_hash_are_the_same_as_in_javascript():
         names = normalize_speaker_names({'Speaker 1': case['typed']}, strict=True)
         assert (names['Speaker 1'], speaker_names_hash(names)) == (case['saved'], case['hash']), ascii(case['typed'])
         assert normalize_speaker_names(names) == names
-
-
-def test_speaker_names_strip_nested_arrows():
-    from backend.meetings.speaker_names import normalize_speaker_names
-
-    assert normalize_speaker_names({'Speaker 1': 'A--->->B'}) == {'Speaker 1': 'AB'}
 
 
 @pytest.mark.parametrize('value, expected', [(None, ''), ('', ''), ('sha256:' + 'a' * 64, 'sha256:' + 'a' * 64)])

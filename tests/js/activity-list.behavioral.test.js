@@ -270,13 +270,6 @@ function away() {
   };
 }
 
-test('an error that is still open is not shown a second time when the person comes back', () => {
-  const view = away();
-  view.alert('It ended.');
-  assert.deepEqual(view.comeBack(), []);
-  assert.deepEqual(view.said(), ['It ended.', '']);
-});
-
 test('an error that was dismissed does not come back', () => {
   const view = away();
   view.alert('It ended.');

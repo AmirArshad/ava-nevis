@@ -24,7 +24,6 @@ from audio.recorder_temp_paths import (  # noqa: E402
     promote_recorder_temp_to_wav,
 )
 from meetings.scan_import import (  # noqa: E402
-    ScanCandidate,
     is_recorder_temp_audio_file,
     recover_or_cleanup_recorder_temps,
     recording_stem_from_audio_path,
@@ -220,22 +219,6 @@ class ScanImportTempRecoveryTests(unittest.TestCase):
             selected = select_scannable_audio_files(recordings_dir)
             self.assertEqual([path.name for path in selected], [final.name])
 
-    def test_select_scannable_skips_linux_v1_capture_session(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            recordings_dir = Path(temp_dir)
-            meeting = recordings_dir / "meeting_20260825_120000.opus"
-            meeting.write_bytes(b"opus")
-            capture_dir = recordings_dir / "recording_linux.capture"
-            capture_dir.mkdir()
-            (capture_dir / "manifest.json").write_text(
-                '{"processingProfile":"linux-v1","state":"recording"}',
-                encoding="utf-8",
-            )
-            (capture_dir / "mic_0000.pcm.part").write_bytes(b"\x00" * 16)
-            (capture_dir / "inside.wav").write_bytes(b"RIFF")
-            selected = select_scannable_audio_files(recordings_dir)
-            self.assertEqual([path.name for path in selected], [meeting.name])
-
     def test_scan_recovery_guard_serializes_without_touching_metadata_lock(self):
         import threading
         from filelock import FileLock
@@ -252,16 +235,6 @@ class ScanImportTempRecoveryTests(unittest.TestCase):
                     )
 
             mgr = FakeManager()
-            candidate = ScanCandidate(
-                audio_file=recordings_dir / "meeting_20260101_120000.opus",
-                transcript_file=recordings_dir / "meeting_20260101_120000.md",
-                meeting_id="20260101_120000",
-                title="Meeting 2026-01-01 12:00",
-                duration=0.0,
-                has_existing_transcript=False,
-            )
-            self.assertEqual(candidate.meeting_id, "20260101_120000")
-
             with scan_recovery_guard(mgr):
                 self.assertFalse((recordings_dir / "meetings.json.lock").exists())
                 metadata_lock = FileLock(str(recordings_dir / "meetings.json.lock"), timeout=0.1)

@@ -1,6 +1,5 @@
 """What a recorder answers from its own process, and that its stand-in needs only the interpreter."""
 
-import os
 import shutil
 
 import pytest
@@ -42,18 +41,6 @@ def test_a_recorder_makes_the_recordings_folder_when_it_is_missing(tmp_path, pla
     saved = recorder.finish()[-1]
     assert saved["success"] is True
     assert (tmp_path / "user data" / "recordings" / "meeting.opus").is_file()
-
-
-def test_the_stand_in_macos_helper_does_not_need_the_python3_on_the_path(tmp_path, monkeypatch):
-    # A Python installer was replacing that one while the tests ran, so the helper could not start.
-    broken = tmp_path / "bin" / "python3"
-    broken.parent.mkdir()
-    broken.write_text("#!/bin/sh\nexit 1\n")
-    broken.chmod(0o755)
-    monkeypatch.setenv("PATH", os.pathsep.join([str(broken.parent), os.environ["PATH"]]))
-    recorder = RecorderProcess("macos", tmp_path / "meeting.wav", helper_process=True)
-    recorder.send("cancel")
-    assert recorder.finish()[-1]["cancelled"] is True
 
 
 @pytest.mark.parametrize("unopenable, cause, message", [

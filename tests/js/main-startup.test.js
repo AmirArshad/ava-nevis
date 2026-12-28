@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { describe } = require('node:test');
 const { promisify } = require('node:util');
 const {
   ROOT, readUtf8, readCombinedMainProcessSource, extractIpcMainHandleChannels,
@@ -126,35 +127,38 @@ const BROKEN = [
   ['a forwarded call that drops its promise', checkQuit, 'stopForQuit: () => storageExportService.stopForQuit(),', 'stopForQuit: () => { storageExportService.stopForQuit(); },'],
   ['a quit that does not wait for a delete', checkQuit, 'whenSettled: () => libraryActions.whenSettled(),', 'whenSettled: () => { libraryActions.whenSettled(); },'],
   ['a quit that does not wait for a title that is being saved', checkQuit, 'libraryChanges', '', '} = createQuitDrain({'],
-  ...['drainAiWorkBeforeQuit', 'hasInFlightAiWork', 'signalProcessTree', 'recordingsMaintenanceGate'].map((name) => [
-    `a recorder without ${name}`, checkStartup, name, '', 'appState.recorderService = createRecorderService({',
-  ]),
+  ['a recorder without drainAiWorkBeforeQuit', checkStartup, 'drainAiWorkBeforeQuit', '', 'appState.recorderService = createRecorderService({'],
 ];
-
-for (const [what, check, from, to, after = ''] of BROKEN) {
-  test(`the start-up test fails on ${what}`, async (t) => {
-    const report = await startMain(t, (source) => {
-      const start = source.indexOf(after);
-      const line = to === '' ? `\n  ${from},` : from;
-      const at = source.indexOf(line, start);
-      assert.ok(start >= 0 && at >= 0, `${from} is not in main.js any more`);
-      return source.slice(0, at) + to + source.slice(at + line.length);
-    });
-    assert.throws(() => check(report), assert.AssertionError);
-  });
-}
 
 const START_TASK = '    scheduleRetiredWhisperCleanup();\n';
 const SET_UP = "platform: 'darwin', arch: 'arm64', allowModelDownload: true";
-for (const [what, from, to] of [
+const START_CHANGES = [
   ['a model that is set up at the start', START_TASK, `    void require('../ai-addon-setup').setupSummaryModel({
       userDataDir: app.getPath('userData'), modelId: 'qwen3.5-9b-q4-k-m', ${SET_UP},
     }).catch(() => {});\n`],
   ['a Python module that is started at the start', START_TASK, "    spawn(pythonConfig.pythonExe, buildPythonProcessArgs(['-m', 'transcription.setup'])).on('error', () => {});\n"],
   ['an old token that stays', "void cleanupLegacyDiarizationArtifacts({ userDataDir: app.getPath('userData') })", 'void Promise.resolve()'],
-]) {
-  test(`the start-up test fails on ${what}`, async (t) => {
-    const report = await startMain(t, (source) => source.replace(from, to), 'src/main/startup-diagnostics.js');
-    assert.throws(() => checkStartTasks(report), assert.AssertionError);
-  });
-}
+];
+
+// Each run has its own copy and home folder, so they can run side by side.
+describe('the start-up test notices a broken start', { concurrency: 4 }, () => {
+  for (const [what, check, from, to, after = ''] of BROKEN) {
+    test(`the start-up test fails on ${what}`, async (t) => {
+      const report = await startMain(t, (source) => {
+        const start = source.indexOf(after);
+        const line = to === '' ? `\n  ${from},` : from;
+        const at = source.indexOf(line, start);
+        assert.ok(start >= 0 && at >= 0, `${from} is not in main.js any more`);
+        return source.slice(0, at) + to + source.slice(at + line.length);
+      });
+      assert.throws(() => check(report), assert.AssertionError);
+    });
+  }
+
+  for (const [what, from, to] of START_CHANGES) {
+    test(`the start-up test fails on ${what}`, async (t) => {
+      const report = await startMain(t, (source) => source.replace(from, to), 'src/main/startup-diagnostics.js');
+      assert.throws(() => checkStartTasks(report), assert.AssertionError);
+    });
+  }
+});

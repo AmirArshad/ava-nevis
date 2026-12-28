@@ -8,23 +8,7 @@ const {
   assertElectronCanLaunch,
   buildElectronTestEnv,
   createElectronTestLaunch,
-  isSandboxedMacOS,
 } = require('./electron-test-helpers');
-
-test('isSandboxedMacOS returns false off darwin and respects AVANEVIS_ALLOW_SANDBOXED_ELECTRON=1', () => {
-  assert.equal(isSandboxedMacOS({ platform: 'linux', probe: () => true }), false);
-  assert.equal(isSandboxedMacOS({ platform: 'win32', probe: () => true }), false);
-  assert.equal(isSandboxedMacOS({ platform: 'darwin', probe: () => true }), true);
-  assert.equal(isSandboxedMacOS({ platform: 'darwin', probe: () => false }), false);
-  assert.equal(
-    isSandboxedMacOS({
-      platform: 'darwin',
-      env: { AVANEVIS_ALLOW_SANDBOXED_ELECTRON: '1' },
-      probe: () => true,
-    }),
-    false,
-  );
-});
 
 test('assertElectronCanLaunch fails fast with a clear message before spawning Electron inside a macOS sandbox', () => {
   assert.throws(

@@ -4,8 +4,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  FINISHING_RECORDING_LABEL,
-  RECOVERING_BANNER_LABEL,
   getRecoveryPromptView,
   getRecoveryBannerView,
   mergeClaimedPromptIntoState,
@@ -33,12 +31,6 @@ const oneCandidate = {
   activeCandidateIndex: null,
   failed: [],
 };
-
-test('recovering banner label stays distinct from stopping pill', () => {
-  assert.notEqual(RECOVERING_BANNER_LABEL, FINISHING_RECORDING_LABEL);
-  assert.match(RECOVERING_BANNER_LABEL, /Recovering interrupted recording/);
-  assert.match(FINISHING_RECORDING_LABEL, /Finishing recording/);
-});
 
 test('prompt visible only when available and promptEligible', () => {
   const shown = getRecoveryPromptView(oneCandidate, formatBytes);

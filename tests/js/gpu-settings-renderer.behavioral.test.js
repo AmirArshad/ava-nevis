@@ -233,29 +233,6 @@ test('Direct Windows ready -> outdated -> ready transitions clear hidden diagnos
   assert.equal(elements['direct-gpu-guidance-body'].textContent, '');
 });
 
-test('Linux legacy CUDA 12 shows guidance once, hides row 4, and preserves Uninstall button', async () => {
-  const harness = createGpuRendererHarness({
-    platform: 'linux',
-    distributionMode: { distributionMode: 'direct', isStoreBuild: false },
-    gpuInfo: { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9' },
-    cudaInfo: { installed: true, managedRuntimePresent: true, statusCode: 'ready' },
-  });
-
-  await harness.runCheck();
-  const { elements } = harness;
-  assert.equal(elements['gpu-value-1'].textContent, 'NVIDIA GeForce RTX 4070');
-  assert.equal(elements['gpu-value-2'].textContent, 'Detected');
-  assert.equal(elements['gpu-row-3'].hidden, false);
-  assert.equal(elements['gpu-value-3'].textContent, 'Older CUDA 12 runtime installed');
-  assert.equal(elements['gpu-value-3'].className, 'info-value warning');
-  assert.equal(elements['gpu-row-4'].hidden, true);
-  assert.equal(elements['gpu-value-4'].textContent, '');
-  assert.equal(elements['direct-gpu-guidance'].hidden, false);
-  assert.equal(elements['direct-gpu-guidance-title'].textContent, 'Older CUDA 12 runtime still installed');
-  assert.equal(elements['uninstall-gpu-btn'].style.display, 'block');
-  assert.equal(elements['gpu-actions'].style.display, 'flex');
-});
-
 test('Store GPU status panel renders split driver component detail and SVG external-link icons', async () => {
   const storeSystemCuda = {
     overallStatus: 'partial',
@@ -298,23 +275,3 @@ test('Store GPU status panel renders split driver component detail and SVG exter
   }
 });
 
-test('checkGPUStatus error path marks rows unavailable and hides direct GPU guidance instead of claiming no NVIDIA GPU', async () => {
-  const harness = createGpuRendererHarness({
-    platform: 'win32',
-    distributionMode: { distributionMode: 'direct', isStoreBuild: false },
-    gpuInfo: null,
-    cudaInfo: null,
-    checkGpuError: new Error('probe failed'),
-  });
-  harness.elements['gpu-value-1'].textContent = 'Checking…';
-  harness.elements['gpu-value-2'].textContent = 'Checking…';
-  harness.elements['direct-gpu-guidance'].hidden = false;
-
-  await harness.runCheck();
-  const { elements } = harness;
-  assert.equal(elements['gpu-status-badge'].textContent, 'Error');
-  assert.equal(elements['gpu-description'].textContent, 'Failed to detect system configuration.');
-  assert.equal(elements['gpu-value-1'].textContent, 'Unavailable');
-  assert.equal(elements['gpu-value-2'].textContent, 'Unavailable');
-  assert.equal(elements['direct-gpu-guidance'].hidden, true);
-});

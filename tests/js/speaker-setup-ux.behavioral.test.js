@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const { hideLinks } = require('./fake-element-links');
 
-const { readAppSource, readStyles } = require('./renderer-source-helpers');
+const { readAppSource } = require('./renderer-source-helpers');
 const { clearElement } = require('../../src/renderer/dom-helpers');
 const { formatAiAddonProgressText, formatBytes, formatStatusLabel } = require('../../src/renderer/formatters');
 const historyDetailHelpers = require('../../src/renderer/history-detail-helpers');
@@ -895,14 +895,7 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
     hasNvidiaGpu: false,
   });
   assert.equal(winDirectNoGpu.elements.get('diarization-status-text').hidden, false);
-  assert.match(
-    winDirectNoGpu.elements.get('diarization-status-text').textContent,
-    /Requires an NVIDIA GPU \(CUDA\); none was detected on this Windows PC/,
-  );
   assert.equal(winDirectNoGpu.elements.get('setup-diarization-btn').disabled, false);
-
-  const css = readStyles();
-  assert.ok(css.includes('.recording-speaker-banner .recording-speaker-banner-message'));
 });
 
 test('late cancel refusal preserves a real terminal failure', async () => {

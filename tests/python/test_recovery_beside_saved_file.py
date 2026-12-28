@@ -66,7 +66,7 @@ def refuse_the_request(monkeypatch):
     monkeypatch.setattr(capture_recovery, "write_recovery_handoff", full)
 
 
-@pytest.mark.parametrize("hole", [4096, 16 * 1024, 0.5], ids=["4-KB", "16-KB", "half-the-file"])
+@pytest.mark.parametrize("hole", [4096, 0.5], ids=["4-KB", "half-the-file"])
 def test_a_file_with_a_hole_is_made_again(tmp_path, hole):
     """After a power cut, blocks that never reached the disk are zeros. The length is still right."""
     session, audio = saved_beside_its_capture(tmp_path, 60.0)

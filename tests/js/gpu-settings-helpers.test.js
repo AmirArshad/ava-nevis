@@ -53,7 +53,6 @@ test('CUDA settings surface appears on Linux only for a leftover managed CUDA 12
 });
 
 test('Linux GPU settings copy distinguishes separate feature requirements and explains the leftover CUDA 12 runtime', () => {
-  assert.equal(Object.keys(gpuSettingsHelpers).length, 10);
   assert.match(getLinuxCudaSettingsDescription(), /Tested on CachyOS/i);
   assert.match(getLinuxCudaSettingsDescription(), /Speaker Identification uses your NVIDIA driver directly/);
   assert.match(getLinuxCudaSettingsDescription(), /Summaries & Chat requires a CUDA 13-capable NVIDIA driver/);
@@ -71,22 +70,6 @@ test('Linux GPU settings copy distinguishes separate feature requirements and ex
   for (const copy of [getLinuxCudaSettingsDescription(), legacyCopy, getLinuxCudaUninstallConfirmSuffix()]) {
     assert.doesNotMatch(copy, /whisper|return to CPU|install it again/i);
   }
-});
-
-test('managed CUDA install, repair, Home prompt and runtime warning helpers are retired (H-7)', () => {
-  for (const retired of [
-    'shouldShowGpuInstallOrRepairButton',
-    'shouldUseGpuRepairButton',
-    'shouldShowGpuHomeCta',
-    'buildGpuHomeCtaCopy',
-    'shouldShowCudaRuntimeWarning',
-    'getLinuxCudaBrokenRuntimeCopy',
-    'isLinuxManagedCudaRuntimeBroken',
-  ]) {
-    assert.equal(gpuSettingsHelpers[retired], undefined, `${retired} must stay removed`);
-  }
-  const firstRun = { installed: false, managedRuntimePresent: false, statusCode: 'unsupportedPlatform' };
-  assert.equal(shouldShowGpuUninstallButton('linux', firstRun), false);
 });
 
 test('Linux leftover managed CUDA keeps Uninstall, with or without a GPU and whatever its status', () => {

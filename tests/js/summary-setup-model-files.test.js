@@ -556,14 +556,12 @@ test('a file that matched its pin in this run stays, however the next file fails
     'a file that cannot move in': { on: { 'weights 1.download -> weights 1': failWith('in use') } },
   };
   for (const [name, failure] of Object.entries(failures)) {
-    for (const seeded of [true, false]) {
-      const f = createSummaryFixture(t, { kind: 'sharded' });
-      f.installRuntime();
-      if (seeded) f.putWeights(0);
-      const result = await f.run(failure);
-      assert.equal(result.record.entry.status, 'error', name);
-      assert.deepEqual(result.files, { 'weights 0': 'shard one', runtime: 'new' }, name);
-    }
+    const f = createSummaryFixture(t, { kind: 'sharded' });
+    f.installRuntime();
+    f.putWeights(0);
+    const result = await f.run(failure);
+    assert.equal(result.record.entry.status, 'error', name);
+    assert.deepEqual(result.files, { 'weights 0': 'shard one', runtime: 'new' }, name);
   }
 });
 

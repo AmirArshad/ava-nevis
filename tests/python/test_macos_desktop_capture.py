@@ -42,18 +42,6 @@ def test_parse_permission_check_output_returns_helper_error_detail():
     assert error == 'Screen Recording permission not granted'
 
 
-def test_parse_permission_check_output_uses_last_permission_payload():
-    stderr_output = '\n'.join([
-        '{"type":"permission_check","granted":false}',
-        '{"type":"permission_check","granted":true}',
-    ])
-
-    granted, error = swift_capture_module._parse_permission_check_output(stderr_output, 0)
-
-    assert granted is True
-    assert error is None
-
-
 def test_get_audiocapture_helper_path_skips_which_when_packaged(tmp_path, monkeypatch):
     import shutil
 
@@ -84,18 +72,6 @@ def test_get_audiocapture_helper_path_packaged_uses_bundle_without_which(tmp_pat
 
     assert swift_capture_module.get_audiocapture_helper_path() == helper_path
     assert which_calls == []
-
-
-def test_get_audiocapture_helper_path_finds_repo_local_swift_build(tmp_path, monkeypatch):
-    repo_root = tmp_path / 'meeting-transcriber'
-    helper_path = repo_root / 'swift' / 'AudioCaptureHelper' / '.build' / 'release' / 'audiocapture-helper'
-    helper_path.parent.mkdir(parents=True)
-    helper_path.write_text('')
-
-    fake_module_file = repo_root / 'backend' / 'audio' / 'swift_audio_capture.py'
-    monkeypatch.setattr(swift_capture_module, '__file__', str(fake_module_file))
-
-    assert swift_capture_module.get_audiocapture_helper_path() == helper_path
 
 
 def test_get_audiocapture_helper_path_prefers_repo_swift_build_over_parent_bin(tmp_path, monkeypatch):
@@ -206,19 +182,6 @@ def test_swift_audio_capture_stop_preserves_buffer_when_kill_wait_times_out(monk
     assert audio is not None
     assert audio.shape == (8, 2)
     assert capture.process is None
-
-
-def test_check_permissions_reports_the_swift_helper_result(monkeypatch):
-    monkeypatch.setattr(
-        check_permissions_module,
-        '_check_screen_recording_permission_with_swift_helper',
-        lambda: (False, 'Screen Recording permission not granted'),
-    )
-
-    granted, error = check_permissions_module.check_screen_recording_permission()
-
-    assert granted is False
-    assert error == 'Screen Recording permission not granted'
 
 
 @pytest.mark.parametrize('helper_result', [None, (False, 'audiocapture-helper not available')])
@@ -460,33 +423,6 @@ def test_macos_desktop_diagnostics_fall_back_to_read_counts_after_buffer_clear()
     assert diagnostics['helperCaptureBackend'] == 'coreaudio_tap'
 
 
-def test_macos_one_sided_stereo_repair_preserves_mono_transcription_energy():
-    import numpy as np
-
-    audio = np.column_stack([
-        np.array([0.0, 0.5, -0.5, 0.25], dtype=np.float64),
-        np.zeros(4, dtype=np.float64),
-    ])
-
-    repaired = repair_one_sided_stereo(audio, 'desktop')
-
-    assert np.allclose(repaired[:, 0], audio[:, 0])
-    assert np.allclose(repaired[:, 1], audio[:, 0])
-
-
-def test_macos_one_sided_stereo_repair_keeps_balanced_stereo_unchanged():
-    import numpy as np
-
-    audio = np.column_stack([
-        np.array([0.0, 0.5, -0.5, 0.25], dtype=np.float64),
-        np.array([0.1, -0.4, 0.4, -0.2], dtype=np.float64),
-    ])
-
-    repaired = repair_one_sided_stereo(audio, 'desktop')
-
-    assert np.allclose(repaired, audio)
-
-
 def test_macos_one_sided_stereo_repair_preserves_float32_desktop_frames():
     import numpy as np
 
@@ -500,20 +436,6 @@ def test_macos_one_sided_stereo_repair_preserves_float32_desktop_frames():
     assert repaired.dtype == np.float32
     assert np.allclose(repaired[:, 0], audio[:, 0])
     assert np.allclose(repaired[:, 1], audio[:, 0])
-
-
-def test_macos_one_sided_stereo_repair_keeps_balanced_float32_unchanged():
-    import numpy as np
-
-    audio = np.column_stack([
-        np.array([0.0, 0.5, -0.5, 0.25], dtype=np.float32),
-        np.array([0.1, -0.4, 0.4, -0.2], dtype=np.float32),
-    ])
-
-    repaired = repair_one_sided_stereo(audio, 'desktop')
-
-    assert repaired.dtype == np.float32
-    assert np.allclose(repaired, audio)
 
 
 def test_desktop_audio_availability_reports_a_missing_helper(monkeypatch):

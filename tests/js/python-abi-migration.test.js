@@ -19,8 +19,6 @@ const {
 const {
   verifyLinuxCudaRuntimeIntegrity,
 } = require('../../src/main-process/linux-cuda-runtime-helpers');
-const parakeetSetup = require('../../src/main/parakeet-setup');
-const catalog = require('../../src/main/transcription-engine-catalog');
 
 function makeTempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -35,18 +33,6 @@ test('extractPythonExtensionAbiTag detects cp3xx extensions and ignores abi3 or 
   assert.equal(extractPythonExtensionAbiTag('av.abi3.so'), null);
   assert.equal(extractPythonExtensionAbiTag('libcublas.so.12'), null);
   assert.equal(extractPythonExtensionAbiTag('cudnn64_9.dll'), null);
-});
-
-test('cp313 extensions from an earlier release are foreign to the Python 3.14 runtime', () => {
-  const root = makeTempDir('avanevis-abi-scan-313-');
-  try {
-    fs.writeFileSync(path.join(root, 'a.cp313-win_amd64.pyd'), 'old');
-    fs.writeFileSync(path.join(root, 'b.cpython-313-darwin.so'), 'old');
-    assert.equal(SUPPORTED_PYTHON_ABI_TAG, 'cp314');
-    assert.deepEqual(findForeignPythonAbiExtensions(root, {}).foundAbis, ['cp313']);
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
-  }
 });
 
 test('findForeignPythonAbiExtensions flags cp311 extensions and ignores cp314, abi3, and symlinks', () => {
@@ -91,34 +77,6 @@ test('verifyLinuxCudaRuntimeIntegrity fails closed when foreign cp311 extension 
     assert.match(result.error, /Repair or Uninstall/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('Parakeet setup reports repair-required with ABI guidance for legacy cp311 runtime directories', () => {
-  const userDataDir = makeTempDir('avanevis-parakeet-abi-');
-  try {
-    const adapterId = catalog.ADAPTERS.LINUX_CUDA;
-    const legacyRuntimeDir = path.join(userDataDir, 'ai-addons', 'runtimes', 'parakeet', adapterId, 'legacy-cp311-digest');
-    fs.mkdirSync(path.join(legacyRuntimeDir, 'onnxruntime', 'capi'), { recursive: true });
-    fs.writeFileSync(
-      path.join(legacyRuntimeDir, 'onnxruntime', 'capi', 'onnxruntime_pybind11_state.cpython-311-x86_64-linux-gnu.so'),
-      'cp311',
-    );
-
-    const status = parakeetSetup.getStatus({
-      userDataDir,
-      platform: 'linux',
-      arch: 'x64',
-      expectedPythonVersion: '3.14',
-    });
-    assert.equal(status.status, 'repair-required');
-    assert.equal(status.code, 'PARAKEET_ARTIFACT_INVALID');
-    assert.equal(status.abiMismatch, true);
-    assert.deepEqual(status.foundPythonAbis, ['cp311']);
-    assert.equal(status.runtimeOutdated, true);
-    assert.match(status.message, /Repair/);
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
   }
 });
 

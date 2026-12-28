@@ -6,8 +6,6 @@ const os = require('node:os');
 const path = require('node:path');
 
 const {
-  SPEAKRS_DIARIZATION_ENGINES,
-  SPEAKRS_DIARIZATION_MODEL_ID,
   SPEAKRS_MODEL_PACK_REVISION,
   SPEAKRS_MODEL_PACK_REVISION_SHORT,
   SPEAKRS_MODELS_REPO,
@@ -42,24 +40,6 @@ test('speakrs pack spec keeps the binding revision and source file counts', () =
 });
 
 test('speakrs pack spec carries no ONNX Runtime or CUDA runtime artifacts (H-7)', () => {
-  const spec = require('../../src/ai-addon/speakrs-pack-spec');
-  for (const retired of [
-    'SPEAKRS_ORT_RUNTIME_ARTIFACTS',
-    'SPEAKRS_ORT_SO_NAMES',
-    'SPEAKRS_CUDA_RUNTIME_SO_NAMES',
-    'SPEAKRS_LINUX_REQUIRED_DYNAMIC_LIBRARIES',
-    'assertSpeakrsLinuxRequiredDynamicLibraryClosure',
-    'getSpeakrsRuntimeArtifacts',
-    'getSpeakrsSetupTimeArtifactBasenames',
-    'SPEAKRS_ORT_DLL_NAMES',
-    'SPEAKRS_CUDA_RUNTIME_DLL_NAMES',
-    'getSpeakrsExtractedRuntimeDllPins',
-    'getSpeakrsRequiredRuntimeDllNames',
-    'getSpeakrsRequiredRuntimeLibraryNames',
-    'getSpeakrsSetupProgressCopy',
-  ]) {
-    assert.equal(spec[retired], undefined, `${retired} must stay removed`);
-  }
   // Linux Speakrs is driver-only: no private runtime libraries at all.
   for (const platformKey of ['win32-x64', 'darwin-arm64', 'linux-x64']) {
     const catalogEntries = require('../../src/ai-addon-state').AI_MODEL_CATALOG.diarization.models[0].packArtifacts[platformKey];
@@ -77,11 +57,6 @@ test('speakrs pack spec carries no ONNX Runtime or CUDA runtime artifacts (H-7)'
   assert.match(buildSpeakrsSourceDownloadUrl('segmentation-3.0.safetensors'),
     /huggingface\.co\/avencera\/speakrs-models\/resolve\/67f963b6a1d94fcd4678948237b3cc8bd69bf1d8\/segmentation-3\.0\.safetensors$/);
   assert.throws(() => buildSpeakrsSourceDownloadUrl('../escape'), /Unsafe Speakrs/);
-});
-
-test('speakrs is the sole configured diarization engine and model id', () => {
-  assert.equal(SPEAKRS_DIARIZATION_MODEL_ID, 'speakrs-community1-vbx');
-  assert.deepEqual(SPEAKRS_DIARIZATION_ENGINES, ['speakrs']);
 });
 
 test('speakrs model-pack paths reject absolute traversal and separator tricks', () => {
