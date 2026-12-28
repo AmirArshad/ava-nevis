@@ -139,9 +139,11 @@ npm run test:python
 
 Arguments after `--` go to pytest: `npm run test:python -- tests/python/test_x.py`, `npm run test:python -- -k name`. `npm run test:js` takes the arguments of `node --test` in the same way.
 
-A full run uses up to eight processes (pytest-xdist): not more than the processors, and one for each 1.5 GB of memory. A run with a path, `-n`, `--dist` or `--pdb` takes only what you give it, so `npm run test:python -- -n 0` runs everything in one process. Without pytest-xdist the run says how to install it and uses one process. Tests of one file can run at the same time as each other: a test may not use a fixed port, a fixed path outside `tmp_path`, or a file that another test wrote.
+A full run uses up to eight processes (pytest-xdist): not more than the processors, and one for each 1.5 GB of memory. Without pytest-xdist the run says how to install it and uses one process. Tests of one file can run at the same time as each other: a test may not use a fixed port, a fixed path outside `tmp_path`, or a file that another test wrote.
 
-A single recorder or capture file can take minutes in one process. Give it several, for example `npm run test:python -- tests/python/test_capture_efficiency.py -n 8`. Your own `-n` is not limited: use no more than the processors, and one for each 1.5 GB of memory.
+On macOS a named slow file gets several processes too, within the same limits: every file that imports `recorder_process`, `test_saved_length.py`, and a folder that holds one of them. `tests/python/test_recorder_source_loss.py` takes 35 seconds with eight processes and 221 with one. Other files, and a test named as `file::test`, run in one process. On Windows and Linux every named path runs in one process, until five clean runs in a row were seen there. Give a slow file several there yourself, for example `npm run test:python -- tests/python/test_recorder_source_loss.py -n 8`.
+
+Your own choice always wins, also in `PYTEST_ADDOPTS`: `-n 0` runs everything in one process. Your own `-n` is not limited: use no more than the processors, and one for each 1.5 GB of memory. A run with `--pdb`, `--trace`, `-s` or `--stepwise` stays in one process.
 
 **Read the skipped tests.** A test that lacks a tool skips itself and the run stays green. Without `ffmpeg` on the `PATH`, the tests that save a real recording skip. `npm run test:python -- -rs` lists the reasons, and `npm run test:js` prints the number at the end. A number that grew means that an area is no longer tested on that system.
 
