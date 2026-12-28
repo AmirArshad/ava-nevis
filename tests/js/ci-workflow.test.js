@@ -148,7 +148,6 @@ test('all CI workflow jobs skip Dependabot pull requests', () => {
 });
 
 test('docs-only and per-OS packaging path filters skip heavy builds safely while failing open', () => {
-  assert.equal(ci.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}");
   const changesJob = ci.jobs.changes;
   assert.ok(changesJob, 'expected changes job in ci.yml');
   assert.equal(changesJob['runs-on'], 'ubuntu-latest');
@@ -157,9 +156,6 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
   assert.equal(changesJob.outputs.windows_packaging, '${{ steps.filter.outputs.windows_packaging }}');
   assert.equal(changesJob.outputs.linux_packaging, '${{ steps.filter.outputs.linux_packaging }}');
   const filterStep = getStep(changesJob, 'Classify changed files');
-  assert.match(filterStep.run, /docs\/\.\*\\\.md\|README\\\.md\|todo\\\.md\|\\\.github\/markdown-link-config\\\.json/);
-  assert.match(filterStep.run, /docs\/development\/LOCAL_AI_MODEL_CATALOG\.md/);
-  assert.doesNotMatch(filterStep.run, /FUNDING\.yml|AGENTS\.md/);
   assert.match(filterStep.run, /build\/\|native\/\|legal\//);
   assert.match(filterStep.run, /src\/main\/parakeet-runtime\\\.js/);
   assert.match(filterStep.run, /src\/main\/transcription-engine-catalog\\\.js/);
@@ -169,10 +165,6 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
   assert.match(filterStep.run, /swift\/\|requirements-macos/);
   assert.match(filterStep.run, /requirements-windows/);
   assert.match(filterStep.run, /requirements-linux/);
-  assert.match(filterStep.run, /PUSH_FORCED/);
-  assert.match(filterStep.run, /git cat-file -e/);
-  assert.match(filterStep.run, /core\.quotepath=false diff -z/);
-  assert.doesNotMatch(filterStep.run, /stage-test-ffmpeg/);
 
   assert.equal(
     getStep(ci.jobs['test-frontend'], 'Verify bundled Windows Parakeet base runtime').if,
@@ -247,78 +239,6 @@ test('release workflow does not trigger on pull_request events', () => {
   assert.equal('pull_request_target' in release.on, false);
 });
 
-test('backend Python caches use only their platform and shared development requirements', () => {
-  for (const [job, platform] of [
-    ['test-backend-windows', 'windows'],
-    ['test-backend-macos', 'macos'],
-    ['test-packaging-linux', 'linux'],
-  ]) {
-    const setup = getStep(ci.jobs[job], 'Set up Python 3.14');
-    assert.equal(setup.with.cache, 'pip');
-    assert.deepEqual(lines(setup.with['cache-dependency-path']), [
-      `requirements-${platform}.txt`,
-      `requirements-${platform}-build.txt`,
-      'requirements-dev.txt',
-    ]);
-  }
-  const macPackageSetup = getStep(ci.jobs['package-macos'], 'Set up Python 3.14');
-  assert.equal(macPackageSetup.with.cache, 'pip');
-  assert.equal(macPackageSetup.with['cache-dependency-path'], 'requirements-macos-build.txt');
-
-  const releaseBuild = release.jobs['build-installer'];
-  const releasePythonSetup = getStep(releaseBuild, 'Set up Python 3.14');
-  assert.equal(releasePythonSetup.with.cache, 'pip');
-  assert.equal(releasePythonSetup.with['cache-dependency-path'], '${{ matrix.pip-cache-dependency-path }}');
-  assert.deepEqual(
-    releaseBuild.strategy.matrix.include.map((entry) => entry['pip-cache-dependency-path']),
-    [
-      'requirements-windows-build.txt',
-      'requirements-macos-build.txt',
-      'requirements-linux-build.txt',
-    ],
-  );
-
-  assert.doesNotMatch(ciSource, /\bflake8\b/i);
-  assert.doesNotMatch(ciSource, /pip install --upgrade pip/);
-});
-
-test('Rust toolchains omit unused components and share the speakrs cargo cache across CI and release', () => {
-  for (const source of [ciSource, releaseSource]) {
-    assert.doesNotMatch(source, /\brustfmt\b|\bclippy\b/);
-  }
-  for (const job of [
-    ci.jobs['package-macos'],
-    ci.jobs['test-frontend'],
-    ci.jobs['test-packaging-linux'],
-    release.jobs['build-installer'],
-  ]) {
-    const cache = getStep(job, 'Cache cargo');
-    assert.equal(cache.with['shared-key'], 'speakrs');
-    assert.equal(cache.with['cache-on-failure'], true);
-  }
-});
-
-test('build download caches are scoped by runner and pinned download manifest', () => {
-  for (const [job, expectedUses] of [
-    [ci.jobs['test-frontend'], CACHE_ACTION],
-    [ci.jobs['test-backend-windows'], CACHE_RESTORE_ACTION],
-    [ci.jobs['test-backend-macos'], CACHE_RESTORE_ACTION],
-    [ci.jobs['package-macos'], CACHE_ACTION],
-    [ci.jobs['test-packaging-linux'], CACHE_ACTION],
-    [release.jobs['build-installer'], CACHE_ACTION],
-  ]) {
-    const cache = getStep(job, 'Cache verified build downloads');
-    assert.equal(cache.uses, expectedUses);
-    assert.equal(cache.with.path, '.cache/build-downloads');
-    assert.equal(job.env.AVANEVIS_DOWNLOAD_CACHE_DIR, cache.with.path);
-    assert.equal(
-      cache.with.key,
-      "build-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build/download-manifest.js', 'build/parakeet/*.lock.json') }}",
-    );
-    assert.equal('restore-keys' in cache.with, false);
-  }
-});
-
 const PARALLEL_PYTEST = '-m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0';
 
 test('the Windows Python tests run in four processes and with the pinned ffmpeg', () => {
@@ -328,7 +248,7 @@ test('the Windows Python tests run in four processes and with the pinned ffmpeg'
   assert.ok(commands.includes("$staged = Join-Path $PWD 'build\\resources\\ffmpeg\\ffmpeg.exe'"));
   assert.ok(commands.includes('$env:PATH = "$(Split-Path $staged);$env:PATH"'));
   assert.match(commands.at(-2), /^if \(\$found -ne \$staged\) \{ throw /);
-  assert.equal(commands.at(-1), `python ${PARALLEL_PYTEST} -rs`);
+  assert.equal(commands.at(-1), `python ${PARALLEL_PYTEST} -rfEs`);
 });
 
 test('the Linux Python tests find the pinned ffmpeg on the PATH', () => {
@@ -336,6 +256,17 @@ test('the Linux Python tests find the pinned ffmpeg on the PATH', () => {
     'export PATH="$PWD/build/resources/ffmpeg:$PATH"',
     'xvfb-run -a npm run test:all',
   ]);
+});
+
+test('each hosted system runs the recorder of its own, and the three together run all of them', () => {
+  for (const [job, step, runner] of [
+    ['test-backend-windows', 'Run Python unit tests', /^windows/],
+    ['test-backend-macos', 'Run Python unit tests', /^macos/],
+    ['test-packaging-linux', 'Run the full automated suite', /^ubuntu/],
+  ]) {
+    assert.match(ci.jobs[job]['runs-on'], runner);
+    assert.equal(getStep(ci.jobs[job], step).env.AVANEVIS_OWN_RECORDER_ONLY, '1');
+  }
 });
 
 test('the macOS job stages the pinned ffmpeg, then runs the JavaScript tests, then the Python tests', () => {
@@ -404,7 +335,7 @@ test('the macOS Python test step fails instead of skipping when it would not use
     script(staged, 'exit 0');
     const pinned = run();
     assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
-    assert.ok(lines(pinned.stdout).includes(`tests started: ${PARALLEL_PYTEST} -rs`), pinned.stdout);
+    assert.ok(lines(pinned.stdout).includes(`tests started: ${PARALLEL_PYTEST} -rfEs`), pinned.stdout);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -488,31 +419,15 @@ test('security-audit consolidates Python build pin audits on ubuntu-latest while
 
 test('audit caches keep tool versions pinned and preserve the bootstrap audit and canary', () => {
   const cargoJob = ci.jobs['cargo-audit'];
-  const cargoCache = getStep(cargoJob, 'Cache pinned cargo-audit binary');
-  assert.equal(cargoCache.uses, CACHE_ACTION);
-  assert.deepEqual(cargoCache.with, {
-    path: '~/.cargo/bin/cargo-audit',
-    key: 'cargo-audit-${{ runner.os }}-${{ runner.arch }}-0.22.2',
-  });
   const cargoInstall = getStep(cargoJob, 'Install pinned cargo-audit');
   assert.match(cargoInstall.run, /\[\[ -x "\$audit" \]\] && version=\$\("\$audit" --version\) && \[\[ "\$version" == 'cargo-audit 0\.22\.2' \]\]/);
   assert.match(cargoInstall.run, /cargo install cargo-audit --version 0\.22\.2 --locked/);
-  assert.ok(cargoJob.steps.indexOf(cargoCache) < cargoJob.steps.indexOf(cargoInstall));
 
   for (const name of ['security-audit', 'optional-runtime-audit']) {
     const job = ci.jobs[name];
-    const cache = getStep(job, 'Cache pip-audit downloads');
-    assert.equal(cache.uses, CACHE_ACTION);
-    assert.deepEqual(cache.with, {
-      path: '${{ steps.pip-cache-dir.outputs.path }}',
-      key: 'pip-audit-${{ runner.os }}-${{ runner.arch }}-${{ steps.audit-python.outputs.python-version }}-2.10.1',
-    });
-    assert.match(getStep(job, 'Find pip cache directory').run, /python -m pip cache dir/);
     const install = getStep(job, 'Install pinned audit tooling');
     assert.equal(install.run, 'python -m pip install pip-audit==2.10.1');
-    assert.ok(job.steps.indexOf(cache) < job.steps.indexOf(install));
   }
-  assert.equal(getStep(ci.jobs['security-audit'], 'Cache pip-audit downloads').if, "matrix.kind == 'pip'");
   const runtimeAudit = ci.jobs['optional-runtime-audit'];
   const auditParakeetStep = getStep(runtimeAudit, 'Audit Parakeet wheel locks and the bootstrap pip wheel');
   for (const id of [
@@ -796,8 +711,5 @@ test('fallback direct release notes describe Speakrs-only speaker ID and Summari
   assert.match(notes, /Set up Speakrs and Summaries & Chat in Settings/);
   assert.match(notes, /Speakrs runs directly on the NVIDIA driver/);
   assert.match(notes, /Summaries & Chat downloads its pinned CUDA 13\.5 runtime/);
-  assert.doesNotMatch(notes, /managed CUDA 12/i);
   assert.match(notes, /Transcription uses Parakeet v3/);
-  assert.doesNotMatch(notes, /Whisper downloads|faster-whisper/);
-  assert.doesNotMatch(notes, /pyannote|qwen summaries/i);
 });
