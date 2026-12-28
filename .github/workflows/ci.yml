@@ -260,7 +260,8 @@ jobs:
     - name: Run frontend regression tests
       env:
         AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
-      run: npm run test:js
+      # This runner has three processors, and the job is the last one to finish. The usual limit leaves one processor free.
+      run: npm run test:js -- --test-concurrency=3
 
     - name: Run Python unit tests
       # This and the steps below also run after failed tests, so that all report. Not after a failed set-up: then the staging did not succeed.

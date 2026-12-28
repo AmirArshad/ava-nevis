@@ -276,7 +276,7 @@ test('the macOS job stages the pinned ffmpeg, then runs the JavaScript tests, th
   const order = ['Install Node dependencies', 'Cache verified build downloads', stage, 'Run frontend regression tests', 'Run Python unit tests'];
   assert.deepEqual(names.filter((name) => order.includes(name)), order);
   const javaScriptTests = getStep(ci.jobs['test-backend-macos'], 'Run frontend regression tests');
-  assert.equal(javaScriptTests.run, 'npm run test:js');
+  assert.equal(javaScriptTests.run, 'npm run test:js -- --test-concurrency=3');
   assert.equal(javaScriptTests.env.AVANEVIS_TEST_FFMPEG, 'build/resources/ffmpeg/ffmpeg');
 });
 
