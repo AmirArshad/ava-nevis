@@ -776,6 +776,22 @@ async function finishingWhileOpen() {
   };
 }
 
+/** Imports a file through the window, which becomes the recording `id`, and closes the window unless it `stays`. */
+async function importFile(id, { stays = false } = {}) {
+  answerWith({
+    selectImportAudio: async () => ({ success: true, name: 'talk.mp3', kind: 'audio' }),
+    startImportAudio: async () => ({ success: true, enqueued: true, meeting: structuredClone(window.__recordingView.library.get(id)) }),
+    getTranscriptionEngineStatus: async () => ({ engine: 'parakeet', status: 'ready' }),
+  });
+  parakeetEngineStatus = { status: 'ready' };
+  const part = (name) => document.getElementById(`import-audio-${name}`);
+  triggerAudioImportFromUi(document.getElementById('record-btn'));
+  await until(() => part('modal').checkVisibility() && !part('submit').disabled, 'the import window');
+  part('submit').click();
+  await until(() => part('open').checkVisibility(), 'the end of the import');
+  if (!stays) part('cancel').click();
+}
+
 /**
  * A recording that was made just now is transcribed. `before` runs before its transcript is ready, `meanwhile` while the
  * page reads the finished one. Gives back which recording is open then.
@@ -801,7 +817,9 @@ async function finishingANewRecording({ before = async () => {}, meanwhile = nul
   });
   await loadMeetingHistory();
   await goTo('record');
-  if (made) {
+  if (made === 'import') {
+    await importFile('r3');
+  } else if (made) {
     currentAudioFile = '/made-up/new.wav';
     await transcribeAudio();
   }
@@ -847,6 +865,35 @@ const newRecordingWhileATagIsChosen = async () => {
   } });
   return { ...seenThen, menu: activeOpenTagPopover !== null };
 };
+/** Two files are imported and the second is ready first. */
+async function importedFilesOpen() {
+  const { library } = window.__recordingView;
+  const text = library.get('r2').transcript;
+  const waiting = { transcriptionStatus: 'pending', transcriptionError: undefined, transcript: '' };
+  for (const id of ['r3', 'r5']) Object.assign(library.get(id), waiting);
+  await loadMeetingHistory();
+  await goTo('record');
+  await importFile('r3');
+  await importFile('r5');
+  document.getElementById('record-btn').focus();
+  const opened = [];
+  for (const id of ['r5', 'r3']) {
+    Object.assign(library.get(id), { transcriptionStatus: 'completed', transcript: text });
+    queue([{ meetingId: id, title: id, status: 'ready' }]);
+    await pause(300);
+    opened.push(currentMeetingId);
+  }
+  return { opened, shown: isRecordingViewShown(), focus: document.activeElement.id };
+}
+/** The same file, and the window of the import still says that it is done. */
+const importedFileBehindItsWindow = async () => finishingANewRecording({ made: false, before: async () => {
+  await importFile('r3', { stays: true });
+} });
+const importedFileWhileOneIsOpen = async () => finishingANewRecording({ made: 'import', before: () => openRecording('r1') });
+const importedFileDuringACapture = async () => finishingANewRecording({ made: 'import', before: async () => setRecordingState('recording') });
+const importedFileInANarrowWindow = async () => finishingANewRecording({ made: 'import' });
+importedFileInANarrowWindow.size = [820, 900];
+const importedFileOnAnotherPage = async () => finishingANewRecording({ made: 'import', before: () => goTo('history') });
 const newRecordingThatFails = async () => finishingANewRecording({ status: 'failed' });
 const oldRecordingIsTranscribed = async () => finishingANewRecording({ made: false });
 
@@ -1289,6 +1336,7 @@ module.exports = {
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   newRecordingOpens, newRecordingWhileOneIsOpen, newRecordingDuringACapture, newRecordingAsACaptureStarts, newRecordingAsAnotherIsOpened,
   newRecordingInANarrowWindow, newRecordingOnAnotherPage, newRecordingWhileATagIsChosen, newRecordingThatFails, oldRecordingIsTranscribed,
+  importedFilesOpen, importedFileBehindItsWindow, importedFileWhileOneIsOpen, importedFileDuringACapture, importedFileInANarrowWindow, importedFileOnAnotherPage,
   captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, menuInANarrowWindow, changingTheTab, threeCards, recordCard, recordCardNarrow,
 };
-Object.defineProperty(module.exports, 'tools', { value: { ...tools, finishingANewRecording, recordCard }, enumerable: false });
+Object.defineProperty(module.exports, 'tools', { value: { ...tools, finishingANewRecording, importFile, recordCard }, enumerable: false });

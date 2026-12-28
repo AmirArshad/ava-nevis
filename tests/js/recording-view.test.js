@@ -375,6 +375,16 @@ test('a new recording does not open over another one, during a capture, in a nar
   assert.deepEqual(journey('oldRecordingIsTranscribed'), nothing);
 });
 
+test('an imported file opens by itself under the same conditions as a new recording, and of several the first that is ready', () => {
+  assert.deepEqual(journey('importedFilesOpen'), { opened: ['r5', 'r5'], shown: true, focus: 'record-btn' });
+  assert.deepEqual(journey('importedFileBehindItsWindow'), { open: 'r3', shown: true, focusStays: true });
+  const nothing = { open: null, shown: false, focusStays: true };
+  assert.deepEqual(journey('importedFileWhileOneIsOpen'), { open: 'r1', shown: true, focusStays: true });
+  assert.deepEqual(journey('importedFileDuringACapture'), nothing);
+  assert.deepEqual(journey('importedFileInANarrowWindow'), nothing);
+  assert.equal(journey('importedFileOnAnotherPage').open, null);
+});
+
 test('a capture that starts, or a click on another row, while the new recording is read keeps it closed', () => {
   assert.deepEqual(journey('newRecordingAsACaptureStarts'), { open: null, shown: false, focusStays: true });
   assert.equal(journey('newRecordingAsAnotherIsOpened').open, 'r2');

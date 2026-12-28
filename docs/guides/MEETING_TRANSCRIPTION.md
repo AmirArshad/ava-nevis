@@ -107,7 +107,7 @@ Recently Deleted, restore it to open it from Chat.
 
 Home lists running work first and then your ten latest recordings. Select one to open it there, with everything
 History offers for a single recording: play it, read the transcript or summary, name speakers, copy, export, ask in
-Chat or delete it. **Show all in History** leads to the rest. A recording never opens by itself.
+Chat or delete it. **Show all in History** leads to the rest. A new recording or an imported file opens there by itself when its transcript is ready, if nothing is open and the window is wide.
 
 ## Renaming Recordings
 

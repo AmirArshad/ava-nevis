@@ -208,7 +208,7 @@ function isPlaceOnHomeFree() {
 }
 
 /**
- * Opens a new recording on Home, the first time its transcript is ready and only if nothing is open. It is read first,
+ * Opens a new recording, or an imported file, on Home, the first time its transcript is ready and only if nothing is open. It is read first,
  * so that a recording which starts meanwhile, or a click, is seen before anything is shown. The focus stays.
  */
 async function showFreshRecording(meetingId) {

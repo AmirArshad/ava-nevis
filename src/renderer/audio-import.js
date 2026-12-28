@@ -375,6 +375,8 @@ function setupAudioImport() {
       meetings.unshift(meeting);
       renderMeetingList();
     }
+    // Its first transcript opens on Home, as that of a new recording.
+    if (result.success && resultId) recordingView.fresh.add(String(resultId));
     if (typeof invalidateMeetingDetailCache === 'function') {
       invalidateMeetingDetailCache(resultId);
     }
