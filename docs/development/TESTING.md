@@ -289,6 +289,8 @@ CI currently runs (`.github/workflows/ci.yml`). Every job has a timeout, which `
 - Documentation checks (`validate-docs`): markdownlint and link checks
 - On-demand qualification (`workflow_dispatch` with `qualify_installers=true`, moved off routine per-push CI in `H-15`): Windows NSIS install/uninstall (`scripts/verify-windows-installer.ps1`), read-only macOS DMG verification (`scripts/verify-macos-installer.sh`), Windows ONNX Runtime 1.32.0 vs 1.31.1 ETW telemetry + Silero VAD parity (`scripts/qualify-windows-onnx.ps1`), and Linux `strace` CPU ONNX VAD network/parity qualification (`scripts/qualify-onnx-vad.py`). Run locally or via manual workflow dispatch whenever bumping `onnxruntime`.
 
+A macOS job without steps that ended after about 15 minutes had no runner. It is not a test failure: rerun only that job with `gh run rerun <id> --failed`.
+
 Linux Core Beta hardware smoke (Omarchy/CachyOS Pulse/PipeWire recording, packaged AppImage Settings/legal-notices/CPU transcription) is manual — see `tests/manual/recording-smoke-checklist.md` and `docs/initiatives/LINUX_SUPPORT.md`. Friend distro/desktop coverage is `tests/manual/linux-experimental-beta-checklist.md`. The Phase 3 60-minute soak was cancelled 2026-08-27 (not run). Ubuntu 24.04 desktop recording/`safeStorage` smoke is still open.
 
 ## Packaged transcription and distribution checks
