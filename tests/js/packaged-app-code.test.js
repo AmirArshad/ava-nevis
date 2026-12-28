@@ -21,6 +21,7 @@ const {
   listTrackedFiles,
 } = require('../../scripts/lib/packaged-app-code');
 const { assertLinuxUpdateMetadata } = require('../../scripts/verify-linux-packaging');
+const { main: verifyPackagedAppCode } = require('../../scripts/verify-packaged-app-code');
 const { main: verifyWindowsUpdateMetadata } = require('../../scripts/verify-windows-update-metadata');
 const { buildAppAsar, writePackagedAppCode } = require('./fixtures/packaged-app-code');
 
@@ -67,6 +68,22 @@ test('a package is compared file by file with the checkout it was built from', (
   check('app.asar', (file) => fs.truncateSync(file, fs.statSync(file).size - 200000), findCutOff(resources));
 });
 
+test('the check of an installed folder fails for one missing backend file and runs in the installer check', (t) => {
+  const resources = tempDir(t, 'installed-code');
+  writePackagedAppCode(resources);
+  // A whole package gets as far as its Python, which this folder does not have.
+  assert.throws(() => verifyPackagedAppCode(['--resources', resources]), /packaged Python cannot load the backend/);
+  fs.rmSync(path.join(resources, 'backend', 'meetings', 'attention.py'));
+  assert.throws(() => verifyPackagedAppCode(['--resources', resources]), /\(1\): missing: backend\/meetings\/attention\.py$/);
+
+  // PowerShell does not run here, so only the place and the exit code are pinned.
+  const script = fs.readFileSync(path.join(REPO_ROOT, 'scripts', 'verify-windows-installer.ps1'), 'utf8').split(/\r?\n/).map((line) => line.trim());
+  const call = script.indexOf("node scripts/verify-packaged-app-code.js --resources (Join-Path $installDir 'resources')");
+  assert.ok(call > script.findIndex((line) => line.startsWith('$process = Start-Process -FilePath $installer ')));
+  assert.ok(call < script.findIndex((line) => line.startsWith('$process = Start-Process -FilePath $uninstaller ')));
+  assert.match(script[call + 1], /^if \(\$LASTEXITCODE -ne 0\) \{ throw /);
+});
+
 /** What a cut-off archive must report: at least one file, and only files of the archive. */
 function findCutOff(resources) {
   const file = path.join(resources, 'app.asar');
@@ -102,6 +119,7 @@ test('the backend probe runs apart from the environment of the caller and names 
   const options = { pythonPath: 'python', backendDir: 'backend', spawnSyncFn, env: { PATH: 'p', PYTHONHOME: 'other', PythonPath: 'other' } };
   assert.equal(assertPackagedBackendLoads(options), '125 backend modules load');
   assert.deepEqual(call.args.slice(-1), ['backend']);
+  assert.equal(call.args[0], '-B', 'the isolated Python of Windows ignores PYTHONDONTWRITEBYTECODE');
   assert.equal(call.options.env.PATH, 'p');
   assert.equal(call.options.env.PYTHONPATH, 'backend');
   assert.equal('PYTHONHOME' in call.options.env, false);

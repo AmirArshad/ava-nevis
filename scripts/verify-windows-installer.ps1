@@ -121,6 +121,9 @@ try {
     # H-8: Verify installed Parakeet base runtime layout, no symlinks, and lockfile digests.
     node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources (Join-Path $installDir 'resources')
     if ($LASTEXITCODE -ne 0) { throw 'Installed Parakeet base runtime verification failed' }
+    # Every file of the app, and every backend module with the installed Python. Writes no bytecode.
+    node scripts/verify-packaged-app-code.js --resources (Join-Path $installDir 'resources')
+    if ($LASTEXITCODE -ne 0) { throw 'Installed app code verification failed' }
     Write-Host 'Windows NSIS installed payload verified'
 } finally {
     if (Test-Path $uninstaller) {
