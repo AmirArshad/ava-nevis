@@ -32,6 +32,20 @@ def test_parse_timestamp_supports_minute_and_hour_formats():
     assert parse_timestamp('01:02:03') == 3723.0
 
 
+def test_the_speakers_of_a_recording_of_100_hours_and_more_are_read():
+    from backend.summaries.summary_pipeline import estimate_diarized_token_count, transcript_chunk_has_speech
+
+    start, end = 100 * 3600 + 65, 100 * 3600 + 70
+    segments = parse_markdown_transcript('**[100:01:05 - 100:01:10]** **Speaker 1:** Ship it on Friday.\n')
+    assert segments == [{'start': start, 'end': end, 'speaker': 'Speaker 1', 'text': 'Ship it on Friday.'}]
+    line = normalize_transcript_segments(segments)[0]['line']
+    assert line == '[100:01:05 - 100:01:10] Speaker 1: Ship it on Friday.'
+    # The label costs as much as one hour earlier, plus two digits, and is no speech by itself.
+    earlier = line.replace('100:', '99:')
+    assert estimate_diarized_token_count(line) == estimate_diarized_token_count(earlier) + 2
+    assert not transcript_chunk_has_speech('[100:01:05 - 100:01:10] Speaker 1: 1 2 3 4 5 6 7 8 9')
+
+
 def test_parse_markdown_transcript_handles_existing_transcript_shapes():
     segments = parse_markdown_transcript('''# Meeting Transcription
 

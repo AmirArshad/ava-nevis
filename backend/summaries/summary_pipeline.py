@@ -33,7 +33,7 @@ TRANSCRIPT_HEADER_RE = re.compile(
 # Both engines write this line, and nothing else, below the header when they heard no speech.
 NO_SPEECH_NOTICE = "No speech transcribed."
 TRANSCRIPT_TIMESTAMP_RE = re.compile(
-    r"^(?:\*\*)?\[(?P<start>\d{1,2}:\d{2}(?::\d{2})?)\s+-\s+(?P<end>\d{1,2}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(?P<tail>.*)$"
+    r"^(?:\*\*)?\[(?P<start>\d{1,3}:\d{2}(?::\d{2})?)\s+-\s+(?P<end>\d{1,3}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(?P<tail>.*)$"
 )
 SPEAKER_PREFIX_RE = re.compile(r"^(?:\*\*(?P<speaker>[^*\n:]{1,64}):\*\*|(?P<plain_speaker>Speaker\s+\d+|Unknown):)\s*(?P<text>.*)$", re.IGNORECASE)
 UNTIMED_SPEAKER_RE = re.compile(r"^\*\*(?P<speaker>[^*\n:]{1,64}):\*\*\s*(?P<text>.*)$")
@@ -333,7 +333,7 @@ def normalize_transcript_segments(segments: Iterable[Dict[str, Any]]) -> List[Di
 
 
 _DIARISED_LINE_PREFIX_RE = re.compile(
-    r"^\[(?:\d{1,2}:)?\d{2}:\d{2}\s+-\s+(?:\d{1,2}:)?\d{2}:\d{2}\]\s+[^:\n]{1,64}:\s*"
+    r"^\[(?:\d{1,3}:)?\d{2}:\d{2}\s+-\s+(?:\d{1,3}:)?\d{2}:\d{2}\]\s+[^:\n]{1,64}:\s*"
 )
 
 
@@ -826,7 +826,7 @@ def transcript_chunk_has_speech(chunk_text: str) -> bool:
     # Require at least one alphabetic token beyond timestamps/speaker labels.
     # Use Unicode letters so non-Latin transcripts still enable grounding checks.
     without_labels = re.sub(
-        r"^[ \t]*(?:\[\d{1,2}:\d{2}(?::\d{2})?(?:\s+-\s+\d{1,2}:\d{2}(?::\d{2})?)?\][ \t]*)?"
+        r"^[ \t]*(?:\[\d{1,3}:\d{2}(?::\d{2})?(?:\s+-\s+\d{1,3}:\d{2}(?::\d{2})?)?\][ \t]*)?"
         r"[^:\n]{1,64}:[ \t]*",
         "",
         str(chunk_text or ""),
