@@ -135,12 +135,15 @@ function createRecorderState() {
       captureMode: DEFAULT_CAPTURE_MODE,
       mutedSources: { mic: false, desktop: false },
       desktopDegraded: false,
+      desktopFailed: false,
     },
     /** Capture mode of the in-flight/active recording (main-process authority). */
     activeCaptureMode: DEFAULT_CAPTURE_MODE,
     activeMutedSources: { mic: false, desktop: false },
     pendingMuteAcks: { mic: 0, desktop: 0 },
     activeDesktopDegraded: false,
+    // Desktop audio is missing because of a problem and not by choice.
+    activeDesktopFailed: false,
     activeCaptureTranscriptionRequest: null,
     // The user chose to keep this capture without transcribing it. Lives exactly as long as the request.
     activeCaptureAudioOnly: false,
@@ -299,6 +302,7 @@ function createRecorderService(deps) {
           desktop: Boolean(recorderState.activeMutedSources.desktop),
         },
       desktopDegraded: isIdle ? false : Boolean(recorderState.activeDesktopDegraded),
+      desktopFailed: isIdle ? false : Boolean(recorderState.activeDesktopFailed),
     };
     try {
       onCaptureStateChanged(getCaptureState());
@@ -394,6 +398,7 @@ function createRecorderService(deps) {
     recorderState.activeMutedSources = { mic: false, desktop: false };
     recorderState.pendingMuteAcks = { mic: 0, desktop: 0 };
     recorderState.activeDesktopDegraded = false;
+    recorderState.activeDesktopFailed = false;
     if (publishIdle) {
       recorderState.activeCaptureMode = DEFAULT_CAPTURE_MODE;
       publishCaptureState('idle', null, null);

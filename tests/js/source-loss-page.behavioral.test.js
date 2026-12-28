@@ -188,7 +188,7 @@ test('the label of the top bar, the only sign on other pages, follows the audio 
   assert.deepEqual(shown(), ['Finishing recording…', false, false]);
 });
 
-test('a muted microphone beside failed desktop audio keeps the words of the mute', () => {
+test('a muted microphone beside failed desktop audio says that nothing is recorded, on every page', () => {
   const p = open();
   p.record();
   p.degrade();
@@ -196,7 +196,26 @@ test('a muted microphone beside failed desktop audio keeps the words of the mute
   p.mute({ mic: true });
   p.levels({ mic: 0, micOverdueMs: 9000 });
   assert.match(p.text(), /The microphone is muted\. Nothing is being recorded\.$/);
-  assert.deepEqual([p.status(), p.isAmber()], ['Recording muted (silence)…', false]);
+  const presence = () => p.byId('recording-presence-label').textContent;
+  assert.deepEqual([p.status(), p.isAmber(), presence()], [NO_AUDIO, true, NO_AUDIO]);
+  p.levels({ micOverdueMs: 0 });
+  p.mute({});
+  assert.deepEqual([p.status(), p.isAmber(), presence()], ['Recording mic only…', false, 'Recording']);
+
+  // The failure can also come after the mute, and its warning after its state.
+  const later = open();
+  later.record();
+  later.mute({ mic: true });
+  later.send('onRecordingMuteStateChanged', { sessionId: 1, mutedSources: { mic: true }, desktopDegraded: true });
+  assert.equal(later.status(), 'Recording muted (silence)…');
+  later.warn(LATE);
+  assert.deepEqual([later.status(), later.isAmber(), later.byId('recording-presence-label').textContent], [NO_AUDIO, true, NO_AUDIO]);
+
+  // Desktop audio that was left out by choice is no failure: the mute says it all.
+  const chosen = open();
+  chosen.record({ desktopDegraded: true });
+  chosen.mute({ mic: true });
+  assert.deepEqual([chosen.status(), chosen.isAmber()], ['Recording muted (silence)…', false]);
 });
 
 test('the level display of the microphone is not called live while the line names the microphone', () => {
@@ -323,6 +342,12 @@ test('desktop audio that could not start is told, and desktop audio left out by 
   const working = open();
   working.record({ warnings: [{ code: 'DESKTOP_RETRY', message: 'Again.' }] });
   assert.equal(working.text(), '', 'a problem that did not cost the desktop audio');
+});
+
+test('a page that is loaded again is told of the failure by main', () => {
+  const p = open();
+  p.page.showRecordingFromMain({ sessionId: 9, startedAt: 1, captureMode: 'mic-and-desktop', mutedSources: {}, desktopDegraded: true, desktopFailed: true });
+  assert.deepEqual([p.text(), p.drawn.lost.desktop], [DESKTOP_LOST, true]);
 });
 
 test('a window that did not see the failure does not guess', () => {

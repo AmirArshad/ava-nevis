@@ -142,6 +142,7 @@ function createStartRecording(context) {
     recorderState.activeMutedSources = { mic: false, desktop: false };
     recorderState.pendingMuteAcks = { mic: 0, desktop: 0 };
     recorderState.activeDesktopDegraded = false;
+    recorderState.activeDesktopFailed = false;
     recorderState.activeTrackRates = null;
     // Publish non-idle before releasing the start reservation so recovery
     // cannot race in between admission and capture-state publication.

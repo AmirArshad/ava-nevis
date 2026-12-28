@@ -6,11 +6,17 @@
 
 let micAudioState = 'arriving'; // of the last levels message
 let microphoneShownLost = false; // the line names it now
+let noAudioShown = false; // the chip says that nothing is recorded
 let desktopProblemSessionId = null; // the last recording whose desktop audio had a problem
 let listensForDesktopProblems = false;
 
-function isMicrophoneShownLost() {
-  return microphoneShownLost;
+function hasDesktopFailed() {
+  return desktopProblemSessionId !== null && desktopProblemSessionId === activeRecordingSessionId;
+}
+
+/** What the status text, the dot and the label of the top bar have to know about lost sources. */
+function getLostSources() {
+  return { desktopDegraded: activeDesktopDegraded, desktopFailed: hasDesktopFailed(), micLost: microphoneShownLost };
 }
 
 /** Shows what is known now. Runs after every message, mute and change of the recording state. */
@@ -21,18 +27,21 @@ function refreshSourceLoss() {
       mutedSources: activeRecordingMutedSources,
       micState: micAudioState,
       desktopDegraded: activeDesktopDegraded,
-      desktopFailed: desktopProblemSessionId !== null && desktopProblemSessionId === activeRecordingSessionId,
+      desktopFailed: hasDesktopFailed(),
     })
     : { mic: false, desktop: false, text: '' };
   setRecordCardLine('sourceLoss', lost.text);
-  if (lost.mic !== microphoneShownLost) {
-    microphoneShownLost = lost.mic;
+  const changed = lost.mic !== microphoneShownLost;
+  microphoneShownLost = lost.mic;
+  const noAudio = recordingStateHelpers.isNoAudioRecorded(activeCaptureMode, activeRecordingMutedSources, getLostSources());
+  if (changed || noAudio !== noAudioShown) {
+    noAudioShown = noAudio;
     // Only at a change: the levels come several times a second, and other words may stand there.
     if (recordingState === 'recording') {
       statusText.textContent = getRecordingSourceStatusText(
         activeCaptureMode,
         activeRecordingMutedSources,
-        { desktopDegraded: activeDesktopDegraded, micLost: lost.mic },
+        getLostSources(),
       );
       const { canvasAriaLabel } = getSourceMuteButtonView({
         source: 'mic', muted: activeRecordingMutedSources.mic, lost: lost.mic,
@@ -43,9 +52,7 @@ function refreshSourceLoss() {
     }
   }
   // Beside `recording` on the dot of the status chip: the dot and the words of the chip are amber.
-  statusIndicator.classList.toggle('no-audio', recordingStateHelpers.isNoAudioRecorded(
-    activeCaptureMode, activeRecordingMutedSources, { desktopDegraded: activeDesktopDegraded, micLost: lost.mic },
-  ));
+  statusIndicator.classList.toggle('no-audio', noAudio);
   if (audioVisualizer && typeof audioVisualizer.setSourceLost === 'function') {
     audioVisualizer.setSourceLost('mic', lost.mic);
     audioVisualizer.setSourceLost('desktop', lost.desktop);

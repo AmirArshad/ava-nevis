@@ -275,6 +275,7 @@ test('late desktop failure warning marks desktopDegraded and rejects desktop mut
 
   const state = h.service.getCaptureState();
   assert.equal(state.desktopDegraded, true);
+  assert.equal(state.desktopFailed, true, 'a page that is loaded again can say so');
   assert.equal(state.mutedSources.desktop, false);
 
   const push = h.sentToRenderer
@@ -330,6 +331,7 @@ test('late desktop failure warning marks desktopDegraded and rejects desktop mut
 
   assert.deepEqual(h.service.getCaptureState().mutedSources, { mic: false, desktop: false });
   assert.equal(h.service.getCaptureState().desktopDegraded, false);
+  assert.equal(h.service.getCaptureState().desktopFailed, false);
 });
 
 test('startup desktopStatus unavailable returns desktopDegraded: true and blocks desktop mute', async (t) => {

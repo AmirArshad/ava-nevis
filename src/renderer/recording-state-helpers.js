@@ -234,9 +234,13 @@
     return resolveRecordingMuteSummary(captureMode, mutedSources, options).allMuted;
   }
 
-  /** Whether a microphone that is shown as lost leaves nothing that records. A mute is not a loss. */
-  function isNoAudioRecorded(captureMode, mutedSources, { micLost = false, ...options } = {}) {
+  /**
+   * Whether a source that is lost leaves nothing that records: a microphone that is shown as lost, or desktop audio that
+   * failed beside a muted microphone. A mute alone is not a loss.
+   */
+  function isNoAudioRecorded(captureMode, mutedSources, { micLost = false, desktopFailed = false, ...options } = {}) {
     const { activeMic, activeDesktop, micMuted, desktopMuted } = resolveRecordingMuteSummary(captureMode, mutedSources, options);
+    if (desktopFailed && options.desktopDegraded && micMuted && !activeDesktop) return true;
     return Boolean(micLost) && activeMic && !micMuted && (!activeDesktop || desktopMuted);
   }
 
@@ -255,11 +259,11 @@
       allMuted,
     } = resolveRecordingMuteSummary(captureMode, mutedSources, options);
 
-    if (allMuted) {
-      return 'Recording muted (silence)…';
-    }
     if (isNoAudioRecorded(captureMode, mutedSources, options)) {
       return 'No audio being recorded';
+    }
+    if (allMuted) {
+      return 'Recording muted (silence)…';
     }
     if (options.micLost && activeMic && !micMuted) {
       return 'Recording…';

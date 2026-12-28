@@ -100,6 +100,7 @@ function createStartOutput(context) {
       ) {
         if (!recorderState.activeDesktopDegraded) {
           recorderState.activeDesktopDegraded = true;
+          recorderState.activeDesktopFailed = true;
           recorderState.activeMutedSources = { ...recorderState.activeMutedSources, desktop: false };
           recorderState.pendingMuteAcks.desktop = 0;
           if (recorderState.publishedCaptureState.state === 'recording') {
@@ -156,6 +157,7 @@ function createStartOutput(context) {
       startAttempt.recordingStarted = true;
       // Without a reported problem the user chose to record without desktop audio.
       const desktopFailedToStart = recorderState.activeDesktopDegraded && startAttempt.desktopStartProblem;
+      if (desktopFailedToStart) recorderState.activeDesktopFailed = true;
       if (desktopFailedToStart) {
         notifyWhenAway({
           title: 'Desktop audio is not recorded',
