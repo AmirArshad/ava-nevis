@@ -1060,6 +1060,23 @@
   color: var(--text-secondary);
 }
 
+.recording-engine-facts dl > .recording-fact-typed {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* Six lines, then the list scrolls. */
+.recording-fact-typed dd {
+  max-height: 9em;
+  overflow-y: auto;
+  line-height: 1.5;
+}
+
+.recording-fact-typed dd:focus-visible {
+  outline: none;
+  border-radius: var(--r-xs);
+  box-shadow: var(--focus-ring);
+}
+
 .recording-fact-code {
   font-family: var(--font-mono);
   font-size: 11.5px;

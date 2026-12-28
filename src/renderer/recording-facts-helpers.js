@@ -48,6 +48,8 @@
     const language = clean(request.language);
     const precision = clean(result.computeType);
     const precisionName = PRECISION_NAMES.get(precision);
+    // The words a person typed, as the run was asked to use them. Only Qwen3-ASR takes any.
+    const typedWords = clean(result.engine) === 'qwen3-asr' ? clean(request.contextTerms) : '';
     const build = clean(result[BUILD_FIELDS.get(clean(result.engine))]);
     return [
       buildFact('Language asked for', language === 'auto' ? 'Automatic' : nameLanguage(language)),
@@ -55,6 +57,7 @@
       buildFact('Processor asked for', nameProcessor(clean(request.device))),
       buildFact('Model precision', precisionName ? `${precisionName} (${precision})` : precision, precision),
       buildFact('Engine build', build, build),
+      { ...buildFact('Custom vocabulary', typedWords), isTyped: true },
     ].filter((fact) => !fact.isMissing);
   }
 

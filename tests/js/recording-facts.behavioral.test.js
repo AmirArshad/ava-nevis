@@ -198,6 +198,20 @@ test('"More details" opens the further facts in place, and is not there when non
   assert.equal(button.parentElement.hidden, true);
 });
 
+test('the words typed for Qwen3-ASR stand last, as plain text in their own writing direction', async () => {
+  const contextTerms = '<img src=x onerror=alert(1)>, کسترل';
+  const view = open([{
+    transcript: 'Hi.',
+    transcriptionResult: { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', attemptId: 'a1' },
+    transcriptionRequest: { engine: 'qwen3-asr', language: 'fa', attemptId: 'a1', contextTerms },
+  }]);
+  await view.select('m1');
+  assert.deepEqual(view.more().querySelectorAll('dt').map((term) => term.textContent), ['Language asked for', 'Custom vocabulary']);
+  const [language, words] = view.more().querySelectorAll('dd');
+  assert.deepEqual([words.textContent, words.children.length, words.dir, words.parentElement.className], [contextTerms, 0, 'auto', 'recording-fact-typed']);
+  assert.notEqual(language.parentElement.className, 'recording-fact-typed');
+});
+
 test('"More details" closes with the panel, by its button and by Escape', async () => {
   const view = open([{ transcript: 'Hi.', transcriptionResult: DETAILED }]);
   await view.select('m1');

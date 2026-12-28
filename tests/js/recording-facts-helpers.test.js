@@ -59,17 +59,29 @@ test('a Parakeet record gives the languages, the precision and the engine build,
   ]);
 });
 
-test('a Qwen3-ASR record also gives the processor that was asked for, and never the words of the person', () => {
+test('a Qwen3-ASR record also gives the processor that was asked for and the words of the person', () => {
   const runtimeId = 'crispasr-windows-cuda';
   assert.deepEqual(more(
     { engine: 'qwen3-asr', variant: '0.6b', device: 'cpu', computeType: 'q8_0', languageSource: 'qwen3-asr-requested', runtimeId, adapterId: 'other' },
-    { engine: 'qwen3-asr', language: 'fa', device: 'cuda', contextTerms: 'Secret project', runtimeId },
+    { engine: 'qwen3-asr', language: 'fa', device: 'cuda', contextTerms: ' Nadia Rahimi, <b>Kestrel</b> ', runtimeId },
   ), [
     { label: 'Language asked for', value: 'Persian' },
     { label: 'Processor asked for', value: 'NVIDIA GPU (CUDA)' },
     { label: 'Model precision', value: 'q8_0', code: 'q8_0' },
     { label: 'Engine build', value: runtimeId, code: runtimeId },
+    { label: 'Custom vocabulary', value: 'Nadia Rahimi, <b>Kestrel</b>', isTyped: true },
   ]);
+});
+
+test('typed words are shown only for the Qwen3-ASR run that was asked to use them', () => {
+  const [result, request] = [{ engine: 'qwen3-asr' }, { engine: 'qwen3-asr', contextTerms: 'Kestrel' }];
+  assert.deepEqual(more(result, request).map((row) => row.value), ['Kestrel']);
+  for (const records of [
+    [{ engine: 'parakeet' }, request],
+    [result, { ...request, attemptId: '22222222-2222-4222-8222-222222222222' }],
+    [{ ...result, attemptId: undefined }, { ...request, attemptId: undefined }],
+    [result, { ...request, contextTerms: ' \n ' }], [result, { engine: 'qwen3-asr' }], [result],
+  ]) assert.deepEqual(more(...records), []);
 });
 
 test('what was asked for comes only from the request of the same attempt', () => {

@@ -79,13 +79,20 @@ function getRecordingFactsView() {
   return recordingFactsView;
 }
 
-/** One label with its value. Only the identifier in the value takes the monospaced face. */
-function createEngineFact({ label, value, code, isMissing }) {
+/**
+ * One label with its value. Only the identifier in the value takes the monospaced face. What a person
+ * typed can be long, so it stands under its label; the browser lets the keyboard reach it when it scrolls.
+ */
+function createEngineFact({ label, value, code, isMissing, isTyped }) {
   const pair = document.createElement('div');
   const term = document.createElement('dt');
   term.textContent = label;
   const description = document.createElement('dd');
   if (isMissing) description.className = 'recording-fact-missing';
+  if (isTyped) {
+    pair.className = 'recording-fact-typed';
+    description.dir = 'auto';
+  }
   if (code) {
     const [before, after] = value.split(code);
     const identifier = document.createElement('span');
