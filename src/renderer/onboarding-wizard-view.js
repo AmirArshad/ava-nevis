@@ -239,6 +239,12 @@ function getOnboardingQwenView(ctx, selectedModelId = onboardingSelectedQwenMode
   });
 }
 
+/** The view of the Qwen3-ASR model in use, without the error of a set-up of another model. */
+function getActiveOnboardingQwenView(ctx, modelId) {
+  const view = getOnboardingQwenView(ctx, modelId);
+  return view && qwenEngineOperationErrorModelId && qwenEngineOperationErrorModelId !== modelId ? { ...view, errorText: '' } : view;
+}
+
 function setOnboardingEngineDrawerState(card, trigger, drawer, { selected, expanded, disabled }) {
   if (!card || !trigger || !drawer) return;
   if (!expanded && typeof document !== 'undefined' && drawer.contains && drawer.contains(document.activeElement)) {
@@ -728,7 +734,7 @@ function renderOnboardingFinishStep(ctx) {
 
   const view = buildOnboardingFinishStepView({
     transcriptionView: getOnboardingTranscriptionView(ctx),
-    activeQwen: activeQwenModelId ? { modelId: activeQwenModelId, view: getOnboardingQwenView(ctx, activeQwenModelId) } : null,
+    activeQwen: activeQwenModelId ? { modelId: activeQwenModelId, view: getActiveOnboardingQwenView(ctx, activeQwenModelId) } : null,
     qwenView: getOnboardingQwenView(ctx),
     selectedEngine: onboardingSelectedEngineId,
     addonsView: getOnboardingAddonsView(ctx),

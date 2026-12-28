@@ -282,7 +282,7 @@ const qwenModel = (size, ready) => ({ id: `qwen3-asr-${size}`, modelId: `qwen3-a
 test('the last step names the missing Qwen3-ASR model in use, and only its button changes to a ready Parakeet', async () => {
   for (const models of [[qwenModel('0.6b', false), qwenModel('1.7b', false)], [qwenModel('0.6b', false), qwenModel('1.7b', true)]]) {
     const view = await openLastStep({ parakeet: READY, models });
-    assert.equal(view.text(), 'Transcription (Qwen3-ASR 0.6B)Set up this model in Settings > Transcription to transcribe new recordings.Use ParakeetNot installed');
+    assert.equal(view.text(), 'Transcription (Qwen3-ASR 0.6B)Set up this model in Settings > Transcription to transcribe new recordings.Use Parakeet v3Not set up');
     assert.equal(view.engine(), 'qwen3-asr');
     const before = view.button();
     view.page.renderOnboardingWizard();
@@ -299,7 +299,7 @@ test('the last step names the missing Qwen3-ASR model in use, and only its butto
 
 test('without a ready Parakeet the button opens its card and stores nothing', async () => {
   const view = await openLastStep({ parakeet: NOT_INSTALLED });
-  assert.equal(view.button().textContent, 'Set up Parakeet');
+  assert.equal(view.button().textContent, 'Set up Parakeet v3');
   view.button().click();
   assert.deepEqual([view.step(), view.run('onboardingExpandedEngineId'), view.engine()], ['transcription', 'parakeet', 'qwen3-asr']);
   assert.deepEqual(view.changes(), []);
@@ -314,7 +314,49 @@ test('the last step offers no change of the engine while Qwen3-ASR works or its 
   const broken = await openLastStep({
     parakeet: READY, models: [{ ...qwenModel('0.6b', false), installed: true, status: 'repair-required' }, qwenModel('1.7b', true)],
   });
-  assert.match(broken.text(), /^Transcription \(Qwen3-ASR 0\.6B\)Repair Qwen3-ASR.*Use ParakeetRepair needed$/);
+  assert.match(broken.text(), /^Transcription \(Qwen3-ASR 0\.6B\)Repair Qwen3-ASR.*Use Parakeet v3Repair needed$/);
   const none = await openLastStep({ parakeet: { status: 'unsupported' } });
   assert.equal(none.button(), null, 'nothing to change to');
+});
+
+test('the last step stays with the model in use while a Qwen3-ASR model is set up or failed, and during the CUDA upgrade', async () => {
+  const redraw = (view, state) => { view.set(state); view.page.renderOnboardingWizard(); return view.text(); };
+  const modelInUse = async () => openLastStep({ parakeet: READY, models: [qwenModel('0.6b', true), qwenModel('1.7b', false)], modelId: 'qwen3-asr-1.7b' });
+
+  const own = await modelInUse();
+  assert.equal(redraw(own, { qwenEngineOperation: 'install', qwenEngineOperationModelId: 'qwen3-asr-1.7b' }),
+    'Transcription (Qwen3-ASR 1.7B)Ready after setup finishes.Setting up');
+
+  const models = [qwenModel('0.6b', false), qwenModel('1.7b', false)];
+  const other = await openLastStep({ parakeet: READY, models });
+  assert.match(redraw(other, { qwenEngineOperation: 'install', qwenEngineOperationModelId: 'qwen3-asr-1.7b' }),
+    /^Transcription \(Qwen3-ASR 0\.6B\)Set up this model.*recordings\.Not set up$/);
+  assert.match(redraw(other, {
+    qwenEngineOperation: null, qwenEngineOperationModelId: '', qwenEngineOperationError: 'No space', qwenEngineOperationErrorModelId: 'qwen3-asr-1.7b',
+  }), /^Transcription \(Qwen3-ASR 0\.6B\)Set up this model.*Not set up$/);
+  assert.match(redraw(other, { qwenEngineOperationErrorModelId: 'qwen3-asr-0.6b' }), /Setup failed$/);
+
+  const upgrade = await openLastStep({ parakeet: READY, models });
+  upgrade.run('cudaMigrationUiState.busy = true');
+  upgrade.page.renderOnboardingWizard();
+  assert.equal(upgrade.button(), null, 'the button would do nothing now');
+});
+
+test('the last step says why the model in use cannot run, not that another one needs a repair', async () => {
+  const view = await openLastStep({
+    parakeet: READY, modelId: 'qwen3-asr-1.7b',
+    models: [
+      { ...qwenModel('0.6b', false), installed: true, status: 'repair-required' },
+      { ...qwenModel('1.7b', false), fit: { status: 'needs_more_memory', hardBlocked: true } },
+    ],
+  });
+  assert.match(view.text(), /^Transcription \(Qwen3-ASR 1\.7B\).*memory.*Not set up$/i);
+});
+
+test('a first setup that goes on keeps the card of Qwen3-ASR when that is the engine in use', async () => {
+  const view = openPage();
+  view.set({ parakeetEngineStatus: NOT_INSTALLED, qwenEngineStatus: { ok: true, engine: 'qwen3-asr', status: 'ready', supported: true, models: [qwenModel('0.6b', true)] } });
+  view.page.persistTranscriptionEnginePreferences({ activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-0.6b' } });
+  view.page.openOnboardingWizard({ mode: 'first-launch', openStep: 'transcription' });
+  assert.equal(view.run('onboardingSelectedEngineId'), 'qwen3-asr');
 });
