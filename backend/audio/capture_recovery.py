@@ -3,6 +3,7 @@
 CLI:
   python -m audio.capture_recovery --recordings-dir <dir> --list
   python -m audio.capture_recovery --recordings-dir <dir> --ffmpeg <path> --recover <capture-dir>
+      [--accept-missing-end <key>]
 
 Discovery deletes only what is discarded or holds no audio. Recovery acquires ``session.lock`` with ``timeout=0``,
 marks the session ``finalizing``, and calls ``finalize_capture()``. Failure never
@@ -34,6 +35,7 @@ from .capture_manifest import (
     validate_manifest_data,
     validate_started_at_iso,
 )
+from .capture_missing_end import MissingEnd, find_missing_end
 from .compressor import look_at_finished_file
 from .constants import (
     FINAL_CAPTURE_PCM_NAME,
@@ -61,6 +63,18 @@ class CaptureRecoveryError(ValueError):
 
 class CaptureNotFoundError(CaptureRecoveryError):
     """The named capture folder does not exist under the recordings root."""
+
+
+class MissingEndError(CaptureRecoveryError):
+    """Too much is missing at the end to save the recording without the choice of the person."""
+
+    def __init__(self, missing: MissingEnd, *, changed: bool) -> None:
+        super().__init__(
+            "What is missing at the end is not what the choice was made for" if changed
+            else "More than 5 seconds are missing at the end of the recording"
+        )
+        self.code = "END_MISSING_CHANGED" if changed else "END_MISSING"
+        self.missing = missing
 
 
 def _is_capture_dir_name(name: str) -> bool:
@@ -220,6 +234,9 @@ def candidate_from_manifest(
         "approxBytes": _approx_bytes(session_dir, data),
         "state": data.get("state") if isinstance(data.get("state"), str) else None,
     }
+    missing = find_missing_end(session_dir, data)
+    if missing is not None:
+        candidate["missingEnd"] = missing.described
     candidate.update(_captured_choice(data))
     return candidate
 
@@ -493,11 +510,15 @@ def recover_capture(
     ffmpeg_path: str = "ffmpeg",
     *,
     progress_callback=None,
+    accepted_missing_end: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Finalize one capture directory under the recordings root.
 
     Never deletes capture files on failure. A verified final output path from a
     prior partial success is left untouched when finalization fails afterward.
+
+    ``accepted_missing_end`` is the key of the loss that the person chose to save the recording without.
+    With another loss, or without the choice, ``MissingEndError`` leaves the capture exactly as it is.
     """
     root = resolve_recordings_root(recordings_dir)
     session_dir = resolve_capture_under_recordings(root, capture_dir)
@@ -606,6 +627,10 @@ def recover_capture(
         raise FinalizationError(
             f"{kept_file.name} is longer than the captured audio, or it is not certain that it can be replaced. Both are kept.")
 
+    missing = find_missing_end(session_dir, peek)
+    if missing is not None and missing.key != accepted_missing_end:
+        raise MissingEndError(missing, changed=accepted_missing_end is not None)
+
     # Stage to a non-meeting name so a failed compress cannot delete a sibling
     # final. Promote atomically inside finalize_capture before complete/cleanup.
     staging_path = _resolve_output_beside_root(root, stem, ".recovering.opus")
@@ -617,6 +642,7 @@ def recover_capture(
             progress_callback=progress_callback,
             recovered=True,
             promote_to_path=output_opus,
+            accepted_lost_frames=missing.lost_frames if missing is not None else None,
             before_cleanup=lambda audio, duration: write_recovery_handoff(
                 root, stem, audio, duration, peek.get("transcriptionSelection"), audio_only=audio_only),
         )
@@ -652,12 +678,14 @@ def recover_captures(
     recordings_dir: PathLike,
     capture_dirs: List[PathLike],
     ffmpeg_path: str = "ffmpeg",
+    accepted_missing_end: Optional[str] = None,
 ) -> Dict[str, Any]:
     recovered: List[Dict[str, Any]] = []
     failed: List[Dict[str, Any]] = []
     for capture_dir in capture_dirs:
         try:
-            item = recover_capture(recordings_dir, capture_dir, ffmpeg_path=ffmpeg_path)
+            item = recover_capture(
+                recordings_dir, capture_dir, ffmpeg_path=ffmpeg_path, accepted_missing_end=accepted_missing_end)
             recovered.append(item)
         except (CaptureRecoveryError, FinalizationError, Timeout, OSError) as exc:
             code = "RECOVERY_FAILED"
@@ -665,6 +693,8 @@ def recover_captures(
                 code = "SESSION_LOCKED"
             elif isinstance(exc, CaptureNotFoundError):
                 code = "CAPTURE_NOT_FOUND"
+            elif isinstance(exc, MissingEndError):
+                code = exc.code
             elif isinstance(exc, CaptureRecoveryError):
                 if "locked (recording may still be active)" in str(exc).lower():
                     code = "SESSION_LOCKED"
@@ -675,6 +705,7 @@ def recover_captures(
                     "captureDir": str(capture_dir),
                     "code": code,
                     "message": str(exc),
+                    **({"missingEnd": exc.missing.described} if isinstance(exc, MissingEndError) else {}),
                 }
             )
     return {
@@ -701,6 +732,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Recover one capture directory under the recordings root",
     )
     group.add_argument("--ack-handoff", metavar="AUDIO_PATH", help="Acknowledge a durably staged recovery request")
+    parser.add_argument("--accept-missing-end", metavar="KEY",
+                        help="With --recover: save the capture although this end is missing")
     args = parser.parse_args(argv)
 
     try:
@@ -719,6 +752,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             args.recordings_dir,
             [args.recover],
             ffmpeg_path=args.ffmpeg,
+            accepted_missing_end=args.accept_missing_end,
         )
         _emit_json(result)
         return 0 if result["success"] else 1

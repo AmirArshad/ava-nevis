@@ -49,6 +49,37 @@
     return `${Math.round(bytes)} B`;
   }
 
+  /** "1 hour 2 minutes 12 seconds". Never less than a second. */
+  function spokenDuration(seconds) {
+    const total = Math.max(1, Math.round(seconds));
+    const parts = [[Math.floor(total / 3600), 'hour'], [Math.floor(total / 60) % 60, 'minute'], [total % 60, 'second']];
+    return parts.filter(([count]) => count > 0)
+      .map(([count, unit]) => `${count} ${unit}${count === 1 ? '' : 's'}`).join(' ');
+  }
+
+  /** What is missing at the end of a recording and what is still there, from the `missingEnd` of main. */
+  function describeMissingEnd({ tracks, ofSeveralTracks, secondsLeft }) {
+    const clauses = tracks.map(({ track, seconds, state }) => {
+      let what = 'this recording';
+      if (ofSeveralTracks) what = track === 'mic' ? 'the microphone audio' : 'the desktop audio';
+      if (state === 'unreadable') return `${what} cannot be read`;
+      if (state === 'empty') return `none of ${what} is left`;
+      return Math.round(seconds) <= 1 ? `the last second of ${what} is missing` : `the last ${spokenDuration(seconds)} of ${what} are missing`;
+    });
+    const missing = clauses.join(', and ');
+    return `${missing[0].toUpperCase()}${missing.slice(1)}. ${spokenDuration(secondsLeft)} of audio can be saved to History, with silence for the missing part.`;
+  }
+
+  const SAVE_SHORT_LABEL = 'Save what is there';
+
+  /** The one waiting recording when it lacks its end: the banner and the question then offer to save the rest. */
+  function getSoleMissingEnd(recoveryState) {
+    const candidates = recoveryState.candidates || [];
+    const { captureName, missingEnd } = candidates[0] || {};
+    if (candidates.length !== 1 || !missingEnd || recoveryState.scanImportPending) return null;
+    return { offer: { captureName, acceptMissingEnd: missingEnd.key }, text: describeMissingEnd(missingEnd) };
+  }
+
   function buildCandidateDetailLine(candidate, formatBytes) {
     if (!candidate || typeof candidate !== 'object') {
       return null;
@@ -66,6 +97,9 @@
     if (size) {
       parts.push(size);
     }
+    if (candidate.missingEnd) {
+      parts.push('the end is missing');
+    }
     if (parts.length === 0) {
       return null;
     }
@@ -74,7 +108,7 @@
 
   /**
    * Pure view model for the once-per-launch recovery prompt.
-   * @returns {{ visible: boolean, title: string|null, body: string|null, detail: string|null, candidateLines: string[], footer: string|null, primaryLabel: string|null, secondaryLabel: string|null }}
+   * @returns {{ visible: boolean, title: string|null, body: string|null, detail: string|null, candidateLines: string[], footer: string|null, primaryLabel: string|null, secondaryLabel: string|null, offer: object|null }}
    */
   function getRecoveryPromptView(recoveryState, formatBytes) {
     const hidden = {
@@ -86,6 +120,7 @@
       footer: null,
       primaryLabel: null,
       secondaryLabel: null,
+      offer: null,
     };
 
     if (!recoveryState || recoveryState.status !== 'available' || !recoveryState.promptEligible) {
@@ -111,6 +146,21 @@
       .map((candidate) => buildCandidateDetailLine(candidate, formatBytes))
       .filter(Boolean);
 
+    const short = getSoleMissingEnd(recoveryState);
+    if (short) {
+      return {
+        visible: true,
+        title: 'Save an interrupted recording without its end?',
+        body: short.text,
+        detail,
+        candidateLines,
+        footer: 'The raw files stay until the save has succeeded. Choosing "Later" changes nothing and asks again next launch.',
+        primaryLabel: SAVE_SHORT_LABEL,
+        secondaryLabel: 'Later',
+        offer: short.offer,
+      };
+    }
+
     return {
       visible: true,
       title: 'Finish an interrupted recording?',
@@ -120,6 +170,7 @@
       footer: 'Recovery runs locally on this computer. Choosing "Later" keeps the files safe and asks again next launch.',
       primaryLabel: 'Recover Now',
       secondaryLabel: 'Later',
+      offer: null,
     };
   }
 
@@ -139,7 +190,7 @@
   /**
    * Pure view model for the persistent recovery banner (never the live-capture pill).
    * `describeFailure` turns one failure into `{ known, message }`.
-   * @returns {{ visible: boolean, text: string|null, showSpinner: boolean, primaryAction: string|null, secondaryAction: string|null, modifier: string|null }}
+   * @returns {{ visible: boolean, text: string|null, showSpinner: boolean, primaryAction: string|null, secondaryAction: string|null, modifier: string|null, offer?: object }}
    */
   function getRecoveryBannerView(recoveryState, captureState, formatBytes, describeFailure = null) {
     const hidden = {
@@ -169,6 +220,21 @@
 
     const count = Number(recoveryState.totals?.count) || 0;
     const sizeText = formatBytesSafe(formatBytes, recoveryState.totals?.approxBytes);
+
+    const short = status === 'recovering' ? null : getSoleMissingEnd(recoveryState);
+    if (short) {
+      const failure = (recoveryState.failed || []).find((entry) => entry?.code !== 'END_MISSING');
+      const reason = failure ? `${sharedFailureSentence([failure], describeFailure) || "The recording couldn't be saved."} ` : '';
+      return {
+        visible: true,
+        text: `${reason}${short.text}`,
+        showSpinner: false,
+        primaryAction: SAVE_SHORT_LABEL,
+        secondaryAction: status === 'error' ? 'Dismiss' : null,
+        modifier: status,
+        offer: short.offer,
+      };
+    }
 
     if (status === 'available') {
       if (recoveryState.scanImportPending && count > 0) {
@@ -322,6 +388,8 @@
     formatApproxDuration,
     formatStartedAt,
     formatBytesSafe,
+    describeMissingEnd,
+    SAVE_SHORT_LABEL,
     FINISHING_RECORDING_LABEL,
     RECOVERING_BANNER_LABEL,
     getRecoveryPromptView,

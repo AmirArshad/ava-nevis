@@ -197,3 +197,35 @@ test('it comes when a start is given up without a question', async () => {
     await page.press('recording-recovery-later-btn');
   }
 });
+
+const SHORT = {
+  ...FOUND, candidates: [{ ...FOUND.candidates[0], missingEnd: {
+    key: 'mic:576000', tracks: [{ track: 'mic', seconds: 12, state: 'short' }], ofSeveralTracks: false, secondsLeft: 3600,
+  } }],
+};
+const SHORT_TEXT = 'The last 12 seconds of this recording are missing. 1 hour of audio can be saved to History, with silence for the missing part.';
+
+test('a recording without its end is saved only by the button that says so, for the loss that was shown', async () => {
+  const page = await open({ api: { getRecordingRecoveryState: async () => structuredClone(SHORT) } });
+  assert.equal(page.isOpen(), true);
+  assert.equal(page.byId('recording-recovery-body').textContent, SHORT_TEXT);
+  assert.equal(page.byId('recording-recovery-now-btn').textContent, 'Save what is there');
+  // The state changes behind the open question. The choice stays the one for what the person reads.
+  page.run('recoveryState').candidates[0] = { ...SHORT.candidates[0], missingEnd: { ...SHORT.candidates[0].missingEnd, key: 'mic:999' } };
+  page.byId('recording-recovery-now-btn').click();
+  await page.press('recording-recovery-now-btn');
+  assert.deepEqual(page.calls.filter(([name]) => name === 'recover'), [['recover', { captureName: 'a.capture', acceptMissingEnd: 'mic:576000' }]]);
+});
+
+test('the banner offers the same after "Later", which saves nothing', async () => {
+  const page = await open({ api: {
+    getRecordingRecoveryState: async () => structuredClone(SHORT),
+    deferRecordingRecovery: async () => { page.calls.push('later'); return { ...structuredClone(SHORT), promptEligible: false }; },
+  } });
+  await page.press('recording-recovery-later-btn');
+  assert.deepEqual([page.calls, page.isOpen()], [['later'], false]);
+  assert.equal(page.byId('recording-recovery-banner-text').textContent, SHORT_TEXT);
+  assert.equal(page.byId('recording-recovery-banner-primary').textContent, 'Save what is there');
+  await page.press('recording-recovery-banner-primary');
+  assert.deepEqual(page.calls[1], ['recover', { captureName: 'a.capture', acceptMissingEnd: 'mic:576000' }]);
+});

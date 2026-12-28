@@ -101,6 +101,7 @@ def _describe_capture(session_dir: Path, rows: List[Dict]) -> Optional[Dict[str,
         entry = _capture_entry(
             "desktop-kept" if kept else "recoverable", session_dir,
             **{key: known[key] for key in ("startedAtIso", "approxDurationSeconds", "approxBytes")},
+            **({"missingEnd": known["missingEnd"]} if "missingEnd" in known else {}),
         )
         if kept:
             saved = next((row for row in rows if isinstance(row.get("audioPath"), str)

@@ -11,6 +11,8 @@ const NOT_WAITING = {
   success: false, code: 'CAPTURE_NOT_FOUND', message: 'This recording is not waiting to be recovered.',
 };
 const CAPTURE_NAME_RE = /^[^\\/:]+\.capture$/i;
+/** The loss that a person chose to save a recording without, as `capture_missing_end.py` named it. */
+const MISSING_END_KEY_RE = /^(?:mic|desktop):\d{1,15}(?:,desktop:\d{1,15})?$/;
 
 /**
  * Interrupted-capture recovery: discovery, the recovery batch and its prompt state.
@@ -42,7 +44,7 @@ function createCaptureRecovery(context) {
 
   function buildRecoveryStateSnapshot({ claimPrompt = false } = {}) {
     const displayCandidates = recorderState.recoveryInternalCandidates.map((candidate) => ({
-      ...toDisplayCandidate(candidate), captureName: captureNameOf(candidate),
+      ...toDisplayCandidate(candidate), captureName: captureNameOf(candidate), missingEnd: candidate.missingEnd ?? null,
     }));
     let totals = computeRecoveryTotals(displayCandidates);
     // Scan-import-only pending: keep a non-zero count so Dismiss cannot hide the banner.
@@ -264,6 +266,7 @@ function createCaptureRecovery(context) {
             : null,
           approxBytes: Number.isFinite(item.approxBytes) ? item.approxBytes : null,
           state: item.state ?? null,
+          missingEnd: item.missingEnd ?? null,
           lastFailure: lastFailures.get(item.captureDir) ?? null,
           ...(item.transcriptionSelection && typeof item.transcriptionSelection === 'object'
             ? { transcriptionSelection: item.transcriptionSelection }
@@ -344,12 +347,13 @@ function createCaptureRecovery(context) {
     return buildRecoveryStateSnapshot();
   }
 
-  async function recoverOneCapture(candidate) {
+  async function recoverOneCapture(candidate, acceptMissingEnd) {
     const ffmpegPath = pythonConfig?.ffmpegPath || 'ffmpeg';
     try {
       const { code, result } = await runCaptureRecoveryPython([
         '--ffmpeg', ffmpegPath,
         '--recover', candidate.captureDir,
+        ...(acceptMissingEnd ? ['--accept-missing-end', acceptMissingEnd] : []),
       ], {
         timeoutMs: resolveRecoveryCandidateTimeoutMs(candidate),
       });
@@ -359,6 +363,8 @@ function createCaptureRecovery(context) {
       const failed = Array.isArray(result?.failed) && result.failed[0]
         ? result.failed[0]
         : { code: 'RECOVERY_FAILED', message: `Recovery exited with code ${code}` };
+      // What is missing now, when it is not what the page was told.
+      if (failed.missingEnd) candidate.missingEnd = failed.missingEnd;
       return {
         ok: false,
         code: failed.code || 'RECOVERY_FAILED',
@@ -450,8 +456,11 @@ function createCaptureRecovery(context) {
     recorderState.recoveryInternalCandidates.find((item) => captureNameOf(item) === captureName) || null
   );
 
-  /** `captureName` names the one recording to recover. Null stands for every waiting one. */
-  async function runRecoveryBatch(captureName) {
+  /**
+   * `captureName` names the one recording to recover. Null stands for every waiting one. Only with a name can
+   * `acceptMissingEnd` say that it may be saved without its end.
+   */
+  async function runRecoveryBatch(captureName, acceptMissingEnd = null) {
     const refusal = refuseWhileBusy();
     if (refusal) {
       return refusal;
@@ -462,7 +471,7 @@ function createCaptureRecovery(context) {
     }
     batchRuns = true;
     try {
-      return await recoverBatch(captureName);
+      return await recoverBatch(captureName, acceptMissingEnd);
     } finally {
       batchRuns = false;
       if (lookIsOwed) {
@@ -472,7 +481,7 @@ function createCaptureRecovery(context) {
     }
   }
 
-  async function recoverBatch(captureName) {
+  async function recoverBatch(captureName, acceptMissingEnd) {
     if (!recordingsMaintenanceGate) {
       return {
         success: false,
@@ -543,7 +552,7 @@ function createCaptureRecovery(context) {
         publishRecoveryStateInvalidation();
         try {
           // eslint-disable-next-line no-await-in-loop
-          const outcome = await recoverOneCapture(candidate);
+          const outcome = await recoverOneCapture(candidate, only ? acceptMissingEnd : null);
           if (outcome.ok && outcome.recovered) {
             const selection = outcome.recovered.transcriptionSelection || candidate.transcriptionSelection;
             recoveredItems.push(selection
@@ -664,7 +673,7 @@ function createCaptureRecovery(context) {
   let recoversOnlyOne = false;
 
   /** Never falls back to all recordings: a name that is not waiting is looked for once and then refused. */
-  async function recoverNamedCapture(captureName) {
+  async function recoverNamedCapture(captureName, acceptMissingEnd) {
     if (!findByName(captureName) && !refuseWhileBusy()) {
       await discoverInterruptedCaptures();
       const failure = recorderState.recoveryFailed.find((entry) => entry.code === 'DISCOVERY_FAILED');
@@ -672,21 +681,27 @@ function createCaptureRecovery(context) {
         return { success: false, code: failure.code, message: failure.message };
       }
     }
-    return runRecoveryBatch(captureName);
+    return runRecoveryBatch(captureName, acceptMissingEnd);
   }
 
-  /** `options.captureName` names the one capture folder to recover. Without `options` every waiting one is. */
+  /**
+   * `options.captureName` names the one capture folder to recover. Without `options` every waiting one is.
+   * `options.acceptMissingEnd` is the key of the missing end that the person read and saves the recording without.
+   */
   function recoverInterruptedCaptures(options) {
     if (options !== undefined) {
-      const captureName = options?.captureName;
+      const { captureName, acceptMissingEnd = null } = options || {};
       if (typeof captureName !== 'string' || !CAPTURE_NAME_RE.test(captureName)) {
         return Promise.resolve({ success: false, code: 'INVALID_CAPTURE', message: 'No recording was named.' });
+      }
+      if (acceptMissingEnd !== null && (typeof acceptMissingEnd !== 'string' || !MISSING_END_KEY_RE.test(acceptMissingEnd))) {
+        return Promise.resolve({ success: false, code: 'INVALID_CAPTURE', message: 'The choice names no missing end.' });
       }
       if (recorderState.recoveryActionPromise) {
         return Promise.resolve(RECOVERY_RUNS);
       }
       recoversOnlyOne = true;
-      recorderState.recoveryActionPromise = recoverNamedCapture(captureName).finally(() => {
+      recorderState.recoveryActionPromise = recoverNamedCapture(captureName, acceptMissingEnd).finally(() => {
         recoversOnlyOne = false;
         recorderState.recoveryActionPromise = null;
       });

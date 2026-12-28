@@ -16,11 +16,11 @@ const capture = (name) => ({
   approxDurationSeconds: 60, approxBytes: 1024, state: 'recording',
 });
 
-/** `answers` gives the outcome of each capture: true, or the message of its failure. */
-function open({ listed = ['a', 'b', 'c'], answers = {}, scan = async () => ({}), listFails = false } = {}) {
+/** `answers` gives the outcome of each capture: true, the message of its failure, or the whole failure. */
+function open({ listed = ['a', 'b', 'c'], answers = {}, missing = {}, scan = async () => ({}), listFails = false } = {}) {
   const userData = makeTempDir('avanevis-single-recovery-');
   // With `held` a call to Python answers only when the test takes its function from the list and calls it.
-  const main = { listed, answers, listFails, recovered: [], lists: 0, scans: 0, quitting: false, held: null };
+  const main = { listed, answers, missing, listFails, recovered: [], accepted: [], lists: 0, scans: 0, quitting: false, held: null };
   const channels = new Map();
   const gate = createRecordingsMaintenanceGate({ scanWaitMs: 50 });
   const service = createRecorderService({
@@ -34,15 +34,16 @@ function open({ listed = ['a', 'b', 'c'], answers = {}, scan = async () => ({}),
       let reply;
       if (args.includes('--list')) {
         main.lists += 1;
-        reply = main.listFails ? { success: false, error: 'no access' } : { success: true, candidates: main.listed.map(capture) };
+        reply = main.listFails ? { success: false, error: 'no access' } : { success: true, candidates: main.listed.map((name) => ({ ...capture(name), ...(main.missing[name] && { missingEnd: main.missing[name] }) })) };
       } else {
         const captureDir = args[args.indexOf('--recover') + 1];
         const name = path.win32.basename(captureDir, '.capture');
         main.recovered.push(name);
+        main.accepted.push(args.includes('--accept-missing-end') ? args[args.indexOf('--accept-missing-end') + 1] : null);
         const answer = main.answers[name] ?? true;
         reply = answer === true
           ? { success: true, recovered: [{ captureDir, audioPath: `C:\\data\\recordings\\${name}.opus`, duration: 1 }], failed: [] }
-          : { success: false, recovered: [], failed: [{ captureDir, code: 'RECOVERY_FAILED', message: answer }] };
+          : { success: false, recovered: [], failed: [{ captureDir, code: 'RECOVERY_FAILED', ...(typeof answer === 'string' ? { message: answer } : answer) }] };
       }
       const finish = () => setImmediate(() => { proc.stdout.emit('data', JSON.stringify(reply)); proc.emit('close', 0); });
       if (main.held) main.held.push(finish);
@@ -249,4 +250,43 @@ test('a recovered recording that could not be added to History says so', async (
   assert.deepEqual([reply.success, reply.recovered, reply.code], [false, 1, 'SCAN_IMPORT_FAILED']);
   assert.deepEqual(waiting(), ['b.capture', 'c.capture']);
   assert.equal(service.getRecordingRecoveryState().scanImportPending, true);
+});
+
+const lost = (seconds) => ({
+  key: `mic:${seconds * 48000}`, tracks: [{ track: 'mic', seconds, state: 'short' }], ofSeveralTracks: false, secondsLeft: 48,
+});
+
+test('a recording without its end is told, stays when all are recovered, and holds nothing else up', async () => {
+  const { service, main, recover, waiting } = open({
+    missing: { a: lost(12) }, answers: { a: { code: 'END_MISSING', message: 'missing', missingEnd: lost(12) } },
+  });
+  await service.discoverInterruptedCaptures();
+  assert.deepEqual(service.getRecordingRecoveryState().candidates.map((item) => item.missingEnd), [lost(12), null, null]);
+  assert.equal((await recover()).success, false);
+  assert.deepEqual([main.recovered, main.accepted, waiting()], [['a', 'b', 'c'], [null, null, null], ['a.capture']]);
+  assert.equal(service.getRecoveryFailures()['a.capture'].code, 'END_MISSING');
+});
+
+test('the choice is passed on for its own recording only, and a loss that changed is told', async () => {
+  const { service, main, recover, waiting } = open({
+    missing: { a: lost(12) }, answers: { a: { code: 'END_MISSING_CHANGED', message: 'changed', missingEnd: lost(14) } },
+  });
+  await service.discoverInterruptedCaptures();
+  assert.equal((await recover({ captureName: 'a.capture', acceptMissingEnd: lost(12).key })).code, 'END_MISSING_CHANGED');
+  assert.deepEqual(service.getRecordingRecoveryState().candidates[0].missingEnd, lost(14));
+  main.answers = {};
+  const first = recover({ captureName: 'a.capture', acceptMissingEnd: lost(14).key });
+  assert.equal((await recover({ captureName: 'a.capture', acceptMissingEnd: lost(14).key })).code, 'RECOVERY_IN_PROGRESS', 'a double click');
+  assert.equal((await first).success, true);
+  assert.deepEqual([main.recovered, main.accepted, waiting()], [['a', 'a'], [lost(12).key, lost(14).key], ['b.capture', 'c.capture']]);
+});
+
+test('a choice that names no loss is refused and starts nothing', async () => {
+  const { service, main, recover } = open();
+  await service.discoverInterruptedCaptures();
+  for (const acceptMissingEnd of [true, 5, '', {}, 'all', '--list', 'mic:5 --list', 'mic:5\n', '../a', 'mic:-1', 'desktop:1,mic:1']) {
+    assert.deepEqual([(await recover({ captureName: 'a.capture', acceptMissingEnd })).code, acceptMissingEnd], ['INVALID_CAPTURE', acceptMissingEnd]);
+  }
+  assert.equal((await recover({ acceptMissingEnd: 'mic:1' })).code, 'INVALID_CAPTURE', 'never for all of them');
+  assert.deepEqual(main.recovered, []);
 });

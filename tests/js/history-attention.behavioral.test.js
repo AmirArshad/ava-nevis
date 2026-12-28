@@ -352,3 +352,13 @@ test('the focus stays on the same recording through a refresh and never lands on
   await page.refresh();
   assert.equal(page.document.activeElement.id, 'refresh-history');
 });
+
+test('a row whose recording lacks its end passes the choice for exactly that loss', async () => {
+  const missingEnd = { key: 'mic:576000', tracks: [{ track: 'mic', seconds: 12, state: 'short' }], ofSeveralTracks: false, secondsLeft: 48 };
+  const page = await open({ reply: { ...EMPTY, captures: [waiting('a', { missingEnd }), waiting('b')] } });
+  assert.equal(page.recoverButton('a').textContent, 'Save what is there');
+  page.recoverButton('a').click();
+  page.recoverButton('a').click();
+  await settle();
+  assert.deepEqual(page.main.recoveries.map(([options]) => ({ ...options })), [{ captureName: 'a.capture', acceptMissingEnd: 'mic:576000' }]);
+});

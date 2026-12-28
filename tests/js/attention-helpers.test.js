@@ -188,3 +188,28 @@ test('the recordings with a Recover in sight are known by their name', () => {
   assert.deepEqual([...listShownCaptures(view, new Set(['recoverable']))], ['a.capture', 'b.capture', 'c.capture']);
   assert.deepEqual([...listShownCaptures(build({ captures: captures.slice(1) }), new Set())], ['b.capture', 'c.capture']);
 });
+
+const lost = (tracks, more = {}) => ({ key: 'mic:1', tracks, ofSeveralTracks: tracks.length > 1, secondsLeft: 3661, ...more });
+
+test('a recording without its end says what is missing and what is there, and saves only on its own button', () => {
+  const missingEnd = lost([{ track: 'mic', seconds: 12.2, state: 'short' }]);
+  const failure = { code: 'END_MISSING', message: 'x' };
+  const row = one({ captures: [capture('recoverable', 'a', { missingEnd, failure })] });
+  assert.deepEqual(said(row), ['The end of an interrupted recording is missing',
+    'The last 12 seconds of this recording are missing. 1 hour 1 minute 1 second of audio can be saved to History, with silence for the missing part. The raw files stay until the save has succeeded.']);
+  assert.deepEqual([row.recover.label, row.recover.captureName, row.recover.acceptMissingEnd, row.failure], ['Save what is there', 'a.capture', 'mic:1', null]);
+  assert.match(row.recover.name, /^Save what is there of the recording started/);
+  const changed = one({ captures: [capture('recoverable', 'a', { missingEnd, failure: { code: 'END_MISSING_CHANGED', message: 'x' } })] });
+  assert.match(changed.failure.message, /not the same any more, so nothing was saved/);
+  assert.equal(one({ captures: [capture('recoverable', 'a')] }).recover.acceptMissingEnd, null);
+});
+
+test('each track is named when the recording has two', () => {
+  const text = (...tracks) => one({ captures: [capture('recoverable', 'a', { missingEnd: lost(tracks, { ofSeveralTracks: true }) })] }).text.split('. ')[0];
+  const mic = { track: 'mic', seconds: 200, state: 'short' };
+  assert.equal(text(mic), 'The last 3 minutes 20 seconds of the microphone audio are missing');
+  assert.equal(text(mic, { track: 'desktop', seconds: 0.4, state: 'short' }),
+    'The last 3 minutes 20 seconds of the microphone audio are missing, and the last second of the desktop audio is missing');
+  assert.equal(text({ ...mic, state: 'empty' }), 'None of the microphone audio is left');
+  assert.match(text(mic, { track: 'desktop', seconds: 9, state: 'unreadable' }), /, and the desktop audio cannot be read$/);
+});

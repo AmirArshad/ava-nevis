@@ -193,7 +193,7 @@ function createAttentionItem(row) {
   return element;
 }
 
-function createAttentionRecoverButton({ captureName, label, name, busy, disabled }) {
+function createAttentionRecoverButton({ captureName, acceptMissingEnd, label, name, busy, disabled }) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'btn btn-secondary btn-small history-attention-recover';
@@ -210,7 +210,7 @@ function createAttentionRecoverButton({ captureName, label, name, busy, disabled
   button.append(label);
   button.disabled = disabled;
   button.addEventListener('click', () => {
-    if (!busy) void recoverFromAttention(captureName);
+    if (!busy) void recoverFromAttention(captureName, acceptMissingEnd);
   });
   return button;
 }
@@ -266,8 +266,8 @@ function isAttentionFailureShown(captureName) {
     && window.attentionHelpers.listShownCaptures(historyAttention.view, historyAttention.openKinds).has(captureName);
 }
 
-/** Recovers the one recording of a row. */
-async function recoverFromAttention(captureName) {
+/** Recovers the one recording of a row, or of the banner when it offers to save one without its missing end. */
+async function recoverFromAttention(captureName, acceptMissingEnd = null) {
   if (recoveryActionBusy || recordingState !== 'idle') return;
   historyAttention.failures.delete(captureName);
   // The same sentence is spoken again only when it was gone in between.
@@ -275,7 +275,7 @@ async function recoverFromAttention(captureName) {
   historyAttention.recoveringName = captureName;
   let result;
   try {
-    result = await handleRecoverRecordingAction(captureName);
+    result = await handleRecoverRecordingAction(captureName, acceptMissingEnd);
   } finally {
     historyAttention.recoveringName = null;
     updateRecordingRecoveryBanner();

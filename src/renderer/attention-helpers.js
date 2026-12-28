@@ -8,7 +8,7 @@
 
   root.attentionHelpers = factory(root.errorMessageHelpers, root.recoveryUiHelpers);
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildAttentionHelpers(
-  { describeError }, { formatApproxDuration, formatBytesSafe, formatStartedAt },
+  { describeError }, { SAVE_SHORT_LABEL, describeMissingEnd, formatApproxDuration, formatBytesSafe, formatStartedAt },
 ) {
   /** From this many on, the items of a kind stand behind one row with their count. */
   const GROUP_FROM = 3;
@@ -24,6 +24,8 @@
     RECOVERY_UNAVAILABLE: 'Recovering does not work right now. The audio is kept. Restart AvaNevis, then try again.',
     QUIT_IN_PROGRESS: 'AvaNevis is closing. The audio is kept and can be recovered after the next start.',
     DISCOVERY_FAILED: 'AvaNevis could not look for this recording. Its files are kept. Try again.',
+    END_MISSING: 'More than 5 seconds are missing at the end, so nothing was saved yet. Needs attention in History says how much, and can save the rest.',
+    END_MISSING_CHANGED: 'What is missing is not the same any more, so nothing was saved. Read what is missing now, then choose again.',
     SCAN_IMPORT_FAILED: 'The audio is recovered and kept, but it is not in History yet. Refresh History to add it.',
   };
   const RECOVERY_FAILURE_TEXTS = [
@@ -82,18 +84,32 @@
     const which = start ? `recording started ${start}` : 'recording';
     let label = failed ? 'Retry' : 'Recover';
     let name = `${failed ? 'Retry recovering' : 'Recover'} ${which}`;
+    if (capture.missingEnd) {
+      label = SAVE_SHORT_LABEL;
+      name = `${SAVE_SHORT_LABEL} of the ${which}`;
+    }
     if (busy) {
       label = 'Recovering…';
       name = `Recovering ${which}`;
     }
-    return { captureName: capture.folderName, label, name, busy, disabled: recoveryBlocked && !busy };
+    return {
+      captureName: capture.folderName, acceptMissingEnd: capture.missingEnd?.key ?? null,
+      label, name, busy, disabled: recoveryBlocked && !busy,
+    };
   }
 
   function describeCapture(capture, state) {
     const { kind, folderName } = capture;
     const more = { facts: captureFacts(capture, state.formatBytes) };
     if (kind === 'recoverable') {
-      const failure = state.recoveringName === folderName ? null : state.failures.get(folderName) || capture.failure || null;
+      let failure = state.recoveringName === folderName ? null : state.failures.get(folderName) || capture.failure || null;
+      if (capture.missingEnd) {
+        // The row says itself what is missing.
+        if (failure?.code === 'END_MISSING') failure = null;
+        return row(kind, folderName, 'The end of an interrupted recording is missing',
+          `${describeMissingEnd(capture.missingEnd)} The raw files stay until the save has succeeded.`,
+          { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });
+      }
       return row(kind, folderName, 'A recording was cut off before it was saved',
         'It may not be in History yet. Recover saves its audio to History.',
         { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });

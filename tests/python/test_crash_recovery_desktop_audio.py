@@ -301,8 +301,7 @@ def test_a_desktop_track_whose_writer_failed_is_left_out_but_kept(tmp_path):
 
 def test_a_desktop_track_that_cannot_be_read_never_costs_the_microphone(tmp_path):
     session = crashed_capture(tmp_path, mic_seconds=10.0)
-    segment = session / "desktop_0000.pcm.part"
-    segment.write_bytes(segment.read_bytes()[: RATE * 8])
+    os.truncate(session / "desktop_0000.pcm.part", 0)
     assert_kept(tmp_path, session, recover_capture(tmp_path, session))
 
 

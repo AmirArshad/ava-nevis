@@ -289,12 +289,12 @@ def test_a_lost_end_at_another_sample_rate_is_as_long_as_it_was(tmp_path):
     assert seconds_with_sound(tmp_path / "meeting.opus") == pytest.approx(6, abs=0.11)
 
 
-def test_more_than_five_missing_seconds_still_fail_the_recovery(tmp_path):
+def test_more_than_five_missing_seconds_are_never_saved_without_asking(tmp_path):
     session = build_capture(tmp_path, 20 * 48000)
     cut_segment(session, "mic_0000.pcm.part", 5 * 48000 * 2 + 2)
     manifest = (session / MANIFEST_FILENAME).read_text(encoding="utf-8")
     result = recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)
-    assert "short of committed frames" in result["failed"][0]["message"]
+    assert result["failed"][0]["code"] == "END_MISSING"
     assert (session / "mic_0000.pcm.part").is_file()
     after = json.loads((session / MANIFEST_FILENAME).read_text(encoding="utf-8"))
     assert after["tracks"] == json.loads(manifest)["tracks"]

@@ -814,6 +814,7 @@ def _normalize_capture_tracks(
     settings: _FinalizeSettings,
     *,
     recovered: bool,
+    accepted_lost_frames: Dict[str, int],
 ) -> tuple[_FinalizeSettings, _NormalizedTracks]:
     """Write each track as 48 kHz stereo. The primary track takes the ``mic`` names.
 
@@ -833,6 +834,7 @@ def _normalize_capture_tracks(
         track_role=settings.primary_track_name,
         chunk_frames=settings.chunk_frames,
         recovered=recovered,
+        accepted_lost_frames=accepted_lost_frames.get(settings.primary_track_name, 0),
     )
     desk_frames = 0
     desk_path: Optional[Path] = None
@@ -848,14 +850,19 @@ def _normalize_capture_tracks(
                 track_role="desktop",
                 chunk_frames=settings.chunk_frames,
                 recovered=recovered,
+                accepted_lost_frames=accepted_lost_frames.get("desktop", 0),
             )
             desk_path = coordinator.session_dir / NORMALIZED_DESKTOP_NAME
         except (FinalizationError, OSError) as exc:
-            if not recovered or not has_primary or not track_is_unreadable(exc):
+            # Without a frame of the microphone there would be only silence to save.
+            if not recovered or not has_primary or not mic_frames or not track_is_unreadable(exc):
                 raise
             print(f"Recovering without desktop audio, the capture is kept: {exc}", file=sys.stderr)
             coordinator.write_mix_settings(includeDesktop=False, keepDesktopTrack=True)
             settings = replace(settings, include_desktop=False)
+
+    if not mic_frames and not desk_frames:
+        raise FinalizationError("No audio of this recording is left")
 
     mic_path = coordinator.session_dir / NORMALIZED_MIC_NAME
 
@@ -1209,6 +1216,7 @@ def finalize_capture(
     recovered: bool = False,
     promote_to_path: Optional[PathLike] = None,
     before_cleanup: Optional[Callable] = None,
+    accepted_lost_frames: Optional[Dict[str, int]] = None,
 ) -> FinalizationResult:
     """Finalize a capture session with bounded memory.
 
@@ -1220,6 +1228,9 @@ def finalize_capture(
     is marked complete and the capture session is deleted. Promotion failure
     retains the ``.capture`` session for retry. ``before_cleanup`` persists a
     durable recovery handoff after promotion and before manifest deletion.
+
+    ``accepted_lost_frames`` names, by track, how many missing frames at the end the person chose to do
+    without. Only a recovery passes it.
     """
     if chunk_frames <= 0:
         raise ValueError("chunk_frames must be positive")
@@ -1278,7 +1289,8 @@ def finalize_capture(
 
         _emit_progress(progress_callback, "audio_normalizing", "Normalizing audio...")
         run.start_clock()
-        settings, tracks = _normalize_capture_tracks(coordinator, settings, recovered=recovered)
+        settings, tracks = _normalize_capture_tracks(
+            coordinator, settings, recovered=recovered, accepted_lost_frames=accepted_lost_frames or {})
         aligned = _align_capture_tracks(
             settings,
             tracks,

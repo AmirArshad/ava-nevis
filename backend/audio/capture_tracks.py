@@ -206,44 +206,59 @@ def _full_segment_bytes(track: Dict[str, Any]) -> int:
     return DEFAULT_SEGMENT_BYTES // frame_bytes * frame_bytes
 
 
+def _last_segment_bytes(path: Path) -> int:
+    """The file of the last segment can be missing: a power cut can take a file that was just made."""
+    try:
+        return path.stat().st_size
+    except FileNotFoundError:
+        return 0
+
+
 def damaged_earlier_segment(session_dir: Path, track: Dict[str, Any]) -> Optional[str]:
-    """The first segment before the last one that is not full, or None.
+    """The first segment before the last one that is not full although audio follows it, or None.
 
     Every recorder since v0.5.0 fills a segment before it opens the next. What was recorded behind a
-    short one would move, and more audio in the last segment can hide that in the total.
+    short one would move, and more audio in the last segment can hide that in the total. When nothing
+    follows the short one, only the end of the track is missing.
     """
     full_segment = _full_segment_bytes(track)
-    for name in (track.get("segments") or [])[:-1]:
-        if (session_dir / name).stat().st_size != full_segment:
-            return name
-    return None
+    segments = track.get("segments") or []
+    short = None
+    for name in segments[:-1]:
+        size = (session_dir / name).stat().st_size
+        if size > full_segment or (short and size):
+            return short or name
+        if size < full_segment and short is None:
+            short = name
+    return short if short and _last_segment_bytes(session_dir / segments[-1]) else None
 
 
-def frames_without_lost_tail(session_dir: Path, track: Dict[str, Any]) -> Optional[int]:
-    """How many frames a track holds when only the end of its last segment is missing, else None.
+def lost_end_frames(session_dir: Path, track: Dict[str, Any]) -> Optional[int]:
+    """How many committed frames are missing at the end of a track. 0 for a whole one.
 
-    None also stands for a whole track, for more than a few missing seconds, and for any fault in an
-    earlier segment: the audio behind that one would move.
+    None when the track cannot be read: a fault in an earlier segment, behind which the audio would
+    move, or no file at all, which is what a discard that was cut off leaves.
     """
     committed = int(track.get("committedFrames") or 0)
     segments = track.get("segments") or []
-    if committed <= 0 or not segments:
-        return None
+    if committed <= 0:
+        return 0
     frame_bytes = frame_byte_size(int(track["channels"]), str(track["dtype"]))
     try:
-        if damaged_earlier_segment(session_dir, track):
+        if not segments or damaged_earlier_segment(session_dir, track):
             return None
-        try:
-            last_bytes = (session_dir / segments[-1]).stat().st_size
-        except FileNotFoundError:
-            last_bytes = 0
+        last = session_dir / segments[-1]
+        if len(segments) == 1 and not last.exists():
+            return None
+        sizes = [(session_dir / name).stat().st_size for name in segments[:-1]] + [_last_segment_bytes(last)]
     except OSError:
         return None
-    frames = (_full_segment_bytes(track) * (len(segments) - 1) + last_bytes) // frame_bytes
-    missing = committed - frames
-    if frames <= 0 or missing <= 0 or missing > _LOST_TAIL_LIMIT_S * int(track["sampleRate"]):
-        return None
-    return frames
+    return max(0, committed - sum(size // frame_bytes for size in sizes))
+
+
+def lost_end_needs_a_choice(track: Dict[str, Any], lost: int) -> bool:
+    """More than a few seconds are missing, or nothing is left. Then only the person can say to save it."""
+    return lost > _LOST_TAIL_LIMIT_S * int(track["sampleRate"]) or 0 < lost == int(track["committedFrames"])
 
 
 def _int16_frames_to_float(frames: np.ndarray) -> np.ndarray:
@@ -380,11 +395,13 @@ def _normalize_track_to_stereo_file(
     chunk_frames: int,
     target_rate: int = TARGET_RATE,
     recovered: bool = False,
+    accepted_lost_frames: int = 0,
 ) -> tuple[int, _TrackStats]:
     """Write a track as 48 kHz stereo. Returns the frames written and what the mix has to know of them.
 
-    A recovery accepts a track without its last seconds. The manifest keeps the count, so that a later
-    try still knows what the recording had.
+    A recovery accepts a track without its last seconds, and without the ``accepted_lost_frames`` that the
+    person chose to do without. The manifest keeps the count, so that a later try still knows what the
+    recording had.
     """
     sample_rate = int(track["sampleRate"])
     channels = int(track["channels"])
@@ -411,11 +428,11 @@ def _normalize_track_to_stereo_file(
     damaged = damaged_earlier_segment(session_dir, track)
     if damaged:
         raise FinalizationError(f"A segment inside the {track_role} track has the wrong size: {damaged}")
-    on_disk = frames_without_lost_tail(session_dir, track) if recovered else None
-    if on_disk is None:
-        on_disk = committed
-    else:
-        lost = committed - on_disk
+    lost = lost_end_frames(session_dir, track) if recovered else 0
+    if not lost or (lost_end_needs_a_choice(track, lost) and lost > accepted_lost_frames):
+        lost = 0  # The track is whole, or reading it fails below.
+    on_disk = committed - lost
+    if lost:
         stats.lost_end_frames = round(lost * target_rate / sample_rate)
         print(f"Recovering without {lost / sample_rate:.3f} s missing at the end of the {track_role} track",
               file=sys.stderr)

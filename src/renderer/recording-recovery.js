@@ -26,6 +26,10 @@ let recoveryQueryNeedsRefresh = false;
 let recoveryPromptClaimHeld = false;
 let recoveryFocusRestoreEl = null;
 let recoveryActionBusy = false;
+/** What the question on the screen offers to save without its end. The state can change behind it. */
+let recoveryPromptOffer = null;
+/** The same for the banner. */
+let recoveryBannerOffer = null;
 /** Another question was open when this one was due. */
 let recoveryQuestionWaits = false;
 
@@ -38,6 +42,7 @@ function updateRecordingRecoveryBanner() {
   const view = getRecoveryBannerView(
     recoveryState, recordingState, formatBytes, window.attentionHelpers.describeRecoveryFailure,
   );
+  recoveryBannerOffer = view.offer ?? null;
   recoveryBannerEl.hidden = !view.visible || doesHistoryAttentionShowRecovery();
   recoveryBannerEl.classList.remove('available', 'recovering', 'error');
   if (view.modifier) {
@@ -107,6 +112,7 @@ function openRecoveryPrompt(view) {
     return;
   }
   recoveryPromptOpen = true;
+  recoveryPromptOffer = view.offer;
   recoveryFocusRestoreEl = document.activeElement;
   if (recoveryModalTitle) recoveryModalTitle.textContent = view.title || '';
   if (recoveryModalBody) recoveryModalBody.textContent = view.body || '';
@@ -235,8 +241,11 @@ function tellRefusedRecovery(result) {
   showAppToast(message, 'error', undefined, { details });
 }
 
-/** Recovers the recording of one capture folder, or without a name all of them. Returns what main says, or null. */
-async function handleRecoverRecordingAction(captureName = null) {
+/**
+ * Recovers the recording of one capture folder, or without a name all of them. Returns what main says, or null.
+ * `acceptMissingEnd` is the key of the missing end that the person was told and saves the recording without.
+ */
+async function handleRecoverRecordingAction(captureName = null, acceptMissingEnd = null) {
   if (recoveryActionBusy || recordingState !== 'idle') {
     return null;
   }
@@ -249,7 +258,8 @@ async function handleRecoverRecordingAction(captureName = null) {
     closeRecoveryPrompt();
   }
   try {
-    result = await window.electronAPI.recoverRecording(captureName === null ? undefined : { captureName });
+    result = await window.electronAPI.recoverRecording(captureName === null ? undefined
+      : { captureName, ...(acceptMissingEnd === null ? {} : { acceptMissingEnd }) });
     if (result && result.success === false) {
       const message = result.message || result.code || 'Recovery could not start.';
       console.warn('Recover recording refused:', message);
@@ -283,6 +293,11 @@ async function handleRecoverRecordingAction(captureName = null) {
   return result;
 }
 
+/** Recovers all, or saves the one recording that was offered without its end. */
+function recoverAsOffered(offer) {
+  return offer ? recoverFromAttention(offer.captureName, offer.acceptMissingEnd) : handleRecoverRecordingAction();
+}
+
 async function handleDeferRecordingRecoveryAction() {
   if (recoveryActionBusy) {
     return;
@@ -311,13 +326,13 @@ function setupRecordingRecoveryUi() {
   setupRecordingRecoveryUi._bound = true;
 
   recoveryBannerPrimary?.addEventListener('click', () => {
-    void handleRecoverRecordingAction();
+    void recoverAsOffered(recoveryBannerOffer);
   });
   recoveryBannerSecondary?.addEventListener('click', () => {
     void handleDeferRecordingRecoveryAction();
   });
   recoveryModalNowBtn?.addEventListener('click', () => {
-    void handleRecoverRecordingAction();
+    void recoverAsOffered(recoveryPromptOffer);
   });
   recoveryModalLaterBtn?.addEventListener('click', () => {
     void handleDeferRecordingRecoveryAction();

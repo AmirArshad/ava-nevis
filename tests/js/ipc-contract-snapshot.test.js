@@ -364,7 +364,7 @@ test('renderer retry entry points send saved-request retries only (H-2)', () => 
   assert.match(setupProgress, /'install', 'repair', 'validate'/);
   assert.match(resume, /resumePendingTranscriptions\(\)/);
   assert.doesNotMatch(resume, /snapshotTranscriptionSelection|languageSelect|modelSelect/);
-  assert.match(recovery, /recoverRecording\(captureName === null \? undefined : \{ captureName \}\)/);
+  assert.match(recovery, /recoverRecording\(captureName === null \? undefined\s+: \{ captureName, /);
   assert.doesNotMatch(recovery, /transcriptionEngineStatus|activeTranscriptionEngine/);
 
   assert.match(indexSource, /id="transcription-settings"/);

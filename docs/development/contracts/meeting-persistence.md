@@ -68,7 +68,7 @@ recently-deleted/
 | Field | What it holds |
 |---|---|
 | `folderUnreadable` | the folder or the list could not be read; then nothing else is said. No folder at all in a new profile is no fault |
-| `captures` | per capture folder a `kind`: `recoverable`, `unreadable` with the reason, `no-manifest`, or `desktop-kept` (the recording was saved without its desktop audio) |
+| `captures` | per capture folder a `kind`: `recoverable` (with `missingEnd` when it needs a choice, see `ipc.md`), `unreadable` with the reason, `no-manifest`, or `desktop-kept` (the recording was saved without its desktop audio) |
 | `damagedList` | whether the present list is damaged, and its copies `meetings.corrupt.*.json`, `recent` for 7 days, with the number of recordings in them up to 50 MiB |
 | `missingAudio` | recordings whose audio file is certainly not in the folder. A path outside the folder, or one that cannot be looked at, is not called missing |
 | `keptInDoubt` | number and size of leftovers of a delete that no scan will remove |
