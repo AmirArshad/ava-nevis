@@ -1272,11 +1272,17 @@
   color: var(--text-primary);
 }
 
+/* Stays in view while a window too low for the whole choice scrolls. */
 .chat-scope-popover-actions {
+  position: sticky;
+  bottom: -12px;
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+  margin: -10px -12px -12px;
+  padding: 10px 12px 12px;
+  background: var(--surface-2);
 }
 
 @media (max-width: 900px) {
