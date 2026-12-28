@@ -447,7 +447,8 @@
       const meetingIds = Array.isArray(currentScope?.meetingIds)
         ? currentScope.meetingIds.map((id) => String(id || '').trim()).filter(Boolean)
         : [];
-      const keepSelected = currentScope?.type === 'selected_meetings' && meetingIds.length > 0;
+      // An empty choice stays one: only "Search all recordings" widens it.
+      const keepSelected = currentScope?.type === 'selected_meetings';
       return {
         type: keepSelected ? 'selected_meetings' : 'all',
         meetingIds: keepSelected ? meetingIds : [],

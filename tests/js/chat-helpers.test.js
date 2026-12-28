@@ -347,7 +347,7 @@ test('shouldShowChatProgressBanner and resolveNoticeActionScope handle post-stre
 
   assert.deepEqual(
     resolveNoticeActionScope('reset_filters', { type: 'selected_meetings', meetingIds: [], dateFrom: '2026-09-01', dateTo: '2026-09-30', tags: ['call'] }),
-    { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] },
+    { type: 'selected_meetings', meetingIds: [], dateFrom: null, dateTo: null, tags: [] },
   );
   assert.deepEqual(
     resolveNoticeActionScope('reset_filters', { type: 'selected_meetings', meetingIds: ['m1'], dateFrom: '2026-09-01', tags: ['meeting'] }),
