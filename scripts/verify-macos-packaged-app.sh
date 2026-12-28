@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Smoke-check a packaged macOS app directory build (dist/mac-arm64/AvaNevis.app).
 # Safe to run without an Apple Developer account (ad-hoc signed builds).
+# --ticket-on-dmg: the app lies in the DMG and has no ticket of its own. Only verify-macos-installer.sh says so, after
+# it has checked the ticket of the DMG and that this is the app that got its ticket.
 set -euo pipefail
 
 APP_PATH="${1:-dist/mac-arm64/AvaNevis.app}"
@@ -239,7 +241,9 @@ NODE
 codesign --verify --deep --strict --verbose=2 "$APP_PATH"
 
 if [[ "$IS_DEV_ID_SIGNED" == "1" ]]; then
-  if [[ "$REQUIRE_SIGNED_RAW" == "1" || "$REQUIRE_SIGNED_RAW" == "true" ]] \
+  if [[ "${2:-}" == "--ticket-on-dmg" ]]; then
+    spctl --assess --type execute --verbose=4 "$APP_PATH"
+  elif [[ "$REQUIRE_SIGNED_RAW" == "1" || "$REQUIRE_SIGNED_RAW" == "true" ]] \
     || [[ -n "${APPLE_ID:-}${APPLE_API_KEY:-}${APPLE_KEYCHAIN_PROFILE:-}" ]] \
     || xcrun stapler validate "$APP_PATH" >/dev/null 2>&1; then
     xcrun stapler validate "$APP_PATH"

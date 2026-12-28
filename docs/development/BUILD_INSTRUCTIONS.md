@@ -101,7 +101,7 @@ Output: `dist/win-unpacked/` - can run directly for testing
 npm run build:mac
 ```
 
-Output: `dist/AvaNevis-Setup-<version>.dmg` and `dist/AvaNevis-Setup-<version>.zip` (plus `latest-mac.yml` and `*.blockmap`)
+Output: `dist/AvaNevis-Setup-<version>.dmg` and `dist/AvaNevis-Setup-<version>.zip` (plus `latest-mac.yml` and `*.blockmap`). With a certificate and notarization credentials, run `bash scripts/notarize-macos-dmg.sh` next; until then the files wait in `dist/not-notarized/`.
 
 ### macOS unpacked build (for testing)
 
@@ -304,7 +304,7 @@ Checks arm64 ffmpeg, `libopus` encode, `audiocapture-helper` and `speakrs-cli` i
 
 - Uses ad-hoc signing (`identity: "-"`) for cert-less local/PR builds when `AVANEVIS_REQUIRE_SIGNED_RELEASE` is unset/`0`.
 - Fails closed if `identity: "-"` is invoked directly alongside signing env vars (`CSC_LINK`, `CSC_NAME`, `CSC_KEY_PASSWORD`, `APPLE_TEAM_ID`, `APPLEID`, `APPLE_API_KEY`) unless managed by `--preflight`/`--run` or acknowledged with `AVANEVIS_ALLOW_ADHOC_MAC_SIGNING=1`.
-- Dynamically injects `-c.forceCodeSigning=true`, `-c.mac.gatekeeperAssess=true`, `-c.mac.identity=...`, and `-c.mac.notarize=true` when Developer ID + notarization credentials are set (`build/mac-sign.js` signs with `@electron/osx-sign`, refreshes `speakrs-integrity.json`, and re-seals only outer `.app` without `--deep` before notarization).
+- Injects `-c.forceCodeSigning=true`, `-c.mac.identity=...` and `-c.mac.notarize=false` when a Developer ID certificate is set (`build/mac-sign.js` signs with `@electron/osx-sign`, refreshes `speakrs-integrity.json`, and re-seals only outer `.app` without `--deep`). With notarization credentials the build is not finished yet: its files wait in `dist/not-notarized/` until `bash scripts/notarize-macos-dmg.sh` has run.
 - Rejects ad-hoc builds (`AVANEVIS_REQUIRE_SIGNED_RELEASE=1`) unless both Developer ID signing and Apple notarization credentials are present.
 
 On Windows, `npm run build` / `build:dir` runs `scripts/check-win-signing-config.js --preflight` / `--run` (`build/after-pack.js` refreshes `resources/bin/speakrs-integrity.json` after `extraResources` Authenticode signing so Speakrs raw-byte checks pass).
@@ -326,8 +326,8 @@ To enable signed/notarized CI builds in `.github/workflows/build-release.yml`, c
 
 Verification scripts:
 
-- `bash scripts/notarize-macos-dmg.sh` — signs DMG with `--timestamp` (when cert is available), submits to `xcrun notarytool submit` (with upload retries), polls `xcrun notarytool info` with transient-network retry handling, staples with retry, and validates.
-- `bash scripts/verify-macos-packaged-app.sh` and `bash scripts/verify-macos-installer.sh` — verify `codesign --verify --deep --strict`, Developer ID `Authority`, `xcrun stapler validate`, and `spctl --assess` when Developer ID signed or `AVANEVIS_REQUIRE_SIGNED_RELEASE=1`.
+- `bash scripts/notarize-macos-dmg.sh` — signs DMG with `--timestamp` (when cert is available), submits to `xcrun notarytool submit` (with upload retries), polls `xcrun notarytool info` with transient-network retry handling, and staples the DMG and the app with retry. Then it makes the update ZIP again with the stapled app and moves the files to `dist/`. Apple gets only the DMG.
+- `bash scripts/verify-macos-packaged-app.sh` and `bash scripts/verify-macos-installer.sh` — verify `codesign --verify --deep --strict`, Developer ID `Authority`, `xcrun stapler validate`, and `spctl --assess` for the app, the DMG, the app in it and the app in the update ZIP when Developer ID signed or `AVANEVIS_REQUIRE_SIGNED_RELEASE=1`.
 - `./scripts/verify-windows-installer.ps1 -SignaturesOnly` — validates `Get-AuthenticodeSignature` (`Valid` + RFC 3161 `TimeStamperCertificate`) on `AvaNevis-Setup-<ver>.exe`, `dist/win-unpacked/AvaNevis.exe`, and `resources/bin/speakrs-cli.exe`.
 
 ## Next Steps
@@ -338,4 +338,4 @@ After building the installer:
 2. Verify packaged resources match the current platform/runtime inputs
 3. Set up or verify CI/CD release automation
 
-For Apple ID notarization, create a notarytool Keychain profile interactively with `xcrun notarytool store-credentials` (omit the password argument so it prompts securely), then set `APPLE_KEYCHAIN_PROFILE` and optionally `APPLE_KEYCHAIN`. Raw `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` credentials are rejected unless a complete API credential set or profile is selected. Complete API credentials take precedence over a profile for both app and DMG. Hosted CI requires App Store Connect API credentials: set the `APPLE_API_KEY` secret to the full `.p8` file contents, and set `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` secrets. The workflow writes the key to a private temporary file and removes it after verification. Existing Apple ID CI configurations must migrate to these API secrets; a hosted runner does not retain Keychain profiles. On a runner with a preconfigured profile, set the `APPLE_KEYCHAIN_PROFILE` repository variable and optionally `APPLE_KEYCHAIN`. Build hosts need Python 3.14 with `tarfile.data_filter` available (`py -3.14` on Windows); the repo-local `.venv` is preferred.
+For Apple ID notarization, create a notarytool Keychain profile interactively with `xcrun notarytool store-credentials` (omit the password argument so it prompts securely), then set `APPLE_KEYCHAIN_PROFILE` and optionally `APPLE_KEYCHAIN`. Raw `APPLE_ID` / `APPLE_APP_SPECIFIC_PASSWORD` credentials are rejected unless a complete API credential set or profile is selected. Complete API credentials take precedence over a profile. Hosted CI requires App Store Connect API credentials: set the `APPLE_API_KEY` secret to the full `.p8` file contents, and set `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` secrets. The workflow writes the key to a private temporary file and removes it after verification. Existing Apple ID CI configurations must migrate to these API secrets; a hosted runner does not retain Keychain profiles. On a runner with a preconfigured profile, set the `APPLE_KEYCHAIN_PROFILE` repository variable and optionally `APPLE_KEYCHAIN`. Build hosts need Python 3.14 with `tarfile.data_filter` available (`py -3.14` on Windows); the repo-local `.venv` is preferred.

@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
+# Sends the DMG to Apple, the only request for a release. The accepted DMG and the app in dist/ get their tickets, and
+# the ZIP for automatic updates is made again with that app. Only then do the files stand in dist/ under their names.
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
 REQUIRE_SIGNED="${AVANEVIS_REQUIRE_SIGNED_RELEASE:-0}"
-DMG_PATH="${1:-}"
+APP_PATH="$DIST_DIR/mac-arm64/AvaNevis.app"
+# A signed build leaves its files here (scripts/notarize-macos-files.js).
+WAITING_DIR="$DIST_DIR/not-notarized"
+RELEASE_DIR="$DIST_DIR"
+if [[ -d "$WAITING_DIR" ]]; then RELEASE_DIR="$WAITING_DIR"; fi
 
 require_signed_enabled() {
   local normalized
@@ -12,31 +18,22 @@ require_signed_enabled() {
   [[ "$normalized" == "1" || "$normalized" == "true" ]]
 }
 
-if [[ -z "$DMG_PATH" ]]; then
-  DMG_CANDIDATES=()
-  shopt -s nullglob
-  for candidate in "$DIST_DIR"/AvaNevis-*.dmg; do
-    if [[ "$candidate" != *.blockmap ]]; then
-      DMG_CANDIDATES+=("$candidate")
-    fi
-  done
-  shopt -u nullglob
+DMG_CANDIDATES=()
+shopt -s nullglob
+for candidate in "$RELEASE_DIR"/AvaNevis-*.dmg; do
+  DMG_CANDIDATES+=("$candidate")
+done
+shopt -u nullglob
 
-  if [[ "${#DMG_CANDIDATES[@]}" -eq 0 ]]; then
-    echo "ERROR: No packaged macOS DMG found under $DIST_DIR." >&2
-    exit 1
-  elif [[ "${#DMG_CANDIDATES[@]}" -gt 1 ]]; then
-    echo "ERROR: Expected 1 packaged macOS DMG under $DIST_DIR, found ${#DMG_CANDIDATES[@]}." >&2
-    printf '  %s\n' "${DMG_CANDIDATES[@]}" >&2
-    exit 1
-  fi
-  DMG_PATH="${DMG_CANDIDATES[0]}"
-fi
-
-if [[ ! -f "$DMG_PATH" ]]; then
-  echo "ERROR: macOS DMG does not exist: $DMG_PATH" >&2
+if [[ "${#DMG_CANDIDATES[@]}" -eq 0 ]]; then
+  echo "ERROR: No packaged macOS DMG found under $RELEASE_DIR." >&2
+  exit 1
+elif [[ "${#DMG_CANDIDATES[@]}" -gt 1 ]]; then
+  echo "ERROR: Expected 1 packaged macOS DMG under $RELEASE_DIR, found ${#DMG_CANDIDATES[@]}." >&2
+  printf '  %s\n' "${DMG_CANDIDATES[@]}" >&2
   exit 1
 fi
+DMG_PATH="${DMG_CANDIDATES[0]}"
 
 AUTH_ARGS=()
 if [[ -n "${APPLE_API_KEY:-}" && -n "${APPLE_API_KEY_ID:-}" && -n "${APPLE_API_ISSUER:-}" ]]; then
@@ -59,8 +56,17 @@ if [[ "${#AUTH_ARGS[@]}" -eq 0 ]]; then
     echo "ERROR: AVANEVIS_REQUIRE_SIGNED_RELEASE=1 requires Apple notarization credentials for $DMG_PATH." >&2
     exit 1
   fi
+  if [[ "$RELEASE_DIR" == "$WAITING_DIR" ]]; then
+    echo "ERROR: $DMG_PATH waits for Apple's check, but no notarization credentials are set." >&2
+    exit 1
+  fi
   echo "Skipping macOS DMG notarization and stapling (no notarization credentials configured)."
   exit 0
+fi
+
+if [[ ! -d "$APP_PATH" ]]; then
+  echo "ERROR: The app of this DMG is missing: $APP_PATH" >&2
+  exit 1
 fi
 
 # Ensure the DMG itself carries a timestamped Developer ID signature before notarization.
@@ -238,11 +244,11 @@ submit_and_wait_notarization() {
 }
 
 staple_with_retry() {
-  local target_dmg="$1"
+  local target="$1"
   local attempt=1
   local max_attempts=3
   while [[ "$attempt" -le "$max_attempts" ]]; do
-    if xcrun stapler staple "$target_dmg"; then
+    if xcrun stapler staple "$target"; then
       return 0
     fi
     echo "WARNING: stapler staple attempt ${attempt}/${max_attempts} failed; retrying..." >&2
@@ -251,7 +257,7 @@ staple_with_retry() {
     fi
     attempt=$((attempt + 1))
   done
-  echo "ERROR: Failed to staple notarization ticket to $target_dmg after ${max_attempts} attempts." >&2
+  echo "ERROR: Failed to staple notarization ticket to $target after ${max_attempts} attempts." >&2
   exit 1
 }
 
@@ -264,18 +270,12 @@ echo "Stapling notarization ticket to DMG: $DMG_PATH"
 staple_with_retry "$DMG_PATH"
 xcrun stapler validate "$DMG_PATH"
 
-echo "Refreshing macOS DMG differential blockmap and latest-mac.yml metadata..."
-node - "$ROOT_DIR" "$DMG_PATH" "$DIST_DIR" <<'NODE'
-const path = require('node:path');
-const [rootDir, dmgPath, distDir] = process.argv.slice(2);
-const { refreshMacDmgUpdateMetadata } = require(path.join(rootDir, 'scripts', 'check-mac-signing-identity.js'));
-refreshMacDmgUpdateMetadata({
-  dmgPath,
-  latestMacYmlPath: path.join(distDir, 'latest-mac.yml'),
-}).catch((err) => {
-  console.error(err && err.stack ? err.stack : String(err));
-  process.exit(1);
-});
-NODE
+# Apple's answer for the DMG must hold for the app in it too. If it does not, this fails and so does the build.
+echo "Stapling the ticket of the DMG's app to the app itself: $APP_PATH"
+staple_with_retry "$APP_PATH"
+xcrun stapler validate "$APP_PATH"
+echo "Apple's ticket for the DMG covers the app."
 
-echo "macOS DMG signed, notarized, and stapled: $DMG_PATH"
+node "$ROOT_DIR/scripts/notarize-macos-files.js" "$DIST_DIR" "$APP_PATH" "$DMG_PATH"
+
+echo "macOS release notarized once: $DIST_DIR/$(basename "$DMG_PATH"), and the update ZIP with the stapled app"

@@ -256,6 +256,8 @@ jobs:
           ${{ matrix.build-script }}
         timeout-minutes: 75
 
+      # The only request to Apple. A signed build leaves its files in dist/not-notarized/, and this step moves them to
+      # dist/ when it is done, so a failure leaves nothing to upload.
       - name: Notarize and staple macOS DMG
         if: matrix.os == 'macOS'
         env:
@@ -268,7 +270,8 @@ jobs:
           APPLE_KEYCHAIN_PROFILE: ${{ vars.APPLE_KEYCHAIN_PROFILE }}
           APPLE_KEYCHAIN: ${{ vars.APPLE_KEYCHAIN }}
         run: bash scripts/notarize-macos-dmg.sh
-        timeout-minutes: 30
+        # Up to 30 minutes for Apple's answer, then the ZIP.
+        timeout-minutes: 45
 
       - name: Build installers (Linux)
         if: matrix.os == 'Linux'
@@ -320,6 +323,8 @@ jobs:
 
       - name: Verify packaged macOS installer
         if: matrix.os == 'macOS'
+        env:
+          APPLE_KEYCHAIN_PROFILE: ${{ vars.APPLE_KEYCHAIN_PROFILE }}
         run: bash scripts/verify-macos-installer.sh
 
       - name: Verify packaged Linux artifacts

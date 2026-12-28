@@ -50,4 +50,26 @@ function assertUpdateMetadata(distDir, metadataName, installerPath) {
   return metadataPath;
 }
 
-module.exports = { assertUpdateMetadata };
+/**
+ * Writes the size and SHA-512 of a file that was made again into its entry, and into the older fields at the top
+ * when they name it. Everything else stays. Returns false when the update file does not list it.
+ */
+function setUpdateEntry(metadataPath, fileName, { sha512, size, blockMapSize }) {
+  const parsed = yaml.load(fs.readFileSync(metadataPath, 'utf8'));
+  const named = (value) => path.basename(String(value || '')) === fileName;
+  const entries = (Array.isArray(parsed?.files) ? parsed.files : []).filter((entry) => named(entry?.url));
+  for (const entry of entries) {
+    Object.assign(entry, { sha512, size });
+    // Only a block map inside the file itself has a size here.
+    if (blockMapSize === undefined) delete entry.blockMapSize;
+    else entry.blockMapSize = blockMapSize;
+  }
+  const isTop = named(parsed?.path);
+  if (isTop) parsed.sha512 = sha512;
+  if (entries.length === 0 && !isTop) return false;
+  fs.writeFileSync(`${metadataPath}.new`, yaml.dump(parsed, { lineWidth: -1, noRefs: true }), 'utf8');
+  fs.renameSync(`${metadataPath}.new`, metadataPath);
+  return true;
+}
+
+module.exports = { assertUpdateMetadata, setUpdateEntry };

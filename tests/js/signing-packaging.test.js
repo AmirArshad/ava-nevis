@@ -446,10 +446,9 @@ test('evaluateMacSigningIdentity managed override supports ad-hoc dev, Developer
   assert.equal(signedWithAppleId.mode, 'developer-id-notarize');
   assert.deepEqual(signedWithAppleId.builderArgs, [
     '-c.forceCodeSigning=true',
-    '-c.mac.gatekeeperAssess=true',
     '-c.mac.identity=',
-    '-c.mac.notarize=true',
-  ]);
+    '-c.mac.notarize=false',
+  ], 'Apple gets the DMG, not the app');
 
   const signedWithNameAndApiKey = evaluateMacSigningIdentity({
     identity: AD_HOC_IDENTITY,
@@ -539,7 +538,7 @@ test('package.json, release workflow, and platform verifiers wire signing and no
   assert.match(RELEASE_WORKFLOW, /APPLE_API_KEY=\$key_path/);
   assert.match(RELEASE_WORKFLOW, /if: always\(\) && matrix\.os == 'macOS'/);
   assert.match(RELEASE_WORKFLOW, /rm -f "\$RUNNER_TEMP\/avanevis-notary-key\.p8"/);
-  assert.equal((RELEASE_WORKFLOW.match(/APPLE_KEYCHAIN_PROFILE: \${{ vars\.APPLE_KEYCHAIN_PROFILE }}/g) || []).length, 3);
+  assert.equal((RELEASE_WORKFLOW.match(/APPLE_KEYCHAIN_PROFILE: \${{ vars\.APPLE_KEYCHAIN_PROFILE }}/g) || []).length, 4);
   assert.match(RELEASE_WORKFLOW, /bash scripts\/verify-macos-installer\.sh/);
   assert.match(RELEASE_WORKFLOW, /verify-windows-installer\.ps1 -SignaturesOnly/);
 
@@ -619,12 +618,10 @@ test('signing environment helpers strip empty-string GitHub Actions secrets whil
   assert.equal(winPreserved.WIN_CSC_KEY_PASSWORD, 'secret');
 });
 
-test('notarize-macos-dmg.sh submits without fragile --wait, polls notarytool info with retries, and retries stapling', () => {
+test('notarize-macos-dmg.sh submits without fragile --wait, polls notarytool info with retries', () => {
   const notarizeScript = fs.readFileSync(path.join(ROOT, 'scripts', 'notarize-macos-dmg.sh'), 'utf8');
   assert.match(notarizeScript, /xcrun notarytool submit "\$target_dmg" "\$\{AUTH_ARGS\[@\]\}" --output-format json/);
   assert.doesNotMatch(notarizeScript, /xcrun notarytool submit[^\n]*--wait/);
   assert.match(notarizeScript, /xcrun notarytool info "\$submission_id" "\$\{AUTH_ARGS\[@\]\}" --output-format json/);
   assert.match(notarizeScript, /xcrun notarytool log "\$submission_id" "\$\{AUTH_ARGS\[@\]\}"/);
-  assert.match(notarizeScript, /staple_with_retry "\$DMG_PATH"/);
-  assert.match(notarizeScript, /xcrun stapler validate "\$DMG_PATH"/);
 });

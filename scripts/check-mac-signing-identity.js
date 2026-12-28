@@ -18,8 +18,8 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
-const yaml = require('js-yaml');
-const { assertUpdateMetadata } = require('./lib/update-metadata');
+const { assertUpdateMetadata, setUpdateEntry } = require('./lib/update-metadata');
+const { setAsideUntilNotarized } = require('./notarize-macos-files');
 
 const AD_HOC_IDENTITY = '-';
 
@@ -66,9 +66,10 @@ function evaluateNotarizationCredentials(env = {}) {
  * @param {string|undefined} params.identity - build.mac.identity from package.json
  * @param {Record<string, string|undefined>} params.env
  * @param {boolean} [params.allowManagedOverride=false] - true when invoked via build:mac preflight/--run
+ * @param {boolean} [params.appOnly=false] - true for a build without a DMG (build:mac:dir)
  * @returns {{ ok: boolean, reason: string|null, credentials: string[], mode: string, builderArgs: string[] }}
  */
-function evaluateMacSigningIdentity({ identity, env = {}, allowManagedOverride = false }) {
+function evaluateMacSigningIdentity({ identity, env = {}, allowManagedOverride = false, appOnly = false }) {
   const credentials = SIGNING_CREDENTIAL_ENV_KEYS.filter(
     (key) => typeof env[key] === 'string' && env[key].trim() !== '',
   );
@@ -158,9 +159,9 @@ function evaluateMacSigningIdentity({ identity, env = {}, allowManagedOverride =
     const identityOverride = nonEmpty(env.CSC_NAME);
     const builderArgs = [
       '-c.forceCodeSigning=true',
-      '-c.mac.gatekeeperAssess=true',
       `-c.mac.identity=${identityOverride}`,
-      `-c.mac.notarize=${notaryCheck.configured ? 'true' : 'false'}`,
+      // Apple gets the DMG once, with the app in it, from scripts/notarize-macos-dmg.sh. Only a build without a DMG sends the app.
+      `-c.mac.notarize=${notaryCheck.configured && appOnly ? 'true' : 'false'}`,
     ];
 
     return {
@@ -300,10 +301,12 @@ function main() {
 
   const pkg = require('../package.json');
   const identity = pkg.build && pkg.build.mac ? pkg.build.mac.identity : undefined;
+  const appOnly = passthroughArgs.includes('--dir');
   const result = evaluateMacSigningIdentity({
     identity,
     env: process.env,
     allowManagedOverride: preflightMode || runMode,
+    appOnly,
   });
 
   if (!result.ok) {
@@ -329,10 +332,16 @@ function main() {
     env: builderEnv,
   });
   if (child.status === 0 && result.mode.startsWith('developer-id')) {
-    const unsigned = appsWithoutDeveloperId(path.join(__dirname, '..', 'dist'));
+    const distDir = path.join(__dirname, '..', 'dist');
+    const unsigned = appsWithoutDeveloperId(distDir);
     if (unsigned.length > 0) {
       console.error(`\nERROR: A signing certificate is configured, but this has no Developer ID signature: ${unsigned.join(', ')}\n`);
       process.exit(1);
+    }
+    if (result.mode === 'developer-id-notarize' && !appOnly) {
+      const waitingDir = setAsideUntilNotarized(distDir);
+      console.log(`\nNOT FINISHED: Apple has not checked this build yet. Its DMG and ZIP wait in ${path.relative(process.cwd(), waitingDir)}.`);
+      console.log('Next: bash scripts/notarize-macos-dmg.sh\n');
     }
   }
   process.exit(child.status === null ? 1 : child.status);
@@ -353,31 +362,8 @@ async function refreshMacDmgUpdateMetadata({ dmgPath, latestMacYmlPath } = {}) {
   const { buildBlockMap } = require('app-builder-lib/out/targets/blockmap/blockmap');
   const blockmapPath = `${dmgPath}.blockmap`;
   const blockmapInfo = await buildBlockMap(dmgPath, 'gzip', blockmapPath);
-  const dmgBasename = path.basename(dmgPath);
-  let updatedYml = false;
-
-  if (latestMacYmlPath && fs.existsSync(latestMacYmlPath)) {
-    const parsed = yaml.load(fs.readFileSync(latestMacYmlPath, 'utf8'));
-    if (parsed && typeof parsed === 'object') {
-      if (Array.isArray(parsed.files)) {
-        for (const entry of parsed.files) {
-          if (entry && path.basename(String(entry.url || '')) === dmgBasename) {
-            entry.sha512 = blockmapInfo.sha512;
-            entry.size = blockmapInfo.size;
-            updatedYml = true;
-          }
-        }
-      }
-      if (parsed.path && path.basename(String(parsed.path)) === dmgBasename) {
-        parsed.sha512 = blockmapInfo.sha512;
-        updatedYml = true;
-      }
-      if (updatedYml) {
-        const serialized = yaml.dump(parsed, { lineWidth: -1, noRefs: true });
-        fs.writeFileSync(latestMacYmlPath, serialized, 'utf8');
-      }
-    }
-  }
+  const updatedYml = Boolean(latestMacYmlPath) && fs.existsSync(latestMacYmlPath)
+    && setUpdateEntry(latestMacYmlPath, path.basename(dmgPath), blockmapInfo);
 
   return {
     blockmapPath,

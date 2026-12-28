@@ -802,6 +802,20 @@ test('the Windows package is checked after the build and before anything uses it
   }
 });
 
+test('the macOS files are uploaded only after Apple has answered and every check has passed', () => {
+  const job = release.jobs['build-installer'];
+  const order = ['Build installer (macOS)', 'Notarize and staple macOS DMG', 'Verify packaged macOS app smoke checks',
+    'Verify packaged macOS installer', 'Upload installer artifacts'];
+  const places = order.map((name) => job.steps.indexOf(getStep(job, name)));
+  assert.deepEqual(places, places.toSorted((a, b) => a - b));
+  // Either key could let the job go on after a failure.
+  for (const name of order) {
+    const step = getStep(job, name);
+    assert.equal('continue-on-error' in step, false, name);
+    assert.equal(step.if, name === order.at(-1) ? undefined : "matrix.os == 'macOS'", name);
+  }
+});
+
 test('installers of a manual run stay long enough to try them on several computers', () => {
   const days = getStep(release.jobs['build-installer'], 'Upload installer artifacts').with['retention-days'];
   assert.equal(evaluateWorkflowText(days, { github: { event_name: 'workflow_dispatch' } }), '14');
