@@ -444,6 +444,9 @@
       return { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
     }
     if (actionId === 'reset_filters') {
+      if (currentScope?.type === 'none') {
+        return { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
+      }
       const meetingIds = Array.isArray(currentScope?.meetingIds)
         ? currentScope.meetingIds.map((id) => String(id || '').trim()).filter(Boolean)
         : [];

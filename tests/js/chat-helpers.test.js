@@ -354,6 +354,10 @@ test('shouldShowChatProgressBanner and resolveNoticeActionScope handle post-stre
     { type: 'selected_meetings', meetingIds: ['m1'], dateFrom: null, dateTo: null, tags: [] },
   );
   assert.deepEqual(
+    resolveNoticeActionScope('reset_filters', { type: 'none', meetingIds: [], dateFrom: '2026-09-01', tags: ['call'] }),
+    { type: 'none', meetingIds: [], dateFrom: null, dateTo: null, tags: [] },
+  );
+  assert.deepEqual(
     resolveNoticeActionScope('search_all', { type: 'selected_meetings', meetingIds: ['m1'], tags: ['call'] }),
     { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] },
   );

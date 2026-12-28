@@ -977,7 +977,7 @@ function setupChatScopeListeners() {
   });
 
   document.getElementById('chat-scope-clear-btn')?.addEventListener('click', () => {
-    chatState.scopeDraft = { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
+    chatState.scopeDraft = resolveNoticeActionScope('reset_filters', chatState.scopeDraft);
     chatState.scopeFilter = '';
     chatState.showAllScopeTags = false;
     const filterEl = document.getElementById('chat-scope-meeting-filter');

@@ -307,6 +307,50 @@ test('the source picker changes its draft and hands over one scope', async () =>
   assert.deepEqual(fire('chat-scope-apply-btn'), [['applyChatScope', { ...picked(), dateFrom: null }]]);
 });
 
+test('Reset filters keeps selected or none scope instead of widening to all recordings', async () => {
+  const { byId, fire, chat } = open();
+  const render = [['renderScopePopover']];
+  const emptyDates = { dateFrom: null, dateTo: null, tags: [] };
+
+  // After removing the last deleted recording, draft is selected_meetings with empty IDs.
+  chat.scopeDraft = { type: 'selected_meetings', meetingIds: [], dateFrom: '2026-11-01', dateTo: '2026-11-02', tags: ['call'] };
+  chat.scopeFilter = 'standup';
+  chat.showAllScopeTags = true;
+  byId('chat-scope-meeting-filter').value = 'standup';
+  byId('chat-scope-date-from').value = '';
+  byId('chat-scope-date-to').value = '';
+  assert.deepEqual(
+    [fire('chat-scope-clear-btn'), plain(chat.scopeDraft), chat.scopeFilter, chat.showAllScopeTags, byId('chat-scope-meeting-filter').value],
+    [render, { type: 'selected_meetings', meetingIds: [], ...emptyDates }, '', false, ''],
+  );
+  assert.deepEqual(fire('chat-scope-apply-btn'), [['applyChatScope', { type: 'selected_meetings', meetingIds: [], ...emptyDates }]]);
+  await settle();
+
+  // With one remaining selected recording, Reset filters keeps that ID.
+  chat.scopeDraft = { type: 'selected_meetings', meetingIds: ['m1'], dateFrom: '2026-11-01', dateTo: null, tags: ['lecture'] };
+  assert.deepEqual(
+    [fire('chat-scope-clear-btn'), plain(chat.scopeDraft)],
+    [render, { type: 'selected_meetings', meetingIds: ['m1'], ...emptyDates }],
+  );
+  assert.deepEqual(fire('chat-scope-apply-btn'), [['applyChatScope', { type: 'selected_meetings', meetingIds: ['m1'], ...emptyDates }]]);
+  await settle();
+
+  // With scope type none, Reset filters preserves none.
+  chat.scopeDraft = { type: 'none', meetingIds: ['m1'], dateFrom: '2026-11-01', dateTo: '2026-11-02', tags: ['call'] };
+  assert.deepEqual(
+    [fire('chat-scope-clear-btn'), plain(chat.scopeDraft)],
+    [render, NONE],
+  );
+  assert.deepEqual(fire('chat-scope-apply-btn'), [['applyChatScope', NONE]]);
+  await settle();
+
+  // Deliberately switching to All still widens to all recordings with empty IDs.
+  chat.scopeDraft = { type: 'selected_meetings', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
+  assert.deepEqual([fire('chat-scope-all-btn'), plain(chat.scopeDraft)], [render, ALL]);
+  assert.deepEqual(fire('chat-scope-apply-btn'), [['applyChatScope', ALL]]);
+  await settle();
+});
+
 test('Escape or a press outside closes the source picker', () => {
   const { document, byId, fire, chat, absent } = open();
   byId('chat-tab').className = '';
