@@ -448,15 +448,17 @@ test('an open recording that waits never says that its transcript is coming, bef
 test('what a waiting recording needs stands above its kept transcript, whether the engines answer before or after it opens', async () => {
   const transcript = '**[00:10 - 00:20]** **Speaker 1:**\nEdited.\n';
   const statuses = [{ status: 'not-installed' }, QWEN_READY];
-  const order = (view) => view.byId('meeting-transcript').children.map((child) => child.className);
+  const box = (view) => view.byId('transcript-retry').textContent;
   const late = open({ meeting: waiting({ transcript }), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
   await late.page.selectMeeting('7');
-  assert.match(late.pane(), /^The new transcription didn’t finish/);
+  assert.match(box(late), /^The new transcription didn’t finish/);
   late.status(...statuses);
   const early = open({ meeting: waiting({ transcript }), parakeet: statuses[0], qwen: statuses[1] });
   await early.page.selectMeeting('7');
-  assert.deepEqual([order(late), late.pane()], [order(early), early.pane()]);
-  assert.deepEqual(order(late), ['transcript-state', 'history-transcript-segment']);
+  assert.deepEqual([box(late), late.pane()], [box(early), early.pane()]);
+  const note = (view) => view.byId('retry-engine-note').textContent;
+  assert.equal(note(late), note(early));
+  assert.match(note(late), /^Retry uses Qwen3-ASR 0\.6B/);
 });
 
 test('the recordings list does not say "Awaiting transcription" for a recording that waits for the user', () => {
@@ -716,7 +718,8 @@ test('Cancel keeps the transcript, starts nothing and gives the button back', as
     assert.equal(view.retries.length, 1, caller);
     assert.equal(view.logs.some((line) => /completed|failed/i.test(line)), false, view.logs.join());
     assert.match(view.logs.at(-1), /wasn’t changed/);
-    if (caller === 'History') assert.deepEqual([view.button.disabled, view.button.textContent], [false, 'Retry transcription with Qwen3-ASR 0.6B']);
+    if (caller === 'History') assert.deepEqual([view.button.disabled, view.button.textContent, view.button.getAttribute('aria-label')],
+      [false, 'Retry', 'Retry transcription with Qwen3-ASR 0.6B']);
     if (caller === 'the export window') {
       const again = view.byId('transcript-export-retranscribe-btn');
       assert.deepEqual([windowOpen(view), again.disabled, again.textContent], [true, false, 'Retry transcription']);
@@ -778,12 +781,12 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   assert.match(view.pane(), /^Transcribing…/);
   push(['7'], 3);
   assert.doesNotMatch(view.pane(), /Transcribing…/);
-  assert.match(view.pane(), /the earlier transcript was kept/);
+  assert.match(view.byId('transcript-retry').textContent, /The transcript from before is kept below/);
   assert.equal(view.byId('resume-pending-banner').style.display, 'none');
   assert.match(view.byId('meeting-list').textContent, /Needs confirmation/);
   assert.equal(chip(view).textContent, ACTIVITY_CHIP_LABELS.waits_for_answer);
   assert.ok(view.activity().querySelectorAll('button').some((button) => button.textContent === 'Retry'));
-  assert.equal(view.button.textContent, 'Retry transcription');
+  assert.equal(view.button.textContent, 'Retry');
 
   push([], 4);
   assert.match(view.byId('meeting-list').textContent, /Queued/);

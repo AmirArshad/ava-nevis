@@ -353,15 +353,73 @@
   display: none;
 }
 
-/* Over a transcript that was kept, above the speakers. */
+/* Over a transcript that was kept: one box with the reason, what a Retry uses, "Details" and the button. */
+.transcript-retry:not(.is-kept):not(.is-missing-transcript > *) {
+  display: none;
+}
+
 .transcript-retry.is-kept {
   order: -1;
-  align-items: flex-start;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 2px var(--space-3);
+  max-height: 50%;
+  margin: var(--space-4) var(--space-5) 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
   text-align: start;
 }
 
-.transcript-retry.is-kept > #retry-engine-note {
-  margin-block: var(--space-2);
+.transcript-retry.is-kept.is-error {
+  border-color: rgba(224, 122, 122, 0.4);
+  background: rgba(224, 122, 122, 0.08);
+}
+
+.is-kept > .transcript-state,
+.is-kept > .transcript-state > .error-details {
+  display: contents;
+}
+
+.is-kept :is(.transcript-state-title, .placeholder, #retry-engine-note) {
+  grid-column: 1;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: start;
+}
+
+.is-kept .transcript-state-title {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.is-kept .error-details-actions {
+  grid-area: 1 / 2 / span 3;
+}
+
+.is-kept .error-details-actions .btn {
+  background: transparent;
+  border-color: transparent;
+}
+
+/* "Copy" belongs to the text that "Details" opens. */
+.is-kept .error-details-toggle[aria-expanded='false'] + .error-details-copy {
+  display: none;
+}
+
+.is-kept .error-details-text {
+  grid-column: 1 / -1;
+  grid-row: 4;
+}
+
+.is-kept > #retry-transcription-btn {
+  grid-area: 1 / 3 / span 3;
+  margin: 0;
 }
 
 /* No transcript: its sentence, the line under it and its button stand together in the middle. */
@@ -410,12 +468,6 @@
 .transcript-state .error-details {
   max-width: 100%;
   text-align: start;
-}
-
-/* Transcribing again is offered in History only. */
-.home-recording .transcript-retry.is-kept,
-.home-recording #recording-menu > #retry-transcription-btn {
-  display: none !important;
 }
 
 .audio-player-section .follow-playback-btn {

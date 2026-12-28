@@ -168,12 +168,12 @@
       if (!stored || stored === 'Transcription failed.') {
         return say('Transcription failed for this recording.');
       }
-      const { message, details } = getTranscriptionErrorHelpers().describeTranscriptionError(stored, { runLabel });
-      return { message, details };
+      const { message, details, endedByPerson } = getTranscriptionErrorHelpers().describeTranscriptionError(stored, { runLabel });
+      return { message, details, endedByPerson };
     }
     if (meeting.transcriptionStatus === 'pending') {
       return say(isFirstTranscription(meeting) ? NOT_TRANSCRIBED
-        : 'The new transcription didn’t finish, so the earlier transcript was kept. To try again, select Retry transcription in History.');
+        : 'The new transcription didn’t finish, so the earlier transcript was kept. To try again, select Retry.');
     }
     return say('');
   }
@@ -198,8 +198,20 @@
         action: cancelling ? 'Cancelling…' : 'Cancel',
       });
     }
-    if (notice?.message) return view(notice.message, { details: notice.details || '', isError, isNotice: true });
+    if (notice?.message) {
+      const said = { details: notice.details || '', isError: isError && !(hasText && notice.endedByPerson), isNotice: true };
+      return hasText ? view(getKeptTranscriptLine(notice.message), {
+        ...said, title: said.isError ? 'The new transcription failed' : 'The new transcription didn’t finish',
+      }) : view(notice.message, said);
+    }
     return hasText || isMeetingTranscriptionRetryable(meeting) ? null : view('This recording has no transcript.');
+  }
+
+  /** What stands under the heading over a kept transcript: the reason without what the heading says, and what is below. */
+  function getKeptTranscriptLine(message) {
+    const reason = message.replace(/^(?:Transcription failed(?: for this recording)?\.|The new transcription didn’t finish, .*)\s*/, '');
+    const kept = /transcript was kept|nothing was replaced/.test(reason) ? '' : 'The transcript from before is kept below.';
+    return [reason, kept].filter(Boolean).join(' ');
   }
 
   /** Nothing was transcribed yet and nothing failed, so the texts say "Transcribe" and never "Retry transcription". */

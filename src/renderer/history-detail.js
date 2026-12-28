@@ -348,7 +348,7 @@ function keepTranscriptFocus(change) {
   const had = panel?.contains(document.activeElement) ? document.activeElement : null;
   change();
   if (!had || (had.isConnected !== false && had.checkVisibility?.() !== false)) return;
-  const next = [...panel.querySelectorAll('.transcript-state button')].find((button) => !button.disabled && button.textContent !== 'Cancel')
+  const next = [...panel.querySelectorAll('.transcript-state button')].find((button) => !button.disabled && button.textContent !== 'Cancel' && button.checkVisibility?.() !== false)
     || document.getElementById(`history-${activeHistoryDetailTab}-tab-btn`);
   next?.focus({ preventScroll: true });
 }
@@ -375,8 +375,13 @@ function paintTranscriptPlace(meeting) {
     isError: retryable && retry.available && !isAudioOnlyMeeting(meeting) && meeting.transcriptionStatus === 'failed',
   });
   document.getElementById('history-transcript-panel')?.classList.toggle('is-missing-transcript', !hasText);
+  // Over a kept transcript the sentence stands in one box with what a Retry uses and its button.
+  const retryBox = document.getElementById('transcript-retry');
+  const isKept = Boolean(hasText && view?.isNotice);
+  retryBox?.classList.toggle('is-kept', isKept);
+  retryBox?.classList.toggle('is-error', isKept && view.isError);
   const children = [...transcriptEl.children];
-  const shown = children.find((child) => child.dataset.transcriptState !== undefined);
+  const shown = [...children, ...(retryBox?.children || [])].find((child) => child.dataset.transcriptState !== undefined);
   const says = view ? JSON.stringify([id, view]) : '';
   if ((shown?.dataset.transcriptState || '') === says) return;
   shown?.remove();
@@ -385,16 +390,26 @@ function paintTranscriptPlace(meeting) {
   box.dataset.transcriptState = says;
   // The sentence about a transcription that failed or did not start, as against what runs or could not be read.
   if (view.isNotice) box.firstElementChild.dataset.retryNotice = 'true';
+  if (isKept && retryBox) {
+    retryBox.prepend(box);
+    return;
+  }
   // Under a long transcript nobody would see it, and the advice about speakers stays first.
   transcriptEl.insertBefore(box, children.find((child) => child !== shown && !child.classList.contains('recording-speaker-banner')) || null);
 }
 
-function createTranscriptState(meetingId, { message, details, action, isError }) {
+function createTranscriptState(meetingId, { title, message, details, action, isError }) {
   const box = document.createElement('div');
   box.className = 'transcript-state';
   const sentence = document.createElement('p');
   sentence.className = isError ? 'placeholder error' : 'placeholder';
   sentence.textContent = message;
+  if (title) {
+    const heading = document.createElement('p');
+    heading.className = 'transcript-state-title';
+    heading.textContent = title;
+    box.appendChild(heading);
+  }
   box.appendChild(sentence);
   const disclosure = createErrorDetails(details);
   if (disclosure) box.appendChild(disclosure);
@@ -442,6 +457,8 @@ function clearTranscriptPlace() {
   delete transcriptEl.dataset.markdown;
   delete transcriptEl.dataset.attempt;
   clearElement(transcriptEl);
+  const retryBox = document.getElementById('transcript-retry');
+  [...(retryBox?.children || [])].find((child) => child.dataset.transcriptState !== undefined)?.remove();
   document.getElementById('history-transcript-panel')?.classList.remove('is-loading-transcript');
   return transcriptEl;
 }
@@ -922,15 +939,11 @@ function syncMeetingInList(updatedMeeting) {
 function applyHistoryRetryButtonState(retryBtn, meeting) {
   if (!retryBtn) return;
   const retryable = isMeetingTranscriptionRetryable(meeting);
-  if (typeof placeRetryButton === 'function') {
-    // A row of the list comes without its text, so the text on the page counts too.
-    const kept = hasMeetingTranscript(meeting) || Boolean(document.getElementById('meeting-transcript')?.dataset.markdown);
-    placeRetryButton(retryBtn, !retryable || kept);
-  }
   const retry = retryable ? getMeetingRetry(meeting) : { available: false };
   const audioOnly = typeof isAudioOnlyMeeting === 'function'
     && (isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || '')));
   const running = retryable && isTranscriptionRunning(meeting);
+  // A row of the list comes without its text, so the text on the page counts.
   const hasText = typeof document !== 'undefined' && Boolean(document.getElementById('meeting-transcript')?.dataset.markdown);
   const view = typeof getHistoryRetryButtonView === 'function'
     ? getHistoryRetryButtonView(meeting, {
@@ -946,17 +959,20 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
       title: '',
       isAudioOnly: false,
     };
-  // While a transcription runs, the place of the transcript has its Cancel. In the menu a disabled item is not shown.
+  // While a transcription runs, the place of the transcript has its Cancel.
   // A text that is ready and waits to be shown needs no other button.
   const held = retryable && heldTranscriptId === String(meeting.id);
-  const visible = view.visible && !held && !(running && !hasText);
+  const visible = view.visible && !held && !running;
   retryBtn.style.display = visible ? 'inline-flex' : 'none';
   retryBtn.disabled = Boolean(view.disabled || running);
-  retryBtn.textContent = panelTranscriptions.has(String(meeting.id)) ? 'Transcribing…' : view.label;
+  // Over a kept transcript the box around it says what is tried again.
+  const label = panelTranscriptions.has(String(meeting.id)) ? 'Transcribing…' : view.label;
+  retryBtn.textContent = hasText && label === view.label ? 'Retry' : label;
+  retryBtn.setAttribute('aria-label', label);
   retryBtn.title = view.title || '';
   const note = typeof document !== 'undefined' && document.getElementById('retry-engine-note');
   if (note) {
-    const text = hasText ? describeRetryEngine(retry) : getMissingTranscriptLine(meeting, retry);
+    const text = hasText ? getKeptRetryLine(retry) : getMissingTranscriptLine(meeting, retry);
     note.textContent = visible && !running ? text : '';
     note.hidden = !note.textContent;
   }
@@ -968,6 +984,13 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   } else {
     retryBtn.removeAttribute?.('aria-busy');
   }
+}
+
+/** What a Retry over a kept transcript uses. */
+function getKeptRetryLine(retry) {
+  if (!retry.available) return '';
+  const uses = describeRetryEngine(retry) || (retry.runLabel ? `Uses ${retry.runLabel}.` : '');
+  return uses.replace(/^Uses/, 'Retry uses');
 }
 
 /** The line under the sentence of a missing transcript: the engine, or what has to be done first. */

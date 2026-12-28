@@ -449,17 +449,19 @@ async function typingWhileATranscriptionEnds() {
   return { names: await type('Maya'), saved: callsOf('updateMeeting').map(([, , change]) => change.speakerNames) };
 }
 
-async function retryingFromTheMenu() {
+async function retryingAKeptTranscript() {
   Object.assign(window.__recordingView.library.get('r4'), { transcriptionStatus: 'failed', transcriptionError: 'boom' });
   await loadMeetingHistory();
   await goTo('history');
   await openWithoutSegments('r4');
-  document.getElementById('history-summary-tab-btn').click();
-  chooseFromMenu('Retry transcription');
+  await goTo('record');
+  const retry = document.getElementById('retry-transcription-btn');
+  const before = [seen('transcript-retry'), seen('meeting-transcript'), retry.textContent];
+  retry.click();
   await until(() => callsOf('retryTranscription').length, 'the retry');
   const shown = [seen('history-transcript-panel'), ...says()];
   menuButton().click();
-  return { shown, menu: menuItems(), focus: document.activeElement.textContent.trim() };
+  return { before, during: [seen('transcript-retry'), seen('retry-transcription-btn')], shown, menu: menuItems(), focus: document.activeElement.textContent.trim() };
 }
 
 /** While an old summary is made again, the Summary tab has a Cancel. */
@@ -1088,7 +1090,7 @@ module.exports = {
   holdingEnterInARow, holdingEnterInTheMenu, finishingWhileItIsRead, answerAfterTheText, losingANameByClosing,
   losingANameByOpeningAnother, closingAfterAFailedTitle, copyingWhileItIsRead,
   focusDuringACapture, pressingTwice, waitingWithoutAJob, escapeInTheUpdatePopover,
-  whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, typingWhileATranscriptionEnds, retryingFromTheMenu, regeneratingFromTheMenu,
+  whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, typingWhileATranscriptionEnds, retryingAKeptTranscript, regeneratingFromTheMenu,
   openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, threeCards,

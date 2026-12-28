@@ -11,6 +11,7 @@ const {
   getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
   getMeetingTranscriptionStatusView,
+  getTranscriptPlaceView,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
   isMeetingTranscriptionRetryable,
@@ -50,7 +51,7 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending', transcript: '# Standup\n\nHello.' }),
-    'The new transcription didn’t finish, so the earlier transcript was kept. To try again, select Retry transcription in History.',
+    'The new transcription didn’t finish, so the earlier transcript was kept. To try again, select Retry.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'completed' }), '');
 });
@@ -107,13 +108,34 @@ test('what a recording stores of a failure comes out as a sentence with details,
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(code), {
     message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
-    details: 'QWEN3_ASR_PROCESS_FAILED',
+    details: 'QWEN3_ASR_PROCESS_FAILED', endedByPerson: false,
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(raw), {
     message: `Transcription failed. ${RETRY_OR_CHANGE}`,
-    details: 'Failed to read ~\\AppData\\recordings\\a.wav: broken',
+    details: 'Failed to read ~\\AppData\\recordings\\a.wav: broken', endedByPerson: false,
   });
   assert.equal(raw.transcriptionError.includes('mina'), true, 'the stored text stays');
+});
+
+test('over a kept transcript the box has a heading, the reason once, and says that the text below is the one from before', () => {
+  const kept = 'The transcript from before is kept below.';
+  const place = (meeting, hasText = true) => {
+    const { title, message, isError } = getTranscriptPlaceView(meeting, {
+      hasText, notice: getMeetingTranscriptionStatusView(meeting), isError: meeting.transcriptionStatus === 'failed',
+    });
+    return [title, message, isError];
+  };
+  const failed = (transcriptionError) => ({ transcriptionStatus: 'failed', transcriptionError });
+  assert.deepEqual(place(failed('boom')), ['The new transcription failed', `${RETRY_OR_CHANGE} ${kept}`, true]);
+  assert.deepEqual(place(failed('')), ['The new transcription failed', kept, true]);
+  const outOfMemory = place(failed('PARAKEET_OUT_OF_MEMORY'));
+  assert.match(outOfMemory[1], /ran out of memory\. .* any earlier transcript was kept\.$/, 'not said twice');
+  // Who cancelled it made no error, and a job that did not finish is none either.
+  assert.deepEqual(place(failed('Cancelled by user')).filter((_, index) => index !== 1), ['The new transcription didn’t finish', false]);
+  const interrupted = { transcriptionStatus: 'pending', transcriptionResult: {}, transcript: 'Text' };
+  assert.deepEqual(place(interrupted), ['The new transcription didn’t finish', kept, false]);
+  // Without a transcript the sentence stands alone, as it is.
+  assert.deepEqual(place(failed('boom'), false), [undefined, `Transcription failed. ${RETRY_OR_CHANGE}`, true]);
 });
 
 test('only a failure has details', () => {

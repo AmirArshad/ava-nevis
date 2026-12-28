@@ -1,5 +1,8 @@
 'use strict';
 
+// A mistake in these files ends the run at once, not after its time limit.
+process.once('uncaughtException', (error) => { console.error(error); process.exit(1); });
+
 /** Runs the journeys of recording-view-journeys.js in the real page and prints what each one saw. */
 
 const { app, BrowserWindow } = require('electron');

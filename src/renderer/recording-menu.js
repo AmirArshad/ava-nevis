@@ -41,8 +41,7 @@ function chooseRecordingMenuItem(event) {
   closeRecordingMenu({ restoreFocus: true });
   if (item.id === 'recording-menu-rename') document.getElementById('meeting-title-edit').click();
   if (item.id === 'recording-menu-tag') openTagsFromTheMenu();
-  // What these two start is shown, and stopped, on their own tab.
-  if (item.id === 'retry-transcription-btn') activateHistoryDetailTab('transcript');
+  // What this starts is shown, and stopped, on its own tab.
   if (item.id === 'regenerate-summary-btn') activateHistoryDetailTab('summary');
 }
 
@@ -67,28 +66,6 @@ function keepRecordingMenuFocus() {
   const { activeElement } = document;
   if (items.includes(activeElement)) return;
   if (activeElement === document.body || recordingMenu.list.contains(activeElement)) items[0]?.focus();
-}
-
-/**
- * "Retry transcription" is an item of the menu when the recording has a transcript, and stands where the transcript
- * will be when it has none.
- */
-function placeRetryButton(button, inMenu) {
-  const strip = document.getElementById('transcript-retry');
-  const list = document.getElementById('recording-menu');
-  if (!button || !strip || !list) return;
-  strip.classList.toggle('is-kept', inMenu);
-  strip.parentElement?.classList.toggle('is-missing-transcript', !inMenu);
-  if (inMenu === (button.parentElement === list)) return;
-  if (inMenu) {
-    list.insertBefore(button, list.querySelector('[role="separator"]'));
-    button.setAttribute('role', 'menuitem');
-    button.tabIndex = -1;
-  } else {
-    strip.prepend(button);
-    button.removeAttribute('role');
-    button.removeAttribute('tabindex');
-  }
 }
 
 function setupRecordingMenu() {

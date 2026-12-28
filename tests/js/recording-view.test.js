@@ -77,11 +77,12 @@ test('an open recording offers everything that can be done with it, openly or in
     assert.deepEqual(transcript.menu, ['Rename', 'Add tag', 'Delete']);
     assert.deepEqual(summary.menu, ['Rename', 'Add tag', 'Delete']);
   }
-  // A kept transcript: transcribing again is in the menu, in History only.
-  assert.deepEqual(all.r4.inHistory.transcript.menu, ['Rename', 'Add tag', ...tail, 'Retry transcription', 'Delete']);
+  // A kept transcript: transcribing again stands in the box over it, on both pages.
+  assert.deepEqual(all.r4.inHistory.transcript.menu, ['Rename', 'Add tag', ...tail, 'Delete']);
   assert.deepEqual(all.r4.onHome.transcript.menu, ['Rename', 'Add tag', ...tail, 'Delete']);
   for (const where of ['inHistory', 'onHome']) {
-    assert.ok(!all.r4[where].transcript.open.includes('Retry transcription'), `r4 ${where}`);
+    assert.equal(all.r4[where].transcript.open.filter((name) => /^Retry transcription/.test(name)).length, 1, `r4 ${where}`);
+    assert.ok(!all.r4[where].summary.open.some((name) => /^Retry/.test(name)), `r4 ${where}`);
   }
 });
 
@@ -123,8 +124,9 @@ test('a name that is half typed when a transcription of the recording ends is st
   });
 });
 
-test('"Retry transcription" from the menu says above the transcript that it runs, and is not offered again meanwhile', () => {
-  assert.deepEqual(journey('retryingFromTheMenu'), {
+test('Retry in the box over a kept transcript, on Home, says there that it runs, and the box is gone meanwhile', () => {
+  assert.deepEqual(journey('retryingAKeptTranscript'), {
+    before: [true, true, 'Retry'], during: [false, false],
     shown: [true, 'Transcribing…', '[Cancel]'], menu: ['Rename', 'Add tag', 'Export transcript…', 'Delete'], focus: 'Rename',
   });
 });

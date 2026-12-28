@@ -700,7 +700,8 @@ run), and never implies an automatic CPU or Whisper fallback. A failure with no 
 a general one, and the stored text stays readable behind "Details". A cancelled run, a
 deleted recording and a run that is already going are not called a failure. A sentence says
 that an earlier transcript was kept only where the stored failure proves it: a cancel does
-not, because two paths store it without that proof.
+not, because two paths store it without that proof. The box over a transcript that is on the
+page says that it is the one from before, whatever the failure stored.
 
 Only the text of an error crosses from main to the page; the code stays on the recording. So
 after a failed Retry transcription the page reads the recording again
