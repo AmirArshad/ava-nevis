@@ -409,8 +409,7 @@ function createRecorderService(deps) {
 
   /** The chosen tag of a recording, or null. Without an ID the newest one is meant, whose recorder has ended. */
   function getChosenTag(sessionId = null) {
-    const { chosenTag } = recorderState;
-    return sessionId === null || sessionId === chosenTag.sessionId ? chosenTag.tag : null;
+    return sessionId === null || sessionId === recorderState.chosenTag.sessionId ? recorderState.chosenTag.tag : null;
   }
 
   function consumeQuitPersistedFlag(result) {

@@ -227,11 +227,10 @@ function createRecorderIpc(context) {
     // it can never make that save fail.
     ipcMain.handle('set-recording-tag', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      const { chosenTag } = recorderState;
-      if (!Number.isInteger(options?.sessionId) || options.sessionId !== chosenTag.sessionId) {
+      if (!Number.isInteger(options?.sessionId) || options.sessionId !== recorderState.chosenTag.sessionId) {
         return { success: false, code: 'RECORDING_SESSION_MISMATCH', message: 'The tag is for another recording.' };
       }
-      chosenTag.tag = normalizeTag(options.tag);
+      recorderState.chosenTag.tag = normalizeTag(options.tag);
       return { success: true };
     });
 
