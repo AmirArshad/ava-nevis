@@ -843,6 +843,7 @@ function createAiAddonIpc(deps) {
             {
               cwd: pythonConfig.backendPath,
               env: buildDiarizationValidationEnv(resolvedEngine, requiredDevice, stagedModelsDir),
+              modelJob: true,
             },
           ));
 

@@ -174,10 +174,21 @@ function createAiComputeQueue(deps = {}) {
  * @param {(reason: string) => Promise<void>} deps.releaseSummaryModel - Unloads the resident summary model.
  * @param {() => boolean} deps.isQuitCommitted
  * @param {Function} deps.createAiAddonCancelError
+ * @param {() => Promise<void>} [deps.endLeftoverModels] - Ends model processes of an earlier session. Every
+ *   action waits for it, and fails with its error when one may still run.
  */
-function createGpuResourceQueue({ aiComputeQueue, releaseSummaryModel, isQuitCommitted, createAiAddonCancelError }) {
+function createGpuResourceQueue({
+  aiComputeQueue, releaseSummaryModel, isQuitCommitted, createAiAddonCancelError, endLeftoverModels = async () => {},
+}) {
   const { aiComputeActionQueue, enqueueAiComputeAction, waitForAiComputeQueueIdle } = aiComputeQueue;
-  const gpuResourceActionQueue = createAsyncActionQueue();
+  const resourceQueue = createAsyncActionQueue();
+  const gpuResourceActionQueue = {
+    ...resourceQueue,
+    enqueue: (action) => resourceQueue.enqueue(async () => {
+      await endLeftoverModels();
+      return action();
+    }),
+  };
 
   const enqueueGpuResourceActionWithUnload = (action) => (
     gpuResourceActionQueue.enqueue(async () => {

@@ -865,7 +865,7 @@ function createSummaryService(deps) {
           tag: meetingTag,
           template: requestedTemplate,
         });
-        const python = (borrowedServer ? spawnTrackedPython : spawnSummaryPython)(summaryArgs, { cwd: pythonConfig.backendPath, env: summaryEnv });
+        const python = (borrowedServer ? spawnTrackedPython : spawnSummaryPython)(summaryArgs, { cwd: pythonConfig.backendPath, env: summaryEnv, modelJob: true });
         summaryRunnerSpawned = true;
         if (!borrowedServer) {
           spawnedSummary = true;

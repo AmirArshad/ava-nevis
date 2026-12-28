@@ -2101,3 +2101,13 @@ test('cancelling a summary removes only that job temp folder after the child exi
   assert.equal(fs.existsSync(createdJobTempDir), false);
   assert.equal(fs.existsSync(path.join(otherJobDir, 'chunk-1.prompt.txt')), true);
 });
+
+test('the summary runner ends with the app, and the child that saves the summary does not', async () => {
+  const marked = [];
+  const { handlers } = createHarness({
+    onSpawn: (args, options) => marked.push([args.includes('update-ai') ? 'save' : args.includes('get') ? 'read' : 'runner', options?.modelJob === true]),
+  });
+  await handlers['generate-summary']({ sender: {} }, confirmedOptions);
+  assert.deepEqual(marked.filter(([, isMarked]) => isMarked), [['runner', true]]);
+  assert.ok(marked.some(([child]) => child === 'save'));
+});

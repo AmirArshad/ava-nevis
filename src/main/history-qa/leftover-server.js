@@ -145,4 +145,4 @@ function createLeftoverServer({ fs, getRecordPath, platform, inspect = inspectPr
   return { remember, forget, endLeftover };
 }
 
-module.exports = { createLeftoverServer, inspectProcess, parsePsLine };
+module.exports = { START_TOLERANCE_MS, createLeftoverServer, endProcess, inspectProcess, parsePsLine, runCommand };

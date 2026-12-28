@@ -96,6 +96,7 @@ function createQwen3AsrJob(context) {
       const child = spawnTrackedPython(args, {
         cwd: pythonConfig.backendPath,
         env: buildQwen3AsrChildEnv(),
+        modelJob: true,
       });
       if (typeof registerProcess === 'function') {
         registerProcess(child);
@@ -214,6 +215,7 @@ function createQwen3AsrJob(context) {
         const child = spawnTrackedPython(args, {
           cwd: pythonConfig.backendPath,
           env: buildQwen3AsrChildEnv(),
+          modelJob: true,
         });
         if (typeof registerProcess === 'function') {
           registerProcess(child);

@@ -309,6 +309,7 @@ test('diarize-transcript Speakrs production spawn receives engine argv and isola
     path,
     fs,
     dirname: path.join(__dirname, '..', '..', 'src'),
+    modelJobs: { open: () => ({ args: ['-X', 'avanevis_job=mark'], remember() {}, forget() {} }) },
   });
 
   try {
@@ -404,6 +405,7 @@ test('diarize-transcript Speakrs production spawn receives engine argv and isola
     assert.equal(statusOptions[1].computeAdmission, true, 'integrity admission must run when the queue starts');
 
     const { args, options } = captured[0];
+    assert.deepEqual(args.slice(0, 2), ['-X', 'avanevis_job=mark']);
     assert.ok(args.includes('--engine'));
     assert.equal(args[args.indexOf('--engine') + 1], 'speakrs');
     assert.equal(args.includes('--token-stdin'), false);

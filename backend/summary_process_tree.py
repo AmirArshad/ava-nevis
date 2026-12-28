@@ -111,6 +111,8 @@ def main():
 
 
 if __name__ == "__main__":
+    from common.app_watch import watch_app
+    watch_app()
     try:
         sys.exit(main())
     except (OSError, ValueError) as error:

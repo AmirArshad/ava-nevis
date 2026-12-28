@@ -56,6 +56,13 @@ test('every text that main throws gets the sentence of its code, because the cod
   assert.equal(describeTranscriptionError(received(storeRefusal)).message, describeTranscriptionError('STORE_RUNTIME_DOWNLOAD_DISABLED').message);
 });
 
+test('a model of an earlier start that could not be ended is named', () => {
+  const expected = 'Transcription failed. A model from before the last start of AvaNevis is still running and could not be ended. Restart the computer, then retry the transcription.';
+  for (const error of ['MODEL_JOB_STILL_RUNNING', received('A model from before the last start of AvaNevis is still running and could not be ended. Restart the computer, then try again.')]) {
+    assert.equal(describeTranscriptionError(error).message, expected);
+  }
+});
+
 test('a computer that an engine does not support is told so', () => {
   for (const [platform, arch] of [['win32', 'arm64'], ['linux', 'arm64'], ['darwin', 'x64'], ['freebsd', 'x64']]) {
     for (const refusal of [parakeetCatalog.resolveAdapterForTarget({ platform, arch }), qwenCatalog.resolveQwen3AsrRuntimeSpec({ platform, arch })]) {

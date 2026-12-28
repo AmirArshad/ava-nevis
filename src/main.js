@@ -72,6 +72,7 @@ const {
   getBundledSpeakrsCliPath,
   buildSummaryRuntimeEnv,
 } = require('./ai-addon/manifest-store');
+const { createModelJobs } = require('./main/model-jobs');
 const { createPythonRuntime } = require('./main/python-runtime');
 const { createSummaryProcessSlot } = require('./main/summary-process-slot');
 const { createSummaryDeviceMemory } = require('./main/summary-device-memory');
@@ -194,7 +195,8 @@ function toggleMainWindow() {
 // ============================================================================
 // Python runtime service (owns the shared activeProcesses tracking array)
 // ============================================================================
-const pythonRuntime = createPythonRuntime({ app, spawn, path, fs, dirname: __dirname });
+const modelJobs = createModelJobs({ fs, path, getDir: () => path.join(app.getPath('userData'), 'model-jobs') });
+const pythonRuntime = createPythonRuntime({ app, spawn, path, fs, dirname: __dirname, modelJobs });
 const {
   pythonConfig,
   buildPythonProcessArgs,
@@ -224,10 +226,16 @@ const summaryProcessSlot = createSummaryProcessSlot({
   }),
 });
 
+/** Model processes that outlived the last session of the app. No model starts before they are gone. */
+async function endLeftoverModels() {
+  await modelJobs.endLeftovers();
+  await appState.historyQaService?.endLeftoverServer();
+}
+
 function spawnSummaryPython(args, options) {
   return summaryProcessSlot.spawnModel((jobName) => spawnTrackedPython(
     jobName ? getBackendModuleArgs('summary_process_tree', ['python', jobName, ...args]) : args,
-    options,
+    { ...options, modelJob: true },
   ));
 }
 
@@ -236,7 +244,7 @@ function spawnSummaryServer(executable, args, options) {
     const stdio = ['ignore', 'pipe', 'pipe'];
     if (jobName) {
       return spawnTrackedPython(getBackendModuleArgs('summary_process_tree', ['server', jobName, executable, ...args]), {
-        ...options, windowsHide: true, stdio,
+        ...options, windowsHide: true, stdio, modelJob: true,
       });
     }
     const child = spawn(executable, args, { ...options, detached: true, stdio });
@@ -273,6 +281,7 @@ const {
   releaseSummaryModel,
   isQuitCommitted: () => appState.quitCommitted,
   createAiAddonCancelError: createAiAddonCancelErrorStandalone,
+  endLeftoverModels,
 });
 
 function getSafeStorage() {
@@ -460,8 +469,9 @@ const {
   checkDiskSpace: () => checkDiskSpace(),
   audioImportService: { cleanupStaging: () => audioImportService.cleanupStaging() },
   cleanupGuidedTranscriptTempFiles: () => cleanupGuidedTranscriptTempFiles(),
-  cleanupParakeetDecodeTempDirs: () => cleanupParakeetDecodeTempDirs(),
-  cleanupQwen3AsrTempDirs: () => cleanupQwen3AsrTempDirs(),
+  // A job that outlived the last session still uses its folder.
+  cleanupParakeetDecodeTempDirs: () => endLeftoverModels().then(cleanupParakeetDecodeTempDirs),
+  cleanupQwen3AsrTempDirs: () => endLeftoverModels().then(cleanupQwen3AsrTempDirs),
   ensureUpdaterService: () => ensureUpdaterService(),
 });
 
@@ -1048,8 +1058,9 @@ app.whenReady().then(async () => {
       console.warn('Updater initialization failed:', error?.message || error);
     });
     void runStartupPythonCheck();
-    // A llama-server that outlived a crash of the last session.
-    void appState.historyQaService.endLeftoverServer();
+    void endLeftoverModels().catch((error) => {
+      console.warn('Leftover models were not ended:', error?.message || error);
+    });
   });
 
   // Defer non-critical checks, disk cleanups, and periodic update checks off

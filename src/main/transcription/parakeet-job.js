@@ -414,7 +414,7 @@ function createParakeetJob(context) {
       preparedAudioDir,
     });
     return runDiarizationOnlyProcess({
-      spawnProcess: spawnTrackedPython,
+      spawnProcess: (command, options) => spawnTrackedPython(command, { ...options, modelJob: true }),
       args,
       cwd: pythonConfig.backendPath,
       env: buildDiarizationChildEnv({

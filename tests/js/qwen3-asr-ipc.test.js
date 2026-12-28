@@ -585,6 +585,7 @@ test('validate-transcription-engine for qwen3-asr runs qwen3_asr_bootstrap.py --
   assert.equal(capturedSpawn.args[capturedSpawn.args.indexOf('--model-id') + 1], 'qwen3-asr-0.6b');
   assert.equal(capturedSpawn.args[capturedSpawn.args.indexOf('--device') + 1], 'cpu');
   assert.equal(capturedSpawn.opts.env.HF_TOKEN, '');
+  assert.equal(capturedSpawn.opts.modelJob, true);
   assert.equal(capturedSpawn.opts.env.HF_TOKEN_PATH, os.devNull);
 });
 
@@ -804,6 +805,7 @@ async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
   assert.equal(fs.existsSync(jobTempRoot), false, 'per-job Qwen3-ASR temp dir must be removed in finally');
   assert.equal(cli.includes('--title=Farsi Sync'), true);
   assert.equal(transcribeSpawn.opts.env.HF_TOKEN_PATH, os.devNull);
+  assert.equal(transcribeSpawn.opts.modelJob, true);
 
   const progressMsgs = h.events
     .filter((e) => e.channel === 'transcription-progress')

@@ -93,21 +93,6 @@ def _load_context_terms(context_terms: str, context_file: str) -> str:
     return sanitize_context_terms(" ".join(parts))
 
 
-def _end_children_with_this_process() -> None:
-    """On Windows, let the children end with this process, however it ends.
-
-    A cancel there ends the process tree by force. A child that starts at that
-    moment is not in the tree yet and would go on alone.
-    """
-    if sys.platform != "win32":
-        return
-    try:
-        from summary_process_tree import join_kill_on_close_job, windows_api
-        join_kill_on_close_job(windows_api())
-    except OSError:
-        pass
-
-
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="AvaNevis Qwen3-ASR CrispASR bootstrap CLI")
     parser.add_argument(
@@ -270,5 +255,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    _end_children_with_this_process()
+    from common.app_watch import end_with_app
+    end_with_app()
     raise SystemExit(main())

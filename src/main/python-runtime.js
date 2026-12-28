@@ -112,8 +112,9 @@ function resolveDevFfmpegPath({
  * @param {typeof import('path')} deps.path
  * @param {typeof import('fs')} deps.fs
  * @param {string} deps.dirname - Value of `__dirname` from the main entrypoint.
+ * @param {object} [deps.modelJobs] - From `createModelJobs`: marks children with `modelJob: true`.
  */
-function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process.platform }) {
+function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process.platform, modelJobs = null }) {
   // Single source of truth for spawned Python processes. Never copy this array;
   // callers must mutate the same reference (via spawnTrackedPython or drain).
   const activeProcesses = [];
@@ -314,6 +315,9 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
    * Packaged: buildPythonEnv uses only bundled paths, ignores ambient
    * PYTHONPATH/HOME/USERBASE, disables user site and bytecode writes. Windows standalone
    * Python is also isolated via an authored python314._pth containing backend and stdlib.
+   *
+   * `modelJob: true` is for a child that runs a model. It ends with the app, or at the next start.
+   * Never set it for a recorder or a library command: those finish their work without the app.
    */
   function isolatedPythonEnv(env) {
     if (platform === 'win32') {
@@ -355,6 +359,8 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
     const spawnOptions = { ...options };
     delete spawnOptions.isolatedPythonPath;
     delete spawnOptions.pythonExe;
+    delete spawnOptions.modelJob;
+    const job = options.modelJob === true && modelJobs ? modelJobs.open() : null;
     // Merge our environment with any options.env provided by caller.
     // Packaged POSIX Python honors PYTHONPATH; buildPythonEnv strips ambient
     // import paths. Windows standalone Python also uses an authored python314._pth.
@@ -366,7 +372,8 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
       env: isolatedPythonPath ? isolatedPythonEnv(options.env || {}) : buildPythonEnv(options.env || {}),
     };
 
-    const proc = spawn(executable, buildPythonProcessArgs(args), mergedOptions);
+    const proc = spawn(executable, buildPythonProcessArgs([...(job ? job.args : []), ...args]), mergedOptions);
+    job?.remember(proc);
     // A letter of several bytes can be cut between two pieces of output. The stream puts it together again,
     // also when its readers change.
     proc.stdout?.setEncoding?.('utf8');
@@ -375,6 +382,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
     activeProcesses.push(proc);
 
     const forget = () => {
+      job?.forget();
       const index = activeProcesses.indexOf(proc);
       if (index > -1) {
         activeProcesses.splice(index, 1);
@@ -434,6 +442,7 @@ function createPythonRuntime({ app, spawn, path, fs, dirname, platform = process
     delete spawnOptions.pythonExe;
     return spawnTrackedPython([...STARTUP_ISOLATION_FLAGS, ...(args || [])], {
       ...spawnOptions,
+      modelJob: true,
       pythonExe,
       cwd: cwd || pythonConfig.backendPath,
       env,

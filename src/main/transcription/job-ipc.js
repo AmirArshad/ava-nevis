@@ -194,6 +194,7 @@ function registerJobIpc(ipcMain, context) {
             }), {
               cwd: pythonConfig.backendPath,
               env: buildDiarizationChildEnv({ engine: admitted.engine, requiredDevice: admitted.requiredDevice }),
+              modelJob: true,
             });
             registerProcess(python);
 

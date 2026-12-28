@@ -603,4 +603,6 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    from common.app_watch import end_with_app
+    end_with_app()
     raise SystemExit(main())
