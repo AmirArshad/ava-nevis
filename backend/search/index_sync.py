@@ -16,6 +16,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 from common.text_language import detect_text_language
 
 from .index_common import (
+    ERASED_AS_OF_KEY,
     INDEX_SCHEMA_VERSION,
     _clean_inline,
     _get_meeting_norm,
@@ -36,6 +37,9 @@ INDEX_FINGERPRINT_VERSION = "fp-v3"
 _LANGUAGE_CODE_RE = re.compile(r"([a-z]{2,3})(?:[-_][a-z0-9]+)*")
 
 _RACY_MTIME_WINDOW_NS = 25_000_000
+
+# Erasing this many takes a second or two at most.
+_FEW_PASSAGES = 2000
 
 _CAPTIONS_MODULE_CACHE = None
 
@@ -1050,6 +1054,7 @@ def _write_fresh_index(
         conn.executemany(
             "INSERT OR REPLACE INTO index_meta(key, value) VALUES (?, ?)",
             [
+                (ERASED_AS_OF_KEY, now_iso),
                 ("last_synced_at", now_iso),
                 ("sync_fingerprint", stable_fp),
                 ("sync_extra_dirs", "\n".join(extra_dirs_sorted)),
@@ -1179,6 +1184,14 @@ def _write_incremental_index(
 
         total_meetings = int(conn.execute("SELECT COUNT(*) FROM indexed_meetings").fetchone()[0])
         total_passages = int(conn.execute("SELECT COUNT(*) FROM passages").fetchone()[0])
+        # Only an index that had the mark keeps it: this sync does not erase what an older version left.
+        conn.execute(
+            """
+            UPDATE index_meta SET value = ?
+            WHERE key = ? AND value = (SELECT value FROM index_meta WHERE key = 'last_synced_at')
+            """,
+            (now_iso, ERASED_AS_OF_KEY),
+        )
         conn.executemany(
             "INSERT OR REPLACE INTO index_meta(key, value) VALUES (?, ?)",
             [
@@ -1192,12 +1205,21 @@ def _write_incremental_index(
     return added_or_updated, total_meetings, total_passages
 
 
+def _is_slower_than_a_build(conn: sqlite3.Connection, removed_ids: Sequence[str]) -> bool:
+    """Whether to build the index again rather than erase these. One erased passage costs as much as some 25 built ones."""
+    count = "SELECT COUNT(*) FROM passages"
+    removed = sum(conn.execute(f"{count} WHERE meeting_id = ?", (mid,)).fetchone()[0] for mid in removed_ids)
+    return removed > _FEW_PASSAGES and removed * 20 > conn.execute(count).fetchone()[0]
+
+
 def _sync_connection(
     conn: sqlite3.Connection,
     recordings_dir: Path,
     *,
     fresh_build: bool = False,
-) -> Dict[str, Any]:
+    may_ask_for_a_build: bool = False,
+) -> Optional[Dict[str, Any]]:
+    """Bring the index up to date. None, with nothing written, when a new build is the faster way."""
     if not fresh_build:
         fast_stats = _try_noop_sync_fast_path(conn, recordings_dir)
         if fast_stats is not None:
@@ -1229,6 +1251,8 @@ def _sync_connection(
     )
 
     removed_ids = [mid for mid in existing_rows if mid not in live_ids]
+    if may_ask_for_a_build and _is_slower_than_a_build(conn, removed_ids):
+        return None
     now_iso = _utc_now_iso()
 
     extra_dirs_sorted = sorted(scan_ctx.extra_dirs)

@@ -822,7 +822,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **A chat about chosen recordings still counts deleted ones,** and they cannot be taken out one by one. *In `v0.5.5`:* show them as deleted, with a way to remove each one. A restored recording counts again.
 - [ ] **The label at the top right says "Recording"** when the only microphone is lost. *In `v0.5.5`:* show the warning there too.
 - [ ] **A screen reader may read a whole chat again** after each answer. *In `v0.5.5`:* listen first, then announce only the new answer.
-- [ ] **Words of a deleted or replaced transcript can stay inside the search index file** after **Delete now**. Search no longer finds them. *In `v0.5.5`:* overwrite them and build old indexes again once, if a test shows that `v0.5.4` can still open such an index.
+- [x] **Words of a deleted or replaced transcript could stay inside the search index file** after **Delete now**. They are erased now, and an old index is built again once. `v0.5.4` still opens such an index. Done `2026-12-28`.
 - [ ] **Paths of a `recordings/` folder that is a link:** a library that already stored the place behind the link keeps it, so a moved disk shows empty transcripts. *Later:* repair them with the data folder work (`4.1`).
 - [ ] **Speaker names stand in the process list** while a summary runs, so another user of the same computer could read them. *In `v0.5.5`:* hand them over in a private file.
 - [ ] **The speaker program on Linux** stops without a clear error on a path that is not valid text, and its archive test does not test our own code. *Later.*

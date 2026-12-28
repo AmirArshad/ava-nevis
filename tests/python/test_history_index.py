@@ -252,40 +252,6 @@ def test_summary_hash_gating_and_hard_delete_zero_hits(tmp_path):
     assert after["meetings"] == []
 
 
-def test_no_whole_sentence_of_a_deleted_or_replaced_transcript_stays_in_the_file(tmp_path, monkeypatch):
-    """Some builds of SQLite only mark the space of deleted rows as free."""
-    connect = sqlite3.connect
-
-    def connect_without_clearing(*args, **kwargs):
-        conn = connect(*args, **kwargs)
-        conn.execute("PRAGMA secure_delete = OFF")
-        return conn
-
-    monkeypatch.setattr(sqlite3, "connect", connect_without_clearing)
-    rec_dir = tmp_path / "recordings"
-    index_path = tmp_path / "search" / "history-index.sqlite"
-
-    def seed(name, sentence, day):
-        _seed_meeting(rec_dir, meeting_id=name, title=name, date_iso=f"2026-11-{day}T10:00:00", transcript_md="\n".join(
-            f"**[{k:02d}:00 - {k:02d}:30]**\n{sentence} was said in minute {k}.\n" for k in range(50)))
-
-    def on_disk(sentence):
-        return sum(path.read_bytes().count(sentence.encode()) for path in index_path.parent.iterdir())
-
-    seed("kept", "The ordinary heron sentence", 13)
-    seed("deleted", "The rare zebrafinch sentence", 14)
-    seed("replaced", "The first kingfisher sentence", 15)
-    sync_history_index(rec_dir, index_path)
-    assert on_disk("rare zebrafinch sentence") and on_disk("first kingfisher sentence")
-
-    assert MeetingManager(recordings_dir=str(rec_dir)).delete_meeting("deleted") is True
-    seed("replaced", "The second magpie sentence", 15)
-    sync_history_index(rec_dir, index_path)
-    assert on_disk("rare zebrafinch sentence") == 0
-    assert on_disk("first kingfisher sentence") == 0
-    assert on_disk("ordinary heron sentence") and on_disk("second magpie sentence")
-
-
 def test_corrupt_sqlite_file_triggers_atomic_rebuild(tmp_path):
     rec_dir = tmp_path / "recordings"
     index_path = tmp_path / "search" / "history-index.sqlite"

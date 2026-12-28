@@ -6,6 +6,9 @@ import re
 from typing import Any
 
 INDEX_SCHEMA_VERSION = "6"
+# Its value equals `last_synced_at` while every write since the build has erased what it deleted. v0.5.4 opens
+# the same index, does not erase, and moves only `last_synced_at`.
+ERASED_AS_OF_KEY = "erased_as_of"
 SNIPPET_START = "\x01"
 SNIPPET_END = "\x02"
 

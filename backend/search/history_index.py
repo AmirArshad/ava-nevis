@@ -10,13 +10,15 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import sqlite3
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import AbstractSet, Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from .index_common import INDEX_SCHEMA_VERSION
+from .index_common import ERASED_AS_OF_KEY, INDEX_SCHEMA_VERSION
 from .index_query import (  # noqa: F401 - some names are only imported from here by callers
     _format_passage_hit,
     _query_passages,
@@ -177,6 +179,9 @@ def _create_schema(conn: sqlite3.Connection, *, defer_fts_triggers: bool = False
         );
         """
     )
+    # The word lists forget a deleted word too. The index keeps this setting, so v0.5.4 follows it as well.
+    # SQLite before 3.42 cannot do it; every package since v0.5.4 brings 3.55.
+    conn.execute("INSERT INTO passages_fts(passages_fts, rank) VALUES('secure-delete', 1)")
     if not defer_fts_triggers:
         _create_indexes_and_triggers(conn)
     conn.execute(
@@ -226,6 +231,14 @@ def _schema_is_valid(conn: sqlite3.Connection) -> bool:
         return False
 
 
+def _holds_no_deleted_text(conn: sqlite3.Connection) -> bool:
+    """False for an index that an older version made or wrote to since: deleted words can still be in the file."""
+    meta = dict(conn.execute(
+        "SELECT key, value FROM index_meta WHERE key IN (?, 'last_synced_at')", (ERASED_AS_OF_KEY,)
+    ).fetchall())
+    return ERASED_AS_OF_KEY in meta and meta[ERASED_AS_OF_KEY] == meta.get("last_synced_at")
+
+
 def _remove_sqlite_sidecars(db_path: Path) -> None:
     for suffix in ("-wal", "-shm", "-journal"):
         sidecar = Path(f"{db_path}{suffix}")
@@ -235,20 +248,35 @@ def _remove_sqlite_sidecars(db_path: Path) -> None:
             pass
 
 
-def _remove_stopped_builds(target: Path) -> None:
-    """Remove the temporary files of builds that were stopped. The caller holds the rebuild lock."""
+def _find_stopped_builds(target: Path) -> List[Path]:
     try:
         names = os.listdir(target.parent)
     except OSError:
-        return
+        return []
     pattern = re.compile(rf"\.{re.escape(target.name)}\.rebuild\..+\.sqlite\.tmp(?:-wal|-shm|-journal)?")
-    for name in names:
-        path = target.parent / name
-        if pattern.fullmatch(name) and path.is_file():
-            try:
-                path.unlink()
-            except OSError:
-                pass
+    return [path for name in names if pattern.fullmatch(name) and (path := target.parent / name).is_file()]
+
+
+def _remove_stopped_builds(target: Path) -> None:
+    """Remove the temporary files of builds that were stopped. The caller holds the rebuild lock."""
+    for path in _find_stopped_builds(target):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def _remove_stopped_builds_if_idle(target: Path) -> None:
+    """They hold whole transcripts, also of recordings that were deleted since."""
+    if not _find_stopped_builds(target):
+        return
+    from filelock import FileLock, Timeout as FileLockTimeout
+
+    try:
+        with FileLock(str(target.parent / f"{target.name}.rebuild.lock"), timeout=0):
+            _remove_stopped_builds(target)
+    except (FileLockTimeout, OSError):
+        pass  # A build runs, or the folder cannot be written. The next sync looks again.
 
 
 _REBUILD_REPLACE_BACKOFF_S = (0.01, 0.02, 0.05, 0.1, 0.2)
@@ -370,6 +398,21 @@ def rebuild_history_index(recordings_dir: str | Path, index_path: str | Path) ->
     }
 
 
+def _rebuild_to_erase(recordings_dir: Path, index_path: Path) -> Optional[Dict[str, Any]]:
+    """Build an index that works again, so that no deleted text stays in its file. None when that fails.
+
+    The old index still answers, so a failure is no reason to stop a search. The next sync tries again.
+    """
+    try:
+        # A recording may be running: do not fill the disk for this.
+        if shutil.disk_usage(index_path.parent).free < 2 * _safe_file_size(index_path):
+            raise OSError("not enough free disk space")
+        return rebuild_history_index(recordings_dir, index_path)
+    except (OSError, sqlite3.DatabaseError) as error:
+        print(f"Warning: The history index was not built again to erase deleted text: {error}", file=sys.stderr)
+        return None
+
+
 def _ensure_synced_connection(
     recordings_dir: Path,
     index_path: Path,
@@ -389,7 +432,17 @@ def _ensure_synced_connection(
             stats = rebuild_history_index(recordings_dir, index_path)
             return _connect_sqlite(index_path), stats
         if perform_sync:
-            stats = _sync_connection(conn, recordings_dir)
+            _remove_stopped_builds_if_idle(index_path)
+            stats = None
+            if _holds_no_deleted_text(conn):
+                stats = _sync_connection(conn, recordings_dir, may_ask_for_a_build=True)
+            if stats is None:
+                conn.close()
+                rebuilt = _rebuild_to_erase(recordings_dir, index_path)
+                conn = _connect_sqlite(index_path)
+                if rebuilt is not None:
+                    return conn, rebuilt
+                stats = _sync_connection(conn, recordings_dir)
             stats["indexPath"] = str(index_path)
             stats["rebuilt"] = False
             return conn, stats
