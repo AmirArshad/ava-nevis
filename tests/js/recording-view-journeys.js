@@ -21,6 +21,8 @@ const tools = {
     document.getElementById('loading-screen')?.remove();
     await until(() => document.querySelectorAll('.meeting-item').length > 0, 'the list');
     await until(() => !isInitializing, 'the end of the start');
+    // What the browser still has to tell about the new window, such as its size, closes an open menu.
+    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
   },
   /** As a person does it: the button of the rail takes the focus and is pressed. */
   goTo: async function goTo(tab) {
@@ -839,7 +841,10 @@ const newRecordingInANarrowWindow = async () => finishingANewRecording();
 newRecordingInANarrowWindow.size = [820, 900];
 const newRecordingOnAnotherPage = async () => finishingANewRecording({ before: () => goTo('settings') });
 const newRecordingWhileATagIsChosen = async () => {
-  const seenThen = await finishingANewRecording({ before: async () => { document.getElementById('recording-tag-btn').click(); await pause(60); } });
+  const seenThen = await finishingANewRecording({ before: async () => {
+    document.getElementById('recording-tag-btn').click();
+    await until(() => document.getElementById('recording-tag-popover').contains(document.activeElement), 'the focus among the tags');
+  } });
   return { ...seenThen, menu: activeOpenTagPopover !== null };
 };
 const newRecordingThatFails = async () => finishingANewRecording({ status: 'failed' });

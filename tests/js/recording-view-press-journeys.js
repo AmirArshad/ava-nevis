@@ -108,7 +108,9 @@ async function speakersFromTheMenuByKeyboard() {
   const open = async () => {
     menuButton().focus();
     await realKey('Enter');
+    await until(() => document.getElementById('recording-menu').contains(document.activeElement), 'the focus in the menu');
     await realKey('Enter');
+    await until(() => isPanelOpen() && document.getElementById('history-speaker-bar').contains(document.activeElement), 'the focus in the panel');
   };
   await open();
   const opened = [isPanelOpen(), document.getElementById('history-speaker-bar').contains(document.activeElement)];
