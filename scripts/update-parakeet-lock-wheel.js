@@ -40,6 +40,7 @@ const {
   assertWheelTargetCompatible: assertWheelTags,
   canonicalLockDigest,
   parseWheelFileName: parseCatalogWheelFileName,
+  platformTagMatches,
 } = require('../src/main/transcription-engine-catalog');
 
 const LOCK_DIR = path.join(__dirname, '..', 'build', 'parakeet');
@@ -54,7 +55,9 @@ const APP_PACKAGES = new Set(['numpy', 'onnxruntime']);
 function assertWheelTargetCompatible(fileName, target) {
   assertWheelTags(fileName, target);
   if (target.platform !== 'darwin') return;
+  // The tag for this processor counts. One for another processor may name an older macOS.
   const versions = parseCatalogWheelFileName(fileName).platformTag.split('.')
+    .filter((tag) => platformTagMatches(tag, target.platform, target.arch))
     .map((tag) => Number(/^macosx_(\d+)_/.exec(tag)?.[1] ?? 0));
   if (Math.min(...versions) > OLDEST_MACOS) {
     throw new Error(`${fileName} needs macOS ${Math.min(...versions)}; the app runs on macOS ${OLDEST_MACOS} and newer.`);

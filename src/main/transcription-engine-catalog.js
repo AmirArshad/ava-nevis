@@ -732,6 +732,7 @@ module.exports = {
   assertWheelTargetCompatible,
   canonicalLockDigest,
   parseWheelFileName,
+  platformTagMatches,
   getAdapterSpec,
   getBaseAdapterId,
   isBaseAdapter,

@@ -142,6 +142,13 @@ test('a wheel that needs a newer macOS than the app promises is refused in every
   // A wheel that also names an older macOS runs there.
   const both = 'numpy-9.0.0-cp314-cp314-macosx_14_0_arm64.macosx_26_0_arm64.whl';
   assert.equal(selectReleaseFile([{ packagetype: 'bdist_wheel', filename: both }], both, '9.0.0', both, target).filename, both);
+  // The older macOS must be named for this processor, not for another one.
+  const wheel = (tags) => `demo-1.0-cp314-cp314-${tags}.whl`;
+  const pick = (name) => selectTargetReleaseFile([{ packagetype: 'bdist_wheel', filename: name }], '1.0', target).filename;
+  assert.throws(() => pick(wheel('macosx_11_0_x86_64.macosx_26_0_arm64')), /exactly one wheel/);
+  for (const name of [wheel('macosx_26_0_x86_64.macosx_11_0_arm64'), wheel('macosx_10_15_universal2'), 'demo-1.0-py3-none-any.whl']) {
+    assert.equal(pick(name), name);
+  }
 });
 
 test('a CPU lock can be updated although it leaves out the numpy and ONNX Runtime of the app', async () => {
