@@ -370,10 +370,6 @@ test('gpu-runtime-service hard-rejects install/ensure/uninstall in store mode wh
       );
     }
 
-    // The install/ensure machinery itself is gone since H-7.
-    assert.equal(service.runGpuPackageInstall, undefined);
-    assert.equal(service.ensureCompatibleGpuRuntime, undefined);
-
     const gpuInfo = await handlers.get('check-gpu')({});
     assert.equal(typeof gpuInfo.hasGPU, 'boolean');
     const cudaInfo = await handlers.get('check-cuda')({});

@@ -262,16 +262,7 @@ def test_resolve_speakrs_validate_wav_dev_and_packaged_layouts(tmp_path, monkeyp
     assert resolved == beside
 
 
-def test_resolve_speakrs_validate_wav_skips_tests_fixtures_when_packaged(tmp_path):
-    packaged_module = tmp_path / 'resources' / 'backend' / 'diarization' / 'speakrs_runner.py'
-    packaged_module.parent.mkdir(parents=True)
-    packaged_module.write_text('#', encoding='utf-8')
-    with pytest.raises(FileNotFoundError, match='validation fixture WAV'):
-        runner.resolve_speakrs_validate_wav(
-            env={'AVANEVIS_PACKAGED': '1'},
-            module_file=str(packaged_module),
-        )
-
+def test_resolve_speakrs_validate_wav_takes_env_override_when_unpackaged():
     assert runner.resolve_speakrs_validate_wav(
         env={'SPEAKRS_VALIDATE_WAV': str(WAV_FIXTURE)},
     ) == WAV_FIXTURE
@@ -458,20 +449,6 @@ def test_run_speakrs_diarization_allows_empty_segments_for_silent_audio(monkeypa
     assert segments == []
     assert source == 'exclusive_speaker_diarization'
     assert device == 'cuda'
-
-
-def test_run_speakrs_diarization_does_not_import_torch(monkeypatch, tmp_path):
-    wav = tmp_path / 'meeting.wav'
-    wav.write_bytes(b'RIFF')
-    cli = _write_fake_cli(tmp_path, payload=_success_payload(device='cuda'))
-    monkeypatch.setenv('SPEAKRS_CLI_PATH', str(cli))
-    monkeypatch.setenv('SPEAKRS_MODELS_DIR', str(tmp_path))
-    monkeypatch.delenv('AVANEVIS_PACKAGED', raising=False)
-    sys.modules.pop('torch', None)
-
-    runner.run_speakrs_diarization(wav, required_device='cuda')
-
-    assert 'torch' not in sys.modules
 
 
 def test_run_speakrs_diarization_ignores_stderr_even_when_it_contains_json(monkeypatch, tmp_path):

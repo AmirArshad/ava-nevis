@@ -184,6 +184,18 @@ npm run test:all
 - Renderer layout tests run with motion reduced and with motion allowed on every host. CI's Windows and macOS runners report reduced motion and most desktops do not.
 - Source-scan tests read files through `readUtf8` in `tests/js/source-scan-helpers.js`, which accepts Windows line endings.
 
+### Which tests to write
+
+The clean-up of December 2026 read every test. Do not bring these kinds back:
+
+- A test that cannot fail: it compares a constant with a copy of itself, or checks what it put into its own fake.
+- A test of Node, pytest, the DOM or a trivial test helper instead of our code.
+- A check that a removed function, button or text is still gone. Packaging checks that retired packages do not ship, and the clean-up of files of older versions, are live rules and stay.
+- A regular expression over source text, when a test can run the code. It breaks with every rewrite and misses the mistakes.
+- A second test of the same path. Look for the existing test and add the case there.
+
+Do not sit through a real retry pause or time limit: use the mocked timers of Node, or `skip_waits` of `tests/python/no_waits.py`. Start Python from a JavaScript test through `pythonCommand` of `tests/js/python-command.js`, never as a bare `python3`.
+
 ### Time limits
 
 - Python: `pytest.ini` stops the run when one test takes longer than 120 seconds and prints every thread's stack. With several processes only that process ends by itself, and `tests/python/conftest.py` then ends the run and names the test.
@@ -287,6 +299,7 @@ CI currently runs (`.github/workflows/ci.yml`). Every job has a timeout, which `
 
 - Change detection (`changes`): pure documentation pushes/PRs touching only `docs/**/*.md`, `README.md`, `todo.md`, or `.github/markdown-link-config.json` run `validate-docs` and skip heavy OS build/test/audit jobs; per-OS packaging and native Rust/Swift build steps (`package-macos`, Windows `build:dir`/Speakrs in `test-frontend`, and Linux `AppImage`/`pacman`/`deb`/Speakrs in `test-packaging-linux`) run on `workflow_dispatch` or when shared packaging/native/dependency/legal/workflow files or that OS's build/verifier/requirements files change, while routine `src/` / `backend/` / `tests/` pushes run the full Python + JS test suites on all 3 OSes using cached `ffmpeg`; initial/force pushes, missing base SHAs, `workflow_dispatch`, and `schedule` always fail open
 - Python unit tests in four processes, native host build-requirements closure checks, and recursive syntax checks on Windows and macOS (`test-backend-windows`, `test-backend-macos`). The macOS job runs the JavaScript tests first, and the Python tests also when those fail
+- Each system runs the slow tests with a recorder process for its own recorder only (`AVANEVIS_OWN_RECORDER_ONLY`, read by `tests/python/conftest.py`). The three systems together run all of them. A local run without that variable has every recorder
 - JavaScript regression tests (`tests/js`), parallel syntax checks, and path-gated Speakrs CLI tests + CPU smoke + packaged Windows dir smoke (`test-frontend`)
 - Path-gated Swift helper build, Speakrs CLI tests + CPU smoke, and packaged macOS app/DMG verification including unchecked-hash Python bytecode verification (`package-macos`)
 - Ubuntu Linux job (`test-packaging-linux`): `xvfb-run -a npm run test:all` on every code push, plus path-gated Speakrs CLI tests/smoke, resource preparation, AppImage + pacman + experimental deb, and `scripts/verify-linux-packaging.js` (bundled Python/ffmpeg/backend/`speakrs-cli`, static AppImage runtime, pacman `.PKGINFO`, Debian control)
@@ -295,7 +308,7 @@ CI currently runs (`.github/workflows/ci.yml`). Every job has a timeout, which `
 - Documentation checks (`validate-docs`): markdownlint and link checks
 - On-demand qualification (`workflow_dispatch` with `qualify_installers=true`, moved off routine per-push CI in `H-15`): Windows NSIS install/uninstall (`scripts/verify-windows-installer.ps1`), read-only macOS DMG verification (`scripts/verify-macos-installer.sh`), Windows ONNX Runtime 1.32.0 vs 1.31.1 ETW telemetry + Silero VAD parity (`scripts/qualify-windows-onnx.ps1`), and Linux `strace` CPU ONNX VAD network/parity qualification (`scripts/qualify-onnx-vad.py`). Run locally or via manual workflow dispatch whenever bumping `onnxruntime`.
 
-A macOS job without steps that ended after about 15 minutes had no runner. It is not a test failure: `gh run rerun <run-id> --failed` runs it again when no other job failed. Otherwise pick it with `gh run view <run-id> --json jobs` and `gh run rerun --job <databaseId>`.
+A macOS job without steps that ended after about 15 minutes had no runner. It is not a test failure. `rerun-without-runner.yml` starts such jobs again, at most twice, when nothing else failed; GitHub runs that workflow only from the default branch. By hand: `gh run rerun <run-id> --failed` runs it again when no other job failed. Otherwise pick it with `gh run view <run-id> --json jobs` and `gh run rerun --job <databaseId>`.
 
 Linux Core Beta hardware smoke (Omarchy/CachyOS Pulse/PipeWire recording, packaged AppImage Settings/legal-notices/CPU transcription) is manual — see `tests/manual/recording-smoke-checklist.md` and `docs/initiatives/LINUX_SUPPORT.md`. Friend distro/desktop coverage is `tests/manual/linux-experimental-beta-checklist.md`. The Phase 3 60-minute soak was cancelled 2026-08-27 (not run). Ubuntu 24.04 desktop recording/`safeStorage` smoke is still open.
 

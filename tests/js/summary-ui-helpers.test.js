@@ -11,7 +11,6 @@ const {
   getHistoryRetryButtonView,
   getMeetingTranscriptionStatusMessage,
   getMeetingTranscriptionStatusView,
-  getSummarySetupClarityText,
   shouldPromptSpeakerNamesBeforeSummary,
   haveSummarySpeakerNamesChanged,
   isMeetingTranscriptionRetryable,
@@ -149,15 +148,6 @@ test('completed summary compares snapshot hash with current names', () => {
   assert.equal(haveSummarySpeakerNamesChanged(meeting, 'sha256:new'), true);
   assert.equal(haveSummarySpeakerNamesChanged(meeting), false);
   assert.equal(haveSummarySpeakerNamesChanged({ ai: { summary: { status: 'completed' } } }, ''), false);
-});
-
-test('getSummarySetupClarityText explains cancel/retry safety without affecting recordings or installed models', () => {
-  const copy = getSummarySetupClarityText();
-  assert.equal(
-    copy,
-    'You can cancel or retry a download without affecting saved recordings or installed models.',
-  );
-  assert.doesNotMatch(copy, /no account/i);
 });
 
 test('audio-only recordings get one button whose label, title and message agree', () => {

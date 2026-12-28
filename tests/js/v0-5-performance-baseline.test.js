@@ -279,15 +279,6 @@ test('benchWaitForElement resolves on DOM mutation without any timer firing', as
   await assert.rejects(timed, /Timed out waiting for \.seg to render/);
 });
 
-test('E2E wait helpers are self-contained for renderer injection via toString()', () => {
-  const vm = require('node:vm');
-  for (const fn of [benchWaitForQueueReady, benchWaitForElement]) {
-    const injected = vm.runInNewContext(`(${fn.toString()})`, {});
-    assert.equal(typeof injected, 'function');
-    assert.equal(injected.length, fn.length);
-  }
-});
-
 test('parseProcStatusMemory, parseNvidiaSmiMemoryMiB, and classifyProcRole parse proc/GPU metrics', () => {
   const statusSample = [
     'Name:\tpython3',

@@ -23,9 +23,6 @@ from meetings.normalization import (
     build_pending_transcript_placeholder,
     QWEN3_ASR_BOUNDARY_POLICY,
     QWEN3_ASR_MAX_CONTEXT_CHARS,
-    QWEN3_ASR_SUPPORTED_LANGUAGES,
-    REQUEST_ENGINES,
-    RESULT_ENGINES,
     TranscriptionMetadataError,
     normalize_transcription_request,
     normalize_transcription_result,
@@ -83,13 +80,6 @@ def _make_qwen3_result(attempt_id: str, **overrides) -> dict:
     }
     payload.update(overrides)
     return payload
-
-
-def test_qwen3_asr_in_request_and_result_engines():
-    assert "qwen3-asr" in REQUEST_ENGINES
-    assert "qwen3-asr" in RESULT_ENGINES
-    assert len(QWEN3_ASR_SUPPORTED_LANGUAGES) == 30
-    assert "fa" in QWEN3_ASR_SUPPORTED_LANGUAGES
 
 
 def test_normalize_qwen3_asr_request_accepts_valid_shapes_and_bounds_context():

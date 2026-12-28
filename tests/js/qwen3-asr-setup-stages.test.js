@@ -523,7 +523,7 @@ test('when a folder cannot move into place, both older parts return', async (t) 
 const held = (code) => Object.assign(new Error('the folder is held'), { code });
 
 test('a file or folder that Windows holds for a moment does not throw the download away', async (t) => {
-  for (const code of ['EPERM', 'EBUSY', 'EACCES']) {
+  await Promise.all(['EPERM', 'EBUSY', 'EACCES'].map(async (code) => {
     const faked = {};
     const setup = createSetup(t, TARGETS[0], { faked });
     setup.seed(['model', 'runtime'], ['model', 'runtime']);
@@ -532,7 +532,7 @@ test('a file or folder that Windows holds for a moment does not throw the downlo
     assert.equal((await setup.run()).ok, true);
     assert.equal(seen.size, 6, 'two records, two older folders and two new ones');
     assert.deepEqual(setup.tree(), left(setup.installed()));
-  }
+  }));
 });
 
 test('a folder that stays held ends the set-up, a cancel ends the wait, and both keep the older install', async (t) => {

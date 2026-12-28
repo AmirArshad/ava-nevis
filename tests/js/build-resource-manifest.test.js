@@ -12,7 +12,6 @@ const { hashString } = require('../../build/download-manifest');
 const {
   assertMacOSPythonRuntimeImports,
   buildDirectoryManifest,
-  buildMacOSSignatureCheckCommands,
   buildMacOSPythonWheelhouseCommands,
   buildResourceManifest,
   downloadFile,
@@ -21,9 +20,7 @@ const {
   resolvePrebuiltSwiftHelperBinary,
   ensureWindowsEmbeddedPythonPathConfig,
   installPinnedPipWheel,
-  ensureWindowsEmptyBinDirectory,
   getChangedResourceDirectories,
-  getStaleResourceDirectories,
   macOSHelperEntitlementsIncludeInherit,
   manifestsMatch,
   prunePackagedPip,
@@ -280,13 +277,6 @@ test('prunePackagedPip removes pip packages, ensurepip, and wrappers on Windows,
   }
 });
 
-test('hashString returns a stable SHA-256 for resource manifest inputs', () => {
-  assert.equal(
-    hashString('meeting-transcriber resource manifest\n'),
-    'b135831e52b8ba2ecf6c995ec081334a59cd4e8218616cf7331b036b97532b38',
-  );
-});
-
 
 test('buildDirectoryManifest captures file paths and content hashes', () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-resource-manifest-'));
@@ -334,7 +324,6 @@ test('manifestsMatch detects Swift source changes through the resource manifest'
 test('buildResourceManifest tracks pinned packaged dependency requirements', () => {
   const manifest = buildResourceManifest();
 
-  assert.equal(manifest.version, 14);
   assert.equal(typeof manifest.inputs.requirementsMacosBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsWindowsBuild, 'string');
   assert.equal(typeof manifest.inputs.requirementsLinuxBuild, 'string');
@@ -357,8 +346,6 @@ test('macOS build pins ship no retired Whisper, torch, scipy or PyObjC packages 
   for (const required of ['numpy', 'soxr', 'sounddevice', 'huggingface-hub']) {
     assert.ok(pins.includes(required), `expected ${required} to stay pinned`);
   }
-  const source = fs.readFileSync(path.join(__dirname, '..', '..', 'build', 'prepare-resources.js'), 'utf8');
-  assert.doesNotMatch(source, /filterMacOSBuildRequirements|MACOS_RUNTIME_REMOVABLE_PACKAGES/);
 });
 
 
@@ -448,12 +435,6 @@ test('Windows Astral standalone Python path config creates python314._pth from s
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
-});
-
-test('stale resource invalidation includes bin directory on every platform', () => {
-  const staleDirs = getStaleResourceDirectories().map((dirPath) => path.basename(dirPath));
-
-  assert.deepEqual(staleDirs, ['python', 'ffmpeg', 'bin']);
 });
 
 test('getChangedResourceDirectories invalidates only affected resource groups and fails closed on unknown inputs', () => {
@@ -564,10 +545,6 @@ test('resolvePrebuiltSpeakrsCliBinary resolves target release output and fails c
 });
 
 
-test('ensureWindowsEmptyBinDirectory is exported for packaging source stability', () => {
-  assert.equal(typeof ensureWindowsEmptyBinDirectory, 'function');
-});
-
 
 test('macOS bundled Mach-O signing paths match extraResources destinations', () => {
   assert.deepEqual(packageJson.build.mac.binaries, [
@@ -579,31 +556,6 @@ test('macOS bundled Mach-O signing paths match extraResources destinations', () 
   assert.equal(packageJson.build.mac.notarize, false);
 });
 
-
-test('macOS helper verification checks signature and entitlements', () => {
-  const commands = buildMacOSSignatureCheckCommands('/Applications/AvaNevis.app/Contents/Resources/bin/audiocapture-helper');
-
-  assert.deepEqual(commands, [
-    {
-      command: 'codesign',
-      args: [
-        '--verify',
-        '--strict',
-        '--verbose=2',
-        '/Applications/AvaNevis.app/Contents/Resources/bin/audiocapture-helper',
-      ],
-    },
-    {
-      command: 'codesign',
-      args: [
-        '-d',
-        '--entitlements',
-        ':-',
-        '/Applications/AvaNevis.app/Contents/Resources/bin/audiocapture-helper',
-      ],
-    },
-  ]);
-});
 
 
 test('macOS helper entitlement parser requires inherit entitlement', () => {
@@ -626,9 +578,8 @@ test('macOS helper entitlement parser requires inherit entitlement', () => {
 });
 
 
-test('resource manifest tracks Speakrs manifest and source inputs without vendored patch', () => {
+test('resource manifest tracks Speakrs manifest and source inputs', () => {
   const manifest = buildResourceManifest();
-  assert.equal(Object.hasOwn(manifest.inputs, 'speakrsVendor'), false);
   assert.equal(typeof manifest.inputs.speakrsCargoToml, 'string');
   assert.equal(manifest.inputs.speakrsCargoToml.length, 64);
   assert.equal(typeof manifest.inputs.speakrsCargoLock, 'string');
@@ -645,40 +596,46 @@ test('production Python archive extraction enforces paths and link targets', () 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-tar-'));
   try {
     const create = [
-      'import io, sys, tarfile',
-      'archive, name, kind, link, with_symlink = sys.argv[1:]',
-      'with tarfile.open(archive, "w:gz") as t:',
-      '    data = b"safe"',
-      '    target = tarfile.TarInfo("python/target")',
-      '    target.size = len(data)',
-      '    t.addfile(target, io.BytesIO(data))',
-      '    member = tarfile.TarInfo(name)',
-      '    member.type = {"file": tarfile.REGTYPE, "hard": tarfile.LNKTYPE, "sym": tarfile.SYMTYPE}[kind]',
-      '    member.linkname = link',
-      '    t.addfile(member)',
-      '    if with_symlink == "yes":',
-      '        member = tarfile.TarInfo("python/symlink")',
-      '        member.type = tarfile.SYMTYPE',
-      '        member.linkname = "target"',
+      'import io, json, sys, tarfile',
+      'for archive, name, kind, link, with_symlink in json.loads(sys.argv[1]):',
+      '    with tarfile.open(archive, "w:gz") as t:',
+      '        data = b"safe"',
+      '        target = tarfile.TarInfo("python/target")',
+      '        target.size = len(data)',
+      '        t.addfile(target, io.BytesIO(data))',
+      '        member = tarfile.TarInfo(name)',
+      '        member.type = {"file": tarfile.REGTYPE, "hard": tarfile.LNKTYPE, "sym": tarfile.SYMTYPE}[kind]',
+      '        member.linkname = link',
       '        t.addfile(member)',
+      '        if with_symlink == "yes":',
+      '            member = tarfile.TarInfo("python/symlink")',
+      '            member.type = tarfile.SYMTYPE',
+      '            member.linkname = "target"',
+      '            t.addfile(member)',
     ].join('\n');
-    const make = (name, kind, link, symlink = 'no') => {
-      const archive = path.join(dir, `${Math.random()}.tar.gz`);
-      execFileSync(python, [...args, '-c', create, archive, name, kind, link, symlink]);
+    const archives = [];
+    const plan = (name, kind, link, symlink = 'no') => {
+      const archive = path.join(dir, `${archives.length}.tar.gz`);
+      archives.push([archive, name, kind, link, symlink]);
       return archive;
     };
-    const out = path.join(dir, 'good');
-    extractTarGz(make('python/hardlink', 'hard', 'python/target', process.platform === 'win32' ? 'no' : 'yes'), out);
-    assert.equal(fs.readFileSync(path.join(out, 'python/hardlink'), 'utf8'), 'safe');
-    if (process.platform !== 'win32') assert.equal(fs.readFileSync(path.join(out, 'python/symlink'), 'utf8'), 'safe');
-    for (const [name, kind, link] of [
+    const good = plan('python/hardlink', 'hard', 'python/target', process.platform === 'win32' ? 'no' : 'yes');
+    const bad = [
       ['/absolute', 'file', ''], ['../escape', 'file', ''], ['C:/escape', 'file', ''],
       ['python/../../escape', 'file', ''], ['python\\..\\escape', 'file', ''], ['python\\file', 'file', ''],
       ['python/link', 'sym', '/etc/hosts'], ['python/link', 'sym', 'C:/escape'], ['python/link', 'sym', '..\\..\\escape'],
       ['python/link', 'hard', '/etc/hosts'],
       ['python/link', 'sym', '../../escape'], ['python/link', 'hard', '../escape'],
-    ]) {
-      assert.throws(() => extractTarGz(make(name, kind, link), path.join(dir, `bad-${Math.random()}`)));
+    ].map(([name, kind, link]) => plan(name, kind, link));
+    execFileSync(python, [...args, '-c', create, JSON.stringify(archives)]);
+    // A missing archive would also make the extraction throw.
+    for (const archive of bad) assert.ok(fs.existsSync(archive));
+    const out = path.join(dir, 'good');
+    extractTarGz(good, out);
+    assert.equal(fs.readFileSync(path.join(out, 'python/hardlink'), 'utf8'), 'safe');
+    if (process.platform !== 'win32') assert.equal(fs.readFileSync(path.join(out, 'python/symlink'), 'utf8'), 'safe');
+    for (const archive of bad) {
+      assert.throws(() => extractTarGz(archive, path.join(dir, `bad-${Math.random()}`)));
     }
     const manifest = buildResourceManifest();
     assert.ok(manifest.inputs.pythonArchiveExtractor);

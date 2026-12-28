@@ -541,7 +541,6 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
 
   assert.ok(html.indexOf('history-detail-helpers.js') < html.indexOf('record-banner-helpers.js'));
   assert.ok(html.indexOf('gpu-status-helpers.js') < html.indexOf('record-banner-helpers.js'));
-  assert.ok(html.indexOf('record-banner-helpers.js') < html.indexOf('app.js'));
 
   assert.match(html, /id="parakeet-setup-banner"/);
   assert.match(html, /id="parakeet-setup-banner-btn"/);

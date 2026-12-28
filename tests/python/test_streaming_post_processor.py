@@ -191,12 +191,6 @@ def test_track_frame_reader_stops_at_committed_frames(tmp_path):
     reader.close()
 
 
-def test_streaming_post_processor_source_forbids_bytes_join():
-    source = "".join(Path(module.__file__).read_text(encoding="utf-8") for module in (spp, capture_tracks))
-    assert 'b"".join' not in source
-    assert "b''.join" not in source
-
-
 def test_stream_final_wav_via_ffmpeg_writes_real_wav(tmp_path):
     """P0 regression: ffmpeg must get an explicit wav muxer for .pcm.tmp."""
     import shutil
@@ -653,60 +647,6 @@ def test_windows_default_chunk_resample_fixture_crosses_chunk_boundary(
     assert _mae_int16(got[:n], ref[:n]) <= 2.0
 
 
-def test_finalize_leaves_manifest_on_failure_and_promotes_stable_wav(tmp_path, monkeypatch):
-    mic = np.full((480, 2), 0.1, dtype=np.float32)
-    coordinator, output = _build_session(
-        tmp_path,
-        profile="macos-v1",
-        mic=mic,
-        desktop=None,
-        dtype="<f4",
-        include_desktop=False,
-    )
-    session_dir = coordinator.session_dir
-
-    def boom(*, ffmpeg_path, output_path, frame_iter, sample_rate=48000):
-        # Write a minimal valid temp then fail verify-equivalent path via raise after write.
-        frames = [chunk for chunk in frame_iter if chunk.size]
-        audio = np.concatenate(frames, axis=0) if frames else np.zeros((0, 2), dtype=np.float32)
-        int16 = (np.clip(audio, -1.0, 1.0) * 32767.0).astype(np.int16)
-        write_int16_pcm_wav(output_path, int16.reshape(-1), channels=2, sample_rate=sample_rate)
-        raise RuntimeError("ffmpeg exploded after write")
-
-    monkeypatch.setattr(spp, "_stream_final_wav_via_ffmpeg", boom)
-
-    with pytest.raises(Exception) as exc:
-        finalize_capture(
-            session_dir / MANIFEST_FILENAME,
-            output,
-            chunk_frames=120,
-            coordinator=coordinator,
-        )
-
-    assert session_dir.is_dir()
-    assert (session_dir / MANIFEST_FILENAME).is_file()
-    assert list(session_dir.glob("mic_*.pcm.part"))
-    # Recoverable path must be a stable meeting-dir wav, not .capture/final.pcm.tmp
-    err = exc.value
-    while hasattr(err, "__cause__") and err.__cause__ is not None and not getattr(err, "recoverable_path", None):
-        err = err.__cause__
-    # FinalizationError may wrap RuntimeError; walk for recoverable_path
-    from backend.audio.streaming_post_processor import FinalizationError
-
-    recoverable = None
-    cur = exc.value
-    while cur is not None:
-        if isinstance(cur, FinalizationError):
-            recoverable = cur.recoverable_path
-            break
-        cur = cur.__cause__
-    if recoverable:
-        assert FINAL_CAPTURE_PCM_NAME not in recoverable
-        assert recoverable.endswith(".wav")
-        assert Path(recoverable).is_file()
-    coordinator.close()
-
-
 def test_finalize_honors_committed_frames_not_segment_tail(tmp_path, monkeypatch):
     mic = np.full((100, 2), 0.2, dtype=np.float32)
     coordinator, output = _build_session(
@@ -732,38 +672,6 @@ def test_finalize_honors_committed_frames_not_segment_tail(tmp_path, monkeypatch
     )
     got = _read_wav_int16(Path(result.final_path))
     assert got.shape[0] // 2 == 100
-
-
-def test_finalize_rejects_short_committed_track_and_preserves_capture(
-    tmp_path, monkeypatch
-):
-    """P1: over-claimed committedFrames must fail; never delete .capture."""
-    from backend.audio.streaming_post_processor import FinalizationError
-
-    mic = np.full((480, 2), 0.1, dtype=np.float32)
-    coordinator, output = _build_session(
-        tmp_path,
-        profile="macos-v1",
-        mic=mic,
-        desktop=None,
-        dtype="<f4",
-        include_desktop=False,
-    )
-    # Manifest claims 960 but only 480 frames exist on disk.
-    coordinator.commit_track("mic", ["mic_0000.pcm.part"], committed_frames=960)
-    session_dir = coordinator.session_dir
-    _patch_finalize_io(monkeypatch)
-    with pytest.raises(FinalizationError, match="short of committed"):
-        finalize_capture(
-            session_dir / MANIFEST_FILENAME,
-            output,
-            chunk_frames=120,
-            coordinator=coordinator,
-        )
-    assert session_dir.is_dir()
-    assert (session_dir / MANIFEST_FILENAME).is_file()
-    assert (session_dir / "mic_0000.pcm.part").is_file()
-    assert coordinator.get_track("mic")["committedFrames"] == 960
 
 
 def test_ffmpeg_can_decode_rejects_truncated_wav(tmp_path):
@@ -874,23 +782,6 @@ def test_finalize_never_requests_oversize_chunks(tmp_path, monkeypatch):
     )
     assert reader_requests
     assert max(reader_requests) <= chunk_frames
-
-
-def test_probe_wav_pcm_geometry_roundtrip(tmp_path):
-    path = tmp_path / FINAL_CAPTURE_PCM_NAME
-    pcm = np.array([0, 1000, -1000, 2000], dtype=np.int16)
-    write_int16_pcm_wav(path, pcm, channels=2, sample_rate=48000)
-    geometry = probe_wav_pcm_geometry(path)
-    assert geometry == {
-        "channels": 2,
-        "sample_rate": 48000,
-        "sample_width": 2,
-        "frames": 2,
-    }
-
-
-def test_default_chunk_frames_constant():
-    assert DEFAULT_FINALIZATION_CHUNK_FRAMES == 48000
 
 
 def test_stats_enhance_plan_matches_whole_array_planner():

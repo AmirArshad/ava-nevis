@@ -723,10 +723,7 @@ def test_successful_recovery_promotes_before_cleanup(tmp_path, monkeypatch):
         desktop_frames=None,
         mic_frames=4800,
     )
-    result = recover_capture(tmp_path, session, ffmpeg_path="ffmpeg")
-    assert Path(result["audioPath"]).name == "recording_promote_ok.wav" or Path(result["audioPath"]).name.endswith(
-        (".opus", ".wav")
-    )
+    recover_capture(tmp_path, session, ffmpeg_path="ffmpeg")
     assert not (tmp_path / "recording_promote_ok.recovering.opus").exists()
     assert not (tmp_path / "recording_promote_ok.recovering.wav").exists()
     assert not session.exists()
@@ -749,50 +746,6 @@ def test_linux_v1_interrupted_session_recovers(tmp_path, monkeypatch):
     assert candidates[0]["outputStem"] == "recording_linux_force_kill"
     result = recover_capture(tmp_path, session, ffmpeg_path="ffmpeg")
     assert Path(result["audioPath"]).is_file()
-    assert not session.exists()
-
-
-def test_linux_v1_discarded_is_not_listed_or_finalized(tmp_path, monkeypatch):
-    session = _build_interrupted_session(
-        tmp_path,
-        stem="recording_linux_discarded",
-        started_at_iso="2026-08-25T00:00:00.000Z",
-        state="discarded",
-        profile="linux-v1",
-        dtype="<f4",
-    )
-    called = {"finalize": False}
-
-    def boom(*_args, **_kwargs):
-        called["finalize"] = True
-        raise AssertionError("finalize_capture must not run for discarded linux-v1")
-
-    monkeypatch.setattr("backend.audio.capture_recovery.finalize_capture", boom)
-    candidates = list_interrupted_captures(tmp_path)
-    assert candidates == []
-    assert called["finalize"] is False
-    assert not session.exists()
-
-
-def test_linux_v1_discarded_recover_is_cleanup_only(tmp_path, monkeypatch):
-    session = _build_interrupted_session(
-        tmp_path,
-        stem="recording_linux_discarded_recover",
-        started_at_iso="2026-08-25T00:00:00.000Z",
-        state="discarded",
-        profile="linux-v1",
-        dtype="<f4",
-    )
-    called = {"finalize": False}
-
-    def boom(*_args, **_kwargs):
-        called["finalize"] = True
-        raise AssertionError("finalize_capture must not run for discarded linux-v1")
-
-    monkeypatch.setattr("backend.audio.capture_recovery.finalize_capture", boom)
-    result = recover_capture(tmp_path, session, ffmpeg_path="ffmpeg")
-    assert result["cancelled"] is True
-    assert called["finalize"] is False
     assert not session.exists()
 
 

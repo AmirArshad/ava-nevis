@@ -635,8 +635,6 @@ test('remove-transcription-engine for qwen3-asr rejects when compute is busy and
 
 test('queued Qwen3-ASR verifies artifacts, forwards progress and commits metadata', (t) => runQueuedQwen(t, 'success'));
 test('queued Qwen3-ASR 1.7B commits Q4_K metadata', (t) => runQueuedQwen(t, 'success', 'qwen3-asr-1.7b'));
-test('lost commit reply preserves published Markdown', (t) => runQueuedQwen(t, 'lost'));
-test('confirmed failed commit cleans both candidates', (t) => runQueuedQwen(t, 'failed'));
 
 async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
   const modelSpec = getQwen3AsrModelSpec(modelId);

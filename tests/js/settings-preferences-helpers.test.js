@@ -2,31 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
-  ONBOARDING_VERSION,
-  VALID_CAPTURE_MODES,
-  VALID_DEFAULT_EXPORT_FORMATS,
-  DEFAULT_SETTINGS_PREFERENCES,
   normalizeSettingsPreferences,
   buildPortableSettingsSnapshot,
   formatStorageBytes,
   buildStorageBreakdownRows,
   buildRetiredWhisperCacheRows,
 } = require('../../src/renderer/settings-preferences-helpers');
-
-test('exports expected capture modes, export formats, onboarding version, and defaults', () => {
-  assert.equal(ONBOARDING_VERSION, 1);
-  assert.deepEqual(VALID_CAPTURE_MODES, ['mic-and-desktop', 'mic-only', 'desktop-only']);
-  assert.deepEqual(VALID_DEFAULT_EXPORT_FORMATS, ['md', 'txt', 'json', 'srt', 'vtt']);
-  assert.deepEqual(DEFAULT_SETTINGS_PREFERENCES, {
-    defaultCaptureMode: 'mic-and-desktop',
-    language: 'en',
-    model: 'small',
-    defaultExportFormat: 'md',
-    exportIncludeTimestamps: true,
-    exportIncludeSpeakers: true,
-    summaryLanguage: 'recording',
-  });
-});
 
 test('normalizeSettingsPreferences fills defaults and preserves unrelated keys', () => {
   const normalized = normalizeSettingsPreferences({

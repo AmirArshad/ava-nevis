@@ -3,7 +3,12 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { spawnSync } = require('node:child_process');
+
+const { pythonCommand } = require('./python-command');
+
+// Not 1: a Python that breaks while it starts also ends with 1, and that is no sandbox.
+const IN_SANDBOX = 77;
 
 let cachedMacSandboxState = null;
 
@@ -13,19 +18,9 @@ function defaultMacSandboxProbe() {
   // Claude Code, Antigravity, Cursor). Chromium/Electron aborts with SIGTRAP
   // inside restricted Seatbelt sandboxes, which triggers modal macOS
   // "Electron quit unexpectedly." CrashReporter popups.
-  try {
-    execFileSync(
-      'python3',
-      [
-        '-c',
-        'import ctypes, os; raise SystemExit(1 if ctypes.CDLL("/usr/lib/libSystem.B.dylib").sandbox_check(os.getpid(), None, 0) > 0 else 0)',
-      ],
-      { stdio: 'ignore', timeout: 3000 },
-    );
-    return false;
-  } catch (error) {
-    return Boolean(error && error.status === 1);
-  }
+  const [python, ...args] = pythonCommand();
+  const code = `import ctypes, os; raise SystemExit(${IN_SANDBOX} if ctypes.CDLL("/usr/lib/libSystem.B.dylib").sandbox_check(os.getpid(), None, 0) > 0 else 0)`;
+  return spawnSync(python, [...args, '-c', code], { stdio: 'ignore', timeout: 3000 }).status === IN_SANDBOX;
 }
 
 function isSandboxedMacOS({

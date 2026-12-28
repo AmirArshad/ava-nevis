@@ -185,29 +185,6 @@ def test_normalize_engine_is_speakrs_only():
         pipeline.normalize_engine('other')
 
 
-def test_run_diarization_rejects_pyannote_engine(tmp_path):
-    audio_path = tmp_path / 'meeting.wav'
-    audio_path.write_text('audio', encoding='utf-8')
-
-    with pytest.raises(ValueError, match='engine must be speakrs'):
-        pipeline.run_diarization(audio_path, engine='pyannote')
-
-
-def test_build_diarization_result_preserves_coreml_device():
-    result = pipeline.build_diarization_result(
-        audio_path='meeting.opus',
-        transcript_segments=[{'start': 0, 'end': 2, 'text': 'hello'}],
-        speaker_segments=[{'start': 0, 'end': 2, 'speaker': 'SPEAKER_00'}],
-        model_ref='speakrs-community1-vbx',
-        annotation_source='exclusive_speaker_diarization',
-        device='coreml',
-    )
-
-    assert result['device'] == 'coreml'
-    assert result['annotationSource'] == 'exclusive_speaker_diarization'
-    assert result['model'] == 'speakrs-community1-vbx'
-
-
 def test_diarize_transcript_speakrs_matches_inner_phases(monkeypatch, tmp_path):
     audio_path = tmp_path / 'meeting.wav'
     audio_path.write_text('audio', encoding='utf-8')

@@ -420,8 +420,8 @@ test('one late or missing level does not stop the trace, and nine gaps of 700 to
   const withLongGaps = (from, to) => {
     const random = createRandom(56);
     const gaps = [];
-    for (let sum = 0; sum < 15 * 60 * 1000; sum += gaps.at(-1)) {
-      gaps.push(gaps.length % 380 === 379 ? from + random() * (to - from) : 150 + random() * 200);
+    while (gaps.length < 380) {
+      gaps.push(gaps.length % 40 === 39 ? from + random() * (to - from) : 150 + random() * 200);
     }
     assert.equal(gaps.filter((gap) => gap >= from).length, 9);
     return gaps;
@@ -541,7 +541,7 @@ test('a window that was hidden starts again with a clean trace, and DPR changes 
   assert.deepEqual(h.micCanvas._ctx.transforms.at(-1), [2, 0, 0, 2, 0, 0]);
 });
 
-test('AudioVisualizer supports prefers-reduced-motion live meter, runtime preference toggle, muted hook, and clean start/stop teardown', () => {
+test('AudioVisualizer supports prefers-reduced-motion live meter, runtime preference toggle, and clean start/stop teardown', () => {
   const h = createVisualizerHarness({ reducedMotion: true });
   // The meter draws its rail and, when there is a level, the fill on it.
   const fills = (canvas) => {
@@ -580,15 +580,6 @@ test('AudioVisualizer supports prefers-reduced-motion live meter, runtime prefer
   assert.equal(h.visualizer.reducedMotion, false);
   assert.equal(h.rafQueue.size, 1);
   assert.equal(h.timers.size, 0);
-
-  // Future mute hook clears history and draws only quiet centerline
-  h.visualizer.updateLevels({ mic: 0.4, desktop: 0.3 });
-  h.stepFrame(100);
-  h.micCanvas._ctx.ops.length = 0;
-  h.visualizer.setSourceMuted('mic', true);
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 0);
-  assert.equal(h.micCanvas._ctx.ops.filter((op) => op[0] === 'fill').length, 0);
-  assert.equal(h.micCanvas._ctx.ops.filter((op) => op[0] === 'stroke').length, 1);
 
   // Repeated start/stop cycles never leak listeners, observers, timers, or RAFs
   for (let cycle = 0; cycle < 4; cycle += 1) {

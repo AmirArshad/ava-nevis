@@ -26,17 +26,6 @@ test('the app may open the page of every maker, and no other page of that maker'
   }
 });
 
-test('the labels are the ones the makers state', () => {
-  const labels = (list) => Object.fromEntries(list.map((model) => [model.id, model.languageSupport]));
-  assert.deepEqual(labels(models), {
-    'qwen3.5-9b-q4-k-m': 'many', 'bonsai-2-9b-q2-0': 'unstated', 'gemma-4-12b': 'many', 'bonsai-2.5-27b-q2-0': 'unstated',
-    'gemma-4-26b-a4b': 'many', 'qwen4-35b-a3b': 'unstated', 'inkling-2-mini': 'english',
-  });
-  assert.deepEqual(labels(retiredModels), {
-    'bonsai-2-27b-q2-0': 'unstated', 'qwen3.5-4b-q4-k-m': 'many', 'ministral-3-14b': 'many', 'qwen3.8-27b': 'unstated', 'gemma-4-e4b': 'many',
-  });
-});
-
 test('a card shows the label, or that the model is Chat only here, and never a number of languages', () => {
   const makerUrl = 'https://huggingface.co/a/b';
   const card = (extra) => describeSummaryModelLanguages({ languagePolicy: { languages: ['en', 'it'] }, makerUrl, ...extra });

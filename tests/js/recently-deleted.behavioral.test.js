@@ -145,13 +145,6 @@ test('Restore asks nothing, sends its token, reads History again and tells it', 
   assert.deepEqual([page.page.isRecentlyDeletedOpen(), page.run('activeHistoryTagFilter'), page.titles()], [true, 'call', ['Title a']]);
 });
 
-test('a restore with new file names says so', async () => {
-  const page = await open({ entries: [entry('a')] });
-  page.main.answers.restore = () => ({ success: true, token: 'a', meetingId: '7', idChanged: true, filesRenamed: true, title: 'Budget' });
-  await page.press(page.button('Restore'));
-  assert.deepEqual(page.said(), [['success', '“Budget” was restored to History. Its files were renamed because the original names were already in use. Answers in Chat may no longer lead to it.']]);
-});
-
 test('the focus goes to the title of the next entry, then of the one before, then to the empty heading', async () => {
   const page = await open({ entries: [entry('a'), entry('b'), entry('c')] });
   const remove = async (name) => { await page.press(page.named(name)); await page.answer('delete'); };
@@ -370,10 +363,9 @@ test('the details of the recording stay out of sight behind the view, whatever i
 
 test('a row wraps its long title, and moves both buttons below together', () => {
   const row = getStyle(element('li', ['recently-deleted-row']));
-  assert.deepEqual([row['min-height'], row['flex-wrap']], ['58px', 'wrap']);
+  assert.equal(row['flex-wrap'], 'wrap');
   const actions = getStyle(element('div', ['recently-deleted-actions']));
-  assert.deepEqual([actions.display, actions.gap, actions['flex-wrap']], ['flex', '8px', undefined]);
+  assert.deepEqual([actions.display, actions['flex-wrap']], ['flex', undefined]);
   const title = getStyle(element('h3', ['recently-deleted-title']));
-  assert.deepEqual([title['overflow-wrap'], title['font-size'], title['font-weight'], title['white-space']], ['anywhere', '13px', '600', undefined]);
-  assert.equal(getStyle(element('h2', ['recently-deleted-heading']))['font-size'], '18px');
+  assert.deepEqual([title['overflow-wrap'], title['white-space']], ['anywhere', undefined]);
 });

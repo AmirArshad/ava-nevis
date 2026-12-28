@@ -58,9 +58,11 @@ def stop_the_encoder_early(monkeypatch, seconds: float) -> None:
     monkeypatch.setattr(compressor.subprocess, "run", run)
 
 
-@pytest.mark.parametrize("probe", ["ffprobe", "ffmpeg only"])
-@pytest.mark.parametrize("seconds, rate", [
-    (0.001, 48000), (0.02, 48000), (0.3, 44100), (0.7, 16000), (1, 48000), (7.33, 44100), (61, 48000),
+@pytest.mark.parametrize("seconds, rate, probe", [
+    (seconds, rate, probe)
+    for seconds, rate in [(0.001, 48000), (0.02, 48000), (0.3, 44100), (0.7, 16000), (7.33, 44100), (61, 48000)]
+    for probe in ["ffprobe", "ffmpeg only"]
+    if seconds != 61 or probe == "ffmpeg only"  # Only ffmpeg's Duration line has minutes to parse.
 ])
 def test_a_whole_recording_of_any_length_is_saved_as_opus(tmp_path, monkeypatch, seconds, rate, probe):
     if probe == "ffmpeg only":  # Like the installed app.
@@ -174,7 +176,7 @@ def file_length(path) -> float:
     return spp.probe_audio_duration_seconds(path, FFMPEG)
 
 
-@pytest.mark.parametrize("seconds, left", [(120, 117.5), (20, 19.2)])
+@pytest.mark.parametrize("seconds, left", [(60, 57.5), (20, 19.2)])
 def test_recovery_makes_a_file_again_that_the_crash_cut_short(tmp_path, seconds, left):
     session = build_capture(tmp_path, seconds * 48000, state="finalizing")
     write_opus(tmp_path, left)
@@ -196,8 +198,8 @@ def test_recovery_takes_a_whole_file_as_it_is(tmp_path, seconds, state):
 
 def test_recovery_still_takes_a_slightly_short_file_that_was_marked_complete(tmp_path):
     """Its clean-up had begun, so the raw audio may be gone in part."""
-    session = build_capture(tmp_path, 120 * 48000, state="complete")
-    saved = write_opus(tmp_path, 118).read_bytes()
+    session = build_capture(tmp_path, 60 * 48000, state="complete")
+    saved = write_opus(tmp_path, 58).read_bytes()
     assert recover_captures(tmp_path, [session], ffmpeg_path=FFMPEG)["success"]
     assert (tmp_path / "meeting.opus").read_bytes() == saved
 

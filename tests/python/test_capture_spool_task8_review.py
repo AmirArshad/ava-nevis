@@ -20,7 +20,7 @@ _fake_pyaudio.paComplete = 1
 sys.modules.setdefault("pyaudiowpatch", _fake_pyaudio)
 
 from backend.audio.swift_audio_capture import SwiftAudioCapture
-from capture_reference import load_track_pcm_array, load_track_segment_bytes
+from capture_reference import load_track_segment_bytes
 import backend.audio.macos_recorder as macos_mod
 import backend.audio.windows_recorder as windows_mod
 
@@ -81,33 +81,6 @@ def _make_windows_spool_recorder(tmp_path, *, sample_rate=4, channels=2):
     recorder._open_capture_spools()
     recorder.is_recording = True
     return recorder
-
-
-def test_macos_desktop_only_spool_has_no_microphone_track(tmp_path):
-    recorder = macos_mod.MacOSAudioRecorder.__new__(macos_mod.MacOSAudioRecorder)
-    recorder.output_path = str(tmp_path / "desktop-only.opus")
-    recorder.sample_rate = 48000
-    recorder.channels = 2
-    recorder.mic_volume = 1.0
-    recorder.desktop_volume = 1.0
-    recorder.include_mic = False
-    recorder.include_desktop = True
-    recorder.desktop_capture = object()
-    recorder._capture_manifest = None
-    recorder._mic_spool = None
-    recorder._desktop_spool = None
-    recorder._mic_spool_channels = None
-    recorder._desktop_spool_accepted_any = False
-    recorder._spool_close_fail_reason = None
-
-    recorder._open_capture_spools()
-
-    data = recorder._capture_manifest.to_dict()
-    assert set(data["tracks"]) == {"desktop"}
-    assert data["primaryTrack"] == "desktop"
-    assert recorder._mic_spool is None
-    assert recorder._desktop_spool is not None
-    recorder._release_capture_spools()
 
 
 def test_windows_desktop_only_constructor_does_not_probe_microphone(tmp_path, monkeypatch):
@@ -218,8 +191,6 @@ def test_desktop_only_close_is_terminal_without_usable_desktop_audio(
     `resolve_primary_track` rejects and which would make the capture
     permanently unrecoverable.
     """
-    from backend.audio.capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE
-
     if module == "windows":
         recorder = windows_mod.AudioRecorder.__new__(windows_mod.AudioRecorder)
         recorder.loopback_sample_rate = 48000
@@ -259,7 +230,6 @@ def test_desktop_only_close_is_terminal_without_usable_desktop_audio(
         assert data["primaryTrack"] == "desktop"
         # The contradictory combination must never be persisted.
         assert not (data["primaryTrack"] == "desktop" and data.get("includeDesktop"))
-        assert DESKTOP_ONLY_NO_AUDIO_MESSAGE
     finally:
         recorder._release_capture_spools()
 
@@ -494,24 +464,6 @@ def _make_macos_spool_recorder(tmp_path, *, channels=2):
     return recorder
 
 
-def test_macos_empty_desktop_spool_stays_mic_only(tmp_path):
-    recorder = _make_macos_spool_recorder(tmp_path)
-    mic = np.ones((4, 2), dtype=np.float32) * 0.25
-    assert recorder._mic_spool.append(mic.tobytes())
-    recorder._close_capture_spools_for_mix()
-    assert recorder._desktop_spool_accepted_any is False
-    assert recorder._capture_manifest.to_dict().get("includeDesktop") is False
-    mic_track = recorder._capture_manifest.get_track("mic")
-    loaded = load_track_pcm_array(
-        recorder._capture_manifest.session_dir,
-        mic_track["segments"],
-        dtype="<f4",
-        channels=2,
-    )
-    assert loaded.shape[0] == 4
-    recorder._release_capture_spools()
-
-
 def test_macos_desktop_sink_failure_closes_without_pad_and_uses_mic_only(tmp_path, monkeypatch):
     """A desktop track whose writer failed must not go into the mix."""
     recorder = _make_macos_spool_recorder(tmp_path)
@@ -555,20 +507,6 @@ def test_macos_desktop_sink_failure_closes_without_pad_and_uses_mic_only(tmp_pat
     assert close_calls == [None]
     assert committed_before > 0
     recorder._release_capture_spools()
-
-
-def test_macos_mic_spool_close_fail_reason_sets_hard_error(tmp_path):
-    recorder = _make_macos_spool_recorder(tmp_path)
-    try:
-        assert recorder._mic_spool.append(np.ones((2, 2), dtype=np.float32).tobytes())
-        recorder._mic_spool._test_raise_on_write = True
-        assert recorder._mic_spool.append(np.ones((2, 2), dtype=np.float32).tobytes())
-        assert _wait_until(lambda: recorder._mic_spool.fail_reason is not None)
-        recorder._close_capture_spools_for_mix()
-        assert recorder._error_event.is_set()
-        assert "Microphone capture spool failed" in (recorder._last_error or "")
-    finally:
-        recorder._release_capture_spools()
 
 
 def test_macos_fixed_duration_exits_promptly_on_async_error(monkeypatch):
@@ -683,26 +621,6 @@ def test_swift_sink_counters_exclude_rejected_chunks():
     assert capture.error_event.is_set()
 
 
-def test_swift_reject_first_chunk_keeps_sink_counters_zero():
-    capture = SwiftAudioCapture.__new__(SwiftAudioCapture)
-    capture.channels = 2
-    capture.audio_sink = lambda _c: False
-    capture.audio_buffer = []
-    capture.buffer_lock = threading.Lock()
-    capture._sink_chunk_count = 0
-    capture._sink_sample_count = 0
-    capture.first_audio_time = None
-    capture.last_audio_time = None
-    capture.read_chunk_count = 0
-    capture.read_sample_count = 0
-    capture.read_peak_level = 0.0
-    capture.error_event = threading.Event()
-    capture.last_error = None
-    assert capture._ingest_audio_chunk(np.zeros((2, 2), dtype=np.float32), chunk_peak=0.0) is False
-    assert capture._sink_chunk_count == 0
-    assert capture._sink_sample_count == 0
-
-
 def test_abort_startup_awaits_helper_reader_before_spool_release(tmp_path):
     """Important 7: no sink call after spool release during startup abort."""
     recorder = _make_macos_spool_recorder(tmp_path)
@@ -746,22 +664,6 @@ def test_abort_startup_awaits_helper_reader_before_spool_release(tmp_path):
     assert recorder._capture_manifest is None
     assert sink_after_release == []
     assert not (tmp_path / "meeting.capture").exists()
-
-
-def test_macos_abort_startup_deletes_empty_capture_directory(tmp_path):
-    """Startup abort must not leave an unrecoverable empty .capture for discovery."""
-    recorder = _make_macos_spool_recorder(tmp_path)
-    session_dir = recorder._capture_manifest.session_dir
-    assert session_dir.is_dir()
-    assert (session_dir / "manifest.json").is_file()
-
-    recorder._abort_startup()
-
-    assert recorder._capture_manifest is None
-    assert not session_dir.exists()
-    from backend.audio.capture_recovery import list_interrupted_captures
-
-    assert list_interrupted_captures(tmp_path) == []
 
 
 def test_windows_abort_start_deletes_empty_capture_directory(tmp_path):

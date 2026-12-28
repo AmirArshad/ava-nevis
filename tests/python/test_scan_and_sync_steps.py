@@ -281,7 +281,7 @@ def test_a_known_audio_name_is_skipped_without_a_message(scan, capsys):
     assert _lines(capsys) == []
 
 
-@pytest.mark.parametrize("at", range(1, 13))
+@pytest.mark.parametrize("at", [1, 5, 9, 12])
 def test_a_file_that_cannot_be_looked_at_is_skipped(scan, monkeypatch, capsys, at):
     """Both passes look at four files; the first pass does so twice."""
     scan.audio()

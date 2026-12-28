@@ -8,18 +8,6 @@ const {
   AD_HOC_IDENTITY,
 } = require('../../scripts/check-mac-signing-identity');
 
-const packageJson = require('../../package.json');
-
-test('certificate-less builds keep the Gate B ad-hoc identity', () => {
-  // Gate B root cause: electron-builder skipped signing entirely without an
-  // identity, shipping a linker-signed app that failed --deep --strict.
-  assert.equal(packageJson.build.mac.identity, AD_HOC_IDENTITY);
-
-  const result = evaluateMacSigningIdentity({ identity: AD_HOC_IDENTITY, env: {} });
-  assert.equal(result.ok, true);
-  assert.equal(result.reason, null);
-});
-
 test('an ad-hoc pin plus real signing credentials fails the build loudly', () => {
   for (const key of ['CSC_LINK', 'CSC_NAME', 'APPLE_TEAM_ID', 'APPLE_API_KEY', 'APPLEID', 'CSC_KEY_PASSWORD']) {
     const result = evaluateMacSigningIdentity({
@@ -58,6 +46,3 @@ test('the ad-hoc override escape hatch is explicit', () => {
   assert.equal(result.ok, true);
 });
 
-test('build:mac runs the signing guard before packaging', () => {
-  assert.match(packageJson.scripts['build:mac'], /check-mac-signing-identity\.js/);
-});

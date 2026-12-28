@@ -170,17 +170,8 @@ test('successful stop and failure with audio keep selection; cancel and missing 
   );
 });
 
-test('start refuses a Whisper selection before spawning the recorder (H-1)', async () => {
+test('start refuses an unsupported language before spawning the recorder (H-1)', async () => {
   const harness = createRecorderHarness();
-  const started = await startRecording(harness, {
-    engine: 'whisper',
-    language: 'fr',
-    modelSize: 'medium',
-  });
-  assert.equal(started.success, false);
-  assert.equal(started.code, 'WHISPER_RETIRED');
-  assert.equal(harness.spawned.length, 0);
-
   const unsupported = await startRecording(harness, { engine: 'parakeet', language: 'ja' });
   assert.equal(unsupported.success, false);
   assert.equal(unsupported.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
@@ -244,7 +235,6 @@ test('quit-stop stages the snapshotted request and does not enqueue transcriptio
   assert.equal(harness.historyAdds[0].model, catalog.PARAKEET_MODEL_ID);
   assert.equal(harness.historyAdds[0].transcriptionRequest.engine, 'parakeet');
   assert.equal(harness.historyAdds[0].transcriptionRequest.language, 'de');
-  assert.equal(harness.historyAdds[0].transcriptionRequest.attemptId, harness.historyAdds[0].transcriptionRequest.attemptId);
   assert.equal(harness.staged.length, 0);
   assert.equal(harness.spawned.length, 1);
   assert.equal(fs.existsSync(audioPath), true);
@@ -290,20 +280,6 @@ test('quit save excludes a pending row when the request is not stored', async ()
   await quitPromise;
   assert.deepEqual(excluded, ['meeting-1']);
   assert.equal(fs.existsSync(audioPath), true);
-});
-
-test('renderer stop uses the capture snapshot instead of live settings', () => {
-  const source = readAppSource();
-  assert.match(source, /activeRecordingTranscriptionSelection = snapshotTranscriptionSelection\(\)/);
-  assert.match(source, /transcriptionSelection: activeRecordingTranscriptionSelection/);
-  assert.match(
-    source,
-    /const capturedSelection = options\.transcriptionSelection\s*\|\| activeRecordingTranscriptionSelection/,
-  );
-  assert.match(source, /transcriptionSelection: capturedSelection \|\| null/);
-  // H-2: the captured language is sent as chosen, not forced to 'auto'.
-  assert.match(source, /const language = capturedSelection\?\.language \|\| 'auto';/);
-  assert.doesNotMatch(source, /capturedSelection\?\.engine === 'parakeet'\s*\?\s*'auto'/);
 });
 
 test('failed request persistence does not enqueue, delete audio, or leave a resumable row', async () => {
@@ -702,8 +678,6 @@ test('renderer stop keeps the audio-only choice until a stop returns, then uses 
   await context.stopRecording();
   await context.stopRecording();
   assert.deepEqual(transcribed, [true, true, false]);
-
-  assert.match(source, /startRecording\(\{[\s\S]{0,500}?audioOnly: recordAudioOnly,/);
 });
 
 function plainRow(row) {

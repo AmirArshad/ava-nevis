@@ -357,33 +357,6 @@ def test_safe_wheel_extracts_inside_destination(tmp_path: Path):
     assert (destination / "pkg" / "model.bin").read_bytes() == b"data"
 
 
-def test_startup_flags_skip_ambient_sitecustomize(tmp_path: Path):
-    import os
-    import subprocess
-
-    venv = tmp_path / "venv"
-    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
-    ambient = tmp_path / "ambient"
-    ambient.mkdir()
-    (ambient / "sitecustomize.py").write_text(
-        "raise SystemExit('venv-sitecustomize')\n",
-        encoding="utf-8",
-    )
-    env = {**os.environ, "PYTHONPATH": str(ambient)}
-    python = venv / "Scripts" / "python.exe" if os.name == "nt" else venv / "bin" / "python"
-    plain = subprocess.run([str(python), "-c", "print('ran')"], capture_output=True, text=True, env=env)
-    isolated = subprocess.run(
-        [str(python), "-S", "-P", "-c", "import sys; print('sitecustomize' in sys.modules)"],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-    assert plain.returncode != 0
-    assert "venv-sitecustomize" in f"{plain.stdout}\n{plain.stderr}"
-    assert isolated.returncode == 0
-    assert isolated.stdout.strip() == "False"
-
-
 def test_main_drops_modules_imported_before_isolation(tmp_path: Path):
     import os
     import subprocess

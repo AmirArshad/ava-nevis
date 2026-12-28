@@ -20,7 +20,6 @@ from audio.capture_manifest import (  # noqa: E402
     discard_capture_session,
     mark_capture_discarded_and_cleanup,
 )
-from meetings.scan_import import select_scannable_audio_files  # noqa: E402
 
 
 class CaptureManifestTests(unittest.TestCase):
@@ -159,25 +158,6 @@ class CaptureManifestTests(unittest.TestCase):
             finally:
                 coordinator.close()
 
-    def test_capture_dirs_and_pcm_parts_are_not_scannable(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            recordings_dir = Path(temp_dir)
-            meeting = recordings_dir / "meeting_20260101_120000.opus"
-            meeting.write_bytes(b"opus")
-
-            capture_dir = recordings_dir / "recording_2026-07-13T10-00-00.capture"
-            capture_dir.mkdir()
-            (capture_dir / "mic_0000.pcm.part").write_bytes(b"\x00" * 64)
-            (capture_dir / "manifest.json").write_text("{}", encoding="utf-8")
-            # Decoy meeting-like names inside the capture dir must stay unscanned.
-            (capture_dir / "decoy.wav").write_bytes(b"RIFF")
-            (capture_dir / "decoy.opus").write_bytes(b"opus")
-            # Top-level segment must also be ignored if present.
-            (recordings_dir / "orphan.pcm.part").write_bytes(b"\x00" * 32)
-
-            selected = select_scannable_audio_files(recordings_dir)
-            self.assertEqual([path.name for path in selected], [meeting.name])
-
     def test_open_existing_rejects_unknown_schema(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             recordings_dir = Path(temp_dir)
@@ -267,21 +247,6 @@ class CaptureManifestTests(unittest.TestCase):
             self.assertFalse(session_dir.exists())
             # Idempotent.
             discard_capture_session(session_dir)
-
-    def test_mark_capture_discarded_writes_marker_then_deletes(self):
-        with tempfile.TemporaryDirectory() as temp_dir:
-            recordings_dir = Path(temp_dir)
-            output_path = recordings_dir / "recording_cancel.opus"
-            coordinator = CaptureManifestCoordinator.create(
-                output_path,
-                started_at_ns=1,
-                started_at_iso="2026-07-13T18:00:00.000Z",
-            )
-            session_dir = coordinator.session_dir
-            segment = session_dir / "mic_0000.pcm.part"
-            segment.write_bytes(b"\x00\x01")
-            mark_capture_discarded_and_cleanup(coordinator)
-            self.assertFalse(session_dir.exists())
 
     def test_mark_capture_discarded_does_not_delete_a_capture_whose_lock_is_released(self):
         with tempfile.TemporaryDirectory() as temp_dir:

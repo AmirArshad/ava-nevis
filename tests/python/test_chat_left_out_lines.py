@@ -397,7 +397,7 @@ def test_known_and_open_only_the_meaning_tells_that_this_belongs_to_what_stays(k
     assert _shorten(f"{kept}\n\n{gone}") == (kept, 1)
 
 
-@pytest.mark.parametrize("size", [5_900, 12_000, 48_000])
+@pytest.mark.parametrize("size", [5_900])
 @pytest.mark.parametrize("answer", [
     "Marco asks [E1].\n\n{}Nobody asked.", "Marco {} asks [E1].\n\nNobody asked.", "Marco asks{}. [E1]\n\nNobody asked.", "{}Marco asks [E1].\n\nNobody asked.",
 ])

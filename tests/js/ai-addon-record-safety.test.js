@@ -215,6 +215,7 @@ test('a cancelled download does not delete the file of the next one', async (t) 
     Object.assign(response, { statusCode: 200, headers: { 'content-length': '20' } });
     response.write('part');
   });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   await assert.rejects(downloadFile({
     url: 'https://huggingface.co/test/model.bin',
     destinationPath,
@@ -223,7 +224,8 @@ test('a cancelled download does not delete the file of the next one', async (t) 
   }), { code: 'AI_ADDON_SETUP_CANCELLED' });
   assert.equal(fs.existsSync(destinationPath), false);
   fs.writeFileSync(destinationPath, 'the next download');
-  await new Promise((resolve) => { setTimeout(resolve, 1200); });
+  t.mock.timers.tick(1200);
+  await new Promise(setImmediate);
   assert.equal(fs.readFileSync(destinationPath, 'utf8'), 'the next download');
 });
 

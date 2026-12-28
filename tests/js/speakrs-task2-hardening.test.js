@@ -13,7 +13,6 @@ const {
   getSpeakrsSetupArtifactsForPlatform,
 } = require('../../src/ai-addon-state');
 const {
-  checkSpeakrsRuntimeCache,
   checkSpeakrsModelCache,
   checkAiAddonSetupStatus,
   getLegacyDiarizationUninstallPaths,
@@ -41,14 +40,6 @@ const { stageLegalBundle } = require('../../build/prepare-resources');
 
 const MODEL_BYTES = Buffer.from('model-pack-file');
 const MODEL_SHA256 = crypto.createHash('sha256').update(MODEL_BYTES).digest('hex');
-// The private runtime that versions before driver-only Speakrs left on disk.
-const LEGACY_RUNTIME_DLL_NAMES = [
-  'onnxruntime.dll',
-  'onnxruntime_providers_shared.dll',
-  'onnxruntime_providers_cuda.dll',
-  'cudart64_12.dll',
-  'cufft64_11.dll',
-];
 // H-7: Linux Speaker ID reads the nvidia-smi driver/GPU reading (the H-6
 // Summaries & Chat probe), never the managed CUDA 12 status.
 const READY_LINUX_DRIVER = Object.freeze({
@@ -488,48 +479,6 @@ test('Speakrs install rejects unsafe required-file paths before downloading', as
   }
 });
 
-test('Windows native runtime ignores the legacy private DLL tree', async () => {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-runtime-'));
-  const artifact = getSpeakrsSetupArtifactsForPlatform('win32', 'x64');
-  const runtimeDir = getSpeakrsOrtRuntimeDir(userDataDir);
-  try {
-    fs.mkdirSync(runtimeDir, { recursive: true });
-    const files = {};
-    for (const fileName of LEGACY_RUNTIME_DLL_NAMES) {
-      const contents = Buffer.from(`MZ-production-${fileName}`);
-      fs.writeFileSync(path.join(runtimeDir, fileName), contents);
-      files[fileName] = {
-        sizeBytes: contents.length,
-        sha256: crypto.createHash('sha256').update(contents).digest('hex'),
-      };
-    }
-    fs.writeFileSync(path.join(runtimeDir, 'install.json'), JSON.stringify({
-      artifacts: artifact.runtimeArtifacts.map((entry) => ({ id: entry.id, sha256: entry.sha256 })),
-      files,
-    }));
-
-    const fullHash = await checkSpeakrsRuntimeCache({
-      userDataDir,
-      platform: 'win32',
-      arch: 'x64',
-      verifyChecksum: true,
-    });
-    assert.equal(fullHash.valid, true);
-    assert.equal(fullHash.skipped, true);
-
-    const passive = await checkSpeakrsRuntimeCache({
-      userDataDir,
-      platform: 'win32',
-      arch: 'x64',
-      verifyChecksum: false,
-    });
-    assert.equal(passive.valid, true);
-    assert.equal(passive.skipped, true);
-  } finally {
-    fs.rmSync(userDataDir, { recursive: true, force: true });
-  }
-});
-
 test('native Speakrs storage estimates exclude unused legacy runtime artifacts', async () => {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-native-footprint-'));
   try {
@@ -661,23 +610,6 @@ test('Speakrs compute admission needs a new setup when a legacy manifest listed 
   } finally {
     fs.rmSync(userDataDir, { recursive: true, force: true });
   }
-});
-
-test('Windows native direct-file setup does not require a legacy private runtime', async () => {
-  const catalog = JSON.parse(JSON.stringify(AI_MODEL_CATALOG));
-  const speakrs = catalog.diarization.models.find((model) => model.id === SPEAKRS_DIARIZATION_MODEL_ID);
-  speakrs.packArtifacts['win32-x64'] = speakrs.packArtifacts['win32-x64']
-    .filter((entry) => entry.kind === 'model-pack');
-  const result = await checkSpeakrsRuntimeCache({
-    userDataDir: makeTempDir('speakrs-no-runtime-'),
-    platform: 'win32',
-    arch: 'x64',
-    catalog,
-  });
-  assert.equal(result.supported, true);
-  assert.equal(result.valid, true);
-  assert.equal(result.skipped, true);
-  fs.rmSync(path.dirname(result.runtimeDir), { recursive: true, force: true });
 });
 
 test('cancellation before the Speakrs models are in place does not mark ready', async () => {

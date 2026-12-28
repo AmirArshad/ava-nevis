@@ -6,6 +6,7 @@ before the opening would show up in the file.
 
 from __future__ import annotations
 
+import itertools
 import os
 import shutil
 import threading
@@ -52,7 +53,7 @@ def assert_heard(audio, hz, begin, end):
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_nothing_is_kept_before_the_opening_and_everything_after_it(tmp_path, platform):
     # Both sources start before the opening and end before the stop.
-    recorder = held(platform, tmp_path, mic_seconds=4.0, desktop_seconds=4.0, desktop_end="silent")
+    recorder = held(platform, tmp_path, mic_seconds=2.5, desktop_seconds=2.5, desktop_end="silent")
     assert recorder.committed("mic") == recorder.committed("desktop") == 0
     assert not list(recorder.capture.glob("*.part"))
     assert not recorder.events("capture_started")
@@ -90,7 +91,7 @@ def test_desktop_only_times_start_at_the_opening(tmp_path, platform):
 def test_a_pause_that_starts_before_the_opening_does_not_delay_the_desktop_audio(tmp_path, mode):
     """The macOS helper sends the silence of a pause with the sound that ends it."""
     recorder = RecorderProcess("macos", tmp_path / "meeting.wav", "--hold-capture", "--capture-mode", mode,
-                               helper_process=True, desktop_pause="1,4", mic_seconds=7.0, open_after=2.52)
+                               helper_process=True, desktop_pause="1,3", mic_seconds=5.0, open_after=1.52)
     recorder.wait_until(lambda: any(item["desktop"] > 0.1 for item in levels(recorder)))
     recorder.wait_for_opening()
     recorder.send("begin_capture")
@@ -106,7 +107,7 @@ def test_a_pause_that_starts_before_the_opening_does_not_delay_the_desktop_audio
     end = desktop_end = began + recorder.ended(DESKTOP_HZ)
     if mode == "mic-and-desktop":  # The file ends with the microphone.
         end = recorder.places()[MIC_HZ] + recorder.ended(MIC_HZ) - first[MIC_HZ][1]
-    assert_heard(audio, DESKTOP_HZ, began + 4, min(desktop_end, end))
+    assert_heard(audio, DESKTOP_HZ, began + 3, min(desktop_end, end))
     assert len(decode(audio)) / RATE == pytest.approx(end, abs=0.11)
 
 
@@ -221,9 +222,10 @@ def test_an_opening_inside_the_silence_of_a_pause_drops_the_rest_of_it(monkeypat
 
 @pytest.mark.skipif(os.name == "nt", reason="select() needs POSIX pipes")
 def test_the_helper_reader_drops_held_audio_before_it_builds_batches(monkeypatch):
-    # After the opening the time stands still, so this test cannot be late with the audio that follows.
-    stands_still = []
-    clock = SimpleNamespace(monotonic=lambda: stands_still[0] if stands_still else time.monotonic())
+    # Before the opening each look at the clock is 4 seconds later, past the no-samples limit at once.
+    # After it the time stands still, so this test cannot be late with the audio that follows.
+    stands_still, ticks = [], itertools.count(time.monotonic(), 4.0)
+    clock = SimpleNamespace(monotonic=lambda: stands_still[0] if stands_still else next(ticks))
     monkeypatch.setattr(swift_audio_capture, "time", clock)
     read_fd, write_fd = os.pipe()
     received, opened, dropped = [], threading.Event(), []
@@ -238,7 +240,7 @@ def test_the_helper_reader_drops_held_audio_before_it_builds_batches(monkeypatch
         reader = threading.Thread(target=capture._read_audio_data, daemon=True)
         reader.start()
         # Nothing at all for longer than the no-samples limit, then audio that is not wanted yet.
-        time.sleep(3.3)
+        time.sleep(0.3)
         for _ in range(3):
             os.write(write_fd, np.full((100, 2), -1, dtype=np.float32).tobytes())
         while sum(dropped) < 300 and reader.is_alive():

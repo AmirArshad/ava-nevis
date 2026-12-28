@@ -198,7 +198,8 @@ function diarizationFeature(overrides = {}) {
 }
 
 for (const [platform, arch] of [['linux', 'x64'], ['win32', 'x64'], ['darwin', 'arm64']]) {
-  for (const status of ['notConfigured', 'downloading', 'validating']) {
+  // Every status leaves at the same early return, so one platform covers the other two statuses.
+  for (const status of platform === 'linux' ? ['notConfigured', 'downloading', 'validating'] : ['notConfigured']) {
     test(`${platform}/${arch}: '${status}' Speaker Identification is not a per-meeting failure`, async () => {
       await withProcess({ platform, arch }, async () => {
         const progress = [];

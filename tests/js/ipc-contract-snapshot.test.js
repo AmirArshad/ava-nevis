@@ -3,7 +3,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const fs = require('node:fs');
 
 const {
   ROOT,
@@ -322,18 +321,9 @@ test('AI_ADDON_PROGRESS_CHANNEL and AI_ADDON_CANCEL_CODE keep their pinned strin
 
   assert.equal(AI_ADDON_PROGRESS_CHANNEL, 'ai-addon-progress');
   assert.equal(AI_ADDON_CANCEL_CODE, 'AI_ADDON_SETUP_CANCELLED');
-
-  const preloadSource = readUtf8(PRELOAD_PATH);
-  assert.match(
-    preloadSource,
-    new RegExp(`addListener\\(\\s*['"]${AI_ADDON_PROGRESS_CHANNEL}['"]`),
-  );
-
-  const sendChannels = extractWebContentsSendChannels(readCombinedMainProcessSource());
-  assert.ok(sendChannels.includes(AI_ADDON_PROGRESS_CHANNEL));
 });
 
-test('renderer retry entry points send saved-request retries only; no Whisper retry remains (H-2)', () => {
+test('renderer retry entry points send saved-request retries only (H-2)', () => {
   const appSource = readAppSource();
   const preloadSource = readUtf8(PRELOAD_PATH);
   const indexSource = readUtf8(path.join(ROOT, 'src', 'renderer', 'index.html'));
@@ -361,7 +351,6 @@ test('renderer retry entry points send saved-request retries only; no Whisper re
   assert.doesNotMatch(activityRetry, /languageSelect|modelSelect/);
   assert.doesNotMatch(historyRetry, /languageSelect|modelSelect/);
   assert.match(historyRetry, /getMeetingRetry\(meeting\)/);
-  assert.doesNotMatch(appSource, /retryMeetingTranscriptionWithWhisper|buildWhisperRetryOptions|activateTranscriptionEngine/);
   // Every renderer retry call goes through one builder. It adds a transcriptionSelection only when the
   // engine chosen in Settings replaces the saved one (transcription-retry-helpers.test.js).
   for (const call of appSource.match(/retryTranscription\([^)]*\)/g) || []) {
@@ -378,22 +367,8 @@ test('renderer retry entry points send saved-request retries only; no Whisper re
   assert.match(recovery, /recoverRecording\(captureName === null \? undefined : \{ captureName \}\)/);
   assert.doesNotMatch(recovery, /transcriptionEngineStatus|activeTranscriptionEngine/);
 
-  assert.doesNotMatch(indexSource, /id="retry-whisper-transcription-btn"/);
-  assert.doesNotMatch(indexSource, /id="whisper-retry-modal"/);
-  assert.doesNotMatch(indexSource, /id="use-parakeet-engine-toggle"|id="model-select"|id="settings-default-model"/);
   assert.match(indexSource, /id="transcription-settings"/);
-  assert.match(indexSource, /transcription-engine-helpers\.js/);
-  assert.ok(indexSource.indexOf('transcription-engine-helpers.js') < indexSource.indexOf('app.js'));
   assert.match(preloadSource, /retryTranscription:[\s\S]*?transcriptionSelection/);
-});
-
-test('Phase 0.1 scan roots include main.js and survive a future src/main/ tree', () => {
-  const mainEntry = path.join(ROOT, 'src', 'main.js');
-  assert.equal(fs.existsSync(mainEntry), true);
-
-  // Directory may not exist yet; the scanner must still succeed and include main.js.
-  const combined = readCombinedMainProcessSource();
-  assert.match(combined, /\/\* FILE: src\/main\.js \*\//);
 });
 
 test('main.js Python spawn sites consume asynchronous child errors', () => {

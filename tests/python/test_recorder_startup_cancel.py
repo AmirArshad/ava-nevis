@@ -13,8 +13,9 @@ from recorder_process import RecorderProcess
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="select() needs POSIX pipes")
 
 
-@pytest.mark.parametrize("extra", [[], ["--hold-capture"]], ids=["recording", "held"])
-@pytest.mark.parametrize("command", ["cancel", "stop", "end-of-input"])
+@pytest.mark.parametrize("command, extra", [
+    ("cancel", []), ("stop", []), ("end-of-input", []), ("stop", ["--hold-capture"]),
+], ids=["cancel-recording", "stop-recording", "end-of-input-recording", "stop-held"])
 @pytest.mark.parametrize("platform", ["linux", "macos"])
 def test_a_command_during_start_up_ends_it(tmp_path, platform, command, extra):
     # The microphone is open and the desktop source takes its time, as with a permission question.

@@ -473,10 +473,6 @@ def test_passages_that_name_the_subject_with_the_period_come_first(tmp_path):
     assert limited["detectedDateFilter"] == "2026-09-14 \u2013 2026-09-18"
 
 
-def test_the_expected_file_has_no_other_questions():
-    assert list(json.loads(EXPECTED.read_text(encoding="utf-8"))) == [*CASES, *TITLE_CASES]
-
-
 # --- branches that need a special index or search result ---------------------------------------------
 
 

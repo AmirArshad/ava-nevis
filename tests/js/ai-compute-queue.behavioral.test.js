@@ -14,27 +14,6 @@ const {
   createAiComputeQueue,
 } = require('../../src/main/ai-compute-queue');
 
-test('behavioral: createAsyncActionQueue serializes work', async () => {
-  const q = createAsyncActionQueue();
-  const order = [];
-
-  const first = q.enqueue(async () => {
-    order.push('a-start');
-    await new Promise((r) => setTimeout(r, 20));
-    order.push('a-end');
-    return 'a';
-  });
-  const second = q.enqueue(async () => {
-    order.push('b-start');
-    order.push('b-end');
-    return 'b';
-  });
-
-  assert.deepEqual(await Promise.all([first, second]), ['a', 'b']);
-  assert.deepEqual(order, ['a-start', 'a-end', 'b-start', 'b-end']);
-  assert.equal(q.hasPendingWork(), false);
-});
-
 test('behavioral: waitForAiComputeQueueIdle times out and notifies onWaiting', async () => {
   const fakeQueue = createAsyncActionQueue();
   const queue = createAiComputeQueue({

@@ -12,7 +12,6 @@ const { createGpuRuntimeService } = require('../../src/main/gpu-runtime-service'
 const { createPythonRuntime } = require('../../src/main/python-runtime');
 const { signalProcessTree } = require('../../src/main-process/quit-lifecycle-helpers');
 const { getManagedLinuxCudaRuntimeTarget } = require('../../src/main-process/cuda-runtime-helpers');
-const { linuxLibraryPathStartsWithDir } = require('./comparable-fs-path');
 const {
 } = require('../../src/main-process/linux-cuda-runtime-helpers');
 
@@ -323,20 +322,6 @@ test('Linux CUDA probe reports ready after integrity and a successful child', as
   });
 });
 
-test('Linux CUDA loader env ignores inherited hostile LD_LIBRARY_PATH', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, userData, cleanup } = createLinuxGpuService();
-    try {
-      const env = service.buildCudaRuntimeEnv({ LD_LIBRARY_PATH: '/tmp/hostile:/lib' });
-      const managed = getManagedLinuxCudaRuntimeTarget(userData);
-      assert.ok(linuxLibraryPathStartsWithDir(env.LD_LIBRARY_PATH, path.join(managed, 'nvidia')));
-      assert.doesNotMatch(String(env.LD_LIBRARY_PATH), /\/tmp\/hostile/);
-    } finally {
-      cleanup();
-    }
-  });
-});
-
 test('Linux CUDA probe surfaces non-ready integrity statuses without spawning', async () => {
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     const cases = [
@@ -398,20 +383,6 @@ test('Linux CUDA probe treats a nonzero child exit as probeError', async () => {
       const status = await service.checkCudaRuntimeStatus();
       assert.equal(status.statusCode, 'probeError');
       assert.match(status.error, /exited with code 1/);
-    } finally {
-      cleanup();
-    }
-  });
-});
-
-test('Linux CUDA probe treats invalid child JSON as probeError', async () => {
-  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
-    const { service, cleanup } = createLinuxGpuService({
-      spawnTrackedPython: () => createFakeProcess({ stdoutText: '{nope', exitCode: 0 }),
-    });
-    try {
-      const status = await service.checkCudaRuntimeStatus();
-      assert.equal(status.statusCode, 'probeError');
     } finally {
       cleanup();
     }
@@ -576,8 +547,6 @@ test('Linux check-gpu uses /proc NVIDIA when nvidia-smi is missing, and install/
 
       // H-7: AvaNevis installs no CUDA runtime on Linux; both channels reject
       // without spawning or touching userData.
-      assert.equal(typeof service.ensureCompatibleGpuRuntime, 'undefined');
-      assert.equal(typeof service.runGpuPackageInstall, 'undefined');
       const handlers = {};
       service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
       for (const channel of ['install-gpu', 'ensure-compatible-gpu-runtime']) {

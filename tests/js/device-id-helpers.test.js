@@ -6,7 +6,6 @@ const assert = require('node:assert/strict');
 const {
   LINUX_DESKTOP_OFF_ID,
   coerceIntegerDeviceId,
-  decorateDesktopDevices,
   toOpaqueDeviceId,
 } = (() => {
   const main = require('../../src/main-process/device-id-helpers');
@@ -27,7 +26,6 @@ test('opaque Pulse IDs round-trip without parseInt coercion', () => {
   assert.equal(toOpaqueDeviceId('pulse-monitor:alsa_output.pci-0.monitor'), 'pulse-monitor:alsa_output.pci-0.monitor');
   assert.equal(toOpaqueDeviceId(0), '0');
   assert.equal(toOpaqueDeviceId(-1), '-1');
-  assert.equal(Number.isNaN(parseInt('pulse-source:alsa_input.usb-mic', 10)), true);
 });
 
 test('deviceIdsEqual treats numeric strings as the same Windows/macOS id', () => {
@@ -199,10 +197,3 @@ test('extractDeviceManagerError reads the Python ERROR: line', () => {
   );
 });
 
-test('decorateDesktopDevices prepends none only on Linux', () => {
-  const loopbacks = [{ id: 'pulse-monitor:out.monitor', name: 'Out', sample_rate: 48000 }];
-  const linux = decorateDesktopDevices(loopbacks, 'linux');
-  assert.equal(linux[0].id, 'none');
-  assert.equal(linux[1].id, 'pulse-monitor:out.monitor');
-  assert.deepEqual(decorateDesktopDevices(loopbacks, 'win32'), loopbacks);
-});

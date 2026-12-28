@@ -33,9 +33,3 @@ test('only the level that main names makes it critical', () => {
   }
 });
 
-test('the alert names the time left between what is wrong and what happens then', () => {
-  const words = (seconds) => { const { before, timeLeft, after } = describeStorageAlert(seconds); return before + timeLeft + after; };
-  const AFTER = 'If storage runs out, the recording ends early or cannot be saved. The audio so far stays on this computer.';
-  assert.equal(words(299), `Storage is almost full. About 4 minutes left. ${AFTER}`);
-  assert.equal(words(0), `Storage is almost full. Less than a minute left. ${AFTER}`);
-});

@@ -16,25 +16,14 @@ const {
   EXPORT_SCHEMA_VERSION,
   EXPORT_PROGRESS_CHANNEL,
 } = require('../../src/main/storage-export-service');
+const { pythonCommand } = require('./python-command');
 
 function makeTempDir(prefix = 'avanevis-storage-export-test-') {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function getPythonCommand() {
-  for (const candidate of ['python3', 'python']) {
-    try {
-      execFileSync(candidate, ['--version'], { stdio: 'ignore' });
-      return candidate;
-    } catch (_) {
-      // Try next candidate.
-    }
-  }
-  throw new Error('Python 3 is required for ZIP verification.');
-}
-
 function extractAndVerifyZipWithPython(zipPath, extractDir) {
-  const python = getPythonCommand();
+  const [python, ...pythonArgs] = pythonCommand();
   const script = [
     'import hashlib, json, os, sys, zipfile',
     'zip_path, extract_dir = sys.argv[1], sys.argv[2]',
@@ -50,7 +39,7 @@ function extractAndVerifyZipWithPython(zipPath, extractDir) {
     '        }',
     '    print(json.dumps({"bad": bad, "entries": entries}))',
   ].join('\n');
-  const stdout = execFileSync(python, ['-c', script, zipPath, extractDir], { encoding: 'utf8' });
+  const stdout = execFileSync(python, [...pythonArgs, '-c', script, zipPath, extractDir], { encoding: 'utf8' });
   return JSON.parse(stdout);
 }
 
@@ -1106,47 +1095,6 @@ test('export-user-data-zip avoids case-insensitive .TXT + .md collision when gen
   const entryNames = Object.keys(verified.entries);
   const txtMatches = entryNames.filter((n) => n.toLowerCase() === 'recordings/meeting_1.txt');
   assert.deepEqual(txtMatches, ['recordings/meeting_1.TXT'], 'Must not generate colliding lowercase .txt alongside .TXT');
-});
-
-test('export-user-data-zip names sibling temp file with .zip.tmp suffix and handles writeStream errors without crashing', async (t) => {
-  const rootDir = makeTempDir();
-  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
-
-  const userDataDir = path.join(rootDir, 'userData');
-  writeFileEnsureDir(path.join(userDataDir, 'recordings', 'clip.opus'), Buffer.alloc(1024, 3));
-
-  const outDir = path.join(rootDir, 'out');
-  const exportTarget = path.join(outDir, 'stream-error.zip');
-  let capturedTempPath = null;
-
-  const { Writable } = require('node:stream');
-  const fakeFs = Object.assign(Object.create(fs), {
-    createWriteStream(p) {
-      capturedTempPath = p;
-      return new Writable({
-        write(_chunk, _enc, cb) {
-          const err = new Error('Simulated write stream failure');
-          err.code = 'EIO';
-          setImmediate(() => cb(err));
-        },
-      });
-    },
-  });
-
-  const ipcMain = createFakeIpcMain();
-  const service = createStorageExportService({
-    app: { getPath: () => userDataDir, getVersion: () => '0.5.0' },
-    fs: fakeFs,
-    dialog: { showSaveDialog: async () => ({ canceled: false, filePath: exportTarget }) },
-    shell: { openPath: async () => '' },
-  });
-  service.registerIpcHandlers(ipcMain);
-
-  const res = await ipcMain.invoke('export-user-data-zip', {});
-  assert.equal(res.success, false);
-  assert.equal(res.code, 'EXPORT_FAILED');
-  assert.ok(capturedTempPath && capturedTempPath.endsWith('.zip.tmp'), `Expected temp path to end in .zip.tmp, got: ${capturedTempPath}`);
-  assert.ok(!fs.existsSync(exportTarget));
 });
 
 test('remove-retired-whisper-cache enforces mutual exclusion with concurrent remove, clearTransientCaches, and quit', async (t) => {

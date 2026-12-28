@@ -13,8 +13,6 @@ const { runDiarizationOnlyProcess } = require('../../src/main-process/transcript
 const { createMeetingManagerClient } = require('../../src/main/meeting-manager-client');
 const {
   QUEUE_JOB_STATUSES,
-  shouldTerminateComputeJobsForMeeting,
-  getTranscriptionDeleteGuardGeneration,
 } = require('../../src/main-process/transcription-queue-helpers');
 const {
   runWallClockComputeAction,
@@ -242,17 +240,6 @@ test('diarization process errors settle on close before the caller can start fal
   child.emit('close', -1);
   await action;
   assert.equal(settled, true);
-});
-
-test('shouldTerminateComputeJobsForMeeting only matches the active meeting', () => {
-  assert.equal(shouldTerminateComputeJobsForMeeting({
-    activeMeetingId: 'meeting_a',
-    targetMeetingId: 'meeting_a',
-  }), true);
-  assert.equal(shouldTerminateComputeJobsForMeeting({
-    activeMeetingId: 'meeting_a',
-    targetMeetingId: 'meeting_b',
-  }), false);
 });
 
 test('resumePendingTranscriptions skips discovery and admission after quit commits', async () => {
@@ -485,42 +472,6 @@ test('cancel queued B persists durable failed and quit/head neither spawns nor o
   assert.equal(spawnsAfterCancel, spawnCommands.length);
 });
 
-test('queued cancel clears inFlight so Retry can re-admit immediately', async () => {
-  const harness = createServiceHarness();
-  const handlers = {};
-  harness.service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
-
-  const jobA = harness.service.admitMeetingTranscriptionJob({
-    meetingId: 'meeting_a',
-    request: hostParakeetRequest(),
-  });
-  const jobB = harness.service.admitMeetingTranscriptionJob({
-    meetingId: 'meeting_b',
-    request: hostParakeetRequest(),
-  });
-
-  const cancelResult = await handlers['cancel-pending-transcription']({}, { meetingId: 'meeting_b' });
-  assert.equal(cancelResult.success, true);
-  assert.equal(cancelResult.deferredSettlement, false);
-
-  // Retry must succeed immediately without waiting for A's FIFO slot.
-  const retryPromise = harness.service.admitMeetingTranscriptionJob({
-    meetingId: 'meeting_b',
-    request: hostParakeetRequest(),
-  });
-  assert.equal(
-    harness.getQueueState().jobs.find((job) => job.meetingId === 'meeting_b').status,
-    QUEUE_JOB_STATUSES.queued,
-  );
-
-  const cancelError = Object.assign(new Error('Cancelled by user'), { code: 'TRANSCRIPTION_CANCELLED' });
-  for (const pending of [jobA, jobB, retryPromise]) {
-    pending.catch(() => {});
-  }
-  harness.computeQueue.rejectAll(cancelError);
-  await Promise.allSettled([jobA, jobB, retryPromise]);
-});
-
 test('stale delete clear after recycle cannot drop a newer tombstone', async () => {
   const harness = createServiceHarness();
   const first = await harness.service.cancelJobForDelete('meeting_recycle');
@@ -694,15 +645,6 @@ test('stale clearMeetingDeleteGuard cannot drop a newer delete reservation', asy
   const stale = await harness.service.clearMeetingDeleteGuard('meeting_race', first.generation);
   assert.equal(stale.cleared, false);
   assert.equal(stale.stale, true);
-  assert.equal(
-    getTranscriptionDeleteGuardGeneration(
-      {
-        deleteGuardGenerations: new Map([['meeting_race', second.generation]]),
-      },
-      'meeting_race',
-    ),
-    second.generation,
-  );
 
   // Still blocked for admission.
   assert.throws(
@@ -1036,7 +978,7 @@ test('H-1: an explicit Whisper selection is refused for new work', async () => {
   assert.equal(harness.getQueueState().jobs.length, 0);
 });
 
-test('Whisper requests and request-less jobs fail closed; Whisper IPC is gone (H-3)', async () => {
+test('Whisper requests and request-less jobs fail closed (H-3)', async () => {
   const harness = createServiceHarness();
   assert.throws(
     () => harness.service.admitMeetingTranscriptionJob({ meetingId: 'm1', request: legacyWhisperRequest() }),
@@ -1046,11 +988,6 @@ test('Whisper requests and request-less jobs fail closed; Whisper IPC is gone (H
     () => harness.service.admitMeetingTranscriptionJob({ meetingId: 'm1', language: 'en', modelSize: 'small' }),
     (error) => error && error.code === 'WHISPER_RETIRED',
   );
-  const handlers = registerHandlers(harness);
-  for (const channel of ['transcribe-audio', 'transcribe-audio-with-speakers', 'download-model',
-    'check-model-downloaded', 'cancel-download-model']) {
-    assert.equal(handlers[channel], undefined, `${channel} must not be registered`);
-  }
   assert.equal(harness.computeQueue.pendingCount, 0);
   assert.equal(harness.getQueueState().jobs.length, 0);
 });

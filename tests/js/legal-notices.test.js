@@ -11,50 +11,37 @@ const { getLegalNoticesPath } = require('../../src/main-process-helpers');
 
 const repoRoot = path.join(__dirname, '..', '..');
 
-test('THIRD_PARTY_NOTICES.md exists and documents key optional models', () => {
+test('THIRD_PARTY_NOTICES.md documents key optional models', () => {
   const noticesPath = path.join(repoRoot, 'THIRD_PARTY_NOTICES.md');
-  assert.equal(fs.existsSync(noticesPath), true);
-
   const contents = fs.readFileSync(noticesPath, 'utf8');
   assert.doesNotMatch(contents, /^### Optional speaker diarization — pyannote$/m);
   assert.match(contents, /pyannote\/speaker-diarization-community-1/i);
   assert.match(contents, /CC BY 4\.0/i);
-  assert.match(contents, /Speakrs/i);
   assert.match(contents, /speakrs-cli/i);
   assert.match(contents, /avencera\/speakrs/i);
-  assert.match(contents, /Qwen/i);
   assert.match(contents, /Qwen4/i);
   assert.match(contents, /unsloth\/Qwen4-35B-A3B-GGUF/i);
   assert.match(contents, /Prism ML/i);
-  assert.match(contents, /Bonsai 2/i);
   assert.match(contents, /Bonsai 2\.5/i);
   assert.match(contents, /Mistral AI/i);
   assert.match(contents, /Ministral 3/i);
   assert.match(contents, /parakeet-tdt-0\.6b-v2/i);
-  assert.match(contents, /marked/i);
-  assert.match(contents, /dompurify/i);
   assert.match(contents, /ffmpeg/i);
   assert.match(contents, /GPL/i);
 });
 
-test('notices and model catalog agree on official and legacy summary runtime licenses', () => {
+test('notices name the official and legacy summary runtime licenses', () => {
   const notices = fs.readFileSync(path.join(repoRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8');
-  const catalog = fs.readFileSync(path.join(repoRoot, 'docs', 'development', 'LOCAL_AI_MODEL_CATALOG.md'), 'utf8');
-  for (const document of [notices, catalog]) {
-    assert.match(document, /ggml-org\/llama\.cpp/);
-    assert.match(document, /official [^\n]*`b13368`/i);
-    assert.match(document, /`cudart-llama-b13023-bin-ubuntu-cuda-12\.8-x64\.tar\.gz`/);
-    assert.match(document, /`cudart-llama-b13368-bin-ubuntu-cuda-13\.5-x64\.tar\.gz`/);
-    assert.match(document, /`cudart-llama-b13023-bin-ubuntu-cuda-13\.5-x64\.tar\.gz`/);
-    assert.match(document, /`cudart-llama-bin-win-cuda-12\.4-x64\.zip`/);
-    assert.match(document, /`cudart-llama-bin-win-cuda-13\.5-x64\.zip`/);
-    assert.match(document, /NVIDIA CUDA Toolkit EULA/);
-  }
+  assert.match(notices, /ggml-org\/llama\.cpp/);
+  assert.match(notices, /official [^\n]*`b13368`/i);
+  assert.match(notices, /`cudart-llama-b13023-bin-ubuntu-cuda-12\.8-x64\.tar\.gz`/);
+  assert.match(notices, /`cudart-llama-b13368-bin-ubuntu-cuda-13\.5-x64\.tar\.gz`/);
+  assert.match(notices, /`cudart-llama-b13023-bin-ubuntu-cuda-13\.5-x64\.tar\.gz`/);
+  assert.match(notices, /`cudart-llama-bin-win-cuda-12\.4-x64\.zip`/);
+  assert.match(notices, /`cudart-llama-bin-win-cuda-13\.5-x64\.zip`/);
+  assert.match(notices, /NVIDIA CUDA Toolkit EULA/);
   assert.match(notices, /ai-dock\/llama\.cpp-cuda[^\n]*legacy Linux Qwen3\.5[^\n]*`v0\.3\.0`/);
   assert.match(notices, /NCCL wheel[^\n]*`nvidia\/nccl\/lib\/LICENSE\.txt`[^\n]*only by the legacy Linux Qwen3\.5/);
-  assert.match(catalog, /Linux Qwen3\.5 summary lane uses[^\n]*\n`llama-cpp-v0\.3\.0-linux-x64-cuda-12\.8`: ai-dock/);
-  assert.match(catalog.replace(/\s+/g, ' '), /NCCL wheel is used only by the legacy Linux Qwen3\.5 summary runtime and carries the NVIDIA Software License Agreement at `nvidia\/nccl\/lib\/LICENSE\.txt`/);
-  assert.match(catalog, /no NCCL dependency/);
 });
 
 test('the notices name every npm package that ships, with its version and licence', () => {

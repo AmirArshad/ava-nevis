@@ -32,8 +32,11 @@ def saved_file(messages):
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("ending", ["stop", "app-gone", "crash"])
-@pytest.mark.parametrize("platform", PLATFORMS)
+@pytest.mark.parametrize("platform,ending", [
+    (platform, ending) for platform in PLATFORMS for ending in ("stop", "app-gone", "crash")
+    # The end of the command input is run for every platform by the command loop test.
+    if ending != "app-gone" or platform == "linux"
+])
 def test_desktop_audio_after_the_end_of_the_microphone_is_saved(tmp_path, platform, ending):
     recorder = start(platform, tmp_path, mic_seconds=1.0)
     recorder.wait_committed(1)

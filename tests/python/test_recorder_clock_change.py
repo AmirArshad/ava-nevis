@@ -19,8 +19,7 @@ EXACT = RATE // 40  # Both tones have whole waves in it, so neither is heard in 
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("ending", ["stop", "crash"])
-@pytest.mark.parametrize("step", [-30.0, 15.0], ids=["back", "forward"])
+@pytest.mark.parametrize(("step", "ending"), [(-30.0, "stop"), (15.0, "crash")], ids=["back-stop", "forward-crash"])
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_moved_system_clock_shifts_and_drops_nothing(tmp_path, platform, step, ending):
     """The clock moves after the microphone started and before the desktop does.

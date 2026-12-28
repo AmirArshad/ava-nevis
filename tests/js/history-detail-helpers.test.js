@@ -339,7 +339,6 @@ test('buildHomeAiAddonPrompt gates Windows speaker setup behind NVIDIA GPU, not 
 
   assert.equal(buildHomeAiAddonPrompt({ aiStatus, platform: 'win32', hasNvidiaGpu: true, cudaInstalled: false }).feature, 'diarization');
   assert.equal(buildHomeAiAddonPrompt({ aiStatus, platform: 'win32', hasNvidiaGpu: false, cudaInstalled: false }), null);
-  assert.equal(buildHomeAiAddonPrompt({ aiStatus, platform: 'win32', hasNvidiaGpu: true, cudaInstalled: true }).feature, 'diarization');
 });
 
 test('buildHomeAiAddonPrompt hides unsupported Linux diarization and summary prompts', () => {
@@ -429,28 +428,6 @@ test('buildHomeAiAddonPrompt hides unsupported macOS diarization prompt', () => 
   assert.equal(prompt.feature, 'summary');
 });
 
-test('buildHomeAiAddonPrompt offers macOS speaker setup when MPS policy is supported', () => {
-  const prompt = buildHomeAiAddonPrompt({
-    platform: 'darwin',
-    aiStatus: {
-      features: {
-        diarization: {
-          status: 'notConfigured',
-          setupComplete: false,
-          availability: { supported: true, acceleration: 'mps' },
-        },
-        summary: {
-          status: 'notConfigured',
-          setupComplete: false,
-          availability: { supported: true },
-        },
-      },
-    },
-  });
-
-  assert.equal(prompt.feature, 'diarization');
-});
-
 test('shouldShowSpeakerSetupPrompt gates Windows on NVIDIA GPU without requiring managed CUDA', () => {
   const diarization = {
     status: 'notConfigured',
@@ -461,12 +438,6 @@ test('shouldShowSpeakerSetupPrompt gates Windows on NVIDIA GPU without requiring
     diarization,
     platform: 'win32',
     hasNvidiaGpu: true,
-    cudaInstalled: true,
-  }), true);
-  assert.equal(shouldShowSpeakerSetupPrompt({
-    diarization,
-    platform: 'win32',
-    hasNvidiaGpu: true,
     cudaInstalled: false,
   }), true);
   assert.equal(shouldShowSpeakerSetupPrompt({
@@ -474,12 +445,6 @@ test('shouldShowSpeakerSetupPrompt gates Windows on NVIDIA GPU without requiring
     platform: 'win32',
     hasNvidiaGpu: false,
     cudaInstalled: true,
-  }), false);
-  assert.equal(shouldShowSpeakerSetupPrompt({
-    diarization,
-    platform: 'win32',
-    hasNvidiaGpu: false,
-    cudaInstalled: false,
   }), false);
 });
 

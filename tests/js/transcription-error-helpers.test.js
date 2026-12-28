@@ -220,11 +220,6 @@ test('the stored text about too little memory is shown in the words of its code'
   assert.equal(describeTranscriptionError('PARAKEET_OUT_OF_MEMORY').message, view.message);
 });
 
-test('a file that is gone says where to put it back', () => {
-  assert.equal(describeTranscriptionError('Audio file was not found.').message,
-    'Transcription failed. The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.');
-});
-
 test('the stored text about names that changed during the run is shown with the name of the button', () => {
   // This text is in the library, so it stays as main writes it.
   const { TRANSCRIPT_CHANGED, createTranscriptChangedError } = require('../../src/main/transcription/transcript-replacement');

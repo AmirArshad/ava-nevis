@@ -366,11 +366,23 @@ def test_a_source_with_one_short_gap_after_another_is_never_late_and_right_once_
 # --- stop, discard and loss --------------------------------------------------------------------
 
 
+def _wait_briefly_for_the_reader(session, monkeypatch, source):
+    """Stop gives a capture thread 2 seconds to end. A stuck one never does, so the test waits less."""
+    thread = getattr(session.recorder, f"{source}_thread")
+    monkeypatch.setattr(thread, "join", lambda timeout=None: threading.Thread.join(thread, 0.05))
+
+
 @ONE_SOURCE
 @pytest.mark.parametrize("stuck", [False, True], ids=["device goes on", "device stalls again"])
 def test_a_stop_right_after_a_gap_writes_what_waits(tmp_path, monkeypatch, source, stuck):
     parts = (0, 100), (400, 412)
-    track = record(tmp_path, monkeypatch, source, plays(*parts), stuck=stuck)
+    device = Device(SOURCES[source], plays(*parts), stuck=stuck)
+    session = Session(tmp_path, monkeypatch, device)
+    session.play()
+    if stuck:
+        _wait_briefly_for_the_reader(session, monkeypatch, source)
+    track = session.stop()[source]
+    device.stuck = False  # Lets the capture thread end.
     np.testing.assert_array_equal(track, expected(*parts))
 
 
@@ -383,10 +395,14 @@ def test_a_few_blocks_between_a_gap_and_the_stop_are_kept_but_show_no_gap(tmp_pa
 
 @ONE_SOURCE
 def test_a_gap_that_never_ends_adds_nothing(tmp_path, monkeypatch, source):
-    session = Session(tmp_path, monkeypatch, Device(SOURCES[source], plays((0, 100)), stuck=True))
+    device = Device(SOURCES[source], plays((0, 100)), stuck=True)
+    session = Session(tmp_path, monkeypatch, device)
     session.play()
     session.main_loop(OPENED + 3600)
-    np.testing.assert_array_equal(session.stop()[source], expected((0, 100)))
+    _wait_briefly_for_the_reader(session, monkeypatch, source)
+    track = session.stop()[source]
+    device.stuck = False  # Lets the capture thread end.
+    np.testing.assert_array_equal(track, expected((0, 100)))
 
 
 @ONE_SOURCE

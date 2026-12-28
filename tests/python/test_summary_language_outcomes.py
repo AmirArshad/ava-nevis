@@ -470,8 +470,10 @@ REFUSALS = {
 }
 
 
-@pytest.mark.parametrize('parts', [1, 2], ids=['whole recording', 'one part of a long recording'])
-@pytest.mark.parametrize('sentence', [*MISSING_THINGS.values(), *ENGLISH_MISSING_THINGS, *REFUSALS.values()])
+@pytest.mark.parametrize('sentence, parts', [
+    *((sentence, 1) for sentence in [*MISSING_THINGS.values(), *ENGLISH_MISSING_THINGS, *REFUSALS.values()]),
+    (MISSING_THINGS['pl'], 2), (REFUSALS['pl'], 2),  # one run and two runs through the merge
+])
 def test_a_summary_that_mentions_something_missing_is_kept(monkeypatch, sentence, parts):
     monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
     # The model says it again each time.
@@ -507,8 +509,10 @@ def test_something_else_that_is_missing_is_not_a_missing_transcript_even_as_the_
     assert summarize(ITALIAN, replies={'summary': sentence})[0]['summary'] == sentence
 
 
-@pytest.mark.parametrize('parts', [1, 2], ids=['whole recording', 'one part of a long recording'])
-@pytest.mark.parametrize('refusal', REFUSALS.values(), ids=list(REFUSALS))
+@pytest.mark.parametrize('refusal, parts', [
+    *(pytest.param(refusal, 1, id=language) for language, refusal in REFUSALS.items()),
+    *(pytest.param(REFUSALS[language], 2, id=f'{language}, one part of a long recording') for language in ('en', 'zh')),
+])
 def test_a_reply_that_only_says_there_is_no_transcript_is_asked_for_again(monkeypatch, refusal, parts):
     monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
     replies = [{'summary': refusal}, SHORT_SUMMARY, SHORT_SUMMARY, SHORT_SUMMARY]
@@ -606,8 +610,10 @@ REFUSALS_THAT_GO_ON = [
 ]
 
 
-@pytest.mark.parametrize('parts', [1, 2], ids=['whole recording', 'one part of a long recording'])
-@pytest.mark.parametrize('refusal', REFUSALS_THAT_GO_ON)
+@pytest.mark.parametrize('refusal, parts', [
+    *((refusal, 1) for refusal in REFUSALS_THAT_GO_ON),
+    *((refusal, 2) for refusal in REFUSALS_THAT_GO_ON[:3]),  # through the merge
+])
 def test_a_refusal_that_goes_on_is_never_saved(monkeypatch, refusal, parts):
     monkeypatch.setattr(runner, 'resolve_chunk_token_budget', lambda *_: 60)
     replies = [{'summary': refusal}, SHORT_SUMMARY, SHORT_SUMMARY, SHORT_SUMMARY]

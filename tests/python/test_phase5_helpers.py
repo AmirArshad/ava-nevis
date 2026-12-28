@@ -8,18 +8,14 @@ from datetime import datetime
 from pathlib import Path
 
 from device_helpers import (
-    LINUX_DESKTOP_OFF_DEVICE_ID,
     MACOS_SCREENCAPTURE_LOOPBACK_DEVICE,
     build_device_record,
     dedupe_device_by_name,
-    format_pulse_monitor_id,
-    format_pulse_source_id,
     is_blocked_windows_device_name,
     macos_virtual_loopback_devices,
-    parse_pulse_device_id,
     sort_devices_by_name,
 )
-from summaries.sidecar_io import save_summary_outputs, sidecar_paths
+from summaries.sidecar_io import save_summary_outputs
 from transcription.formatting import (
     build_transcript_markdown,
     format_timestamp,
@@ -48,11 +44,6 @@ class TranscriptionFormattingTests(unittest.TestCase):
 
 
 class SidecarIoTests(unittest.TestCase):
-    def test_sidecar_paths_use_transcript_stem(self):
-        paths = sidecar_paths(r"C:\recordings\meeting_20260101_120000.md")
-        self.assertTrue(paths["jsonPath"].endswith("meeting_20260101_120000.summary.json"))
-        self.assertTrue(paths["markdownPath"].endswith("meeting_20260101_120000.summary.md"))
-
     def test_save_summary_outputs_writes_json_and_markdown(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -102,20 +93,6 @@ class DeviceHelpersTests(unittest.TestCase):
         ]
         sorted_devices = sort_devices_by_name(devices)
         self.assertEqual([item["name"] for item in sorted_devices], ["Alpha", "Zebra"])
-
-    def test_linux_pulse_ids_are_opaque_strings(self):
-        record = build_device_record(
-            device_id="pulse-source:alsa_input.usb-mic",
-            name="USB Mic",
-            channels=1,
-            sample_rate=48000,
-            host_api="PulseAudio",
-        )
-        self.assertEqual(record["id"], "pulse-source:alsa_input.usb-mic")
-        self.assertEqual(format_pulse_monitor_id("out.monitor"), "pulse-monitor:out.monitor")
-        self.assertEqual(parse_pulse_device_id(format_pulse_source_id("mic")), ("source", "mic"))
-        self.assertEqual(LINUX_DESKTOP_OFF_DEVICE_ID, "none")
-
 
 if __name__ == "__main__":
     unittest.main()

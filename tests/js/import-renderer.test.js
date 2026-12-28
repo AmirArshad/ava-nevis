@@ -45,8 +45,6 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   assert.equal(result.closed, true); assert.equal(result.restored, 'import-audio-rail-button');
   assert.equal(result.draftPreserved, true); assert.equal(result.returnedToEdit, true);
   assert.equal(result.finalFocus, 'cap-play-btn');
-  assert.match(result.diskMessage, /Not enough free disk space/); assert.equal(result.diskRetry, 'Try again');
-  assert.equal(result.retryResult, 'Imported into History');
   assert.match(result.placeholderText, /Your transcript will appear here/);
   assert.doesNotMatch(result.placeholderText, /recording was saved successfully/);
   assert.equal(result.hasActivity, true); assert.match(result.previousText, /A previous transcript/);
@@ -54,8 +52,6 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   assert.equal(result.failedRetryVisible, true); assert.match(result.failedText, /transcription/i);
   assert.match(result.readyText, /Finished transcript/); assert.equal(result.readyRetryHidden, true);
   assert.equal(result.focusAfterDismiss, 'import-audio-button');
-  assert.equal(result.alertCalled, false);
-  assert.match(result.pickerMessage, /^Couldn’t choose a file\. Try again\./);
   assert.equal(result.immediateOpenId, 'fresh'); assert.equal(result.immediateOpenFocus, 'cap-play-btn');
   assert.deepEqual(result.shortWindowLayout, {
     dialogFits: true,

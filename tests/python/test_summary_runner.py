@@ -1328,28 +1328,3 @@ def test_json_repair_shrinks_quoted_output_when_over_budget(tmp_path):
     assert len(seen) == 2
     assert "repair" in seen[1][0]
     assert len(seen[1][1]) <= 1500
-
-
-def test_cli_path_chunks_diarised_transcripts_cautiously_without_server():
-    import backend.summaries.summary_runner as sr
-
-    segments = [
-        {"start": i * 6, "end": i * 6 + 5, "speaker": "Speaker 2", "text": "Sounds good."}
-        for i in range(60)
-    ]
-    seen_chunks = []
-
-    def fake_run(_rt, prompt_path, _max_tokens):
-        seen_chunks.append(Path(prompt_path).read_text(encoding="utf-8"))
-        return json.dumps({"summary": "Ok.", "topics": []})
-
-    sr.generate_summary_from_segments(
-        meeting_id="m-cli",
-        segments=segments,
-        runtime={"runtime": "llama.cpp", "contextTokens": 1500},
-        profile="concise",
-        tag="meeting",
-        run_prompt=fake_run,
-    )
-    # Without a server, cautious prefix costing still runs cleanly.
-    assert seen_chunks

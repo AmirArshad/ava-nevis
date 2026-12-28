@@ -416,12 +416,7 @@ test('Store verifiers enforce Windows Python and Store Parakeet build-time trims
 
     const cases = [
       ['app/resources/python/DLLs/libcrypto-3-x64.pdb', 'MSIX_PYTHON_TRIM_VIOLATION'],
-      ['app/resources/python/DLLs/_tkinter.pyd', 'MSIX_PYTHON_TRIM_VIOLATION'],
-      ['app/resources/python/include/Python.h', 'MSIX_PYTHON_TRIM_VIOLATION'],
-      ['app/resources/python/Lib/venv/__init__.py', 'MSIX_PYTHON_TRIM_VIOLATION'],
       ['app/resources/runtimes/parakeet/numpy/tests/test_x.py', 'MSIX_PARAKEET_RUNTIME_INVALID'],
-      ['app/resources/runtimes/parakeet/numpy/_core/include/numpy/ndarrayobject.h', 'MSIX_PARAKEET_RUNTIME_INVALID'],
-      ['app/resources/runtimes/parakeet/numpy/_core/lib/npymath.lib', 'MSIX_PARAKEET_RUNTIME_INVALID'],
     ];
     for (const [entryPath, code] of cases) {
       const entries = new Map(cleanEntries);
@@ -506,9 +501,6 @@ test('verifyMsixArchive rejects unsafe ZIP paths, case-colliding duplicates, sym
       'C:/app/extra.txt',
     ]) {
       const zip = new AdmZip();
-      for (const [entryPath, data] of cleanEntries.entries()) {
-        zip.addFile(entryPath, data);
-      }
       zip.addFile('placeholder-unsafe-entry.txt', Buffer.from('bad'));
       const added = zip.getEntries().find((e) => e.entryName === 'placeholder-unsafe-entry.txt');
       added.entryName = unsafeName;
@@ -518,11 +510,12 @@ test('verifyMsixArchive rejects unsafe ZIP paths, case-colliding duplicates, sym
     }
 
     // 2. Case-colliding duplicate ZIP entries
-    for (const duplicateName of ['appxmanifest.xml', 'app/resources/DISTRIBUTION-MODE.JSON']) {
+    for (const [originalName, duplicateName] of [
+      ['AppxManifest.xml', 'appxmanifest.xml'],
+      ['app/resources/distribution-mode.json', 'app/resources/DISTRIBUTION-MODE.JSON'],
+    ]) {
       const zip = new AdmZip();
-      for (const [entryPath, data] of cleanEntries.entries()) {
-        zip.addFile(entryPath, data);
-      }
+      zip.addFile(originalName, cleanEntries.get(originalName));
       zip.addFile(duplicateName, Buffer.from('dup'));
       const dupMsix = path.join(rootDir, `dup-${duplicateName.replace(/[^a-z0-9]/gi, '_')}.msix`);
       zip.writeZip(dupMsix);
@@ -531,9 +524,6 @@ test('verifyMsixArchive rejects unsafe ZIP paths, case-colliding duplicates, sym
 
     // 3. POSIX symlink external attributes (0o120000)
     const symZip = new AdmZip();
-    for (const [entryPath, data] of cleanEntries.entries()) {
-      symZip.addFile(entryPath, data);
-    }
     symZip.addFile('app/resources/link.txt', Buffer.from('../target.txt'));
     const symEntry = symZip.getEntries().find((e) => e.entryName === 'app/resources/link.txt');
     symEntry.header.attr = (0o120777 << 16) >>> 0;

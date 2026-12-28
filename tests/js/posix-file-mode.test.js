@@ -5,15 +5,10 @@ const assert = require('node:assert/strict');
 const os = require('node:os');
 
 const {
-  hostMapsPosixModeThroughWindowsAcls,
   isWindowsNtfsPosixModeMapping,
   isWorldWritableMode,
   lacksUnixExecuteBits,
 } = require('../../src/main-process/posix-file-mode');
-
-test('Windows NTFS POSIX mode mapping is host-native, not process.platform', () => {
-  assert.equal(hostMapsPosixModeThroughWindowsAcls(), os.type() === 'Windows_NT');
-});
 
 test('world-writable detection keeps POSIX other-write and ignores NTFS 0o666/0o777 mapping', () => {
   if (os.type() === 'Windows_NT') {
