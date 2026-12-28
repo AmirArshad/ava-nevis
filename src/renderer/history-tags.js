@@ -321,6 +321,7 @@ function setupMeetingTagListeners() {
           selectedRecordingTag = nextTag;
           if (recordingState !== 'idle') {
             activeRecordingTag = nextTag;
+            tellMainRecordingTag();
           }
           renderRecordingTagControl();
         },

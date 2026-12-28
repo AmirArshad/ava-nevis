@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * The ten recorder IPC handlers: state, time left, recovery, preflight, start, stop, cancel and
- * source mute. They read and write the one state object of recorder-service.js.
+ * The eleven recorder IPC handlers: state, time left, recovery, preflight, start, stop, cancel,
+ * source mute and tag. They read and write the one state object of recorder-service.js.
  * start-recording.js holds the body of the start handler.
  */
 
@@ -10,6 +10,7 @@ const { coerceIntegerDeviceId } = require('../../main-process/device-id-helpers'
 const { buildRecordingPreflightReport } = require('../../main-process-helpers');
 const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
 const { describeRecordingReason, describeStartFailure } = require('../../renderer/recording-outcome-helpers');
+const { normalizeTag } = require('../../renderer/tag-helpers');
 const { createStartRecording } = require('./start-recording');
 
 function createRecorderIpc(context) {
@@ -220,6 +221,18 @@ function createRecorderIpc(context) {
         forceKillOnTimeout: true,
         timeoutMessage: 'Recording cancel timeout - process took too long to discard',
       });
+    });
+
+    // Only kept in memory, for a save that main makes itself. A value that is no tag counts as none, so that
+    // it can never make that save fail.
+    ipcMain.handle('set-recording-tag', async (event, options = {}) => {
+      assertTrustedRendererSender(event);
+      const { chosenTag } = recorderState;
+      if (!Number.isInteger(options?.sessionId) || options.sessionId !== chosenTag.sessionId) {
+        return { success: false, code: 'RECORDING_SESSION_MISMATCH', message: 'The tag is for another recording.' };
+      }
+      chosenTag.tag = normalizeTag(options.tag);
+      return { success: true };
     });
 
     ipcMain.handle('set-recording-source-mute', async (event, options = {}) => {

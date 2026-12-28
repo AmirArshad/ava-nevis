@@ -848,3 +848,44 @@ test('a recording that was saved while something went wrong is told once: in the
   await unqueued.stop();
   assert.equal(unqueued.text(), 'Recording saved with errors · 42:10 · Storage is full. · Transcription did not start.');
 });
+
+test('a tag that main saved with the recording is not stored again, and a newer choice is', async () => {
+  const payload = { sessionId: 4, audioPath: '/r/a.opus', duration: 1082, message: 'Saved.', savedTag: 'lecture' };
+  for (const [name, chosen, inHistory, saves] of [
+    ['the same', 'lecture', 'lecture', []],
+    ['chosen after main began to save', 'music', 'lecture', [['7', { tag: 'music' }]]],
+    ['chosen in History meanwhile', 'music', 'meeting', []],
+    ['a page that was loaded again does not know it', null, 'lecture', []],
+  ]) {
+    const page = open({ library: [{ ...SAVED, tag: inHistory }] });
+    const sent = [];
+    page.page.electronAPI.updateMeeting = async (id, change) => { sent.push([id, { ...change }]); return { ...SAVED, ...change }; };
+    page.set({ selectedRecordingTag: chosen, activeRecordingTag: chosen });
+    page.send.onRecordingSavedDuringQuit(payload);
+    await settle(); await settle();
+    assert.deepEqual(sent, saves, name);
+    assert.deepEqual([page.run('selectedRecordingTag'), page.toasts], [null, []], name);
+  }
+});
+
+test('main hears of each tag that is chosen while it records, and a failure of that changes nothing', async () => {
+  const page = open();
+  const told = [];
+  let failing = false;
+  page.page.electronAPI.setRecordingTag = async (request) => { told.push({ ...request }); if (failing) throw new Error('gone'); return { success: true }; };
+  page.page.setupMeetingTagListeners();
+  let pick;
+  page.page.toggleTagPickerPopover = ({ onSelect }) => { pick = onSelect; };
+  page.byId('recording-tag-btn').click();
+  pick('lecture');
+  failing = true;
+  pick(null);
+  await settle();
+  assert.deepEqual(told, [{ sessionId: 4, tag: 'lecture' }, { sessionId: 4, tag: null }]);
+  assert.deepEqual([page.state(), page.toasts], ['recording', []]);
+
+  // Between two recordings the choice is only kept for the next start.
+  page.set({ recordingState: 'idle' });
+  pick('music');
+  assert.deepEqual([told.length, page.run('selectedRecordingTag'), page.run('activeRecordingTag')], [2, 'music', null]);
+});

@@ -94,6 +94,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'set-auto-download-updates',
   'set-default-summary-model',
   'set-recording-source-mute',
+  'set-recording-tag',
   'setup-diarization',
   'setup-summary-model',
   'setup-transcription-engine',

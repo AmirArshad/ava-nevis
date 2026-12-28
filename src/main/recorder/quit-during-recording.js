@@ -23,6 +23,7 @@ function createQuitDuringRecording(context) {
     recorderState,
     clearRecordingRuntimeState,
     markQuitPersistedAudioPath,
+    getChosenTag,
     notifyWhenAway,
     waitForRecordingStop,
     withinStopLimit,
@@ -40,18 +41,22 @@ function createQuitDuringRecording(context) {
       return;
     }
     // After a time limit the first save can still run. Then this waits for that one.
-    stopped.save ||= persistStoppedRecordingForQuit(result).finally(() => { stopped.save = null; });
+    if (!stopped.save) {
+      stopped.savedTag = getChosenTag(stopped.sessionId);
+      stopped.save = persistStoppedRecordingForQuit({ ...result, tag: stopped.savedTag }).finally(() => { stopped.save = null; });
+    }
     await stopped.save;
     if (stopped.saved) {
       return;
     }
     stopped.saved = true;
-    markQuitPersistedAudioPath(result.audioPath);
+    markQuitPersistedAudioPath(result.audioPath, stopped.savedTag);
     sendToRenderer('recording-saved-during-quit', {
       sessionId: stopped.sessionId,
       audioPath: result.audioPath,
       duration: result.duration || 0,
       message,
+      ...(stopped.savedTag && { savedTag: stopped.savedTag }),
     });
   }
 

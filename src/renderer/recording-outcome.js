@@ -93,8 +93,15 @@ function takeRecordingTag() {
   return tag;
 }
 
-/** Main saves without the tag, because it can still change while the recording runs. The page adds it. */
-async function tagRecordingSavedByMain(tag, audioPath, historyRead) {
+/** Main saves a recording itself when the app quits. For that it knows the tag that is chosen now. */
+function tellMainRecordingTag() {
+  if (!Number.isInteger(activeRecordingSessionId) || typeof window.electronAPI?.setRecordingTag !== 'function') return;
+  window.electronAPI.setRecordingTag({ sessionId: activeRecordingSessionId, tag: activeRecordingTag })
+    .catch((error) => console.warn('Could not tell the tag of the recording:', error));
+}
+
+/** Main saved with `savedTag`. Another choice that was made since then is stored here. */
+async function tagRecordingSavedByMain(tag, savedTag, audioPath, historyRead) {
   await historyRead.catch(() => {});
   const meeting = findMeetingByAudioFile(audioPath);
   if (!meeting) {
@@ -102,11 +109,11 @@ async function tagRecordingSavedByMain(tag, audioPath, historyRead) {
     return;
   }
   // What was chosen in History meanwhile is newer, also when it is still being stored or took a tag away.
-  if (!normalizeTag(meeting.tag) && !meetingTagMutationVersions.has(String(meeting.id))) await commitMeetingTagChange(meeting.id, tag);
+  if (normalizeTag(meeting.tag) === savedTag && !meetingTagMutationVersions.has(String(meeting.id))) await commitMeetingTagChange(meeting.id, tag);
 }
 
 /** Main has saved the recording without this page. History is read first, so that the line can open it. */
-async function showRecordingSavedByMain({ audioPath, duration, endedEarly = false, endReason = '' }) {
+async function showRecordingSavedByMain({ audioPath, duration, savedTag = null, endedEarly = false, endReason = '' }) {
   const epoch = startRecordingEpoch;
   const tag = takeRecordingTag();
   savedByMainEpoch = epoch;
@@ -117,7 +124,8 @@ async function showRecordingSavedByMain({ audioPath, duration, endedEarly = fals
     if (audioPath && !findMeetingByAudioFile(audioPath)) await loadMeetingHistory();
   };
   const historyRead = readHistory();
-  if (tag) void tagRecordingSavedByMain(tag, audioPath, historyRead);
+  // A page that was loaded again does not know the choice, so none here takes no tag away.
+  if (tag && tag !== savedTag) void tagRecordingSavedByMain(tag, savedTag, audioPath, historyRead);
   try {
     await Promise.race([historyRead, new Promise((resolve) => { setTimeout(resolve, SAVED_RECORDING_LOOKUP_MS); })]);
   } catch (error) {

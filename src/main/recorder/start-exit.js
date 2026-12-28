@@ -14,6 +14,7 @@ function createStartExit(context) {
     discoverInterruptedCaptures,
     clearRecordingRuntimeState,
     persistRecoveredRecordingAfterUnexpectedExit,
+    getChosenTag,
     notifyWhenAway,
     findStorageShortage,
   } = context;
@@ -102,6 +103,7 @@ function createStartExit(context) {
       if (closeAction.type === 'unexpected_exit_recovered' && closeAction.recoveredStopResult?.audioPath) {
         const recovered = closeAction.recoveredStopResult;
         const endedEarly = Boolean(recovered.endReason);
+        const savedTag = getChosenTag(sessionId);
         const message = endedEarly
           ? 'Desktop audio was lost, so the recording ended early. It was saved to History.'
           : 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.';
@@ -109,7 +111,7 @@ function createStartExit(context) {
         // to consume the flag (that Set is only for quit-cancel ↔ stop races).
         // A stop that comes from now on has no recorder to ask. It gets the result of this, until the next recording starts.
         const save = Promise.resolve()
-          .then(() => persistRecoveredRecordingAfterUnexpectedExit(recovered))
+          .then(() => persistRecoveredRecordingAfterUnexpectedExit({ ...recovered, tag: savedTag }))
           .then(() => {
             sendToRenderer('recording-saved-during-quit', {
               sessionId,
@@ -117,12 +119,13 @@ function createStartExit(context) {
               duration: recovered.duration || 0,
               message,
               alert: true,
+              ...(savedTag && { savedTag }),
             });
             notifyWhenAway({ title: endedEarly ? 'Recording ended early' : 'AvaNevis stopped recording', body: message });
             if (closeAction.warning && !endedEarly) {
               sendStructuredWarning(closeAction.warning, closeAction.warning.level || 'warning');
             }
-            return { success: true, alreadyPersistedForQuit: true };
+            return { success: true, alreadyPersistedForQuit: true, ...(savedTag && { savedTag }) };
           })
           .catch((persistError) => {
             console.warn('Failed to persist recovered recording after unexpected exit:', persistError.message);

@@ -448,3 +448,12 @@ test('a Mac that is too old for desktop audio is told to update macOS and not to
   assert.match(asked[0], /- Update macOS to record desktop audio \(macOS 13 or later is needed\), or record the microphone only/);
   assert.doesNotMatch(asked[0], /Reinstall/);
 });
+
+test('a start tells main the tag that was chosen before it, once the recording has its ID', async () => {
+  const told = [];
+  const page = open();
+  page.page.electronAPI.startRecording = async () => ({ success: true, sessionId: 9, startedAt: 5000 });
+  page.page.electronAPI.setRecordingTag = async (request) => { told.push({ ...request }); return { success: true }; };
+  await page.start();
+  assert.deepEqual(told, [{ sessionId: 9, tag: 'lecture' }]);
+});

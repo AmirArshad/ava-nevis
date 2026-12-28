@@ -677,7 +677,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **A volume that does not answer at all could still hold up a start,** and with it the whole app. Done `2026-12-27`: `9ea552b3`. The recorder makes the recordings folder, so a start no longer waits for the disk in the app.
 - [x] **The device lists were not refreshed when a device came or went.** Done `2026-12-27`: `81c7eeec`, `eeb3c13a`, `9bb08364`. A chosen device is kept with its name, looked for again before each start and each second attempt, and asked about when it is gone. **Owed:** plugging and unplugging on real computers (step 10 of the release checklist). Two devices with the same name that change places cannot be told apart, and a computer that starts with `v0.5.4` again uses the stored number as before.
 - [x] **A tag went to the next recording when the app saved one by itself.** Done `2026-12-27`: `66ec7b8c`, `d9f5a766`.
-- [ ] **A quit that saves the recording and closes the app loses its tag.** The page adds the tag, and it is gone by then. It needs the tag in the main process.
+- [x] **A quit that saves the recording and closes the app loses its tag.** Done `2026-12-28`: the main process knows the chosen tag and saves the recording with it. When the app is ended by force before that, the recovered recording has no tag.
 - [x] **After a desktop-only recording lost its source, the page went on as if it recorded.** Done `2026-12-27`: `9ea6895e`, `9532d06b`.
 - [x] **Late news, a clock that is set and calls that fail** no longer mislead the Record page. Done `2026-12-27`: `e69c94f7`, `8e0f1204`, `9532d06b`.
 - [ ] **The figure to free is too low when only the WAV stand-in does not fit.** It counts the Opus file.

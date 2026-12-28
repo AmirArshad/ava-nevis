@@ -126,6 +126,8 @@ function createRecorderState() {
     startupCancelGeneration: 0,
     recordingSessionCounter: 0,
     activeRecordingSessionId: null,
+    /** The tag chosen on the page for the newest recording. Only a save that main makes itself reads it. */
+    chosenTag: { sessionId: null, tag: null },
     publishedCaptureState: {
       state: 'idle',
       sessionId: null,
@@ -256,7 +258,7 @@ function createRecorderService(deps) {
   // Single shared recording lifecycle state — never copy these lets into main.js.
   const recorderState = createRecorderState();
   // Audio paths persisted by quit-cancel recovery; stop IPC should not re-save/transcribe.
-  const quitPersistedAudioPaths = new Set();
+  const quitPersistedAudioPaths = new Map(); // To the tag each was saved with, or null.
 
   /** A system notification for a recording event, only when the user is not looking at the window. */
   function notifyWhenAway({ title, body }) {
@@ -399,10 +401,16 @@ function createRecorderService(deps) {
     return true;
   }
 
-  function markQuitPersistedAudioPath(audioPath) {
+  function markQuitPersistedAudioPath(audioPath, tag = null) {
     if (audioPath) {
-      quitPersistedAudioPaths.add(String(audioPath));
+      quitPersistedAudioPaths.set(String(audioPath), tag);
     }
+  }
+
+  /** The chosen tag of a recording, or null. Without an ID the newest one is meant, whose recorder has ended. */
+  function getChosenTag(sessionId = null) {
+    const { chosenTag } = recorderState;
+    return sessionId === null || sessionId === chosenTag.sessionId ? chosenTag.tag : null;
   }
 
   function consumeQuitPersistedFlag(result) {
@@ -413,10 +421,12 @@ function createRecorderService(deps) {
     if (!quitPersistedAudioPaths.has(key)) {
       return result;
     }
+    const savedTag = quitPersistedAudioPaths.get(key);
     quitPersistedAudioPaths.delete(key);
     return {
       ...result,
       alreadyPersistedForQuit: true,
+      ...(savedTag && { savedTag }),
     };
   }
 
@@ -645,7 +655,7 @@ function createRecorderService(deps) {
   const { handleQuitDuringRecording } = createQuitDuringRecording({
     app, sendToRenderer, setIsQuitting, getAllowImmediateQuit, setAllowImmediateQuit,
     getQuitWorkflowPromise, setQuitWorkflowPromise, hasInFlightAiWork, drainAiWorkBeforeQuit,
-    clearQuitCommitted, recorderState, clearRecordingRuntimeState, markQuitPersistedAudioPath, notifyWhenAway,
+    clearQuitCommitted, recorderState, clearRecordingRuntimeState, markQuitPersistedAudioPath, getChosenTag, notifyWhenAway,
     waitForRecordingStop, withinStopLimit, promptForForcedQuit, persistStoppedRecordingForQuit, forceKillRecordingOnShutdown,
     terminateProcessBestEffort, settleActiveStartupAsCancelled,
   });
@@ -662,7 +672,7 @@ function createRecorderService(deps) {
     recoverInterruptedCaptures, clearRecordingRuntimeState, consumeQuitPersistedFlag,
     rememberCapturedChoice, attachCapturedTranscriptionSelection, findStorageShortage,
     cancelRecordingProcess, waitForRecordingStop, waitForRecordingCancel,
-    persistRecoveredRecordingAfterUnexpectedExit,
+    persistRecoveredRecordingAfterUnexpectedExit, getChosenTag,
   });
 
   return {

@@ -667,3 +667,72 @@ for (const saved of [true, false]) {
     assert.equal(h.log.at(-1), 'app.quit');
   });
 }
+
+// --- the chosen tag ------------------------------------------------------------------------------
+
+const EVENT = { sender: {} };
+const choose = (h, tag, sessionId = 1) => h.handlers['set-recording-tag'](EVENT, { sessionId, tag });
+
+test('a quit saves the recording with the tag that was chosen last, and closes the app', async (t) => {
+  for (const [name, choices, tag] of [
+    ['chosen while it records', ['meeting', 'lecture'], 'lecture'],
+    ['taken away again', ['lecture', null], undefined],
+    ['never chosen', [], undefined],
+    // What is no tag can never make the save fail.
+    ['a value that is no tag', ['lecture', 'nonsense'], undefined],
+    ['not even a text', [{ tag: 1 }], undefined],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    await t.test(name, async (t2) => {
+      const { h, dialogs, quit } = openQuit(t2);
+      await h.record();
+      for (const choice of choices) assert.deepEqual(await choose(h, choice), { success: true });
+      const done = quit();
+      await h.write({ success: true, outputPath: h.audioFile('kept.opus'), duration: 12 });
+      await h.close(0);
+      await done;
+      assert.equal(h.meetings.length, 1);
+      assert.deepEqual([h.meetings[0].tag, 'tag' in h.meetings[0]], [tag, tag !== undefined]);
+      assert.deepEqual(h.payloads('recording-saved-during-quit').map(({ savedTag }) => savedTag), [tag]);
+      assert.deepEqual([dialogs.length, h.log.at(-1)], [0, 'app.quit']);
+    });
+  }
+});
+
+test('a save that is tried again takes the tag of that moment, and a stop call that waits is told it', async (t) => {
+  let answer;
+  const { h, quit } = openQuit(t, { saves: [new Error('locked')], answers: [new Promise((resolve) => { answer = resolve; })] });
+  await h.record();
+  await choose(h, 'meeting');
+  const stop = h.stop();
+  const done = quit();
+  await h.write({ success: true, outputPath: h.audioFile('kept.opus'), duration: 12 });
+  await h.close(0);
+  // The recorder is gone, and the choice still counts.
+  assert.deepEqual(await choose(h, 'lecture'), { success: true });
+  answer(0);
+  await done;
+  await flush();
+  assert.equal(h.meetings[0].tag, 'lecture');
+  assert.deepEqual([stop.value.alreadyPersistedForQuit, stop.value.savedTag], [true, 'lecture']);
+});
+
+test('the tag belongs to one recording, also when that one ended by itself', async (t) => {
+  const { h, quit } = openQuit(t);
+  await h.record();
+  await choose(h, 'lecture');
+  await h.write({ success: true, outputPath: h.audioFile('first.opus'), duration: 12 });
+  await h.close(1);
+  assert.equal(h.meetings[0].tag, 'lecture');
+  assert.equal(h.payloads('recording-saved-during-quit')[0].savedTag, 'lecture');
+
+  await h.record();
+  assert.equal((await choose(h, 'music', 1)).code, 'RECORDING_SESSION_MISMATCH');
+  assert.equal((await h.handlers['set-recording-tag'](EVENT)).code, 'RECORDING_SESSION_MISMATCH');
+  const done = quit();
+  await h.write({ success: true, outputPath: h.audioFile('second.opus'), duration: 12 }, 2);
+  await h.close(0, 2);
+  await done;
+  assert.equal(h.meetings.length, 2);
+  assert.equal('tag' in h.meetings[1], false);
+});

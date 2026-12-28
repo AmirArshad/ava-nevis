@@ -415,6 +415,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
 
       if (recordingResult?.sessionId != null) {
         activeRecordingSessionId = recordingResult.sessionId;
+        tellMainRecordingTag();
       }
       cancelCountdown();
       showRecordingStarted(recordingResult, captureMode);
@@ -1247,7 +1248,7 @@ function setupRecordingProgressEvents() {
       const endedEarly = payload?.alert === true;
       const endReason = getRecordingEndReason();
       if (endedEarly) alertRecordingEndedEarly(message, { reasonShown: window.recordingOutcomeHelpers.END_REASONS.has(endReason) });
-      void showRecordingSavedByMain({ audioPath: payload?.audioPath, duration: payload?.duration, endedEarly, endReason });
+      void showRecordingSavedByMain({ audioPath: payload?.audioPath, duration: payload?.duration, savedTag: payload?.savedTag, endedEarly, endReason });
       setRecordingState('idle');
     }));
   }

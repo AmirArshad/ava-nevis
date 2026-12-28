@@ -66,6 +66,7 @@ function createRecoveredRecordings(context) {
         ? (selection.modelId || 'parakeet-tdt-0.6b-v2')
         : (selection?.modelSize || 'not-transcribed'),
       title,
+      ...(recordingInfo.tag ? { tag: recordingInfo.tag } : {}),
       ...(audioOnly
         ? { transcriptionStatus: 'failed', transcriptionError: AUDIO_ONLY_TRANSCRIPTION_ERROR }
         : (selection ? { transcriptionStatus: 'pending', transcriptionRequest: selection } : {})),

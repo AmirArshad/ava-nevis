@@ -133,6 +133,7 @@ function createStartRecording(context) {
   function openRecordingSession(captureMode) {
     const sessionId = ++recorderState.recordingSessionCounter;
     recorderState.activeRecordingSessionId = sessionId;
+    recorderState.chosenTag = { sessionId, tag: null };
     recorderState.endedRecordingSave = null;
     recorderState.settlingStopPromise = null;
     // Latch the mode before the first non-idle publish so every capture-state
