@@ -286,7 +286,8 @@ test('release workflow does not trigger on pull_request events', () => {
   assert.equal('pull_request_target' in release.on, false);
 });
 
-const PARALLEL_PYTEST = '-m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0';
+const PARALLEL = '-n 4 --dist worksteal --max-worker-restart=0 -rfEs';
+const PARALLEL_PYTEST = `-m pytest tests/python ${PARALLEL}`;
 
 test('the Windows Python tests run in four processes and with the pinned ffmpeg', () => {
   const job = ci.jobs['test-backend-windows'];
@@ -294,8 +295,25 @@ test('the Windows Python tests run in four processes and with the pinned ffmpeg'
   const commands = lines(getStep(job, 'Run Python unit tests').run);
   assert.ok(commands.includes("$staged = Join-Path $PWD 'build\\resources\\ffmpeg\\ffmpeg.exe'"));
   assert.ok(commands.includes('$env:PATH = "$(Split-Path $staged);$env:PATH"'));
-  assert.match(commands.at(-2), /^if \(\$found -ne \$staged\) \{ throw /);
-  assert.equal(commands.at(-1), `python ${PARALLEL_PYTEST} -rfEs`);
+  assert.match(commands.at(-4), /^if \(\$found -ne \$staged\) \{ throw /);
+  assert.equal(commands.at(-1), `python -m pytest $files ${PARALLEL}`);
+});
+
+// tests/python/test_python_test_share.py shows that two halves leave no test file out.
+test('the two Windows halves together run all Python tests, and the first one does the rest once', () => {
+  const job = ci.jobs['test-backend-windows'];
+  assert.deepEqual(job.strategy, { 'fail-fast': false, matrix: { half: [1, 2] } });
+  assert.match(job.name, /\$\{\{ matrix\.half \}\}/);
+  const commands = lines(getStep(job, 'Run Python unit tests').run);
+  assert.equal(commands.at(-3), '$files = python scripts/python_test_share.py ${{ matrix.half }} 2');
+  // Without files pytest would run all tests in both halves.
+  assert.match(commands.at(-2), /^if \(\$LASTEXITCODE -ne 0\) \{ throw /);
+  assert.deepEqual(job.steps.filter((step) => step.if).map((step) => [step.name, step.if]), [
+    ['Verify native Windows build requirements closure', 'matrix.half == 1'],
+    ['Qualify Windows ONNX telemetry and CPU VAD', "matrix.half == 1 && github.event_name == 'workflow_dispatch' && inputs.qualify_installers"],
+    ['Validate Python syntax (recursive under backend/)', 'matrix.half == 1'],
+    ['Smoke-check device manager', 'matrix.half == 1'],
+  ]);
 });
 
 test('the Linux Python tests find the pinned ffmpeg on the PATH', () => {
@@ -464,7 +482,7 @@ test('the macOS Python test step fails instead of skipping when it would not use
     script(staged, 'exit 0');
     const pinned = run();
     assert.equal(pinned.status, 0, pinned.stdout + pinned.stderr);
-    assert.ok(lines(pinned.stdout).includes(`tests started: ${PARALLEL_PYTEST} -rfEs`), pinned.stdout);
+    assert.ok(lines(pinned.stdout).includes(`tests started: ${PARALLEL_PYTEST}`), pinned.stdout);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -536,10 +554,6 @@ test('security-audit consolidates Python build pin audits on ubuntu-latest while
   );
 
   // One-off ONNX 1.31.1 vs 1.32.0 qualification stays runnable via workflow_dispatch qualify_installers.
-  assert.equal(
-    getStep(ci.jobs['test-backend-windows'], 'Qualify Windows ONNX telemetry and CPU VAD').if,
-    "github.event_name == 'workflow_dispatch' && inputs.qualify_installers",
-  );
   assert.equal(
     getStep(ci.jobs['test-backend-linux'], 'Qualify CPU ONNX VAD against the previous runtime').if,
     "github.event_name == 'workflow_dispatch' && inputs.qualify_installers",

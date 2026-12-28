@@ -127,11 +127,15 @@ jobs:
         echo "Classified docs_only=$docs_only macos_packaging=$macos_packaging windows_packaging=$windows_packaging linux_packaging=$linux_packaging"
 
   test-backend-windows:
-    name: Test Python Backend (Windows)
+    name: Test Python Backend (Windows, half ${{ matrix.half }} of 2)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     env:
       AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
 
@@ -182,13 +186,17 @@ jobs:
         $env:PATH = "$(Split-Path $staged);$env:PATH"
         $found = python -c "import shutil; print(shutil.which('ffmpeg'))"
         if ($found -ne $staged) { throw "The Python tests must use the pinned ffmpeg at $staged, but would use: $found" }
-        python -m pytest tests/python -n 4 --dist worksteal --max-worker-restart=0 -rfEs
+        $files = python scripts/python_test_share.py ${{ matrix.half }} 2
+        if ($LASTEXITCODE -ne 0) { throw 'The test files of this half are not known' }
+        python -m pytest $files -n 4 --dist worksteal --max-worker-restart=0 -rfEs
 
+    # The first half also does what is needed only once.
     - name: Verify native Windows build requirements closure
+      if: matrix.half == 1
       run: python scripts/check-build-requirements-closure.py windows
 
     - name: Qualify Windows ONNX telemetry and CPU VAD
-      if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
+      if: matrix.half == 1 && github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       shell: pwsh
       run: |
         $baseline = Join-Path $env:RUNNER_TEMP 'onnxruntime-1.31.1-baseline'
@@ -201,9 +209,11 @@ jobs:
         ./scripts/qualify-windows-onnx.ps1 -BaselineSitePackages $baseline -VadModel $vad
 
     - name: Validate Python syntax (recursive under backend/)
+      if: matrix.half == 1
       run: python scripts/check_python_syntax.py
 
     - name: Smoke-check device manager
+      if: matrix.half == 1
       shell: pwsh
       run: |
         python backend/device_manager.py > $null 2>&1
