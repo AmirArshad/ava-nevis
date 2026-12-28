@@ -16,10 +16,10 @@
  */
 
 const { spawnSync } = require('node:child_process');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const yaml = require('js-yaml');
+const { assertUpdateMetadata } = require('./lib/update-metadata');
 
 const AD_HOC_IDENTITY = '-';
 
@@ -320,12 +320,6 @@ function main() {
   process.exit(child.status === null ? 1 : child.status);
 }
 
-function computeFileSha512Base64(filePath) {
-  const hash = crypto.createHash('sha512');
-  hash.update(fs.readFileSync(filePath));
-  return hash.digest('base64');
-}
-
 /**
  * Rebuild `<dmgPath>.blockmap` and refresh the DMG entry's sha512 and size in
  * `latest-mac.yml` after post-build DMG signing and notarization stapling.
@@ -399,25 +393,7 @@ function verifyMacUpdateMetadata({ distDir, version } = {}) {
     }
   }
 
-  const parsed = yaml.load(fs.readFileSync(latestMacYmlPath, 'utf8'));
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.files)) {
-    throw new Error(`Invalid latest-mac.yml structure at ${latestMacYmlPath}`);
-  }
-
-  for (const [artifactName, artifactPath] of [[zipName, zipPath], [dmgName, dmgPath]]) {
-    const entry = parsed.files.find((item) => item && path.basename(String(item.url || '')) === artifactName);
-    if (!entry) {
-      throw new Error(`latest-mac.yml is missing files entry for ${artifactName}`);
-    }
-    const actualSha512 = computeFileSha512Base64(artifactPath);
-    const actualSize = fs.statSync(artifactPath).size;
-    if (entry.sha512 !== actualSha512) {
-      throw new Error(`latest-mac.yml sha512 mismatch for ${artifactName}: expected ${actualSha512}, got ${entry.sha512}`);
-    }
-    if (Number(entry.size) !== actualSize) {
-      throw new Error(`latest-mac.yml size mismatch for ${artifactName}: expected ${actualSize}, got ${entry.size}`);
-    }
-  }
+  for (const artifactPath of [zipPath, dmgPath]) assertUpdateMetadata(distDir, 'latest-mac.yml', artifactPath);
 
   return true;
 }

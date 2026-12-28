@@ -7,6 +7,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const yaml = require('js-yaml');
+const { Arch, Platform } = require('app-builder-lib');
+const { computeSafeArtifactNameIfNeeded } = require('app-builder-lib/out/platformPackager');
+const { createUpdateInfoTasks, writeUpdateInfoFiles } = require('app-builder-lib/out/publish/updateInfoBuilder');
 
 const packageJson = require('../../package.json');
 const {
@@ -16,6 +19,7 @@ const {
   findPackagedAppCodeProblemsInDir,
   listTrackedFiles,
 } = require('../../scripts/lib/packaged-app-code');
+const { assertLinuxUpdateMetadata } = require('../../scripts/verify-linux-packaging');
 const { main: verifyWindowsUpdateMetadata } = require('../../scripts/verify-windows-update-metadata');
 const { buildAppAsar, writePackagedAppCode } = require('./fixtures/packaged-app-code');
 
@@ -105,7 +109,7 @@ test('latest.yml must state the hash and size of the Windows installer', (t) => 
   const bytes = Buffer.from('installer');
   const sha512 = crypto.createHash('sha512').update(bytes).digest('base64');
   fs.writeFileSync(path.join(dist, name), bytes);
-  const write = (entry) => fs.writeFileSync(path.join(dist, 'latest.yml'), yaml.dump({ version: packageJson.version, files: [entry] }));
+  const write = (...files) => fs.writeFileSync(path.join(dist, 'latest.yml'), yaml.dump({ version: packageJson.version, files }));
   const log = t.mock.method(console, 'log', () => {});
 
   assert.throws(() => verifyWindowsUpdateMetadata([dist]), /Missing or empty/);
@@ -118,4 +122,49 @@ test('latest.yml must state the hash and size of the Windows installer', (t) => 
   assert.throws(() => verifyWindowsUpdateMetadata([dist]), /latest\.yml size mismatch/);
   write({ url: 'AvaNevis-Setup-0.0.1.exe', sha512, size: bytes.length });
   assert.throws(() => verifyWindowsUpdateMetadata([dist]), /missing files entry/);
+  // The updater takes the first .exe, and asks the release for exactly the name in the entry.
+  const good = { url: name, sha512, size: bytes.length };
+  for (const url of ['AvaNevis-Setup-0.0.1.exe', 'AvaNevis-Setup-0.0.1.EXE?download=1', name]) {
+    write({ url, sha512: 'stale', size: 1 }, good);
+    assert.throws(() => verifyWindowsUpdateMetadata([dist]), /must list one \.exe file/);
+    write(good, { url, sha512: 'stale', size: 1 });
+    assert.throws(() => verifyWindowsUpdateMetadata([dist]), /must list one \.exe file/);
+  }
+  for (const url of [`old/${name}`, `./${name}`, `https://example.com/${name}`]) {
+    write({ ...good, url });
+    assert.throws(() => verifyWindowsUpdateMetadata([dist]), /missing files entry/);
+  }
+});
+
+test('the update files that the installed electron-builder writes pass the check', async (t) => {
+  const dist = tempDir(t, 'builder-yml');
+  const { version, build } = packageJson;
+  const write = async (platform, kinds) => {
+    const packager = {
+      platform, config: build, platformSpecificBuildOptions: {}, appInfo: { version, channel: null }, info: { metadata: packageJson },
+      getResource: async () => null,
+      emitArtifactCreated: async () => {},
+    };
+    const tasks = [];
+    for (const kind of kinds) {
+      const file = path.join(dist, build.artifactName.replace('${productName}', build.productName).replace('${version}', version).replace('${ext}', kind));
+      const bytes = Buffer.from(`installer ${kind}`);
+      fs.writeFileSync(file, bytes);
+      tasks.push(...await createUpdateInfoTasks({
+        file, packager, target: { outDir: dist }, arch: Arch.x64,
+        safeArtifactName: computeSafeArtifactNameIfNeeded(path.basename(file), () => 'another-name'),
+        updateInfo: { sha512: crypto.createHash('sha512').update(bytes).digest('base64'), size: bytes.length },
+      }, build.publish));
+    }
+    await writeUpdateInfoFiles(tasks, packager);
+  };
+  t.mock.method(console, 'log', () => {});
+  await write(Platform.WINDOWS, ['exe']);
+  verifyWindowsUpdateMetadata([dist]);
+  // Linux lists every kind in one file, in the order the builds end.
+  for (const kinds of [['AppImage', 'pkg.tar.zst', 'deb'], ['deb', 'pkg.tar.zst', 'AppImage']]) {
+    await write(Platform.LINUX, kinds);
+    assert.equal(yaml.load(fs.readFileSync(path.join(dist, 'latest-linux.yml'), 'utf8')).files.length, 3);
+    assertLinuxUpdateMetadata(dist, path.join(dist, `AvaNevis-Setup-${version}.AppImage`));
+  }
 });

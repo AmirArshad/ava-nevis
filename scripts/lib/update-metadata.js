@@ -5,9 +5,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 const yaml = require('js-yaml');
 
+/** Whether the updater sees a file of this kind in the entry. It looks at the path of the address too. */
+function isOfKind(item, extension) {
+  try {
+    return new URL(String(item?.url || ''), 'https://release.invalid/').pathname.toLowerCase().endsWith(extension);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Compares the size and SHA-512 that the in-app update will expect with the installer itself.
- * A wrong value makes every in-app update fail. Returns the path of the update file.
+ * A wrong value makes every in-app update fail. The updater takes the first entry of its kind, so the
+ * installer must be the only one, under exactly its published name. Other kinds may stand beside it.
+ * Returns the path of the update file.
  */
 function assertUpdateMetadata(distDir, metadataName, installerPath) {
   const metadataPath = path.join(distDir, metadataName);
@@ -19,9 +30,14 @@ function assertUpdateMetadata(distDir, metadataName, installerPath) {
     throw new Error(`Invalid ${metadataName} structure: ${metadataPath}`);
   }
   const installerName = path.basename(installerPath);
-  const entry = parsed.files.find((item) => item && path.basename(String(item.url || '')) === installerName);
+  const extension = path.extname(installerName).toLowerCase();
+  const sameKind = parsed.files.filter((item) => isOfKind(item, extension));
+  const entry = sameKind.find((item) => item.url === installerName);
   if (!entry) {
     throw new Error(`${metadataName} is missing files entry for ${installerName}`);
+  }
+  if (sameKind.length !== 1) {
+    throw new Error(`${metadataName} must list one ${extension} file, but lists: ${sameKind.map((item) => item.url).join(', ')}`);
   }
   const actualSha512 = crypto.createHash('sha512').update(fs.readFileSync(installerPath)).digest('base64');
   const actualSize = fs.statSync(installerPath).size;

@@ -483,6 +483,10 @@ test('refreshMacDmgUpdateMetadata and verifyMacUpdateMetadata / assertLinuxUpdat
     const refreshed = await refreshMacDmgUpdateMetadata({ dmgPath, latestMacYmlPath });
     assert.equal(refreshed.updatedYml, true);
     assert.equal(verifyMacUpdateMetadata({ distDir: tmpDir, version }), true);
+    const macInfo = yaml.load(fs.readFileSync(latestMacYmlPath, 'utf8'));
+    macInfo.files.unshift({ ...macInfo.files[0], url: 'AvaNevis-Setup-2.9.0.zip' });
+    fs.writeFileSync(latestMacYmlPath, yaml.dump(macInfo), 'utf8');
+    assert.throws(() => verifyMacUpdateMetadata({ distDir: tmpDir, version }), /must list one \.zip file/);
 
     // Verify Linux latest-linux.yml check passes when valid and rejects tampered hash.
     fs.writeFileSync(
