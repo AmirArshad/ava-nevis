@@ -112,7 +112,8 @@ function createTempDirManager(prefix) {
     const qualifier = (process.env.CSC_NAME || '').trim() || undefined;
     const identity = await macCodeSign.findIdentity('Developer ID Application', qualifier, keychainFile);
     if (!identity) {
-      if (process.env.AVANEVIS_REQUIRE_SIGNED_RELEASE === '1' || process.env.AVANEVIS_REQUIRE_SIGNED_RELEASE === 'true') {
+      // With a certificate there must be an identity. Without one, notarizing alone is left to Apple's answer.
+      if (cscLink || process.env.AVANEVIS_REQUIRE_SIGNED_RELEASE === '1' || process.env.AVANEVIS_REQUIRE_SIGNED_RELEASE === 'true') {
         throw new Error('Could not find a valid Developer ID Application identity to sign DMG.');
       }
       console.warn('No Developer ID Application identity found; notarizing DMG unsigned.');
