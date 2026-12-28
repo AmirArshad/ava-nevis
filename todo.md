@@ -792,14 +792,14 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **An older failure of an update** could hide a newer one. Done `2026-12-27`: `75ca775e`.
 - [x] **The export window lost Escape and Tab** after a click on plain text. Done `2026-12-27`: `2e48b543`.
 
-**Build, checks and unused code, on `2026-12-27`.** Nothing here was tried in a workflow run or on Windows or Linux yet.
+**Build, checks and unused code, on `2026-12-27`.** All tests passed on Windows, macOS and Linux on `2026-12-28`. The Python tests save real recordings on Windows and Linux too since `298ab547`.
 
 - [x] **Every push to a branch gets its own run of the checks,** a tag stops while the notes are a draft, and installers of a manual run stay for 14 days. Done: `d3fc5a03`, `98820c73`, `02c863bb`.
 - [x] **The package checks look at the app's own code.** They compare the packaged files with the repository, load every backend module with the packaged Python, and check the Windows update file and the signatures of the macOS engine libraries. Half a signing set-up stops the build. Done: `30f28ab7`, `759a2537`, `8e9d4799`.
 - [x] **The npm packages inside the app are named in the notices.** Done: `87585004`.
 - [x] **Tests that could pass without checking anything** now fail or count as skipped, and size limits cover all source folders. Done: from `baa9aed4` to `7adba868`.
 - [x] **Unused code is gone.** Done: from `9794c07b` to `be1329fa`. A failed GPU set-up of an older version left a note that nothing read; the start removes it.
-- [ ] **The new steps of the workflows and of the package checks** need one full run with installers on all systems (see the release checklist).
+- [x] **The new steps of the test workflow and of the package checks** passed one full run with installers on Windows, macOS and Linux on `2026-12-28`, at `061febd7`. The release workflow itself runs only with a tag.
 - [ ] **The release workflow does not run the full check of the Windows installer.** It cannot be tried before a tag; decide it for a later release.
 - [ ] **`npm run clean:windows-dev -- -Apply` can remove a temporary folder that a job still uses,** when nothing at its top level changed for an hour. Only developers run it, and the fix needs Windows.
 - [ ] **The macOS app may accept `DYLD_` settings from outside.** Taking that right away needs a try with a signed build on a Mac.
@@ -826,7 +826,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **Paths of a `recordings/` folder that is a link:** a library that already stored the place behind the link keeps it, so a moved disk shows empty transcripts. Recommended: repair them with the data folder work (`4.1`).
 - [ ] **Speaker names stand in the process list** while a summary runs, so another user of the same computer could read them. Recommended: hand them over in a private file.
 - [ ] **The speaker program on Linux** stops without a clear error on a path that is not valid text, and its archive test does not test our own code. Recommended: a later release.
-- [ ] **Two video import tests failed with FFmpeg 8.0.1.** Recommended: run them with the shipped 8.1.2 on Linux.
+- [x] **Two video import tests failed with FFmpeg 8.0.1.** With the shipped 8.1.2 they pass, also on Linux. Done `2026-12-28`.
 
 **Downloads**
 
