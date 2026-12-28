@@ -801,8 +801,8 @@ test('the Windows package is checked after the build and before anything uses it
   const ciJob = ci.jobs['package-windows'];
   const inRelease = "matrix.os == 'Windows'";
   for (const [job, step, condition, after, before] of [
-    [releaseJob, appCode, inRelease, 'Build installer (Windows)', 'Upload installer artifacts'],
-    [releaseJob, updateFile, inRelease, 'Build installer (Windows)', 'Upload installer artifacts'],
+    [releaseJob, appCode, inRelease, 'Build installer (Windows)', 'Wait for the upload of the installer artifacts'],
+    [releaseJob, updateFile, inRelease, 'Build installer (Windows)', 'Wait for the upload of the installer artifacts'],
     [ciJob, appCode, undefined, 'Build packaged app smoke test', 'Verify Windows NSIS install and uninstall'],
   ]) {
     // The whole step: a further key could skip it, or let the job go on after a failure.
@@ -812,18 +812,72 @@ test('the Windows package is checked after the build and before anything uses it
   }
 });
 
-test('the macOS files are uploaded only after Apple has answered and every check has passed', () => {
-  const job = release.jobs['build-installer'];
-  const order = ['Build installer (macOS)', 'Notarize and staple macOS DMG', 'Verify packaged macOS app smoke checks',
-    'Verify packaged macOS installer', 'Upload installer artifacts'];
-  const places = order.map((name) => job.steps.indexOf(getStep(job, name)));
-  assert.deepEqual(places, places.toSorted((a, b) => a - b));
-  // Either key could let the job go on after a failure.
-  for (const name of order) {
-    const step = getStep(job, name);
-    assert.equal('continue-on-error' in step, false, name);
-    assert.equal(step.if, name === order.at(-1) ? undefined : "matrix.os == 'macOS'", name);
+test('the installers are uploaded beside the checks, after everything that changes them', () => {
+  const { steps } = release.jobs['build-installer'];
+  const upload = steps.find((step) => step.name === 'Upload installer artifacts');
+  assert.equal(upload.background, true);
+  assert.equal(upload.if, undefined);
+  assert.equal(steps.filter((step) => step.background).length, 1);
+  const wait = steps.findIndex((step) => step.wait === upload.id);
+  const start = steps.indexOf(upload);
+  const before = steps.slice(0, start).map((step) => step.name);
+  // The notarize step moves the macOS files to dist/ only after Apple has answered.
+  for (const name of ['Build installer (Windows)', 'Build installer (macOS)', 'Notarize and staple macOS DMG', 'Build installers (Linux)']) {
+    assert.ok(before.includes(name), name);
   }
+  // Every check has its place between the two, so that its result counts before the job ends.
+  assert.deepEqual(steps.slice(start + 1, wait).map((step) => step.name), [
+    'Verify packaged Speakrs CLI and fixture',
+    'Verify Windows packaged Python trims',
+    "Verify the app's own code in the Windows package",
+    'Verify bundled Windows Parakeet base runtime',
+    'Verify the Windows update file against the installer',
+    'Verify Windows Authenticode signatures',
+    'Verify packaged macOS app smoke checks',
+    'Clean up macOS notarization API key',
+    'Verify packaged macOS installer',
+    'Verify packaged Linux artifacts',
+    'Verify package version matches tag',
+  ]);
+  // It could let the job go on after a failure.
+  for (const step of steps) assert.equal('continue-on-error' in step, false, step.name);
+  for (const [name, os] of [['Notarize and staple macOS DMG', 'macOS'], ['Verify packaged macOS app smoke checks', 'macOS'],
+    ['Verify packaged macOS installer', 'macOS'], ['Verify packaged Linux artifacts', 'Linux']]) {
+    assert.equal(getStep(release.jobs['build-installer'], name).if, `matrix.os == '${os}'`);
+  }
+});
+
+test('a build that fails or is cancelled leaves a note instead of its installers, under a name that warns', () => {
+  const { steps, strategy } = release.jobs['build-installer'];
+  const upload = getStep(release.jobs['build-installer'], 'Upload installer artifacts');
+  const [note, replace] = steps.slice(steps.findIndex((step) => step.wait === upload.id) + 1);
+  assert.equal(steps.at(-1), replace);
+  assert.equal(note.if, replace.if);
+  const runs = (passed, outcome) => evaluateWorkflowText(note.if.replaceAll('installer-upload', 'upload'), {
+    success: () => passed, steps: { upload: { outcome } },
+  });
+  assert.equal(runs(true, 'success'), 'false');
+  // success() is also false in a cancelled job.
+  for (const outcome of ['success', 'failure', 'cancelled']) assert.equal(runs(false, outcome), 'true', outcome);
+  assert.equal(runs(false, 'skipped'), 'false', 'a build that failed before the upload has nothing to replace');
+
+  assert.equal(replace.uses, upload.uses);
+  assert.ok(note.run.endsWith(`> ${replace.with.path}`));
+  assert.equal(replace.with.name, upload.with.name);
+  assert.equal(replace.with.overwrite, true);
+  assert.equal(upload.with.overwrite, true, 'a second attempt meets what the first one left');
+  assert.equal(replace.with['retention-days'], upload.with['retention-days']);
+
+  // When the computer of the job is gone, nothing can replace the files, and only the name warns.
+  const download = getStep(release.jobs['publish-release'], 'Download installer artifacts').with;
+  const collect = getStep(release.jobs['publish-release'], 'Collect release assets').run;
+  const names = strategy.matrix.include.map((item) => item['artifact-name']);
+  for (const name of names) {
+    assert.match(name, /^avanevis-installer-(windows|macos|linux)-unchecked-unless-job-passed$/);
+    assert.ok(name.startsWith(download.pattern.replace(/\*$/, '')));
+  }
+  const folders = [...collect.matchAll(/="release-artifacts\/([^/]+)\//g)].map((match) => match[1]);
+  assert.deepEqual([...new Set(folders)].toSorted(), names.toSorted());
 });
 
 test('installers of a manual run stay long enough to try them on several computers', () => {

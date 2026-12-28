@@ -94,7 +94,7 @@ jobs:
               dist/AvaNevis-Setup-*.exe
               dist/AvaNevis-Setup-*.exe.blockmap
               dist/latest.yml
-            artifact-name: avanevis-installer-windows
+            artifact-name: avanevis-installer-windows-unchecked-unless-job-passed
           - os: macOS
             runner: macos-26 # Apple Silicon
             rust-target: aarch64-apple-darwin
@@ -106,7 +106,7 @@ jobs:
               dist/AvaNevis-Setup-*.zip
               dist/AvaNevis-Setup-*.zip.blockmap
               dist/latest-mac.yml
-            artifact-name: avanevis-installer-macos
+            artifact-name: avanevis-installer-macos-unchecked-unless-job-passed
           - os: Linux
             runner: ubuntu-24.04 # AppImage 1.0.2 is incompatible with Ubuntu 26.04 host libraries
             rust-target: x86_64-unknown-linux-gnu
@@ -117,7 +117,7 @@ jobs:
               dist/AvaNevis-Setup-*.pkg.tar.zst
               dist/AvaNevis-Setup-*.deb
               dist/latest-linux.yml
-            artifact-name: avanevis-installer-linux
+            artifact-name: avanevis-installer-linux-unchecked-unless-job-passed
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -287,6 +287,21 @@ jobs:
         run: ${{ matrix.build-script }}
         timeout-minutes: 75
 
+      # Beside the checks below, which only read these files. GitHub cannot rename an artifact, so the name says
+      # that the files count only when this job has passed. publish-release runs only then.
+      - name: Upload installer artifacts
+        id: installer-upload
+        background: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact-name }}
+          path: ${{ matrix.artifact-path }}
+          # A second attempt of the job replaces what the first one left.
+          overwrite: true
+          # A manual run is for checks on several computers, which must all test the same build.
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 14 || 1 }}
+          if-no-files-found: error
+
       - name: Verify packaged Speakrs CLI and fixture
         if: matrix.os != 'Linux'
         run: node scripts/verify-speakrs-packaging.js --packaged
@@ -352,12 +367,23 @@ jobs:
             exit 1
           fi
 
-      - name: Upload installer artifacts
+      - name: Wait for the upload of the installer artifacts
+        # Always runs, also after a failed check, and fails when the upload failed.
+        wait: installer-upload
+
+      # A failed or cancelled job leaves only this note under the name of its installers.
+      - name: Write the note that replaces the installers
+        if: ${{ !success() && steps.installer-upload.outcome != 'skipped' }}
+        shell: bash
+        run: echo "A check of this build failed or was cancelled. Its installers were removed. Use another run." > CHECKS-FAILED.txt
+
+      - name: Replace the uploaded installers with the note
+        if: ${{ !success() && steps.installer-upload.outcome != 'skipped' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact-name }}
-          path: ${{ matrix.artifact-path }}
-          # A manual run is for checks on several computers, which must all test the same build.
+          path: CHECKS-FAILED.txt
+          overwrite: true
           retention-days: ${{ github.event_name == 'workflow_dispatch' && 14 || 1 }}
           if-no-files-found: error
 
@@ -423,18 +449,18 @@ jobs:
 
           version="${GITHUB_REF#refs/tags/v}"
           installer="AvaNevis-Setup-${version}"
-          windows_asset="release-artifacts/avanevis-installer-windows/${installer}.exe"
-          macos_asset="release-artifacts/avanevis-installer-macos/${installer}.dmg"
-          linux_appimage="release-artifacts/avanevis-installer-linux/${installer}.AppImage"
-          linux_pacman="release-artifacts/avanevis-installer-linux/${installer}.pkg.tar.zst"
-          linux_deb="release-artifacts/avanevis-installer-linux/${installer}.deb"
-          windows_blockmap="release-artifacts/avanevis-installer-windows/${installer}.exe.blockmap"
-          windows_latest="release-artifacts/avanevis-installer-windows/latest.yml"
-          macos_dmg_blockmap="release-artifacts/avanevis-installer-macos/${installer}.dmg.blockmap"
-          macos_zip="release-artifacts/avanevis-installer-macos/${installer}.zip"
-          macos_zip_blockmap="release-artifacts/avanevis-installer-macos/${installer}.zip.blockmap"
-          macos_latest="release-artifacts/avanevis-installer-macos/latest-mac.yml"
-          linux_latest="release-artifacts/avanevis-installer-linux/latest-linux.yml"
+          windows_asset="release-artifacts/avanevis-installer-windows-unchecked-unless-job-passed/${installer}.exe"
+          macos_asset="release-artifacts/avanevis-installer-macos-unchecked-unless-job-passed/${installer}.dmg"
+          linux_appimage="release-artifacts/avanevis-installer-linux-unchecked-unless-job-passed/${installer}.AppImage"
+          linux_pacman="release-artifacts/avanevis-installer-linux-unchecked-unless-job-passed/${installer}.pkg.tar.zst"
+          linux_deb="release-artifacts/avanevis-installer-linux-unchecked-unless-job-passed/${installer}.deb"
+          windows_blockmap="release-artifacts/avanevis-installer-windows-unchecked-unless-job-passed/${installer}.exe.blockmap"
+          windows_latest="release-artifacts/avanevis-installer-windows-unchecked-unless-job-passed/latest.yml"
+          macos_dmg_blockmap="release-artifacts/avanevis-installer-macos-unchecked-unless-job-passed/${installer}.dmg.blockmap"
+          macos_zip="release-artifacts/avanevis-installer-macos-unchecked-unless-job-passed/${installer}.zip"
+          macos_zip_blockmap="release-artifacts/avanevis-installer-macos-unchecked-unless-job-passed/${installer}.zip.blockmap"
+          macos_latest="release-artifacts/avanevis-installer-macos-unchecked-unless-job-passed/latest-mac.yml"
+          linux_latest="release-artifacts/avanevis-installer-linux-unchecked-unless-job-passed/latest-linux.yml"
           for asset in \
             "$windows_asset" \
             "$macos_asset" \
