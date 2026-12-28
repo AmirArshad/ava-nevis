@@ -169,7 +169,8 @@ def qwen_run(tmp_path, monkeypatch):
 def test_qwen_reads_each_chunk_and_keeps_every_word_once(qwen_run):
     segments, decodes, parts = qwen_run([
         (1.0, 3.0, "first words"), (27.6, 27.9, "border words"), (30.0, 32.0, "after"), (50.0, 51.5, "last words")])
-    assert parts == [(0.0, 28.0), (27.5, 52.0)]
+    # Both chunks have "border words", so the 6 seconds around that border are read once more.
+    assert parts == [(0.0, 28.0), (27.5, 52.0), (24.75, 30.75)]
     assert segments == [
         {"start": 1.0, "end": 3.0, "text": "first words"},
         {"start": 27.6, "end": 27.9, "text": "border words"},
