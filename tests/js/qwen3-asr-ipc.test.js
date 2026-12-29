@@ -945,7 +945,7 @@ test('validateImportSelection and audio-import-service forward Qwen3-ASR engine,
     language: 'fa',
     contextTerms: 'AvaNevis',
   });
-  assert.equal(res.code, 'IMPORT_SETUP_REQUIRED');
+  assert.deepEqual([res.code, res.error], ['IMPORT_SETUP_REQUIRED', 'The selected transcription engine or model needs setup in Settings.'], 'a raw text is not shown');
   assert.deepEqual(seenValidationOpts.transcriptionSelection, {
     engine: 'qwen3-asr',
     modelId: 'qwen3-asr-1.7b',

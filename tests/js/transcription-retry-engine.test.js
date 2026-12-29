@@ -158,7 +158,7 @@ test('Retry with a named engine that is not set up is refused before the saved r
 });
 
 test('a refused Parakeet on the graphics card says so and offers the processor, and nothing moves there', async () => {
-  const gpuText = 'Parakeet v3 is not ready on the NVIDIA graphics card. Set it up in Settings > Transcription, or choose CPU (int8) there.';
+  const gpuText = 'Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there.';
   for (const [parakeetDevice, message] of [
     ['cuda', gpuText],
     ['cpu', 'Set up Parakeet v3 in Settings > Transcription first.'],

@@ -33,6 +33,11 @@ function getChosenLanguage(meeting, request) {
   return request?.language || (meeting.model === 'unknown' ? 'auto' : meeting.language) || '';
 }
 
+/** `refusal` marks a sentence that is written for the person: an import shows it as it is. */
+function createSetupRefusal(message, code) {
+  return Object.assign(new Error(message), { code, refusal: true });
+}
+
 function createRequestResolution(context) {
   const {
     app, fs, os, getCachedCudaStatus, getRecordingsDir, assertSafeExistingRecordingAudioPath,
@@ -136,7 +141,7 @@ function createRequestResolution(context) {
         ? status.models.find((entry) => entry && entry.id === request.modelId)
         : null;
       if (!status || status.status !== 'ready' || !modelEntry || modelEntry.status !== 'ready') {
-        throw Object.assign(new Error('Set up Qwen3-ASR in Settings > Transcription first.'), { code: setupCode });
+        throw createSetupRefusal('Set up Qwen3-ASR in Settings > Transcription first.', setupCode);
       }
       return;
     }
@@ -150,9 +155,9 @@ function createRequestResolution(context) {
     if (status.status !== 'ready') {
       // A request for the graphics card never moves to the processor: the person chooses that.
       const message = (status.device || request.device) === 'cuda'
-        ? 'Parakeet v3 is not ready on the NVIDIA graphics card. Set it up in Settings > Transcription, or choose CPU (int8) there.'
+        ? 'Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there.'
         : 'Set up Parakeet v3 in Settings > Transcription first.';
-      throw Object.assign(new Error(message), { code: setupCode });
+      throw createSetupRefusal(message, setupCode);
     }
   }
 

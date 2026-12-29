@@ -8,6 +8,8 @@ const realFs = require('node:fs');
 const { EventEmitter } = require('node:events');
 
 const { createTranscriptionService } = require('../../src/main/transcription-service');
+const { createAudioImportService } = require('../../src/main/audio-import-service');
+const { describeImportFailure } = require('../../src/renderer/audio-import-helpers');
 const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 const { runDiarizationOnlyProcess } = require('../../src/main-process/transcription-runtime-helpers');
 const { createMeetingManagerClient } = require('../../src/main/meeting-manager-client');
@@ -219,6 +221,23 @@ test('Parakeet import checks readiness using the current service target', async 
   assert.equal(target.arch, process.arch);
   status = 'repair-required';
   await assert.rejects(harness.service.validateImportSelection(options), { code: 'IMPORT_SETUP_REQUIRED' });
+});
+
+test('an import that is refused after the dialog says why in the words of the engine check', async () => {
+  for (const [device, sentence] of [
+    ['cuda', 'Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there.'],
+    ['cpu', 'Set up Parakeet v3 in Settings > Transcription first.'],
+  ]) {
+    const harness = createServiceHarness({ getParakeetStatusForImport: async () => ({ status: 'repair-required', device }) });
+    const imports = createAudioImportService({
+      dialog: { showOpenDialog: async () => ({ filePaths: ['/tmp/clip.wav'] }) }, getMainWindow: () => null,
+      validateImportSelection: harness.service.validateImportSelection, sendToRenderer: () => {}, isQuitCommitted: () => false,
+    });
+    await imports.select();
+    const reply = await imports.start({ transcriptionSelection: { engine: 'parakeet', language: 'en' } });
+    assert.deepEqual(reply, { success: false, code: 'IMPORT_SETUP_REQUIRED', error: sentence });
+    assert.equal(describeImportFailure(reply, 'audio').sentence, sentence);
+  }
 });
 
 test('diarization process errors settle on close before the caller can start fallback', async () => {
