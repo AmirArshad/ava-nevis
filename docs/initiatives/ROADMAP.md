@@ -4,13 +4,13 @@ This document outlines what's shipped, what's in flight, and what's planned. Ava
 
 ## Path to v1.0
 
-**v0.5.4 is the current release.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the delivery plan.
+**v0.5.5 is the current release.** The later versions below are proposed milestones, with room for smaller releases between them. See [current work](../../todo.md) and the delivery plan.
 
 The test for v1.0 is whether someone can record a long conversation, isolate the few minutes that matter, check what was said and use the result without giving another app their whole library.
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.4 is released. Continue store work in its own waves, then v0.5.5, v0.6.0 (private sync) and v0.6.1 (storage location and restore). |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally with Parakeet v3 or optional Qwen3-ASR (52 languages including Persian/Farsi). | v0.5.5 is released. Continue store work in its own waves, then v0.5.6 (small fixes and dependency updates), v0.6.0 (private sync) and v0.6.1 (storage location and restore). |
 | v0.5.5 · Parity with the iPhone and iPad app | Get back a deleted recording for 30 days, see what the app could not use, and be asked before speaker names or edited text are replaced. Read a transcript that follows playback, with speakers told apart by colour and the recording facts in one compact row. Trust a recording screen that never moves without audio behind it. | An interrupted delete or restore leaves one whole recording on Windows, macOS and Linux, and v0.5.4 can still open the library. Each interface change is checked against the brand before it is built; the list is in `todo.md`. |
 | v0.6.0 · Private sync and the iPhone and iPad app | Turn on [private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) to keep recordings, transcripts and summaries the same on your own devices, through storage you control. Edit the text of a transcript, with the original kept and restorable, and times, speakers and subtitles that stay true. Open and export subtitles for recordings that the mobile app transcribed with Apple's on-device engine. The iPhone and iPad app is released together with it. | Sync is off until turned on, and the app works fully without it. It starts with iCloud Drive on macOS; Windows and Linux follow. No recording is lost or duplicated when two devices change it, when a device is offline, or when a sync is cut off. Deleted recordings stay recoverable for 30 days. Subtitle export works for a caption file whose engine is `apple-speech`. |
 | v0.6.1 · Storage location and restore | Move recordings and Chat threads to a folder you choose, and restore a ZIP export. | A move is verified file by file before the old copy is removed. A damaged archive changes nothing. |
@@ -98,8 +98,9 @@ Local MCP should be free and work on one computer without sign-in, a storage pro
 
 ---
 
-## Current release: v0.5.4 (next target: v0.5.5, then v0.6.0)
+## Current release: v0.5.5 (next target: v0.5.6, then v0.6.0)
 
+- **v0.5.5 (December 29, 2026)** — A deleted recording can be restored for 30 days, the app asks before a new transcript replaces speaker names or edited text, and the recording screen says when no audio is arriving and how much time is left. Home lists recent recordings, the transcript follows playback, video files can be imported, and Parakeet and Qwen3-ASR lose and double fewer words. See the [v0.5.5 release notes](../releases/v0.5.5.md) and [qualification record](../development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29).
 - **v0.5.4 (December 25, 2026)** — The set-up asks which languages you record in, a summary follows the language of the recording or one of 40 you choose, and Chat answers in the language of your message and finds recordings in other languages. The recorder keeps microphone and desktop audio in step in more cases on Windows, Linux and macOS, Parakeet v3 no longer writes garbled text on x64 processors without VNNI, and the `.deb` package asks for the full sound library. See the [v0.5.4 release notes](../releases/v0.5.4.md) and [qualification record](../development/V0_5_QUALIFICATION.md#v054-phase-5-check-of-the-signed-build-on-macos-2026-12-25).
 - **v0.5.3 (December 23, 2026)** — Long summaries no longer fail with an HTTP 400 error, crash recovery keeps the desktop audio, audio recorded after one source is lost is kept, and a muted microphone no longer covers a recording with hiss. Many smaller fixes in recording, transcription, search, Chat and export from a full code audit, a trimmed summary model list, `Electron 46.0.0-beta.7`, and the largest source files split up. See the [v0.5.3 release notes](../releases/v0.5.3.md) and [qualification record](../development/V0_5_QUALIFICATION.md#v053-phase-6-qualification).
 - **v0.5.2 (December 18, 2026)** — Optional **Qwen3-ASR** (`0.6B` `Q8_0` and `1.7B` `Q4_K`) local multilingual transcription via CrispASR `v0.8.60` (52 languages and dialects including Persian/Farsi, legacy non-AVX2 CPU safety, self-hosted `avanevis` mirrors, optional local custom vocabulary, and bidirectional RTL/LTR transcripts), collapsible onboarding engine cards, unified **Settings → Transcription** switcher, and Windows/Linux CUDA 13 status detection fixes. See the [v0.5.2 release notes](../releases/v0.5.2.md) and [Persian accuracy record](../development/qwen3-asr-accuracy.md).
@@ -214,7 +215,7 @@ Shipped on `2026-12-25` ([release notes](../releases/v0.5.4.md), [qualification 
 
 ### v0.5.5 — Parity with the iPhone and iPad app
 
-Planned on 2026-12-25, before private sync, and built on 2026-12-26. The checks on real Windows, macOS and Linux systems and the release are open. Where the two apps differ, the better design wins; the desktop keeps its own look. The task list is in [`todo.md`](../../todo.md#v055--parity-with-the-iphone-and-ipad-app).
+Shipped on `2026-12-29` ([release notes](../releases/v0.5.5.md), [qualification record](../development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29)). It was planned on 2026-12-25, before private sync. Where the two apps differ, the better design wins; the desktop keeps its own look. The task list is in [`todo.md`](../../todo.md#v055--parity-with-the-iphone-and-ipad-app).
 
 - **Nothing is lost silently.** Recently Deleted for 30 days, a question before a new transcript replaces speaker names or edited text, a "Needs attention" block in History, and limits on imported audio.
 - **An honest recording screen.** It says when no audio is arriving, how much recording time is left and what happened after Stop.
@@ -289,7 +290,7 @@ Revisit after the core workflow is dependable:
 - **Minor (1.X.0)** — New features, backwards compatible.
 - **Patch (1.2.X)** — Bug fixes and minor improvements.
 
-**Current release version:** v0.5.4 (next planned target: v0.5.5, then v0.6.0). Hardware acceptance and its limits are recorded separately from CI.
+**Current release version:** v0.5.5 (next planned target: v0.5.6, then v0.6.0). Hardware acceptance and its limits are recorded separately from CI.
 
 The v2.0 rebrand introduced a new Electron `productName`, which changes the user-data folder. Existing Meeting Transcriber installs won't see their old recordings until the user manually moves the data folder, so that release used a major version bump.
 

@@ -1,8 +1,8 @@
 # AvaNevis roadmap and status
 
-## Current release: v0.5.4
+## Current release: v0.5.5
 
-[v0.5.4](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.4) was published on `2026-12-25` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.4.md), [status](#v054--runtime-upgrades-and-recorder-timing)). Next planned release: [`v0.5.5`](#v055--parity-with-the-iphone-and-ipad-app), parity with the iPhone and iPad app, then `v0.6.0`, private sync (see the milestones below), then [`v0.6.1`](#v061--storage-location-and-importrestore).
+[v0.5.5](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.5) was published on `2026-12-29` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.5.md), [status](#v055--parity-with-the-iphone-and-ipad-app)). Next planned release: [`v0.5.6`](#v056--left-over-from-the-check-of-v055), small fixes and dependency updates, then `v0.6.0`, private sync (see the milestones below), then [`v0.6.1`](#v061--storage-location-and-importrestore).
 
 ### v0.5.2 transcription
 
@@ -576,7 +576,7 @@ Built on `release/0.5.4` from `2026-12-24` and published on `2026-12-25`. Moved 
 
 Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iPhone and iPad app does better. Where the two differ, the better design wins, and the mobile app is not changed to match a weaker desktop screen. Everything was built on `2026-12-26`, on Windows, and got its new look, clearer texts and better Parakeet and Qwen3-ASR transcripts on `2026-12-28` and `2026-12-29`. Each has its gate below, with what it still owes on real systems. The list comes from reading the code of both apps; faults marked *(from reading)* were not reproduced yet.
 
-**Before the release.** The short list for each computer is [`tests/manual/v0.5.5-release-checklist.md`](tests/manual/v0.5.5-release-checklist.md), and the draft notes are [`docs/releases/v0.5.5.md`](docs/releases/v0.5.5.md). The version in `package.json` is still `0.5.4`.
+**Released on `2026-12-29`** ([notes](docs/releases/v0.5.5.md)), after a check on Windows, macOS, CachyOS and an Omarchy laptop ([record](docs/development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29)). What only a person can check was not done before the release and stays open in [`tests/manual/v0.5.5-release-checklist.md`](tests/manual/v0.5.5-release-checklist.md); so do the Microsoft Store package and an update in the installed app.
 
 **One more review on `2026-12-27`,** of recording and of the library, by two reviewers that had not seen the work. Neither found a way to lose audio, text or names. Two small faults are fixed with a test each: a quit closed without a word when the recorder answered that nothing was saved, and a restore wrote the paths behind a linked `recordings/` folder, which broke when that folder moved. Open, from reading:
 
@@ -628,7 +628,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - **Wording and look:** two passes over the new texts and one look at the built screens; the changes they asked for are built.
 - **Full suite on the final code** (Windows, `d361f786`): JavaScript 4,596 tests, 4,573 passed, 22 skipped, 1 failed; Python 4,633 passed, 82 skipped; both syntax checks clean. The one failure is `tests/js/summary-weekday-names.test.js` (the Punjabi name for Saturday). The new skip is a test case that does not apply to one kind of file.
 
-**Found on macOS in Phase 6 (`2026-12-29`), minor.** The fixes were checked on the Mac and the Omarchy laptop the same day; Windows and CachyOS are owed. The check is in [`V0_5_QUALIFICATION.md`](docs/development/V0_5_QUALIFICATION.md). The owed items below that it covered only in part stay open for the other systems and for a person.
+**Found on macOS in Phase 6 (`2026-12-29`), minor.** The fixes were checked on the Mac and the Omarchy laptop the same day, and the build with them passed on CachyOS and Windows. The check is in [`V0_5_QUALIFICATION.md`](docs/development/V0_5_QUALIFICATION.md). The owed items below that it covered only in part stay open for the other systems and for a person.
 
 - [x] **"Available memory is low" shows on a Mac with 48 GB.** The free memory that macOS reports leaves out what it can free. Older than `v0.5.5`. Done `2026-12-29`: `b722b190`. A Mac is judged by its total memory only.
 - [x] **The "Recording saved" line keeps saying "Waiting to be transcribed"** after the transcript is ready. Done `2026-12-29`: `614b331d`, `a711f9db`. It says "Transcript ready." or "Transcription failed.", and nothing about the transcript after a cancel.
