@@ -296,11 +296,27 @@ function isSameTranscript(one, other) {
   return meetingIdsEqual(one.id, other.id) && attemptOf(one) === attemptOf(other) && one.transcript === other.transcript;
 }
 
+/**
+ * The names on their way to the library, one queue for each transcript that has some. A panel that is drawn again goes on
+ * with the queue of the one before: `waiting` in the order of the entries, `running` the saves until their end is told.
+ */
+const speakerSaveQueues = new Set();
+
+function getSpeakerSaveQueue(meeting) {
+  return [...speakerSaveQueues].find((queue) => isSameTranscript(queue.meeting, meeting))
+    || { meeting, transcriptHash: null, waiting: [], running: new Set() };
+}
+
+/** The name that a speaker will have: the newest one on its way, else the stored one. */
+function getComingSpeakerName({ saveQueue, names }, speaker) {
+  return (saveQueue.waiting.findLast((request) => request.speaker === speaker)?.name ?? names[speaker]) || '';
+}
+
 /** What is typed in the open panel, and where the cursor is. */
-function readTypedSpeakerNames({ fields, names }) {
+function readTypedSpeakerNames({ fields, requestedNames }) {
   const [speaker, field] = [...fields].find(([, item]) => item === document.activeElement) || [];
   return {
-    names: [...fields].filter(([key, { value }]) => value !== (names[key] || '')).map(([key, { value }]) => [key, value]),
+    names: [...fields].filter(([key, { value }]) => value !== requestedNames.get(key)).map(([key, { value }]) => [key, value]),
     cursor: field && { speaker, at: [field.selectionStart, field.selectionEnd, field.selectionDirection] },
   };
 }
@@ -319,6 +335,7 @@ function renderHistorySpeakers(meeting, segments) {
   const rows = document.getElementById('history-speaker-rows');
   const status = document.getElementById('history-speaker-status');
   const player = document.getElementById('audio-player');
+  const saveQueue = getSpeakerSaveQueue(meeting);
   const pendingSaves = new Set();
   /** What the person was already told outside the panel: speaker -> name. */
   const told = new Map();
@@ -329,8 +346,9 @@ function renderHistorySpeakers(meeting, segments) {
     toneOf: (speaker) => tones?.get(speaker) || '',
     /** The speakers whose typed name was not stored. Only a new save or Escape in their own field takes one out. */
     failedSpeakers: new Set(),
+    saveQueue,
     async flushPendingSaves() {
-      while (pendingSaves.size) await Promise.all(pendingSaves);
+      while (saveQueue.running.size) await Promise.all(saveQueue.running);
     },
     /** For when the panel is closed or goes away: one message with every name that it could not store, once its saves have ended. */
     reportLostNames() {
@@ -352,7 +370,6 @@ function renderHistorySpeakers(meeting, segments) {
     fields: new Map(),
     requestedNames: new Map(),
     controller: new AbortController(),
-    transcriptHash: null,
   };
   const saves = [];
   state.saveTypedNames = () => saves.forEach((saveOne) => saveOne());
@@ -364,10 +381,13 @@ function renderHistorySpeakers(meeting, segments) {
     const { row, field } = buildSpeakerRow('history-speaker', sample, state.names, player, state.controller.signal);
     state.fields.set(speaker, field);
     rows.appendChild(row);
-    state.requestedNames.set(speaker, state.names[speaker] || '');
+    state.requestedNames.set(speaker, getComingSpeakerName(state, speaker));
+    field.value = state.requestedNames.get(speaker);
     const save = async () => {
       const name = normalizeSpeakerName(field.value);
       if (name === state.requestedNames.get(speaker)) return;
+      const request = { speaker, name };
+      saveQueue.waiting.push(request);
       state.requestedNames.set(speaker, name);
       state.failedSpeakers.delete(speaker);
       told.delete(speaker);
@@ -376,28 +396,36 @@ function renderHistorySpeakers(meeting, segments) {
       try {
         const updated = await window.electronAPI.updateMeeting(meeting.id, {
           speakerNames: { [speaker]: name },
-          expectedSourceTranscriptHash: await (state.transcriptHash ||= hashSummaryTranscript(meeting.transcript)),
+          expectedSourceTranscriptHash: await (saveQueue.transcriptHash ||= hashSummaryTranscript(meeting.transcript)),
           expectedTranscriptionAttemptId: meeting.transcriptionResult?.attemptId || '',
         });
+        saveQueue.waiting = saveQueue.waiting.filter((other) => other !== request);
         if (typeof clearInFlightQueueHistoryRefresh === 'function') {
           clearInFlightQueueHistoryRefresh();
         }
         syncMeetingInList(updated);
         if (historySpeakers !== state) {
-          takeStoredSpeakerName(meeting, speaker, updated);
+          takeStoredSpeakerName(saveQueue, request, updated);
           return;
         }
         state.names = updated.ai?.diarization?.speakerNames || {};
         if (state.requestedNames.get(speaker) === name) {
           if (field.value === name) field.value = state.names[speaker] || '';
-          state.requestedNames.set(speaker, state.names[speaker] || '');
+          state.requestedNames.set(speaker, getComingSpeakerName(state, speaker));
           state.showSaveState('Speaker name saved.');
         }
         updateHistorySpeakerLabels(state, updated);
         if (meetingSearchQueryNormalized) void runHistorySearch(meetingSearchQuery);
       } catch (error) {
-        if (state.requestedNames.get(speaker) !== name) return;
-        state.requestedNames.set(speaker, state.names[speaker] || '');
+        const isNewest = saveQueue.waiting.findLast((other) => other.speaker === speaker) === request;
+        saveQueue.waiting = saveQueue.waiting.filter((other) => other !== request);
+        // A newer name is on its way, so nothing is lost with this one.
+        if (!isNewest || state.requestedNames.get(speaker) !== name) return;
+        state.requestedNames.set(speaker, getComingSpeakerName(state, speaker));
+        const panel = historySpeakers;
+        if (panel !== state && panel?.saveQueue === saveQueue && panel.requestedNames.get(speaker) === name) {
+          panel.requestedNames.set(speaker, getComingSpeakerName(panel, speaker));
+        }
         state.failedSpeakers.add(speaker);
         if (historySpeakers === state) state.showSaveState();
         console.warn('Speaker name update failed:', error.message);
@@ -406,10 +434,14 @@ function renderHistorySpeakers(meeting, segments) {
     const trackSave = () => {
       const pending = save().finally(() => {
         pendingSaves.delete(pending);
+        saveQueue.running.delete(pending);
+        if (!saveQueue.running.size) speakerSaveQueues.delete(saveQueue);
         // The panel is closed or gone, so its line cannot say it.
         if (historySpeakers !== state || !historySpeakerPanel?.isOpen()) state.reportLostNames();
       });
       pendingSaves.add(pending);
+      saveQueue.running.add(pending);
+      speakerSaveQueues.add(saveQueue);
     };
     saves.push(trackSave);
     field.addEventListener('blur', trackSave);
@@ -445,15 +477,16 @@ function renderHistorySpeakers(meeting, segments) {
  * A name was stored after its panel was drawn again, for example because a transcription ended. The new panel of the
  * same transcript gets it. A name that is typed, on its way or not stored there stays.
  */
-function takeStoredSpeakerName(meeting, speaker, updated) {
+function takeStoredSpeakerName(saveQueue, { speaker, name }, updated) {
   const panel = historySpeakers;
-  if (!panel?.fields.has(speaker) || !isSameTranscript(panel.meeting, meeting)) return;
-  const before = panel.names[speaker] || '';
+  if (panel?.saveQueue !== saveQueue || !panel.fields.has(speaker)) return;
   const stored = updated.ai?.diarization?.speakerNames?.[speaker] || '';
   const field = panel.fields.get(speaker);
   panel.names = { ...panel.names, [speaker]: stored };
-  if (panel.requestedNames.get(speaker) === before) panel.requestedNames.set(speaker, stored);
-  if (field.value === before && !panel.failedSpeakers.has(speaker)) field.value = stored;
+  if (panel.requestedNames.get(speaker) === name) {
+    panel.requestedNames.set(speaker, getComingSpeakerName(panel, speaker));
+    if (field.value === name) field.value = stored;
+  }
   updateHistorySpeakerLabels(panel, updated);
 }
 

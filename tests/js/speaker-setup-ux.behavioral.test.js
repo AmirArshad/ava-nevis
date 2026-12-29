@@ -398,6 +398,9 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'function setHistorySpeakerLabel('),
     extractBalancedSource(appSource, 'function updateSpeakerButton() {'),
     extractBalancedSource(appSource, 'function clearHistorySpeakers() {'),
+    'const speakerSaveQueues = new Set();',
+    extractBalancedSource(appSource, 'function getSpeakerSaveQueue(meeting) {'),
+    extractBalancedSource(appSource, 'function getComingSpeakerName({ saveQueue, names }, speaker) {'),
     extractBalancedSource(appSource, 'function renderHistorySpeakers(meeting, segments) {'),
   ];
   vm.runInContext(sources.join('\n'), context);

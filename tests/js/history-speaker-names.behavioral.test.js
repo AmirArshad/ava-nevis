@@ -91,7 +91,7 @@ test('a second try that saves the name, or Escape in its field, ends the error',
 
 test('several names that could not be saved are told in one message, also when the panel is drawn again', async () => {
   const both = 'Could not save these speaker names in “Standup”: Speaker 1 “Sara”, Speaker 2 (no name). Open the recording and enter them again.';
-  const { enter, answer, draw, alerts, status } = panel({ 'Speaker 2': 'Omid' });
+  const { enter, answer, draw, alerts, status, saves, until } = panel({ 'Speaker 2': 'Omid' });
   await enter('Speaker 1', 'Sara');
   await enter('Speaker 2', '');
   await answer(0, false);
@@ -100,9 +100,8 @@ test('several names that could not be saved are told in one message, also when t
   draw();
   assert.deepEqual([alerts, status()], [[both], ['', false]]);
 
-  // The saves end only after their panel is gone.
-  await enter('Speaker 1', 'Sara');
-  await enter('Speaker 2', '');
+  // The panel that went away tried both once more. Those saves end only after a second one is gone too.
+  await until(() => saves.length === 4);
   draw();
   await answer(2, false);
   assert.equal(alerts.length, 1, 'the other one is still on its way');
@@ -115,8 +114,12 @@ test('several names that could not be saved are told in one message, also when t
   await answer(4, false);
   draw();
   assert.equal(alerts.length, 2, 'the other one is still on its way');
+  await until(() => saves.length === 7);
   await answer(5, false);
-  assert.deepEqual([alerts, status()], [[both, both, both], ['', false]]);
+  assert.equal(alerts.length, 2, 'and the first one is tried once more');
+  await answer(6, false);
+  assert.deepEqual([alerts.length, status()], [3, ['', false]]);
+  assert.match(alerts[2], /Speaker 2 \(no name\), Speaker 1 “Sara”/, 'in the order in which they failed');
 });
 
 test('Escape during a save shows the name that is being stored', async () => {
@@ -269,4 +272,100 @@ test('a transcript that is drawn again while a name is typed keeps the panel and
   await until(() => saves.length);
   await answer(0, true);
   assert.equal(field('Speaker 1').value, 'Sa');
+});
+
+test('a name that is cleared while it is saved is cleared, also when the panel was drawn again in between', async () => {
+  const { page, enter, answer, draw, field, saves, names, alerts, until } = panel();
+  await enter('Speaker 1', 'Sara');
+  draw();
+  field('Speaker 1').value = '';
+  draw();
+  assert.equal(field('Speaker 1').value, '', 'an empty field is typed too');
+  field('Speaker 1').fire('keydown', { key: 'Enter' });
+  page.clearHistorySpeakers();
+  await until(() => saves.length > 1);
+  assert.deepEqual(saves.map(({ change }) => change.speakerNames), [{ 'Speaker 1': 'Sara' }, { 'Speaker 1': '' }]);
+  await answer(0, true);
+  await answer(1, true);
+  assert.deepEqual([names['Speaker 1'], alerts], ['', []]);
+});
+
+test('names are sent in the order in which they were entered, also when the panel was drawn again in between', async () => {
+  const { page, draw, field, saves, names, until, answer, alerts } = panel();
+  const hashes = [];
+  page.hashSummaryTranscript = () => new Promise((resolve) => { hashes.push(() => resolve(`sha256:${'0'.repeat(64)}`)); });
+  const type = (name) => {
+    field('Speaker 1').value = name;
+    field('Speaker 1').fire('keydown', { key: 'Enter' });
+  };
+  type('Sara');
+  draw();
+  type('Mina');
+  // The newest one that was asked for ends first.
+  while (hashes.length) {
+    hashes.pop()();
+    await settle(); await settle();
+  }
+  await until(() => saves.length > 1);
+  assert.deepEqual(saves.map(({ change }) => change.speakerNames['Speaker 1']), ['Sara', 'Mina']);
+  await answer(0, true);
+  await answer(1, true);
+  assert.deepEqual([names['Speaker 1'], field('Speaker 1').value, alerts], ['Mina', 'Mina', []]);
+});
+
+test('a panel that is drawn during a save shows the name on its way, and closing it changes nothing', async () => {
+  const { page, byId, run, enter, answer, draw, field, saves, names } = panel({ 'Speaker 1': 'Sara' });
+  await enter('Speaker 1', 'Mina');
+  page.clearHistorySpeakers();
+  draw();
+  assert.equal(field('Speaker 1').value, 'Mina');
+  byId('history-speaker-toggle').click();
+  field('Speaker 1').value = 'x';
+  field('Speaker 1').fire('keydown', { key: 'Escape' });
+  assert.equal(field('Speaker 1').value, 'Mina', 'Escape gives back the name that will be stored');
+  byId('history-speaker-toggle').click();
+  const flushed = run('historySpeakers').flushPendingSaves().then(() => { flushed.isDone = true; });
+  await settle(); await settle();
+  assert.deepEqual([saves.length, flushed.isDone], [1, undefined], 'who needs the names waits for the save of the panel before');
+  await answer(0, true);
+  await flushed;
+  assert.deepEqual([names['Speaker 1'], field('Speaker 1').value], ['Mina', 'Mina']);
+});
+
+test('a name that failed after the panel was drawn again can be entered again', async () => {
+  const { enter, answer, draw, field, names, alerts } = panel();
+  await enter('Speaker 1', 'Sara');
+  draw();
+  await answer(0, false);
+  assert.deepEqual([field('Speaker 1').value, alerts.length], ['Sara', 1]);
+  await enter('Speaker 1', 'Sara');
+  await answer(1, true);
+  assert.equal(names['Speaker 1'], 'Sara');
+});
+
+test('the same name twice with another one in between ends as stored, whatever happens to the first', async () => {
+  const { enter, answer, field, status, names } = panel();
+  await enter('Speaker 1', 'Sara');
+  await enter('Speaker 1', 'Mina');
+  await enter('Speaker 1', 'Sara');
+  await answer(0, false);
+  await answer(1, true);
+  await answer(2, true);
+  assert.deepEqual([names['Speaker 1'], field('Speaker 1').value, status()], ['Sara', 'Sara', ['Speaker name saved.', false]]);
+});
+
+test('a name on its way for one transcript is not in the panel of another one, and counts as nothing there', async () => {
+  for (const other of [{ id: '8' }, { transcriptionResult: { attemptId: 'attempt-2' } }, { transcript: MEETING.transcript.replace('Hi.', 'Hello.') }]) {
+    const { page, enter, answer, field, saves } = panel();
+    await enter('Speaker 1', 'Sara');
+    page.renderHistorySpeakers({ ...MEETING, ...other }, parseTranscriptMarkdownSegments(MEETING.transcript));
+    assert.equal(field('Speaker 1').value, '');
+    field('Speaker 1').fire('keydown', { key: 'Enter' });
+    await enter('Speaker 1', 'Sara');
+    assert.equal(saves.length, 2, 'the empty field had nothing to store');
+    const [first, second] = saves.map(({ change }) => [change.expectedTranscriptionAttemptId, change.expectedSourceTranscriptHash]);
+    assert.equal(first.join() === second.join(), Boolean(other.id), 'it is sent for the transcript that is shown');
+    await answer(0, true);
+    assert.equal(field('Speaker 1').value, 'Sara');
+  }
 });
