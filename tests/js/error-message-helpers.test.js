@@ -126,6 +126,53 @@ test('a user name with spaces goes whole, and a home folder at the end of a text
   assert.equal(removePrivatePaths('No access to /home/mina and nothing else'), 'No access to ~ and nothing else');
 });
 
+test('a home folder of any name goes whole, with and without quotes, and the rest of the line stays', () => {
+  const names = ["O'Connor", "Mina O'Connor", 'O’Connor', "D' Souza", 'mina.rahimi', 'J. R. Smith', 'Mina van der Berg', 'Smith, Mina', 'مینا رحیمی', '田中 太郎', 'Émile Zola', 'Мина Рахими', "Hawai'i Ko'olau", 'mina-r_2 (work)'];
+  for (const name of names) {
+    for (const [before, separator] of [['C:\\Users\\', '\\'], ['c:/users/', '/'], ['C:\\\\Users\\\\', '\\\\'], ['/Users/', '/'], ['/home/', '/'], ['/var/home/', '/'], ['/mnt/c/Users/', '/']]) {
+      const home = before + name;
+      const file = [home, 'My Music', 'a b.wav'].join(separator);
+      const rest = `~${separator}My Music${separator}a b.wav`;
+      const say = (text) => `${home}: ${text}`;
+      assert.equal(removePrivatePaths(`Transcript saved to ${file}`), `Transcript saved to ${rest}`, say('no quotes'));
+      for (const [open, close] of [['"', '"'], ["'", "'"], ['“', '”'], ['‘', '’']]) {
+        assert.equal(removePrivatePaths(`unlink ${open}${file}${close} failed`), `unlink ${open}${rest}${close} failed`, say(open));
+        assert.equal(removePrivatePaths(`open ${open}${home}${close} failed`), `open ${open}~${close} failed`, say(`${open} and nothing after it`));
+        assert.equal(removePrivatePaths(`rename ${open}${home}${close} -> ${open}${file}${close}`), `rename ${open}~${close} -> ${open}${rest}${close}`, say(`two in ${open}`));
+      }
+      assert.equal(removePrivatePaths(`copy ${file} -> ${file}, then stop`), `copy ${rest} -> ${rest}, then stop`, say('two without quotes'));
+    }
+  }
+});
+
+test('a home folder alone and without quotes takes each next word that starts like a name, and leaves what follows', () => {
+  for (const [text, shown] of [
+    ["No access to C:\\Users\\O'Connor", 'No access to ~'],
+    ["No access to /Users/Mina O'Connor and nothing else", 'No access to ~ and nothing else'],
+    ['No access to /home/مینا رحیمی', 'No access to ~'],
+    ['No access to /home/mina.rahimi. Try again.', 'No access to ~. Try again.'],
+    ['No access (/home/mina) to /tmp/a.wav', 'No access (~) to /tmp/a.wav'],
+    ['copy /home/mina and /tmp/a.wav', 'copy ~ and /tmp/a.wav'],
+    ["copy /home/mina ('/tmp/a.wav')", "copy ~ ('/tmp/a.wav')"],
+    ['HOME=/home/mina PATH=/usr/bin', 'HOME=~ PATH=/usr/bin'],
+    ["mkdir '/home/mina' '/tmp/a'", "mkdir '~' '/tmp/a'"],
+    ["PermissionError: [Errno 13] Permission denied: \"/home/mina o'connor/a.wav\"", 'PermissionError: [Errno 13] Permission denied: "~/a.wav"'],
+    ['/home/mina: one\n/home/reza/a.wav: two', '~: one\n~/a.wav: two'],
+  ]) assert.equal(removePrivatePaths(text), shown, text);
+});
+
+test('a long text is cleaned in a moment, whatever it is made of', () => {
+  const size = 200000;
+  for (const part of ['/home/', "/home/a'", 'C:\\Users\\', "'C:\\Users\\a' ", '"/home/a b ', '/home/A B ', "/home/A' B", '\\/', 'C:', "'", '" ', 'a ', 'A ', '. ', ') ']) {
+    for (const text of [part.repeat(size / part.length), `'/home/${part.repeat(size / part.length)}`, `C:\\Users\\${part.repeat(size / part.length)}`]) {
+      const start = performance.now();
+      removePrivatePaths(text);
+      const took = performance.now() - start;
+      assert.ok(took < 1500, `${JSON.stringify(text.slice(0, 30))}: ${Math.round(took)} ms`);
+    }
+  }
+});
+
 test('a path outside a home folder, and an address on the web, stay as they are', () => {
   assert.equal(removePrivatePaths('D:\\Recordings\\a.wav'), 'D:\\Recordings\\a.wav');
   assert.equal(removePrivatePaths('https://example.com/home/page'), 'https://example.com/home/page');

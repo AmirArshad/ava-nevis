@@ -16,9 +16,36 @@
   // "EBUSY: resource busy or locked": the code that Node and the engines put before their own text.
   const LEADING_CODE_RE = /^([A-Z][A-Z0-9_]{2,63}):\s/;
 
-  // A user name may hold spaces, so it runs to the next separator. Without one it ends at the first space.
-  const WINDOWS_HOME_RE = /\b[A-Za-z]:[\\/]+Users[\\/]+(?:[^\\/"'<>|:*?\r\n]+(?=[\\/])|[^\\/\s"'<>|:*?]+)/gi;
-  const UNIX_HOME_RE = /(?<![\w.-])(?:\/mnt\/[a-z])?\/(?:Users|home)\/(?:[^/"'\r\n:]+(?=\/)|[^/\s"':]+)/g;
+  /*
+   * The home folder of a user, whose name can hold spaces, dots, apostrophes and any letters. In doubt more is hidden.
+   * - In quotes the name goes on to the next separator or the closing quote. An apostrophe closes a single quote only
+   *   where no name goes on after it: "O'Connor" and "D' Souza" do.
+   * - Without quotes it goes on to the next separator. A space or an opening bracket or quote before that separator says
+   *   that another path starts there. Without a separator it is one word, and each next word that starts like a name:
+   *   with a capital, or in a script that has none.
+   * Every part ends at a character that the next cannot take, so a long line costs no more than its length.
+   */
+  const buildHomePatterns = ({ start, separator, never, flags }) => {
+    const any = String.raw`[^${separator}"“”${never}\r\n]`;
+    const noQuote = String.raw`[^${separator}"“”'’${never}\r\n]`;
+    const goesOn = String.raw`['’](?=[\p{L}\p{N}${separator}]| \p{Lu})`;
+    const word = String.raw`(?:[^${separator}\s"“”'’=${never}]|['’](?=[\p{L}\p{N}]| \p{Lu}))+`;
+    return [
+      [new RegExp(String.raw`(["“])${start}${any}+(?<!\s)(?=[${separator}"”])`, flags), '$1~'],
+      [new RegExp(String.raw`(['‘])${start}(?:${noQuote}|${goesOn})+(?<!\s)(?=[${separator}'’])`, flags), '$1~'],
+      [new RegExp(String.raw`${start}(?:${any}+(?<![\s=]|[\s(\[]['‘(\[])(?=[${separator}])|${word}(?:(?<![.,;!?)\]]) +(?=[\p{Lu}\p{Lo}])(?!\S*=)${word})*(?<![.,;!?)\]${'`'}]))`, flags), '~'],
+    ];
+  };
+  const HOME_PATTERNS = [
+    // Windows takes a path in any case, and writes the capital of a name as it likes.
+    ...buildHomePatterns({
+      start: String.raw`(?<![A-Za-z0-9_])[A-Za-z]:[\\/]+[Uu][Ss][Ee][Rr][Ss][\\/]+`, separator: String.raw`\\/`, never: '<>|:*?', flags: 'gu',
+    }),
+    // "/var/home" is the home of an unchangeable Fedora, "/System/Volumes/Data" the whole path on a Mac.
+    ...buildHomePatterns({
+      start: String.raw`(?<![\w.-])(?:/mnt/[a-z]|/var|/System/Volumes/Data)?/(?:Users|home)/`, separator: '/', never: ':', flags: 'gu',
+    }),
+  ];
 
   /** A fault of the computer, by the number that Python or the system gives it. Only the last line counts. */
   const lastLine = (numbers) => new RegExp(`(?:${numbers})[^\\r\\n]*\\s*$`);
@@ -69,7 +96,7 @@
 
   /** The home folder of a path becomes "~", so details that are copied name no user. */
   function removePrivatePaths(text) {
-    return String(text || '').replace(WINDOWS_HOME_RE, '~').replace(UNIX_HOME_RE, '~');
+    return HOME_PATTERNS.reduce((shown, [pattern, home]) => shown.replace(pattern, home), String(text || ''));
   }
 
   /** The text of a thrown error, of a `{ success: false, error }` reply, or the text itself. */
