@@ -124,6 +124,10 @@
         return 'Audio only, not transcribed.';
       case 'not-queued':
         return 'Transcription did not start.';
+      case 'ready':
+        return 'Transcript ready.';
+      case 'failed':
+        return 'Transcription failed.';
       default:
         return '';
     }
@@ -219,6 +223,6 @@
 
   return {
     END_REASONS, describeFailureNotice, describeFailureReason, describeNextStop, describeRecordingReason, describeRecordingWarning,
-    describeSavedRecording, describeStartFailure, resolveTranscriptOutcome,
+    describeSavedRecording, describeStartFailure, describeTranscript, resolveTranscriptOutcome,
   };
 }));

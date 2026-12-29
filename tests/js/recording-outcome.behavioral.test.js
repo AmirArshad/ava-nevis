@@ -793,6 +793,62 @@ test('the line stays through queue events, a finished transcript and a new Histo
   assert.equal(page.document.activeElement, page.byId('record-btn'));
 });
 
+/** A queue snapshot of main, with the job of one recording or with none. */
+function queue(page, seq, status, { meetingId = '7', phase = null } = {}) {
+  page.page.applyTranscriptionQueueState({ seq, jobs: status ? [{ meetingId, title: 'Standup', status, phase }] : [], waitingForUser: [] });
+}
+
+const SAVED_LINE = 'Recording saved · 42:10';
+
+test('the line follows the transcription of its recording and keeps its buttons', async () => {
+  const page = open();
+  await page.stop();
+  const [button, words] = [page.button('Open in History'), page.line().querySelector('.record-result-text')];
+  page.document.activeElement = button;
+  queue(page, 1, 'queued');
+  queue(page, 2, 'active');
+  page.page.applyTranscriptionQueueState({ seq: 3, jobs: [{ meetingId: '8', status: 'ready' }, { meetingId: '7', status: 'active' }], waitingForUser: [] });
+  assert.equal(page.text(), `${SAVED_LINE} · ${WAITING}`, 'still waiting, and another recording is not this one');
+  queue(page, 4, 'failed');
+  assert.equal(page.text(), `${SAVED_LINE} · Transcription failed.`);
+  queue(page, 5, 'queued');
+  assert.equal(page.text(), `${SAVED_LINE} · Waiting to be transcribed.`);
+  queue(page, 6, 'ready', { meetingId: 7 });
+  const said = words.children.at(-1).childNodes[0];
+  queue(page, 7, 'ready');
+  assert.equal(words.children.at(-1).childNodes[0], said, 'the same words are not written again');
+  queue(page, 2, 'failed');
+  assert.equal(page.text(), `${SAVED_LINE} · Transcript ready.`, 'an old snapshot changes nothing');
+  assert.deepEqual([page.button('Open in History'), page.document.activeElement, page.line().querySelector('.record-result-text')], [button, button, words]);
+});
+
+test('a cancelled or removed job takes the words about the transcript out of the line', async () => {
+  for (const [status, phase] of [['cancelled', 'cancelled'], ['failed', 'cancelled'], [null]]) {
+    const page = open();
+    await page.stop();
+    queue(page, 1, 'queued');
+    queue(page, 2, status, { phase });
+    assert.equal(page.text(), SAVED_LINE, String(status));
+  }
+});
+
+test('a job that ended before the line is drawn is in it from the start', async () => {
+  const page = open();
+  queue(page, 1, 'ready');
+  await page.stop();
+  assert.equal(page.text(), `${SAVED_LINE} · Transcript ready.`);
+});
+
+test('a dismissed line, or one that a new start took away, does not come back with its job', async () => {
+  for (const leave of [(page) => page.button('Dismiss').click(), (page) => page.page.setRecordingState('starting')]) {
+    const page = open();
+    await page.stop();
+    leave(page);
+    queue(page, 1, 'ready');
+    assert.equal(page.line().childNodes.length, 0);
+  }
+});
+
 test('the next start takes the line away at once, and nothing takes the focus when a line appears', async () => {
   const page = open();
   const elsewhere = page.byId('elsewhere');

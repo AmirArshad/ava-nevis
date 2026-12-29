@@ -518,6 +518,7 @@ function applyTranscriptionQueueState(payload) {
     waitingForUser,
     seq,
   };
+  if (typeof followRecordingTranscription === 'function') followRecordingTranscription();
   syncActivityPacingState(jobs);
   waitingForUser.filter((id) => !waitedBefore.includes(id)).forEach((id) => announceJobOutcome(id, 'waiting'));
   renderActivityList();

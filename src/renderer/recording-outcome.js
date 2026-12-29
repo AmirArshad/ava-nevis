@@ -12,13 +12,19 @@ let newestRecording = { epoch: null, sessionId: null };
 let recordingOutcomeTold = true;
 /** Why main said that a recording ends by itself, with its start: the event of the save does not say it. */
 let recordingEndReason = { epoch: null, code: '' };
+/**
+ * The line that follows the transcription of its recording: the recording, the words about the transcript,
+ * whether these are still the first "Waiting …", and whether the queue has had a job for it.
+ */
+let followedTranscription = null;
 
 /**
  * Shows the outcome of a recording: `title`, `duration` and `details` as describeSavedRecording gives
- * them, `meetingId` for the link, and `failed` for the look of an error. `epoch` is the start it belongs to:
- * one of an older recording is not shown.
+ * them, `meetingId` for the link, and `failed` for the look of an error. `transcript` is what becomes of the
+ * transcript, as resolveTranscriptOutcome gives it. `epoch` is the start it belongs to: one of an older
+ * recording is not shown.
  */
-function showRecordingOutcome({ title, duration = '', details = [], meetingId = null, failed = false }, epoch = startRecordingEpoch) {
+function showRecordingOutcome({ title, duration = '', details = [], transcript = null, meetingId = null, failed = false }, epoch = startRecordingEpoch) {
   if (epoch !== startRecordingEpoch) return;
   recordingOutcomeTold = true;
 
@@ -29,6 +35,13 @@ function showRecordingOutcome({ title, duration = '', details = [], meetingId = 
     text.append(' · ', ...createSeenAndHeard('time', duration, window.formatters.formatSpokenLength(duration)));
   }
   for (const detail of details) text.append(` · ${detail}`);
+  // An element of its own, so that only these words change later.
+  const transcriptText = document.createElement('span');
+  transcriptText.textContent = describeTranscriptPart(transcript);
+  text.append(transcriptText);
+  followedTranscription = meetingId == null ? null
+    : { meetingId: String(meetingId), node: transcriptText, firstWaiting: transcript?.state === 'waiting', hadJob: false };
+  followRecordingTranscription();
 
   const actions = document.createElement('span');
   actions.className = 'record-result-actions';
@@ -38,6 +51,33 @@ function showRecordingOutcome({ title, duration = '', details = [], meetingId = 
   actions.append(dismiss);
   ensureRecordCardLines().result.classList.toggle('is-failed', failed);
   setRecordCardLine('result', [text, actions]);
+}
+
+function describeTranscriptPart(transcript) {
+  const words = window.recordingOutcomeHelpers.describeTranscript(transcript);
+  return words ? ` · ${words}` : '';
+}
+
+/** Brings the words about the transcript up to the job of the line's recording. Runs when the line or the queue changes. */
+function followRecordingTranscription() {
+  const followed = followedTranscription;
+  if (!followed) return;
+  const job = (transcriptionQueueState.jobs || []).find((item) => String(item.meetingId) === followed.meetingId);
+  // No job yet says nothing. One that is gone again was removed with its recording.
+  if (!job && !followed.hadJob) return;
+  followed.hadJob = true;
+  let state = job?.status;
+  // Main keeps a cancelled job as a failed one, told apart by its phase.
+  if (!job || job.phase === 'cancelled') state = 'cancelled';
+  if (state === 'queued' || state === 'active') {
+    if (followed.firstWaiting) return; // It names the engine, and is still true.
+    state = 'waiting';
+  } else {
+    followed.firstWaiting = false;
+  }
+  const words = describeTranscriptPart({ state });
+  // The line is read out, so it is written only when it says something else.
+  if (followed.node.textContent !== words) followed.node.textContent = words;
 }
 
 function createOutcomeButton(className, label, onClick) {
@@ -51,6 +91,7 @@ function createOutcomeButton(className, label, onClick) {
 
 function clearRecordingOutcome() {
   const hadFocus = ensureRecordCardLines().result.contains(document.activeElement);
+  followedTranscription = null;
   setRecordCardLine('result', null);
   if (hadFocus) recordBtn.focus();
 }
@@ -63,8 +104,9 @@ async function openRecordingOutcome(meetingId) {
 
 /** Shows a recording that the library returned. `outcome` is what describeSavedRecording takes. */
 function showSavedRecording(meeting, outcome, epoch) {
+  const { transcript = null, ...saved } = outcome;
   showRecordingOutcome({
-    ...window.recordingOutcomeHelpers.describeSavedRecording(outcome), meetingId: meeting?.id ?? null,
+    ...window.recordingOutcomeHelpers.describeSavedRecording(saved), transcript, meetingId: meeting?.id ?? null,
   }, epoch);
 }
 
@@ -203,8 +245,8 @@ async function lookForRecording(epoch, { audioKept = true, whenAdded = async () 
   // Anything else that stands there says what went wrong, and that stays.
   if (!meeting || (said && said !== ENDED_UNSEEN)) return;
   const { describeSavedRecording, resolveTranscriptOutcome } = window.recordingOutcomeHelpers;
-  const view = describeSavedRecording({ transcript: resolveTranscriptOutcome({ meeting }) });
-  showRecordingOutcome({ ...view, duration: String(meeting.duration || ''), meetingId: meeting.id }, epoch);
+  const transcript = resolveTranscriptOutcome({ meeting });
+  showRecordingOutcome({ ...describeSavedRecording(), transcript, duration: String(meeting.duration || ''), meetingId: meeting.id }, epoch);
 }
 
 /** The reason that main gave for the recording of the current start, or ''. */
