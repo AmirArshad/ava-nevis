@@ -70,7 +70,7 @@
 
   /** Codes of a set-up, a repair or a removal. Settings shows them with the text of main. */
   const SETUP_SENTENCES = {
-    PARAKEET_PATH_TOO_LONG: 'The AvaNevis folder path is too long for the Parakeet v3 GPU files. Turn on long paths in Windows, or choose the CPU option in Settings > Transcription.',
+    PARAKEET_PATH_TOO_LONG: 'The AvaNevis folder path is too long for the Parakeet v3 GPU files. Choose the CPU option in Settings > Transcription.',
     PARAKEET_SETUP_BUSY: 'Parakeet v3 is in use or being set up. Wait until that has finished, then try again.',
     PARAKEET_SETUP_CANCELLED: 'Parakeet v3 setup was cancelled. Start it again in Settings > Transcription.',
     QWEN3_ASR_INSUFFICIENT_MEMORY: 'This device does not have enough memory for this Qwen3-ASR model. Choose a smaller model or Parakeet v3 in Settings > Transcription.',
@@ -204,10 +204,11 @@
   /** Why, and what to do. The text of main counts before its code, because it often knows more. */
   const ENGINE_TEXTS = [
     ...DOWNLOAD_FAULT_TEXTS,
-    [/is older than CUDA 13 supports|is not supported by CUDA 13|requires a (?:verified )?Turing or newer/, 'It needs a newer NVIDIA GPU (GTX 16 or RTX 20 series, or later).{orCpu}'],
+    // Main could not read how old the GPU is, which says nothing about its age.
+    [/could not be verified as compatible|GPU (?:status could not be checked|check failed)\.$|^(?:The NVIDIA GPU could not be checked|NVIDIA GPU and CUDA readiness have not)/, 'The NVIDIA GPU could not be checked. Restart the computer, then try again.{orCpu}'],
+    [/is older than CUDA 13 supports|is not supported by CUDA 13|requires a Turing or newer/, 'It needs a newer NVIDIA GPU (GTX 16 or RTX 20 series, or later).{orCpu}'],
     [/NVIDIA driver .*(?:is too old|does not support CUDA 13)/, 'The NVIDIA driver is too old. Update it, restart the computer, then try again.'],
     [/^No NVIDIA GPU /, 'No NVIDIA GPU was found.{orCpu}'],
-    [/GPU (?:status could not be checked|check failed)\.$|^(?:The NVIDIA GPU could not be checked|NVIDIA GPU and CUDA readiness have not)/, 'The NVIDIA GPU could not be checked. Restart the computer, then try again.{orCpu}'],
     [/timed out|did not end in time|deadline/i, 'It took too long and was stopped. Close other programs, then try again.'],
     [/^An earlier Parakeet (?:model|runtime) is installed\./, 'AvaNevis was updated, so {engine} needs a one-time repair. Select Repair.'],
     [/is not in the pinned catalog|^Unknown transcription engine/, 'This version of AvaNevis does not know it. Update AvaNevis, then try again.'],
@@ -220,7 +221,7 @@
     PARAKEET_NOT_INSTALLED: 'It is not set up on this device. Set it up in Settings > Transcription.',
     PARAKEET_SELECTION_UNAVAILABLE: 'This version of it is not available for this device. Choose another one in Settings > Transcription.',
     PARAKEET_OUT_OF_MEMORY: 'This device ran out of memory. Close other programs, then try again.',
-    PARAKEET_PATH_TOO_LONG: 'The path of the AvaNevis folder is too long for its GPU files. Turn on long paths in Windows, or choose the CPU option in Settings > Transcription.',
+    PARAKEET_PATH_TOO_LONG: 'The path of the AvaNevis folder is too long for its GPU files. Choose the CPU option in Settings > Transcription.',
     PARAKEET_SETUP_BUSY: BUSY,
     PARAKEET_DOWNLOAD_CONSENT_REQUIRED: 'More files are needed, but their size is not known, so nothing was downloaded. Restart AvaNevis, then try again.',
     PARAKEET_INVALID_OUTPUT: 'Its test did not give a result that can be used. Try again.',

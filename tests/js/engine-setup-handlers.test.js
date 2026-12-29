@@ -11,6 +11,7 @@ const path = require('node:path');
 const { registerEngineSetupIpc } = require('../../src/main/transcription/engine-setup-ipc');
 const { downloadFile } = require('../../src/ai-addon/download-helpers');
 const catalog = require('../../src/main/qwen3-asr-catalog');
+const { describeEngineError } = require('../../src/renderer/transcription-error-helpers');
 
 const SETUP = 'setup-transcription-engine';
 const CHECK = 'validate-transcription-engine';
@@ -422,4 +423,19 @@ test('a Parakeet device check that hangs is stopped and ends with an error', asy
     assert.deepEqual([reply.ok, reply.code, children.length, children[0].exitCode, limits], [false, 'PARAKEET_RUNTIME_INVALID', 1, 1, [15 * 60 * 1000]]);
     assert.match(reply.message, /^The Parakeet device check timed out/);
   }
+});
+
+test('on Windows a GPU that could not be verified is not called too old, and one that is too old still is', async () => {
+  const refuse = async (driver) => {
+    const { invoke } = createHandlers({ overrides: {
+      getSystemCudaStatus: async () => ({ driver: { available: true, driverVersion: '590.00', ...driver } }),
+      setupParakeetImplementation: async ({ checkDeviceEligibility }) => checkDeviceEligibility({ device: 'cuda', platform: 'win32', arch: 'x64' }),
+    } });
+    const reply = await invoke(SETUP, { engine: 'parakeet', device: 'cuda' });
+    assert.equal(reply.code, 'PARAKEET_GPU_UNAVAILABLE');
+    return describeEngineError(reply, { platform: 'win32', isStoreBuild: false }).message;
+  };
+  assert.equal(await refuse({ gpuName: 'RTX 4090', computeCapability: null }),
+    'Parakeet v3 was not set up. The NVIDIA GPU could not be checked. Restart the computer, then try again. You can also choose the CPU option in Settings > Transcription.');
+  assert.match(await refuse({ gpuName: 'GTX 1080', computeCapability: '6.1' }), /It needs a newer NVIDIA GPU \(GTX 16 or RTX 20 series, or later\)\./);
 });

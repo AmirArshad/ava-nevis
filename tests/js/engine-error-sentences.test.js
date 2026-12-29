@@ -70,6 +70,13 @@ test('only the Store version sends a person to CUDA 13, because the direct versi
   }
 });
 
+test('a path that is too long for Windows has no advice that cannot help', () => {
+  // Main refuses the path by its length, whatever Windows is set to.
+  const view = describe({ code: 'PARAKEET_PATH_TOO_LONG', message: 'Parakeet GPU runtime path exceeds Windows path length limits (273 > 259 chars for cudart64_13.dll). Use a shorter user-data directory.' }, { platform: 'win32' });
+  assert.equal(view.message, 'Parakeet v3 was not set up. The path of the AvaNevis folder is too long for its GPU files. Choose the CPU option in Settings > Transcription.');
+  assert.doesNotMatch(describeTranscriptionError('PARAKEET_PATH_TOO_LONG', { platform: 'win32' }).message, /long paths/);
+});
+
 test('a cancelled job is known as cancelled, by its code or by its text', () => {
   for (const error of [{ code: 'AI_ADDON_SETUP_CANCELLED' }, { code: 'QWEN3_ASR_SETUP_CANCELLED', message: 'x' }, new Error('Parakeet setup was cancelled.')]) {
     assert.equal(describe(error).isCancelled, true);

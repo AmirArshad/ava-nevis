@@ -191,7 +191,7 @@ Read-Host 'Clear temporary caches in Settings, then press Enter'
 if ((Test-Path $partial) -or !(Test-Path "$seed/keep.txt")) { throw 'Cleanup failed' }
 Read-Host 'Quit AvaNevis fully, then press Enter'
 # Keep --output-dir short on Windows (<= 40 chars) so cuDNN 9 sub-library DLLs
-# stay below Win32 MAX_PATH (260 chars) when LongPathsEnabled is off.
+# stay below Win32 MAX_PATH (260 chars). AvaNevis refuses longer ones, also when LongPathsEnabled is on.
 node scripts/benchmarks/v0_5_performance_baseline.js --suite all --modes cpu,cuda --trials 3 --output-dir "$env:TEMP/ava-rtx"
 ```
 
