@@ -157,6 +157,35 @@ Run by script on the packaged app with a test profile, each check once, in about
 
 **Not tested:** installing a package, an update over an installed app, the tray, a real device unplugged, a long recording, and how a recording sounds.
 
+## v0.5.5 Phase 6: Windows (`2026-12-29`)
+
+Run by script on the unpacked app with test profiles, each check once, in about 22 minutes with the Repair downloads. The library of the owner and the installed app were not used (same checksum), and nothing was installed or built.
+
+**Code under test.** The `0.5.5` build of `1a9f92c7`, run `52510360972`. Size and checksum of the installer match its update file; it was unpacked, not run. The `v0.5.4` side of the update is the published installer, unpacked the same way.
+
+**System.** Windows 11 Pro build 26320, RTX 4070, driver `621.47`, CUDA 13.5.
+
+**Outcome:** no fault that stops the release. All ten checks of the list passed.
+
+| Check | Result |
+|---|---|
+| Start on an empty profile, first-run setup cut off and opened again | Passed. The app reports `0.5.5` and offers Parakeet on the NVIDIA card right after the start |
+| A library made with `v0.5.4` | Passed. Recordings, speaker names, summary and chat are the same, 13 files byte for byte; search finds both recordings and the set-up does not come back |
+| Repair | Passed. Parakeet on NVIDIA 39 s, Qwen3-ASR 1.7B 17 s, Summaries & Chat 39 s, then "Ready". Speaker Identification needs none |
+| Import before the Repair of Parakeet on NVIDIA | With the NVIDIA version alone, or with NVIDIA chosen in Settings, the import is refused with "Parakeet v3 needs repair. Close this window, repair it in Settings > Transcription, then import again." With the processor version set up too and nothing chosen, it runs on the processor without a message |
+| Parakeet, Qwen3-ASR 1.7B, search | Passed on the graphics card (`cuda` in the saved results, the processes in `nvidia-smi`). One name was heard as "Zaira" instead of "Zyra" by Qwen3-ASR |
+| Summary and Chat, Gemma 4 12B | Passed. The Chat source opens the right recording with the passage highlighted |
+| Speaker Identification | Passed. Two speakers; a name stays after a restart and is used in the summary |
+| Microphone and desktop audio, 20 s | Passed. 20.32 s, both tones whole and in place |
+| Discard; desktop audio alone while nothing plays | Passed. Nothing is saved; "No desktop audio was recorded…" |
+| Delete, restart, restore, **Delete now** | Passed. Four files came back identical; only they were removed |
+| Export, data ZIP | Passed. Five formats with names and times; the ZIP (39 entries) tests clean |
+| Look of Record, History, Chat and Settings | Passed |
+
+**Processor use,** all app processes, share of one core: 0.26% when idle, 48.2% while recording, 32% of it the GPU process and 15% the page.
+
+**Not tested:** the installer itself, SmartScreen, the Store package, a device unplugged or switched off, a recording longer than 20 s, a download cut off, and how a recording sounds. The hosted run `52512144783` installed, started and removed the installer of the same code.
+
 ## v0.5.4 Phase 5: check of the signed build on macOS (`2026-12-25`)
 
 A short check on purpose: each check ran once, by script, on the packaged app, with test profiles and made-up recordings spoken by the system voices. Only the cache measurement at the end ran three times per cell.
