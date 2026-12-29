@@ -14,6 +14,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const { createGpuResourceQueue, createAiComputeQueue } = require('../../src/main/ai-compute-queue');
 const { createModelJobs } = require('../../src/main/model-jobs');
+const { createPythonRuntime } = require('../../src/main/python-runtime');
 const { makeTempDir } = require('./temp-dir');
 
 const SRC = path.join(__dirname, '..', '..', 'src');
@@ -72,6 +73,8 @@ async function killAppWithChild(t, dir, options, args) {
   return { pids, records };
 }
 
+/** This test may lead a process group itself, for example when it is started by hand. */
+const ONLY_PROCESSES = (pid) => pid > 0 && isRunning(pid);
 const nextApp = (dir, extra = {}) => createModelJobs({ fs, path, getDir: () => dir, ...extra });
 
 test('a model job ends with its children when the app is killed', async (t) => {
@@ -116,7 +119,7 @@ test('another program that has the number of an old job survives', async (t) => 
 
 test('the record of a job goes when the job ends, and a job of this session is never a leftover', async (t) => {
   const dir = path.join(makeTempDir('avanevis-model-jobs-'), 'jobs');
-  const jobs = nextApp(dir);
+  const jobs = nextApp(dir, { alive: ONLY_PROCESSES });
   const job = jobs.open();
   job.remember({ pid: process.pid });
   assert.equal(fs.readdirSync(dir).length, 1);
@@ -217,7 +220,7 @@ function withRecord(t, { platform = 'linux', record = RECORD, found, readError =
   const state = { ended: [], alive: true, readError, dies };
   const read = async (value) => { if (state.readError) throw state.readError; return value; };
   const jobs = nextApp(dir, {
-    platform, endTimeoutMs: 20, alive: (pid) => pid > 0 && state.alive,
+    platform, endTimeoutMs: 20, alive: (pid) => (pid > 0 ? pid === RECORD.pid && state.alive : pid === -state.group),
     end: async (pid) => { state.ended.push(pid); state.alive = !state.dies; },
     readCommand: () => read(found), inspectWindows: () => read(found),
   });
@@ -535,11 +538,84 @@ for (const cleared of [true, false]) {
   });
 }
 
+test('real processes: a program outlives a Python that ended by itself in this session', { skip: WINDOWS && 'Windows has no process groups' }, async (t) => {
+  const dir = path.join(makeTempDir('avanevis-model-jobs-'), 'jobs');
+  t.mock.method(console, 'warn', () => {});
+  const jobs = nextApp(dir, { endTimeoutMs: 200 });
+  const runtime = createPythonRuntime({ app: { isPackaged: false }, spawn, path, fs, dirname: SRC, modelJobs: jobs });
+  await jobs.endLeftovers();
+  const start = async (code) => {
+    const child = runtime.spawnTrackedPython(['-c', code], { modelJob: true });
+    const closed = once(child, 'close');
+    let output = '';
+    child.stdout.on('data', (text) => { output += text; });
+    await closed;
+    return Number(output);
+  };
+
+  await start('print(1)');
+  assert.deepEqual(fs.readdirSync(dir), [], 'a job that ended whole leaves nothing');
+  await jobs.endLeftovers();
+
+  const program = await start(`import os, subprocess, sys
+p = subprocess.Popen(['sleep', '600'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+print(p.pid, flush=True); os._exit(7)`);
+  t.after(() => isRunning(program) && process.kill(program, 'SIGKILL'));
+  assert.ok(isRunning(program));
+  assert.equal(fs.readdirSync(dir).length, 1, 'the record stays');
+  for (const waiting of [jobs, jobs, nextApp(dir, { endTimeoutMs: 200 })]) await assert.rejects(waiting.endLeftovers(), STILL_RUNS);
+  assert.ok(isRunning(program), 'it was not signalled');
+
+  process.kill(program, 'SIGKILL');
+  await jobs.endLeftovers();
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+for (const platform of ['linux', 'darwin', 'win32']) {
+  test(`the rest of a group that ends a moment after its Python stops nobody, and Windows asks for none: ${platform}`, async () => {
+    const dir = makeTempDir('avanevis-model-jobs-');
+    let group = true;
+    const asked = [];
+    const jobs = nextApp(dir, {
+      platform, endTimeoutMs: 2000, readBoot: async () => 'boot', end: () => assert.fail('nothing is signalled'),
+      alive: (pid) => { asked.push(pid); return pid === -RECORD.pid && group; },
+    });
+    await jobs.endLeftovers();
+    const job = jobs.open();
+    job.remember({ pid: RECORD.pid });
+    job.forget();
+    assert.equal(fs.readdirSync(dir).length, platform === 'win32' ? 0 : 1);
+    if (platform === 'win32') {
+      assert.deepEqual(asked, []);
+      return;
+    }
+    setTimeout(() => { group = false; }, 150);
+    await Promise.all([jobs.endLeftovers(), jobs.endLeftovers()]);
+    assert.deepEqual(fs.readdirSync(dir), []);
+  });
+}
+
+test('a job that leaves a group behind while the first check runs is looked at too', async (t) => {
+  const { jobs, state, left } = withRecord(t, { found: OURS });
+  const first = jobs.endLeftovers();
+  const job = jobs.open();
+  job.remember({ pid: 4712 });
+  state.group = 4712;
+  job.forget();
+  await first.catch(() => {});
+  await assert.rejects(jobs.endLeftovers(), STILL_RUNS);
+  assert.equal(left(), 1);
+  state.group = null;
+  await jobs.endLeftovers();
+  assert.equal(left(), 0);
+  assert.deepEqual(state.ended, [RECORD.pid]);
+});
+
 test('a record names the boot of this computer', { skip: WINDOWS && 'Windows has no process groups' }, async (t) => {
   const dir = makeTempDir('avanevis-model-jobs-');
   const noted = [];
   for (let start = 0; start < 2; start += 1) {
-    const jobs = nextApp(dir);
+    const jobs = nextApp(dir, { alive: ONLY_PROCESSES });
     await jobs.endLeftovers();
     const job = jobs.open();
     job.remember({ pid: process.pid });

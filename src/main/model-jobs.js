@@ -9,9 +9,10 @@
  * Recorders and library commands get no mark, so they are never ended here.
  *
  * On macOS and Linux a job leads its own process group. When its Python is gone, nothing proves whose the rest
- * of the group is, so that is never signalled: no model starts until it has ended. The system gives the number
- * of a group to nobody else while one of its programs lives, but it can after a restart of the computer. So a
- * record also has the ID of the boot it was made in, which no change of the clock touches.
+ * of the group is, so that is never signalled: no model starts until it has ended. This holds for a job of this
+ * session too: its record stays while a program of its group runs. The system gives the number of a group to
+ * nobody else while one of its programs lives, but it can after a restart of the computer. So a record also has
+ * the ID of the boot it was made in, which no change of the clock touches.
  *
  * The single-instance lock belongs to the same userData folder, so a record that is there at the start is one
  * of an app that is gone. Another copy of the app with its own folder has its own records.
@@ -96,6 +97,8 @@ function createModelJobs({
   /** Null until the first check has read it. */
   let bootSession = null;
   const ownRecords = new Set();
+  /** Whether a job of this session left a part of its process group behind since the last check. */
+  let leftBehind = false;
 
   /** Writes beside the record and renames, so that a full disk leaves the old one or none, never half of one. */
   function writeRecord(filePath, record) {
@@ -130,11 +133,13 @@ function createModelJobs({
     const id = randomUUID();
     const spawnedFromMs = Date.now();
     const recordPath = () => path.join(getDir(), `${id}.json`);
+    let pid = null;
     ownRecords.add(id);
     return {
       args: ['-X', `avanevis_job=${id}:${appPid}`],
       remember(proc) {
         if (!Number.isInteger(proc?.pid)) return;
+        pid = proc.pid;
         try {
           fs.mkdirSync(getDir(), { recursive: true, mode: 0o700 });
           writeRecord(recordPath(), {
@@ -145,7 +150,13 @@ function createModelJobs({
           console.warn('Could not note a model job:', error?.code || error);
         }
       },
+      /** The Python has ended. While a program of its group still runs, the record stays for the next check. */
       forget() {
+        if (platform !== 'win32' && pid && alive(-pid)) {
+          ownRecords.delete(id);
+          leftBehind = true;
+          return;
+        }
         try {
           fs.rmSync(recordPath(), { force: true });
           ownRecords.delete(id);
@@ -266,17 +277,20 @@ function createModelJobs({
   }
 
   /**
-   * Resolves when no job of an earlier session runs any more. Rejects with MODEL_JOB_STILL_RUNNING when one
-   * runs or may run; its record stays, and the next call tries again. Once done, it does nothing.
+   * Resolves when no ended job has a process left, of an earlier session or of this one. Rejects with
+   * MODEL_JOB_STILL_RUNNING when one runs or may run; its record stays, and the next call tries again. Once
+   * done, it does nothing until a job of this session leaves something behind.
    */
   function endLeftovers() {
-    if (!ending) {
-      ending = run().catch((error) => {
-        ending = null;
+    if (!ending || leftBehind) {
+      leftBehind = false;
+      const check = (ending ? ending.catch(() => {}).then(run) : run()).catch((error) => {
+        if (ending === check) ending = null;
         if (error.code === 'MODEL_JOB_STILL_RUNNING') throw error;
         console.warn('Could not check for model jobs of the last session:', error?.code || error?.name || 'unknown error');
         throw checkFailedError();
       });
+      ending = check;
     }
     return ending;
   }
