@@ -152,7 +152,7 @@
         body: short.text,
         detail,
         candidateLines,
-        footer: 'The files are kept until the recording is saved. Choosing "Later" changes nothing and asks again next launch.',
+        footer: 'The files are kept until the recording is saved. Choosing "Later" changes nothing and asks again at the next start.',
         primaryLabel: SAVE_SHORT_LABEL,
         secondaryLabel: 'Later',
         offer: short.offer,

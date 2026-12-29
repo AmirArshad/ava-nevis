@@ -240,14 +240,14 @@ test('a Qwen3-ASR status that could not be read offers another check in the setu
   page.goToOnboardingStep(run("onboardingWizardSteps.findIndex((step) => step.id === 'transcription')"));
   const button = byId('onboarding-qwen-setup-btn');
   const parts = () => [button.textContent, button.hidden, byId('onboarding-qwen-badge').textContent, byId('onboarding-qwen-error').textContent, byId('onboarding-qwen-download-summary').hidden];
-  assert.deepEqual(parts(), ['Check again', false, 'Could not check', 'AvaNevis could not check Qwen3-ASR. Try again. If it still fails, restart AvaNevis.', true]);
+  assert.deepEqual(parts(), ['Re-check', false, 'Could not check', 'AvaNevis could not check Qwen3-ASR. Try again. If it still fails, restart AvaNevis.', true]);
   page.goToOnboardingStep(run('onboardingWizardSteps.length') - 1);
   assert.match(byId('onboarding-finish-summary-list').textContent, /Transcription \(Qwen3-ASR 0\.6B\)Check Qwen3-ASR in Settings > Transcription\. You can still record audio\.Not checked/);
 
   page.goToOnboardingStep(run("onboardingWizardSteps.findIndex((step) => step.id === 'transcription')"));
   button.click();
   await settle();
-  assert.deepEqual(parts().slice(0, 1), ['Check again']);
+  assert.deepEqual(parts().slice(0, 1), ['Re-check']);
   broken = false;
   button.click();
   await settle();

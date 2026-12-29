@@ -628,7 +628,7 @@ function resolveAdapterForTarget({ platform, arch, osRelease, device } = {}) {
       return {
         ok: false,
         code: 'PARAKEET_UNSUPPORTED_TARGET',
-        message: 'Parakeet requires macOS 14 or newer on Apple Silicon.',
+        message: 'Parakeet requires macOS 15 or newer on Apple Silicon.',
       };
     }
   }
@@ -651,7 +651,7 @@ function isBaseAdapter(adapterId) {
 
 function unsupportedTargetMessage(platform, arch) {
   if (platform === 'darwin') {
-    return 'Parakeet requires Apple Silicon (arm64) on macOS 14 or newer.';
+    return 'Parakeet requires Apple Silicon (arm64) on macOS 15 or newer.';
   }
   if (platform === 'win32') {
     return 'Parakeet requires Windows 10/11 x64.';

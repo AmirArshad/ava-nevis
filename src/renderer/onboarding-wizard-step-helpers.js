@@ -844,7 +844,7 @@
       downloadSummary,
       statusBadge,
       statusTone: anyReady && !isBusy ? 'ready' : (isBusy ? 'active' : (selectedRepair ? 'warning' : 'muted')),
-      setupButtonLabel: isUnknown ? 'Check again' : (selectedRepair ? 'Repair Qwen3-ASR' : 'Set up Qwen3-ASR'),
+      setupButtonLabel: isUnknown ? 'Re-check' : (selectedRepair ? 'Repair Qwen3-ASR' : 'Set up Qwen3-ASR'),
       setupOperation: isUnknown ? 'recheck' : (selectedRepair ? 'repair' : 'install'),
       cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
       ...errorFields(error),

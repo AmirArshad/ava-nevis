@@ -793,7 +793,7 @@
             });
           }
         } else if (state === 'unknown') {
-          actions.push({ id: 'recheck', label: 'Check again', variant: 'secondary', disabled: otherBusy });
+          actions.push({ id: 'recheck', label: 'Re-check', variant: 'secondary', disabled: otherBusy });
         } else {
           actions.push({
             id: 'download',

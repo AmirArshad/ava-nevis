@@ -296,7 +296,7 @@ test('a Qwen3-ASR status that could not be read offers a new check, and a good c
   });
   await page.refreshQwen3AsrEngineStatus();
   const failed = page.getQwen3AsrSettingsView().models;
-  for (const model of failed) assert.deepEqual(plain(model.actions).map(({ id, label }) => [id, label]), [['recheck', 'Check again']], model.id);
+  for (const model of failed) assert.deepEqual(plain(model.actions).map(({ id, label }) => [id, label]), [['recheck', 'Re-check']], model.id);
   assert.ok(failed.some((model) => /^AvaNevis could not check Qwen3-ASR\./.test(model.errorText) && model.errorDetails === 'no answer'));
 
   broken = false;
