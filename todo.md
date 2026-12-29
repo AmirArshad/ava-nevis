@@ -440,7 +440,7 @@ Found during Phase 6 on Linux:
 - [ ] Transcription with little disk space: a file whose time stamps jump in the middle, for example two recordings joined without converting them, ends with `PARAKEET_RUNTIME_INVALID` ("Decoded window exceeds its sample bound") when it is decoded window by window. A normal file of the same length passes.
 - [ ] Linux: when a microphone disappears, PipeWire moves the recording to another microphone and the app does not say so. When there is no other one, the app says after 10 seconds that no microphone audio arrives.
 - [ ] Linux, by a person at the PC: unplug a real microphone and a real output, mute a real headset, two real speakers, sleep and a changed clock. Virtual devices and a simulated clock passed, sleep was not tried ([list](docs/development/V0_5_QUALIFICATION.md#linux)).
-- [ ] Linux: one recording and one CPU transcription on the Omarchy laptop, which was not at hand.
+- [x] Linux: one recording and one CPU transcription on the Omarchy laptop, which was not at hand. Done `2026-12-29` with the build of `v0.5.5`.
 - [x] Tests: `askHistory in the queue: cancelled during the second search` failed now and then on a busy PC. Only the test was too strict: it now cancels after the first search process has ended. Before that, the app asks that process to end a second time, which does no harm.
 
 ### After v0.5.3
@@ -637,6 +637,13 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [ ] **The Summaries & Chat card says "Ready" in its header while its model needs Repair.**
 - [ ] **The "Date:" line in a transcript file is the time of the transcription** and changes on a retry. Older than `v0.5.5`.
 - [ ] **A log written to a file on a full disk raises an error window** (`ENOSPC`). Seen only when the app's output was redirected to a file there.
+
+**Found on the Omarchy laptop in Phase 6 (`2026-12-29`), not fixed.** No recording is lost.
+
+- [ ] **Settings offers Parakeet on an NVIDIA card on a computer without one.** "Run Parakeet v3 on" lists "NVIDIA GPU (CUDA)"; choosing it shows "Not set up" and offers a download of up to 4.09 GB. Going back to "CPU (int8)" repairs it. `v0.5.4` has the same code (`src/renderer/transcription-engine-settings.js`).
+- [ ] **A refused CUDA request says "Set up Parakeet v3 … first"** although Parakeet is ready on the processor.
+- [ ] **First-run setup shows an empty model menu** on the Summaries & Chat card where that part is not supported.
+- [ ] **A force quit of the AppImage leaves a crash report** of the app's network process. The recording is not affected.
 
 **Owed on real systems for this group.**
 

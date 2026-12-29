@@ -54,6 +54,50 @@ The signed DMG of **Build & Release Installer** run `52500419018`. Only the vers
 
 **Not tested, and still open for a person:** a person speaking into the microphone and listening to the result; the 10-minute recording with both sources (steps 1 and 9, T1); unplugging a microphone and 15 quiet minutes (T2, step 6); a call-mode headset; denied permission for desktop audio or the microphone; the chosen microphone after a change of devices (step 10); VoiceOver in Chat and for T11; a first start without internet on a Mac that never had the app; installing over `v0.5.4` in Applications; T10 with our host blocked; removal after 30 real days; an in-app update, which needs a published release.
 
+## v0.5.5 Phase 6: Omarchy laptop (`2026-12-29`)
+
+Run by script on the packaged app with a test profile, each check once. The profile of the owner was not changed (same checksum), nothing was installed and nothing was built there.
+
+**Code under test.** The AppImage of `d8473e11` from **Build & Release Installer** run `52489137852`, started as it is. It reports `0.5.4`; only the version changed for `0.5.5` (`dc73953e`), and that AppImage was not started on this laptop.
+
+**System.** Intel Core i5-4308U (2 cores, 4 threads), 7.7 GiB, Intel integrated graphics, no NVIDIA card. Omarchy `4.6.3`, kernel `7.3.11-2`, Hyprland `0.57.2`, PipeWire `1.6.12`.
+
+**Outcome:** no recording was lost, the app always started and transcription worked. One part of one check failed: Settings offers Parakeet on an NVIDIA card where there is none. `v0.5.4` has the same menu code.
+
+| Check | Result |
+|---|---|
+| Start, first-run setup | Passed. Parakeet for the processor: 669 MB, ready in 43 s |
+| Transcription, import, search | Passed. The two-speaker clip, an MP4 and an MP3; the saved results name the processor |
+| Microphone and desktop audio, 20 s | Passed. 20.5 s, both tones whole and in place |
+| Speech from the speakers into the microphone | Passed. 46 of 47 words are in the transcript |
+| Parts that need an NVIDIA card | **Failed in one part.** Summaries, Chat, Speaker Identification and the graphics card are shown as unsupported, and a CUDA request is refused without using the processor. The menu "Run Parakeet v3 on" still offers "NVIDIA GPU (CUDA)": choosing it shows "Not set up" and offers a download of up to 4.09 GB. "CPU (int8)" brings "Ready" back. The download was not started |
+| Export, data ZIP | Passed. Five formats with times; the ZIP (15 files) tests clean |
+| Delete, restart, restore, **Delete now** | Passed. Restored byte for byte; only the chosen recording was removed |
+| Discard; force quit and recovery | Passed. Nothing is saved after **Discard**. After a force quit the recorder finished the file itself, and the next start took it in and transcribed it |
+| Native Wayland window, tray icon | Passed. The icon is drawn; its menu was not tried |
+
+**Performance on this laptop.** The `2026-12-13` numbers are from `release/0.5.0` ([section 15](V0_5_PERFORMANCE_BASELINE.md)). Another program used the processor now and then; the first and third rows were measured under that load.
+
+| Measurement | `2026-12-29` | `2026-12-13` |
+|---|---:|---:|
+| Start to usable, unpacked, empty profile, median of 3 | 2.32 s | 2.59 s |
+| Start to usable, AppImage, median of 3 | 4.13 s | — |
+| Memory 0.5 s after the start (RSS, 9 processes) | 914 MiB | 762 MiB |
+| Memory 30 s after the start (RSS / PSS) | 680 / 312 MiB | — |
+| Processor when idle | about 3% of one core | — |
+| Parakeet, clip of 14.22 s, first after a start / second | 18.1 s / 12.96 s | 11.28 s (which of the two is not known) |
+| Parakeet, clip of 3 min 5 s, one run | 48.9 s (3.8 times real time) | — |
+| Peak memory during that (RSS / PSS) | 2,297 / 1,909 MiB | — |
+| Qwen3-ASR 0.6B on the processor, clip of 14 s | 17.6 s, text exact | — |
+| Processor during a 20 s recording | 35 to 45% of one core | — |
+| Stop until saved, 20 s recording | 1.4 s | — |
+
+The window stayed usable during a transcription: a click took 19 to 87 ms (medians), 240 ms at worst, with two stalls of 335 and 487 ms just after the import.
+
+**Memory is not a fault of `v0.5.5`.** On the Mac, `v0.5.4` and `0.5.5` were started side by side on empty profiles, twice: 534 and 534 MB against 554 and 544 MB for all processes, and the main process uses 228 to 231 MB in both. **The short clip** was not compared with `v0.5.4` on this laptop. A likely cause is the second reading of speech that the model leaves out, which is new in `v0.5.5`.
+
+**Not tested:** the `0.5.5` AppImage itself, the `pacman` and `.deb` packages, an update and an older library, unplugged or changed devices, a long recording, sleep, the tray menu, system file dialogs, a person speaking, and how a recording sounds.
+
 ## v0.5.4 Phase 5: check of the signed build on macOS (`2026-12-25`)
 
 A short check on purpose: each check ran once, by script, on the packaged app, with test profiles and made-up recordings spoken by the system voices. Only the cache measurement at the end ran three times per cell.
