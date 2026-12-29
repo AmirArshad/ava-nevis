@@ -283,3 +283,23 @@ def test_timings_of_any_well_formed_engine_name_are_read_but_only_our_own_are_wr
             assert validate_captions_payload({**payload, "engine": engine})[0] is expected, repr(engine)
     with pytest.raises(ValueError, match="Unsupported caption engine"):
         normalize_caption_engine("apple-speech")
+
+
+@pytest.mark.parametrize("words, duration, expected", [
+    # A word at the very end, alone and behind another one.
+    ([(1.0, 1.0, "end")], 1.0, [(900, 1000, "end")]),
+    ([(0.2, 0.95, "the"), (0.98, 1.0, "end")], 1.0, [(200, 900, "the"), (900, 1000, "end")]),
+    # Many short ones there: each keeps its text and its place in the order.
+    ([(0.9, 1.0, "a"), (0.95, 1.0, "b"), (1.0, 1.0, "c")], 1.0, [(700, 800, "a"), (800, 900, "b"), (900, 1000, "c")]),
+    # A recording that is shorter than its captions need.
+    ([(0.0, 0.05, "a"), (0.05, 0.05, "b")], 0.05, [(0, 25, "a"), (25, 50, "b")]),
+    # Nothing else moves.
+    ([(0.2, 0.3, "a"), (3.0, 3.0, "b")], 4.0, [(200, 300, "a"), (3000, 3100, "b")]),
+])
+def test_no_caption_ends_after_the_recording_and_none_is_lost(words, duration, expected):
+    # Another speaker for each word, so that each is a caption of its own.
+    segments = [{"start": start, "end": end, "text": text, "speaker": f"Speaker {index % 2 + 1}",
+                 "words": [{"start": start, "end": end, "text": text}]} for index, (start, end, text) in enumerate(words)]
+    cues, _ = build_caption_cues(segments, audio_duration=duration)
+    assert [(cue["startMs"], cue["endMs"], cue["text"]) for cue in cues] == expected
+    build_captions_payload(source_transcript_hash=hash_transcript_text("x"), engine="parakeet", cues=cues)

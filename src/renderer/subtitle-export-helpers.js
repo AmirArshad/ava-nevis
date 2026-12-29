@@ -126,6 +126,17 @@
       prevEndMs = endMs;
     }
 
+    // Only the end of the last source cue is known here, not that of the recording. The least length must not
+    // carry a cue past it, so the last ones move back (as in backend/transcription/captions.py).
+    let limitMs = parsed.reduce((latest, item) => Math.max(latest, item.endMs), 0);
+    const shortestMs = Math.min(MIN_CUE_DURATION_MS, Math.floor(limitMs / Math.max(1, normalized.length)));
+    for (let index = normalized.length - 1; shortestMs > 0 && index >= 0 && normalized[index].endMs > limitMs; index -= 1) {
+      const cue = normalized[index];
+      cue.endMs = limitMs;
+      cue.startMs = Math.min(cue.startMs, limitMs - shortestMs);
+      limitMs = cue.startMs;
+    }
+
     return normalized;
   }
 

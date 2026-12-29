@@ -216,6 +216,17 @@ def _cues_from_text_segment(
     return [cue]
 
 
+def _end_with_the_audio(cues: List[Dict[str, Any]], limit_ms: int, min_cue_duration_ms: int) -> None:
+    """Move the last cues back as far as needed, so that none ends after the recording and each keeps its text."""
+    shortest = min(min_cue_duration_ms, limit_ms // max(1, len(cues)))
+    if not shortest:    # more captions than milliseconds: no such recording
+        return
+    for cue in reversed(cues):
+        if cue["endMs"] <= limit_ms:
+            return
+        cue["endMs"] = limit_ms
+        cue["startMs"] = limit_ms = min(cue["startMs"], limit_ms - shortest)
+
 
 def build_caption_cues(
     raw_segments: Iterable[Dict[str, Any]],
@@ -313,6 +324,8 @@ def build_caption_cues(
         normalized.append(out_cue)
         prev_end_ms = end_ms
 
+    if max_audio_ms is not None:
+        _end_with_the_audio(normalized, max_audio_ms, min_cue_duration_ms)
     precision = "word" if (saw_non_empty_segment and all_word_timed and normalized) else "segment"
     return normalized, precision
 

@@ -81,14 +81,27 @@ test('normalizeSubtitleCues shifts next cue start when previous cue cannot shrin
   const cues = normalizeSubtitleCues([
     { startMs: 100, endMs: 500, text: 'Cue A' },
     { startMs: 150, endMs: 400, text: 'Cue B' },
+    { startMs: 900, endMs: 1200, text: 'Cue C' },
   ]);
 
   assert.deepEqual(cues, [
     { startMs: 100, endMs: 500, text: 'Cue A' },
     { startMs: 500, endMs: 500 + MIN_CUE_DURATION_MS, text: 'Cue B' },
+    { startMs: 900, endMs: 1200, text: 'Cue C' },
   ]);
   assert.deepEqual(normalizeSubtitleCues([]), []);
   assert.deepEqual(normalizeSubtitleCues(null), []);
+});
+
+test('no exported caption ends after the last one of the source, and none is lost', () => {
+  const short = [{ startMs: 200, endMs: 950, text: 'the' }, { startMs: 980, endMs: 1000, text: 'end' }];
+  assert.deepEqual(normalizeSubtitleCues(short), [{ startMs: 200, endMs: 900, text: 'the' }, { startMs: 900, endMs: 1000, text: 'end' }]);
+  assert.match(serializeCuesToSrt(short), /00:00:00,900 --> 00:00:01,000\nend/);
+  assert.match(serializeCuesToVtt(short), /00:00:00\.900 --> 00:00:01\.000\nend/);
+  assert.deepEqual(normalizeSubtitleCues([{ startMs: 0, endMs: 25, text: 'a' }, { startMs: 25, endMs: 50, text: 'b' }]),
+    [{ startMs: 0, endMs: 25, text: 'a' }, { startMs: 25, endMs: 50, text: 'b' }]);
+  // Without any length there is nothing to go by.
+  assert.deepEqual(normalizeSubtitleCues([{ startMs: 0, endMs: 0, text: 'a' }]), [{ startMs: 0, endMs: MIN_CUE_DURATION_MS, text: 'a' }]);
 });
 
 test('serializeCuesToSrt emits 1-based blocks and toggles speaker prefixes', () => {
