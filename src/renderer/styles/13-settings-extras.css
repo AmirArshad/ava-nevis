@@ -96,7 +96,8 @@
 }
 
 #recording-export-settings .settings-inline-grid {
-  margin: 0;
+  /* No sentence stands under the heading, so the fields keep the distance from it themselves. */
+  margin: var(--space-3) 0 0;
   gap: var(--space-3);
 }
 
