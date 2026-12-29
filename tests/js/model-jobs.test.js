@@ -611,6 +611,49 @@ test('a job that leaves a group behind while the first check runs is looked at t
   assert.deepEqual(state.ended, [RECORD.pid]);
 });
 
+/** An app after its first check. `leave` ends a job of this session whose group `pid` goes on. */
+async function appWithGroups() {
+  const dir = makeTempDir('avanevis-model-jobs-');
+  const groups = new Set();
+  const seen = [];
+  const jobs = nextApp(dir, {
+    platform: 'linux', endTimeoutMs: 60, readBoot: async () => null, readCommand: async () => null,
+    alive: (pid) => { if (pid > 0) seen.push(pid); return groups.has(pid); },
+  });
+  await jobs.endLeftovers();
+  const leave = (pid) => {
+    const job = jobs.open();
+    job.remember({ pid });
+    groups.add(-pid);
+    job.forget();
+  };
+  return { jobs, groups, seen, leave };
+}
+
+test('a check that runs does not end before a group that was left behind meanwhile', async () => {
+  const { jobs, groups, seen, leave } = await appWithGroups();
+  leave(4101);
+  const check = jobs.endLeftovers();
+  while (!seen.includes(4101)) await new Promise((resolve) => { setImmediate(resolve); });
+  leave(4102);
+  groups.delete(-4101);
+  await assert.rejects(check, STILL_RUNS);
+  groups.clear();
+  await jobs.endLeftovers();
+});
+
+test('every caller waits for the same check, and it looks at each group once', async () => {
+  const { jobs, groups, seen, leave } = await appWithGroups();
+  leave(4101);
+  const calls = [jobs.endLeftovers()];
+  leave(4102);
+  for (let call = 0; call < 20; call += 1) calls.push(jobs.endLeftovers());
+  for (const result of await Promise.allSettled(calls)) assert.equal(result.reason?.code, 'MODEL_JOB_STILL_RUNNING');
+  assert.deepEqual(seen.sort(), [4101, 4102]);
+  groups.clear();
+  await jobs.endLeftovers();
+});
+
 test('a record names the boot of this computer', { skip: WINDOWS && 'Windows has no process groups' }, async (t) => {
   const dir = makeTempDir('avanevis-model-jobs-');
   const noted = [];

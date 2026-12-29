@@ -93,11 +93,13 @@ function createModelJobs({
   fs, path, getDir, platform = process.platform, appPid = process.pid, alive = isAlive, end = endProcess,
   readCommand = readCommandLine, readBoot = readBootSession, inspectWindows = inspectProcess, endTimeoutMs = END_TIMEOUT_MS,
 }) {
-  let ending = null;
+  /** The check that runs now. Every caller waits for the same one. */
+  let checking = null;
+  let checked = false;
   /** Null until the first check has read it. */
   let bootSession = null;
   const ownRecords = new Set();
-  /** Whether a job of this session left a part of its process group behind since the last check. */
+  /** Whether a job of this session left a part of its process group behind since the notes were last listed. */
   let leftBehind = false;
 
   /** Writes beside the record and renames, so that a full disk leaves the old one or none, never half of one. */
@@ -241,6 +243,14 @@ function createModelJobs({
 
   async function run() {
     if (platform !== 'win32') bootSession ||= await readBoot({ platform, fs });
+    // A job of this session can end meanwhile and leave something behind, so the notes are listed again then.
+    do {
+      leftBehind = false;
+      await checkRecords();
+    } while (leftBehind);
+  }
+
+  async function checkRecords() {
     let names;
     try {
       names = fs.readdirSync(getDir());
@@ -282,17 +292,15 @@ function createModelJobs({
    * done, it does nothing until a job of this session leaves something behind.
    */
   function endLeftovers() {
-    if (!ending || leftBehind) {
-      leftBehind = false;
-      const check = (ending ? ending.catch(() => {}).then(run) : run()).catch((error) => {
-        if (ending === check) ending = null;
-        if (error.code === 'MODEL_JOB_STILL_RUNNING') throw error;
-        console.warn('Could not check for model jobs of the last session:', error?.code || error?.name || 'unknown error');
-        throw checkFailedError();
-      });
-      ending = check;
-    }
-    return ending;
+    if (checking) return checking;
+    if (checked && !leftBehind) return Promise.resolve();
+    checked = false;
+    checking = run().then(() => { checked = true; }, (error) => {
+      if (error.code === 'MODEL_JOB_STILL_RUNNING') throw error;
+      console.warn('Could not check for model jobs of the last session:', error?.code || error?.name || 'unknown error');
+      throw checkFailedError();
+    }).finally(() => { checking = null; });
+    return checking;
   }
 
   return { open, endLeftovers };
