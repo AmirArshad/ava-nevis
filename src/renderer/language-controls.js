@@ -236,9 +236,14 @@ function renderSetupModelChoice(s) {
       return option;
     }));
   }
-  select.value = s.selectedModelId || '';
+  // Without a choice only a ready model or a running download is named.
+  const canChoose = s.showModelPicker || s.isBusy;
+  const ready = s.modelOptions.filter(option => option.ready);
+  const shownId = canChoose ? s.selectedModelId
+    : (ready.find(option => option.modelId === s.selectedModelId) || ready[0])?.modelId;
+  select.value = shownId || '';
   select.disabled = !s.showModelPicker || s.isBusy;
-  select.parentElement.hidden = !s.modelOptions.length;
+  select.parentElement.hidden = !s.modelOptions.length || (!canChoose && !shownId);
   select.onchange = () => {
     onboardingSelectedSummaryModelId = select.value;
     renderOnboardingWizard();
@@ -250,11 +255,12 @@ function renderSetupModelChoice(s) {
     syncLanguageSettings();
     renderOnboardingWizard();
   };
-  const item = s.modelOptions.find(option => option.modelId === s.selectedModelId);
-  const model = library?.models?.find(entry => entry.modelId === s.selectedModelId);
+  const item = s.modelOptions.find(option => option.modelId === shownId);
+  const model = library?.models?.find(entry => entry.modelId === shownId);
   const { describeSummaryModelLanguages, getWeakLanguageNote } = window.summaryLanguageHelpers;
   const language = output.value === 'recording' ? settings.recordingLanguages?.find(code => code !== 'en') : output.value;
-  const note = suggestion.modelId === model?.modelId ? suggestion.note : getWeakLanguageNote({ model, language });
+  const note = !canChoose && !shownId ? null
+    : suggestion.modelId === model?.modelId ? suggestion.note : getWeakLanguageNote({ model, language });
   const facts = [
     item?.tierLabel,
     describeSummaryModelLanguages(model)?.text,

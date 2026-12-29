@@ -293,6 +293,41 @@ test('the set-up shows the facts of the chosen summary model, its fit and its la
   assert.equal(byId('onboarding-model-language-note').textContent, '');
 });
 
+test('the set-up offers no model menu and says nothing about a model when none can be chosen', () => {
+  const { page, byId } = loadRendererPage();
+  page.Option = function Option(text, value) {
+    return Object.assign(page.document.createElement('option'), { textContent: text, value });
+  };
+  page.saveSettings({ recordingLanguages: ['it'] });
+  const library = { defaultModelId: null, models: ['Old', 'Big'].map((modelId) => ({ modelId, languageSupport: 'english', languagePolicy: { languages: ['en'] }, fit: {} })) };
+  page.summaryLibrary = () => library;
+  const field = page.document.createElement('div');
+  const select = byId('onboarding-summary-model-picker');
+  field.append(select);
+  const show = (view, ready = false) => {
+    page.renderSetupModelChoice({
+      modelOptions: [
+        { modelId: 'Big', modelName: 'Big', tierLabel: 'Balanced', recommended: true, ready: false },
+        { modelId: 'Old', modelName: 'Old', tierLabel: 'Compact', ready },
+      ],
+      selectedModelId: 'Big', showModelPicker: false, showSetupButton: false, isBusy: false, ...view,
+    });
+    return [
+      field.hidden,
+      byId('onboarding-summary-model-facts').textContent,
+      byId('onboarding-summary-recommended').hidden,
+      byId('onboarding-model-language-note').textContent !== '',
+    ];
+  };
+  assert.deepEqual(show({}), [true, '', true, false]);
+  assert.deepEqual(show({ selectedModelId: null }), [true, '', true, false]);
+  assert.equal(byId('onboarding-summary-language').value, 'recording', 'the language is still offered');
+  assert.deepEqual(show({ isBusy: true }).slice(0, 1), [false]);
+  assert.equal(select.value, 'Big', 'a running download keeps its model');
+  assert.deepEqual(show({}, true).slice(0, 3), [false, 'Compact · Best in English · Ready for Summaries & Chat', true]);
+  assert.equal(select.value, 'Old', 'only the ready model is named');
+});
+
 test('a finished summary whose language is not sure says so above the text, and other summaries do not', () => {
   const { page, byId } = loadRendererPage();
   page.renderMarkdownInto = (element, markdown) => { element.textContent = markdown; };
