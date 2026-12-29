@@ -975,7 +975,8 @@
 }
 
 .recording-fact-typed dd:focus-visible {
-  outline: none;
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
   border-radius: var(--r-xs);
   box-shadow: var(--focus-ring);
 }

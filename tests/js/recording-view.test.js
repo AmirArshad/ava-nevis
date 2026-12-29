@@ -486,6 +486,10 @@ test('at twice the size in a small window every menu and panel is whole, shows w
   assert.deepEqual(journey('speakersFromTheText'), { seenThere: [true, true], back: true });
 });
 
+test('in forced colours, which take every shadow away, everything that has the focus has an outline', () => {
+  assert.deepEqual(journey('ringsInForcedColors'), { record: [true, true], history: [true, true], vocabulary: [true, true], bare: [] });
+});
+
 test('an open menu of the recording follows the buttons that it stands for, and keeps the focus', () => {
   const rest = ['Open in History', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'];
   assert.deepEqual(journey('menuFollowsItsButtons'), {

@@ -207,6 +207,42 @@ async function scopeInASmallWindow() {
   return { hidden, inside, down, last, closed: !box.checkVisibility(), focus: document.activeElement === button };
 }
 
+/** Forced colours take every shadow away, so what has the focus needs an outline. */
+async function ringsInForcedColors() {
+  await input('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+  await until(() => matchMedia('(forced-colors: active)').matches, 'forced colours');
+  const results = {};
+  for (const tab of ['record', 'history']) {
+    await goTo(tab);
+    const row = rowOf('r5');
+    const title = row.querySelector('.recording-row-open');
+    title.focus({ focusVisible: true });
+    results[tab] = [title.matches(':focus-visible'), hasOutline(title, '::after')];
+  }
+  // A long custom vocabulary scrolls by itself, and the browser lets the keyboard stop there.
+  const words = Array.from({ length: 90 }, (_, index) => `Word${index}`).join(', ');
+  const result = { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', attemptId: 'q' };
+  await change('r2', { transcriptionResult: result, transcriptionRequest: { ...result, contextTerms: words } });
+  await openRecording('r2');
+  document.querySelector('.recording-engine-btn').click();
+  document.querySelector('.recording-more-btn').click();
+  const typed = document.querySelector('.recording-fact-typed dd');
+  typed.focus({ focusVisible: true });
+  results.vocabulary = [document.activeElement === typed, hasOutline(typed)];
+  // Everything on the page that takes the focus: a ring on itself, on what is drawn over it, or on what stands for it.
+  const bare = new Set();
+  for (const tab of ['record', 'history', 'chat', 'settings']) {
+    await goTo(tab);
+    for (const element of document.querySelectorAll('button, input, select, textarea, a[href], summary, [tabindex]')) {
+      element.focus({ focusVisible: true, preventScroll: true });
+      if (document.activeElement !== element || !element.checkVisibility()) continue;
+      const shown = [[element], [element, '::after'], [element.nextElementSibling || element]];
+      if (!shown.some(([which, part]) => hasOutline(which, part))) bare.add(element.id || element.className || element.tagName);
+    }
+  }
+  return { ...results, bare: [...bare] };
+}
+
 /** The menu of the open recording follows the buttons that it stands for while it is open. */
 async function menuFollowsItsButtons() {
   let read;
@@ -267,6 +303,6 @@ async function runningRowOffersOnlyCancel() {
 
 module.exports = {
   retryNamesItsEngine, factsInASmallWindow, tagsInASmallWindow, menusInASmallWindow, speakersFromTheText,
-  scopeInASmallWindow, menuFollowsItsButtons, runningRowOffersOnlyCancel,
+  scopeInASmallWindow, ringsInForcedColors, menuFollowsItsButtons, runningRowOffersOnlyCancel,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });
