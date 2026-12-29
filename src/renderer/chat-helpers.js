@@ -16,7 +16,7 @@
     const buckets = [
       { id: 'today', label: 'Today', threads: [] },
       { id: 'yesterday', label: 'Yesterday', threads: [] },
-      { id: 'week', label: 'Previous 7 Days', threads: [] },
+      { id: 'week', label: 'Previous 7 days', threads: [] },
       { id: 'older', label: 'Older', threads: [] },
     ];
     const nowDate = now instanceof Date ? now : new Date(now);
@@ -351,7 +351,7 @@
         variant: 'verification_failed',
         title: 'This answer reached the length limit.',
         explanation: '',
-        detail: 'It was cut off before it finished. Ask for a shorter answer or a narrower question.',
+        detail: 'Ask for a shorter answer or a narrower question.',
         actions: [{ id: 'retry', label: 'Retry' }],
         showInspectedSources: hasInspectedSources,
       };
@@ -366,7 +366,7 @@
         variant: 'verification_failed',
         title: 'Couldn’t verify sources for this answer.',
         explanation: '',
-        detail: 'AvaNevis skipped this reply because it couldn’t match it to your transcripts. Try again.',
+        detail: 'Skipped because it couldn’t be matched to your transcripts. Try again.',
         actions,
         showInspectedSources: hasInspectedSources,
       };
@@ -571,14 +571,14 @@
 
   /** The toast for the result of `unload-history-qa-model`. */
   function describeModelUnload(result) {
-    if (result?.unloaded) return { message: 'Local model unloaded from memory.', tone: 'success' };
+    if (result?.unloaded) return { message: 'Model unloaded.', tone: 'success' };
     if (result?.deferred) {
-      return { message: 'A summary is using the local model. It will be unloaded when the summary finishes.', tone: 'info' };
+      return { message: 'A summary is using this model. It will unload when the summary finishes.', tone: 'info' };
     }
     if (result?.busy) {
-      return { message: 'The local model was not unloaded because a summary or model setup is running. Try again when it finishes.', tone: 'info' };
+      return { message: 'Couldn’t unload while a summary or setup is running. Try again when it finishes.', tone: 'info' };
     }
-    return { message: 'Could not unload the local model. Please try again.', tone: 'error' };
+    return { message: 'Could not unload the local model. Try again.', tone: 'error' };
   }
 
   /** Chat's own advice for a coded failure, or '' when the shared wording fits. */

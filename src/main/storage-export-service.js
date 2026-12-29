@@ -349,7 +349,7 @@ function createStorageExportService(deps = {}) {
       return {
         success: false,
         code: 'CACHE_CLEAR_BUSY',
-        error: 'Cannot remove model files while downloads, recordings, export, cache cleanup, or local AI jobs are active.',
+        error: 'Cannot remove model files while downloads, recordings, export, cleanup of temporary files, or local AI jobs are active.',
       };
     }
     // Re-check synchronously after the async busy check to prevent concurrent
@@ -358,7 +358,7 @@ function createStorageExportService(deps = {}) {
       return {
         success: false,
         code: 'CACHE_CLEAR_BUSY',
-        error: 'Cannot remove model files while downloads, recordings, export, cache cleanup, or local AI jobs are active.',
+        error: 'Cannot remove model files while downloads, recordings, export, cleanup of temporary files, or local AI jobs are active.',
       };
     }
     const work = (async () => {
@@ -408,7 +408,7 @@ function createStorageExportService(deps = {}) {
       return {
         success: false,
         code: 'CACHE_CLEAR_BUSY',
-        error: 'Cannot clear temporary caches while downloads, recordings, export, cache cleanup, or local AI jobs are active.',
+        error: 'Cannot clear temporary files while downloads, recordings, export, another cleanup, or local AI jobs are active.',
       };
     }
 

@@ -179,7 +179,7 @@
     const isChosenByUser = normalizeActiveEngine(context.preferences?.activeEngine) === engine;
     const notes = [
       movesToCpu ? 'Runs on your processor (CPU) instead of the graphics card (GPU) this recording was saved for.' : '',
-      request && request.contextTerms && !isQwen ? 'Custom words saved with this recording won’t be used.' : '',
+      request && request.contextTerms && !isQwen ? 'Custom vocabulary saved with this recording won’t be used.' : '',
     ];
     return {
       engine,

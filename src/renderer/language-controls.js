@@ -186,7 +186,7 @@ function beginSetupLanguages() {
     });
     if (!code) return;
     draft.codes = [code];
-    onboardingWizardSteps[0].description = `Pick every language you expect to record. We started with ${getTranscriptionLanguageLabel(code)} from your computer, and you can change this anytime.`;
+    onboardingWizardSteps[0].description = `Pick every language you expect to record. We started with ${getTranscriptionLanguageLabel(code)} from your computer.`;
     draw();
     renderOnboardingWizard();
   });

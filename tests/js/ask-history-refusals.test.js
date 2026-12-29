@@ -24,7 +24,7 @@ const once = (hook) => {
   let done = false;
   return (...args) => { if (done) return 'reply'; done = true; return hook(...args); };
 };
-const NOT_FOUND = 'Chat thread not found.';
+const NOT_FOUND = 'Chat not found.';
 const INVALID_MODEL = 'Invalid Chat model selection.';
 
 /** Starts with one stored thread and asks in it. */

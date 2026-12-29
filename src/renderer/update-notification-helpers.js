@@ -240,7 +240,7 @@
         hasReleaseNotes: false,
         showProgress: false,
         showRecordingNotice: false,
-        recordingNoticeText: 'Recording in progress — restart once recording stops.',
+        recordingNoticeText: 'Restart after the recording stops.',
         showAiConfirm: false,
         showManualPackage: false,
         manualGuidance: storeDescription,
@@ -593,7 +593,7 @@
       hasReleaseNotes,
       showProgress: status === 'downloading',
       showRecordingNotice,
-      recordingNoticeText: 'Recording in progress — restart once recording stops.',
+      recordingNoticeText: 'Restart after the recording stops.',
       showAiConfirm,
       showManualPackage,
       manualGuidance: 'System package installs update through your package manager.',
@@ -738,7 +738,7 @@
     }
 
     const autoDownloadSupported = mode === 'in-app';
-    let autoDownloadHint = 'When off, AvaNevis checks for new releases and waits for you to start the download.';
+    let autoDownloadHint = 'When off, you choose when to download.';
     if (mode === 'manual-package') {
       autoDownloadHint = manualPackageKind === 'dmg'
         ? 'Automatic in-app macOS updates require Developer ID signing. Download the latest .dmg from GitHub Releases to update.'

@@ -294,7 +294,7 @@ test('turning checks off calls main once, turns the download switch off and says
   assert.equal(region.childNodes[0], node, 'a render does not say it again');
   await card.flip(card.autoToggle());
   assert.equal(card.said(), '');
-  assert.deepEqual(card.downloadView(), [false, false, 'When off, AvaNevis checks for new releases and waits for you to start the download.']);
+  assert.deepEqual(card.downloadView(), [false, false, 'When off, you choose when to download.']);
 });
 
 test('nothing is announced when the automatic download was already off, or for checks already off at start-up', async () => {

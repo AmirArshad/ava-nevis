@@ -15,7 +15,7 @@ const {
 } = require('./ask-history-harness');
 
 const REASON = 'Stopped by the test.';
-const NOT_FOUND = 'Chat thread not found.';
+const NOT_FOUND = 'Chat not found.';
 const WAIT = 'eligibility create-thread >retrieving sync index-lock run:two-phase retrieve:two-phase >queued queue';
 const CHECK = `${WAIT} eligibility`;
 const GATE = `${CHECK} cuda13`;

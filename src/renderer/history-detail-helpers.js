@@ -252,7 +252,7 @@
       const detailSentence = detailSummary
         ? ` ${detailSummary[0].toUpperCase()}${detailSummary.slice(1)}.`
         : '';
-      return `Set up Speaker Identification to label speakers in new transcripts.${detailSentence}`;
+      return `Adds speaker labels to new transcripts.${detailSentence}`;
     }
     if (status === 'downloading') {
       return 'Downloading Speaker Identification files…';
@@ -909,7 +909,7 @@
       showSetupButton: true,
       title: 'Set up Summaries & Chat',
       reason: appendHistorySearchHint(
-        'Chat needs a Summaries & Chat model in Settings > AI Add-ons.',
+        'Chat needs a Summaries & Chat model on this device.',
       ),
       buttonLabel: 'Set up Summaries & Chat',
       inputPlaceholder: 'Set up Summaries & Chat first',
@@ -928,10 +928,8 @@
     if (transcriptMessage) {
       return transcriptMessage;
     }
-    if (hasUsableModel) {
-      return 'No summary yet. Select Generate summary to make one.';
-    }
-    if (dismissed) {
+    // With a model, "Generate summary" stands right under the sentence.
+    if (hasUsableModel || dismissed) {
       return 'No summary yet.';
     }
     return 'No summary yet. Set up Summaries & Chat to make one.';
@@ -975,7 +973,7 @@
           const detailSentence = detailSummary
             ? ` ${detailSummary[0].toUpperCase()}${detailSummary.slice(1)}.`
             : '';
-          message = `Set up Speaker Identification to label speakers in new transcripts.${detailSentence}`;
+          message = `Adds speaker labels to new transcripts.${detailSentence}`;
         }
       }
       return {

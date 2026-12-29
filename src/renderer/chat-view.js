@@ -213,7 +213,7 @@ function renderChatOnboardingAndComposer() {
       showSetupButton: !eligible && !resettingRemovedOverride,
       showSearchButton: false,
       title: 'Set up Summaries & Chat',
-      reason: `Choose a Summaries & Chat model in Settings > AI Add-ons. You can still search transcripts in History.`,
+      reason: 'Chat needs a Summaries & Chat model on this device. You can still search transcripts in History.',
       buttonLabel: 'Set up Summaries & Chat',
       inputPlaceholder: 'Set up Summaries & Chat first',
     };
@@ -317,9 +317,9 @@ function renderChatOnboardingAndComposer() {
   }
   if (emptySubtitle) {
     emptySubtitle.textContent = isGeneralMode
-      ? 'Answers come from the model on this device, without your recordings or links. Change the scope to search your transcripts.'
+      ? 'Answers use no recordings or links. Change the scope to search your transcripts.'
       : (hasRecordings
-        ? 'Chat answers in the language you write in, using your saved transcripts and timestamp links. Everything runs on this device.'
+        ? 'Chat answers in the language you write in, from your saved transcripts.'
         : 'Record or import audio to ask questions about it.');
   }
 
@@ -468,8 +468,8 @@ function renderChatThreadSidebar() {
   if (filtered.length === 0) {
     setPlaceholder(
       container,
-      chatState.threads.length > 0 ? 'No matching conversations'
-        : (chatState.listFailed ? 'Your chats could not be loaded. Open Chat again to try once more.' : 'No conversations yet'),
+      chatState.threads.length > 0 ? 'No matching chats'
+        : (chatState.listFailed ? 'Your chats could not be loaded. Open Chat again to try once more.' : 'No chats yet'),
     );
     restoreDrawerFocusIfNeeded();
     return;
@@ -507,7 +507,7 @@ function renderChatThreadSidebar() {
         input.maxLength = 120;
         input.setAttribute('dir', 'auto');
         input.value = thread.title || '';
-        input.setAttribute('aria-label', 'Rename chat thread');
+        input.setAttribute('aria-label', 'Rename chat');
 
         let cancelled = false;
         let submitted = false;

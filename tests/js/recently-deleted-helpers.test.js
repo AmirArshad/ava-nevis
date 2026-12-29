@@ -18,7 +18,7 @@ const factsOf = (fields) => helpers.buildRecentlyDeletedView(list([entry('a', fi
 test('the first line says how long recordings are kept and what they still use', () => {
   const view = helpers.buildRecentlyDeletedView(list([entry('a')]));
   assert.equal(view.intro,
-    `Recordings are kept here for 30 days and then deleted permanently. Until then they still use storage: ${formatBytes(900)} in total.`);
+    `Kept for 30 days, then deleted permanently. Using ${formatBytes(900)} of storage.`);
   // The number of days belongs to main.
   assert.match(helpers.buildRecentlyDeletedView(list([entry('a')], [], { retentionDays: 7 })).intro, /for 7 days/);
 });
@@ -57,7 +57,7 @@ test('loading, failed, empty and a list of only unreadable entries are four thin
   assert.deepEqual(state(null), { ...nothing, name: 'loading', text: 'Loading…' });
   assert.deepEqual(state(list([])), {
     ...nothing, name: 'empty', title: 'Nothing in Recently Deleted',
-    text: 'A recording you delete in History is kept here for 30 days. After that it is deleted permanently.',
+    text: 'Deleted recordings stay here for 30 days, then are deleted permanently.',
   });
   assert.deepEqual(state(list([], [broken('x')])), {
     ...nothing, name: 'list', unreadable: '1 recording cannot be read right now. It is kept.',
@@ -91,7 +91,7 @@ test('the question for one entry names it and its token', () => {
   assert.deepEqual(helpers.buildDeleteQuestion(entry('a', { title: 'Budget review' })), {
     tokens: ['a'],
     title: 'Delete "Budget review" now?',
-    message: ['The audio, transcript and any summary are deleted from this computer permanently. This cannot be undone.'],
+    message: ['The audio, transcript and any summary are deleted from this device permanently. This cannot be undone.'],
     confirm: 'Delete now',
   });
 });

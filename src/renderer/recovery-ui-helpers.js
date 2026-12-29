@@ -134,13 +134,11 @@
 
     const sizeText = formatBytesSafe(formatBytes, recoveryState.totals?.approxBytes);
     const body = count === 1
-      ? 'This recording was not saved. The audio is still on this computer and can be recovered into History.'
-      : `${count} recordings were not saved. The audio is still on this computer and can be recovered into History.`;
+      ? 'This recording was not saved. The audio is still on this device and can be recovered into History.'
+      : `${count} recordings were not saved. The audio is still on this device and can be recovered into History.`;
 
-    let detail = `Interrupted recordings: ${count}`;
-    if (sizeText) {
-      detail += ` — about ${sizeText} on disk`;
-    }
+    // How many recordings it is stands in the sentence above.
+    const detail = sizeText ? `About ${sizeText} on disk` : '';
 
     const candidateLines = (recoveryState.candidates || [])
       .map((candidate) => buildCandidateDetailLine(candidate, formatBytes))
@@ -167,8 +165,8 @@
       body,
       detail,
       candidateLines,
-      footer: 'Recovery runs locally on this computer. Choosing "Later" keeps the files safe and asks again next launch.',
-      primaryLabel: 'Recover Now',
+      footer: '"Later" keeps the files and asks again at the next start.',
+      primaryLabel: 'Recover now',
       secondaryLabel: 'Later',
       offer: null,
     };

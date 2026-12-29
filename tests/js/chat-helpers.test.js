@@ -125,7 +125,7 @@ test('groupThreadsByRecency buckets threads accurately across Today, Yesterday, 
     [
       ['Today', ['t1']],
       ['Yesterday', ['t2']],
-      ['Previous 7 Days', ['t3']],
+      ['Previous 7 days', ['t3']],
       ['Older', ['t4']],
     ],
   );
@@ -513,13 +513,13 @@ test('Enter only sends, and only the button stops an answer', () => {
 });
 
 test('the unload message says what happened to the model', () => {
-  assert.deepEqual(describeModelUnload({ unloaded: true }), { message: 'Local model unloaded from memory.', tone: 'success' });
+  assert.deepEqual(describeModelUnload({ unloaded: true }), { message: 'Model unloaded.', tone: 'success' });
   const deferred = describeModelUnload({ unloaded: false, deferred: true, busy: true });
   assert.equal(deferred.tone, 'info');
-  assert.match(deferred.message, /will be unloaded when the summary finishes/);
+  assert.match(deferred.message, /will unload when the summary finishes/);
   const busy = describeModelUnload({ unloaded: false, busy: true });
   assert.equal(busy.tone, 'info');
-  assert.match(busy.message, /was not unloaded.*try again/i);
+  assert.match(busy.message, /^Couldn’t unload while.*try again/i);
   for (const result of [{ unloaded: false }, null]) assert.equal(describeModelUnload(result).tone, 'error');
 });
 

@@ -160,7 +160,10 @@ function openRecoveryPrompt(view) {
   recoveryFocusRestoreEl = document.activeElement;
   if (recoveryModalTitle) recoveryModalTitle.textContent = view.title || '';
   if (recoveryModalBody) recoveryModalBody.textContent = view.body || '';
-  if (recoveryModalDetail) recoveryModalDetail.textContent = view.detail || '';
+  if (recoveryModalDetail) {
+    recoveryModalDetail.textContent = view.detail || '';
+    recoveryModalDetail.hidden = !view.detail;
+  }
   if (recoveryModalFooter) recoveryModalFooter.textContent = view.footer || '';
   if (recoveryModalCandidateList) {
     recoveryModalCandidateList.replaceChildren();
@@ -171,7 +174,7 @@ function openRecoveryPrompt(view) {
     });
   }
   if (recoveryModalNowBtn) {
-    recoveryModalNowBtn.textContent = view.primaryLabel || 'Recover Now';
+    recoveryModalNowBtn.textContent = view.primaryLabel || 'Recover now';
     recoveryModalNowBtn.disabled = recoveryActionBusy || recordingState !== 'idle';
   }
   if (recoveryModalLaterBtn) {

@@ -74,7 +74,7 @@ function syncTranscriptionLanguageControls() {
   if (languageSelect) {
     languageSelect.title = activeEngine === 'qwen3-asr'
       ? 'Choose the spoken language, or use Auto-detect.'
-      : 'Parakeet v3 finds the spoken language by itself.';
+      : 'Parakeet v3 detects the language automatically.';
   }
   const hasDoc = typeof document !== 'undefined' && typeof document.getElementById === 'function';
   const settingsLangSelect = hasDoc ? document.getElementById('settings-default-language') : null;
@@ -83,7 +83,7 @@ function syncTranscriptionLanguageControls() {
   if (settingsLangHint) {
     settingsLangHint.textContent = activeEngine === 'qwen3-asr'
       ? 'Qwen3-ASR transcribes in the language you pick here, or uses Auto-detect. Record uses the same choice.'
-      : 'Parakeet v3 finds the spoken language by itself. Record uses the same choice.';
+      : 'Used on the Record page. Parakeet v3 detects the language automatically.';
   }
   const importLangSelect = hasDoc ? document.getElementById('import-audio-language') : null;
   if (importLangSelect) {

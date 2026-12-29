@@ -225,9 +225,9 @@ test('the buttons and fields of a chat do one thing each', async () => {
   assert.deepEqual(fire('chat-send-btn'), [['stopChatAnswer']]);
   chat.sending = false;
 
-  const said = { deferred: /when the summary finishes/, busy: /was not unloaded/ };
+  const said = { deferred: /when the summary finishes/, busy: /Couldn’t unload/ };
   for (const [answer, expected] of [
-    [{ unloaded: true }, [['showAppToast', 'Local model unloaded from memory.', 'success'], ['onSummaryModelUnloaded'], ['renderChatModelPill'], ['refreshAiAddonSettings']]],
+    [{ unloaded: true }, [['showAppToast', 'Model unloaded.', 'success'], ['onSummaryModelUnloaded'], ['renderChatModelPill'], ['refreshAiAddonSettings']]],
     [{ unloaded: false, deferred: true, busy: true }, said.deferred],
     [{ unloaded: false, busy: true }, said.busy],
     [new Error('Busy.'), [['showAppToast', 'The model could not be unloaded. Try again, or restart AvaNevis.', 'error', undefined, { details: 'Busy.' }]]],
@@ -254,7 +254,7 @@ test('a failed "Ask in Chat" shows an error', async () => {
     prepare?.(page);
     calls.length = 0;
     await openHistoryMeetingInChat('7');
-    assert.deepEqual(calls.filter(([call]) => call === 'showAppToast'), [['showAppToast', 'Could not open this recording in Chat. Please try again.', 'error']], name);
+    assert.deepEqual(calls.filter(([call]) => call === 'showAppToast'), [['showAppToast', 'Could not open this recording in Chat. Try again.', 'error']], name);
   }
 });
 

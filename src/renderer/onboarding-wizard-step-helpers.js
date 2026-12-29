@@ -232,12 +232,12 @@
         driverVersion,
         badgeText: storeVm ? storeVm.badgeText : (isReady ? 'GPU ready' : 'Setup needed'),
         badgeTone: isReady ? 'ready' : 'warning',
-        summary: 'GPU features in the Microsoft Store version use the NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 for CUDA 13 installed on this PC. You can record now and set up CPU transcription in the next step.',
+        summary: 'GPU features in the Microsoft Store version use the NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 for CUDA 13 installed on this device. You can record now and set up CPU transcription in the next step.',
         components: storeVm && Array.isArray(storeVm.components) ? storeVm.components : [],
         guidanceTitle: (storeVm && storeVm.guidance && storeVm.guidance.title) || (isReady ? 'NVIDIA GPU and CUDA 13 ready' : 'Optional GPU setup'),
         guidanceBody: (storeVm && storeVm.guidance && storeVm.guidance.body)
           || (isReady
-            ? 'The NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 on this PC are ready for GPU features.'
+            ? 'The NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 on this device are ready for GPU features.'
             : 'To use GPU transcription or Summaries & Chat, install the missing NVIDIA components, then select Re-check system CUDA.'),
         guidanceDetails: storeVm?.guidance?.details || '',
         links: (storeVm && storeVm.guidance && Array.isArray(storeVm.guidance.links)) ? storeVm.guidance.links : [],
@@ -471,7 +471,7 @@
     const hasGpu = hasDetectedNvidiaGpu({ gpuInfo, systemCuda });
     if (hasGpu && !cudaEligible) {
       if (store) {
-        gpuNote = `Graphics-card transcription needs NVIDIA graphics software (CUDA 13 and cuDNN 9) on this PC. You can still transcribe on your processor.`;
+        gpuNote = `Graphics-card transcription needs NVIDIA graphics software (CUDA 13 and cuDNN 9) on this device. You can still transcribe on your processor.`;
       } else {
         const computeCap = resolveComputeCapability({ gpuInfo, systemCuda });
         if (computeCap !== null && computeCap < 7.5) {
@@ -576,7 +576,7 @@
     const describeVariant = (device) => {
       if (device === 'cuda') {
         return store
-          ? 'Downloads only Parakeet v3. Uses the NVIDIA graphics software (CUDA 13) already on this PC.'
+          ? 'Downloads only Parakeet v3. Uses the NVIDIA graphics software (CUDA 13) already on this device.'
           : 'Downloads Parakeet v3 and NVIDIA graphics software (CUDA 13) to run transcription on your graphics card.';
       }
       return 'Downloads only Parakeet v3. Runs on your processor with no graphics card needed.';

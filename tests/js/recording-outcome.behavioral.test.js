@@ -105,7 +105,7 @@ test('"saved" is not shown before the library has answered', async () => {
 
 test('each saved recording says what happens to its transcript', async () => {
   for (const [stop, finalize, expected] of [
-    [{ ...STOPPED, audioOnly: true }, { success: true, enqueued: false, audioOnly: true, meeting: { ...SAVED, transcriptionRequest: undefined } }, 'Recording saved · 42:10 · Audio only. It is not transcribed.'],
+    [{ ...STOPPED, audioOnly: true }, { success: true, enqueued: false, audioOnly: true, meeting: { ...SAVED, transcriptionRequest: undefined } }, 'Recording saved · 42:10 · Audio only, not transcribed.'],
     [STOPPED, { ...QUEUED, meeting: { ...SAVED, transcriptionRequest: { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' } } }, 'Recording saved · 42:10 · Waiting to be transcribed with Qwen3-ASR 1.7B.'],
     [{ ...STOPPED, duration: undefined }, QUEUED, `Recording saved · ${WAITING}`],
     [{ ...STOPPED, duration: 3723 }, QUEUED, `Recording saved · 1:02:03 · ${WAITING}`],
@@ -217,7 +217,7 @@ test('a discard that came too late says so, and the outcome of the recording tak
 
 test('a discard that came too late does not stay silent when the recording could not be looked for', async () => {
   const SAVING = 'The recording had already ended, so it couldn’t be discarded. AvaNevis is saving it.';
-  const NOT_SURE = 'The recording may not be in History yet. The audio is kept on this computer.';
+  const NOT_SURE = 'The recording may not be in History yet. The audio is kept on this device.';
   const LOOK = `${NOT_SURE} Open History and select Refresh to look for it.`;
   /** Discards session 4, whose audio was already saved. `scan` answers the look for it. */
   const discardTooLate = async (options) => {
@@ -258,7 +258,7 @@ test('a recording that main saved is shown once History is read again', async ()
   for (const [name, warning, payload, library, expected, buttons] of [
     ['quit was cancelled', null, {}, [SAVED], `Recording saved · 18:02 · ${WAITING}`, BOTH],
     ['the source was lost', LOST, { alert: true }, [SAVED], `Recording ended early and was saved · 18:02 · Desktop audio was lost. · ${WAITING}`, BOTH],
-    ['audio only', null, {}, [{ ...SAVED, transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }], 'Recording saved · 18:02 · Audio only. It is not transcribed.', BOTH],
+    ['audio only', null, {}, [{ ...SAVED, transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }], 'Recording saved · 18:02 · Audio only, not transcribed.', BOTH],
     // The library names its folder by another path.
     ['a linked folder', null, {}, [{ ...SAVED, audioPath: 'D:\\real\\a.opus' }], `Recording saved · 18:02 · ${WAITING}`, BOTH],
     ['History does not list it', null, {}, [{ ...SAVED, audioPath: '/r/other.opus' }], 'Recording saved · 18:02', ['Dismiss']],
@@ -551,7 +551,7 @@ function openWithScans(options) {
 }
 
 const OLDER = { ...SAVED, id: '3', audioPath: '/r/older.opus' };
-const KEPT = 'The recording may not be in History yet. The audio is kept on this computer.';
+const KEPT = 'The recording may not be in History yet. The audio is kept on this device.';
 const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in History.';
 /** The ways to a look for a recording: the page, what ends the recording, what the line says until the look ends, and what a failed look says. */
 const LOOKS = {

@@ -92,7 +92,7 @@ Phase 0 source-scan tests treat `src/main.js` + `src/main/**/*.js` as one combin
 `get-audio-devices` accepts an optional `{ refresh: true }`.
 Without it, the channel may return the snapshot left by
 `warm-up-audio-system` once, within 5 seconds, and the macOS output check may be
-reused for 15 seconds. **Refresh Devices** sends `refresh: true`, which always probes again.
+reused for 15 seconds. **Refresh devices** sends `refresh: true`, which always probes again.
 
 **The chosen devices (`src/renderer/device-choice.js`).** On Windows and macOS an ID is only the place of a device in a
 list that moves. So the page keeps the name and the `host_api` beside the ID (`micId` with `micDevice`, `desktopId`
@@ -328,7 +328,7 @@ to History. A failed save keeps the choice. Audio-only recordings get a placehol
 says they were saved without a transcript.
 
 `get-transcription-engine-status` with `includeStorage: false` is a passive check and may
-return a cached answer. Without it (Settings, **Recheck**) main reads the disk again and
+return a cached answer. Without it (Settings, **Re-check**) main reads the disk again and
 drops the cached answer. Setup, validation, removal and refused transcription admission drop it too.
 
 ### Qwen3-ASR engine options & status (`v0.5.2`)
@@ -433,7 +433,7 @@ Windows Direct also uses the detector for feature guidance and keeps CUDA comput
 - **Store builds** answer the structured `STORE_MANAGED_UPDATES` refusal, report `autoCheck: false` and never schedule a check.
 - **The page draws both switches from main's state only.** When a save fails or is refused it shows its own sentence, never main's `message`, and puts both switches back to what the state says.
 
-### Local storage telemetry, transient cache cleanup & ZIP64 export
+### Local storage telemetry, temporary file cleanup & ZIP64 export
 
 `storage-export-service.js` owns `get-storage-usage`, `open-data-folder`, `clear-transient-caches`, `remove-retired-whisper-cache`, `export-user-data-zip`, `cancel-data-export`, and the `data-export-progress` push event (`window.electronAPI.onDataExportProgress`). All userData and cache paths are resolved in main; the renderer never supplies arbitrary host paths. `clear-transient-caches` refuses to run while recordings, imports, model downloads, add-on setups, GPU actions, or AI compute jobs are active (`CACHE_CLEAR_BUSY`) and deletes only allowlisted transient suffixes (`.download`, `.incomplete`, `.part`, `.partial`, `.zip.tmp`, `.tmp`, per-attempt `.download-<id>` / `.tmp-<pid>-<ts>`, plus each partial's `.meta.json` resume sidecar) inside the app-owned AI root (`userData/ai-addons`) without touching installed models or user recordings; storage usage measures the same root. `get-storage-usage` also returns `retiredWhisperCaches` (id, label, bytes; not counted in the total): the exact faster-whisper folders an earlier AvaNevis may have downloaded into the shared Hugging Face hub. `remove-retired-whisper-cache` (`window.electronAPI.removeRetiredWhisperCache(id)`, trusted sender only) deletes one of them after a renderer confirm, accepts only an allowlisted folder name (`RETIRED_WHISPER_CACHE_UNKNOWN`), refuses linked or escaping paths (`RETIRED_WHISPER_CACHE_REFUSED`) and refuses while Clear or export is busy (`CACHE_CLEAR_BUSY`); see local-ai.md "Retired Whisper cleanup". `export-user-data-zip` opens a native Save dialog, checks destination free space (nearest existing ancestor) with a 64 MiB headroom guard, and streams a schema-v1 (`avanevis-export-v1`) ZIP64 archive (`src/main/zip64-writer.js`) to a temporary sibling file, which is forced to disk after the output descriptor closes and only then renamed over the target, emitting throttled `data-export-progress` updates (`scanning`, `archiving`, `finalizing`, `completed`, `cancelled`, `error`) and supporting cancellation via `cancel-data-export` (honoured right after the Save dialog and between scan phases); a quit cancels the export (see below). The archive bundles `meetings.json` with only path-typed fields (`path`/`*Path`) made portable or dropped when outside recordings (app-written diagnostics `transcriptionError` and `ai.<feature>.error` have absolute host paths replaced with `[path]`; all other keys and free text preserved), recording audio/transcript/caption/speaker/summary files (case-variant names disambiguated as `name~N.ext`, and `_` in place of a control character or a backslash, with a short hash in the name so that it meets no other file or folder, and `sourcePath` in the manifest), lazily generated `.txt` transcripts, Chat thread JSON + rendered Markdown (questions, answers and excerpts verbatim), sanitized portable `settings.json` (stripping secrets, tokens, opaque device IDs, and absolute host paths), and a SHA-256 `manifest.json`, while excluding `ai-addons`, `whisper-cache`, `search-index`, and tokens.
 

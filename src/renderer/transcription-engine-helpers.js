@@ -952,8 +952,8 @@
         checking: 'Checking Parakeet v3…',
         unsupported: statusReason.message || 'Parakeet v3 is not supported on this system.',
         'device-unavailable': isCpuMode
-          ? 'CPU runtime unavailable. Recheck or repair Parakeet v3.'
-          : 'Compatible GPU not found. Recheck or repair Parakeet v3.',
+          ? 'CPU runtime unavailable. Re-check or repair Parakeet v3.'
+          : 'Compatible GPU not found. Re-check or repair Parakeet v3.',
         'not-installed': runtimeBundled
           ? 'Download the Parakeet v3 model to use it on this device.'
           : (isCpuMode
@@ -1017,7 +1017,7 @@
         && Number.isFinite(speedBytesPerSec) && speedBytesPerSec > 0;
       const hasEta = progress && progress.etaSeconds != null && progress.etaSeconds !== ''
         && Number.isFinite(etaSeconds) && etaSeconds >= 0;
-      let progressText = statusTexts[state] || 'Could not check Parakeet v3. Recheck its status.';
+      let progressText = statusTexts[state] || 'Could not check Parakeet v3. Re-check its status.';
       if (state === 'downloading' && (hasSpeed || hasEta || (hasDownloaded && !hasTotal))) {
         const stats = formatParakeetTransferStats({
           downloadedBytes: hasDownloaded ? downloadedBytes : null,
@@ -1076,7 +1076,7 @@
         statusDetails: error && state === 'unknown' ? errorMessageHelpers().shownError(error).details : statusReason.details,
         statusText: error && state === 'unknown'
           ? errorMessageHelpers().shownError(error).message
-          : (statusTexts[state] || 'Could not check Parakeet v3. Recheck its status.'),
+          : (statusTexts[state] || 'Could not check Parakeet v3. Re-check its status.'),
         progressText,
         progressPercent,
         downloadFacts,

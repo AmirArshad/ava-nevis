@@ -264,7 +264,7 @@ function describeUpdaterError(error, step) {
   if (/(sha512|checksum|signature|code\s+signature|integrity|mismatch)/i.test(combined)) {
     return {
       code: 'UPDATE_VERIFICATION_FAILED',
-      message: 'The downloaded update could not be verified. Please try again later.',
+      message: 'The downloaded update could not be verified. Try again later.',
       retryable: true,
     };
   }

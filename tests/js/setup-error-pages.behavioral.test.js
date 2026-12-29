@@ -74,7 +74,7 @@ test('a failed Check setup and a failed removal of Parakeet say so, and a cancel
   await page.refreshTranscriptionEngineStatus();
   await page.validateParakeetEngine();
   assert.deepEqual(card('parakeet-operation-error'), {
-    shown: 'The check of Parakeet v3 did not succeed. This computer ran out of memory. Close other programs, then try again.',
+    shown: 'The check of Parakeet v3 did not succeed. This device ran out of memory. Close other programs, then try again.',
     details: ['CUDA out of memory. Tried to allocate 2 GiB.'],
   });
   await page.removeParakeetEngine();

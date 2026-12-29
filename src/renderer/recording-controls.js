@@ -413,10 +413,10 @@ function updateButtonUI() {
       button.classList.add('processing');
       button.disabled = true;
       icon.textContent = '';
-      text.textContent = getRecordButtonLabel('initializing') || 'Initializing…';
+      text.textContent = getRecordButtonLabel('initializing') || 'Starting…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
-      statusText.textContent = 'Initializing…';
+      statusText.textContent = 'Starting…';
       break;
 
     case 'starting':
@@ -500,7 +500,7 @@ function updateButtonUI() {
       text.textContent = countdownValue > 0 ? `Starting in ${countdownValue}...` : 'Still starting…';
       statusIndicator.classList.remove('recording');
       statusIndicator.classList.remove('muted');
-      statusText.textContent = countdownValue > 0 ? 'Preparing…' : 'The recorder is still starting…';
+      statusText.textContent = countdownValue > 0 ? 'Preparing…' : 'Still starting…';
       break;
 
     default:
@@ -663,7 +663,7 @@ async function ensureRecordingHydration() {
     recordingHydrated = true;
     if (recordingHydrationFailed) {
       recordingHydrationFailed = false;
-      addLog('Recording state confirmed. Ready to record!');
+      addLog('Recording state confirmed. Ready to record.');
     }
     updateButtonUI();
     updateControlsState();

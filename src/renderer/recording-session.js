@@ -449,17 +449,17 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
 /** Whether the devices that the capture mode needs are selected. Tells the user when one is not. */
 function validateStartSources({ includeMic, includeDesktop, micId, desktopId }) {
   if (includeMic && !micId) {
-    alert(missingDevices.has('mic') ? DEVICE_CHOICES.mic.missing : 'Please select a microphone');
+    alert(missingDevices.has('mic') ? DEVICE_CHOICES.mic.missing : 'Select a microphone.');
     return false;
   }
 
   if (includeDesktop && !desktopId) {
-    alert(missingDevices.has('desktop') ? DEVICE_CHOICES.desktop.missing : 'Please select a desktop audio source');
+    alert(missingDevices.has('desktop') ? DEVICE_CHOICES.desktop.missing : 'Select a desktop audio source.');
     return false;
   }
 
   if (includeDesktop && !includeMic && isDesktopCaptureDisabledSelection(desktopId)) {
-    alert('Please select a desktop audio source for a desktop-only recording.');
+    alert('Select a desktop audio source to record desktop only.');
     return false;
   }
   return true;
@@ -593,7 +593,7 @@ function showRecordingStarted(recordingResult, captureMode) {
   // Clear previous session meeting pointer; Activity shows queue rows.
   currentRecordingMeeting = null;
   currentRecordingDurationSeconds = 0;
-  addLog('Recording started!');
+  addLog('Recording started.');
   if (recordingResult?.desktopFailedToStart) {
     setTranscriptMessage('Desktop audio could not be started. This recording has only your microphone.', true);
   }

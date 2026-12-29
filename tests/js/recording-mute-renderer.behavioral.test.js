@@ -287,7 +287,7 @@ test('live mute toggle updates buttons, visualizer, status pill, presence pill, 
   assert.equal(Object.prototype.hasOwnProperty.call(h.micMuteBtn.mutedIcon, 'hidden'), false);
   assert.equal(h.micVisualizerTrackEl.classList.contains('is-muted'), true);
   assert.equal(h.micWaveformCanvas.attrs['aria-label'], 'Microphone muted');
-  assert.equal(h.statusText.textContent, 'Recording desktop audio (mic muted)\u2026');
+  assert.equal(h.statusText.textContent, 'Recording · Mic muted');
   assert.equal(h.statusIndicator.classList.contains('muted'), false);
   assert.equal(h.recordingPresenceLabel.textContent, 'Recording · Mic muted');
   assert.equal(h.recordingPresenceEl.classList.contains('is-all-muted'), false);
@@ -297,7 +297,7 @@ test('live mute toggle updates buttons, visualizer, status pill, presence pill, 
   // Now mute desktop too -> all active sources muted!
   await h.context.toggleRecordingSourceMute('desktop');
   assert.equal(h.desktopMuteBtn.getAttribute('aria-pressed'), 'true');
-  assert.equal(h.statusText.textContent, 'Recording muted (silence)\u2026');
+  assert.equal(h.statusText.textContent, 'Recording · Muted (silence)');
   assert.equal(h.statusIndicator.classList.contains('muted'), true);
   assert.equal(h.recordingPresenceLabel.textContent, 'Recording · Muted');
   assert.equal(h.recordingPresenceEl.classList.contains('recording-muted'), true);
@@ -350,7 +350,7 @@ test('hydrateRecordingStateFromMain restores mutedSources and desktopDegraded af
   assert.equal(h.micMuteBtn.disabled, false);
   assert.equal(h.desktopMuteBtn.disabled, true);
   assert.equal(h.desktopMuteBtn.getAttribute('aria-label'), 'Desktop audio unavailable');
-  assert.equal(h.statusText.textContent, 'Recording muted (silence)\u2026');
+  assert.equal(h.statusText.textContent, 'Recording · Muted (silence)');
   assert.equal(h.statusIndicator.classList.contains('muted'), true);
   assert.equal(h.recordingPresenceEl.classList.contains('is-all-muted'), true);
   assert.ok(h.visualizerMuteCalls.some((c) => c.source === 'mic' && c.muted === true));
@@ -365,7 +365,7 @@ test('applyAuthoritativeMuteState clamps stale desktopMuted when desktopDegraded
   assert.equal(h.context.activeRecordingMutedSources.desktop, false);
   assert.equal(h.desktopMuteBtn.disabled, true);
   assert.equal(h.desktopMuteBtn.getAttribute('aria-pressed'), 'false');
-  assert.equal(h.statusText.textContent, 'Recording muted (silence)\u2026');
+  assert.equal(h.statusText.textContent, 'Recording · Muted (silence)');
   assert.equal(h.statusIndicator.classList.contains('muted'), true);
   assert.equal(h.recordingPresenceEl.classList.contains('is-all-muted'), true);
 

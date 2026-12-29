@@ -843,7 +843,10 @@ function renderOnboardingWizard() {
   const titleEl = document.getElementById('onboarding-wizard-step-title');
   const descEl = document.getElementById('onboarding-wizard-step-desc');
   if (titleEl) titleEl.textContent = activeStep.title;
-  if (descEl) descEl.textContent = activeStep.description;
+  if (descEl) {
+    descEl.textContent = activeStep.description;
+    descEl.hidden = !activeStep.description;
+  }
 
   // Show only the active panel
   for (const panel of modal.querySelectorAll('.onboarding-step-panel')) {

@@ -201,7 +201,7 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 2. Go to Windows **Settings** → **System** → **Sound**
 3. Verify your devices appear there
 4. Restart the app
-5. Click "Refresh Devices" button
+5. Click "Refresh devices" button
 
 **For WASAPI loopback (desktop audio):**
 - Requires Windows 10 or later

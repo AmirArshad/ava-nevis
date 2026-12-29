@@ -50,7 +50,7 @@ test('a Parakeet record gives the languages, the precision and the engine build,
     { engine: 'parakeet', device: 'cpu', computeType: 'int8', detectedLanguage: 'de', languageSource: 'parakeet-v3-auto', adapterId, runtimeId: 'other', runtimeLockId: 'f'.repeat(64), boundaryPolicy: 'parakeet-boundaries-v1', transcriptHash: 'sha256:0' },
     { engine: 'parakeet', language: 'auto', adapterId },
   ), [
-    { label: 'Language asked for', value: 'Automatic' },
+    { label: 'Language asked for', value: 'Auto-detect' },
     { label: 'Detected language', value: 'German' },
     { label: 'Model precision', value: '8-bit integer (int8)', code: 'int8' },
     { label: 'Engine build', value: adapterId, code: adapterId },
@@ -165,8 +165,8 @@ test('the facts of a summary: model, tag, format, profile, language and time, ea
     const built = buildSummaryFacts({ ai: { summary } }, options);
     return built && [built.text, ...built.rows.map((row) => `${row.label}: ${row.value}`)];
   };
-  assert.deepEqual(view(made), ['Gemma 4 E4B', 'Model: Gemma 4 E4B', 'Tag: Phone / Support Call', 'Format: General (Other)', 'Profile: Action items', 'Language: Dutch', 'Made: 18 Dec 2026, 11:02']);
-  assert.deepEqual(view({ ...made, tag: null, template: '', model: 'Gemma 4 E4B QAT', language: 'und' }).slice(1), ['Model: Gemma 4 E4B', 'Stored as: Gemma 4 E4B QAT', 'Profile: Action items', 'Language: Not recorded', 'Made: 18 Dec 2026, 11:02']);
+  assert.deepEqual(view(made), ['Gemma 4 E4B', 'Model: Gemma 4 E4B', 'Tag: Phone / Support Call', 'Format: General (Other)', 'Style: Action items', 'Language: Dutch', 'Made: 18 Dec 2026, 11:02']);
+  assert.deepEqual(view({ ...made, tag: null, template: '', model: 'Gemma 4 E4B QAT', language: 'und' }).slice(1), ['Model: Gemma 4 E4B', 'Stored as: Gemma 4 E4B QAT', 'Style: Action items', 'Language: Not recorded', 'Made: 18 Dec 2026, 11:02']);
   assert.equal(view({ ...made, modelId: 'gone', model: 'An old model' })[0], 'An old model', 'a model that the app does not know any more');
   assert.deepEqual(view({ markdownPath: 'a.md' }), ['Model not recorded', 'Model: Not recorded', 'Language: Not recorded', 'Made: Not recorded']);
   assert.equal(view(undefined), null);

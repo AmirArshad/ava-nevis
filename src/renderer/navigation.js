@@ -332,7 +332,7 @@ function applyKeyboardShortcutDiscovery() {
     const startDisplay = displays['start-recording'];
     const stopDisplay = displays['stop-recording'];
     recordBtn.setAttribute('aria-keyshortcuts', `${getKeyboardShortcutAria('start-recording', { platform })} ${getKeyboardShortcutAria('stop-recording', { platform })}`);
-    recordBtn.title = `Start Recording (${startDisplay}) / Stop (${stopDisplay})`;
+    recordBtn.title = `Start recording (${startDisplay}) / Stop (${stopDisplay})`;
   }
   const searchInput = document.getElementById('meeting-search');
   if (searchInput) {
@@ -373,7 +373,7 @@ function applyKeyboardShortcutDiscovery() {
   });
   const note = document.getElementById('keyboard-shortcuts-note');
   if (note) {
-    note.textContent = 'Works while AvaNevis is focused. Start recording uses the sources chosen in Settings.';
+    note.textContent = 'Works while the AvaNevis window is active. Start recording uses your default sources.';
   }
 }
 

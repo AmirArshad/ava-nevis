@@ -82,7 +82,7 @@ test('a status without an action reads as a whole sentence about the engine', ()
   assert.equal(status('An earlier Parakeet runtime is installed. Use Repair in Settings to download the one this version of AvaNevis needs.', 'PARAKEET_ARTIFACT_INVALID'),
     'AvaNevis was updated, so Parakeet v3 needs a one-time repair. Select Repair.');
   assert.equal(status('Parakeet runtime was built for cp313.', 'PARAKEET_ARTIFACT_INVALID'), 'Parakeet v3 files are missing or damaged. Select Repair.');
-  assert.equal(status('Qwen3-ASR requires Windows 10/11 x64.', 'QWEN3_ASR_UNSUPPORTED_TARGET', 'qwen3-asr'), 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 instead.');
+  assert.equal(status('Qwen3-ASR requires Windows 10/11 x64.', 'QWEN3_ASR_UNSUPPORTED_TARGET', 'qwen3-asr'), 'Qwen3-ASR does not run on this device. Choose Parakeet v3 instead.');
 });
 
 test('the texts of a failed download in main are the texts that the page knows', () => {

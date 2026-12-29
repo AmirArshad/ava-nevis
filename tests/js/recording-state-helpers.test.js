@@ -112,10 +112,10 @@ test('getCaptureModeSources reports exactly the requested sources', () => {
 });
 
 test('getRecordingSourceStatusText names only the captured sources', () => {
-  assert.equal(getRecordingSourceStatusText('mic-and-desktop'), 'Recording mic + desktop audio\u2026');
-  assert.equal(getRecordingSourceStatusText('mic-only'), 'Recording mic only\u2026');
-  assert.equal(getRecordingSourceStatusText('desktop-only'), 'Recording desktop audio only\u2026');
-  assert.equal(getRecordingSourceStatusText(undefined), 'Recording mic + desktop audio\u2026');
+  assert.equal(getRecordingSourceStatusText('mic-and-desktop'), 'Recording');
+  assert.equal(getRecordingSourceStatusText('mic-only'), 'Recording mic only');
+  assert.equal(getRecordingSourceStatusText('desktop-only'), 'Recording desktop only');
+  assert.equal(getRecordingSourceStatusText(undefined), 'Recording');
 
   // A single-source recording must never advertise the source it never opened.
   assert.doesNotMatch(getRecordingSourceStatusText('desktop-only'), /mic/i);
@@ -124,33 +124,33 @@ test('getRecordingSourceStatusText names only the captured sources', () => {
   // Live mute states in dual- and single-source modes.
   assert.equal(
     getRecordingSourceStatusText('mic-and-desktop', { mic: true, desktop: false }),
-    'Recording desktop audio (mic muted)\u2026',
+    'Recording · Mic muted',
   );
   assert.equal(
     getRecordingSourceStatusText('mic-and-desktop', { mic: false, desktop: true }),
-    'Recording mic (desktop muted)\u2026',
+    'Recording · Desktop muted',
   );
   assert.equal(
     getRecordingSourceStatusText('mic-and-desktop', { mic: true, desktop: true }),
-    'Recording muted (silence)\u2026',
+    'Recording · Muted (silence)',
   );
   assert.equal(
     getRecordingSourceStatusText('mic-only', { mic: true, desktop: false }),
-    'Recording muted (silence)\u2026',
+    'Recording · Muted (silence)',
   );
   assert.equal(
     getRecordingSourceStatusText('desktop-only', { mic: false, desktop: true }),
-    'Recording muted (silence)\u2026',
+    'Recording · Muted (silence)',
   );
   assert.equal(
     getRecordingSourceStatusText('mic-and-desktop', { mic: true, desktop: false }, { desktopDegraded: true }),
-    'Recording muted (silence)\u2026',
+    'Recording · Muted (silence)',
   );
 });
 
 test('a lost microphone leaves a text without a source, which says when nothing is recorded, and a mute keeps its own text', () => {
   const lost = { micLost: true };
-  assert.equal(getRecordingSourceStatusText('mic-and-desktop', {}, lost), 'Recording\u2026', 'desktop audio goes on');
+  assert.equal(getRecordingSourceStatusText('mic-and-desktop', {}, lost), 'Recording', 'desktop audio goes on');
   assert.equal(isNoAudioRecorded('mic-and-desktop', {}, lost), false);
   for (const [mode, muted, options] of [
     ['mic-and-desktop', { desktop: true }, lost],
@@ -163,10 +163,10 @@ test('a lost microphone leaves a text without a source, which says when nothing 
     assert.equal(isNoAudioRecorded(mode, { ...muted, mic: true }, options), false, 'muted');
   }
   assert.equal(isNoAudioRecorded('desktop-only', {}, { ...lost, desktopDegraded: true }), false, 'it has no microphone');
-  assert.equal(getRecordingSourceStatusText('mic-and-desktop', { mic: true }, lost), 'Recording desktop audio (mic muted)\u2026');
-  assert.equal(getRecordingSourceStatusText('mic-only', { mic: true }, lost), 'Recording muted (silence)\u2026');
-  assert.equal(getRecordingSourceStatusText('desktop-only', {}, lost), 'Recording desktop audio only\u2026', 'it has no microphone');
-  assert.equal(getRecordingSourceStatusText('mic-and-desktop', {}, { desktopDegraded: true }), 'Recording mic only\u2026');
+  assert.equal(getRecordingSourceStatusText('mic-and-desktop', { mic: true }, lost), 'Recording · Mic muted');
+  assert.equal(getRecordingSourceStatusText('mic-only', { mic: true }, lost), 'Recording · Muted (silence)');
+  assert.equal(getRecordingSourceStatusText('desktop-only', {}, lost), 'Recording desktop only', 'it has no microphone');
+  assert.equal(getRecordingSourceStatusText('mic-and-desktop', {}, { desktopDegraded: true }), 'Recording mic only');
 });
 
 test('the level display of a lost source is not called live, and muted and unavailable keep their labels', () => {

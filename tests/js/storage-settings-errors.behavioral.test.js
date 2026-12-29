@@ -97,7 +97,7 @@ test('open data folder shows plain words for OS errors and rejected calls', asyn
 
 test('clearing transient caches keeps main plain sentences and wraps raw errors without hiding partial cleanup', async () => {
   for (const [code, error] of [
-    ['CACHE_CLEAR_BUSY', 'Cannot clear temporary caches while downloads, recordings, export, cache cleanup, or local AI jobs are active.'],
+    ['CACHE_CLEAR_BUSY', 'Cannot clear temporary files while downloads, recordings, export, another cleanup, or local AI jobs are active.'],
     ['CACHE_CLEAR_STOPPED', 'AvaNevis is quitting. The temporary files that are left can be cleared next time.'],
   ]) {
     const view = openStorage({ clearTransientCaches: async () => ({ success: false, code, error }) });
@@ -107,9 +107,9 @@ test('clearing transient caches keeps main plain sentences and wraps raw errors 
   }
 
   for (const [raw, sentence, details] of [
-    [RAW, 'Temporary caches could not be cleared. Refresh storage usage to see what is left, then try again.', REDACTED],
-    ['EBUSY: resource busy or locked, unlink', 'Temporary caches could not be completely cleared because a file is in use or access was denied. Close other programs that may use AvaNevis files, then try again.', 'EBUSY: resource busy or locked, unlink'],
-    ['ENOENT: no such file or directory', 'Temporary caches could not be cleared because a file was not found. Refresh storage usage, then try again.', 'ENOENT: no such file or directory'],
+    [RAW, 'Temporary files could not be cleared. Refresh storage usage to see what is left, then try again.', REDACTED],
+    ['EBUSY: resource busy or locked, unlink', 'Not all temporary files could be cleared because a file is in use or access was denied. Close other programs that may use AvaNevis files, then try again.', 'EBUSY: resource busy or locked, unlink'],
+    ['ENOENT: no such file or directory', 'Temporary files could not be cleared because a file was not found. Refresh storage usage, then try again.', 'ENOENT: no such file or directory'],
   ]) {
     const view = openStorage({ clearTransientCaches: async () => { throw fromMain('clear-transient-caches', raw); } });
     view.byId('storage-clear-caches-btn').click();
@@ -123,7 +123,7 @@ test('removing a retired Whisper cache keeps plain refusals, hides jail paths an
   const row = { id: 'models--Systran--faster-whisper-small', label: 'Whisper small', formattedBytes: '1 B' };
 
   for (const [code, error] of [
-    ['CACHE_CLEAR_BUSY', 'Cannot remove model files while downloads, recordings, export, cache cleanup, or local AI jobs are active.'],
+    ['CACHE_CLEAR_BUSY', 'Cannot remove model files while downloads, recordings, export, cleanup of temporary files, or local AI jobs are active.'],
     ['RETIRED_WHISPER_CACHE_UNKNOWN', 'This is not a retired Whisper model folder.'],
   ]) {
     const view = openStorage({ removeRetiredWhisperCache: async () => ({ success: false, code, error }) });

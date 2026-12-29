@@ -19,8 +19,8 @@ const STORAGE_OPEN_FOLDER_FAULTS = {
 };
 const STORAGE_CLEAR_CACHE_FAULTS = {
   full: 'The disk is full. Free some space, then try again.',
-  denied: 'Temporary caches could not be completely cleared because a file is in use or access was denied. Close other programs that may use AvaNevis files, then try again.',
-  missing: 'Temporary caches could not be cleared because a file was not found. Refresh storage usage, then try again.',
+  denied: 'Not all temporary files could be cleared because a file is in use or access was denied. Close other programs that may use AvaNevis files, then try again.',
+  missing: 'Temporary files could not be cleared because a file was not found. Refresh storage usage, then try again.',
 };
 const STORAGE_EXPORT_FAULTS = {
   full: 'No export file was written because the disk is full. Free some space, or choose another drive and try again.',
@@ -29,7 +29,7 @@ const STORAGE_EXPORT_FAULTS = {
 };
 /** Sentences main already sends in plain words, which stay as they are. */
 const STORAGE_CLEAR_CACHE_PLAIN_TEXTS = [
-  [/^Cannot clear temporary caches while /],
+  [/^Cannot clear temporary files while /],
   [/^AvaNevis is quitting\./],
 ];
 const STORAGE_WHISPER_CACHE_PLAIN_TEXTS = [
@@ -226,7 +226,7 @@ async function removeRetiredWhisperCacheRow(row, button) {
   const confirmed = confirm(
     `Remove ${row.label} (${row.formattedBytes})?\n\n`
     + `This deletes ${row.path || 'the model folder'} from the shared Hugging Face cache. `
-    + 'AvaNevis no longer uses it. If another app on this computer uses this Whisper model, it will need to download it again.\n\n'
+    + 'AvaNevis no longer uses it. If another app on this device uses this Whisper model, it will need to download it again.\n\n'
     + 'Recordings, transcripts, summaries, and other models are not affected.',
   );
   if (!confirmed) return;
@@ -380,11 +380,11 @@ function setupStorageAndZipExportSettings() {
     clearCachesBtn.addEventListener('click', async () => {
       if (!window.electronAPI || typeof window.electronAPI.clearTransientCaches !== 'function') return;
       const confirmed = confirm(
-        'Clear transient caches?\n\nThis removes leftover temporary download files. Any AI model download that was interrupted will start again from the beginning.\n\nRecordings, transcripts, summaries, chat history, and installed AI models will not be affected.',
+        'Clear temporary files?\n\nRemoves leftover download files. Interrupted model downloads start again from the beginning.\n\nRecordings, transcripts, summaries, chats, and installed models are not affected.',
       );
       if (!confirmed) return;
       clearCachesBtn.disabled = true;
-      setStorageActionStatus('Clearing transient caches…');
+      setStorageActionStatus('Clearing temporary files…');
       try {
         const result = await window.electronAPI.clearTransientCaches();
         if (result && result.success) {
@@ -394,22 +394,22 @@ function setupStorageAndZipExportSettings() {
           const count = Number(result.removedCount) || 0;
           setStorageActionStatus(
             count > 0
-              ? `Cleared ${count} cached item${count === 1 ? '' : 's'} (${freed} freed).`
-              : 'Transient caches are already clean.',
+              ? `Temporary files cleared (${freed} freed).`
+              : 'No temporary files to clear.',
           );
           await refreshStorageUsage();
         } else {
           showStorageFailure(result, {
             faults: STORAGE_CLEAR_CACHE_FAULTS,
             texts: STORAGE_CLEAR_CACHE_PLAIN_TEXTS,
-            fallback: 'Temporary caches could not be cleared. Refresh storage usage to see what is left, then try again.',
+            fallback: 'Temporary files could not be cleared. Refresh storage usage to see what is left, then try again.',
           });
         }
       } catch (error) {
         showStorageFailure(error, {
           faults: STORAGE_CLEAR_CACHE_FAULTS,
           texts: STORAGE_CLEAR_CACHE_PLAIN_TEXTS,
-          fallback: 'Temporary caches could not be cleared. Refresh storage usage to see what is left, then try again.',
+          fallback: 'Temporary files could not be cleared. Refresh storage usage to see what is left, then try again.',
         });
       } finally {
         clearCachesBtn.disabled = false;

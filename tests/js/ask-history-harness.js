@@ -25,7 +25,7 @@ const { createHistoryQaService, HISTORY_QA_CANCEL_CODE } = require('../../src/ma
 const ARCH = { linux: 'x64', win32: 'x64', darwin: 'arm64' };
 const MODEL_ID = 'qwen3.5-9b-q4-k-m';
 const STOPPED = 'Response generation was stopped.';
-const RECORDING_CHANGED = 'A recording used for this answer changed. Please ask again.';
+const RECORDING_CHANGED = 'A recording used for this answer changed. Ask again.';
 const SETUP_RUNNING = 'Local AI setup is in progress; please retry.';
 const EVIDENCE = Object.freeze({
   evidenceId: 'E1', meetingId: 'm1', meetingTitle: 'Launch Sync', meetingDate: '2026-11-18T10:00:00', excerpt: 'Beta launches December 4.',

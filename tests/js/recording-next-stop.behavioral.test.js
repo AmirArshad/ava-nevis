@@ -40,7 +40,7 @@ test('the line follows the engine that Start checks, in every state', () => {
     [{ parakeetEngineStatus: { status: 'repair-required' } }, ''],
     [{ parakeetEngineStatus: { status: 'not-installed' } }, ''],
     [{ parakeetEngineOperation: 'install' }, ''],
-    [{ parakeetEngineOperation: null, parakeetEngineStatus: { status: 'unsupported' } }, 'After you stop, the audio is saved on this computer. It is not transcribed.'],
+    [{ parakeetEngineOperation: null, parakeetEngineStatus: { status: 'unsupported' } }, 'After you stop, the audio is saved on this device. It is not transcribed.'],
     [{ parakeetEngineStatus: { status: 'ready' }, transcriptionEnginePreferences: QWEN, qwenEngineStatus: qwenModel({ ready: true }) },
       ''],
     [{ qwenEngineStatus: qwenModel({ ready: false }) }, ''],

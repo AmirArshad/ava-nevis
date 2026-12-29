@@ -551,7 +551,7 @@ test('buildUpdateViewModel keeps version text, progress text and the auto-downlo
   assert.equal(progressText({ transferred: 2048 }), '2 KB');
   assert.equal(progressText(null), '');
   const hint = (mode, manualPackageKind = null) => view({ mode, manualPackageKind, autoDownload: true }).settings.autoDownload;
-  assert.match(hint('in-app').hint, /^When off, AvaNevis checks for new releases/);
+  assert.match(hint('in-app').hint, /^When off, you choose when to download\.$/);
   assert.deepEqual([hint('in-app').checked, hint('in-app').disabled], [true, false]);
   assert.match(hint('manual-package', 'dmg').hint, /Download the latest \.dmg/);
   assert.match(hint('manual-package', 'deb').hint, /through your package manager/);

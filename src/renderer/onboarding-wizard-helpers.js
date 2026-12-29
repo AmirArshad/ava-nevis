@@ -52,13 +52,13 @@
       id: 'languages',
       shortLabel: 'Languages',
       title: 'Which languages do you record in?',
-      description: 'Pick every language you expect to record. You can skip this or change it anytime in Settings.',
+      description: 'Pick every language you expect to record. You can change this in Settings.',
     }),
     cuda: Object.freeze({
       id: 'cuda',
       shortLabel: 'GPU & CUDA',
       title: 'Check NVIDIA GPU & CUDA setup',
-      description: 'Check the NVIDIA GPU and driver for optional GPU features.',
+      description: 'Needed only for optional GPU features.',
     }),
     transcription: Object.freeze({
       id: 'transcription',
@@ -70,13 +70,13 @@
       id: 'settings',
       shortLabel: 'Audio',
       title: 'Check your audio',
-      description: 'Pick your microphone, test it, and choose what to record.',
+      description: '',
     }),
     addons: Object.freeze({
       id: 'addons',
       shortLabel: 'Add-ons',
       title: 'Optional add-ons',
-      description: 'Set up Speaker Identification (to tell speakers apart in transcripts) or Summaries & Chat on this device. Nothing downloads unless you start it.',
+      description: 'Both run on this device. Nothing downloads unless you start it.',
     }),
     finish: Object.freeze({
       id: 'finish',

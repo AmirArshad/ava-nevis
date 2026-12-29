@@ -141,7 +141,7 @@
       <div class="loading-content">
         <div class="loading-spinner"></div>
         <h2 class="loading-title">AvaNevis</h2>
-        <p class="loading-message" id="loading-message">Initializing…</p>
+        <p class="loading-message" id="loading-message">Starting…</p>
       </div>
     </div>
 
@@ -170,7 +170,7 @@
               <div class="ai-addon-field">
                 <label for="import-audio-tag">Recording tag (optional)</label>
                 <select id="import-audio-tag" class="device-select">
-                  <option value="">None (untagged)</option>
+                  <option value="">None</option>
                 </select>
               </div>
               <details id="import-audio-language-details" class="import-audio-language-details">
@@ -185,7 +185,7 @@
                     <label for="import-audio-language" class="sr-only">Language (optional)</label>
                     <select id="import-audio-language" class="device-select" aria-describedby="import-audio-engine-note"></select>
                   </div>
-                  <p id="import-audio-engine-note" class="setting-description">Auto-detect finds the spoken language on its own. Pick the spoken language if you know it.</p>
+                  <p id="import-audio-engine-note" class="setting-description">Pick the spoken language if you know it.</p>
                 </div>
               </details>
               <p id="import-audio-guidance" class="setting-description" aria-live="polite"></p>
@@ -211,7 +211,7 @@
         <div class="modal-header"><h2 id="summary-language-title">Prepare summary</h2></div>
         <form id="summary-language-form" class="modal-form">
           <div class="modal-body">
-            <p id="summary-language-description" class="setting-description">Check the model, summary language and format for <strong id="summary-language-recording" dir="auto"></strong>.</p>
+            <p id="summary-language-description" class="setting-description">For <strong id="summary-language-recording" dir="auto"></strong></p>
             <div class="ai-addon-field" id="summary-model-field">
               <div class="summary-model-field-header">
                 <label for="summary-model-select">Model</label>
@@ -248,10 +248,10 @@
 
     <div id="transcript-export-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="transcript-export-title" aria-describedby="transcript-export-description">
       <div class="modal-content transcript-export-modal-content">
-        <div class="modal-header"><h2 id="transcript-export-title" tabindex="-1">Save transcript as</h2></div>
+        <div class="modal-header"><h2 id="transcript-export-title" tabindex="-1">Export transcript</h2></div>
         <form id="transcript-export-form" class="modal-form">
           <div class="modal-body">
-            <p id="transcript-export-description" class="setting-description">Choose a file format for <strong id="transcript-export-meeting-name"></strong>.</p>
+            <p id="transcript-export-description" class="setting-description">For <strong id="transcript-export-meeting-name"></strong></p>
             <fieldset class="transcript-export-formats" aria-labelledby="transcript-export-title">
               <legend class="sr-only">Transcript export format</legend>
               <div id="transcript-export-options" class="transcript-export-options" role="radiogroup" aria-label="Export format"></div>
@@ -263,7 +263,7 @@
               </label>
               <label id="transcript-export-include-speakers-row" class="transcript-export-checkbox">
                 <input type="checkbox" id="transcript-export-include-speakers" checked>
-                <span>Include speaker labels when available</span>
+                <span>Include speaker labels</span>
               </label>
               <label id="transcript-export-vtt-voice-row" class="transcript-export-checkbox" hidden>
                 <input type="checkbox" id="transcript-export-use-voice-tags">
@@ -289,10 +289,10 @@
         <div class="modal-header"><h2 id="data-export-zip-title" tabindex="-1">Export data as ZIP</h2></div>
         <div class="modal-body">
           <div class="data-export-warning-box" role="alert">
-            <p id="data-export-zip-warning">This archive contains unencrypted audio recordings, transcripts, summaries, and chat history. Store it securely and do not share it publicly.</p>
+            <p id="data-export-zip-warning">The ZIP is not encrypted. Store it securely and do not share it publicly.</p>
           </div>
           <p class="setting-description data-export-scope-note">
-            <strong>Included:</strong> recordings, transcripts, summaries, speaker sidecars, chat history, and portable settings.
+            <strong>Included:</strong> recordings, transcripts, summaries, speaker data, chat history, and portable settings.
             <br />
             <strong>Excluded:</strong> AI models and runtimes, the search index, and stored credentials.
           </p>
@@ -307,7 +307,7 @@
         <div class="modal-actions">
           <button type="button" id="data-export-zip-cancel-btn" class="btn btn-secondary">Cancel</button>
           <button type="button" id="data-export-zip-cancel-export-btn" class="btn btn-secondary" hidden>Cancel export</button>
-          <button type="button" id="data-export-zip-confirm-btn" class="btn btn-primary">Continue to Export&hellip;</button>
+          <button type="button" id="data-export-zip-confirm-btn" class="btn btn-primary">Export&hellip;</button>
         </div>
       </div>
     </div>
@@ -320,7 +320,7 @@
         </div>
         <div class="modal-body">
           <p id="parakeet-pre-record-description" class="setting-description">
-            Record audio now and transcribe it later in History after setting up transcription. Nothing downloads automatically.
+            You can record audio now and transcribe it later in History. Nothing downloads automatically.
           </p>
         </div>
         <div class="modal-actions">
@@ -345,7 +345,7 @@
         </div>
         <div class="modal-actions">
           <button type="button" id="recording-recovery-later-btn" class="btn btn-secondary">Later</button>
-          <button type="button" id="recording-recovery-now-btn" class="btn btn-primary">Recover Now</button>
+          <button type="button" id="recording-recovery-now-btn" class="btn btn-primary">Recover now</button>
         </div>
       </div>
     </div>
@@ -553,7 +553,7 @@
                 <div class="onboarding-card-header">
                   <div>
                     <h3>Summaries &amp; Chat</h3>
-                    <p class="onboarding-card-subtitle">Writes summaries of recordings and answers questions about them on this device.</p>
+                    <p class="onboarding-card-subtitle">Summarizes recordings and answers questions on this device.</p>
                   </div>
                   <span id="onboarding-summary-badge" class="setting-badge">Optional</span>
                 </div>
@@ -563,7 +563,6 @@
                   <div class="ai-addon-field"><label for="onboarding-summary-model-picker">Model</label><select id="onboarding-summary-model-picker" class="device-select"></select></div>
                   <div class="ai-addon-field"><label for="onboarding-summary-language">Summary language</label><select id="onboarding-summary-language" class="device-select"></select></div>
                 </div>
-                <p class="setting-description">Write each summary in the recording’s language, or pick one language for all summaries.</p>
                 <p class="setting-description" role="status"><span id="onboarding-summary-recommended" class="onboarding-pill is-accent" hidden>Recommended</span> <span id="onboarding-summary-model-facts"></span></p>
                 <p id="onboarding-model-language-note" class="setting-description" role="status"></p>
                 <div id="onboarding-summary-action-row" class="onboarding-model-action">
@@ -909,7 +908,7 @@
           </div>
 
           <div id="update-popover-busy-notice" class="update-notice update-notice-amber" role="status" hidden>
-            <p>Recording in progress — restart once recording stops.</p>
+            <p>Restart after the recording stops.</p>
           </div>
 
           <div
@@ -995,7 +994,7 @@
             </div>
 
             <div class="setup-item setup-item-desktop">
-              <label for="desktop-select">Desktop Audio</label>
+              <label for="desktop-select">Desktop audio</label>
               <select id="desktop-select" class="device-select">
                 <option value="">Loading&hellip;</option>
               </select>
@@ -1003,7 +1002,7 @@
 
             <div class="setup-item small-select" id="transcription-language-setup">
               <label for="language-select">Language</label>
-              <select id="language-select" class="device-select" title="Parakeet v3 finds the spoken language by itself.">
+              <select id="language-select" class="device-select" title="Parakeet v3 detects the language automatically.">
                 <option value="auto">Auto-detect</option>
               </select>
             </div>
@@ -1011,7 +1010,7 @@
             <button
               id="refresh-devices"
               class="btn-icon-only"
-              title="Refresh Devices"
+              title="Refresh devices"
               aria-label="Refresh audio devices"
             >
               <svg
@@ -1051,7 +1050,7 @@
             >
               <div class="diarization-setup-prompt-copy">
                 <h3 id="parakeet-setup-banner-title">Transcription isn’t set up</h3>
-                <p id="parakeet-setup-banner-message">Set up a model in Settings &gt; Transcription to transcribe recordings. You can record audio without transcription.</p>
+                <p id="parakeet-setup-banner-message">Set up a model in Settings &gt; Transcription. You can still record audio.</p>
               </div>
               <div class="diarization-setup-prompt-controls">
                 <div class="ai-addon-actions">
@@ -1080,7 +1079,7 @@
                 </span>
                 <span class="gpu-cta-text">
                   <strong id="ai-addon-cta-title">Set up local AI add-ons</strong>
-                  <span class="gpu-cta-sub" id="ai-addon-cta-sub">Optional local speaker labels, summaries, and Chat</span>
+                  <span class="gpu-cta-sub" id="ai-addon-cta-sub">Optional speaker labels, summaries, and Chat</span>
                 </span>
                 <span class="gpu-cta-arrow" aria-hidden="true">→</span>
               </button>
@@ -1102,7 +1101,7 @@
             >
               <div class="diarization-setup-prompt-copy">
                 <h3 id="diarization-setup-prompt-title">Label speakers automatically</h3>
-                <p id="diarization-setup-prompt-message" data-speakrs-static>Set up Speaker Identification to label speakers in new transcripts.</p>
+                <p id="diarization-setup-prompt-message" data-speakrs-static>Adds speaker labels to new transcripts.</p>
               </div>
               <div class="diarization-setup-prompt-controls">
                 <div class="ai-addon-actions">
@@ -1164,7 +1163,7 @@
                   <div class="record-split-control">
                     <button id="record-btn" class="record-button idle">
                       <span class="button-icon">▶</span>
-                      <span class="button-text">Start Recording</span>
+                      <span class="button-text">Start recording</span>
                     </button>
                     <button id="record-mode-toggle" class="record-mode-toggle" type="button"
                       aria-label="Choose recording source" aria-haspopup="menu"
@@ -1270,7 +1269,7 @@
               >
                 <span id="resume-pending-banner-text" class="resume-pending-banner-text"></span>
                 <button type="button" id="resume-pending-btn" class="btn btn-small btn-primary">
-                  Resume pending transcriptions
+                  Resume
                 </button>
               </div>
               <div class="activity-header">
@@ -1432,7 +1431,7 @@
                     <div class="meeting-heading-copy">
                       <div class="meeting-title-line">
                         <div class="meeting-title-row" id="meeting-title-row">
-                          <h2 id="meeting-title" dir="auto">Recording Details</h2>
+                          <h2 id="meeting-title" dir="auto">Recording details</h2>
                           <button
                             type="button"
                             id="meeting-title-edit"
@@ -1568,7 +1567,7 @@
                       </section>
                       <button id="copy-transcript-btn" class="btn btn-small" type="button" data-history-copy="transcript">Copy</button>
                       <button id="copy-summary-btn" class="btn btn-small" type="button" data-history-copy="summary" disabled hidden>Copy</button>
-                      <button type="button" id="ask-meeting-in-chat-btn" class="btn btn-small" title="Ask questions about this recording in Chat">Ask in Chat</button>
+                      <button type="button" id="ask-meeting-in-chat-btn" class="btn btn-small">Ask in Chat</button>
                       <button type="button" id="recording-menu-btn" class="btn btn-small recording-menu-btn" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded="false" aria-controls="recording-menu">⋯</button>
                       <div id="recording-menu" class="recording-menu" role="menu" aria-label="More actions" popover="manual">
                         <button type="button" id="recording-menu-rename" role="menuitem" tabindex="-1">Rename</button>
@@ -1632,7 +1631,7 @@
                         class="meeting-summary markdown-body"
                         id="meeting-summary"
                       >
-                        <p class="placeholder">No summary generated yet</p>
+                        <p class="placeholder">No summary yet</p>
                       </div>
                     </section>
                   </div>
@@ -1643,7 +1642,7 @@
 
           <!-- Chat Tab -->
           <section class="tab-pane chat-workspace" id="chat-tab" role="tabpanel" aria-label="Chat">
-            <aside class="chat-sidebar" id="chat-sidebar" aria-label="Chat threads">
+            <aside class="chat-sidebar" id="chat-sidebar" aria-label="Chats">
               <div class="chat-sidebar-header">
                 <button
                   type="button"
@@ -1660,8 +1659,8 @@
                   type="button"
                   id="chat-sidebar-toggle"
                   class="btn-icon-only chat-sidebar-toggle"
-                  title="Collapse threads sidebar"
-                  aria-label="Collapse threads sidebar"
+                  title="Hide chats"
+                  aria-label="Hide chats"
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="3" y="3" width="18" height="18" rx="2"/>
@@ -1680,11 +1679,11 @@
                   type="search"
                   id="chat-thread-search"
                   placeholder="Filter chats…"
-                  aria-label="Filter chat threads"
+                  aria-label="Filter chats"
                 />
               </div>
               <div class="chat-thread-list" id="chat-thread-list" role="list">
-                <p class="placeholder">No conversations yet</p>
+                <p class="placeholder">No chats yet</p>
               </div>
             </aside>
 
@@ -1697,8 +1696,8 @@
                     type="button"
                     id="chat-sidebar-open-btn"
                     class="btn-icon-only chat-sidebar-open-btn"
-                    title="Show threads sidebar"
-                    aria-label="Show threads sidebar"
+                    title="Show chats"
+                    aria-label="Show chats"
                   >
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                       <rect x="3" y="3" width="18" height="18" rx="2"/>
@@ -1733,7 +1732,7 @@
                     <div class="chat-onboarding-copy">
                       <h3 id="chat-onboarding-title">Set up Summaries &amp; Chat</h3>
                       <p id="chat-onboarding-reason">
-                        Chat needs a Summaries &amp; Chat model on this device. Choose and download one in Settings &gt; AI Add-ons. You can still search transcripts in History.
+                        Chat needs a Summaries &amp; Chat model on this device. You can still search transcripts in History.
                       </p>
                     </div>
                     <div class="chat-onboarding-actions" id="chat-onboarding-actions">
@@ -1762,7 +1761,7 @@
                     <p class="chat-empty-kicker" id="chat-empty-kicker">On this device · Linked to timestamps</p>
                     <h3 id="chat-empty-heading">Ask about your recordings</h3>
                     <p class="chat-empty-subtitle" id="chat-empty-subtitle">
-                      Chat answers in the language you write in, using your saved transcripts and timestamp links. Everything runs on this device.
+                      Chat answers in the language you write in, from your saved transcripts.
                     </p>
                     <div class="chat-starter-grid" id="chat-starter-prompts"></div>
                   </div>
@@ -1785,7 +1784,7 @@
                       <button type="button" id="chat-scope-none-btn" class="btn btn-small">No recordings (General chat)</button>
                     </div>
                     <p id="chat-scope-none-note" class="chat-scope-none-note" hidden>
-                      No recordings will be searched. Answers won’t link to your transcripts.
+                      Answers won’t search or link to your recordings.
                     </p>
                     <div id="chat-scope-selected-panel" class="chat-scope-selected-panel" hidden>
                       <input
@@ -1893,7 +1892,7 @@
                     <span class="setting-badge enabled" id="transcription-active-engine-badge">Using Parakeet v3</span>
                   </div>
                   <p class="setting-description" id="transcription-section-description">
-                    Choose how new recordings and imported audio are turned into text.
+                    For new recordings and imported audio.
                   </p>
 
                   <div class="transcription-engine-switcher" role="tablist" aria-label="Transcription engines">
@@ -1912,7 +1911,7 @@
                          role="tabpanel" aria-labelledby="settings-parakeet-tab">
                       <div class="transcription-panel-head">
                         <p class="setting-description" id="parakeet-engine-description">
-                          Parakeet v3 transcribes audio on this device. It knows 25 European languages and finds the spoken one by itself.
+                          25 European languages, detected automatically. Runs on this device.
                         </p>
                         <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
                       </div>
@@ -1954,7 +1953,7 @@
                         <button type="button" id="parakeet-use-btn" class="btn btn-primary btn-small" hidden>Use Parakeet v3</button>
                         <button type="button" id="parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Download model</button>
                         <button type="button" id="parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
-                        <button type="button" id="parakeet-recheck-btn" class="btn btn-secondary btn-small" hidden>Recheck</button>
+                        <button type="button" id="parakeet-recheck-btn" class="btn btn-secondary btn-small" hidden>Re-check</button>
                         <button type="button" id="parakeet-validate-btn" class="btn btn-secondary btn-small" hidden>Check setup</button>
                         <button type="button" id="parakeet-repair-btn" class="btn btn-secondary btn-small" hidden>Repair</button>
                         <button type="button" id="parakeet-remove-btn" class="btn btn-danger btn-small" hidden>Remove</button>
@@ -1977,7 +1976,7 @@
 
                   <div class="transcription-shared-defaults">
                     <h4>Your languages</h4>
-                    <p class="setting-description">Picked languages appear first in every language list. Pick one to start Record with it, or several to start with Auto-detect.</p>
+                    <p class="setting-description">Shown first in every language list. Pick one to start Record with it, or several to start with Auto-detect.</p>
                     <div class="language-status" id="settings-languages-closed"><span class="setting-description" id="settings-picked-languages"></span><button type="button" class="btn btn-secondary btn-small" id="settings-languages-toggle" aria-expanded="false" aria-controls="settings-language-picker">Choose languages</button></div>
                     <div id="settings-language-picker" class="language-picker" hidden>
                       <div class="language-chips"></div>
@@ -1991,7 +1990,7 @@
                       <select id="settings-default-language" class="device-select" aria-describedby="settings-default-language-hint">
                         <option value="auto">Auto-detect</option>
                       </select>
-                      <p class="setting-description" id="settings-default-language-hint">Parakeet v3 finds the spoken language by itself. Record uses the same choice.</p>
+                      <p class="setting-description" id="settings-default-language-hint">Used on the Record page. Parakeet v3 detects the language automatically.</p>
                     </div>
 
                     <details id="qwen-vocabulary-field" hidden>
@@ -2021,20 +2020,17 @@
                   <div class="setting-header">
                     <h3>Recording &amp; Export</h3>
                   </div>
-                  <p class="setting-description">
-                    Choose your default recording source and transcript export preferences.
-                  </p>
                   <div class="settings-inline-grid">
                     <div class="ai-addon-field">
-                      <label for="settings-default-capture-mode">Default capture mode</label>
+                      <label for="settings-default-capture-mode">What to record</label>
                       <select id="settings-default-capture-mode" class="device-select">
-                        <option value="mic-and-desktop">Mic + Desktop audio</option>
+                        <option value="mic-and-desktop">Mic and desktop audio</option>
                         <option value="mic-only">Microphone only</option>
                         <option value="desktop-only">Desktop audio only</option>
                       </select>
                     </div>
                     <div class="ai-addon-field">
-                      <label for="settings-default-export-format">Default transcript export format</label>
+                      <label for="settings-default-export-format">Default export format</label>
                       <select id="settings-default-export-format" class="device-select">
                         <option value="md">Markdown (.md)</option>
                         <option value="txt">Plain Text (.txt)</option>
@@ -2047,11 +2043,11 @@
                   <div class="settings-checkbox-group">
                     <label class="transcript-export-checkbox">
                       <input type="checkbox" id="settings-export-include-timestamps" checked />
-                      <span>Include timestamps by default</span>
+                      <span>Include timestamps</span>
                     </label>
                     <label class="transcript-export-checkbox">
                       <input type="checkbox" id="settings-export-include-speakers" checked />
-                      <span>Include speaker labels by default</span>
+                      <span>Include speaker labels</span>
                     </label>
                   </div>
                 </div>
@@ -2139,7 +2135,7 @@
                   </div>
 
                   <p class="setting-description">
-                    These optional features run on this device. Setting up an add-on downloads its model files. Removing it deletes those files.
+                    Optional features that run on this device. Setup downloads model files. Removing an add-on deletes them.
                   </p>
                   <div class="ai-addon-actions" id="ai-addon-retry-row" hidden>
                     <button id="retry-ai-addon-status-btn" class="btn btn-small" type="button">Retry</button>
@@ -2239,12 +2235,12 @@
                       <div class="ai-addon-card-header">
                         <div>
                           <h4>Summaries &amp; Chat</h4>
-                          <p>Write summaries of recordings and ask questions about them on this device.</p>
+                          <p>Summarize recordings and ask questions on this device.</p>
                         </div>
                         <span class="setting-badge" id="summary-status-badge">Checking&hellip;</span>
                       </div>
                       <p class="ai-addon-clarity setting-description" id="summary-setup-clarity">You can cancel or retry a download without affecting saved recordings or installed models.</p>
-                      <p class="setting-description" id="summary-ai-note">AI writes summaries and Chat answers. Any model can make mistakes, and quality varies by language. Check important details against the recording.</p>
+                      <p class="setting-description" id="summary-ai-note">Any model can make mistakes, and quality varies by language. Check important details against the recording.</p>
                       <div class="ai-addon-field compact">
                         <label for="summary-profile-select">Summary style</label>
                         <select id="summary-profile-select" class="device-select" disabled>
@@ -2258,7 +2254,7 @@
                       <div class="ai-addon-field">
                         <label for="settings-summary-language">Summary language</label>
                         <select id="settings-summary-language" class="device-select"></select>
-                        <p class="setting-description">Summaries use the recording’s language unless you pick one here. You can still change it before each summary.</p>
+                        <p class="setting-description">You can still change it before each summary.</p>
                       </div>
                       <div id="summary-model-library" aria-live="polite"></div>
                       <div class="ai-addon-footprint" id="summary-footprint" aria-live="polite"></div>
@@ -2294,7 +2290,7 @@
                     <button type="button" id="storage-refresh-btn" class="btn btn-secondary btn-small">Refresh</button>
                   </div>
                   <p class="setting-description">
-                    All recordings, transcripts, chat threads, and local AI models are stored on this device.
+                    All of this is stored on this device.
                   </p>
                   <div class="gpu-info storage-usage-list" id="storage-usage-list">
                     <div class="info-row">
@@ -2314,7 +2310,7 @@
                       <span class="info-value" data-storage-category="aiModels">Calculating&hellip;</span>
                     </div>
                     <div class="info-row">
-                      <span class="info-label">Transient caches</span>
+                      <span class="info-label">Temporary files</span>
                       <span class="info-value" data-storage-category="transientCaches">Calculating&hellip;</span>
                     </div>
                     <div class="info-row storage-usage-total-row">
@@ -2325,7 +2321,7 @@
                   <div class="storage-retired-whisper" id="storage-retired-whisper" hidden>
                     <h4 class="storage-retired-whisper-title">Old Whisper models</h4>
                     <p class="setting-description">
-                      Earlier versions of AvaNevis could download these Whisper models into the shared Hugging Face cache on this computer. AvaNevis no longer uses them. Other apps can use the same folders, so they are removed only when you choose Remove. They are not counted in the total above.
+                      Left by earlier versions of AvaNevis in the shared Hugging Face cache on this computer. AvaNevis no longer uses them, but other apps may, so they are removed only when you choose Remove. Not counted in the total above.
                     </p>
                     <div class="gpu-info storage-usage-list" id="storage-retired-whisper-list"></div>
                   </div>
@@ -2333,7 +2329,7 @@
                   <div class="storage-actions">
                     <button type="button" id="storage-open-folder-btn" class="btn btn-secondary btn-small">Open data folder</button>
                     <button type="button" id="storage-export-zip-btn" class="btn btn-primary btn-small">Export data as ZIP&hellip;</button>
-                    <button type="button" id="storage-clear-caches-btn" class="btn btn-secondary btn-small">Clear transient caches</button>
+                    <button type="button" id="storage-clear-caches-btn" class="btn btn-secondary btn-small">Clear temporary files</button>
                   </div>
                 </div>
 
@@ -2342,7 +2338,7 @@
                   <div class="setting-header">
                     <h3>Keyboard Shortcuts</h3>
                   </div>
-                  <p class="setting-description" id="keyboard-shortcuts-note">Works while AvaNevis is focused. Start recording uses the sources chosen in Settings.</p>
+                  <p class="setting-description" id="keyboard-shortcuts-note">Works while the AvaNevis window is active. Start recording uses your default sources.</p>
                   <div class="gpu-info keyboard-shortcuts-table" id="keyboard-shortcuts-table" role="table" aria-label="Keyboard shortcuts">
                     <div class="info-row" role="row">
                       <span class="info-label" role="cell">Record</span>
@@ -2419,7 +2415,7 @@
                   </div>
 
                   <p id="update-settings-busy-notice" class="update-settings-notice update-notice-amber" role="status" hidden>
-                    Recording in progress — restart once recording stops.
+                    Restart after the recording stops.
                   </p>
                   <p id="update-settings-error" class="update-settings-notice update-notice-crimson" role="alert" hidden></p>
 
@@ -2434,9 +2430,9 @@
 
                   <div class="update-settings-toggle-row" id="update-settings-auto-download-row">
                     <div class="update-settings-toggle-copy">
-                      <span class="update-settings-toggle-title">Automatically download updates in the background</span>
+                      <span class="update-settings-toggle-title">Download updates automatically</span>
                       <p class="setting-description update-settings-toggle-desc" id="auto-download-updates-hint">
-                        When off, AvaNevis checks for new releases and waits for you to start the download.
+                        When off, you choose when to download.
                       </p>
                     </div>
                     <label class="transcription-engine-toggle" for="auto-download-updates-toggle">
@@ -2444,7 +2440,7 @@
                         type="checkbox"
                         id="auto-download-updates-toggle"
                         role="switch"
-                        aria-label="Automatically download updates in the background"
+                        aria-label="Download updates automatically"
                         aria-describedby="auto-download-updates-hint"
                       />
                       <span class="transcription-engine-toggle-track" aria-hidden="true"><span></span></span>

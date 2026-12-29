@@ -16,11 +16,11 @@ test('a saved recording names its length and what happens to its transcript', ()
   for (const [saved, expected] of [
     [{ durationSeconds: 2530, transcript: { state: 'waiting', request: PARAKEET } }, 'Recording saved · 42:10 · Waiting to be transcribed with Parakeet v3.'],
     [{ durationSeconds: 2530, transcript: { state: 'waiting', request: { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' } } }, 'Recording saved · 42:10 · Waiting to be transcribed with Qwen3-ASR 1.7B.'],
-    [{ durationSeconds: 2530, transcript: { state: 'audio-only' } }, 'Recording saved · 42:10 · Audio only. It is not transcribed.'],
+    [{ durationSeconds: 2530, transcript: { state: 'audio-only' } }, 'Recording saved · 42:10 · Audio only, not transcribed.'],
     [{ durationSeconds: 2530, transcript: { state: 'not-queued' } }, 'Recording saved · 42:10 · Transcription did not start.'],
     [{ endedEarly: true, endReason: 'DESKTOP_ONLY_SOURCE_LOST', durationSeconds: 1082, transcript: { state: 'waiting', request: PARAKEET } },
       'Recording ended early and was saved · 18:02 · Desktop audio was lost. · Waiting to be transcribed with Parakeet v3.'],
-    [{ hasErrors: true, durationSeconds: 5, transcript: { state: 'audio-only' } }, 'Recording saved with errors · 00:05 · Audio only. It is not transcribed.'],
+    [{ hasErrors: true, durationSeconds: 5, transcript: { state: 'audio-only' } }, 'Recording saved with errors · 00:05 · Audio only, not transcribed.'],
   ]) assert.equal(line(saved), expected);
 });
 
@@ -76,7 +76,7 @@ test('before a start, the line says why there will be no transcript, by the read
     [{ status: 'device-unavailable', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
     [{ status: 'error', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
     // Nothing on this device can transcribe, so only audio can be recorded.
-    [{ status: 'unsupported', engineLabel: 'Parakeet v3' }, 'After you stop, the audio is saved on this computer. It is not transcribed.'],
+    [{ status: 'unsupported', engineLabel: 'Parakeet v3' }, 'After you stop, the audio is saved on this device. It is not transcribed.'],
     [{ status: 'unsupported', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }, `${NO_TRANSCRIPT} Switch to Qwen3-ASR 0.6B in Settings to transcribe it.`],
   ]) assert.equal(describeNextStop(status), expected);
   // An engine that this build leaves out cannot be set up.

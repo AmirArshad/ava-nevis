@@ -345,7 +345,7 @@ test('buildExportFormatOptions sets format availability, notices, and canRetrans
     format: 'json',
     label: 'Structured JSON',
     extLabel: '.json',
-    description: 'Recording details, speaker-resolved transcript, timings, and summary data.',
+    description: 'Recording details, transcript with speaker names, timings, and summary.',
     available: true,
     disabledReason: '',
   });

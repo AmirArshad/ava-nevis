@@ -1039,7 +1039,7 @@ function evaluateWindowsSystemCudaBackends({
     status: 'ready',
     code: 'READY',
     label: 'Recording',
-    reason: 'Ready on this PC.',
+    reason: 'Ready on this device.',
     guidance: '',
     binDirs: [],
   };

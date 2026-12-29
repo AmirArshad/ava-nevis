@@ -49,7 +49,7 @@ test('record button never says Transcribing', () => {
   assert.equal(getRecordButtonLabel('recording'), 'Stop');
   assert.equal(getRecordButtonLabel('stopping'), 'Saving…');
   assert.equal(getRecordButtonLabel('stopping', 'Encoding audio…'), 'Encoding audio…');
-  assert.equal(getRecordButtonLabel('idle'), 'Start Recording');
+  assert.equal(getRecordButtonLabel('idle'), 'Start recording');
   assert.notEqual(getRecordButtonLabel('stopping'), 'Transcribing…');
 });
 
@@ -88,9 +88,9 @@ test('resume banner is explicit and hidden when empty', () => {
   });
   const one = buildResumePendingBannerView(1);
   assert.equal(one.visible, true);
-  assert.match(one.buttonLabel, /Resume 1 pending transcription/);
+  assert.match(one.buttonLabel, /^Resume$/);
   const many = buildResumePendingBannerView(3);
-  assert.match(many.buttonLabel, /Resume 3 pending transcriptions/);
+  assert.match(many.buttonLabel, /^Resume all$/);
 });
 
 test('resumable pending excludes busy queue jobs and never counts failed', () => {
@@ -279,8 +279,7 @@ test('CPU pacing helpers surface calm, honest progress without alarming non-GPU 
   assert.match(withTiming, /Transcribing on CPU · 42%/);
   assert.match(withTiming, /Elapsed 1m/);
   assert.match(withTiming, /~1m 23s left/);
-  assert.match(withTiming, /runs locally, longer recordings take a few minutes/i);
-  assert.match(withTiming, /keep using AvaNevis or start another recording/i);
+  assert.match(withTiming, /— You can keep using AvaNevis\.$/);
   assert.doesNotMatch(withTiming, /warning|error|missing gpu|slow gpu/i);
 
   const withoutTiming = buildActivityPacingDetail(

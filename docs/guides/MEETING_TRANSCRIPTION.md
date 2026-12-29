@@ -52,7 +52,7 @@ That Opus/WAV preference matters when Opus compression failed but left behind a 
 
 If the app or recorder process dies mid-recording, durable `{stem}.capture/` track spools may remain on disk. On the next launch AvaNevis discovers those sessions asynchronously (after the first window paints) and offers:
 
-- **Recover Now** — finalize the capture into recording audio, then run the normal scan/import path so the recording appears in History
+- **Recover now** — finalize the capture into recording audio, then run the normal scan/import path so the recording appears in History
 - **Later** — dismiss the prompt; a banner keeps the deferred count/disk estimate visible; recovery remains available next launch
 
 From v2.10, recovered recordings retain their captured engine/model/language

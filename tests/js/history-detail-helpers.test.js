@@ -128,7 +128,7 @@ test('setup messages explain graceful degradation paths', () => {
   );
   assert.match(
     getDiarizationSetupMessage({ status: 'notConfigured' }),
-    /Set up Speaker Identification to label speakers/,
+    /Adds speaker labels to new transcripts/,
   );
   const runtimeFailure = getDiarizationSetupMessage({
     status: 'error',
@@ -671,7 +671,7 @@ test('getDiarizationSetupMessage includes platform-aware notConfigured and error
     { status: 'notConfigured', storage: { downloadFacts: factsOf(31855000) } },
     { platform: 'win32', isStoreBuild: false },
   );
-  assert.match(winNotConfigured, /^Set up Speaker Identification to label speakers in new transcripts\./);
+  assert.match(winNotConfigured, /^Adds speaker labels to new transcripts\./);
   assert.doesNotMatch(winNotConfigured, /token-free/i);
   assert.match(winNotConfigured, / 31\.9 MB \(31,855,000 bytes\) · NVIDIA GPU/);
   assert.match(winNotConfigured, /no CUDA Toolkit required/);
@@ -714,7 +714,7 @@ test('buildHomeAiAddonPrompt includes prerequisite and download size for Speakrs
   assert.equal(prompt.feature, 'diarization');
   assert.equal(prompt.engine, 'speakrs');
   assert.equal(prompt.title, 'Label speakers automatically');
-  assert.match(prompt.message, /^Set up Speaker Identification to label speakers in new transcripts\./);
+  assert.match(prompt.message, /^Adds speaker labels to new transcripts\./);
   assert.match(prompt.message, / 31\.9 MB \(31,855,000 bytes\) · NVIDIA GPU/);
   assert.doesNotMatch(prompt.message, /no account needed/i);
   assert.match(prompt.message, /NVIDIA GPU and driver/i);

@@ -302,7 +302,7 @@
         const detailSentence = detailSummary
           ? ` ${detailSummary[0].toUpperCase()}${detailSummary.slice(1)}.`
           : '';
-        message = `Set up Speaker Identification to label speakers in new transcripts.${detailSentence}`;
+        message = `Adds speaker labels to new transcripts.${detailSentence}`;
       }
     }
 
@@ -499,7 +499,7 @@
       ...base,
       engine: '',
       title: 'Transcription isn’t set up',
-      description: 'Record audio now and transcribe it later in History after setting up transcription. Nothing downloads automatically.',
+      description: 'You can record audio now and transcribe it later in History. Nothing downloads automatically.',
       setupLabel: 'Set up transcription',
     };
   }

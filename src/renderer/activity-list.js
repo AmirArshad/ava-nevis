@@ -119,7 +119,7 @@ function updateResumePendingBanner() {
   if (resumePendingBannerText && resumePendingBannerText.textContent !== view.label) {
     resumePendingBannerText.textContent = view.label;
   }
-  resumePendingBtn.textContent = view.buttonLabel || 'Resume pending transcriptions';
+  resumePendingBtn.textContent = view.buttonLabel || 'Resume';
   resumePendingBtn.disabled = !view.visible
     || ['starting', 'countdown', 'recording', 'stopping', 'cancelling'].includes(recordingState);
 }

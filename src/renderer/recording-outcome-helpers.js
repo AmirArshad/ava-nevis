@@ -72,10 +72,10 @@
   /** Why a start failed and what to do, by the code of the recorder or of main. */
   const getStartSentences = () => ({
     MIC_START_TIMEOUT: 'The microphone did not answer in time. Reconnect it or choose another one, then try again.',
-    MIC_NOT_FOUND: 'The selected microphone was not found. Refresh the audio devices and choose it again.',
+    MIC_NOT_FOUND: 'The selected microphone was not found. Refresh devices and choose it again.',
     DESKTOP_START_FAILED: 'Desktop audio could not be opened. Choose another desktop audio source, or record the microphone only.',
     DESKTOP_START_TIMEOUT: 'Desktop audio did not start in time. Try again, or record the microphone only.',
-    DESKTOP_NOT_FOUND: 'The selected desktop audio source was not found. Refresh the audio devices and choose it again.',
+    DESKTOP_NOT_FOUND: 'The selected desktop audio source was not found. Refresh devices and choose it again.',
     PERMISSION_DENIED: 'macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.',
     NO_DESKTOP_AUDIO_BACKEND: `A part of AvaNevis that records desktop audio is missing. ${getAppRepairAdvice()} You can also record the microphone only.`,
     DEVICE_QUERY_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
@@ -83,7 +83,7 @@
     CAPTURE_SPOOL_OPEN_FAILED: 'The recording files could not be created. Check that the disk has free space and can be written to, then try again.',
     START_TIMEOUT: 'The recorder did not start in time. Check that your audio devices are connected, then try again.',
     RECORDER_NOT_STARTED: `The recorder could not be started. Restart AvaNevis. If that does not help, a part of it may be missing. ${getAppRepairAdvice()}`,
-    TOO_MANY_OPEN_FILES: 'Too many files are open on this computer. Close some apps, then try again.',
+    TOO_MANY_OPEN_FILES: 'Too many files are open on this device. Close some apps, then try again.',
     RECORDER_EXITED: 'The recorder stopped before it was ready. Try again. If that does not help, restart AvaNevis.',
   });
   const START_UNKNOWN = 'Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';
@@ -121,7 +121,7 @@
         return engine ? `Waiting to be transcribed with ${engine}.` : 'Waiting to be transcribed.';
       }
       case 'audio-only':
-        return 'Audio only. It is not transcribed.';
+        return 'Audio only, not transcribed.';
       case 'not-queued':
         return 'Transcription did not start.';
       default:
@@ -205,7 +205,7 @@
     if (!isParakeetStatusKnown(status) || status.status === 'checking') return '';
     const label = status.engineLabel || 'Parakeet v3';
     if (!shouldShowPreRecordParakeetPrompt(status)) return '';
-    if (status.status === 'unsupported' && !status.readyEngineLabel) return 'After you stop, the audio is saved on this computer. It is not transcribed.';
+    if (status.status === 'unsupported' && !status.readyEngineLabel) return 'After you stop, the audio is saved on this device. It is not transcribed.';
     return `After you stop, the recording is saved without a transcript. ${describeMissingEngine(status, label, canSetUp)}`;
   }
 

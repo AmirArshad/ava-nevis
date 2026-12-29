@@ -254,7 +254,7 @@ test('saved Qwen3-ASR terms stay with Qwen3-ASR, and leaving them out for Parake
   const saved = recording({ engine: 'qwen3-asr', modelId: LARGE, language: 'fr', contextTerms: 'metformin', device: 'cpu' });
   const toParakeet = resolveTranscriptionRetryAvailability(saved, { ...settings('parakeet'), ...CONTEXTS.parakeet.ready });
   assert.deepEqual(toParakeet.selection, { engine: 'parakeet' });
-  assert.equal(describeRetryEngine(toParakeet), 'Uses Parakeet v3. Custom words saved with this recording won’t be used.');
+  assert.equal(describeRetryEngine(toParakeet), 'Uses Parakeet v3. Custom vocabulary saved with this recording won’t be used.');
 
   // The saved model is gone and the other one is ready: the terms and the device of the recording go along.
   const models = (...ids) => ({ qwenStatus: { status: 'ready', supported: true, device: 'cpu', models: ids.map((id) => ({ id, status: 'ready', ready: true })) } });

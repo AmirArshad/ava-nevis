@@ -280,7 +280,7 @@ test('where no transcript stands there is one sentence, at most one line under i
   assert.match(view.r6[0], /^Transcription failed/);
   assert.equal(view.r6[1], '[Retry transcription]');
   assert.deepEqual(view.onHome, view.r6);
-  assert.deepEqual(view.summary, ['A summary needs a transcript. Transcribe this recording first.']);
+  assert.deepEqual(view.summary, ['To make a summary, transcribe this recording first.']);
 });
 
 test('a recording that waits for its text says so with Cancel, and cancels as its row does', () => {
@@ -288,7 +288,7 @@ test('a recording that waits for its text says so with Cancel, and cancels as it
   const waiting = ['Your transcript will appear here when it’s ready.', '[Cancel]'];
   assert.deepEqual(view.queued, waiting);
   assert.deepEqual(view.onHome, waiting);
-  assert.deepEqual(view.summary, ['A summary needs a transcript. You can make one after transcription finishes.']);
+  assert.deepEqual(view.summary, ['You can make a summary after transcription finishes.']);
   assert.deepEqual(view.cancelled, [{ meetingId: 'r3' }]);
   assert.equal(view.after.at(-1), '[Retry transcription]');
   assert.equal(view.focus, 'Transcript');
@@ -310,7 +310,7 @@ test('a recording that could not be read says so, and "Try again" reads it again
 
 test('the place of a summary says what it needs or what runs, with Cancel for this recording only', () => {
   const view = journey('summaryPlaces');
-  const none = ['No summary yet. Select Generate summary to make one.', '[Generate summary]'];
+  const none = ['No summary yet.', '[Generate summary]'];
   const running = ['Writing summary in English…', '[Cancel]'];
   assert.deepEqual(view.none, none);
   assert.deepEqual(view.running, running);
@@ -327,7 +327,7 @@ test('a text that is finished while its recording is open appears, and tab, focu
 
 test('during a capture a finished text waits for a click, or for the end of the capture', () => {
   assert.deepEqual(journey('finishingDuringACapture'), {
-    held: { says: ['The transcript is ready.', '[Show transcript]'], reads: 0, summary: 'A summary needs a transcript. Select Show transcript first.' }, shown: [],
+    held: { says: ['The transcript is ready.', '[Show transcript]'], reads: 0, summary: 'To make a summary, select Show transcript first.' }, shown: [],
   });
 });
 
@@ -412,7 +412,7 @@ test('a text that is finished while its recording is still read during a capture
 
 test('a retry that answers after its text was shown leaves the text alone, and Summary waits while it runs', () => {
   assert.deepEqual(journey('answerAfterTheText'), {
-    summary: 'A summary needs a transcript. You can make one after transcription finishes.', says: [], sameText: true,
+    summary: 'You can make a summary after transcription finishes.', says: [], sameText: true,
   });
 });
 
@@ -441,7 +441,7 @@ test('the Record card: state and tag stand above, the bars beside the timer, and
     assert.deepEqual(muted.card.places, ready.places, `${name}: a mute moves nothing`);
     assert.deepEqual(muted.mic, ['Unmute mic', 'Unmute microphone', 'true', false, true]);
     assert.deepEqual(muted.desktop, ['Mute desktop', 'Mute desktop audio', 'false', true, false]);
-    assert.match(muted.state, /mic muted/);
+    assert.match(muted.state, /Mic muted/);
     assert.deepEqual(muted.cutOff, [], 'both names can be read whole');
     // An hour, a lost source, almost no storage and the open console, all at once.
     assert.deepEqual([full.lines, full.apart, full.timer], [2, true, '1:02:']);

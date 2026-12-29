@@ -402,7 +402,7 @@ function createChatThreadStore(deps) {
       const store = await readStoreUnsafe();
       const found = store.threads.find((t) => t.id === targetId);
       if (!found) {
-        throw new Error('Chat thread not found.');
+        throw new Error('Chat not found.');
       }
       return structuredClone(found);
     });
@@ -436,13 +436,13 @@ function createChatThreadStore(deps) {
     const targetId = String(threadId || '').trim();
     const cleaned = sanitizeThreadTitle(newTitle, '');
     if (!cleaned) {
-      return Promise.reject(new Error('Chat thread title cannot be empty.'));
+      return Promise.reject(new Error('Chat title cannot be empty.'));
     }
     return enqueueMutation(async () => {
       const store = await readStoreUnsafe();
       const thread = store.threads.find((t) => t.id === targetId);
       if (!thread) {
-        throw new Error('Chat thread not found.');
+        throw new Error('Chat not found.');
       }
       thread.title = cleaned;
       thread.updatedAt = nowIso();
@@ -472,7 +472,7 @@ function createChatThreadStore(deps) {
       const store = await readStoreUnsafe();
       const thread = store.threads.find((t) => t.id === targetId);
       if (!thread) {
-        throw new Error('Chat thread not found.');
+        throw new Error('Chat not found.');
       }
       thread.scope = sanitized;
       thread.updatedAt = nowIso();
@@ -485,7 +485,7 @@ function createChatThreadStore(deps) {
     return enqueueMutation(async () => {
       const store = await readStoreUnsafe();
       const thread = store.threads.find((t) => t.id === String(threadId || '').trim());
-      if (!thread) throw new Error('Chat thread not found.');
+      if (!thread) throw new Error('Chat not found.');
       thread.modelId = modelId;
       thread.updatedAt = nowIso();
       await writeStoreAtomic(store);
@@ -527,7 +527,7 @@ function createChatThreadStore(deps) {
         store.threads.unshift(thread);
       }
       if (!thread) {
-        throw new Error('Chat thread not found.');
+        throw new Error('Chat not found.');
       }
       if (scope && typeof scope === 'object') {
         thread.scope = sanitizeScope(scope);

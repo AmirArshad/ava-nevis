@@ -166,7 +166,7 @@
     const headline = percentLabel
       ? `Transcribing on CPU · ${percentLabel}`
       : 'Transcribing on CPU';
-    const calmNote = 'runs locally, longer recordings take a few minutes. You can keep using AvaNevis or start another recording.';
+    const calmNote = 'You can keep using AvaNevis.';
     return timingParts.length
       ? `${headline} (${timingParts.join(', ')}) — ${calmNote}`
       : `${headline} — ${calmNote}`;
@@ -252,9 +252,9 @@
       return null; // caller keeps countdown text
     }
     if (recordingState === 'initializing') {
-      return 'Initializing…';
+      return 'Starting…';
     }
-    return 'Start Recording';
+    return 'Start recording';
   }
 
   function buildResumePendingBannerView(pendingCount) {
@@ -267,9 +267,8 @@
       visible: true,
       count,
       label: `${count} pending ${noun} ready to resume.`,
-      buttonLabel: count === 1
-        ? 'Resume 1 pending transcription'
-        : `Resume ${count} pending transcriptions`,
+      // The count and what is resumed stand in the sentence beside the button.
+      buttonLabel: count === 1 ? 'Resume' : 'Resume all',
     };
   }
 

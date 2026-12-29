@@ -26,7 +26,7 @@
     PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 in Settings > Transcription, then retry the transcription.',
     PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then retry the transcription.',
     PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages; existing transcripts stay readable.',
-    PARAKEET_UNSUPPORTED_TARGET: 'Parakeet v3 does not run on this computer. It needs 64-bit Windows or Linux, or a Mac with Apple Silicon and macOS 15 or newer.',
+    PARAKEET_UNSUPPORTED_TARGET: 'Parakeet v3 does not run on this device. It needs 64-bit Windows or Linux, or a Mac with Apple Silicon and macOS 15 or newer.',
     PARAKEET_OUT_OF_MEMORY: 'Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.',
     PARAKEET_INVALID_OUTPUT: `Parakeet v3 did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
     PARAKEET_GUIDED_NO_WINDOWS: 'Speaker Identification found no speech that Parakeet v3 could use. Retry the transcription.',
@@ -38,7 +38,7 @@
     QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose another engine in Settings > Transcription. Then retry the transcription.',
     QWEN3_ASR_SELECTION_UNAVAILABLE: 'The Qwen3-ASR setup used for this recording is no longer available. Set up Qwen3-ASR in Settings > Transcription, then retry the transcription.',
     QWEN3_ASR_UNSUPPORTED_LANGUAGE: 'Qwen3-ASR can’t transcribe the language saved with this recording. To try Parakeet v3, choose it in Settings > Transcription, then retry the transcription.',
-    QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 in Settings > Transcription, then retry the transcription.',
+    QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this device. Choose Parakeet v3 in Settings > Transcription, then retry the transcription.',
     QWEN3_ASR_PATH_UNSAFE: `Qwen3-ASR did not start, because its folder for temporary files did not pass a safety check. ${RETRY_OR_CHANGE}`,
     QWEN3_ASR_PROCESS_FAILED: 'Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
     QWEN3_ASR_INVALID_OUTPUT: `Qwen3-ASR did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
@@ -73,7 +73,7 @@
     PARAKEET_PATH_TOO_LONG: 'The AvaNevis folder path is too long for the Parakeet v3 GPU files. Turn on long paths in Windows, or choose the CPU option in Settings > Transcription.',
     PARAKEET_SETUP_BUSY: 'Parakeet v3 is in use or being set up. Wait until that has finished, then try again.',
     PARAKEET_SETUP_CANCELLED: 'Parakeet v3 setup was cancelled. Start it again in Settings > Transcription.',
-    QWEN3_ASR_INSUFFICIENT_MEMORY: 'This computer does not have enough memory for this Qwen3-ASR model. Choose a smaller model or Parakeet v3 in Settings > Transcription.',
+    QWEN3_ASR_INSUFFICIENT_MEMORY: 'This device does not have enough memory for this Qwen3-ASR model. Choose a smaller model or Parakeet v3 in Settings > Transcription.',
     QWEN3_ASR_REMOVE_REFUSED: 'Qwen3-ASR could not be removed. Close other programs that may use its files, then try again.',
     QWEN3_ASR_SETUP_BUSY: 'Qwen3-ASR is in use or being set up. Wait until that has finished, then try again.',
     QWEN3_ASR_SETUP_CANCELLED: 'Qwen3-ASR setup was cancelled. Start it again in Settings > Transcription.',
@@ -199,7 +199,7 @@
   };
   const ENGINE_FALLBACK = 'Try again. If it still fails, restart AvaNevis.';
   const DOWNLOAD_AGAIN = 'The downloaded files did not pass a check, so they were not used. Try again.';
-  const NOT_STARTED = 'It could not start on this computer. Restart AvaNevis, then try again.';
+  const NOT_STARTED = 'It could not start on this device. Restart AvaNevis, then try again.';
 
   /** Why, and what to do. The text of main counts before its code, because it often knows more. */
   const ENGINE_TEXTS = [
@@ -218,18 +218,18 @@
   const BUSY = 'A transcription engine is in use or being set up. Wait until that has finished, then try again.';
   const ENGINE_CODES = {
     PARAKEET_NOT_INSTALLED: 'It is not set up on this device. Set it up in Settings > Transcription.',
-    PARAKEET_SELECTION_UNAVAILABLE: 'This version of it is not available for this computer. Choose another one in Settings > Transcription.',
-    PARAKEET_OUT_OF_MEMORY: 'This computer ran out of memory. Close other programs, then try again.',
+    PARAKEET_SELECTION_UNAVAILABLE: 'This version of it is not available for this device. Choose another one in Settings > Transcription.',
+    PARAKEET_OUT_OF_MEMORY: 'This device ran out of memory. Close other programs, then try again.',
     PARAKEET_PATH_TOO_LONG: 'The path of the AvaNevis folder is too long for its GPU files. Turn on long paths in Windows, or choose the CPU option in Settings > Transcription.',
     PARAKEET_SETUP_BUSY: BUSY,
     PARAKEET_DOWNLOAD_CONSENT_REQUIRED: 'More files are needed, but their size is not known, so nothing was downloaded. Restart AvaNevis, then try again.',
     PARAKEET_INVALID_OUTPUT: 'Its test did not give a result that can be used. Try again.',
-    QWEN3_ASR_INSUFFICIENT_MEMORY: 'This computer does not have enough memory for this model. Choose a smaller model or Parakeet v3.',
+    QWEN3_ASR_INSUFFICIENT_MEMORY: 'This device does not have enough memory for this model. Choose a smaller model or Parakeet v3.',
     QWEN3_ASR_INVALID_OUTPUT: 'Its test did not give a result that can be used. Try again.',
     QWEN3_ASR_PATH_UNSAFE: 'Its folder for temporary files did not pass a safety check. Restart the computer, then try again.',
     QWEN3_ASR_PROCESS_FAILED: 'Its test stopped early. Close other programs to free memory, then try again.',
     QWEN3_ASR_REMOVE_REFUSED: 'Close other programs that may use its files, then try again.',
-    QWEN3_ASR_SELECTION_UNAVAILABLE: 'This version of it is not available for this computer. Choose another one in Settings > Transcription.',
+    QWEN3_ASR_SELECTION_UNAVAILABLE: 'This version of it is not available for this device. Choose another one in Settings > Transcription.',
     QWEN3_ASR_SETUP_BUSY: BUSY,
     QWEN3_ASR_SETUP_INVALID: 'Its folder or its files did not pass a check. Restart AvaNevis, then try again.',
     STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t download this engine. Use Parakeet v3 instead.',
@@ -284,11 +284,11 @@
         PARAKEET_GPU_UNAVAILABLE: gpuFault,
         QWEN3_ASR_GPU_UNAVAILABLE: gpuFault,
         PARAKEET_UNSUPPORTED_TARGET: JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET,
-        QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 instead.',
+        QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this device. Choose Parakeet v3 instead.',
       },
       // An error without a code that a transcription can meet too.
       texts: [[/^Parakeet (?:requires|is not available)/, JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET],
-        [/^Qwen3-ASR (?:requires|is not available)/, 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 instead.']],
+        [/^Qwen3-ASR (?:requires|is not available)/, 'Qwen3-ASR does not run on this device. Choose Parakeet v3 instead.']],
       fallback: ENGINE_FALLBACK,
     });
     const orCpu = engine === 'parakeet' && platform !== 'darwin' ? ' You can also choose the CPU option in Settings > Transcription.' : '';

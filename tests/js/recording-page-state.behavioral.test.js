@@ -202,7 +202,7 @@ test('a mute that main refuses, and devices, a cancel or a resume that fail, are
     ['mute not answered', { setRecordingSourceMute: async () => { throw lost; } }, mic(true), 'The microphone could not be muted and may still be recorded. Try again.'],
     ['unmute refused', { setRecordingSourceMute: async () => ({ success: false }) }, mic(false), 'The microphone could not be unmuted and may still be silent. Try again.'],
     ['desktop is gone', { setRecordingSourceMute: async () => ({ success: false, code: 'RECORDING_SOURCE_UNAVAILABLE' }) }, (page) => page.page.toggleRecordingSourceMute('desktop'), 'Desktop audio is no longer being recorded.'],
-    ['devices', { getAudioDevices: async () => { throw lost; } }, (page) => page.page.loadAudioDevices({ refresh: true }), 'The audio devices could not be read. Select Refresh Devices to try again.'],
+    ['devices', { getAudioDevices: async () => { throw lost; } }, (page) => page.page.loadAudioDevices({ refresh: true }), 'The audio devices could not be read. Select Refresh devices to try again.'],
     ['cancel refused', { cancelPendingTranscription: async () => ({ success: false, message: 'no' }) }, (page) => page.page.cancelActivityTranscription('7'), 'The transcription could not be cancelled. Try again.'],
     ['cancel not answered', { cancelPendingTranscription: async () => { throw lost; } }, (page) => page.page.cancelActivityTranscription('7'), 'The transcription could not be cancelled. Try again.'],
     ['resume', { resumePendingTranscriptions: async () => { throw lost; } }, (page) => page.page.resumePendingTranscriptionsFromBanner(), 'The waiting transcriptions could not be started. Try again.'],
@@ -284,8 +284,8 @@ const SAVING = 'Desktop audio was lost. Saving the recording…';
 test('a source that is lost before main answers the start is shown when that start succeeds, without a clock or meters', async () => {
   for (const [title, lostSession, first, expected] of [
     ['this session', 5, null, [SAVING, false, 0, 0]],
-    ['another session', 4, null, ['Recording desktop audio only…', true, 1, 1]],
-    ['the first attempt', 5, { success: false, sessionId: 5, message: 'It is busy.' }, ['Recording desktop audio only…', true, 1, 1]],
+    ['another session', 4, null, ['Recording desktop only', true, 1, 1]],
+    ['the first attempt', 5, { success: false, sessionId: 5, message: 'It is busy.' }, ['Recording desktop only', true, 1, 1]],
   ]) {
     const answers = [];
     let meters = 0;

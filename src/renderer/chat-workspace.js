@@ -583,7 +583,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
     const qaErrorEvent = lastHistoryQaErrorEvent;
     lastHistoryQaErrorEvent = null;
     if (isCancelled) {
-      showAppToast('Response generation stopped.', 'info');
+      showAppToast('Answer stopped.', 'info');
     } else {
       const failureView = formatSummaryFailureView({
         errorCode: qaErrorEvent?.errorCode || error?.code,
@@ -634,7 +634,7 @@ async function sendCurrentChatQuestion() {
   // Text that a failed question gives back can make the field longer than typing can.
   if (question.length > MAX_QUESTION_CHARS) {
     const count = (value) => value.toLocaleString('en-US');
-    showAppToast(`A question can have up to ${count(MAX_QUESTION_CHARS)} characters, and this one has ${count(question.length)}. Shorten it, then send it again.`, 'error');
+    showAppToast(`Questions can be up to ${count(MAX_QUESTION_CHARS)} characters (yours is ${count(question.length)}). Shorten it and try again.`, 'error');
     return;
   }
 
@@ -656,7 +656,7 @@ async function openHistoryMeetingInChat(meetingId) {
     await showChatForMeeting(targetId, meeting, scope);
   } catch (error) {
     console.warn('Ask in Chat failed:', error);
-    showAppToast('Could not open this recording in Chat. Please try again.', 'error');
+    showAppToast('Could not open this recording in Chat. Try again.', 'error');
   }
 }
 

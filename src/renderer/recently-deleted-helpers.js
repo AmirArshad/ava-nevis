@@ -91,13 +91,13 @@
     if (reply.entries.length === 0 && reply.unreadable.length === 0) {
       return {
         ...view, state: 'empty', title: `Nothing in ${NAME}`,
-        text: `A recording you delete in History is kept here for ${days}. After that it is deleted permanently.`,
+        text: `Deleted recordings stay here for ${days}, then are deleted permanently.`,
       };
     }
     return {
       ...view,
       state: 'list',
-      intro: `Recordings are kept here for ${days} and then deleted permanently. Until then they still use storage: ${formatStorageBytes(reply.totalBytes)} in total.`,
+      intro: `Kept for ${days}, then deleted permanently. Using ${formatStorageBytes(reply.totalBytes)} of storage.`,
       entries: reply.entries.map(describeEntry),
       unreadable: describeUnreadable(reply.unreadable.length),
       canDeleteAll: reply.entries.length > 0,
@@ -125,7 +125,7 @@
     return {
       tokens: [token],
       title: `Delete "${titleOf(title)}" now?`,
-      message: ['The audio, transcript and any summary are deleted from this computer permanently. This cannot be undone.'],
+      message: ['The audio, transcript and any summary are deleted from this device permanently. This cannot be undone.'],
       confirm: 'Delete now',
     };
   }

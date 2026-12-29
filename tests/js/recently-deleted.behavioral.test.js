@@ -88,7 +88,7 @@ test('a list of only unreadable entries is not empty, and has no actions', async
   assert.equal(page.note(), null);
   assert.equal(page.view().querySelector('.recently-deleted-unreadable').textContent, '1 recording cannot be read right now. It is kept.');
   assert.deepEqual(page.all('button').filter((item) => !item.hidden).map((item) => item.textContent), ['Back to History']);
-  assert.match(page.view().querySelector('.recently-deleted-intro').textContent, /still use storage/);
+  assert.match(page.view().querySelector('.recently-deleted-intro').textContent, /Using 900 B of storage/);
 });
 
 test('a list that failed is neither empty nor a list, and can be asked for again', async () => {

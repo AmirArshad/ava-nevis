@@ -128,7 +128,7 @@ function createAskHistorySteps(context) {
     const generation = historySearchService.getGeneration();
     if (generation === retrieved.checkedGeneration) return;
     if (!usedRecordings.areUnchanged(retrieved.records, retrieved.evidence)) {
-      throw new Error('A recording used for this answer changed. Please ask again.');
+      throw new Error('A recording used for this answer changed. Ask again.');
     }
     retrieved.checkedGeneration = generation;
   }

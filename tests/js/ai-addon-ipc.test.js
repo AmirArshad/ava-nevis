@@ -702,7 +702,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   ctx.renderSummaryModelLibrary(library);
   await created.find((el) => el.tag === 'button' && el.textContent === 'Free memory').click();
   assert.equal(unloadCalls, 1);
-  assert.equal(toasts.at(-1).message, 'Local model unloaded from memory.');
+  assert.equal(toasts.at(-1).message, 'Model unloaded.');
   assert.equal(vm.runInContext('summaryDeviceCheckSnapshot', ctx), null);
 
   // A summary still uses the model: the message says so, and the card stays as it is.

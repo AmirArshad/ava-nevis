@@ -86,7 +86,7 @@ test('the transcription step describes each variant, its size and what is downlo
   assert.deepEqual(read(transcriptionView({ status: 'not-installed' }, store)),
     ['cpu', 'Where Parakeet v3 runs', 'Downloads only Parakeet v3. Runs on your processor with no graphics card needed.', 600, '',
       `Select Set up Parakeet v3 to start the download. ${local}`]);
-  assert.match(transcriptionView({ status: 'not-installed' }, { ...store, selectedAdapterId: 'cuda-1' }).variantDetail, /already on this PC/);
+  assert.match(transcriptionView({ status: 'not-installed' }, { ...store, selectedAdapterId: 'cuda-1' }).variantDetail, /already on this device/);
   assert.match(transcriptionView({ status: 'corrupt' }).consentNote, /^Select Repair Parakeet/);
 
   const picker = transcriptionView({ status: 'not-installed' }, { selectedAdapterId: 'cuda-1' });
@@ -129,7 +129,7 @@ test('the transcription step explains why the GPU is not offered', () => {
   assert.match(note(linuxOld), /^Graphics-card transcription needs NVIDIA driver 580\.\d+(\.\d+)? or newer\./);
   assert.notEqual(note(linuxOld), note(windowsOld));
   assert.equal(note({ isStoreBuild: true, systemCuda: { driver: { available: true } } }),
-    `Graphics-card transcription needs NVIDIA graphics software (CUDA 13 and cuDNN 9) on this PC. You can still transcribe on your processor.`);
+    `Graphics-card transcription needs NVIDIA graphics software (CUDA 13 and cuDNN 9) on this device. You can still transcribe on your processor.`);
 });
 
 const MODEL = { modelId: 'm1', modelName: 'Model One', additionalDownloadBytes: 500, modelDownloadBytes: 300, recommended: true };

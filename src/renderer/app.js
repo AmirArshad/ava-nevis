@@ -513,7 +513,7 @@ async function init() {
 
   // Show initializing state
   setRecordingState('initializing');
-  statusText.textContent = 'Initializing…';
+  statusText.textContent = 'Starting…';
 
   try {
     if (typeof getCachedDistributionMode === 'function') {
@@ -536,14 +536,14 @@ async function init() {
 
     // Hide loading screen immediately to show UI
     if (loadingScreen && !loadingScreen.classList.contains('hidden')) {
-      updateLoading('Ready!');
+      updateLoading('Ready');
       loadingScreen.classList.add('hidden');
       setTimeout(() => loadingScreen.remove(), 300);
     }
 
     // Step 2: Wait for audio system warm-up (while UI is visible)
-    addLog('Initializing audio system…');
-    statusText.textContent = 'Initializing audio…';
+    addLog('Setting up audio…');
+    statusText.textContent = 'Setting up audio…';
     
     await warmUpPromise;
 
@@ -587,7 +587,7 @@ async function init() {
     }
 
     if (recordingState === 'idle' && recordingHydrated) {
-      addLog('Ready to record!');
+      addLog('Ready to record');
       refreshIdleStatusPill();
     }
     console.log('App initialized');
@@ -645,7 +645,7 @@ async function loadAudioDevices({ refresh = false } = {}) {
   } catch (error) {
     console.error('Failed to load devices:', error);
     if (request !== deviceListRequest) return;
-    setTranscriptMessage('The audio devices could not be read. Select Refresh Devices to try again.', true, stripIpcErrorPrefix(error.message));
+    setTranscriptMessage('The audio devices could not be read. Select Refresh devices to try again.', true, stripIpcErrorPrefix(error.message));
   }
 }
 

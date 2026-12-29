@@ -796,7 +796,7 @@
           format: 'txt',
           label: 'Plain Text',
           extLabel: '.txt',
-          description: 'Readable plain text with timestamps and no Markdown.',
+          description: 'Text with timestamps, no formatting.',
           available: true,
           disabledReason: '',
         },
@@ -804,7 +804,7 @@
           format: 'json',
           label: 'Structured JSON',
           extLabel: '.json',
-          description: 'Recording details, speaker-resolved transcript, timings, and summary data.',
+          description: 'Recording details, transcript with speaker names, timings, and summary.',
           available: true,
           disabledReason: '',
         },
@@ -813,7 +813,7 @@
           label: 'SubRip Subtitles',
           extLabel: '.srt',
           description: subtitlesReady
-            ? 'SubRip captions with millisecond timestamps (HH:MM:SS,mmm).'
+            ? 'Captions with millisecond timestamps (HH:MM:SS,mmm).'
             : 'Needs subtitle timings from audio transcription.',
           available: subtitlesReady,
           disabledReason: subtitlesReady ? '' : unavailableReason,
@@ -823,7 +823,7 @@
           label: 'WebVTT Subtitles',
           extLabel: '.vtt',
           description: subtitlesReady
-            ? 'WebVTT captions for web and video players (HH:MM:SS.mmm).'
+            ? 'Captions for web and video players (HH:MM:SS.mmm).'
             : 'Needs subtitle timings from audio transcription.',
           available: subtitlesReady,
           disabledReason: subtitlesReady ? '' : unavailableReason,

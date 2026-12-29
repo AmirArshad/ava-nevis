@@ -478,7 +478,7 @@ function renderChatThreadMarkdown(thread, listedIds = null) {
 
   const messages = Array.isArray(safeThread.messages) ? safeThread.messages : [];
   if (messages.length === 0) {
-    lines.push('_No messages in this thread._', '');
+    lines.push('_No messages in this chat._', '');
     return `${lines.join('\n').trimEnd()}\n`;
   }
 

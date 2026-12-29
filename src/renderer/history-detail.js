@@ -1088,7 +1088,7 @@ async function retryMeetingTranscription() {
     if (!result) return;
     addLog('Transcription completed.');
     if (result && result.diarization) {
-      addLog('Speaker-guided transcript saved!');
+      addLog('Transcript saved with speaker labels.');
     } else if (result && result.diarizationError) {
       addLog(`Speaker Identification failed. The transcript was saved without speaker labels. ${result.diarizationError}`, 'warning');
     }

@@ -51,7 +51,7 @@ test('with no engine installed no text names one, whatever is chosen and whateve
       const texts = ['title', 'description', 'setup-btn'].map((part) => view.byId(`parakeet-pre-record-${part}`).textContent);
       assert.deepEqual(texts, [
         'Transcription isn’t set up',
-        'Record audio now and transcribe it later in History after setting up transcription. Nothing downloads automatically.',
+        'You can record audio now and transcribe it later in History. Nothing downloads automatically.',
         'Set up transcription',
       ]);
       view.byId('parakeet-pre-record-setup-btn').fire('click');

@@ -27,10 +27,10 @@ function open() {
   };
 }
 
-const IDLE = { icon: '▶', text: 'Start Recording', className: 'record-button idle', disabled: false };
+const IDLE = { icon: '▶', text: 'Start recording', className: 'record-button idle', disabled: false };
 const RECORDING = { icon: '■', text: 'Stop', className: 'record-button recording', disabled: false };
 const BUSY = [
-  ['initializing', 'Initializing…'],
+  ['initializing', 'Starting…'],
   ['starting', 'Starting…'],
   ['countdown', 'Starting in 3...', 3],
   ['countdown', 'Still starting…'],

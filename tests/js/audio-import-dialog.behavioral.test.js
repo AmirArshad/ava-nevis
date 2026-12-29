@@ -136,7 +136,7 @@ test('the import dialog asks for the state of the active engine, also straight a
 test('the import dialog lists every tag and starts without one', async () => {
   const { part, run } = await open();
   const options = part('tag').children.map((option) => [option.value, option.textContent]);
-  assert.deepEqual(options, [['', 'None (untagged)'], ...plain(run('RECORDING_TAGS')).map(({ slug, label }) => [slug, label])]);
+  assert.deepEqual(options, [['', 'None'], ...plain(run('RECORDING_TAGS')).map(({ slug, label }) => [slug, label])]);
   assert.ok(options.length > 2);
   assert.equal(part('tag').value, '');
 });
@@ -377,7 +377,7 @@ test('one track says nothing, and a recording that was saved without a transcrip
   }
   const unqueued = await open({ files: [AUDIO], start: [{ success: false, meeting: { id: 6 }, audioTracks: 2 }] });
   await unqueued.submit();
-  assert.deepEqual([unqueued.line(), unqueued.shown()[0]], ['This file has 2 audio tracks. Only the first was imported.', 'Saved in History. Transcription hasn’t started.']);
+  assert.deepEqual([unqueued.line(), unqueued.shown()[0]], ['This file has 2 audio tracks. Only the first was imported.', 'Transcription hasn’t started.']);
 });
 
 test('a video that fails says video, and the line under its name is the usual one again', async () => {

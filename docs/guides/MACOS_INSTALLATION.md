@@ -90,8 +90,8 @@ Once installed and opened successfully:
 1. **First launch (v0.5.1 and later):** Setup opens after the loading screen. Use it to pick the languages you record in (from v0.5.4), set up a transcription engine, check your microphone and choose optional add-ons, or select **Skip setup**
 2. **Select audio devices:**
    - Microphone: Your built-in mic or external mic
-   - Desktop Audio: "System Audio" (CoreAudio tap on macOS 14.2+, ScreenCaptureKit fallback otherwise)
-3. **Start recording:** Click "Start Recording"
+   - Desktop audio: "System Audio" (CoreAudio tap on macOS 14.2+, ScreenCaptureKit fallback otherwise)
+3. **Start recording:** Click "Start recording"
 4. **First transcription:** In v0.5.0, or if you skipped Parakeet setup, open **Settings → Transcription → Download model** to install Parakeet v3 weights for the bundled Apple Silicon Metal runtime
 
 ---

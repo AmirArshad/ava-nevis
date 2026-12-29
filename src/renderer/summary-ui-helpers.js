@@ -106,17 +106,17 @@
     pending: {
       available: false,
       reason: 'Available after transcription finishes.',
-      summaryMessage: 'A summary needs a transcript. You can make one after transcription finishes.',
+      summaryMessage: 'You can make a summary after transcription finishes.',
     },
     held: {
       available: false,
       reason: 'Show the transcript first.',
-      summaryMessage: 'A summary needs a transcript. Select Show transcript first.',
+      summaryMessage: 'To make a summary, select Show transcript first.',
     },
     transcribe: {
       available: false,
       reason: 'Transcribe this recording first.',
-      summaryMessage: 'A summary needs a transcript. Transcribe this recording first.',
+      summaryMessage: 'To make a summary, transcribe this recording first.',
     },
     none: {
       available: false,

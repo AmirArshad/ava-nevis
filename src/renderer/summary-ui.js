@@ -182,7 +182,7 @@ function renderSummaryMarkdown(markdown, options = {}) {
   }
 
   delete summaryEl.dataset.markdown;
-  showSummaryMessage('No summary generated yet');
+  showSummaryMessage('No summary yet');
 }
 
 function updateSummaryActionState() {
@@ -759,7 +759,7 @@ async function generateSummaryForMeeting(meetingId) {
       syncMeetingInList(result && result.meeting);
     }
 
-    addLog('Summary generated!');
+    addLog('Summary ready.');
   } catch (error) {
     console.error('Failed to generate summary:', error);
     const wasCancelled = error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || ''));

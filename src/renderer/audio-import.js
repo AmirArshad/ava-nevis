@@ -39,7 +39,7 @@ function getImportGuidance(languageValue) {
 function createImportTagOptions() {
   const noneOption = document.createElement('option');
   noneOption.value = '';
-  noneOption.textContent = 'None (untagged)';
+  noneOption.textContent = 'None';
   const tagOptions = RECORDING_TAGS.map((entry) => {
     const opt = document.createElement('option');
     opt.value = entry.slug;
@@ -391,7 +391,7 @@ function setupAudioImport() {
     byId('title').textContent = 'Imported into History';
     view.showResult(result.audioTracks);
     status.classList.remove('is-error');
-    status.textContent = result.success ? 'Transcription queued. You can play the audio now.' : 'Saved in History. Transcription hasn’t started.';
+    status.textContent = result.success ? 'Transcription queued. You can play the audio now.' : 'Transcription hasn’t started.';
     cancel.textContent = 'Done'; cancel.disabled = false; open.hidden = !resultId;
     if (another) another.hidden = false;
     const savedResultId = resultId;

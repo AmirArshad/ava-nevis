@@ -86,7 +86,7 @@ const CHECKS = ['state starting', 'stop mic test', ['preflight', { micId: 'mic-1
 const attempt = (request = {}) => ['resetActiveRecordingMuteState', 'state countdown', 'countdown', ['start', { ...REQUEST, ...request }]];
 const FIRST = [...CHECKS, 'log: Starting recording…', ...attempt()];
 const FAILED_ONCE = ['cancel active countdown', 'warning: Attempt 1 failed. Retrying…', 'log: Retrying recording (attempt 2/2)…', 'wait'];
-const RUNNING = ['countdown cancelled', 'state recording', 'startTimer', 'visualizer mic-and-desktop', 'syncSourceMuteControlsUI', 'log: Recording started!'];
+const RUNNING = ['countdown cancelled', 'state recording', 'startTimer', 'visualizer mic-and-desktop', 'syncSourceMuteControlsUI', 'log: Recording started.'];
 const CANCEL = ['cancel', { sessionId: 's1' }];
 
 const IDLE = ['idle', null, false, null, 'old.wav', 9];
@@ -141,11 +141,11 @@ test('a start leaves idle at once and shows the recording only when main says th
 });
 
 test('a start needs the devices that its mode records', async () => {
-  const MIC = 'alert Please select a microphone';
-  const DESKTOP = 'alert Please select a desktop audio source';
+  const MIC = 'alert Select a microphone.';
+  const DESKTOP = 'alert Select a desktop audio source.';
   for (const [mode, mic, desktop, expected] of [
     ['mic-and-desktop', '', 'desk-1', MIC], ['mic-only', '', 'desk-1', MIC], ['mic-and-desktop', 'mic-1', '', DESKTOP], ['desktop-only', 'mic-1', '', DESKTOP],
-    ['desktop-only', 'mic-1', 'none', 'alert Please select a desktop audio source for a desktop-only recording.'],
+    ['desktop-only', 'mic-1', 'none', 'alert Select a desktop audio source to record desktop only.'],
   ]) {
     const { trace, end } = await run({ mic, desktop }, mode);
     assert.deepEqual([trace, end], [[expected], IDLE], `${mode} ${mic} ${desktop}`);
@@ -287,7 +287,7 @@ test('the button counts down and then says that the recorder is still starting',
     page.setRecordingState('countdown');
     texts.push([run('recordBtn').querySelector('.button-text').textContent, byId('status-text').textContent]);
   }
-  assert.deepEqual(texts, [['Starting in 3...', 'Preparing…'], ['Starting in 1...', 'Preparing…'], ['Still starting…', 'The recorder is still starting…']]);
+  assert.deepEqual(texts, [['Starting in 3...', 'Preparing…'], ['Starting in 1...', 'Preparing…'], ['Still starting…', 'Still starting…']]);
 });
 
 const NOT_CONFIRMED = (text) => `error: Couldn’t confirm discard during startup: ${text}`;

@@ -125,7 +125,7 @@ test('each model state shows its badges, texts and buttons', () => {
 
 test('a card repeats no reason that it shows already', () => {
   const reason = 'Not available on this platform yet.';
-  const said = (name) => `${name} does not run on this computer.`;
+  const said = (name) => `${name} does not run on this device.`;
   // The block of a download stands beside these lines and has its own tests.
   const texts = (model, options) => show(open({ models: [model], ...options }).card()).texts.filter((line) => !line.startsWith('download-facts'));
   const blocked = { status: 'unavailable', blocked: true, reason };

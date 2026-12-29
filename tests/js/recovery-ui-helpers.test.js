@@ -36,10 +36,9 @@ test('prompt visible only when available and promptEligible', () => {
   const shown = getRecoveryPromptView(oneCandidate, formatBytes);
   assert.equal(shown.visible, true);
   assert.equal(shown.title, 'Finish an interrupted recording?');
-  assert.equal(shown.body, 'This recording was not saved. The audio is still on this computer and can be recovered into History.');
-  assert.match(shown.detail, /Interrupted recordings: 1/);
-  assert.match(shown.detail, /45 MB/);
-  assert.equal(shown.primaryLabel, 'Recover Now');
+  assert.equal(shown.body, 'This recording was not saved. The audio is still on this device and can be recovered into History.');
+  assert.equal(shown.detail, 'About 45 MB on disk');
+  assert.equal(shown.primaryLabel, 'Recover now');
   assert.equal(shown.secondaryLabel, 'Later');
 
   const suppressed = getRecoveryPromptView({ ...oneCandidate, promptEligible: false }, formatBytes);
@@ -55,8 +54,8 @@ test('prompt plural copy uses totals.count', () => {
     totals: { count: 2, approxBytes: 90 * 1024 * 1024 },
     candidates: [oneCandidate.candidates[0], oneCandidate.candidates[0]],
   }, formatBytes);
-  assert.equal(view.body, '2 recordings were not saved. The audio is still on this computer and can be recovered into History.');
-  assert.match(view.detail, /Interrupted recordings: 2/);
+  assert.equal(view.body, '2 recordings were not saved. The audio is still on this device and can be recovered into History.');
+  assert.equal(view.detail, 'About 90 MB on disk');
 });
 
 test('prompt omits null candidate metadata rather than rendering undefined', () => {
@@ -198,8 +197,7 @@ test('prompt omits unknown disk usage instead of showing 0 MB', () => {
     totals: { count: 1, approxBytes: null },
   }, formatBytes);
   assert.equal(view.visible, true);
-  assert.doesNotMatch(view.detail, /0 MB/);
-  assert.match(view.detail, /Interrupted recordings: 1$/);
+  assert.equal(view.detail, '');
 });
 
 test('mergeClaimedPromptIntoState preserves prompt across refresh while available', () => {

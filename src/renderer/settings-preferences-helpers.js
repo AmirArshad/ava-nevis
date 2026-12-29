@@ -226,17 +226,17 @@
       {
         id: 'recordings',
         label: 'Recordings',
-        description: 'Saved audio, transcripts, summaries, and speaker metadata',
+        description: 'Audio, transcripts, summaries, and speaker data',
       },
       {
         id: 'chat',
         label: 'Chat history',
-        description: 'Local Chat conversations and citations',
+        description: 'Chats and their sources',
       },
       {
         id: 'searchIndex',
         label: 'Search index',
-        description: 'Local full-text search database (rebuilt automatically)',
+        description: 'Rebuilt automatically',
       },
       {
         id: 'aiModels',
@@ -245,8 +245,8 @@
       },
       {
         id: 'transientCaches',
-        label: 'Transient caches',
-        description: 'Temporary files and staging caches safe to clear',
+        label: 'Temporary files',
+        description: 'Leftover download and working files, safe to clear',
       },
     ];
 

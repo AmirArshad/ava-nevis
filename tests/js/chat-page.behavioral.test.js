@@ -133,7 +133,7 @@ test('when the chats cannot be read, the page says so and the list does not say 
   page.activateTab('chat');
   await settle();
   await settle();
-  assert.equal(list.textContent, 'No conversations yet');
+  assert.equal(list.textContent, 'No chats yet');
 });
 
 test('opening another chat closes the scope window, so its choice cannot reach that chat', async () => {
@@ -249,7 +249,7 @@ test('a question without an answer is read out as such, and an answer in a chat 
   assert.deepEqual((await ask({ message: answered, during: ({ page }) => page.selectChatThread('b') })).heard, []);
   assert.deepEqual((await ask({ message: answered, during: async ({ scroll }) => { scroll.clientHeight = 0; } })).heard, []);
   // The short message says these, with its own live region, so the answer region stays silent.
-  assert.deepEqual(await ask({ message: new Error('Response generation was stopped.') }), { heard: [], toasts: [['info', 'Response generation stopped.']] });
+  assert.deepEqual(await ask({ message: new Error('Response generation was stopped.') }), { heard: [], toasts: [['info', 'Answer stopped.']] });
   const failed = await ask({ message: new Error('boom') });
   assert.deepEqual([failed.heard, failed.toasts], [[], [['error', 'Chat could not answer. Ask again.']]]);
 });
@@ -634,7 +634,7 @@ test('a question over the limit stays in the field, by Enter and by the button',
   chat.input.fire('keydown', { key: 'Enter' });
   await settle();
   assert.deepEqual([chat.asks.length, chat.input.value], [1, both]);
-  const sentence = 'A question can have up to 2,000 characters, and this one has 2,004. Shorten it, then send it again.';
+  const sentence = 'Questions can be up to 2,000 characters (yours is 2,004). Shorten it and try again.';
   assert.deepEqual(chat.toasts.slice(-2), [['error', sentence], ['error', sentence]]);
   // Spaces around it do not count, because they are not sent.
   await chat.send(`  ${'b'.repeat(limit)}\n`);

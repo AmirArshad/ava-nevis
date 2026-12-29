@@ -101,7 +101,7 @@ test('a question that fails does not show the raw text, and keeps what main refu
   assert.deepEqual(only(view), ['error', 'Chat could not answer. Ask again.', SHOWN]);
 
   for (text of [
-    'A recording used for this answer changed. Please ask again.',
+    'A recording used for this answer changed. Ask again.',
     'A chat can use at most 5,000 selected recordings. Choose fewer, or choose all recordings.',
   ]) {
     await view.page.sendChatQuestionText('What was decided?');

@@ -42,7 +42,7 @@
     [/\[SUMMARY_MODEL_LOADED_IN_MEMORY/, MODEL_IN_MEMORY],
     [/is quitting/, 'AvaNevis was closing. Open it again, then try again.'],
     [/already (?:running|in progress)|still in use|_BUSY\b|^Wait for .*(?:work|transcription) to finish|is queued for transcription/i, BUSY],
-    [/^Unknown (?:summary model|speaker engine)|is not available in the model catalog|^No summary (?:model|setup) artifact is available/, 'This version of AvaNevis does not have this model for this computer. Update AvaNevis, then try again.'],
+    [/^Unknown (?:summary model|speaker engine)|is not available in the model catalog|^No summary (?:model|setup) artifact is available/, 'This version of AvaNevis does not have this model for this device. Update AvaNevis, then try again.'],
     [/ has been replaced by .+ in Settings instead\.$/],
     [/^Choose a replacement default before removing this model\.$/, 'It is your main model. Choose another main model first, then remove this one.'],
     [/^Replacement summary model is not ready\.$/, 'The model that you chose as the new main model is not ready. Choose another one, or select Check setup for it first.'],
@@ -51,8 +51,8 @@
     [/^(?:The previous speaker engine could not be removed|Speakrs is ready\. Retry setup to finish removing)/, 'Some files of an earlier version could not be deleted. Close other programs that may use them, then set it up again.'],
 
     [/^Needs more (?:unified|graphics) memory /],
-    [/^This device cannot safely run the selected summary model\.$/, 'This computer does not have enough memory for this model. Choose a smaller model.'],
-    [/out of (?:GPU )?memory|could not allocate memory|not enough (?:GPU |graphics )?memory/i, 'This computer ran out of memory. Close other programs or choose a smaller model, then try again.'],
+    [/^This device cannot safely run the selected summary model\.$/, 'This device does not have enough memory for this model. Choose a smaller model.'],
+    [/out of (?:GPU )?memory|could not allocate memory|not enough (?:GPU |graphics )?memory/i, 'This device ran out of memory. Close other programs or choose a smaller model, then try again.'],
     [/^Not enough free disk space for the summary model/, 'There is not enough free space on this computer. Free some space, then try again.'],
 
     [/Store builds? (?:cannot download|does not)|disabled in Store builds/, '{name} needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.'],
@@ -69,7 +69,7 @@
     [/CUDA (?:\d+ )?Toolkit|cuDNN|No system NVIDIA CUDA/, '{name} needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.'],
     [/^Speaker Identification on macOS requires Apple Silicon/, 'Speaker Identification needs a Mac with Apple Silicon. This Mac can still record audio.'],
     [/^(?:Speaker Identification|Summaries & Chat) on Linux (?:requires?|needs?) /, '{name} needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.'],
-    [/not supported on this (?:platform|system)|^No verified local runtime|^Linux local summaries require x86_64|^Not available on this platform/, '{name} does not run on this computer.'],
+    [/not supported on this (?:platform|system)|^No verified local runtime|^Linux local summaries require x86_64|^Not available on this platform/, '{name} does not run on this device.'],
     [/did not validate on the required accelerator|requires either CUDA or Metal|unexpected device|did not load the CUDA|CUDA libraries loaded from outside/, '{gpu}'],
     [/timed out|deadline/i, 'It took too long and was stopped. Close other programs, then try again.'],
 
@@ -126,14 +126,14 @@
   function describeFitReason(name, fit) {
     if (!fit?.reason || !['runtime_needed', 'unavailable'].includes(fit.status)) return fit?.reason || '';
     const view = describeAddonError(fit.reason, { name });
-    return view.known ? view.message : `${name} cannot run on this computer at the moment.`;
+    return view.known ? view.message : `${name} cannot run on this device at the moment.`;
   }
 
   /** Why the NVIDIA GPU or its driver could not be read. `recheck` is the button that asks again, as it is written there. */
   function describeGpuCheckError(error, { recheck = 'Re-check' } = {}) {
     const view = describeError(error, {
       texts: [
-        [/not found|ENOENT/, 'The NVIDIA driver was not found. If this computer has an NVIDIA GPU, install its driver, then select {recheck}.'],
+        [/not found|ENOENT/, 'The NVIDIA driver was not found. If this device has an NVIDIA GPU, install its driver, then select {recheck}.'],
         [/timed out|did not (?:end|answer) in time/, 'The NVIDIA driver did not answer in time. Restart the computer, then select {recheck}.'],
       ],
       fallback: 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select {recheck}.',

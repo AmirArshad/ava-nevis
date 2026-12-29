@@ -263,21 +263,21 @@
       return 'No audio being recorded';
     }
     if (allMuted) {
-      return 'Recording muted (silence)…';
+      return 'Recording · Muted (silence)';
     }
     if (options.micLost && activeMic && !micMuted) {
-      return 'Recording…';
+      return 'Recording';
     }
     if (activeMic && activeDesktop) {
       if (micMuted) {
-        return 'Recording desktop audio (mic muted)…';
+        return 'Recording · Mic muted';
       }
       if (desktopMuted) {
-        return 'Recording mic (desktop muted)…';
+        return 'Recording · Desktop muted';
       }
-      return 'Recording mic + desktop audio…';
+      return 'Recording';
     }
-    return activeMic ? 'Recording mic only…' : 'Recording desktop audio only…';
+    return activeMic ? 'Recording mic only' : 'Recording desktop only';
   }
 
   /**

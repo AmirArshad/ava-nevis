@@ -87,7 +87,7 @@
       title: one ? 'The saved file of a recording is gone' : GROUP_TITLES['saved-gone'](lost.length),
       message: [
         `AvaNevis cannot find the audio ${one ? 'file' : 'files'} of ${names.slice(0, NAMED_IN_QUESTION).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`,
-        `The original audio is still on this computer, so ${one ? 'the recording' : 'they'} can be saved again. After "Later" you find this in History under Needs attention.`,
+        `The original audio is still on this device, so ${one ? 'the recording' : 'they'} can be saved again. After "Later" you find this in History under Needs attention.`,
       ],
       saveLabel: SAVE_AGAIN_LABEL,
     };
@@ -152,7 +152,7 @@
       const title = state.titles?.get(String(capture.meetingId)) || capture.title;
       const failure = state.recoveringName === folderName ? null : state.failures.get(folderName) || capture.failure || null;
       return row(kind, folderName, `The saved file of ${title ? nameOf(title) : 'a recording'} is gone`,
-        'The original audio is still on this computer, so the recording can be saved again.',
+        'The original audio is still on this device, so the recording can be saved again.',
         { ...more, recover: describeSaveAgain(capture, title, state), failure: failure && describeRecoveryFailure(failure) });
     }
     if (kind === 'raw-kept') {
@@ -220,7 +220,7 @@
     }
     return row('left-out', 'left-out-same-name',
       one ? 'An audio file has the name of another recording' : 'Audio files have the names of other recordings',
-      `This computer does not tell upper and lower case apart, so ${one
+      `This device does not tell upper and lower case apart, so ${one
         ? 'the file is not in History. It is kept. Give it another name'
         : 'the files are not in History. They are kept. Give them other names'}, then refresh History.`, { facts });
   }

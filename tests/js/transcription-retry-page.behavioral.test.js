@@ -85,11 +85,11 @@ test('with only Parakeet ready, a recording saved for Qwen3-ASR goes to Parakeet
   const view = open({ meeting, activeEngine: 'parakeet', parakeet: { status: 'ready' }, qwen: QWEN_MISSING });
   await view.page.selectMeeting('7');
   assert.equal(view.button.textContent, 'Retry transcription with Parakeet v3');
-  assert.equal(view.button.title, 'Uses Parakeet v3. Custom words saved with this recording won’t be used.');
+  assert.equal(view.button.title, 'Uses Parakeet v3. Custom vocabulary saved with this recording won’t be used.');
   assert.match(said(view), /Uses Parakeet v3\. Custom words/);
   void view.page.retryMeetingTranscription();
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: { engine: 'parakeet' } }]);
-  assert.match(view.logs.at(-1), /with Parakeet v3… Custom words saved with this recording won’t be used\.$/);
+  assert.match(view.logs.at(-1), /with Parakeet v3… Custom vocabulary saved with this recording won’t be used\.$/);
 });
 
 test('a click waits for a status that nobody has asked for, and then uses the answer', async () => {

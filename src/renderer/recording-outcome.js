@@ -174,7 +174,7 @@ function reportFailedRecording(words, details = '', epoch = startRecordingEpoch)
 function reportFailedLookForRecording(epoch, { audioKept = true } = {}) {
   if (savedByMainEpoch === epoch) return; // Main has said meanwhile that it is saved.
   const known = audioKept
-    ? 'The recording may not be in History yet. The audio is kept on this computer.'
+    ? 'The recording may not be in History yet. The audio is kept on this device.'
     : 'Recording ended. If the audio was saved, it may not be in History yet.';
   // A scan is refused while something is being recorded, so Refresh would fail too.
   const open = recordingState === 'idle' ? 'Open' : 'After this recording, open';
