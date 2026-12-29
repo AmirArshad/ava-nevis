@@ -6,13 +6,13 @@ This document records platform qualification results on `release/0.5.0` prior to
 
 ## v0.5.5 Phase 6: macOS (`2026-12-29`)
 
-Run by script on the packaged app with test profiles of its own, made-up speech from a system voice, and no microphone. The installed app and its data were not used, and nothing was installed over it. Each check ran once.
+Run by script on the packaged app with test profiles of its own and made-up speech from a system voice. The checks on `d8473e11` used no microphone; the short check of the `0.5.5` build at the end did. The installed app and its data were not used, and nothing was installed over it. Each check ran once.
 
-**Code under test.** The signed and notarized DMG of `d8473e11`, from **Build & Release Installer** run `52489137852`. It reports version `0.5.4`: the version was set to `0.5.5` afterwards (`dc73953e`), and that build is not part of this section. The `v0.5.4` side of each comparison is the published `v0.5.4` DMG.
+**Code under test.** The signed and notarized DMG of `d8473e11`, from **Build & Release Installer** run `52489137852`. It reports version `0.5.4`: the version was set to `0.5.5` afterwards (`dc73953e`), and that build had the short check below. The `v0.5.4` side of each comparison is the published `v0.5.4` DMG.
 
 **System.** Apple M4 Pro, 48 GB, macOS `26.7.4`.
 
-**Outcome:** no fault that loses data or breaks a core flow was found, and no code was changed. Microphone recording, device changes, VoiceOver, a first start on a clean Mac and an install over `v0.5.4` in Applications were not tested.
+**Outcome:** no fault that loses data or breaks a core flow was found, and no code was changed. A long microphone recording, device changes, VoiceOver, a first start on a clean Mac and an install over `v0.5.4` in Applications were not tested.
 
 **Gates.** Full suite on `d8473e11` with Node `24.24.0`: JavaScript 5,189 tests, 5,171 passed, 0 failed, 18 skipped; Python 5,035 passed, 36 skipped, 8 subtests; both syntax checks clean. **CI - Tests & Validation** with `qualify_installers` (run `52491446316`) passed on all three systems. An earlier run that failed (`52437908040`, at `12c5af89`) had two timing tests fail, one on Windows and one on Linux; `d8473e11` changed those tests and its push run passed. The DMG matches its update file, is accepted by Gatekeeper as a notarized Developer ID, and passes `stapler validate`. It is 297 MB against 1,006 MB for `v0.5.4`, from the stronger compression (`302e94f1`); the app in it is 878 MB against 929 MB.
 
@@ -39,7 +39,20 @@ Run by script on the packaged app with test profiles of its own, made-up speech 
 
 **Minor faults seen** are listed in [todo.md](../../todo.md) under v0.5.5.
 
-**Not tested, and still open for a person:** microphone recording (step 4); unplugging a microphone and 15 quiet minutes (T2, step 6); a call-mode headset; denied permission for desktop audio; the chosen microphone after a change of devices (step 10); VoiceOver in Chat and for T11; a first start without internet on a Mac that never had the app; installing over `v0.5.4` in Applications; the 10-minute Stop timing; T10 with our host blocked; removal after 30 real days; an in-app update, which needs a published release.
+### Short check of the `0.5.5` build (`dc73953e`)
+
+The signed DMG of **Build & Release Installer** run `52500419018`. Only the version changed since the build above, so nothing else was repeated.
+
+| Check | Result |
+|---|---|
+| The file and the app | Passed. The DMG matches its update file, Gatekeeper accepts it as a notarized Developer ID, `stapler validate` passes, and the app reports `0.5.5`. It ran from a copy in the test folder |
+| A copy of the upgraded test profile | Passed. All 11 recordings, the speaker names, the summary and both chats are there, and no engine asks for Repair |
+| Microphone and desktop audio, about 60 s (part of step 4) | Passed. Built-in microphone and speakers, output volume 45 and put back afterwards, two sentences played near the start and near the end. 59.9 s of Opus with both sources, and Qwen3-ASR has every played word: "The first item today is the orchard inventory. We counted one hundred and twelve apple crates." and "Before we finish, the museum visit moves to Thursday afternoon. Marta will book the tickets." Both level displays moved. In the file the microphone's copy of the played sound comes about 90 ms after the desktop track, the same at both ends, so there is no drift. It was measured, not listened to, and not compared with `v0.5.4`; the alignment calculation has not changed since |
+| Microphone only, about 20 s | Passed. 20.1 s of Opus, and the transcript has the first sentence |
+| Summary and Chat on the first of them (step 7) | Passed. Both match what was played, and the citation opens the recording at 0:36 |
+| Clean-up | Both recordings, their transcripts, the summary and the chat are deleted from the test profile for good |
+
+**Not tested, and still open for a person:** a person speaking into the microphone and listening to the result; the 10-minute recording with both sources (steps 1 and 9, T1); unplugging a microphone and 15 quiet minutes (T2, step 6); a call-mode headset; denied permission for desktop audio or the microphone; the chosen microphone after a change of devices (step 10); VoiceOver in Chat and for T11; a first start without internet on a Mac that never had the app; installing over `v0.5.4` in Applications; T10 with our host blocked; removal after 30 real days; an in-app update, which needs a published release.
 
 ## v0.5.4 Phase 5: check of the signed build on macOS (`2026-12-25`)
 
