@@ -101,7 +101,7 @@ Run by script on the packaged app with a test profile, each check once. The prof
 | Start to usable, AppImage, median of 3 | 4.13 s | — |
 | Memory 0.5 s after the start (RSS, 9 processes) | 914 MiB | 762 MiB |
 | Memory 30 s after the start (RSS / PSS) | 680 / 312 MiB | — |
-| Processor when idle | about 3% of one core | — |
+| Processor when idle | about 3% of one core about 34 s after the start; 0.02 to 0.09% once settled (measured again the same day) | — |
 | Parakeet, clip of 14.22 s, first after a start / second | 18.1 s / 12.96 s | 11.28 s (which of the two is not known) |
 | Parakeet, clip of 3 min 5 s, one run | 48.9 s (3.8 times real time) | — |
 | Peak memory during that (RSS / PSS) | 2,297 / 1,909 MiB | — |
@@ -128,6 +128,34 @@ The `0.5.5` AppImage of run `52510360972`, started as it is; size and checksum m
 The recording is deleted for good, and the profile of the owner was not changed.
 
 **Not tested:** the `pacman` and `.deb` packages, an update and an older library, unplugged or changed devices, a long recording, sleep, the tray menu, system file dialogs, a person speaking, and how a recording sounds.
+
+## v0.5.5 Phase 6: CachyOS (`2026-12-29`)
+
+Run by script on the packaged app with a test profile, each check once, in about 16 minutes with downloads. The profile of the owner was not changed (same checksum), and nothing was installed or built.
+
+**Code under test.** The signed `0.5.5` build of `1a9f92c7`, run `52510360972`. Size and checksum of the AppImage match its update file.
+
+**System.** RTX 4070 12 GB, driver `620.85.02`, kernel `7.4.0-6-cachyos`, Hyprland (native Wayland window), PipeWire `1.6.12`, a USB microphone and HDMI output.
+
+**Outcome:** no fault that stops the release. The NVIDIA paths, which neither the Mac nor the Omarchy laptop has, work.
+
+| Check | Result |
+|---|---|
+| Start on an empty profile | Passed. The app reports `0.5.5` |
+| NVIDIA choice for Parakeet | Passed. Settings offers it right after the first start. While it is not set up, an import is refused, the processor is not used and nothing is saved: "Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there." |
+| Repair of models from `v0.5.4` | Passed. Parakeet on NVIDIA 42 s, Qwen3-ASR 0.6B and 1.7B about 12 s, Summaries & Chat about 40 s, then all "Ready". Speaker Identification needs none |
+| Parakeet, Qwen3-ASR 1.7B, search | Passed on the graphics card: the saved results name `cuda` and the processes held 2,940 and 2,904 MiB on it. Both texts are right |
+| Summary and Chat, Qwen3.5 9B | Passed on the graphics card. The Chat source opens the right recording with the passage highlighted |
+| Speaker Identification | Passed on the graphics card with a clip made for it: two speakers, split at the right place, and a name stays after a restart. The clip in the repository gives one speaker, as in October |
+| Microphone and desktop audio, 20 s | Passed. 20.096 s, both tones whole and in place |
+| Discard | Passed. Nothing is saved and nothing is offered for recovery |
+| Desktop audio alone while nothing plays | As designed: a quiet file is saved, because Linux delivers silence (recording contract). The app does not say that it heard nothing. The check list expected a message and was wrong for Linux |
+| Desktop output removed while recording | Passed, with a temporary virtual output: one warning, the audio before it is kept, Stop works |
+| Look, and the package verifier | Passed for the unpacked app, AppImage, `pacman` and `.deb` |
+
+**Processor use,** all app processes, share of one core: 0.12% when idle (60 s from 30 s after the start), 15.9% while recording, about half of it the GPU process that draws the window.
+
+**Not tested:** installing a package, an update over an installed app, the tray, a real device unplugged, a long recording, and how a recording sounds.
 
 ## v0.5.4 Phase 5: check of the signed build on macOS (`2026-12-25`)
 
