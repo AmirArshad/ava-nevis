@@ -485,3 +485,11 @@ test('at twice the size in a small window every menu and panel is whole, shows w
   assert.deepEqual(journey('scopeInASmallWindow'), { ...whole, down: [], last: true });
   assert.deepEqual(journey('speakersFromTheText'), { seenThere: [true, true], back: true });
 });
+
+test('an open menu of the recording follows the buttons that it stands for, and keeps the focus', () => {
+  const rest = ['Open in History', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'];
+  assert.deepEqual(journey('menuFollowsItsButtons'), {
+    early: rest, late: { items: ['2 speakers…', ...rest], focus: true, whole: true }, tagged: true,
+    onSpeakers: '2 speakers…', summary: { items: rest.slice(0, 2), open: true, inside: true },
+  });
+});

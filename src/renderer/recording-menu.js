@@ -15,14 +15,19 @@ function createNarrowMenuItem(text) {
   return item;
 }
 
-function openRecordingMenu() {
-  const { button, list } = recordingMenu;
-  closeActiveTagPopover();
+/** Writes the items that stand for a button elsewhere: what that button says, and whether it is there. */
+function writeRecordingMenuItems() {
   const tagged = Boolean(document.getElementById('meeting-tag-btn').dataset.tag);
   document.getElementById('recording-menu-tag').textContent = tagged ? 'Change tag' : 'Add tag';
   const speakers = document.getElementById('recording-menu-speakers');
   speakers.hidden = document.getElementById('history-speaker-toggle').hidden;
   speakers.textContent = `${document.getElementById('history-speaker-count').textContent}…`;
+}
+
+function openRecordingMenu() {
+  const { button, list } = recordingMenu;
+  closeActiveTagPopover();
+  writeRecordingMenuItems();
   recordingMenu.open = true;
   button.setAttribute('aria-expanded', 'true');
   list.showPopover();
@@ -72,12 +77,19 @@ function handleRecordingMenuKey(event) {
   else if (decision.action === 'focus') items[decision.focusIndex].focus();
 }
 
-/** An item can go while the menu is open, for example when a summary ends. The focus does not go with it. */
-function keepRecordingMenuFocus() {
+/**
+ * An item can come or go while the menu is open, for example when a text is read or a summary ends. The menu gets as high
+ * as it needs to be, and the focus stays inside.
+ */
+function followRecordingButtons() {
   if (!recordingMenu.open) return;
+  placeAtAnchor(recordingMenu.list, recordingMenu.button);
   const items = getRecordingMenuItems();
   const { activeElement } = document;
-  if (items.includes(activeElement)) return;
+  if (items.includes(activeElement)) {
+    activeElement.scrollIntoView({ block: 'nearest' });
+    return;
+  }
   if (activeElement === document.body || recordingMenu.list.contains(activeElement)) items[0]?.focus();
 }
 
@@ -106,8 +118,16 @@ function setupRecordingMenu() {
   });
   list.addEventListener('keydown', handleRecordingMenuKey);
   list.addEventListener('click', chooseRecordingMenuItem, true);
-  new MutationObserver(keepRecordingMenuFocus)
-    .observe(list, { subtree: true, attributes: true, attributeFilter: ['disabled', 'hidden', 'style'] });
+  // Not 'style' of the menu itself, which its place changes.
+  const ownItems = new MutationObserver(followRecordingButtons);
+  for (const item of list.children) ownItems.observe(item, { attributes: true, attributeFilter: ['disabled', 'hidden', 'style'] });
+  const others = new MutationObserver(() => {
+    if (!recordingMenu.open) return;
+    writeRecordingMenuItems();
+    followRecordingButtons();
+  });
+  others.observe(document.getElementById('history-speaker-toggle'), { attributes: true, attributeFilter: ['hidden'], childList: true, subtree: true });
+  others.observe(document.getElementById('meeting-tag-btn'), { attributes: true, attributeFilter: ['data-tag'] });
 
   // A closed menu costs nothing: a scroll of any list in the window comes here.
   const closeOutside = (event) => {

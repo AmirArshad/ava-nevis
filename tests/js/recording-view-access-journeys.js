@@ -207,8 +207,37 @@ async function scopeInASmallWindow() {
   return { hidden, inside, down, last, closed: !box.checkVisibility(), focus: document.activeElement === button };
 }
 
+/** The menu of the open recording follows the buttons that it stands for while it is open. */
+async function menuFollowsItsButtons() {
+  let read;
+  const usual = answerWith({ getMeeting: async (id) => { await new Promise((resolve) => { read = resolve; }); return usual.getMeeting(id); } });
+  document.querySelector('.activity-row[data-meeting-id="r2"] .activity-row-open').click();
+  await until(() => read && menuButton().checkVisibility(), 'the recording without its text');
+  await openByKey(menuButton());
+  const early = menuItems();
+  await realKey('ArrowDown');
+  const focused = document.activeElement.textContent;
+  read();
+  await until(() => document.querySelectorAll('.history-transcript-segment').length > 0, 'the text');
+  await pause(60);
+  const list = document.getElementById('recording-menu');
+  const { bottom } = list.getBoundingClientRect();
+  const late = { items: menuItems(), focus: document.activeElement.textContent === focused, whole: bottom <= window.innerHeight };
+  document.getElementById('meeting-tag-btn').dataset.tag = 'call';
+  await pause(30);
+  const tagged = menuItems().includes('Change tag');
+  // The speakers go, and the focus that was on them does not go with them.
+  await realKey('Home');
+  const onSpeakers = document.activeElement.textContent;
+  document.getElementById('history-summary-tab-btn').click();
+  await pause(30);
+  const summary = { items: menuItems().slice(0, 2), open: list.matches(':popover-open'), inside: list.contains(document.activeElement) };
+  return { early, late, tagged, onSpeakers, summary };
+}
+menuFollowsItsButtons.size = [820, 900];
+
 module.exports = {
   retryNamesItsEngine, factsInASmallWindow, tagsInASmallWindow, menusInASmallWindow, speakersFromTheText,
-  scopeInASmallWindow,
+  scopeInASmallWindow, menuFollowsItsButtons,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });
