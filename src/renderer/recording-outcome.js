@@ -80,6 +80,11 @@ function followRecordingTranscription() {
   if (followed.node.textContent !== words) followed.node.textContent = words;
 }
 
+/** Whether the line is in sight and follows this recording. A screen reader then hears from it how the transcription ended. */
+function isEndSaidByOutcomeLine(meetingId) {
+  return followedTranscription?.meetingId === String(meetingId) && isRecordScreenShown();
+}
+
 function createOutcomeButton(className, label, onClick) {
   const button = document.createElement('button');
   button.type = 'button';

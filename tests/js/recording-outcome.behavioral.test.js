@@ -36,7 +36,7 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
     listMeetings: reply('library'), scanRecordings: async () => ({ added: 0 }), resumePendingTranscriptions: async () => ({}),
     getRecordingRecoveryState: async () => ({ status: 'idle' }),
   };
-  for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged', 'onRecordingProgress', 'onRecordingSavedDuringQuit', 'onRecordingInitProgress']) {
+  for (const name of ['onAudioLevels', 'onRecordingWarning', 'onRecordingFailed', 'onRecordingMuteStateChanged', 'onRecordingProgress', 'onRecordingSavedDuringQuit', 'onRecordingInitProgress', 'onTranscriptionProgress', 'onTranscriptionQueueState']) {
     // A channel can have more than one listener on the page.
     const handlers = [];
     electronAPI[name] = (handler) => { handlers.push(handler); return () => {}; };
@@ -840,12 +840,42 @@ test('a job that ended before the line is drawn is in it from the start', async 
 });
 
 test('a dismissed line, or one that a new start took away, does not come back with its job', async () => {
-  for (const leave of [(page) => page.button('Dismiss').click(), (page) => page.page.setRecordingState('starting')]) {
+  for (const [leave, parts, said] of [
+    [() => {}, 2, 'Transcript ready.'], // The same event does change a line that stands.
+    [(page) => page.button('Dismiss').click(), 0, WAITING],
+    [(page) => page.page.setRecordingState('starting'), 0, WAITING],
+  ]) {
     const page = open();
     await page.stop();
+    const words = page.line().querySelector('.record-result-text').children.at(-1);
     leave(page);
     queue(page, 1, 'ready');
-    assert.equal(page.line().childNodes.length, 0);
+    assert.deepEqual([page.line().childNodes.length, words.textContent], [parts, ` · ${said}`]);
+  }
+});
+
+test('the end of a transcription is said once: by the line in sight, otherwise by the announcer', async () => {
+  const job = (status, { meetingId = '7', title = 'Standup', phase = null } = {}) => ({ meetingId, title, status, phase });
+  const dismiss = (page) => page.button('Dismiss').click();
+  const leaveRecord = (page) => page.byId('record-tab').classList.remove('active');
+  for (const [name, ended, said, before = () => {}, waitingForUser = []] of [
+    ['ready, in the line', job('ready'), ''],
+    ['failed, in the line', job('failed'), ''],
+    ['the line does not say that it waits for the person', job('queued'), 'Standup: transcription needs attention.', () => {}, ['7']],
+    ['another recording', job('ready', { meetingId: '8', title: 'Retro' }), 'Retro: transcript ready.'],
+    ['another screen', job('failed'), 'Standup: transcription failed.', leaveRecord],
+    ['a dismissed line', job('ready'), 'Standup: transcript ready.', dismiss],
+    ['cancelled, kept as failed', job('failed', { phase: 'cancelled' }), '', leaveRecord],
+    ['cancelled', job('cancelled', { phase: 'cancelled' }), '', leaveRecord],
+  ]) {
+    const page = open({ library: [SAVED] });
+    page.page.setupQueueEvents();
+    await page.stop();
+    before(page);
+    page.send.onTranscriptionQueueState({ seq: 1, jobs: [job('active')], waitingForUser: [] });
+    page.send.onTranscriptionQueueState({ seq: 2, jobs: [ended], waitingForUser });
+    assert.equal(page.run('jobAnnouncer').textContent, said, name);
+    await settle();
   }
 });
 

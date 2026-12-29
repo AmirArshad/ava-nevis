@@ -348,12 +348,13 @@ let jobAnnouncer = null;
 
 /**
  * Says once that a transcription ended or needs the person. A failure of a Retry that this window waits for has its
- * own message, so it is not said here too.
+ * own message, so it is not said here too. Neither is an end that the line of the Record card says.
  */
 function announceJobOutcome(meetingId, status, jobTitle = '') {
   const word = { ready: 'transcript ready', failed: 'transcription failed', waiting: 'transcription needs attention' }[status];
   const title = String(findMeetingById(meetingId)?.title || jobTitle || '').trim();
   if (!jobAnnouncer || !word || !title || (status === 'failed' && retriesAwaitingAnswer.has(String(meetingId)))) return;
+  if (status !== 'waiting' && isEndSaidByOutcomeLine(meetingId)) return;
   jobAnnouncer.textContent = `${title}: ${word}.`;
 }
 
@@ -716,7 +717,8 @@ function setupQueueEvents() {
             ready.push(meetingId);
             showCompletionToast(job);
           }
-          announceJobOutcome(meetingId, status, job.title);
+          // Main keeps a cancelled job as a failed one, told apart by its phase.
+          announceJobOutcome(meetingId, job.phase === 'cancelled' ? 'cancelled' : status, job.title);
           if (String(currentMeetingId) === meetingId) {
             void showFinishedTranscription(meetingId, status);
           } else if (status === 'ready' && !isCapturing()) {
