@@ -41,7 +41,7 @@
 
     [/\[SUMMARY_MODEL_LOADED_IN_MEMORY/, MODEL_IN_MEMORY],
     [/is quitting/, 'AvaNevis was closing. Open it again, then try again.'],
-    [/already (?:running|in progress)|_BUSY\b|^Wait for .*(?:work|transcription) to finish|is queued for transcription/i, BUSY],
+    [/already (?:running|in progress)|still in use|_BUSY\b|^Wait for .*(?:work|transcription) to finish|is queued for transcription/i, BUSY],
     [/^Unknown (?:summary model|speaker engine)|is not available in the model catalog|^No summary (?:model|setup) artifact is available/, 'This version of AvaNevis does not have this model for this computer. Update AvaNevis, then try again.'],
     [/ has been replaced by .+ in Settings instead\.$/],
     [/^Choose a replacement default before removing this model\.$/, 'It is your main model. Choose another main model first, then remove this one.'],
@@ -82,8 +82,10 @@
 
   const LEADS = {
     setup: '{name} was not set up.',
+    repair: '{name} was not repaired.',
     validate: 'The check of {name} did not succeed.',
     remove: '{name} was not removed.',
+    unload: 'The local model could not be taken out of memory.',
     update: '{name} could not be changed.',
   };
   const FEATURE_NAMES = { diarization: 'Speaker Identification', summary: 'Summaries & Chat' };
@@ -91,7 +93,7 @@
   const isCancelText = (text) => /^(?:.* (?:setup|check)(?: check)? (?:was )?cancelled\.|AI add-on setup was cancelled\.|Download was cancelled\.|Cancelled\.|GPU runtime setup was cancelled\.)$/i.test(text);
 
   function getRepairStep(feature, action) {
-    if (action === 'setup') return 'Try again.';
+    if (action === 'setup' || action === 'repair') return 'Try again.';
     return feature === 'diarization' ? 'Select Set up Speaker Identification.' : 'Select Repair.';
   }
 
@@ -118,16 +120,24 @@
     return { known: view.known, message, details: view.details, isCancelled: error?.code === 'AI_ADDON_SETUP_CANCELLED' || isCancelText(raw) };
   }
 
-  /** What the GPU page says when the NVIDIA GPU or its driver could not be read. */
-  function describeGpuCheckError(error) {
-    return describeError(error, {
-      texts: [
-        [/not found|ENOENT/, 'The NVIDIA driver was not found. If this computer has an NVIDIA GPU, install its driver, then select Re-check.'],
-        [/timed out|did not end in time/, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check.'],
-      ],
-      fallback: 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select Re-check.',
-    });
+  /** Why a model does not fit. Only what main says about the GPU and its software is technical, the rest is plain. */
+  function describeFitReason(name, fit) {
+    if (!fit?.reason || !['runtime_needed', 'unavailable'].includes(fit.status)) return fit?.reason || '';
+    const view = describeAddonError(fit.reason, { name });
+    return view.known ? view.message : `${name} cannot run on this computer at the moment.`;
   }
 
-  return { describeAddonError, describeGpuCheckError };
+  /** Why the NVIDIA GPU or its driver could not be read. `recheck` is the button that asks again, as it is written there. */
+  function describeGpuCheckError(error, { recheck = 'Re-check' } = {}) {
+    const view = describeError(error, {
+      texts: [
+        [/not found|ENOENT/, 'The NVIDIA driver was not found. If this computer has an NVIDIA GPU, install its driver, then select {recheck}.'],
+        [/timed out|did not (?:end|answer) in time/, 'The NVIDIA driver did not answer in time. Restart the computer, then select {recheck}.'],
+      ],
+      fallback: 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select {recheck}.',
+    });
+    return { ...view, message: view.message.replace('{recheck}', recheck) };
+  }
+
+  return { describeAddonError, describeFitReason, describeGpuCheckError };
 }));

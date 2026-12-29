@@ -163,7 +163,8 @@ test('buildStoreGpuStatusViewModel surfaces visible recheckError guidance when r
   assert.equal(failedVm.recheckDisabled, false);
   assert.equal(failedVm.guidance.visible, true);
   assert.match(failedVm.guidance.title, /Could not re-check/i);
-  assert.match(failedVm.guidance.body, /Driver probe timed out/i);
+  assert.equal(failedVm.guidance.body, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check system CUDA.');
+  assert.equal(failedVm.guidance.details, 'Driver probe timed out.');
 });
 
 test('Settings displays the rejected recheck error alongside the last known GPU status', async () => {
@@ -181,7 +182,11 @@ test('Settings displays the rejected recheck error alongside the last known GPU 
   const context = {
     buildStoreGpuStatusViewModel,
     document: { getElementById: (id) => elements[id] || null },
-    window: { electronAPI: { recheckSystemCuda: async () => { throw new Error('Probe timed out.'); } } },
+    setErrorDetailsAfter: (el, details) => { el.details = details; },
+    window: {
+      errorMessageHelpers: require('../../src/renderer/error-message-helpers'),
+      electronAPI: { recheckSystemCuda: async () => { throw new Error("Error invoking remote method 'recheck-system-cuda': Error: Probe timed out."); } },
+    },
     console: { error() {} },
     lastStoreSystemCudaStatus: lastStatus,
     isRecheckingSystemCuda: false,
@@ -191,7 +196,8 @@ test('Settings displays the rejected recheck error alongside the last known GPU 
 recheckStoreSystemCuda();`, context);
   assert.equal(elements['gpu-status-badge'].textContent, 'GPU ready');
   assert.equal(elements['store-gpu-guidance'].hidden, false);
-  assert.match(elements['store-gpu-guidance-body'].textContent, /Probe timed out.*Try selecting Re-check/);
+  assert.match(elements['store-gpu-guidance-body'].textContent, /did not answer in time\. .*select Re-check system CUDA\.$/);
+  assert.equal(elements['store-gpu-guidance-body'].details, 'Probe timed out.');
   assert.equal(elements['recheck-system-cuda-btn'].disabled, false);
   assert.equal(context.lastStoreSystemCudaStatus, lastStatus);
 });

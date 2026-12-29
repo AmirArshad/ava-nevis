@@ -1,12 +1,17 @@
 (function initCudaMigrationHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./ai-addon-ui-helpers'), require('./download-facts-helpers'), require('./formatters'));
+    module.exports = factory(require('./ai-addon-ui-helpers'), require('./download-facts-helpers'), require('./formatters'), require('./ai-addon-error-helpers'), require('./transcription-error-helpers'));
     return;
   }
 
-  root.cudaMigrationHelpers = factory(root.aiAddonUiHelpers, root.downloadFactsHelpers, root.formatters);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildCudaMigrationHelpers(aiAddonUiHelpers, downloadFactsHelpers, formatters) {
+  root.cudaMigrationHelpers = factory(root.aiAddonUiHelpers, root.downloadFactsHelpers, root.formatters, root.aiAddonErrorHelpers, root.transcriptionErrorHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildCudaMigrationHelpers(
+  aiAddonUiHelpers, downloadFactsHelpers, formatters, aiAddonErrorHelpers, transcriptionErrorHelpers,
+) {
   'use strict';
+
+  const { describeAddonError, describeFitReason } = aiAddonErrorHelpers;
+  const { describeEngineError } = transcriptionErrorHelpers;
 
   const { getIpcErrorMessage, isSetupCancelError } = aiAddonUiHelpers;
   const { formatDownloadTotal } = downloadFactsHelpers;
@@ -64,6 +69,12 @@
     return null;
   }
 
+  /** Why a model cannot be upgraded, in plain words. */
+  function describeSummaryRepairBlocker(model, name) {
+    const fit = model.repairFit || {};
+    return describeFitReason(name, { ...fit, reason: model.repairBlockedReason || fit.reason }) || 'This device does not meet CUDA 13 requirements.';
+  }
+
   function detectLegacySummaryModels(aiStatus, loadedModelState) {
     const results = [];
     const libraryModels = aiStatus && aiStatus.summaryLibrary && Array.isArray(aiStatus.summaryLibrary.models)
@@ -84,7 +95,7 @@
           || Boolean(repairFit && repairFit.blocked === true)
         ));
         const blockedReason = blocked
-          ? String(refusal || model.repairBlockedReason || (repairFit && repairFit.reason) || 'This device does not meet CUDA 13 requirements.').trim()
+          ? refusal || describeSummaryRepairBlocker(model, model.modelName || 'This model')
           : null;
 
         results.push({
@@ -125,7 +136,7 @@
       || Boolean(repairFit && repairFit.blocked === true)
     ));
     const blockedReason = blocked
-      ? String(refusal || summary.repairBlockedReason || (repairFit && repairFit.reason) || 'This device does not meet CUDA 13 requirements.').trim()
+      ? refusal || describeSummaryRepairBlocker(summary, summary.modelName || 'This model')
       : null;
     const modelId = String(summary.modelId || '').trim() || 'default';
     results.push({
@@ -201,7 +212,9 @@
       || candidate.code === 'PARAKEET_GPU_UNAVAILABLE',
     );
     const blockedReason = blocked
-      ? String(candidate.repairBlockedReason || gpuBlocker || candidate.message || 'An NVIDIA GPU and CUDA 13-capable driver are required for Parakeet v3 GPU.').trim()
+      ? gpuBlocker || (candidate.message || candidate.code
+        ? describeEngineError({ message: candidate.message, code: candidate.code }, { engine: 'parakeet', action: '' }).message
+        : 'An NVIDIA GPU and CUDA 13-capable driver are required for Parakeet v3 GPU.')
       : null;
 
     // A repair-required status can carry the download only in its adapter list.
@@ -835,10 +848,11 @@
     let feedback = null;
     if (outcomeStatus === 'failed') {
       const label = (outcome.failedStep && outcome.failedStep.label) || 'Upgrade step';
-      const detail = String(outcome.errorMessage || 'An unexpected error occurred.').trim().replace(/\.+$/, '');
+      const { message, details } = describeStepFailure(outcome.failedStep, outcome.errorMessage);
       feedback = {
         tone: 'is-error',
-        text: `Upgrade stopped at "${label}": ${detail}. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} ${otherButtons}.`,
+        details,
+        text: `Upgrade stopped at "${label}". ${message} ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} ${otherButtons}.`,
       };
     } else if (outcomeStatus === 'cancelled') {
       feedback = {
@@ -884,6 +898,15 @@
         : null,
       announcement: (canRun && !waiting && notice) || (feedback ? feedback.text : ''),
     };
+  }
+
+  /** What a step that failed says. The runner keeps the text and code of main. */
+  function describeStepFailure(step, errorMessage) {
+    const error = { message: errorMessage, code: step?.code || null };
+    if (step?.kind === CUDA_MIGRATION_STEP_KINDS.REPAIR_PARAKEET_CUDA) return describeEngineError(error, { engine: 'parakeet', action: 'repair' });
+    if (step?.kind === CUDA_MIGRATION_STEP_KINDS.REMOVE_LEGACY_CUDA12) return describeAddonError(error, { action: 'remove', name: 'The older CUDA 12 runtime' });
+    if (step?.kind === CUDA_MIGRATION_STEP_KINDS.UNLOAD_MODEL) return describeAddonError(error, { action: 'unload' });
+    return describeAddonError(error, { action: 'repair', name: step?.modelName || 'The model' });
   }
 
   function createCudaMigrationRunnerState() {
@@ -1208,6 +1231,7 @@
       ? 'Cancelling after the current step finishes…'
       : (String(snapshot.message || '').trim()
         || (stepLabel ? `Step ${stepIndex + 1} of ${totalSteps}: ${stepLabel}` : 'Upgrading CUDA 12 to CUDA 13…'));
+    const failure = status === 'error' ? describeStepFailure(snapshot.failedStep || snapshot.step, snapshot.errorMessage || message) : null;
     const resolvedBy = status === 'error'
       ? getCudaMigrationStepTarget(snapshot.failedStep || snapshot.step)
       : null;
@@ -1223,7 +1247,8 @@
       phase,
       status,
       percent: Number.isFinite(snapshot.percent) ? Math.max(0, Math.min(100, Math.round(snapshot.percent))) : null,
-      message,
+      message: failure ? `Stopped at step ${stepIndex + 1}${stepLabel ? ` (${stepLabel})` : ''}. ${failure.message}` : message,
+      ...(failure ? { errorDetails: failure.details } : {}),
       cancellable: status === 'active' && !cancelRequested,
       settingsTarget: 'ai-addons',
       ...(resolvedBy ? { resolvedBy } : {}),

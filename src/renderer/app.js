@@ -232,7 +232,7 @@ const {
 } = window.aiAddonUiHelpers;
 const { clearElement } = window.domHelpers;
 const { meetingIdsEqual, resolveLoadedList } = window.meetingHelpers;
-const { createNewestCheck, isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = window.gpuSettingsHelpers;
+const { createNewestCheck, getUnsupportedGpuSettingsCopy, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = window.gpuSettingsHelpers;
 const { shouldShowStoreGpuStatusPanel, buildStoreGpuStatusViewModel } = window.gpuStatusHelpers || {
   shouldShowStoreGpuStatusPanel: () => false,
   buildStoreGpuStatusViewModel: () => null,

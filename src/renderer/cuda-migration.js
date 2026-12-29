@@ -267,6 +267,7 @@ function renderCudaMigrationCard() {
   feedbackEl.hidden = !view.feedback;
   feedbackEl.className = `cuda-migration-feedback${view.feedback && view.feedback.tone ? ` ${view.feedback.tone}` : ''}`;
   setCudaMigrationText(feedbackEl, view.feedback ? view.feedback.text : '');
+  setErrorDetailsAfter(feedbackEl, view.feedback?.details);
 
   const waitEl = el('wait');
   waitEl.hidden = !view.waitMessage;

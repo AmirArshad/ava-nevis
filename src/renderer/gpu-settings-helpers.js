@@ -1,11 +1,11 @@
 (function initGpuSettingsHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(() => require('./gpu-status-helpers'), () => require('./cuda-migration-helpers'));
+    module.exports = factory(require('./ai-addon-error-helpers'), () => require('./gpu-status-helpers'), () => require('./cuda-migration-helpers'));
     return;
   }
 
-  root.gpuSettingsHelpers = factory(() => root.gpuStatusHelpers, () => root.cudaMigrationHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildGpuSettingsHelpers(getGpuStatusHelpers, getCudaMigrationHelpers) {
+  root.gpuSettingsHelpers = factory(root.aiAddonErrorHelpers, () => root.gpuStatusHelpers, () => root.cudaMigrationHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildGpuSettingsHelpers({ describeGpuCheckError }, getGpuStatusHelpers, getCudaMigrationHelpers) {
   const FALLBACK_NVIDIA_URLS = Object.freeze({
     cudaToolkit: 'https://developer.nvidia.com/cuda-downloads',
     cuda12Archive: 'https://developer.nvidia.com/cuda-toolkit-archive',
@@ -18,38 +18,6 @@
   function getNvidiaUrls() {
     const mod = typeof getGpuStatusHelpers === 'function' ? getGpuStatusHelpers() : null;
     return (mod && mod.STORE_NVIDIA_URLS) || FALLBACK_NVIDIA_URLS;
-  }
-  function isGpuRuntimeActionBusyError(error) {
-    const message = String(error && error.message ? error.message : '').toUpperCase();
-    return message.includes('GPU_RUNTIME_ACTION_BUSY')
-      || message.includes('GPU_RUNTIME_COMPUTE_BUSY')
-      || message.includes('MODEL_DOWNLOAD_COMPUTE_BUSY')
-      || message.includes('ALREADY IN PROGRESS')
-      || message.includes('WAIT FOR TRANSCRIPTION TO FINISH BEFORE')
-      || message.includes('QUEUED FOR TRANSCRIPTION');
-  }
-
-  /**
-   * Prefer the main-process N-queued message for compute-busy codes; use the
-   * generic "another GPU setup" copy only for true overlapping GPU installs.
-   */
-  function formatGpuRuntimeBusyAlertMessage(error) {
-    const message = String(error && error.message ? error.message : '').trim();
-    const code = String(error && error.code ? error.code : '').toUpperCase();
-    const upper = message.toUpperCase();
-    if (
-      code === 'GPU_RUNTIME_COMPUTE_BUSY'
-      || code === 'MODEL_DOWNLOAD_COMPUTE_BUSY'
-      || upper.includes('GPU_RUNTIME_COMPUTE_BUSY')
-      || upper.includes('MODEL_DOWNLOAD_COMPUTE_BUSY')
-      || upper.includes('QUEUED FOR TRANSCRIPTION')
-    ) {
-      return message || 'Local AI work is still running. Finish or cancel it before continuing.';
-    }
-    return (
-      'Another GPU setup operation is already running.\n\n'
-      + 'Please wait for it to finish and then try again.'
-    );
   }
 
   function getUnsupportedGpuSettingsCopy(platform) {
@@ -119,11 +87,13 @@
 
   /** For an NVIDIA GPU, or the driver of a known one, that could not be read. That is not the same as none. */
   function buildUncheckedGpuGuidance(probeError, gpuName = '') {
+    const { message, details } = describeGpuCheckError(probeError);
     return {
       description: `${gpuName ? `${gpuName} detected, but its driver could not be checked.` : 'The check of the NVIDIA GPU did not work.'} Recording and CPU (int8) transcription do not need one.`,
       statusLabel: 'Could not check',
       guidanceTitle: `Could not check the NVIDIA ${gpuName ? 'driver' : 'GPU'}`,
-      guidanceBody: `${probeError} Select Re-check to try again.`,
+      guidanceBody: message,
+      guidanceDetails: details,
       links: [],
       canRecheck: true,
     };
@@ -313,8 +283,6 @@
 
   return {
     createNewestCheck,
-    isGpuRuntimeActionBusyError,
-    formatGpuRuntimeBusyAlertMessage,
     getUnsupportedGpuSettingsCopy,
     getLinuxCudaSettingsDescription,
     getLinuxLegacyCudaRuntimeCopy,

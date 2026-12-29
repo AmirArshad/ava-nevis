@@ -412,7 +412,7 @@ async function recheckOnboardingSystemCuda() {
       await refreshHomeAiAddonPrompt().catch(() => {});
     }
   } catch (error) {
-    onboardingCudaRecheckError = error?.message || 'Could not re-check NVIDIA CUDA setup.';
+    onboardingCudaRecheckError = window.errorMessageHelpers.rawErrorText(error) || 'The check did not work.';
   } finally {
     onboardingCudaRechecking = false;
     renderOnboardingWizardIfOpen();

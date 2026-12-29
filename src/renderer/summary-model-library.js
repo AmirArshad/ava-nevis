@@ -746,13 +746,6 @@ function describeSummaryModelReason(model, reason, action = '') {
   return window.aiAddonErrorHelpers.describeAddonError(reason, { feature: 'summary', name: model.modelName, action });
 }
 
-/** The reason of a fit. Only what main says about the GPU and its software is technical, the rest is plain. */
-function describeSummaryFitReason(model, fit) {
-  if (!fit?.reason || !['runtime_needed', 'unavailable'].includes(fit.status)) return fit?.reason || '';
-  const view = describeSummaryModelReason(model, fit.reason);
-  return view.known ? view.message : `${model.modelName} cannot run on this computer at the moment.`;
-}
-
 /** What the last "Check this device" measured for a model. */
 function createSummaryDeviceCheckLine(model, checked, activeStorageFit) {
   const fit = checked.fit || {};
@@ -776,7 +769,7 @@ function createSummaryDeviceCheckLine(model, checked, activeStorageFit) {
   const deviceDetailsEl = document.createElement('p');
   deviceDetailsEl.className = 'setting-description summary-library-model-device';
   const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
-  deviceDetailsEl.textContent = ['Last device check', fitLabel, memory, system, storage, describeSummaryFitReason(model, fit), storageFit.reason].filter(Boolean).join(' · ');
+  deviceDetailsEl.textContent = ['Last device check', fitLabel, memory, system, storage, window.aiAddonErrorHelpers.describeFitReason(model.modelName, fit), storageFit.reason].filter(Boolean).join(' · ');
   return deviceDetailsEl;
 }
 
@@ -805,7 +798,7 @@ function appendSummaryModelProblems(card, model, { installed, isRestricted, remo
       : null;
     const fitP = document.createElement('p');
     fitP.className = 'setting-description summary-library-model-fit';
-    fitP.textContent = [describeSummaryFitReason(model, model.fit), deviceMemoryNote].filter(Boolean).join(' ');
+    fitP.textContent = [window.aiAddonErrorHelpers.describeFitReason(model.modelName, model.fit), deviceMemoryNote].filter(Boolean).join(' ');
     card.appendChild(fitP);
   }
 
@@ -847,7 +840,7 @@ function appendSummaryModelRepairNote(card, model, { installed, removalIncomplet
   const repairUnavailableNote = repairBlockedReason
     && repairBlockedReason !== model.error
     && (!showFitNote || repairBlockedReason !== model.fit?.reason)
-    ? `Repair unavailable: ${describeSummaryFitReason(model, { ...(model.repairFit || model.fit), reason: repairBlockedReason })}`
+    ? `Repair unavailable: ${window.aiAddonErrorHelpers.describeFitReason(model.modelName, { ...(model.repairFit || model.fit), reason: repairBlockedReason })}`
     : null;
   const repairNoteParts = [
     model.repairMessage && model.repairMessage !== model.error ? describeSummaryModelReason(model, model.repairMessage).message : null,

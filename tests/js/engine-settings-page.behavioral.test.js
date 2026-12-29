@@ -523,13 +523,14 @@ test('the CUDA 12 runtime is removed only after a yes, and a failed removal read
     const steps = [];
     const { page, byId } = loadRendererPage({
       globals: { confirm: () => answer, alert: () => { steps.push('message'); } },
-      electronAPI: { uninstallGPU: async () => { steps.push('remove'); if (fails) throw new Error('EBUSY'); return { success: true }; } },
+      electronAPI: { uninstallGPU: async () => { steps.push('remove'); if (fails) throw new Error("EBUSY: resource busy or locked, rename '/x'"); return { success: true }; } },
     });
     page.checkGPUStatus = async () => { steps.push('status'); byId('gpu-status-badge').textContent = 'Installed'; };
+    page.showAppToast = (text, _tone, _action, { details }) => { steps.push('message', text, details); };
     await page.uninstallGPUAcceleration();
     await settled();
     assert.equal(steps.filter((step) => step === 'remove').length, answer ? 1 : 0);
-    if (fails) assert.deepEqual(steps, ['remove', 'status', 'message']);
+    if (fails) assert.deepEqual(steps, ['remove', 'status', 'message', 'The older CUDA 12 runtime was not removed. A file that is needed could not be opened or saved. Close other programs that may use it, then try again. CUDA versions of other applications were not changed.', "EBUSY: resource busy or locked, rename '/x'"]);
     if (fails) assert.equal(byId('gpu-status-badge').textContent, 'Installed');
   }
 });

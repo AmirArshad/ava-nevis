@@ -1,11 +1,11 @@
 (function initGpuStatusHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require('./ai-addon-error-helpers'));
     return;
   }
 
-  root.gpuStatusHelpers = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildGpuStatusHelpers() {
+  root.gpuStatusHelpers = factory(root.aiAddonErrorHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildGpuStatusHelpers({ describeGpuCheckError }) {
   const STORE_NVIDIA_URLS = Object.freeze({
     cudaToolkit: 'https://developer.nvidia.com/cuda-downloads',
     cuda12Archive: 'https://developer.nvidia.com/cuda-toolkit-archive',
@@ -452,7 +452,7 @@
 
   function buildStoreGpuStatusViewModel(systemCuda, { isRechecking = false, recheckError = '' } = {}) {
     const facts = readStoreGpuFacts(systemCuda);
-    const errorMessage = (typeof recheckError === 'string' && recheckError.trim()) || facts.driver.probeError || '';
+    const checkError = recheckError || facts.driver.probeError || '';
     const { badgeText, badgeClass } = buildStoreGpuBadge(facts, isRechecking);
 
     const description = 'Microsoft Store builds use your PC\'s installed NVIDIA driver, CUDA Toolkit, and cuDNN 9 directly. Recording and CPU (int8) transcription do not need them.';
@@ -461,11 +461,13 @@
     const features = buildStoreGpuFeatures(facts);
     let guidance = buildStoreGpuGuidance(facts);
 
-    if (!isRechecking && errorMessage) {
+    if (!isRechecking && checkError) {
+      const { message, details } = describeGpuCheckError(checkError, { recheck: 'Re-check system CUDA' });
       guidance = {
         visible: true,
         title: 'Could not re-check NVIDIA CUDA setup',
-        body: `${errorMessage} Try selecting Re-check system CUDA again.`,
+        body: message,
+        details,
         links: guidance.links || [],
       };
     }
@@ -651,9 +653,11 @@
   /** A check that failed is not the same as a computer without an NVIDIA GPU or driver. Returns null for any answer. */
   function buildUncheckedGpuGuidance(gpuInfo) {
     if (!gpuInfo || !gpuInfo.probeError) return null;
+    const { message, details } = describeGpuCheckError(gpuInfo.probeError, { recheck: 'Re-check in Settings > GPU Acceleration' });
     return {
       title: `Could not check the NVIDIA ${gpuInfo.hasGPU ? 'driver' : 'GPU'}`,
-      message: `${gpuInfo.probeError} Select Re-check in Settings > GPU Acceleration.`,
+      message,
+      details,
       missingComponent: null,
       links: [],
     };

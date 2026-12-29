@@ -187,7 +187,10 @@ function renderOnboardingCudaStep(ctx) {
   const titleEl = document.getElementById('onboarding-cuda-guidance-title');
   const bodyEl = document.getElementById('onboarding-cuda-guidance-body');
   if (titleEl) titleEl.textContent = view.guidanceTitle || '';
-  if (bodyEl) bodyEl.textContent = view.guidanceBody || '';
+  if (bodyEl) {
+    bodyEl.textContent = view.guidanceBody || '';
+    setErrorDetailsAfter(bodyEl, view.guidanceDetails);
+  }
 
   const linksEl = document.getElementById('onboarding-cuda-links');
   if (linksEl) {

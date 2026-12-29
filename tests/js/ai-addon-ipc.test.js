@@ -510,6 +510,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     resolveAiAddonSetupOutcome,
     window: {
       confirm: () => true,
+      aiAddonErrorHelpers: require('../../src/renderer/ai-addon-error-helpers'),
       formatters: require('../../src/renderer/formatters'),
       summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
       downloadFactsHelpers: require('../../src/renderer/download-facts-helpers'),

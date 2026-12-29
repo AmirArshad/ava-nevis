@@ -4,35 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const gpuSettingsHelpers = require('../../src/renderer/gpu-settings-helpers');
-const { isGpuRuntimeActionBusyError, formatGpuRuntimeBusyAlertMessage, getUnsupportedGpuSettingsCopy, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = gpuSettingsHelpers;
+const { getUnsupportedGpuSettingsCopy, getLinuxCudaSettingsDescription, getLinuxLegacyCudaRuntimeCopy, getLinuxCudaUninstallConfirmSuffix, shouldShowGpuUninstallButton, buildDirectGpuSettingsGuidance } = gpuSettingsHelpers;
 const { isTrustedExternalUrl } = require('../../src/main-process/url-and-legal-helpers');
-
-test('isGpuRuntimeActionBusyError detects busy runtime messages', () => {
-  assert.equal(isGpuRuntimeActionBusyError({ message: 'GPU_RUNTIME_ACTION_BUSY' }), true);
-  assert.equal(isGpuRuntimeActionBusyError({ message: 'GPU_RUNTIME_COMPUTE_BUSY' }), true);
-  assert.equal(isGpuRuntimeActionBusyError({
-    message: 'Local AI work is still running. Wait for transcription to finish before installing or repairing the GPU runtime.',
-  }), true);
-  assert.equal(isGpuRuntimeActionBusyError({ message: 'Install already in progress' }), true);
-  assert.equal(isGpuRuntimeActionBusyError({ message: 'network failed' }), false);
-  assert.equal(isGpuRuntimeActionBusyError(null), false);
-});
-
-test('formatGpuRuntimeBusyAlertMessage keeps N-queued compute-busy copy', () => {
-  const queued = '2 recordings are queued for transcription — finish or cancel them before installing or repairing the GPU runtime.';
-  assert.equal(
-    formatGpuRuntimeBusyAlertMessage({ code: 'GPU_RUNTIME_COMPUTE_BUSY', message: queued }),
-    queued,
-  );
-  assert.equal(
-    formatGpuRuntimeBusyAlertMessage({ code: 'MODEL_DOWNLOAD_COMPUTE_BUSY', message: queued }),
-    queued,
-  );
-  assert.match(
-    formatGpuRuntimeBusyAlertMessage({ code: 'GPU_RUNTIME_ACTION_BUSY', message: 'GPU_RUNTIME_ACTION_BUSY' }),
-    /Another GPU setup operation is already running/,
-  );
-});
 
 test('unsupported GPU settings copy says Linux GPU features need only an NVIDIA GPU and driver', () => {
   const linux = getUnsupportedGpuSettingsCopy('linux');

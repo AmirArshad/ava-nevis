@@ -667,7 +667,7 @@ test('card view never combines the preview with a running, settling, complete or
   const steps = plan.steps.map((step) => ({ ...step, status: 'completed' }));
   const done = { status: 'completed', steps, completedSteps: steps };
   const failed = {
-    status: 'failed', steps, completedSteps: steps.slice(0, 2), failedStep: { label: 'Step three' }, errorMessage: 'No space left.',
+    status: 'failed', steps, completedSteps: steps.slice(0, 2), failedStep: { kind: 'repair-summary-model', label: 'Step three', modelName: 'Model One' }, errorMessage: 'Not enough free disk space for the summary model.',
   };
   const summarize = (input) => {
     const view = buildCudaMigrationCardView(input);
@@ -683,7 +683,8 @@ test('card view never combines the preview with a running, settling, complete or
   assert.deepEqual(summarize({ detection: hidden, plan: noPlan }), ['hidden', false, false, null, false, false]);
 
   const failedView = buildCudaMigrationCardView({ detection, plan, outcome: failed });
-  assert.match(failedView.feedback.text, /Step three": No space left\. 2 of 5 steps finished\. .*keep working on CUDA 12\. You can retry/);
+  assert.match(failedView.feedback.text, /Step three"\. Model One was not repaired\. There is not enough free space on this computer\. Free some space, then try again\. 2 of 5 steps finished\. .*keep working on CUDA 12\. You can retry/);
+  assert.equal(failedView.feedback.details, 'Not enough free disk space for the summary model.');
   assert.match(failedView.preview.intro, /only the remaining steps/);
 
   const waiting = buildCudaMigrationCardView({ detection, plan, activityBlocker: { code: 'recording', message: 'Wait for it.' } });
@@ -1275,6 +1276,8 @@ function createCudaMigrationRendererHarness(overrides = {}) {
       electronAPI,
       avanevisDownloadsIndicator,
     },
+    // The Details of a sentence, as text: the real view has its own tests.
+    setErrorDetailsAfter: (el, details) => { el.details = details || ''; },
     ...migrationHelpers,
     resolveAiAddonSetupOutcome: require('../../src/renderer/ai-addon-ui-helpers').resolveAiAddonSetupOutcome,
     formatBytes: (n) => `${Math.round(n / (1024 * 1024))} MB`,
@@ -1521,7 +1524,8 @@ test('renderer behavioral: partial failure leaves clear step error and one pinne
   ]);
   assert.equal(harness.elements['cuda-migration-card'].hidden, false);
   assert.match(harness.elements['cuda-migration-feedback'].textContent, /Model One/);
-  assert.match(harness.elements['cuda-migration-feedback'].textContent, /Disk full/);
+  assert.equal(harness.elements['cuda-migration-feedback'].details, 'Disk full while extracting CUDA 13 runtime.');
+  assert.doesNotMatch(harness.elements['cuda-migration-feedback'].textContent, /Disk full/);
   // Windows has no button that removes the older runtime.
   assert.match(harness.elements['cuda-migration-feedback'].textContent, /the separate Repair buttons in Settings/);
 
@@ -1530,7 +1534,7 @@ test('renderer behavioral: partial failure leaves clear step error and one pinne
   assert.equal(view.activeCount, 0);
   assert.equal(view.errorCount, 1);
   assert.deepEqual(view.items.map((item) => item.id), [CUDA_MIGRATION_DOWNLOAD_ID]);
-  assert.match(view.items[0].detailText, /Model One[\s\S]*Disk full/);
+  assert.match(view.items[0].detailText, /Model One was not repaired\./);
   assert.equal(view.items[0].canCancel, false);
 
   diskFull = false;
@@ -1685,7 +1689,7 @@ test('renderer behavioral: failure keeps completed work, then Retry previews and
   await harness.context.startCudaMigration();
 
   assert.equal(harness.part('badge').textContent, 'Upgrade stopped');
-  assert.match(harness.part('feedback').textContent, /Not enough disk space\. 1 of 5 steps finished/);
+  assert.match(harness.part('feedback').textContent, /Parakeet v3 was not repaired\. .*restart AvaNevis\. 1 of 5 steps finished/);
   assert.match(harness.part('feedback').textContent, /separate Repair and "Uninstall GPU libraries" buttons/);
   assert.equal(harness.part('live').textContent, harness.part('feedback').textContent);
   assert.equal(harness.part('preview-intro').hidden, false);
@@ -1709,7 +1713,7 @@ test('renderer behavioral: leftovers repaired elsewhere after a failure leave a 
   });
   await harness.context.startCudaMigration();
   assert.deepEqual(mutatingCalls(harness), ['unloadHistoryQaModel'], 'a model still in use must stop the upgrade before anything is removed');
-  assert.match(harness.part('feedback').textContent, /still in use/);
+  assert.match(harness.part('feedback').textContent, /The local model could not be taken out of memory\. Other work with a local model is still running\./);
 
   harness.context.lastCudaCheckInfo = { managedRuntimePresent: false };
   harness.context.aiAddonStatusSnapshot = { summaryLibrary: { models: [] } };
@@ -1785,7 +1789,7 @@ test('renderer behavioral: switching to a Store build between render and click s
 // still 'ready' and still on CUDA 12.
 const stillOnCuda12 = { runtimeOutdated: true, legacyCudaMajor: 12, setupComplete: true, status: 'ready' };
 
-test('renderer behavioral: a Summaries Repair that main resolves as failed stops the upgrade and pins its real message', async () => {
+test('renderer behavioral: a Summaries Repair that main resolves as failed stops the upgrade and pins what it said', async () => {
   const message = 'Repair failed: Download failed with status 503. The model keeps using CUDA 12.';
   const cases = {
     'reported outcome': (opts) => makeAddonStatus(opts.modelId, { ...stillOnCuda12, error: message }, { state: 'error', modelId: opts.modelId, message }),
@@ -1801,11 +1805,13 @@ test('renderer behavioral: a Summaries Repair that main resolves as failed stops
 
     assert.deepEqual(mutatingCalls(harness), ['unloadHistoryQaModel', 'setupTranscriptionEngine', 'setupSummaryModel'], name);
     assert.equal(harness.part('badge').textContent, 'Upgrade stopped', name);
-    assert.match(harness.part('feedback').textContent, /Model One to CUDA 13": Repair failed: Download failed with status 503/, name);
+    assert.match(harness.part('feedback').textContent, /Model One to CUDA 13"\. Model One was not repaired\. The repair did not succeed, so the model keeps using CUDA 12\./, name);
+    assert.equal(harness.part('feedback').details, message, name);
     const view = harness.getDownloadsView();
     assert.equal(view.totalCount, 1, name);
     assert.equal(view.items[0].isError, true, name);
-    assert.match(view.items[0].detailText, /Download failed with status 503/, name);
+    assert.match(view.items[0].detailText, /^Stopped at step 3 \(Upgrade Model One to CUDA 13\)\. Model One was not repaired\. .*keeps using CUDA 12/, name);
+    assert.equal(view.items[0].errorDetails, message, name);
   }
 });
 

@@ -179,3 +179,26 @@ test('a failed check of an add-on is said in a message with Details, and a cance
   page.reportAiAddonFailure('diarization', 'validate', Object.assign(new Error('Stopped.'), { code: 'AI_ADDON_SETUP_CANCELLED' }));
   assert.deepEqual(said, [['The check of Speaker Identification did not succeed. Its files are installed, but the test did not succeed. Restart AvaNevis, then select Check setup.', 'error', 'Speakrs exited with code 101']]);
 });
+
+test('the GPU page says in plain words why a check failed, and the Details go when the next one works', async () => {
+  const checkGPU = { hasGPU: false, probeError: 'nvidia-smi could not start: spawn EACCES /home/some.user/bin' };
+  const answers = { getPlatform: async () => 'linux', getArch: async () => 'x64', checkGPU: async () => checkGPU, checkCUDA: async () => ({ installed: false }), getAiAddonStatus: async () => ADDONS_READY };
+  const { page, byId, document } = loadRendererPage({ electronAPI: answers });
+  const cards = ['direct-gpu-guidance-body', 'gpu-description'].map((id) => {
+    const card = document.createElement('div');
+    card.append(byId(id));
+    return card;
+  });
+  await page.checkGPUStatus();
+  const [guidance] = cards.map(readErrors);
+  assert.equal(guidance.shown, 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select Re-check.');
+  assert.deepEqual(guidance.details, ['nvidia-smi could not start: spawn EACCES ~/bin']);
+
+  answers.checkGPU = async () => { throw new Error("Error invoking remote method 'check-gpu': Error: boom"); };
+  page.window.electronAPI.checkGPU = answers.checkGPU;
+  await page.checkGPUStatus();
+  assert.deepEqual(readErrors(cards[1]), { shown: 'The GPU could not be checked. Restart AvaNevis, then look here again.', details: ['boom'] });
+  page.window.electronAPI.checkGPU = async () => ({ hasGPU: true, gpuName: 'RTX', driverVersion: '590.10', computeCapability: '8.6' });
+  await page.checkGPUStatus();
+  assert.deepEqual(readErrors(cards[1]).details, []);
+});

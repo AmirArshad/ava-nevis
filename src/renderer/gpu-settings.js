@@ -95,7 +95,10 @@ function renderStoreGpuStatusPanel(systemCuda, { isRechecking = false, recheckEr
     if (vm.guidance && vm.guidance.visible) {
       guidanceEl.hidden = false;
       if (guidanceTitle) guidanceTitle.textContent = vm.guidance.title;
-      if (guidanceBody) guidanceBody.textContent = vm.guidance.body;
+      if (guidanceBody) {
+        guidanceBody.textContent = vm.guidance.body;
+        setErrorDetailsAfter(guidanceBody, vm.guidance.details);
+      }
       if (linksEl) renderOfficialGuidanceLinks(linksEl, vm.guidance.links || []);
     } else {
       guidanceEl.hidden = true;
@@ -169,9 +172,7 @@ async function recheckStoreSystemCuda() {
     }
   } catch (error) {
     console.error('Failed to re-check system CUDA:', error);
-    recheckError = error && error.message
-      ? String(error.message)
-      : 'Unable to re-check system CUDA right now.';
+    recheckError = window.errorMessageHelpers.rawErrorText(error) || 'The check did not work.';
   } finally {
     isRecheckingSystemCuda = false;
     if (isNewest()) {
@@ -210,6 +211,7 @@ function resetGpuStatusCard(elements) {
   const { statusBadge, gpuValue3, gpuRow3, gpuValue4, gpuRow4 } = elements;
   statusBadge.textContent = 'Checking…';
   statusBadge.className = 'setting-badge';
+  setErrorDetailsAfter(elements.gpuDescription, '');
   if (gpuRow3) {
     gpuRow3.hidden = false;
     gpuRow3.style.display = '';
@@ -462,11 +464,12 @@ function renderUnsupportedGpuStatus(elements, platform) {
   gpuActions.style.display = 'none';
 }
 
-function renderFailedGpuStatus(elements) {
+function renderFailedGpuStatus(elements, error) {
   const { statusBadge, gpuDescription, gpuValue1, gpuValue2, gpuRow3, gpuRow4, gpuActions } = elements;
   statusBadge.textContent = 'Error';
   statusBadge.classList.add('disabled');
-  gpuDescription.textContent = 'Failed to detect system configuration.';
+  gpuDescription.textContent = 'The GPU could not be checked. Restart AvaNevis, then look here again.';
+  setErrorDetailsAfter(gpuDescription, window.errorMessageHelpers.rawErrorText(error));
   if (gpuValue1) {
     gpuValue1.textContent = 'Unavailable';
     gpuValue1.className = 'info-value';
@@ -631,7 +634,7 @@ async function runGpuStatusCheck(scan) {
   } catch (error) {
     checkFailed = true;
     console.error('Failed to check GPU status:', error);
-    if (isNewest()) renderFailedGpuStatus(elements);
+    if (isNewest()) renderFailedGpuStatus(elements, error);
   } finally {
     let arch = homePromptContext.arch;
     try {
@@ -688,14 +691,8 @@ async function uninstallGPUAcceleration() {
     console.error('Uninstall failed:', error);
     // The badge still says that the removal runs, and a part of it may have happened.
     await checkGPUStatus();
-    if (isGpuRuntimeActionBusyError(error)) {
-      alert(formatGpuRuntimeBusyAlertMessage(error));
-    } else {
-      alert(
-        'Failed to uninstall the older AvaNevis CUDA 12 runtime.\n\n' +
-        'No changes were made to system CUDA runtimes used by other applications.',
-      );
-    }
+    const { message, details } = window.aiAddonErrorHelpers.describeAddonError(error, { action: 'remove', name: 'The older CUDA 12 runtime' });
+    showAppToast(`${message} CUDA versions of other applications were not changed.`, 'error', undefined, { details });
   }
 }
 
@@ -811,7 +808,10 @@ function renderDirectGpuSettingsGuidance({ platform, arch, gpuInfo, cudaInfo, sy
     return;
   }
   if (titleEl) titleEl.textContent = guidance.guidanceTitle || '';
-  if (bodyEl) bodyEl.textContent = guidance.guidanceBody || '';
+  if (bodyEl) {
+    bodyEl.textContent = guidance.guidanceBody || '';
+    setErrorDetailsAfter(bodyEl, guidance.guidanceDetails);
+  }
   if (linksEl) renderOfficialGuidanceLinks(linksEl, guidance.links || []);
   const recheckBtn = document.getElementById('direct-gpu-recheck-btn');
   if (recheckBtn) recheckBtn.hidden = guidance.canRecheck !== true;

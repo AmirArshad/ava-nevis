@@ -95,6 +95,7 @@ function createGpuRendererHarness({
       createElement: (tag) => makeEl(tag),
       createElementNS: (_ns, tag) => makeEl(tag),
     },
+    setErrorDetailsAfter: () => {},
     window: {
       electronAPI: {
         getPlatform: async () => state.platform,

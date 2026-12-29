@@ -173,7 +173,7 @@ test('a failed check says so, whichever question failed, and still tells the vie
     byId('direct-gpu-guidance').hidden = false;
     await page.checkGPUStatus();
     assert.deepEqual([badge(), byId('gpu-description').textContent, rows().map((row) => row.split(': ')[1]), buttons()[0]],
-      ['Error|disabled', 'Failed to detect system configuration.', ['Unavailable|', 'Unavailable|'], 'none'], name);
+      ['Error|disabled', 'The GPU could not be checked. Restart AvaNevis, then look here again.', ['Unavailable|', 'Unavailable|'], 'none'], name);
     assert.equal(byId('direct-gpu-guidance').hidden, true, name);
     const told = calls.map((call) => (Array.isArray(call) ? call[0] : call));
     assert.deepEqual([told.includes('renderDirectGpuSettingsGuidance'), told.at(-1)], [false, 'renderCudaMigrationCard'], name);
@@ -259,11 +259,13 @@ test('a GPU that could not be read is never called missing, on any part of the p
     assert.equal(run('homePromptContext').hasNvidiaGpu, null);
     assert.equal(byId('direct-gpu-guidance').hidden, false);
     assert.equal(byId('direct-gpu-guidance-title').textContent, 'Could not check the NVIDIA GPU');
-    assert.equal(byId('direct-gpu-guidance-body').textContent, `${probeError} Select Re-check to try again.`);
+    assert.equal(byId('direct-gpu-guidance-body').textContent, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check.');
     assert.equal(byId('direct-gpu-recheck-btn').hidden, false);
     for (const backend of ['parakeet', 'speakrs', 'summary']) {
       const guidance = page.gpuStatusHelpers.buildBackendGpuGuidance({ backend, platform: answers.getPlatform, gpuInfo: answers.checkGPU });
       assert.equal(guidance.title, 'Could not check the NVIDIA GPU', backend);
+      assert.match(guidance.message, /select Re-check in Settings > GPU Acceleration\.$/, backend);
+      assert.equal(guidance.details, probeError, backend);
     }
     const upgrade = page.cudaMigrationHelpers.detectCudaMigrationState({
       platform: answers.getPlatform,
@@ -291,7 +293,7 @@ test('a GPU with a name and a driver that could not be read offers Re-check and 
   await page.checkGPUStatus();
   assert.equal(run('homePromptContext').hasNvidiaGpu, true);
   assert.equal(byId('direct-gpu-guidance-title').textContent, 'Could not check the NVIDIA driver');
-  assert.equal(byId('direct-gpu-guidance-body').textContent, 'nvidia-smi timed out. Select Re-check to try again.');
+  assert.equal(byId('direct-gpu-guidance-body').textContent, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check.');
   assert.equal(byId('direct-gpu-recheck-btn').hidden, false);
   for (const backend of ['parakeet', 'speakrs', 'summary']) {
     const guidance = page.gpuStatusHelpers.buildBackendGpuGuidance({ backend, platform: 'linux', gpuInfo: checkGPU });
@@ -370,5 +372,6 @@ test('the Store panel says that the check did not work', () => {
   const view = page.gpuStatusHelpers.buildStoreGpuStatusViewModel({ overallStatus: 'cpu_only', driver: { available: false, probeError: 'nvidia-smi failed.' }, backends: {} });
   assert.equal(view.badgeText, 'Not checked');
   assert.equal(view.components[0].value, 'Could not check');
-  assert.match(view.guidance.body, /^nvidia-smi failed\. /);
+  assert.equal(view.guidance.body, 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select Re-check system CUDA.');
+  assert.equal(view.guidance.details, 'nvidia-smi failed.');
 });

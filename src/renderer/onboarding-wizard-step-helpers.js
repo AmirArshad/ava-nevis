@@ -237,6 +237,7 @@
           || (isReady
             ? 'The NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 on this PC are ready for GPU features.'
             : 'To use GPU transcription or Summaries & Chat, install the missing NVIDIA components, then select Re-check system CUDA.'),
+        guidanceDetails: storeVm?.guidance?.details || '',
         links: (storeVm && storeVm.guidance && Array.isArray(storeVm.guidance.links)) ? storeVm.guidance.links : [],
         showRecheckButton: true,
         recheckDisabled: Boolean(isRechecking),
