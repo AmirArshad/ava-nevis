@@ -1159,6 +1159,16 @@ button.history-transcript-timestamp:focus-visible {
   margin-top: var(--space-2);
 }
 
+#gpu-description + .error-details,
+.ai-addon-card .error-details,
+#update-settings-error + .error-details {
+  margin-bottom: var(--space-3);
+}
+
+.progress-text:has(+ .error-details) {
+  text-align: start;
+}
+
 .error-details-actions {
   display: flex;
   flex-wrap: wrap;

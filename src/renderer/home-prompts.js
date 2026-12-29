@@ -325,15 +325,8 @@ function updateHomeAiAddonCTA(aiStatus) {
     const progressError = Boolean(aiAddonDownloadState.diarization.active && aiAddonDownloadState.diarization.error);
     const isErrorState = Boolean((diarization && diarization.status === 'error') || progressError);
     if (title) title.textContent = prompt.title;
-    if (message) {
-      if (diarization && diarization.status === 'error') {
-        message.textContent = prompt.message;
-      } else if (progressError && aiAddonDownloadState.diarization.message) {
-        message.textContent = aiAddonDownloadState.diarization.message;
-      } else {
-        message.textContent = prompt.message;
-      }
-    }
+    // A failed set-up says why in the progress block below, with its Details.
+    if (message) message.textContent = prompt.message;
     speakerPrompt.classList?.toggle('is-error', isErrorState);
     const diarizationControlState = buildAiAddonControlState({
       feature: diarization,

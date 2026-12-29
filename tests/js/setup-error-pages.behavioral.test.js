@@ -177,7 +177,7 @@ test('a failed check of an add-on is said in a message with Details, and a cance
   page.showAppToast = (message, tone, _action, options) => said.push([message, tone, options.details]);
   page.reportAiAddonFailure('diarization', 'validate', new Error('Speakrs exited with code 101'));
   page.reportAiAddonFailure('diarization', 'validate', Object.assign(new Error('Stopped.'), { code: 'AI_ADDON_SETUP_CANCELLED' }));
-  assert.deepEqual(said, [['The check of Speaker Identification did not succeed. Its files are installed, but the test did not succeed. Restart AvaNevis, then select Check setup.', 'error', 'Speakrs exited with code 101']]);
+  assert.deepEqual(said, [['The check of Speaker Identification did not succeed. It did not pass the test of its files. Restart AvaNevis, then select Check setup.', 'error', 'Speakrs exited with code 101']]);
 });
 
 test('the GPU page says in plain words why a check failed, and the Details go when the next one works', async () => {

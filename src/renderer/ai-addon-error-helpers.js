@@ -19,7 +19,7 @@
   const OLD_GPU = 'This NVIDIA GPU is too old. {name} needs a GTX 16 or RTX 20 series GPU, or a newer one.';
   const OLD_DRIVER = 'The NVIDIA driver is too old. Update it, restart the computer, then select Re-check in Settings > GPU Acceleration.';
   const GPU_NOT_READ = 'The NVIDIA GPU could not be checked. Select Re-check in Settings > GPU Acceleration.';
-  const TEST_FAILED = 'Its files are installed, but the test did not succeed. Restart AvaNevis, then select Check setup.';
+  const TEST_FAILED = 'It did not pass the test of its files. Restart AvaNevis, then {checkAgain}.';
   const MODEL_IN_MEMORY = 'Another model is still in memory. Select Free memory on its card, then try again.';
   const BUSY = 'Other work with a local model is still running. Wait until it has finished, then try again.';
 
@@ -113,6 +113,8 @@
     const lead = LEADS[action] || (view.known ? '' : '{name} does not work at the moment.');
     const text = view.message
       .replaceAll('{gpu}', `It could not use the GPU. ${gpuStep}, then try again.`)
+      // After a failed set-up nothing may be installed, and then Check setup cannot be pressed.
+      .replaceAll('{checkAgain}', action === 'setup' || action === 'repair' ? 'try again' : 'select Check setup')
       .replaceAll('{repair}', getRepairStep(feature, action))
       .replaceAll('{repairApp}', () => getAppRepairAdvice())
       .replaceAll('{name}', label);

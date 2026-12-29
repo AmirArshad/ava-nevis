@@ -720,7 +720,8 @@ test('setupDiarization rejecting with ECONNRESET while manifest stays notConfigu
   const homePrompt = ctx.elements.get('diarization-setup-prompt');
   assert.equal(homePrompt.style.display, 'flex');
   assert.equal(homePrompt.classList.contains('is-error'), true);
-  assert.equal(ctx.elements.get('diarization-setup-prompt-message').textContent, 'Speaker Identification was not set up. The internet connection did not work. Check it, then try again.');
+  assert.equal(ctx.elements.get('home-diarization-progress-text').textContent, 'Speaker Identification was not set up. The internet connection did not work. Check it, then try again.');
+  assert.match(ctx.elements.get('diarization-setup-prompt-message').textContent, /^Set up Speaker Identification to label speakers/, 'the reason stands there once');
   assert.equal(ctx.aiAddonDownloadState.diarization.details, 'ECONNRESET');
   assert.equal(ctx.elements.get('home-setup-diarization-btn').textContent, 'Retry setup');
   ctx.clearAiAddonProgressHideTimer('diarization');
