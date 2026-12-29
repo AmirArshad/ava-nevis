@@ -77,6 +77,25 @@ test('a path that is too long for Windows has no advice that cannot help', () =>
   assert.doesNotMatch(describeTranscriptionError('PARAKEET_PATH_TOO_LONG', { platform: 'win32' }).message, /long paths/);
 });
 
+test('a Mac hears nothing about NVIDIA, CUDA or Windows, and no other computer about a Mac', () => {
+  const thrown = readThrownTranscriptionErrors().map((entry) => (typeof entry === 'string' ? { text: entry } : entry));
+  const errors = [
+    ...thrown.map(({ code, text }) => ({ code, message: text })),
+    ...Object.keys(TRANSCRIPTION_ERROR_SENTENCES).filter((code) => code !== 'STORE_RUNTIME_DOWNLOAD_DISABLED' && code !== 'STORE_BUNDLED_RUNTIME_MISSING').map((code) => ({ code, message: code })),
+    ...['No NVIDIA GPU or driver was detected.', 'NVIDIA driver 535.10 is too old', 'Parakeet GPU setup requires an NVIDIA GPU and CUDA 13 driver, but the NVIDIA GPU check failed.'].map((message) => ({ message })),
+  ];
+  for (const error of errors) {
+    for (const [platform, foreign] of [['darwin', /NVIDIA|CUDA|driver|GTX|Windows|Linux|CPU option/], ['win32', /\bMac\b|macOS|Apple/], ['linux', /\bMac\b|macOS|Apple/]]) {
+      if (platform === 'darwin' && error.code === 'PARAKEET_PATH_TOO_LONG') continue; // Only Windows has that limit.
+      const engine = /^Qwen/i.test(error.code || error.message) ? 'qwen3-asr' : 'parakeet';
+      const views = ['install', 'validate', 'remove', ''].map((action) => describe(error, { engine, action, platform }));
+      // A text that is already plain stands as main wrote it.
+      const told = describeTranscriptionError(error, { platform, isStoreBuild: false });
+      for (const { message } of [...views, ...(told.message.includes(error.message) ? [] : [told])]) assert.doesNotMatch(message, foreign, `${platform}: ${error.code} ${error.message}`);
+    }
+  }
+});
+
 test('a cancelled job is known as cancelled, by its code or by its text', () => {
   for (const error of [{ code: 'AI_ADDON_SETUP_CANCELLED' }, { code: 'QWEN3_ASR_SETUP_CANCELLED', message: 'x' }, new Error('Parakeet setup was cancelled.')]) {
     assert.equal(describe(error).isCancelled, true);

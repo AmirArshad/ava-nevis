@@ -4,13 +4,14 @@
 
 (function initAiAddonErrorHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./error-message-helpers'), require('./app-repair-helpers'));
+    module.exports = factory(require('./error-message-helpers'), require('./app-repair-helpers'), () => require('./platform-selection-helpers'));
     return;
   }
 
-  root.aiAddonErrorHelpers = factory(root.errorMessageHelpers, root.appRepairHelpers);
+  // The page loads the platform helpers after this file.
+  root.aiAddonErrorHelpers = factory(root.errorMessageHelpers, root.appRepairHelpers, () => root.platformSelectionHelpers);
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildAiAddonErrorHelpers(
-  { DOWNLOAD_FAULT_TEXTS, describeError, rawErrorText }, { getAppRepairAdvice, isStoreVersion },
+  { DOWNLOAD_FAULT_TEXTS, describeError, rawErrorText }, { getAppRepairAdvice, isStoreVersion }, getPlatformHelpers,
 ) {
   const FALLBACK = 'Try again. If it still fails, restart AvaNevis.';
   const OFFLINE = 'The internet connection did not work. Check it, then try again.';
@@ -78,6 +79,12 @@
     [/runtime validation failed|failed to parse|exited with code|produced (?:no|an|invalid)|diarization failed|generation failed/i, TEST_FAILED],
   ];
 
+  /** While something is removed, its files are the ones that are left, and a new set-up is no step. */
+  const REMOVAL_TEXTS = [
+    [/^The previous speaker engine could not be removed/, 'Some of its files are still on this device. Close other programs that may use them, then try to remove it again.'],
+    ...ADDON_TEXTS,
+  ];
+
   const ADDON_CODES = { SUMMARY_MODEL_LOADED_IN_MEMORY: MODEL_IN_MEMORY };
 
   const LEADS = {
@@ -92,8 +99,13 @@
 
   const isCancelText = (text) => /^(?:.* (?:setup|check)(?: check)? (?:was )?cancelled\.|AI add-on setup was cancelled\.|Download was cancelled\.|Cancelled\.|GPU runtime setup was cancelled\.)$/i.test(text);
 
+  const getHostFamily = () => getPlatformHelpers().inferRendererHostFamily(typeof navigator === 'undefined' ? '' : navigator.platform);
+
+  /** After these the button that failed is the next step. After a failed set-up nothing may be installed, and then Check setup cannot be pressed. */
+  const isTriedAgain = (action) => ['setup', 'repair', 'remove'].includes(action);
+
   function getRepairStep(feature, action) {
-    if (action === 'setup' || action === 'repair') return 'Try again.';
+    if (isTriedAgain(action)) return 'Try again.';
     return feature === 'diarization' ? 'Select Set up Speaker Identification.' : 'Select Repair.';
   }
 
@@ -103,18 +115,20 @@
    * empty without an error.
    */
   function describeAddonError(error, {
-    feature = 'summary', action = '', name = '', isStoreBuild = isStoreVersion(),
+    feature = 'summary', action = '', name = '', isStoreBuild = isStoreVersion(), platform = '',
   } = {}) {
     const raw = rawErrorText(error);
     if (!raw && !action) return { known: false, message: '', details: '', isCancelled: false };
-    const view = describeError(error, { sentences: ADDON_CODES, texts: ADDON_TEXTS, fallback: FALLBACK });
+    const view = describeError(error, { sentences: ADDON_CODES, texts: action === 'remove' ? REMOVAL_TEXTS : ADDON_TEXTS, fallback: FALLBACK });
     const label = name || FEATURE_NAMES[feature] || 'This feature';
+    const isMac = (platform || getHostFamily()) === 'darwin';
+    // A Mac has no NVIDIA GPU, so what says something about one is about its own.
+    const sentence = isMac && /NVIDIA/.test(view.message) ? '{gpu}' : view.message;
     const gpuStep = isStoreBuild && feature === 'summary' ? 'Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration' : 'Update the NVIDIA driver, restart the computer';
     const lead = LEADS[action] || (view.known ? '' : '{name} does not work at the moment.');
-    const text = view.message
-      .replaceAll('{gpu}', `It could not use the GPU. ${gpuStep}, then try again.`)
-      // After a failed set-up nothing may be installed, and then Check setup cannot be pressed.
-      .replaceAll('{checkAgain}', action === 'setup' || action === 'repair' ? 'try again' : 'select Check setup')
+    const text = sentence
+      .replaceAll('{gpu}', isMac ? 'It could not use this Mac’s GPU. Restart AvaNevis, then try again.' : `It could not use the GPU. ${gpuStep}, then try again.`)
+      .replaceAll('{checkAgain}', isTriedAgain(action) ? 'try again' : 'select Check setup')
       .replaceAll('{repair}', getRepairStep(feature, action))
       .replaceAll('{repairApp}', () => getAppRepairAdvice())
       .replaceAll('{name}', label);

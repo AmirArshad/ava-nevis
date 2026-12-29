@@ -3,10 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const { summarizeAiBackendError } = require('../../src/main-process-helpers');
 const { describeAddonError, describeGpuCheckError } = require('../../src/renderer/ai-addon-error-helpers');
 
-const speaker = (error, action = 'setup') => describeAddonError(error, { feature: 'diarization', action, isStoreBuild: false });
-const summary = (error, action = 'setup', more = {}) => describeAddonError(error, { feature: 'summary', action, isStoreBuild: false, ...more });
+const speaker = (error, action = 'setup', more = {}) => describeAddonError(error, { feature: 'diarization', action, isStoreBuild: false, platform: 'linux', ...more });
+const summary = (error, action = 'setup', more = {}) => describeAddonError(error, { feature: 'summary', action, isStoreBuild: false, platform: 'linux', ...more });
 
 test('a failed set-up says what happened and the next step, in the words of the feature', () => {
   for (const [raw, expected] of [
@@ -49,6 +50,43 @@ test('a status stands alone and names its feature, and without an error there is
   assert.equal(summary('Summary model cache is missing.', '', { name: 'Gemma 4 12B' }).message, 'Gemma 4 12B files are missing or damaged. Select Repair.');
   // A stored text of an earlier version is read the same way.
   assert.match(summary('This Summaries & Chat install uses the older CUDA 12 runtime and must be repaired.', '').message, /^Summaries & Chat uses files of an earlier AvaNevis version .* Select Repair\.$/);
+});
+
+test('a Mac whose GPU was not used gets a step for a Mac', () => {
+  const raw = summarizeAiBackendError({ errorOutput: 'Traceback (most recent call last):\nERROR: speakrs-cli produced an unexpected device.' });
+  assert.equal(speaker(raw, 'setup', { platform: 'darwin' }).message,
+    'Speaker Identification was not set up. It could not use this Mac’s GPU. Restart AvaNevis, then try again.');
+  assert.match(speaker(raw).message, /Update the NVIDIA driver/);
+});
+
+test('a Mac hears nothing about NVIDIA or CUDA, and no other computer about a Mac', () => {
+  const texts = [
+    'speakrs-cli produced an unexpected device.', 'Speakrs did not validate on the required accelerator.', 'Local summary model did not validate on the required accelerator.',
+    'Speaker diarization requires either CUDA or Metal/MPS acceleration; CPU fallback is disabled.', 'The NVIDIA GPU has not been checked yet.', 'nvidia-smi could not start', 'device check failed',
+    'System CUDA check worker did not end in time', 'No NVIDIA GPU was found.', 'An NVIDIA GPU is required', 'GTX 1080 is older than CUDA 13 supports', 'NVIDIA driver 535 is too old',
+    'Update your NVIDIA driver', 'NVIDIA CUDA 13 Toolkit is missing', 'cuDNN 9 is missing', 'Speaker Identification on Linux requires an NVIDIA GPU.', 'No verified local runtime for this platform', 'boom',
+    'Summary model cache is missing.', 'timed out', 'Repair failed: x. The model keeps using its older macOS Metal runtime.', 'Repair was cancelled. The model keeps using its older macOS Metal runtime until Repair finishes.',
+  ];
+  for (const raw of texts) {
+    for (const action of ['setup', 'repair', 'validate', 'remove', '']) {
+      for (const [describe, isStoreBuild] of [[speaker, false], [summary, false], [speaker, true], [summary, true]]) {
+        assert.doesNotMatch(describe(raw, action, { platform: 'darwin' }).message, /NVIDIA|CUDA|driver|GTX|GPU Acceleration/, `${action}: ${raw}`);
+        if (/macOS/.test(raw)) continue;
+        for (const platform of ['win32', 'linux']) assert.doesNotMatch(describe(raw, action, { platform, isStoreBuild }).message, /\bMac\b|macOS|Apple/, `${platform} ${action}: ${raw}`);
+      }
+    }
+  }
+});
+
+test('a failed removal advises to try the removal again, never a set-up or a repair', () => {
+  const left = 'The previous speaker engine could not be removed completely.';
+  assert.equal(speaker(left, 'remove').message,
+    'Speaker Identification was not removed. Some of its files are still on this device. Close other programs that may use them, then try to remove it again.');
+  assert.match(speaker(left).message, /Some files of an earlier version could not be deleted\. .* then set it up again\.$/);
+  for (const raw of ['Refusing to traverse a symlinked or non-directory local AI add-on path.', "EBUSY: resource busy or locked, rmdir '/x'", 'boom', 'Speakrs exited with code 1']) {
+    assert.doesNotMatch(speaker(raw, 'remove').message, /[Ss]et up|set it up|Repair|Check setup/, raw);
+    assert.match(speaker(raw, 'remove').message, /try (?:to remove it )?again/i, raw);
+  }
 });
 
 test('a cancelled job is no error', () => {

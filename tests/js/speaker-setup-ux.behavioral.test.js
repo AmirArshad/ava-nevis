@@ -15,6 +15,9 @@ const meetingHelpers = require('../../src/renderer/meeting-helpers');
 const { formatJumpTimestamp } = require('../../src/renderer/history-search-helpers');
 const { factsOf } = require('./download-facts-fixtures');
 
+// A Mac has sentences of its own, and these tests are about the others, wherever they run.
+Object.defineProperty(globalThis.navigator, 'platform', { value: 'Linux x86_64', configurable: true });
+
 
 function extractBalancedSource(source, startMarker) {
   const start = source.indexOf(startMarker);
@@ -378,11 +381,11 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'function logAiAddonErrorOnce(feature, message) {'),
     extractBalancedSource(appSource, 'function describeAiAddonFailure('),
     extractBalancedSource(appSource, 'function reportAiAddonFailure('),
+    extractBalancedSource(appSource, 'function logAiAddonCancel('),
+    extractBalancedSource(appSource, 'function isAiAddonProgressError('),
     extractBalancedSource(appSource, 'function handleAiAddonProgress(progress) {'),
     extractBalancedSource(appSource, 'function renderFootprintRows(container, rows) {'),
     extractBalancedSource(appSource, 'function describeInstalledSize(installed, estimated) {'),
-    extractBalancedSource(appSource, 'function logAiAddonCancel('),
-    extractBalancedSource(appSource, 'function isAiAddonProgressError('),
     extractBalancedSource(appSource, 'function updateDiarizationFootprint(diarization) {'),
     extractBalancedSource(appSource, 'function setAiAddonControlsDisabled(disabled) {'),
     extractBalancedSource(appSource, 'function applyAiAddonButtonState('),

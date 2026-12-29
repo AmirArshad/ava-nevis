@@ -26,7 +26,7 @@
     PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 in Settings > Transcription, then retry the transcription.',
     PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then retry the transcription.',
     PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages; existing transcripts stay readable.',
-    PARAKEET_UNSUPPORTED_TARGET: 'Parakeet v3 does not run on this device. It needs 64-bit Windows or Linux, or a Mac with Apple Silicon and macOS 15 or newer.',
+    PARAKEET_UNSUPPORTED_TARGET: 'Parakeet v3 does not run on this device. It needs 64-bit Windows or Linux.',
     PARAKEET_OUT_OF_MEMORY: 'Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.',
     PARAKEET_INVALID_OUTPUT: `Parakeet v3 did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
     PARAKEET_GUIDED_NO_WINDOWS: 'Speaker Identification found no speech that Parakeet v3 could use. Retry the transcription.',
@@ -64,6 +64,7 @@
 
   /** What a Mac says instead: it has no NVIDIA driver, no CUDA, and no CPU option. */
   const MAC_SENTENCES = new Map([
+    [JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET, 'Parakeet v3 does not run on this device. It needs a Mac with Apple Silicon and macOS 15 or newer.'],
     [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.'],
     [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription, or choose another engine in Settings > Transcription.'],
   ]);
@@ -264,6 +265,9 @@
     return `It could not use the NVIDIA GPU. ${step}, then try again.{orCpu}`;
   }
 
+  /** A Mac has no NVIDIA GPU, so what says something about one is about its own. */
+  const getMacSentence = (sentence, gpuFault) => MAC_SENTENCES.get(sentence) || (/NVIDIA/.test(sentence) ? gpuFault : sentence);
+
   /**
    * A failed set-up, repair, check or removal of a transcription engine, or its status. `error` is what main
    * returned, sent or threw. An empty `action` is a status, whose sentence stands alone. Returns
@@ -275,7 +279,7 @@
     const isSetup = action === 'install' || action === 'repair';
     const gpuFault = describeGpuFault(engine, { platform, isStoreBuild });
     const byText = describeError(error, { texts: ENGINE_TEXTS, fallback: ENGINE_FALLBACK });
-    const view = byText.known ? byText : describeError(error, {
+    const found = byText.known ? byText : describeError(error, {
       sentences: {
         ...ENGINE_CODES,
         ...INSTALLED_CODES,
@@ -292,6 +296,7 @@
         [/^Qwen3-ASR (?:requires|is not available)/, 'Qwen3-ASR does not run on this device. Choose Parakeet v3 instead.']],
       fallback: ENGINE_FALLBACK,
     });
+    const view = platform === 'darwin' ? { ...found, message: getMacSentence(found.message, gpuFault) } : found;
     const orCpu = engine === 'parakeet' && platform !== 'darwin' ? ' You can also choose the CPU option in Settings > Transcription.' : '';
     const fill = (text) => text.replaceAll('{engine}', ENGINE_LABELS[engine] || 'The transcription engine')
       .replace('{orCpu}', orCpu).replace('{repairApp}', () => getAppRepairAdvice());

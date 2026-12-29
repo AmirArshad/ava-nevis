@@ -151,7 +151,7 @@ test('Parakeet settings view covers all documented setup and removal states', ()
   assert.match(checking.statusText, /Checking Parakeet/);
   assert.equal(checking.activeUnavailable, false);
   const unsupported = buildParakeetSettingsView({ status: states[1][0] });
-  assert.match(unsupported.statusText, /needs .*Apple Silicon and macOS 15/);
+  assert.match(unsupported.statusText, /needs (?:64-bit Windows or Linux|a Mac with Apple Silicon and macOS 15 or newer)\./);
   const notInstalled = buildParakeetSettingsView({ status: states[3][0] });
   assert.equal(notInstalled.downloadOffered, true);
 });

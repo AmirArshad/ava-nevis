@@ -220,8 +220,8 @@
    * Why an add-on does not work, for a person: `{ known, message, details }`, empty without a reason. Main stores
    * its own texts, also those of earlier versions; `details` keeps them for the card in Settings.
    */
-  function describeFeatureReason(feature, type, { isStoreBuild } = {}) {
-    return getAiAddonErrorHelpers().describeAddonError(featureReason(feature), { feature: type, isStoreBuild });
+  function describeFeatureReason(feature, type, { isStoreBuild, platform } = {}) {
+    return getAiAddonErrorHelpers().describeAddonError(featureReason(feature), { feature: type, isStoreBuild, platform });
   }
 
   function getDiarizationSetupMessage(feature, { platform, isStoreBuild } = {}) {
@@ -229,7 +229,7 @@
     if (feature && feature.cliPresent === false && isSpeakrsPackagedCliMissingMessage(feature.cliMissingMessage)) {
       return feature.cliMissingMessage;
     }
-    const { known, message } = describeFeatureReason(feature, 'diarization', { isStoreBuild });
+    const { known, message } = describeFeatureReason(feature, 'diarization', { isStoreBuild, platform });
     const reason = known ? message : '';
     if (status === 'ready' && feature && feature.setupComplete) {
       return 'Speaker labels are added automatically to new transcripts.';
@@ -302,13 +302,13 @@
     return /^Summary model artifact is not installed\.?$/i.test(String(reason || '').trim());
   }
 
-  function getSummarySetupMessage(feature, { isStoreBuild } = {}) {
+  function getSummarySetupMessage(feature, { platform, isStoreBuild } = {}) {
     if (!feature) {
       return 'The Summaries & Chat setup status is unavailable. Check it in Settings > AI Add-ons.';
     }
 
     const status = feature && feature.status;
-    const { known, message } = describeFeatureReason(feature, 'summary', { isStoreBuild });
+    const { known, message } = describeFeatureReason(feature, 'summary', { isStoreBuild, platform });
     const reason = known ? message : '';
     if (status === 'ready' && feature && feature.setupComplete) {
       return 'Ready. Generate summaries from transcripts or ask questions in Chat.';
@@ -807,7 +807,7 @@
         && (guidance.missingComponent === 'CUDA 13 Toolkit' || guidance.missingComponent === 'CUDA 12 Toolkit'),
       );
       const explicitUnsupportedReason = summary && summary.availability && summary.availability.supported === false && summary.availability.reason
-        ? describeFeatureReason({ status: 'unsupported', availability: summary.availability }, 'summary', { isStoreBuild }).message
+        ? describeFeatureReason({ status: 'unsupported', availability: summary.availability }, 'summary', { isStoreBuild, platform }).message
         : '';
       let baseReason = explicitUnsupportedReason
         || (guidance && guidance.message ? String(guidance.message).trim() : '')

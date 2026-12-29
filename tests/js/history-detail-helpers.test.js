@@ -32,6 +32,9 @@ const {
   LINUX_SUMMARY_UNAVAILABLE_REASON,
 } = require('../../src/ai-addon-state');
 
+// A Mac has sentences of its own, and these tests are about the others, wherever they run.
+Object.defineProperty(globalThis.navigator, 'platform', { value: 'Linux x86_64', configurable: true });
+
 /** What an add-on needs, for a computer without it. */
 const needs = (name) => `${name} needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.`;
 

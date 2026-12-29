@@ -78,8 +78,8 @@
   }
 
   /** Why an add-on cannot run on this computer. A reason that nobody knows becomes what the add-on needs. */
-  function describeAddonLimit(feature, reason, needs, isStoreBuild) {
-    const view = aiAddonErrorHelpers.describeAddonError(String(reason), { feature, isStoreBuild });
+  function describeAddonLimit(feature, reason, needs, { isStoreBuild, platform }) {
+    const view = aiAddonErrorHelpers.describeAddonError(String(reason), { feature, isStoreBuild, platform });
     return view.known ? view.message : needs;
   }
 
@@ -985,7 +985,7 @@
       if (cliMissing) {
         diarizationRequirement = diarization.cliMissingMessage || `Speaker Identification components are missing. ${appRepairHelpers.getAppRepairAdvice()}`;
       } else if (diarization && diarization.availability && diarization.availability.supported === false && diarization.availability.reason) {
-        diarizationRequirement = describeAddonLimit('diarization', diarization.availability.reason, diarizationNeeds, store);
+        diarizationRequirement = describeAddonLimit('diarization', diarization.availability.reason, diarizationNeeds, { isStoreBuild: store, platform: normalizedPlatform });
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER)) {
         diarizationRequirement = `Speaker Identification on Linux requires an NVIDIA GPU (Turing or newer) and driver ${LINUX_SPEAKRS_MIN_DRIVER} or newer. No CUDA Toolkit install is required.`;
       } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
@@ -1092,7 +1092,7 @@
     let summaryRequirement = '';
     if (!summaryEligible) {
       if (summary && summary.availability && summary.availability.supported === false && summary.availability.reason) {
-        summaryRequirement = describeAddonLimit('summary', summary.availability.reason, summaryNeeds, store);
+        summaryRequirement = describeAddonLimit('summary', summary.availability.reason, summaryNeeds, { isStoreBuild: store, platform: normalizedPlatform });
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
         summaryRequirement = `On Linux, Summaries & Chat needs an NVIDIA graphics card (Turing or newer) and driver ${LINUX_CUDA13_MIN_DRIVER} or newer.`;
       } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {

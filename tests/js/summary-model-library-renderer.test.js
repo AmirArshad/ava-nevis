@@ -14,6 +14,9 @@ const {
 } = require('../../src/renderer/ai-addon-ui-helpers');
 const { facts, part, runtimePart } = require('./download-facts-fixtures');
 
+// A Mac has sentences of its own, and these tests are about the others, wherever they run.
+Object.defineProperty(globalThis.navigator, 'platform', { value: 'Linux x86_64', configurable: true });
+
 const source = readAppSource();
 /** The facts main sends for a model download of these sizes; a size of 0 is a part that is not downloaded. */
 const downloadOf = (modelBytes, runtimeBytes = 0) => facts({
