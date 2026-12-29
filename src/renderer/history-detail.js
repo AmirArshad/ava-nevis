@@ -54,8 +54,11 @@ function setupHistoryDetailTabs() {
   activateHistoryDetailTab(activeHistoryDetailTab);
 }
 
-/** `words` were found in the segment. They tell apart the segments that start together. */
-function highlightTranscriptSegmentAtTime(startSec, words = []) {
+/**
+ * `words` were found in the segment. They tell apart the segments that start together. With `endSec`
+ * the segments that follow it up to there are highlighted too.
+ */
+function highlightTranscriptSegmentAtTime(startSec, words = [], endSec = null) {
   const transcriptEl = document.getElementById('meeting-transcript');
   if (!transcriptEl) {
     return;
@@ -90,17 +93,24 @@ function highlightTranscriptSegmentAtTime(startSec, words = []) {
     const text = node.querySelector('.history-transcript-text')?.textContent || '';
     return words.every((word) => text.includes(word));
   };
-  const matchedNode = (descriptors.find((item) => item.startSec === closest.startSec && holdsWords(item)) || closest).node;
+  const matched = descriptors.find((item) => item.startSec === closest.startSec && holdsWords(item)) || closest;
+  const matchedNode = matched.node;
+  // The midpoint decides, because the times of the segments are rounded.
+  const passage = [matched, ...descriptors.slice(descriptors.indexOf(matched) + 1).filter((item) => {
+    if (!Number.isFinite(endSec) || item.startSec === null) return false;
+    const middle = (item.startSec + (item.endSec ?? item.startSec)) / 2;
+    return middle >= matched.startSec && middle <= endSec;
+  })].map((item) => item.node);
   window.__transcriptFollow?.leave(); // The place that was asked for stays in sight.
-  matchedNode.classList.add('is-citation-highlight');
+  passage.forEach((node) => node.classList.add('is-citation-highlight'));
   centreTranscriptSegment(matchedNode);
   activeCitationHighlightTimer = setTimeout(() => {
-    matchedNode.classList.remove('is-citation-highlight');
+    passage.forEach((node) => node.classList.remove('is-citation-highlight'));
     activeCitationHighlightTimer = null;
   }, 3600);
 }
 
-async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 'transcript', { words } = {}) {
+async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 'transcript', { words, endSec } = {}) {
   const targetId = String(meetingId || '').trim();
   if (!targetId) {
     return false;
@@ -147,7 +157,7 @@ async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 't
     ? Number(startSec)
     : null;
   if (numericStart !== null && Number.isFinite(numericStart) && numericStart >= 0) {
-    highlightTranscriptSegmentAtTime(numericStart, words);
+    highlightTranscriptSegmentAtTime(numericStart, words, endSec);
     seekMeetingAudio(numericStart);
   }
   return true;

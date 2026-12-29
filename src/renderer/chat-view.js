@@ -630,7 +630,7 @@ function handleChatCitationClick(citation) {
   if (isUntimedSummaryCitation(citation)) {
     void openMeetingAtTimestamp(citation.meetingId, null, 'summary');
   } else {
-    void openMeetingAtTimestamp(citation.meetingId, citation.startSec);
+    void openMeetingAtTimestamp(citation.meetingId, citation.startSec, 'transcript', { endSec: citation.endSec });
   }
 }
 

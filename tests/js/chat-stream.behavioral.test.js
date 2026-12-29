@@ -218,7 +218,7 @@ test('Retry of a question over everything stays over everything', async () => {
 
 test('the sources drawer lists each citation with its time, tag, speaker and excerpt', () => {
   const citations = [
-    { meetingId: '7', meetingTitle: 'Standup', startSec: 65, tag: 'lecture', speaker: 'Ana', meetingDate: '2026-03-04T10:00:00Z', excerpt: 'We ship.' },
+    { meetingId: '7', meetingTitle: 'Standup', startSec: 65, tag: 'lecture', speaker: 'Ana', meetingDate: '2026-03-04T10:00:00Z', excerpt: 'We ship.', endSec: 70 },
     { meetingId: '8', startSec: 5, tag: 'custom' },
     { meetingId: '9', meetingTitle: 'Retro', kind: 'summary' },
     { meetingId: '10' },
@@ -236,7 +236,7 @@ test('the sources drawer lists each citation with its time, tag, speaker and exc
   assert.deepEqual(text('chat-source-excerpt'), ['We ship.', '', '', '']);
   calls.length = 0;
   pills[0].click();
-  assert.deepEqual(calls, [['openMeetingAtTimestamp', '7', 65]]);
+  assert.deepEqual(calls, [['openMeetingAtTimestamp', '7', 65, 'transcript', { endSec: 70 }]]);
 });
 
 test('a notice shows the sources that were inspected, an answer does not', () => {

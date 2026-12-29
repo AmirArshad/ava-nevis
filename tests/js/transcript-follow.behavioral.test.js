@@ -485,6 +485,21 @@ test('of segments that start together a citation highlights the first, and the s
   assert.deepEqual([cited(), view.current()], [['Yes.'], [2]]);
 });
 
+test('a citation highlights every line of its passage until the next one, and only its first line without an end', async () => {
+  const view = await open();
+  const cited = () => view.segments().flatMap((segment, index) => (segment.classList.contains('is-citation-highlight') ? [index] : []));
+  const go = async (startSec, endSec) => {
+    view.page.handleChatCitationClick({ meetingId: 'm1', startSec, endSec });
+    await settle();
+    return cited();
+  };
+  // Lines of ten seconds. The middle of a line decides, so the last one of 20 to 44 is the line at 30.
+  assert.deepEqual(await go(20, 44), [1, 2]);
+  assert.equal(view.audio.currentTime, 20);
+  assert.deepEqual(await go(50, 75.5), [4, 5, 6], 'the earlier passage is gone');
+  for (const endSec of [undefined, null, 20, 10]) assert.deepEqual(await go(20, endSec), [1], String(endSec));
+});
+
 test('of segments that start together a search hit highlights the one with the words that were found', async () => {
   const line = (start, end, speaker, text) => `**[00:${start} - 00:${end}]** **Speaker ${speaker}:**\n${text}\n`;
   const view = await open({ transcript: [line('05', '12', 2, 'Budget?'), line('12', '12', 1, 'Yes.'), line('12', '20', 2, 'Then the Budget is final.'), line('30', '35', 1, 'The budget.')].join('\n') });
