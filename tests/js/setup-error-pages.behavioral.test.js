@@ -294,3 +294,28 @@ test('the two logs keep the technical text of an error without the home folder a
   assert.match(logs()[0], /Preflight checks failed: ~\\AppData\\y/);
   assert.match(logs()[1], /ERROR: ~\/x\n\[[^\]]+\] second line/);
 });
+
+test('a set-up that is cancelled is no error, also when an earlier one had failed', async () => {
+  let send;
+  const { page, byId, run } = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => ADDONS_READY, onAiAddonProgress: (listener) => { send = listener; } } });
+  page.setupAiAddonSettingsListeners();
+  // Main sends the state from before the retry, which is the earlier failure.
+  const event = { feature: 'summary', modelId: 'm', phase: 'cancelled', status: 'error', percent: 0, message: 'Summaries & Chat setup was cancelled. Partial downloads were removed.' };
+  send(event);
+  const { error, percent, message } = run('aiAddonDownloadState.summary');
+  assert.deepEqual([error, percent, message], [false, 0, event.message]);
+  const cancel = async () => { throw new Error(`Error invoking remote method 'x': Error: ${event.message}`); };
+  await page.withAiAddonSetupAction('summary', byId('setup-summary-btn'), 'Setting up…', 'Summary setup', cancel);
+  await page.withAiAddonAction('summary', 'validate', byId('validate-summary-btn'), 'Checking…', cancel);
+  const entries = byId('progress-log').children;
+  assert.equal(entries.filter((entry) => entry.textContent.includes('was cancelled')).length, 3);
+  assert.deepEqual(entries.filter((entry) => entry.classList.contains('error') || /failed/.test(entry.textContent)).map((entry) => entry.textContent), []);
+  assert.doesNotMatch(byId('ai-addon-log-output').textContent, /ERROR/);
+
+  // What a job says that was stopped in the middle is not for the card.
+  run('aiAddonDownloadState.summary.cancelling = true');
+  await page.withAiAddonSetupAction('summary', byId('setup-summary-btn'), 'Setting up…', 'Summary setup',
+    async () => { throw new Error("Error invoking remote method 'x': Error: EPERM: unlink '/home/some.user/x'"); });
+  assert.equal(run('aiAddonDownloadState.summary.message'), 'Cancelled.');
+  assert.match(byId('progress-log').textContent, /EPERM: unlink '~\/x'/);
+});

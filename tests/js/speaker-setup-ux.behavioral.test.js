@@ -381,6 +381,8 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'function handleAiAddonProgress(progress) {'),
     extractBalancedSource(appSource, 'function renderFootprintRows(container, rows) {'),
     extractBalancedSource(appSource, 'function describeInstalledSize(installed, estimated) {'),
+    extractBalancedSource(appSource, 'function logAiAddonCancel('),
+    extractBalancedSource(appSource, 'function isAiAddonProgressError('),
     extractBalancedSource(appSource, 'function updateDiarizationFootprint(diarization) {'),
     extractBalancedSource(appSource, 'function setAiAddonControlsDisabled(disabled) {'),
     extractBalancedSource(appSource, 'function applyAiAddonButtonState('),

@@ -18,6 +18,11 @@ function logAiAddonErrorOnce(feature, message) {
   return true;
 }
 
+function logAiAddonCancel(message) {
+  addLog(message, 'warning');
+  appendAiAddonLog(message);
+}
+
 function renderAiAddonProgress(feature) {
   const state = aiAddonDownloadState[feature];
   const progressEl = document.getElementById(`${feature}-progress`);
@@ -144,6 +149,11 @@ function reportAiAddonFailure(feature, action, error, name = '') {
   if (!isCancelled) showAppToast(message, 'error', undefined, { details });
 }
 
+/** A cancel is no error. Main sends the status from before with it, and that can be the error of an earlier try. */
+function isAiAddonProgressError(progress) {
+  return progress.phase === 'error' || (progress.status === 'error' && progress.phase !== 'cancelled');
+}
+
 function handleAiAddonProgress(progress) {
   if (!progress || (progress.feature !== 'summary' && progress.feature !== 'diarization')) {
     return;
@@ -159,7 +169,7 @@ function handleAiAddonProgress(progress) {
   const fallbackPercent = progress.phase === 'extracting-runtime' && !Number.isFinite(progress.percent) ? 90 : percent;
   const isActive = isAiAddonProgressPhase(progress) && progress.status !== 'ready';
   const isCancelled = progress.phase === 'cancelled';
-  const isError = Boolean(progress.status === 'error' || progress.phase === 'error');
+  const isError = isAiAddonProgressError(progress);
   const isTerminal = progress.status === 'ready'
     || isError
     || progress.status === 'notConfigured'
@@ -933,10 +943,14 @@ async function withAiAddonAction(feature, operation, button, label, action) {
     aiAddonStatusRefreshPromise = null;
     latestStatus = (await refreshAiAddonSettings()) || answer;
   } catch (error) {
-    console.error('AI add-on action failed:', error);
-    addLog(`AI add-on action failed: ${error.message}`, 'error');
-    appendAiAddonLog(`ERROR: ${error.message}`);
-    if (!isSetupCancelError(error)) reportAiAddonFailure(feature, operation, error);
+    if (isSetupCancelError(error)) {
+      logAiAddonCancel(getIpcErrorMessage(error, 'Cancelled.'));
+    } else {
+      console.error('AI add-on action failed:', error);
+      addLog(`AI add-on action failed: ${error.message}`, 'error');
+      appendAiAddonLog(`ERROR: ${error.message}`);
+      reportAiAddonFailure(feature, operation, error);
+    }
     latestStatus = await refreshAiAddonSettings();
   } finally {
     setButtonBusy(button, false);
@@ -987,14 +1001,11 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
     const wasCancelled = isSetupCancelError(error)
       || Boolean(feature === 'summary' && aiAddonDownloadState.summary?.cancelling);
     const message = getIpcErrorMessage(error, wasCancelled ? 'Cancelled.' : `${startMessage} failed.`);
-    if (feature !== 'diarization' || !wasCancelled) {
+    if (!wasCancelled) {
       console.error('AI add-on setup failed:', error);
-      if (wasCancelled) {
-        addLog(`AI add-on setup failed: ${message}`, 'error');
-        appendAiAddonLog(`ERROR: ${message}`);
-      } else {
-        logAiAddonErrorOnce(feature, message);
-      }
+      logAiAddonErrorOnce(feature, message);
+    } else if (feature !== 'diarization') {
+      logAiAddonCancel(message);
     }
     if (wasCancelled) {
       if (typeof clearDownloadsIndicatorEntry === 'function') {
@@ -1006,7 +1017,7 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
         error: false,
         cancelling: false,
         percent: 0,
-        message,
+        message: isSetupCancelError(error) ? message : 'Cancelled.',
       });
       hideAiAddonProgressSoon(feature, 2500);
     } else {
@@ -1241,7 +1252,7 @@ function setupAiAddonSettingsListeners() {
   if (window.electronAPI.onAiAddonProgress) {
     registerCleanup(window.electronAPI.onAiAddonProgress((progress) => {
       handleAiAddonProgress(progress);
-      if (progress && (progress.status === 'error' || progress.phase === 'error')) {
+      if (progress && isAiAddonProgressError(progress)) {
         logAiAddonErrorOnce(progress.feature, progress.message);
       } else if (shouldLogAiAddonProgress(progress)) {
         appendAiAddonLog(progress.message);
