@@ -397,7 +397,7 @@ function appendAiAddonLog(text) {
 
   const now = new Date();
   const timestamp = `${now.toLocaleDateString()} ${now.toLocaleTimeString()}`;
-  const stamped = String(text ?? '').split('\n').map((line) => `[${timestamp}] ${line}`).join('\n');
+  const stamped = toLogText(text).split('\n').map((line) => `[${timestamp}] ${line}`).join('\n');
   logDiv.style.display = 'block';
   logOutput.textContent += `${stamped}\n`;
   const rawLines = logOutput.textContent.split('\n');

@@ -639,6 +639,7 @@ test('Download Log keeps exactly 250 entries across single and multiline appends
   const appendSrc = appSource.slice(start, end + 2);
   const context = {
     MAX_PROGRESS_LOG_ENTRIES: 250,
+    toLogText: String,
     logDiv: { style: {} },
     logOutput: { textContent: '', scrollTop: 0, scrollHeight: 0 },
     document: null,

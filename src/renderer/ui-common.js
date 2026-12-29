@@ -1,6 +1,6 @@
 // Small helpers that every tab uses: placeholders, selects, icons, buttons and the log.
 
-const { stripIpcErrorPrefix } = window.errorMessageHelpers;
+const { removePrivatePaths, stripIpcErrorPrefix } = window.errorMessageHelpers;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const progressLog = document.getElementById('progress-log');
 
@@ -359,12 +359,15 @@ function getPreferredScrollBehavior() {
   return prefersReducedMotion ? 'auto' : 'smooth';
 }
 
+/** What a log on the page keeps of a text: all of it but the prefix of Electron and the home folder. */
+const toLogText = (text) => removePrivatePaths(stripIpcErrorPrefix(text));
+
 // Add log message
 function addLog(message, type = 'info') {
   const timestamp = new Date().toLocaleTimeString();
   const logEntry = document.createElement('div');
   logEntry.className = `log-entry ${type}`;
-  logEntry.textContent = `[${timestamp}] ${message}`;
+  logEntry.textContent = `[${timestamp}] ${toLogText(message)}`;
   progressLog.appendChild(logEntry);
   while (progressLog.children.length > MAX_PROGRESS_LOG_ENTRIES) {
     progressLog.removeChild(progressLog.firstChild);

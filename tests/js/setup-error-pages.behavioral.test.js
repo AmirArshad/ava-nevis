@@ -219,3 +219,19 @@ test('a failed update says it in Settings and in the update window, with the tec
   page.applyIncomingUpdateState({ seq: 2, status: 'up-to-date' }, { isHydration: false });
   assert.deepEqual([readErrors(card).details, readErrors(around).details], [[], []]);
 });
+
+test('the two logs keep the technical text of an error without the home folder and the prefix of Electron', async () => {
+  const { page, byId } = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => ADDONS_READY } });
+  const logs = () => [byId('progress-log').textContent, byId('ai-addon-log-output').textContent];
+  const reject = async () => { throw new Error("Error invoking remote method 'remove-diarization': Error: EACCES: permission denied, unlink '/home/some.user/.config/avanevis/model'"); };
+  await page.withAiAddonAction('diarization', 'remove', byId('remove-diarization-btn'), 'Removing…', reject);
+  for (const log of logs()) {
+    assert.match(log, /EACCES: permission denied, unlink '~\/\.config\/avanevis\/model'/);
+    assert.doesNotMatch(log, /some\.user|remote method/);
+  }
+  // Every other place writes through the same two functions, also one that puts words before the error.
+  page.addLog("Preflight checks failed: Error invoking remote method 'x': TypeError: C:\\Users\\Some User\\AppData\\y", 'error');
+  page.appendAiAddonLog('ERROR: /Users/some.user/x\nsecond line');
+  assert.match(logs()[0], /Preflight checks failed: ~\\AppData\\y/);
+  assert.match(logs()[1], /ERROR: ~\/x\n\[[^\]]+\] second line/);
+});
