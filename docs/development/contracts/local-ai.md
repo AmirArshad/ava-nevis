@@ -904,9 +904,10 @@ it was. Speech that the model leaves out twice stays missing.
 **Parakeet: a second reading counts only when the model is sure (`v0.5.5`).** A short piece is sometimes
 misread: as English in a recording of another language, or as words nobody said. The model's own confidence
 shows it. So the adapter uses a second reading of left out speech only from a limit on, over all its tokens;
-with ONNX a mean log probability of -0.3, which onnx-asr works out in every run. Below it the next try
-follows, or the text stays as it was. A missing or impossible value of one token makes
-the whole second reading unsure (`token_scores`); the first reading never depends on these values. More audio around the piece did
+with ONNX a mean log probability of -0.3, with MLX a mean token confidence of 0.94 (from the entropy, so the
+scales differ). Both runtimes work the values out in every run. Below the limit the next try follows, or the
+text stays as it was. A missing or impossible value of one token makes the whole second reading unsure
+(`token_scores`); the first reading never depends on these values. More audio around the piece did
 not help: it brought back less and was misread more often. No language is named anywhere. A new model or
 runtime needs the limit measured again.
 

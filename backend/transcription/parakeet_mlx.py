@@ -27,6 +27,9 @@ def _clear_mlx_cache(mx) -> None:
 
 
 _CACHE_CLEAR_INTERVAL = 4
+# Mean confidence of the tokens (parakeet-mlx: 1 is no doubt, 0 is every token as likely) from which a second
+# reading of left out speech is used.
+_SURE_CONFIDENCE = .94
 
 
 class MetalParakeet:
@@ -96,14 +99,19 @@ class MetalParakeet:
         if len(pcm) % 2:
             raise InvalidParakeetOutput('Invalid PCM length.')
         audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
-        words = self._read(audio, input_start, input_end)
+        words, _ = self._read(audio, input_start, input_end)
         # There is no voice detection here: sound clearly above the quiet level stands for speech.
         loud = [(input_start + start, input_start + end) for start, end in loud_parts(audio)]
-        return read_silent_speech_again(self._read, audio, words, loud, input_start)
 
-    def _read(self, samples, input_start: float, input_end: float) -> list[dict]:
+        def read(*piece):
+            heard, confidence = self._read(*piece)
+            return heard if confidence >= _SURE_CONFIDENCE else []
+        return read_silent_speech_again(read, audio, words, loud, input_start)
+
+    def _read(self, samples, input_start: float, input_end: float) -> tuple[list[dict], float]:
+        """Return the words of the audio and the mean confidence of its tokens."""
         if len(samples) < self.model.preprocessor_config.hop_length:
-            return []
+            return [], 0.0
         from parakeet_mlx.audio import get_logmel
         decoding_config = self._decoding_config
         if decoding_config is None:
@@ -127,6 +135,7 @@ class MetalParakeet:
                 raise InvalidParakeetOutput('Aligned tokens are missing.')
             raw_tokens = [{'text': token.text, 'start': token.start,
                            'duration': token.duration} for token in tokens]
+            confidence = sum(float(getattr(token, 'confidence', 0.0)) for token in tokens) / max(1, len(tokens))
         except Exception:
             failed = True
             raise
@@ -136,4 +145,4 @@ class MetalParakeet:
             self._window_count += 1
             if failed or (self._window_count % _CACHE_CLEAR_INTERVAL == 0):
                 _clear_mlx_cache(mx)
-        return token_words(raw_tokens, input_start=input_start, input_end=input_end)
+        return token_words(raw_tokens, input_start=input_start, input_end=input_end), confidence

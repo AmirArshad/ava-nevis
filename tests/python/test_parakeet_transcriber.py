@@ -1361,6 +1361,7 @@ def test_metal_reads_loud_sound_without_words_again(monkeypatch):
     import numpy as np
 
     lengths = []
+    sure = [.95]
     readings = [
         [(' so', 1.0), (' we', 1.5)],
         [(' we', .1), (' all', .5), (' went', 1.0), (' home', 2.0)],
@@ -1377,7 +1378,8 @@ def test_metal_reads_loud_sound_without_words_again(monkeypatch):
     adapter.model = SimpleNamespace(
         preprocessor_config=SimpleNamespace(hop_length=160),
         generate=lambda _mel, decoding_config=None: [SimpleNamespace(tokens=[
-            SimpleNamespace(text=text, start=at, duration=.2) for text, at in readings[len(lengths) - 1]])],
+            SimpleNamespace(text=text, start=at, duration=.2, confidence=sure[0])
+            for text, at in readings[min(len(lengths), 2) - 1]])],
     )
     samples = np.zeros(16000 * 8, dtype='<i2')
     samples[16000:16000 * 6] = 8000
@@ -1388,3 +1390,9 @@ def test_metal_reads_loud_sound_without_words_again(monkeypatch):
     lengths.clear()
     adapter.transcribe_window(np.zeros(16000 * 8, dtype='<i2').tobytes(), input_start=18.0, input_end=26.0)
     assert len(lengths) == 1        # silence is not read again
+
+    lengths.clear()
+    sure[0] = .7                    # the model is not sure of the second reading
+    words = adapter.transcribe_window(samples.tobytes(), input_start=18.0, input_end=26.0)
+    assert [word['text'] for word in words] == ['so', 'we']
+    assert len(lengths) == 3
