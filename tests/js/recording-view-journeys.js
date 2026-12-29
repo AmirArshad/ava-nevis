@@ -70,6 +70,18 @@ const tools = {
       .filter((element) => element.checkVisibility({ visibilityProperty: true }) && !element.closest('#meeting-transcript, .speaker-row'))
       .map((element) => (element.getAttribute('aria-label') || element.textContent).replace(/\s+/g, ' ').trim());
   },
+  /** Opens the tag menu of a recording: its names that are cut off or do not stand on one line. */
+  tagNames: async function tagNames() {
+    await openRecording('r1');
+    document.getElementById('meeting-tag-btn').click();
+    await until(() => seen('meeting-tag-popover'), 'the tags');
+    const labels = [...document.querySelectorAll('#meeting-tag-popover .recording-tag-option-label')];
+    return {
+      names: labels.length,
+      cut: labels.filter((label) => label.scrollWidth > label.clientWidth
+        || label.offsetHeight > 1.8 * parseFloat(getComputedStyle(label).fontSize)).map((label) => label.textContent),
+    };
+  },
   menuButton: function menuButton() { return document.getElementById('recording-menu-btn'); },
   /** The names of what the open menu offers. */
   menuItems: function menuItems() {
@@ -865,6 +877,9 @@ const newRecordingWhileATagIsChosen = async () => {
   } });
   return { ...seenThen, menu: activeOpenTagPopover !== null };
 };
+const tagNamesInTheMenu = async () => tagNames();
+const tagNamesInANarrowWindow = async () => tagNames();
+tagNamesInANarrowWindow.size = [820, 900];
 /** Two files are imported and the second is ready first. */
 async function importedFilesOpen() {
   const { library } = window.__recordingView;
@@ -1335,7 +1350,7 @@ module.exports = {
   openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, deletingInHistory, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   newRecordingOpens, newRecordingWhileOneIsOpen, newRecordingDuringACapture, newRecordingAsACaptureStarts, newRecordingAsAnotherIsOpened,
-  newRecordingInANarrowWindow, newRecordingOnAnotherPage, newRecordingWhileATagIsChosen, newRecordingThatFails, oldRecordingIsTranscribed,
+  newRecordingInANarrowWindow, newRecordingOnAnotherPage, newRecordingWhileATagIsChosen, tagNamesInTheMenu, tagNamesInANarrowWindow, newRecordingThatFails, oldRecordingIsTranscribed,
   importedFilesOpen, importedFileBehindItsWindow, importedFileWhileOneIsOpen, importedFileDuringACapture, importedFileInANarrowWindow, importedFileOnAnotherPage,
   captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, menuInANarrowWindow, changingTheTab, threeCards, recordCard, recordCardNarrow,
 };

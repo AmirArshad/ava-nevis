@@ -102,6 +102,10 @@ test('Rename and Change tag in the menu use the title field and the tags of the 
   });
 });
 
+test('the tag menu shows every name whole', () => {
+  for (const name of ['tagNamesInTheMenu', 'tagNamesInANarrowWindow']) assert.deepEqual(journey(name), { names: 11, cut: [] }, name);
+});
+
 test('a delete question or an export window that is closed gives the focus back to the menu button', () => {
   assert.deepEqual(journey('closedQuestions'), { afterDelete: 'recording-menu-btn', afterExport: 'recording-menu-btn', kept: true });
 });

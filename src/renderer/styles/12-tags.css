@@ -137,8 +137,8 @@
 
 .recording-tag-popover {
   position: fixed;
-  width: 304px;
-  max-width: min(320px, calc(100vw - 24px));
+  width: 344px;
+  max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px);
   overflow-y: auto;
   padding: 8px;
@@ -191,10 +191,10 @@
   font-weight: 500;
 }
 
+/* A name of a tag is never cut off: where it does not fit, it takes a second line. */
 .recording-tag-option-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .recording-tag-clear-btn {
@@ -448,12 +448,6 @@
   color: var(--tag-fg, var(--text-secondary));
   font-size: 11px;
   font-weight: 500;
-}
-
-@media (max-width: 900px) {
-  .recording-tag-popover {
-    width: min(296px, calc(100vw - 32px));
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
