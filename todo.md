@@ -628,6 +628,15 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - **Wording and look:** two passes over the new texts and one look at the built screens; the changes they asked for are built.
 - **Full suite on the final code** (Windows, `d361f786`): JavaScript 4,596 tests, 4,573 passed, 22 skipped, 1 failed; Python 4,633 passed, 82 skipped; both syntax checks clean. The one failure is `tests/js/summary-weekday-names.test.js` (the Punjabi name for Saturday). The new skip is a test case that does not apply to one kind of file.
 
+**Found on macOS in Phase 6 (`2026-12-29`), minor, not fixed.** The check is in [`V0_5_QUALIFICATION.md`](docs/development/V0_5_QUALIFICATION.md). The owed items below that it covered only in part stay open for the other systems and for a person.
+
+- [ ] **"Available memory is low" shows on a Mac with 48 GB.** The free memory that macOS reports leaves out what it can free. Older than `v0.5.5`.
+- [ ] **The "Recording saved" line keeps saying "Waiting to be transcribed"** after the transcript is ready.
+- [ ] **A Chat citation can highlight the segment before the quoted sentence,** because the passage starts there.
+- [ ] **The Summaries & Chat card says "Ready" in its header while its model needs Repair.**
+- [ ] **The "Date:" line in a transcript file is the time of the transcription** and changes on a retry. Older than `v0.5.5`.
+- [ ] **A log written to a file on a full disk raises an error window** (`ENOSPC`). Seen only when the app's output was redirected to a file there.
+
 **Owed on real systems for this group.**
 
 - [ ] **Recently Deleted on macOS and Linux and in every packaged app:** delete, restore, **Delete now**, a file in use, a quit during a delete, an app that is killed during one, and `recordings/` as a link to another disk.

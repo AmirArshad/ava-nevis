@@ -4,6 +4,43 @@
 
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
+## v0.5.5 Phase 6: macOS (`2026-12-29`)
+
+Run by script on the packaged app with test profiles of its own, made-up speech from a system voice, and no microphone. The installed app and its data were not used, and nothing was installed over it. Each check ran once.
+
+**Code under test.** The signed and notarized DMG of `d8473e11`, from **Build & Release Installer** run `52489137852`. It reports version `0.5.4`: the version was set to `0.5.5` afterwards (`dc73953e`), and that build is not part of this section. The `v0.5.4` side of each comparison is the published `v0.5.4` DMG.
+
+**System.** Apple M4 Pro, 48 GB, macOS `26.7.4`.
+
+**Outcome:** no fault that loses data or breaks a core flow was found, and no code was changed. Microphone recording, device changes, VoiceOver, a first start on a clean Mac and an install over `v0.5.4` in Applications were not tested.
+
+**Gates.** Full suite on `d8473e11` with Node `24.24.0`: JavaScript 5,189 tests, 5,171 passed, 0 failed, 18 skipped; Python 5,035 passed, 36 skipped, 8 subtests; both syntax checks clean. **CI - Tests & Validation** with `qualify_installers` (run `52491446316`) passed on all three systems. An earlier run that failed (`52437908040`, at `12c5af89`) had two timing tests fail, one on Windows and one on Linux; `d8473e11` changed those tests and its push run passed. The DMG matches its update file, is accepted by Gatekeeper as a notarized Developer ID, and passes `stapler validate`. It is 297 MB against 1,006 MB for `v0.5.4`, from the stronger compression (`302e94f1`); the app in it is 878 MB against 929 MB.
+
+| Check | Result |
+|---|---|
+| Upgrade of a `v0.5.4` library (checklist step 2, without installing over the app) | Passed. Recordings, speaker names, title, summary and chat are all there |
+| Repair (step 3) | Passed. Chat refused a question first and asked for Repair. Summaries & Chat (17.6 MB) and Qwen3-ASR (19.4 MB) fetched the runtime only; Parakeet asked for none. Offline, with the Qwen3-ASR runtime moved aside so that Repair had something to fetch, its card and the download list said that it was not repaired and what to do, and so did the card of a Summaries & Chat model that could not be downloaded. Online again, Repair ended ready. An engine with nothing missing also repairs without network |
+| Both engines (step 5) | Passed. Parakeet v3 gave the same text as `v0.5.4` and opened by itself; Qwen3-ASR with custom vocabulary spelled a name right, and only its **More details** shows the vocabulary |
+| Summary and Chat (step 7, on an imported recording) | Passed. Summary with speaker names, a new Chat question, and the citation opens the recording at that time |
+| Search and export | Passed. Search finds matches and says when there are none; TXT, MD, SRT, VTT and JSON have the names and valid times; the data ZIP (30 files) tests clean |
+| T1, part | Passed for the question before a new transcript: **Cancel** changes nothing, **Replace transcript** commits and marks the summary out of date. **Save a copy first** and the 10-minute recording with both sources were not run |
+| T3 | Passed. After **Discard** a restart offers nothing. On a full 300 MB volume the warning appears, the recording is offered for recovery and recovers, also after a force quit, and **Discard** leaves no capture files |
+| T4 | Passed. MP4, MOV, M4V, MKV, WebM, AVI and M4A import and are transcribed; a video without audio and a 4 KB WAV that claims 1 Hz are refused with their sentences; WAV, MP3 and Opus import; the source files are unchanged |
+| T5 and step 8 | Passed. After delete, restart and restore the files are byte for byte the same, with names, summary, search, audio and citation. **Delete now** removed only the chosen recording, also after a restart |
+| T6 | Passed. Five kills during a delete and five during a restore (10 to 180 ms): each time one whole recording in one place. None of the kills is proven to have landed in the middle of a file operation |
+| T8 | Passed. With two recordings in Recently Deleted, `v0.5.4` opens the library, searches and renames; back in `v0.5.5` both restore, 18 files identical |
+| T9 | Passed, with the stored dates set 40 days back instead of the system clock forward: nothing is removed at the first start |
+| T10, offline half | Passed (the Repair row above). The blocked-host half was not run: it needs a change to the system's host list |
+| T11, keyboard | Passed. List, open, player (Space, arrows, Home, Option+Up and Option+Down), transcript times and speaker names are reached and worked by keyboard, with a visible focus. No screen reader was run |
+| T12 | Passed on macOS, offline. The bundled faces load; a Persian title and Persian and mixed lines, typed into a test transcript, read correctly |
+| First start on an empty profile | Passed. Parakeet is downloaded and set up; a quit on the audio step reopens on it; after **Skip** it stays closed |
+| Recording, desktop audio only | Passed. The one-time note, capture by the Core Audio tap, an Opus file and a correct transcript |
+| Step 9, part | A 3-minute desktop-only recording took 1,076 ms to stop on `v0.5.4` and 1,102 ms on `v0.5.5`; both saved. `F_FULLFSYNC` is accepted for a file and its folder on APFS. The 10-minute recording with the microphone was not run |
+
+**Minor faults seen** are listed in [todo.md](../../todo.md) under v0.5.5.
+
+**Not tested, and still open for a person:** microphone recording (step 4); unplugging a microphone and 15 quiet minutes (T2, step 6); a call-mode headset; denied permission for desktop audio; the chosen microphone after a change of devices (step 10); VoiceOver in Chat and for T11; a first start without internet on a Mac that never had the app; installing over `v0.5.4` in Applications; the 10-minute Stop timing; T10 with our host blocked; removal after 30 real days; an in-app update, which needs a published release.
+
 ## v0.5.4 Phase 5: check of the signed build on macOS (`2026-12-25`)
 
 A short check on purpose: each check ran once, by script, on the packaged app, with test profiles and made-up recordings spoken by the system voices. Only the cache measurement at the end ran three times per cell.
