@@ -213,7 +213,7 @@ function renderChatOnboardingAndComposer() {
       showSetupButton: !eligible && !resettingRemovedOverride,
       showSearchButton: false,
       title: 'Set up Summaries & Chat',
-      reason: `${chatState.eligibility?.reason || 'Choose a Summaries & Chat model in Settings > AI Add-ons.'} You can still search transcripts in History.`,
+      reason: `Choose a Summaries & Chat model in Settings > AI Add-ons. You can still search transcripts in History.`,
       buttonLabel: 'Set up Summaries & Chat',
       inputPlaceholder: 'Set up Summaries & Chat first',
     };
@@ -228,6 +228,7 @@ function renderChatOnboardingAndComposer() {
   }
   if (reasonEl && emptyStateView.reason) {
     reasonEl.textContent = emptyStateView.reason;
+    setErrorDetailsAfter(reasonEl, emptyStateView.errorDetails);
   }
   if (openSettingsBtn) {
     openSettingsBtn.hidden = !emptyStateView.showSetupButton;

@@ -619,3 +619,16 @@ test('a sentence about the switches takes the place of the error of the card', (
   assert.equal(settings({ status: 'idle' }, { settingsProblem: null }).showError, false);
   assert.equal(settings({ status: 'error', error: { message: 'No network.' } }).errorMessage, 'No network.');
 });
+
+test('an update error without a known reason is a plain sentence, and its text is only in Details', () => {
+  const view = (error, options) => buildUpdateViewModel(makeBaseState({ status: 'error', error }), options);
+  const raw = 'Cannot parse releases feed: SyntaxError: Unexpected token';
+  for (const [step, sentence] of [['check', 'Could not check for updates. Try again later.'], ['download', 'Could not download the update. Try again later.'], ['install', 'Could not install the update. Try again later.']]) {
+    const { popover, settings } = view({ code: 'UPDATE_ERROR', step, message: raw });
+    for (const place of [popover, settings]) assert.deepEqual([place.errorMessage, place.errorDetails], [sentence, raw], step);
+  }
+  assert.equal(view({ code: 'UPDATE_ERROR', step: 'check', message: raw }, { settingsProblem: 'x' }).settings.errorDetails, '', 'another sentence takes the place, so its details go too');
+  const full = view({ code: 'UPDATE_DISK_FULL', step: 'download', message: 'Not enough disk space to download the update.' }).settings;
+  assert.deepEqual([full.errorMessage, full.errorDetails], ['There is not enough free space on this computer for the update. Free some space, then try again.', '']);
+  assert.equal(view({ code: 'UPDATE_NETWORK_ERROR', message: 'Could not reach the update server. Check your internet connection and try again.' }).settings.errorMessage, 'Could not reach the update server. Check your internet connection and try again.');
+});

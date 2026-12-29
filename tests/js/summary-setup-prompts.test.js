@@ -167,6 +167,7 @@ function createPromptRendererHarness({
   let openedSettingsCount = 0;
   const shownSummaryMessages = [];
   const rawCtx = {
+    setErrorDetailsAfter: () => {},
     document: { getElementById: (id) => elements.get(id) || null },
     navigator: { platform: platform === 'darwin' ? 'MacIntel' : (platform === 'linux' ? 'Linux x86_64' : 'Win32') },
     Option: function Option(text, value) { this.text = text; this.value = value; },
@@ -422,7 +423,8 @@ test('buildChatEmptyStateView and shouldShowChatOnboardingPrompt cover compatibl
   assert.equal(brokenView.showSetupButton, true);
   assert.equal(brokenView.title, 'Repair Summaries & Chat');
   assert.equal(brokenView.buttonLabel, 'Repair in Settings');
-  assert.match(brokenView.reason, /Model checksum mismatch/i);
+  assert.equal(brokenView.reason, 'Summaries & Chat files are missing or damaged. Select Repair in Settings. You can still search transcripts in History.');
+  assert.equal(brokenView.errorDetails, 'Model checksum mismatch. Run Repair in Settings.');
 });
 
 test('unsupported / CPU-only hardware hides Home CTA, disables Chat composer, and shows requirements notice without setup button', () => {

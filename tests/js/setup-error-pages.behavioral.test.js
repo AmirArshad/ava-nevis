@@ -202,3 +202,20 @@ test('the GPU page says in plain words why a check failed, and the Details go wh
   await page.checkGPUStatus();
   assert.deepEqual(readErrors(cards[1]).details, []);
 });
+
+test('a failed update says it in Settings and in the update window, with the technical text in Details', () => {
+  const { page, byId, document } = loadRendererPage();
+  const card = document.createElement('div');
+  card.append(byId('update-settings-error'));
+  const around = document.createElement('div');
+  around.append(byId('update-popover-error'));
+  byId('update-popover-error').append(byId('update-popover-error-text'));
+  page.applyIncomingUpdateState({ seq: 1, status: 'error', error: { code: 'UPDATE_ERROR', step: 'download', message: `ENOTEMPTY: rmdir '${PATH}/pending'` } }, { isHydration: false });
+  const expected = { shown: 'Could not download the update. Try again later.', details: ["ENOTEMPTY: rmdir '~/.config/avanevis/pending'"] };
+  assert.deepEqual(readErrors(card), expected);
+  assert.equal(byId('update-popover-error-text').textContent, expected.shown);
+  assert.deepEqual(readErrors(byId('update-popover-error')).details, [], 'the alert that is read out holds only the sentence');
+  assert.deepEqual(readErrors(around).details, expected.details);
+  page.applyIncomingUpdateState({ seq: 2, status: 'up-to-date' }, { isHydration: false });
+  assert.deepEqual([readErrors(card).details, readErrors(around).details], [[], []]);
+});

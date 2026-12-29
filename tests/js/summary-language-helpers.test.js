@@ -834,6 +834,7 @@ test('Generate summary without a model stays on the recording and offers Setting
     summaryGenerationMeetingId: null, summaryGenerationCancelling: false, currentMeetingId: 'meeting',
     aiAddonStatusSnapshot: null, historySpeakers: null,
     document: { getElementById: (id) => (id === 'meeting-summary' ? summaryEl : null), createElement: makeEl },
+    createErrorDetails: () => null,
     addLog() {}, updateSummaryGenerationButtons() {},
     meetingIdsEqual: (a, b) => a === b,
     usableSummaryModels: () => [],

@@ -317,6 +317,21 @@
     }
   }
 
+  /** What the person reads about the failure, and the technical text for Details. Main writes the rest in plain words. */
+  function describeUpdateReason(error, failure) {
+    const raw = String((error && error.message) || '');
+    switch (error && error.code) {
+      case 'UPDATE_ERROR':
+        return { message: `${failure.fallback} Try again later.`, details: raw === failure.fallback ? '' : raw };
+      case 'UPDATE_DISK_FULL':
+        return { message: 'There is not enough free space on this computer for the update. Free some space, then try again.', details: '' };
+      case 'UPDATE_VERIFICATION_FAILED':
+        return { message: 'The downloaded update did not pass a check, so it was not used. Try again later.', details: '' };
+      default:
+        return { message: raw || failure.fallback, details: '' };
+    }
+  }
+
   /** The update button in the side rail. */
   function buildUpdateRailView({
     failure,
@@ -430,6 +445,7 @@
     lastCheckedText,
     showRecordingNotice,
     errorMessage,
+    errorDetails,
     actionProblem,
   }) {
     const formattedLastCheckedSubtitle = lastCheckedText === 'Never'
@@ -584,6 +600,7 @@
       manualInstallCommand: manualInstallCommand || '',
       showError: Boolean(actionProblem) || status === 'error',
       errorMessage: actionProblem || errorMessage,
+      errorDetails: !actionProblem && status === 'error' ? errorDetails : '',
       primaryAction,
       secondaryAction,
       tertiaryAction,
@@ -604,6 +621,7 @@
     isRecordingActive,
     showRecordingNotice,
     errorMessage,
+    errorDetails,
     settingsProblem,
     nowMs,
   }) {
@@ -754,6 +772,7 @@
       showRecordingNotice,
       showError: Boolean(settingsProblem) || status === 'error',
       errorMessage: settingsProblem || errorMessage,
+      errorDetails: !settingsProblem && status === 'error' ? errorDetails : '',
       primaryAction: {
         visible: true,
         ...settingsPrimaryAction,
@@ -822,9 +841,7 @@
     });
     const lastCheckedText = formatUpdateLastChecked(state.lastCheckedAt, nowMs);
     const showRecordingNotice = status === 'ready-to-install' && isRecordingActive;
-    const errorMessage = (state.error && state.error.message)
-      ? String(state.error.message)
-      : failure.fallback;
+    const { message: errorMessage, details: errorDetails } = describeUpdateReason(state.error, failure);
     // The page drops it when a newer status error arrives, so here it is always the newest failure.
     const actionProblem = options.actionProblem || null;
 
@@ -841,6 +858,7 @@
       lastCheckedText,
       showRecordingNotice,
       errorMessage,
+      errorDetails,
       actionProblem,
     });
     const settings = buildUpdateSettingsView({
@@ -856,6 +874,7 @@
       isRecordingActive,
       showRecordingNotice,
       errorMessage,
+      errorDetails,
       settingsProblem: options.settingsProblem || actionProblem,
       nowMs,
     });

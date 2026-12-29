@@ -592,7 +592,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
       if (failureView.coded) {
         // The shared wording of most codes is about a summary of a recording, so Chat has its own.
         const message = describeChatFailure(failureView.code, scope) || failureView.message;
-        showAppToast(failureView.detailsLine ? `${message} (Details: ${failureView.detailsLine})` : message, 'error');
+        showAppToast(message, 'error', undefined, { details: failureView.detailsLine });
       } else {
         showChatFailure(error, 'Chat could not answer. Ask again.');
       }

@@ -78,10 +78,9 @@
   color: var(--amber);
 }
 
-.summary-setup-notice p.summary-failure-details {
+.summary-setup-notice > .error-details {
   flex-basis: 100%;
-  font-size: 11.5px;
-  color: var(--text-tertiary);
+  order: 1;
 }
 
 .meeting-summary:not(.is-empty) .summary-setup-notice {

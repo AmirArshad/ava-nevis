@@ -417,6 +417,7 @@ function renderUpdatePopover(vm) {
     errorBlock.hidden = !vm.popover.showError;
     // Written only when it changes, so that a render does not make it be read again.
     if (errorText && errorText.textContent !== vm.popover.errorMessage) errorText.textContent = vm.popover.errorMessage;
+    setErrorDetailsAfter(errorBlock, vm.popover.errorDetails);
   }
 
   if (primaryBtn) {
@@ -514,6 +515,7 @@ function renderUpdateSettingsCard(vm) {
     if (settingsError.textContent !== vm.settings.errorMessage) {
       settingsError.textContent = vm.settings.errorMessage;
     }
+    setErrorDetailsAfter(settingsError, vm.settings.errorDetails);
   }
   if (settingsActions) {
     settingsActions.hidden = vm.settings.showActions === false;

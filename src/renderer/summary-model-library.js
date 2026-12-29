@@ -1070,7 +1070,7 @@ function createSummaryModelActions(model, {
     }
     if ((chatState.modelState.status === 'loaded' && chatState.modelState.modelId === model.modelId)
       || (chatState.modelState.status === 'release_error' && releaseModelId === model.modelId)) {
-      addAction('Free memory', unloadSummaryModelFromUi, false, 'secondary');
+      addAction('Free memory', unloadSummaryModelFromUi, false, 'secondary', 'unload');
     }
     addAction(removalIncomplete ? 'Retry removal' : 'Remove model', async () => {
       const others = usableSummaryModels(library)

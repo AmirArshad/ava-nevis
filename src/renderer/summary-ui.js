@@ -137,12 +137,8 @@ function offerSummarySetupInSettings(meetingId, message, { showButton = true, bu
     text.textContent = message;
     notice.appendChild(text);
   }
-  if (detailsLine) {
-    const details = document.createElement('p');
-    details.className = 'summary-failure-details';
-    details.textContent = `Details: ${detailsLine}`;
-    notice.appendChild(details);
-  }
+  const details = createErrorDetails(detailsLine);
+  if (details) notice.appendChild(details);
   if (showButton) {
     const button = document.createElement('button');
     button.type = 'button';

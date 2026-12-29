@@ -683,6 +683,15 @@
 
   const HISTORY_SEARCH_HINT = 'You can still search transcripts in History.';
 
+  /** What main says about the model that Chat uses, in plain words. */
+  function describeModelReason(model, reason) {
+    return getAiAddonErrorHelpers().describeAddonError(reason, { feature: 'summary', name: model?.modelName || '' });
+  }
+
+  function describeFitReason(name, fit) {
+    return getAiAddonErrorHelpers().describeFitReason(name, fit);
+  }
+
   function appendHistorySearchHint(text) {
     const base = ensureSentencePunctuation(text);
     if (!base) {
@@ -852,14 +861,10 @@
         (selectedModel && summaryModelNeedsRepair(selectedModel))
         || (!selectedModel && summary && summary.runtimeOutdated === true),
       );
+      const broken = describeModelReason(selectedModel, selectedModel?.error || summary?.error || eligibilityReason);
       const brokenReason = needsRuntimeRepair
         ? 'This model needs Repair before it can run.'
-        : (
-          (selectedModel && selectedModel.error)
-          || (summary && summary.error)
-          || eligibilityReason
-          || 'The Summaries & Chat model needs repair before you can use Chat.'
-        );
+        : (broken.known ? broken.message.replace(/Select Repair\.$/, 'Select Repair in Settings.') : 'The Summaries & Chat model needs repair before you can use Chat.');
       return {
         showCard: true,
         composerDisabled: true,
@@ -869,14 +874,16 @@
         showSetupButton: true,
         title: 'Repair Summaries & Chat',
         reason: appendHistorySearchHint(brokenReason),
+        errorDetails: needsRuntimeRepair ? '' : broken.details,
         buttonLabel: 'Repair in Settings',
         inputPlaceholder: 'Repair Summaries & Chat first',
       };
     }
 
     if (hasUsableModelInLibrary) {
-      const selectionReason = (selectedModel && (selectedModel.error || (selectedModel.fit && selectedModel.fit.reason)))
-        || eligibilityReason
+      const chosen = describeModelReason(selectedModel, selectedModel?.error || (selectedModel?.fit?.reason ? '' : eligibilityReason));
+      const selectionReason = (chosen.known && chosen.message)
+        || (!chosen.message && describeFitReason(selectedModel?.modelName || 'This model', selectedModel?.fit))
         || 'Choose another model below, or open Settings > AI Add-ons.';
       return {
         showCard: true,
@@ -887,6 +894,7 @@
         showSetupButton: true,
         title: 'This model isn’t available',
         reason: appendHistorySearchHint(selectionReason),
+        errorDetails: chosen.details,
         buttonLabel: 'Manage models',
         inputPlaceholder: 'Choose another model to ask questions',
       };

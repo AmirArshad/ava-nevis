@@ -178,7 +178,9 @@
       return '';
     }
     const reason = String(availability.reason || '').trim();
-    return /driver|cuda\s*13|turing|580/i.test(reason) ? reason : '';
+    if (!/driver|cuda\s*13|turing|580/i.test(reason)) return '';
+    const view = aiAddonErrorHelpers.describeAddonError(reason, { feature: 'summary' });
+    return view.known ? view.message : 'Summaries & Chat cannot use this GPU at the moment.';
   }
 
   // ==========================================================================
