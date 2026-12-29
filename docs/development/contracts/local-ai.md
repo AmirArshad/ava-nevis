@@ -896,7 +896,8 @@ so silence, noise and music are not read again. MLX has no voice detection and d
 misread: as English in a recording of another language, or as words nobody said. The model's own confidence
 shows it. So the adapter uses a second reading of left out speech only from a limit on, over all its tokens;
 with ONNX a mean log probability of -0.3, which onnx-asr works out in every run. Below it the next try
-follows, or the text stays as it was. Without the values nothing is filled. More audio around the piece did
+follows, or the text stays as it was. A missing or impossible value of one token makes
+the whole second reading unsure (`token_scores`); the first reading never depends on these values. More audio around the piece did
 not help: it brought back less and was misread more often. No language is named anywhere. A new model or
 runtime needs the limit measured again.
 

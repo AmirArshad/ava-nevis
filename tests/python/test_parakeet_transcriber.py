@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1289,6 +1290,36 @@ def test_onnx_does_not_use_a_second_reading_the_model_is_not_sure_of():
         words = adapter.transcribe_window(b'\x00\x40' * 16000 * 8, input_start=36.0, input_end=44.0)
         assert [word['text'] for word in words] == ['so', 'we', 'home']
         assert len(calls) == 3
+
+
+@pytest.mark.parametrize('scores', [
+    None, [], [None] * 3, [-.1], [-.1] * 4, [1.0] * 3, [-.1, .1, -.1], [math.inf] * 3, [-.1, -math.inf, -.1],
+    [math.nan] * 3, [-.1, math.nan, -.1], ['sure'] * 3, 7,
+])
+def test_onnx_missing_or_odd_confidence_changes_no_first_reading_and_makes_a_second_one_unsure(scores):
+    import numpy as np
+
+    from backend.transcription.parakeet_onnx import CpuParakeet
+
+    calls = []
+
+    def recognize(_audio, sample_rate=16000):
+        calls.append(1)
+        return [first] if len(calls) == 1 else [second]
+
+    adapter = CpuParakeet('unused')
+    adapter.model = SimpleNamespace(recognize=recognize)
+    spoken = [('a', .2), ('b', .5), ('c', 1.0)]
+    for values in (scores, np.array(scores) if isinstance(scores, list) else scores):
+        first = second = _reading(spoken, 0.0, 2.9)
+        first.logprobs = values
+        words = adapter.transcribe_window(b'\x00\x40' * 16000 * 3, input_start=0.0, input_end=3.0)
+        assert [word['text'] for word in words] == ['a', 'b', 'c'] and len(calls) == 1
+        calls.clear()
+        first = _reading([], 0.0, 3.0)
+        assert adapter.transcribe_window(b'\x00\x40' * 16000 * 3, input_start=0.0, input_end=3.0) == []
+        assert len(calls) == 3
+        calls.clear()
 
 
 def test_onnx_does_not_read_again_where_the_voice_detection_hears_nothing():

@@ -198,6 +198,20 @@ def join_windows(heard: list[tuple[Window, list[dict]]]) -> list[dict]:
     return result + left
 
 
+def token_scores(values, count: int, lowest: float, highest: float) -> list[float]:
+    """Return how sure the model is of each of `count` tokens.
+
+    The words never depend on this: with a missing or an impossible value the model counts as not sure of any token.
+    """
+    try:
+        scores = [float(value) for value in values]
+    except (TypeError, ValueError, OverflowError):
+        scores = []
+    if len(scores) == count and all(lowest <= score <= highest for score in scores):
+        return scores
+    return [-math.inf] * count
+
+
 def silent_speech(words: list[dict], speech: list[tuple[float, float]]) -> list[tuple[float, float]]:
     """Return the parts of the detected speech in which no word starts for a long time."""
     found = []

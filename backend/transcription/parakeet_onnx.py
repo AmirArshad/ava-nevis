@@ -7,7 +7,7 @@ import os
 
 from .parakeet_int8_check import int8_products_are_exact
 from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, read_silent_speech_again,
-                                token_words)
+                                token_scores, token_words)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -271,7 +271,7 @@ class _BaseOnnxParakeet:
                                      input_start=input_start, input_end=input_end,
                                      segment_start=float(segment.start),
                                      segment_end=float(segment.end), starts_only=True))
-            log_probabilities.extend(getattr(segment, 'logprobs', None) or [-math.inf] * len(tokens))
+            log_probabilities.extend(token_scores(getattr(segment, 'logprobs', None), len(tokens), -math.inf, 0.0))
         confidence = sum(log_probabilities) / len(log_probabilities) if log_probabilities else -math.inf
         return words, speech, confidence
 
