@@ -264,7 +264,7 @@ Revisit after the core workflow is dependable:
 - **Local inference performance** (recording finalization, Parakeet and llama.cpp). Most of the earlier candidates landed in v0.5.0 and v0.5.1. The [v2.10 investigation](LOCAL_INFERENCE_PERFORMANCE.md) keeps the history, and [todo.md](../../todo.md) tracks what is left, such as a quantized KV cache on Linux and macOS.
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
 - **A statistics page**, on the desktop and in the iPhone and iPad app, after private sync; no version yet. Recordings, hours, transcripts, summaries and chats, by model and by device. It counts what is in the library now: a delete lowers the numbers, there is no lifetime tally, and nothing is tracked. Decided by the owner on 2026-12-26.
-- **Library instead of History?** The mobile app calls this page Library since 2026-12-29. Open for the desktop. The sentences with "AvaNevis History" in saved transcripts stay in any case, because both apps read them.
+- **Library instead of History?** The mobile app calls this page Library since 2026-12-29. The desktop keeps History for now, and it is looked at again for `v0.6.0`. The sentences with "AvaNevis History" in saved transcripts stay in any case, because both apps read them.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).
 - **Translating a whole transcript** into another language, line by line. A summary in another language than the recording comes first, in `v0.5.4`.
