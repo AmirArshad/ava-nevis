@@ -628,7 +628,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - **Wording and look:** two passes over the new texts and one look at the built screens; the changes they asked for are built.
 - **Full suite on the final code** (Windows, `d361f786`): JavaScript 4,596 tests, 4,573 passed, 22 skipped, 1 failed; Python 4,633 passed, 82 skipped; both syntax checks clean. The one failure is `tests/js/summary-weekday-names.test.js` (the Punjabi name for Saturday). The new skip is a test case that does not apply to one kind of file.
 
-**Found on macOS in Phase 6 (`2026-12-29`), minor.** The fixes ran in tests only; the check on real systems is owed. The check is in [`V0_5_QUALIFICATION.md`](docs/development/V0_5_QUALIFICATION.md). The owed items below that it covered only in part stay open for the other systems and for a person.
+**Found on macOS in Phase 6 (`2026-12-29`), minor.** The fixes were checked on the Mac and the Omarchy laptop the same day; Windows and CachyOS are owed. The check is in [`V0_5_QUALIFICATION.md`](docs/development/V0_5_QUALIFICATION.md). The owed items below that it covered only in part stay open for the other systems and for a person.
 
 - [x] **"Available memory is low" shows on a Mac with 48 GB.** The free memory that macOS reports leaves out what it can free. Older than `v0.5.5`. Done `2026-12-29`: `b722b190`. A Mac is judged by its total memory only.
 - [x] **The "Recording saved" line keeps saying "Waiting to be transcribed"** after the transcript is ready. Done `2026-12-29`: `614b331d`, `a711f9db`. It says "Transcript ready." or "Transcription failed.", and nothing about the transcript after a cancel.
@@ -864,6 +864,7 @@ Moved here by the owner on `2026-12-29`. Nothing is started.
 - [ ] **Transcription speed on a slow computer.** On the Omarchy laptop a clip of 14.22 s took 18.1 s and then 12.96 s, against 11.28 s with `release/0.5.0`; another program used the processor for part of it. The second reading of left out speech, new in `v0.5.5`, is a likely cause and not confirmed. Compare with `v0.5.4` on that laptop first. Accepted for `v0.5.5`.
 - [ ] **First-run setup says "Ready" for a Summaries & Chat model that needs Repair,** when it is opened again after an update. Settings says "Needs repair" since `v0.5.5`.
 - [ ] **Retry of an old recording that has no saved engine can run on the processor** while NVIDIA is chosen for Parakeet and not ready there. From reading the code, not seen in the app. A recording that was saved for the graphics card is not affected.
+- [ ] **The import window does not name the NVIDIA card** when Parakeet on it is chosen and not ready. It shows the general text "Set up transcription in Settings > Transcription first. …" (`getImportSetupGuidance` in `src/renderer/audio-import.js`), which is true and leads to the page with the choice.
 
 ### v0.6.1 — Storage location and Import/Restore
 

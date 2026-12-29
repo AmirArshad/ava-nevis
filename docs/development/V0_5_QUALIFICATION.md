@@ -52,13 +52,30 @@ The signed DMG of **Build & Release Installer** run `52500419018`. Only the vers
 | Summary and Chat on the first of them (step 7) | Passed. Both match what was played, and the citation opens the recording at 0:36 |
 | Clean-up | Both recordings, their transcripts, the summary and the chat are deleted from the test profile for good |
 
+### Retest of the fixes on macOS (`1a9f92c7`)
+
+The signed DMG of **Build & Release Installer** run `52510360972`, from a copy in the test folder with copies of the test profiles. It holds the fixes for what Phase 6 found on both systems (`2c4bd536` to `23eebb21`, listed in [todo.md](../../todo.md)). Only what they change was checked, each once.
+
+**Gates.** Full suite with these fixes on the Mac: JavaScript 5,201 tests, 5,183 passed, 0 failed, 18 skipped; Python 5,035 passed, 36 skipped. The push run `52509673702` passed. In the run with `qualify_installers` (`52512144783`) the packages and installers of all three systems passed, and two tests of the search service failed on Linux. They depended on the speed of the computer; the tests are repaired (`43feabcc`) and the app did not change.
+
+| Check | Result |
+|---|---|
+| The file and the app | Passed. The DMG matches its update file, Gatekeeper accepts both as notarized, and the app reports `0.5.5` |
+| Summaries & Chat with a `v0.5.4` library | Passed. The header says "Needs repair" before Repair and "Ready" after it |
+| No note about low memory on the Qwen3-ASR card | Passed, but weak: about 4.08 GiB counted as free a minute later, and the old note needed less than 4 GiB, so the old build might have shown none either. The rule itself is covered by a test |
+| Recording of 20 s with both sources | Passed. The line changed by itself to "Transcript ready." after about 7 s, and every played sentence is in the transcript |
+| Cancel | Passed. The line says only "Recording saved" and the audio is kept. It was cancelled 0.6 s after Stop, before the model was seen to work, so a cancel in the middle of its work was not seen |
+| Chat source over two lines | Passed. Both lines are highlighted and their neighbours are not |
+
+Both recordings are deleted from the test profile for good. What a screen reader says was not checked by ear.
+
 **Not tested, and still open for a person:** a person speaking into the microphone and listening to the result; the 10-minute recording with both sources (steps 1 and 9, T1); unplugging a microphone and 15 quiet minutes (T2, step 6); a call-mode headset; denied permission for desktop audio or the microphone; the chosen microphone after a change of devices (step 10); VoiceOver in Chat and for T11; a first start without internet on a Mac that never had the app; installing over `v0.5.4` in Applications; T10 with our host blocked; removal after 30 real days; an in-app update, which needs a published release.
 
 ## v0.5.5 Phase 6: Omarchy laptop (`2026-12-29`)
 
 Run by script on the packaged app with a test profile, each check once. The profile of the owner was not changed (same checksum), nothing was installed and nothing was built there.
 
-**Code under test.** The AppImage of `d8473e11` from **Build & Release Installer** run `52489137852`, started as it is. It reports `0.5.4`; only the version changed for `0.5.5` (`dc73953e`), and that AppImage was not started on this laptop.
+**Code under test.** The AppImage of `d8473e11` from **Build & Release Installer** run `52489137852`, started as it is. It reports `0.5.4`; only the version changed for `0.5.5` (`dc73953e`), and the `0.5.5` AppImage was started later, in the [retest](#retest-of-the-fixes-on-the-omarchy-laptop-1a9f92c7).
 
 **System.** Intel Core i5-4308U (2 cores, 4 threads), 7.7 GiB, Intel integrated graphics, no NVIDIA card. Omarchy `4.6.3`, kernel `7.3.11-2`, Hyprland `0.57.2`, PipeWire `1.6.12`.
 
@@ -96,7 +113,21 @@ The window stayed usable during a transcription: a click took 19 to 87 ms (media
 
 **Memory is not a fault of `v0.5.5`.** On the Mac, `v0.5.4` and `0.5.5` were started side by side on empty profiles, twice: 534 and 534 MB against 554 and 544 MB for all processes, and the main process uses 228 to 231 MB in both. **The short clip** was not compared with `v0.5.4` on this laptop. A likely cause is the second reading of speech that the model leaves out, which is new in `v0.5.5`.
 
-**Not tested:** the `0.5.5` AppImage itself, the `pacman` and `.deb` packages, an update and an older library, unplugged or changed devices, a long recording, sleep, the tray menu, system file dialogs, a person speaking, and how a recording sounds.
+### Retest of the fixes on the Omarchy laptop (`1a9f92c7`)
+
+The `0.5.5` AppImage of run `52510360972`, started as it is; size and checksum match its update file. Only what the fixes change was checked, each once, with test profiles.
+
+| Check | Result |
+|---|---|
+| Start on an empty profile | Passed. The app reports `0.5.5` |
+| First-run setup | Passed. Summaries & Chat says what it needs and shows no model menu; Parakeet on the processor was ready in under 50 s |
+| No NVIDIA choice in Settings | Passed. "Run Parakeet v3 on" is not shown |
+| A saved NVIDIA choice | Passed in what the app does: the choice is still shown, an import is refused, the processor is not used and no recording is added. "CPU (int8)" makes Parakeet ready and the menu goes away. **The wording did not match:** the import window stops earlier with its general text ("Set up transcription in Settings > Transcription first. …"), so the new sentence about the NVIDIA card came only from the import call itself. The text is true and leads to the right page; it is on the list for `v0.5.6` |
+| Recording of 20 s | Passed. 20.4 s saved, and the line changed by itself to "Transcript ready." after 17 s |
+
+The recording is deleted for good, and the profile of the owner was not changed.
+
+**Not tested:** the `pacman` and `.deb` packages, an update and an older library, unplugged or changed devices, a long recording, sleep, the tray menu, system file dialogs, a person speaking, and how a recording sounds.
 
 ## v0.5.4 Phase 5: check of the signed build on macOS (`2026-12-25`)
 
