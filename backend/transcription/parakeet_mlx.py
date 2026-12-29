@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 from .parakeet_segments import (InvalidParakeetOutput, loud_parts, read_silent_speech_again,
-                                token_words)
+                                token_scores, token_words)
 
 
 def _clear_mlx_cache(mx) -> None:
@@ -135,7 +135,7 @@ class MetalParakeet:
                 raise InvalidParakeetOutput('Aligned tokens are missing.')
             raw_tokens = [{'text': token.text, 'start': token.start,
                            'duration': token.duration} for token in tokens]
-            confidence = sum(float(getattr(token, 'confidence', 0.0)) for token in tokens) / max(1, len(tokens))
+            scores = token_scores([getattr(token, 'confidence', None) for token in tokens], len(tokens), 0.0, 1.0)
         except Exception:
             failed = True
             raise
@@ -145,4 +145,5 @@ class MetalParakeet:
             self._window_count += 1
             if failed or (self._window_count % _CACHE_CLEAR_INTERVAL == 0):
                 _clear_mlx_cache(mx)
+        confidence = sum(scores) / len(scores) if scores else 0.0
         return token_words(raw_tokens, input_start=input_start, input_end=input_end), confidence

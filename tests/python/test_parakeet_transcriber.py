@@ -1355,17 +1355,13 @@ def test_onnx_does_not_read_again_where_the_voice_detection_hears_nothing():
     assert calls == [1]
 
 
-def test_metal_reads_loud_sound_without_words_again(monkeypatch):
+def _metal(monkeypatch, readings, confidence=lambda: .95):
+    """The Metal adapter over a stand-in for its runtime. It hears `readings` in turn, and the last one again and again."""
     import sys
     from types import ModuleType
     import numpy as np
 
     lengths = []
-    sure = [.95]
-    readings = [
-        [(' so', 1.0), (' we', 1.5)],
-        [(' we', .1), (' all', .5), (' went', 1.0), (' home', 2.0)],
-    ]
     audio_mod = ModuleType('parakeet_mlx.audio')
     audio_mod.get_logmel = lambda audio, _config: lengths.append(len(audio)) or audio
     parakeet_mod = ModuleType('parakeet_mlx.parakeet')
@@ -1375,24 +1371,64 @@ def test_metal_reads_loud_sound_without_words_again(monkeypatch):
     monkeypatch.setitem(sys.modules, 'parakeet_mlx.parakeet', parakeet_mod)
     adapter = MetalParakeet('unused')
     adapter.mx = SimpleNamespace(float32=np.float32, array=lambda samples: samples, clear_cache=lambda: None)
+
+    def token(text, at):
+        value = confidence()
+        given = {} if value is Ellipsis else {'confidence': value}
+        return SimpleNamespace(text=text, start=at, duration=.2, **given)
+
     adapter.model = SimpleNamespace(
         preprocessor_config=SimpleNamespace(hop_length=160),
         generate=lambda _mel, decoding_config=None: [SimpleNamespace(tokens=[
-            SimpleNamespace(text=text, start=at, duration=.2, confidence=sure[0])
-            for text, at in readings[min(len(lengths), 2) - 1]])],
+            token(text, at) for text, at in readings[min(len(lengths), len(readings)) - 1]])],
     )
-    samples = np.zeros(16000 * 8, dtype='<i2')
-    samples[16000:16000 * 6] = 8000
-    words = adapter.transcribe_window(samples.tobytes(), input_start=18.0, input_end=26.0)
+    return adapter, lengths
+
+
+def _loud(start, end, seconds):
+    import numpy as np
+    samples = np.zeros(int(16000 * seconds), dtype='<i2')
+    samples[int(16000 * start):int(16000 * end)] = 8000
+    return samples.tobytes()
+
+
+def test_metal_reads_loud_sound_without_words_again(monkeypatch):
+    sure = [.95]
+    adapter, lengths = _metal(monkeypatch, [
+        [(' so', 1.0), (' we', 1.5)],
+        [(' we', .1), (' all', .5), (' went', 1.0), (' home', 2.0)],
+    ], lambda: sure[0])
+    words = adapter.transcribe_window(_loud(1, 6, 8), input_start=18.0, input_end=26.0)
     assert [word['text'] for word in words] == ['so', 'we', 'all', 'went', 'home']
     assert len(lengths) == 2 and lengths[1] == pytest.approx(4.5 * 16000, abs=480)
 
     lengths.clear()
-    adapter.transcribe_window(np.zeros(16000 * 8, dtype='<i2').tobytes(), input_start=18.0, input_end=26.0)
+    adapter.transcribe_window(_loud(0, 0, 8), input_start=18.0, input_end=26.0)
     assert len(lengths) == 1        # silence is not read again
 
     lengths.clear()
     sure[0] = .7                    # the model is not sure of the second reading
-    words = adapter.transcribe_window(samples.tobytes(), input_start=18.0, input_end=26.0)
+    words = adapter.transcribe_window(_loud(1, 6, 8), input_start=18.0, input_end=26.0)
     assert [word['text'] for word in words] == ['so', 'we']
+    assert len(lengths) == 3
+
+
+@pytest.mark.parametrize('first, second, loud, text', [
+    # The loud part begins at 0.99 s, inside "yes", or ends inside or just before "home".
+    ([(' yes', .96)], [(' yes', .02), (' we', .5), (' will', 1.0), (' go', 1.5)], (1, 4), 'yes we will go'),
+    ([(' home', 4.1)], [(' we', .2), (' all', .6), (' went', 1.0), (' home', 2.95)], (1, 4), 'we all went home'),
+    ([(' home', 3.9)], [(' we', .2), (' all', .6), (' went', 1.0), (' home', 2.85)], (1, 4), 'we all went home'),
+])
+def test_metal_gives_the_word_at_the_edge_of_loud_sound_once(monkeypatch, first, second, loud, text):
+    adapter, lengths = _metal(monkeypatch, [first, second])
+    words = adapter.transcribe_window(_loud(*loud, 5), input_start=0.0, input_end=5.0)
+    assert ' '.join(word['text'] for word in words) == text
+    assert len(lengths) == 2
+
+
+@pytest.mark.parametrize('value', [Ellipsis, None, math.nan, math.inf, -math.inf, 1.5, -.1, 'sure'])
+def test_metal_missing_or_odd_confidence_changes_no_first_reading_and_makes_a_second_one_unsure(monkeypatch, value):
+    adapter, lengths = _metal(monkeypatch, [[(' yes', 1.0)], [(' we', 1.0), (' will', 1.5), (' go', 2.0)]], lambda: value)
+    words = adapter.transcribe_window(_loud(1, 6, 8), input_start=0.0, input_end=8.0)
+    assert [word['text'] for word in words] == ['yes']
     assert len(lengths) == 3
