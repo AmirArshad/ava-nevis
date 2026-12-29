@@ -352,10 +352,6 @@
     };
   }
 
-  function formatRetryDetail(engineChange) {
-    return engineChange || '';
-  }
-
   function activityRowFromQueueJob(job, pacingOptions = {}) {
     if (!job || !job.meetingId) {
       return null;
@@ -437,7 +433,7 @@
       return savedRecordingRow(meeting, { chip: ACTIVITY_CHIP_LABELS.audio_only, status: 'audio_only' });
     }
     const {
-      canStillBeTranscribed, describeRetryEngine, isUnsupportedLanguageCode, resolveTranscriptionRetryAvailability,
+      canStillBeTranscribed, describeRetryUse, isUnsupportedLanguageCode, resolveTranscriptionRetryAvailability,
       waitsForReplacementAnswer, waitsForTranscribe,
     } = getRetryHelpers();
     const retry = resolveTranscriptionRetryAvailability(meeting, retryContext);
@@ -467,7 +463,7 @@
     }
     return savedRecordingRow(meeting, {
       chip,
-      pacingDetail: isWaiting ? '' : status === 'pending' ? describeRetryEngine(retry) : formatRetryDetail(describeRetryEngine(retry)),
+      pacingDetail: isWaiting ? '' : describeRetryUse(retry),
       status: rowStatus,
       phase: rowStatus,
       ...(waitsForAnswer ? { hasTranscript: true } : {}),
@@ -521,10 +517,8 @@
     if (matchedMeeting) {
       row.title = matchedMeeting.title ? meetingTitle(matchedMeeting) : row.title;
       if (row.actions.includes('retry') && !row.pacingDetail) {
-        const { describeRetryEngine, resolveTranscriptionRetryAvailability } = getRetryHelpers();
-        row.pacingDetail = formatRetryDetail(
-          describeRetryEngine(resolveTranscriptionRetryAvailability(matchedMeeting, retryContext)),
-        );
+        const { describeRetryUse, resolveTranscriptionRetryAvailability } = getRetryHelpers();
+        row.pacingDetail = describeRetryUse(resolveTranscriptionRetryAvailability(matchedMeeting, retryContext));
       }
     }
     return row;

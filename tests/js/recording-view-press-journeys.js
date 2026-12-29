@@ -8,7 +8,7 @@
 const tools = {
   input: function input(method, params) { return window.__recordingView.input(method, params); },
   realKey: async function realKey(key, modifiers = 0) {
-    const windowsVirtualKeyCode = { Tab: 9, Enter: 13, Escape: 27 }[key];
+    const windowsVirtualKeyCode = { Tab: 9, Enter: 13, Escape: 27, PageDown: 34, End: 35, Home: 36, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[key];
     const event = { key, code: key, windowsVirtualKeyCode, modifiers };
     await input('Input.dispatchKeyEvent', { type: 'keyDown', ...event, ...(key === 'Enter' ? { text: '\r' } : {}) });
     await input('Input.dispatchKeyEvent', { type: 'keyUp', ...event });

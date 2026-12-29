@@ -3,7 +3,7 @@
 // A mistake in these files ends the run at once, not after its time limit.
 process.once('uncaughtException', (error) => { console.error(error); process.exit(1); });
 
-/** Runs the journeys of recording-view-journeys.js and recording-view-press-journeys.js in the real page and prints what each one saw. */
+/** Runs the journeys of the recording-view-*journeys.js files in the real page and prints what each one saw. */
 
 const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('node:fs');
@@ -11,9 +11,10 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const viewJourneys = require('./recording-view-journeys');
 const pressJourneys = require('./recording-view-press-journeys');
+const accessJourneys = require('./recording-view-access-journeys');
 
-const journeys = { ...viewJourneys, ...pressJourneys };
-const tools = Object.values({ ...viewJourneys.tools, ...pressJourneys.tools });
+const journeys = { ...viewJourneys, ...pressJourneys, ...accessJourneys };
+const tools = Object.values({ ...viewJourneys.tools, ...pressJourneys.tools, ...accessJourneys.tools });
 
 /** All at once, the pages of a computer with few processors wait for each other, and the sound with them. */
 const WINDOWS_AT_ONCE = 6;
@@ -68,7 +69,9 @@ app.whenReady().then(async () => {
     const audio = path.join(app.getPath('userData'), 'silence.wav');
     writeSilence(audio);
     process.env.AVANEVIS_TEST_RECORDING_URL = pathToFileURL(audio).href;
-    const waiting = Object.entries(journeys);
+    // JOURNEYS: only those whose name fits, while one of them is being worked on.
+    const only = new RegExp(process.env.JOURNEYS || '');
+    const waiting = Object.entries(journeys).filter(([name]) => only.test(name));
     const runNext = async () => {
       for (let next = waiting.shift(); next; next = waiting.shift()) result[next[0]] = await runJourney(...next);
     };

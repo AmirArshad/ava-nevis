@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  canStillBeTranscribed, describeRetryEngine, getParakeetEngineState, isUnsupportedLanguageCode,
+  canStillBeTranscribed, describeRetryEngine, describeRetryUse, getParakeetEngineState, isUnsupportedLanguageCode,
   resolveTranscriptionRetryAvailability, waitsForTranscribe,
 } = require('../../src/renderer/transcription-retry-helpers');
 
@@ -84,6 +84,9 @@ test('Retry uses the chosen engine when it is ready, otherwise the saved one, an
             assert.equal(retry.runLabel, selection || request ? `${engineLabel}${isLanguageNamed ? ' in English' : ''}` : '', label);
             assert.deepEqual(retry.selection, selection, label);
             assert.equal(describeRetryEngine(retry), isNamed ? `Uses ${retry.runLabel}.` : '', label);
+            // Every Retry names its engine, unless the chosen one is still checked or only main knows.
+            const isOpen = savedEngine !== chosenEngine && expected === 'saved' && states[chosenEngine] === 'checking';
+            assert.equal(describeRetryUse(retry), retry.runLabel && !isOpen ? `Uses ${retry.runLabel}.` : '', label);
             cases += 1;
           }
         }
@@ -254,7 +257,9 @@ test('saved Qwen3-ASR terms stay with Qwen3-ASR, and leaving them out for Parake
   const saved = recording({ engine: 'qwen3-asr', modelId: LARGE, language: 'fr', contextTerms: 'metformin', device: 'cpu' });
   const toParakeet = resolveTranscriptionRetryAvailability(saved, { ...settings('parakeet'), ...CONTEXTS.parakeet.ready });
   assert.deepEqual(toParakeet.selection, { engine: 'parakeet' });
-  assert.equal(describeRetryEngine(toParakeet), 'Uses Parakeet v3. Custom vocabulary saved with this recording won’t be used.');
+  for (const describe of [describeRetryEngine, describeRetryUse]) {
+    assert.equal(describe(toParakeet), 'Uses Parakeet v3. Custom vocabulary saved with this recording won’t be used.');
+  }
 
   // The saved model is gone and the other one is ready: the terms and the device of the recording go along.
   const models = (...ids) => ({ qwenStatus: { status: 'ready', supported: true, device: 'cpu', models: ids.map((id) => ({ id, status: 'ready', ready: true })) } });

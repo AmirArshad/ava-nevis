@@ -1006,9 +1006,7 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
 
 /** What a Retry over a kept transcript uses. */
 function getKeptRetryLine(retry) {
-  if (!retry.available) return '';
-  const uses = describeRetryEngine(retry) || (retry.runLabel ? `Uses ${retry.runLabel}.` : '');
-  return uses.replace(/^Uses/, 'Retry uses');
+  return describeRetryUse(retry).replace(/^Uses/, 'Retry uses');
 }
 
 /** The line under the sentence of a missing transcript: the engine, or what has to be done first. */
@@ -1018,8 +1016,7 @@ function getMissingTranscriptLine(meeting, retry) {
     const { line } = getRetryNotice(meeting, retry);
     return getAudioOnlyTranscriptionState(meeting) === 'ready' ? describeRetryEngine(retry) || line : line;
   }
-  const named = isFirstTranscription(meeting) && retry.runLabel ? `Uses ${retry.runLabel}.` : '';
-  return describeRetryEngine(retry) || named;
+  return describeRetryUse(retry);
 }
 
 async function retryMeetingTranscription() {

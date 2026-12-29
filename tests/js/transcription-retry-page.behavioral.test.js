@@ -246,6 +246,7 @@ test('the export window transcribes again with the saved engine, and names anoth
   };
   const saved = start({ parakeet: { status: 'ready' } });
   assert.deepEqual(saved.retryOptions(), [{ meetingId: '7' }]);
+  assert.match(saved.byId('transcript-export-notice-text').textContent, / Retry transcription: Uses Parakeet v3\.$/);
   const probes = { parakeet: [] };
   const other = start({ parakeet: null, probes });
   assert.equal(other.byId('transcript-export-retranscribe-btn').disabled, true);

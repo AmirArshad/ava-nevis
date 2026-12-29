@@ -284,9 +284,8 @@ test('where no transcript stands there is one sentence, at most one line under i
   const view = journey('noTranscriptYet');
   assert.deepEqual(view.r3, ['No transcript yet.', 'Uses Parakeet v3.', '[Transcribe]']);
   assert.deepEqual(view.r5, ['This recording has no transcript.']);
-  assert.equal(view.r6.length, 2, view.r6.join(' | '));
   assert.match(view.r6[0], /^Transcription failed/);
-  assert.equal(view.r6[1], '[Retry transcription]');
+  assert.deepEqual(view.r6.slice(1), ['Uses Parakeet v3.', '[Retry transcription]']);
   assert.deepEqual(view.onHome, view.r6);
   assert.deepEqual(view.summary, ['To make a summary, transcribe this recording first.']);
 });
@@ -462,4 +461,9 @@ test('the sign at the top right is not seen on Home, where the card says it, but
   assert.deepEqual(recording.presence, { shown: true, width: 1, label: 'Recording' });
   assert.deepEqual([muted.card.presence.width, muted.card.presence.label], [1, 'Recording · Mic muted']);
   assert.ok(elsewhere.shown && elsewhere.width > 80);
+});
+
+test('the engine and the model of a retry stand in the hint of a row, in its touch menu and in the open recording, once each', () => {
+  const uses = 'Uses Parakeet v3.';
+  assert.deepEqual(journey('retryNamesItsEngine'), { record: [uses, uses], history: [uses, uses], touch: ['Retry', uses], open: [uses] });
 });

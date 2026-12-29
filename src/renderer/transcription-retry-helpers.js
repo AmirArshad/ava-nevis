@@ -317,6 +317,7 @@
       engine: shown.engine,
       engineLabel,
       runLabel: shown.selection || getSavedRequest(meeting) ? `${engineLabel}${shown.languageText || ''}` : '',
+      isStillChecking,
       engineChanged: Boolean(picked && picked.selection) && !isExpected && !isStillChecking,
       note: picked ? picked.note : '',
       setupNote: picked && readyButRefused && ENGINE_NEEDS[picked.state]
@@ -362,6 +363,15 @@
     if (!retry || !retry.available) return '';
     if (retry.setupNote) return `Uses ${retry.engineLabel}${retry.setupNote}`;
     return retry.engineChanged ? [`Uses ${retry.runLabel}.`, retry.note].filter(Boolean).join(' ') : '';
+  }
+
+  /**
+   * What a Retry uses, for every place that offers one: what changed and what is left out, else the engine and its model.
+   * Empty while the engine chosen in Settings is still checked, or while only main knows it.
+   */
+  function describeRetryUse(retry) {
+    if (!retry || !retry.available) return '';
+    return describeRetryEngine(retry) || (retry.runLabel && !retry.isStillChecking ? `Uses ${retry.runLabel}.` : '');
   }
 
   /** Tells one move to the processor from another one, so that agreeing to the first is no answer to the second. */
@@ -414,6 +424,7 @@
     describeReplacementQuestion,
     describeRetryEngine,
     describeRetryRun,
+    describeRetryUse,
     getProcessorMoveKey,
     getParakeetEngineState,
     getQwenEngineState,
