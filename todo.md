@@ -628,22 +628,20 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - **Wording and look:** two passes over the new texts and one look at the built screens; the changes they asked for are built.
 - **Full suite on the final code** (Windows, `d361f786`): JavaScript 4,596 tests, 4,573 passed, 22 skipped, 1 failed; Python 4,633 passed, 82 skipped; both syntax checks clean. The one failure is `tests/js/summary-weekday-names.test.js` (the Punjabi name for Saturday). The new skip is a test case that does not apply to one kind of file.
 
-**Found on macOS in Phase 6 (`2026-12-29`), minor, not fixed.** The check is in [`V0_5_QUALIFICATION.md`](docs/development/V0_5_QUALIFICATION.md). The owed items below that it covered only in part stay open for the other systems and for a person.
+**Found on macOS in Phase 6 (`2026-12-29`), minor.** The fixes ran in tests only; the check on real systems is owed. The check is in [`V0_5_QUALIFICATION.md`](docs/development/V0_5_QUALIFICATION.md). The owed items below that it covered only in part stay open for the other systems and for a person.
 
-- [ ] **Listen for an echo in a Mac recording made with speakers.** The microphone's copy of the played sound is about 90 ms behind the desktop track (built-in speakers and microphone). The same in `v0.5.4` and the `0.5.5` build.
-- [ ] **"Available memory is low" shows on a Mac with 48 GB.** The free memory that macOS reports leaves out what it can free. Older than `v0.5.5`.
-- [ ] **The "Recording saved" line keeps saying "Waiting to be transcribed"** after the transcript is ready.
-- [ ] **A Chat citation can highlight the segment before the quoted sentence,** because the passage starts there.
-- [ ] **The Summaries & Chat card says "Ready" in its header while its model needs Repair.**
-- [ ] **The "Date:" line in a transcript file is the time of the transcription** and changes on a retry. Older than `v0.5.5`.
-- [ ] **A log written to a file on a full disk raises an error window** (`ENOSPC`). Seen only when the app's output was redirected to a file there.
+- [x] **"Available memory is low" shows on a Mac with 48 GB.** The free memory that macOS reports leaves out what it can free. Older than `v0.5.5`. Done `2026-12-29`: `b722b190`. A Mac is judged by its total memory only.
+- [x] **The "Recording saved" line keeps saying "Waiting to be transcribed"** after the transcript is ready. Done `2026-12-29`: `614b331d`, `a711f9db`. It says "Transcript ready." or "Transcription failed.", and nothing about the transcript after a cancel.
+- [x] **A Chat citation can highlight the segment before the quoted sentence,** because the passage starts there. Done `2026-12-29`: `d49d1a94`, `23eebb21`. The whole cited passage is highlighted.
+- [x] **The Summaries & Chat card says "Ready" in its header while its model needs Repair.** Done `2026-12-29`: `9b25dc8d`. The first-run setup still does it, see `v0.5.6`.
+- [x] **A log written to a file on a full disk raises an error window** (`ENOSPC`). Closed `2026-12-29` as no fault: seen only when the app's output was redirected to a file there.
 
-**Found on the Omarchy laptop in Phase 6 (`2026-12-29`), not fixed.** No recording is lost.
+**Found on the Omarchy laptop in Phase 6 (`2026-12-29`).** No recording is lost.
 
-- [ ] **Settings offers Parakeet on an NVIDIA card on a computer without one.** "Run Parakeet v3 on" lists "NVIDIA GPU (CUDA)"; choosing it shows "Not set up" and offers a download of up to 4.09 GB. Going back to "CPU (int8)" repairs it. `v0.5.4` has the same code (`src/renderer/transcription-engine-settings.js`).
-- [ ] **A refused CUDA request says "Set up Parakeet v3 … first"** although Parakeet is ready on the processor.
-- [ ] **First-run setup shows an empty model menu** on the Summaries & Chat card where that part is not supported.
-- [ ] **A force quit of the AppImage leaves a crash report** of the app's network process. The recording is not affected.
+- [x] **Settings offers Parakeet on an NVIDIA card on a computer without one.** "Run Parakeet v3 on" lists "NVIDIA GPU (CUDA)"; choosing it shows "Not set up" and offers a download of up to 4.09 GB. Going back to "CPU (int8)" repairs it. `v0.5.4` has the same code (`src/renderer/transcription-engine-settings.js`). Done `2026-12-29`: `2c4bd536`. The choice stays when the check gave no answer and when it is the chosen one.
+- [x] **A refused CUDA request says "Set up Parakeet v3 … first"** although Parakeet is ready on the processor. Done `2026-12-29`: `5c47801b`, `ba66f42c`.
+- [x] **First-run setup shows an empty model menu** on the Summaries & Chat card where that part is not supported. Done `2026-12-29`: `4f50364d`, `b8fe4147`.
+- [x] **A force quit of the AppImage leaves a crash report** of the app's network process. Closed `2026-12-29` as no fault: the recording is not affected, and it was seen only after a force quit.
 
 **Owed on real systems for this group.**
 
@@ -856,6 +854,16 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **Licences of the Summaries & Chat models and runtime.** Done `2026-12-26`: `cf105e28`. Each model and runtime archive states its own licence, and the page shows it.
 - [x] **Sizes:** "needs … free" figures round to the nearest, and three disk warnings before a recording count in 1,024. The warnings were done before (`d10b6582`). Done `2026-12-28`: one way to write a size everywhere, so one download has one number; free space that is needed rounds up, free space that is there rounds down.
 - [ ] **Owed for the downloads,** in each packaged app: the host of our copy blocked on a real set-up reaches the original, and offline gives one sentence; a computer with IPv6 off; the facts of a download on macOS and Linux.
+
+### v0.5.6 — Left over from the check of v0.5.5
+
+Moved here by the owner on `2026-12-29`. Nothing is started.
+
+- [ ] **Echo cancellation** for recordings made with speakers ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)). On a Mac with built-in speakers and microphone, the microphone's copy of the played sound is about 90 ms behind the desktop track, the same in `v0.5.4` and `v0.5.5`. It was measured, not listened to.
+- [ ] **The "Date:" line in a transcript file is the time of the transcription** and changes on a retry. It should be the time of the recording. Older than `v0.5.5`.
+- [ ] **Transcription speed on a slow computer.** On the Omarchy laptop a clip of 14.22 s took 18.1 s and then 12.96 s, against 11.28 s with `release/0.5.0`; another program used the processor for part of it. The second reading of left out speech, new in `v0.5.5`, is a likely cause and not confirmed. Compare with `v0.5.4` on that laptop first. Accepted for `v0.5.5`.
+- [ ] **First-run setup says "Ready" for a Summaries & Chat model that needs Repair,** when it is opened again after an update. Settings says "Needs repair" since `v0.5.5`.
+- [ ] **Retry of an old recording that has no saved engine can run on the processor** while NVIDIA is chosen for Parakeet and not ready there. From reading the code, not seen in the app. A recording that was saved for the graphics card is not affected.
 
 ### v0.6.1 — Storage location and Import/Restore
 
