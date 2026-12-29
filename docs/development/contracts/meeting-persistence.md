@@ -124,7 +124,7 @@ import as a scanned meeting.
 Scan imports a recovered capture whose handoff says `audioOnly: true` as `failed` with
 `AUDIO_ONLY_NOT_TRANSCRIBED` and no `transcriptionRequest`, even when a transcript
 file with that stem already exists. It removes the handoff only after the metadata
-commit (see `recording.md`).
+commit (see `recording.md`). One whose audio file is gone stays while its capture can still be saved again.
 Scan imports any other recording that has a handoff and no transcript with the handoff's
 `transcriptionRequest`, as `pending`, and removes the handoff after the same commit.
 The note that the app writes beside a recording without a transcript is no transcript. It stays

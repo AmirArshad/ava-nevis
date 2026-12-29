@@ -165,12 +165,18 @@ def remove_audio_only_handoff(audio_file: Path) -> None:
 
 
 def cleanup_settled_audio_only_handoffs(recordings_dir: Path, known_audio_names: set) -> None:
-    """Remove audio-only handoffs whose recording is in History already or no longer exists."""
+    """Remove audio-only handoffs whose recording is in History already or no longer exists.
+
+    One whose capture is still there stays: without it the recording could not be saved again.
+    """
+    from .saved_file_gone import may_need_its_handoff
+
     for handoff in recordings_dir.glob(f"*{HANDOFF_SUFFIX}"):
         stem = handoff.name[:-len(HANDOFF_SUFFIX)]
-        for suffix in (".opus", ".wav"):
-            audio_file = recordings_dir / f"{stem}{suffix}"
-            if audio_file.name in known_audio_names or not audio_file.exists():
+        audio_files = [recordings_dir / f"{stem}{suffix}" for suffix in (".opus", ".wav")]
+        is_known = any(audio_file.name in known_audio_names for audio_file in audio_files)
+        for audio_file in audio_files:
+            if is_known or (not audio_file.exists() and not may_need_its_handoff(recordings_dir, stem)):
                 remove_audio_only_handoff(audio_file)
 
 

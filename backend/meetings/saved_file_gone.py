@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set
 
 from .capture_folders import is_link
+from .kept_captures import capture_folders
 from .leftovers import names_of_leftovers
 from .recently_deleted import folder_beside
 from .recently_deleted_io import is_removing_name, read_entry_file
@@ -130,6 +131,29 @@ def find_lost_file(recordings_dir: Path, data: Dict[str, Any]) -> Optional[LostF
     if deleted is None or names & deleted or names & names_of_leftovers(root):
         return None
     return LostFile(row, stem)
+
+
+def may_need_its_handoff(recordings_dir: Path, stem: str) -> bool:
+    """Whether a recording of this name that is not in History and lost its file may still be saved again.
+
+    Any doubt counts as yes here, because the handoff is all that ties the capture to it. Not one that was deleted:
+    its handoff would bring it back once Recently Deleted has let go of it.
+    """
+    from audio.capture_recovery import read_capture_manifest
+
+    names = _names_of(stem)
+    is_waiting = False
+    for session_dir in capture_folders(recordings_dir.iterdir()):
+        data, problem = read_capture_manifest(session_dir)
+        if data is None:
+            is_waiting |= problem is not None and session_dir.stem == stem
+        elif data['state'] == 'complete' and data['outputStem'] == stem:
+            is_waiting = True
+            names |= _names_of(Path(str(data.get('finalRelativePath') or stem)).stem)
+    if not is_waiting:
+        return False
+    deleted = _names_in_recently_deleted(recordings_dir) or set()
+    return not names & (deleted | names_of_leftovers(recordings_dir))
 
 
 def find_saved_recording(recordings_dir: Path, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:

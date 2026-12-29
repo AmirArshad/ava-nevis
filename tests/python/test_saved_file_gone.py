@@ -481,6 +481,8 @@ def test_a_file_that_came_back_during_a_wav_save_is_finished_by_the_next_start(f
     assert not session.exists()
 
 
+# --- an audio-only recording that never reached History ---------------------------------------------
+
 def saved_audio_only(folder):
     session = saved_capture(folder, audioOnly=True)
     MeetingManager(recordings_dir=str(folder))
@@ -497,3 +499,52 @@ def listed_by_a_scan(folder, session, audio):
     scan(folder)
     aside.rename(session)
     return history(folder)
+
+
+def test_a_scan_keeps_the_offer_for_an_audio_only_recording(folder):
+    session, audio = saved_audio_only(folder)
+    assert len(offered(folder)) == 1
+    scan(folder)
+    scan(folder)
+    assert len(offered(folder)) == 1 and history(folder) == []
+    done = recover_capture(folder, session, save_again=True)
+    assert done["audioPath"] == str(audio) and done["audioOnly"] is True and not session.exists()
+    scan(folder)
+    [row] = history(folder)
+    assert (row["transcriptionError"], row["language"]) == ("AUDIO_ONLY_NOT_TRANSCRIBED", SELECTION["language"])
+    assert not list(folder.glob("*.recovery-request.json"))
+
+
+def test_a_scan_in_doubt_keeps_what_the_offer_needs(folder):
+    session, _audio = saved_audio_only(folder)
+    damage_an_entry_there(folder, None)
+    scan(folder)
+    assert offered(folder) == []
+    shutil.rmtree(folder.parent / "recently-deleted")
+    assert len(offered(folder)) == 1
+
+
+@pytest.mark.parametrize("gone_for_good", [False, True], ids=["recently-deleted", "deleted-now"])
+def test_a_deleted_audio_only_recording_is_not_offered_after_a_scan(folder, gone_for_good):
+    session, audio = saved_audio_only(folder)
+    request = audio.with_name(f"{STEM}.recovery-request.json")
+    left = request.read_bytes()
+    [row] = listed_by_a_scan(folder, session, audio)
+    manager = MeetingManager(recordings_dir=str(folder))
+    manager.delete_meeting(row["id"])
+    # A request that could not be removed in time must not bring the recording back.
+    request.write_bytes(left)
+    scan(folder)
+    assert not request.exists() and offered(folder) == []
+    if gone_for_good:
+        shutil.rmtree(folder.parent / "recently-deleted")
+        scan(folder)
+    assert offered(folder) == [] and history(folder) == []
+    assert refusal(folder, session) == "SAVE_AGAIN_NOT_POSSIBLE"
+
+
+def test_a_scan_removes_an_audio_only_request_that_no_capture_needs(folder):
+    session, audio = saved_audio_only(folder)
+    shutil.rmtree(session)
+    scan(folder)
+    assert not audio.with_name(f"{STEM}.recovery-request.json").exists()
