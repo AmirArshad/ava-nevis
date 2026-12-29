@@ -859,6 +859,17 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 Moved here by the owner on `2026-12-29`. Nothing is started.
 
+- [ ] **First step: check every dependency again and update what is worth it.** The versions below are from `2026-12-29` and will be old by then, so look everything up afresh; do not install from this list. [The record of the last round](docs/development/DEPENDENCY_UPDATES_2026-12.md) shows what moved, what stayed and why.
+  - **Look at:** npm (`npm outdated`, `npm audit`, the `overrides` in `package.json`), Electron (is a stable 46 out?), the Python build locks (`requirements-*-build.txt`) and the Parakeet locks of all three systems, the Rust locks, the bundled Python, FFmpeg, CrispASR, llama.cpp, the GitHub Actions, and the open Dependabot requests.
+  - **Security:** also search OSV and read the release notes. `npm audit` did not know the adm-zip fault below.
+  - **How:** security fixes first, engines one at a time and compared old against new. Then `node scripts/check-pinned-downloads.js`, `npm run test:all`, new installers and a check on real computers. Say in the release notes if users need a Repair.
+- [ ] **Updates known on `2026-12-29`,** left out of `v0.5.5` because its build was already tested:
+  - **adm-zip 0.6.1 → 0.7.2, first.** 0.7.0 fixes several security faults, one of them CVE-2026-144590 (a damaged zip crashes the app through `extractAllToAsync`, which AvaNevis does not call). It also changes how files are unpacked (permissions, links, refused archives), so test the setup and Repair of every add-on, and the packaging scripts that use it.
+  - **Electron 46.0.0-beta.7 → beta.8 or later.** Beta.8 was on GitHub and not on npm.
+  - **marked 18.4.4 → 18.4.5, httpx2 and httpcore2 2.18.2 → 2.18.4:** small fixes.
+  - **numpy 2.5.5 → 2.6.0:** touches audio, so compare recordings and transcripts.
+  - **llama.cpp b13368 → b13799 or later:** compare summaries and Chat old against new.
+  - **Not looked up then:** newer versions of the bundled Python (3.14.11), FFmpeg, the Rust packages and the Parakeet locks.
 - [ ] **Echo cancellation** for recordings made with speakers ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)). On a Mac with built-in speakers and microphone, the microphone's copy of the played sound is about 90 ms behind the desktop track, the same in `v0.5.4` and `v0.5.5`. It was measured, not listened to.
 - [ ] **The "Date:" line in a transcript file is the time of the transcription** and changes on a retry. It should be the time of the recording. Older than `v0.5.5`.
 - [ ] **Transcription speed on a slow computer.** On the Omarchy laptop a clip of 14.22 s took 18.1 s and then 12.96 s, against 11.28 s with `release/0.5.0`; another program used the processor for part of it. The second reading of left out speech, new in `v0.5.5`, is a likely cause and not confirmed. Compare with `v0.5.4` on that laptop first. A recording of 3 min 5 s took 48.9 s, so perhaps about 10 s of each run is fixed cost (starting Python, loading the model); this comes from two clips that were timed in different ways. Measure the load time before designing anything: a model that stays loaded costs memory (peak about 1.8 GiB). Accepted for `v0.5.5`.
