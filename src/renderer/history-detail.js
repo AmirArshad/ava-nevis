@@ -55,8 +55,8 @@ function setupHistoryDetailTabs() {
 }
 
 /**
- * `words` were found in the segment. They tell apart the segments that start together. With `endSec`
- * the segments that follow it up to there are highlighted too.
+ * `words` were found in the segment. They tell apart the segments that start together. With an
+ * `endSec` after `startSec` the segments that follow it up to there are highlighted too.
  */
 function highlightTranscriptSegmentAtTime(startSec, words = [], endSec = null) {
   const transcriptEl = document.getElementById('meeting-transcript');
@@ -97,7 +97,7 @@ function highlightTranscriptSegmentAtTime(startSec, words = [], endSec = null) {
   const matchedNode = matched.node;
   // The midpoint decides, because the times of the segments are rounded.
   const passage = [matched, ...descriptors.slice(descriptors.indexOf(matched) + 1).filter((item) => {
-    if (!Number.isFinite(endSec) || item.startSec === null) return false;
+    if (!Number.isFinite(endSec) || endSec <= startSec || item.startSec === null) return false;
     const middle = (item.startSec + (item.endSec ?? item.startSec)) / 2;
     return middle >= matched.startSec && middle <= endSec;
   })].map((item) => item.node);

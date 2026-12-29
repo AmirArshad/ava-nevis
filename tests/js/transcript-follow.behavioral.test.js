@@ -500,6 +500,17 @@ test('a citation highlights every line of its passage until the next one, and on
   for (const endSec of [undefined, null, 20, 10]) assert.deepEqual(await go(20, endSec), [1], String(endSec));
 });
 
+test('a passage that ends where it starts highlights only its first line, also when another line starts and ends there', async () => {
+  const line = (start, end, speaker, text) => `**[00:${start} - 00:${end}]** **Speaker ${speaker}:**\n${text}\n`;
+  const view = await open({ transcript: [line('05', '12', 2, 'Agreed?'), line('12', '20', 1, 'Then we go on.'), line('12', '12', 2, 'Yes.'), line('30', '35', 1, 'Fine.')].join('\n') });
+  const cited = () => view.segments().flatMap((segment, index) => (segment.classList.contains('is-citation-highlight') ? [index] : []));
+  for (const [endSec, expected] of [[12, [1]], [20, [1, 2]]]) {
+    view.page.handleChatCitationClick({ meetingId: 'm1', startSec: 12, endSec });
+    await settle();
+    assert.deepEqual(cited(), expected, String(endSec));
+  }
+});
+
 test('of segments that start together a search hit highlights the one with the words that were found', async () => {
   const line = (start, end, speaker, text) => `**[00:${start} - 00:${end}]** **Speaker ${speaker}:**\n${text}\n`;
   const view = await open({ transcript: [line('05', '12', 2, 'Budget?'), line('12', '12', 1, 'Yes.'), line('12', '20', 2, 'Then the Budget is final.'), line('30', '35', 1, 'The budget.')].join('\n') });
