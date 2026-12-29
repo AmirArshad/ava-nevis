@@ -197,7 +197,7 @@ const CASES = {
     seed: (f) => { f.installRuntime(f.runtimeDir, 'damaged'); f.saveRecord('error', { error: 'Earlier.' }); },
     run: () => ({ fsMethods: { statfsSync: () => ({ bavail: 1, bsize: 1 }) } }),
     expect: {
-      ends: 'throws Not enough free disk space for the summary model download and setup. Free 0.85 GB and retry.',
+      ends: 'throws Not enough free disk space for the summary model download and setup. Free 845.3 MB and retry.',
       record: 'error, check notConfigured, error Earlier. (default)',
       shows: 'downloading 0%: Checking Summaries & Chat files…',
       files: { runtime: 'damaged' },

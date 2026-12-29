@@ -45,7 +45,7 @@
     [/^Download failed: (?:the download source does not use HTTPS|.* is not an approved download source)/, 'The download was refused, because it did not come from a source that AvaNevis trusts. Update AvaNevis, then try again.'],
     [/^Download failed: could not save the file/, 'The downloaded file could not be saved. Check the free space on this computer and close other programs that may use the AvaNevis folder, then try again.'],
     [/^Download failed: not enough free disk space/, 'There is not enough free space on this computer. Free some space, then try again.'],
-    [/^Not enough (?:free )?disk space (?:for|to) .*Free (\d[\d.]* GB) and retry\.$/, 'There is not enough free space on this computer. Free $1, then try again.'],
+    [/^Not enough (?:free )?disk space (?:for|to) .*Free (\d[\d.]* [KMGT]?B) and retry\.$/, 'There is not enough free space on this computer. Free $1, then try again.'],
     [/(?:download(?:ed)?\b.*(?:checksum|SHA-256|truncated|did not produce)|did not produce the expected artifact|does not match the pinned size and checksum|could not verify the file)/i, 'The downloaded files did not pass a check, so they were not used. Try again.'],
     ...fileFaultTexts({
       full: 'There is not enough free space on this computer. Free some space, then try again.',

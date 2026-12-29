@@ -627,7 +627,7 @@ test('export-user-data-zip creates a verified portable ZIP64 archive excluding c
   assert.equal(exportedMeetings.meetings[0].transcriptPath, 'recordings/meeting_1.md');
 });
 
-test('export-user-data-zip fails closed on insufficient disk space with actionable GB shortfall', async (t) => {
+test('export-user-data-zip fails closed on insufficient disk space and names the amount to free', async (t) => {
   const rootDir = makeTempDir();
   t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
 
@@ -651,7 +651,7 @@ test('export-user-data-zip fails closed on insufficient disk space with actionab
   const res = await ipcMain.invoke('export-user-data-zip', {});
   assert.equal(res.success, false);
   assert.equal(res.code, 'INSUFFICIENT_DISK_SPACE');
-  assert.match(res.error, /GB/);
+  assert.match(res.error, /Free at least [\d.]+ MB more space and try again\.$/);
   assert.ok(!fs.existsSync(exportTarget));
 });
 

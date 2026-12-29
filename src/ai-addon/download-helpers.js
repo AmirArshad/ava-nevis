@@ -8,6 +8,7 @@ const path = require('path');
 
 const { AI_MODEL_CATALOG, getAiAddonPaths } = require('../ai-addon-state');
 const { redactSensitiveText } = require('../ai-progress-sanitizer');
+const { formatBytesRoundedUp } = require('../renderer/formatters');
 const {
   withoutHuggingFaceEnv,
   buildClearedHuggingFaceTokenEnv,
@@ -328,20 +329,15 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
   }
 }
 
-/** The amount to free, in GB, rounded up so that freeing what is named is always enough. */
-function formatShortfallGb(bytes) {
-  return (Math.max(1, Math.ceil(bytes / 1e7)) / 100).toFixed(2);
-}
-
 function checkFreeDiskSpace({ targetPath, requiredBytes, fsModule = fs } = {}) {
   const required = Math.max(0, Math.ceil(Number(requiredBytes) || 0));
   if (required <= 0) {
-    return { ok: true, checked: false, requiredBytes: 0, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+    return { ok: true, checked: false, requiredBytes: 0, availableBytes: null, shortfallBytes: 0, shortfallText: null };
   }
   const statfsSync = bindFsMethod(fsModule, 'statfsSync');
   const existsSync = bindFsMethod(fsModule, 'existsSync');
   if (!statfsSync || !targetPath) {
-    return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+    return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallText: null };
   }
   let existing = path.resolve(String(targetPath));
   try {
@@ -349,35 +345,34 @@ function checkFreeDiskSpace({ targetPath, requiredBytes, fsModule = fs } = {}) {
       while (!existsSync(existing)) {
         const parent = path.dirname(existing);
         if (parent === existing) {
-          return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+          return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallText: null };
         }
         existing = parent;
       }
     }
     const volume = statfsSync(existing);
     if (!volume || typeof volume !== 'object') {
-      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallText: null };
     }
     const bsize = Number(volume.bsize);
     const hasBlocks = volume.bavail != null || volume.bfree != null;
     const blocks = volume.bavail != null ? Number(volume.bavail) : Number(volume.bfree);
     if (!Number.isFinite(bsize) || bsize <= 0 || !hasBlocks || !Number.isFinite(blocks) || blocks < 0) {
-      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallText: null };
     }
     const availableBytes = blocks * bsize;
     if (!Number.isFinite(availableBytes) || availableBytes < 0) {
-      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+      return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallText: null };
     }
     if (availableBytes < required) {
       const shortfallBytes = Math.ceil(required - availableBytes);
-      const shortfallGb = formatShortfallGb(shortfallBytes);
       return {
         ok: false,
         checked: true,
         requiredBytes: required,
         availableBytes,
         shortfallBytes,
-        shortfallGb,
+        shortfallText: formatBytesRoundedUp(shortfallBytes),
       };
     }
     return {
@@ -386,11 +381,11 @@ function checkFreeDiskSpace({ targetPath, requiredBytes, fsModule = fs } = {}) {
       requiredBytes: required,
       availableBytes,
       shortfallBytes: 0,
-      shortfallGb: null,
+      shortfallText: null,
     };
   } catch (_error) {
     // Gracefully handle unsupported/permission errors (e.g. ENOSYS/EPERM/ENOTSUP) without crashing.
-    return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallGb: null };
+    return { ok: true, checked: false, requiredBytes: required, availableBytes: null, shortfallBytes: 0, shortfallText: null };
   }
 }
 
@@ -403,7 +398,7 @@ function assertEnoughDiskSpace({
 } = {}) {
   const check = checkFreeDiskSpace({ targetPath, requiredBytes, fsModule });
   if (!check.ok) {
-    const error = new Error(`Not enough free disk space for ${label}. Free ${check.shortfallGb} GB and retry.`);
+    const error = new Error(`Not enough free disk space for ${label}. Free ${check.shortfallText} and retry.`);
     error.code = code;
     error.requiredBytes = check.requiredBytes;
     error.availableBytes = check.availableBytes;
@@ -1281,7 +1276,6 @@ async function downloadFile({
 
 module.exports = {
   downloadFile,
-  formatShortfallGb,
   downloadHuggingFaceSummaryArtifact,
   isAllowedDownloadUrl,
   // Private helpers used by setup flows / other ai-addon modules

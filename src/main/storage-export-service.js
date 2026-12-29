@@ -524,7 +524,7 @@ function createStorageExportService(deps = {}) {
       code: 'INSUFFICIENT_DISK_SPACE',
       requiredBytes: check.requiredBytes,
       availableBytes: check.availableBytes,
-      error: `Not enough free disk space on the destination drive. Free at least ${check.shortfallGb} GB more space and try again.`,
+      error: `Not enough free disk space on the destination drive. Free at least ${check.shortfallText} more space and try again.`,
     };
   }
 

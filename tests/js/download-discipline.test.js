@@ -25,6 +25,9 @@ const {
   estimateParakeetRequiredDiskBytes,
   setupParakeet,
 } = require('../../src/main/parakeet-setup');
+const { describeAddonError } = require('../../src/renderer/ai-addon-error-helpers');
+const { formatBytesRoundedUp } = require('../../src/renderer/formatters');
+const { describeEngineError } = require('../../src/renderer/transcription-error-helpers');
 const { createTranscriptionService } = require('../../src/main/transcription-service');
 
 function sha256Hex(buffer) {
@@ -130,7 +133,7 @@ test('checkFreeDiskSpace walks up to nearest existing parent and fails closed wi
     }),
     (err) => {
       assert.equal(err.code, 'INSUFFICIENT_DISK_SPACE');
-      assert.match(err.message, /Free 1\.50 GB and retry\./);
+      assert.match(err.message, /Free 1\.5 GB and retry\./);
       return true;
     },
   );
@@ -482,7 +485,7 @@ test('setupParakeet fails closed before download with Free X.XX GB and retry whe
     }),
     (err) => {
       assert.equal(err.code, 'INSUFFICIENT_DISK_SPACE');
-      assert.match(err.message, /Not enough free disk space for the Parakeet download and setup\. Free \d+\.\d{2} GB and retry\./);
+      assert.match(err.message, /Not enough free disk space for the Parakeet download and setup\. Free \d+(?:\.\d+)? (?:MB|GB) and retry\./);
       return true;
     },
   );
@@ -557,7 +560,7 @@ test('main.js startup (app.whenReady) and transcription service init trigger zer
 // 6. Adversarial review regression tests
 // ---------------------------------------------------------------------------
 
-test('checkFreeDiskSpace treats bsize === 0 as unchecked and never formats 0.00 GB for small shortfalls', () => {
+test('checkFreeDiskSpace treats bsize === 0 as unchecked and names a small shortfall in its own unit', () => {
   const zeroBlockSize = checkFreeDiskSpace({
     targetPath: os.tmpdir(),
     requiredBytes: 1_000_000_000,
@@ -572,17 +575,35 @@ test('checkFreeDiskSpace treats bsize === 0 as unchecked and never formats 0.00 
     fsModule: { existsSync: () => true, statfsSync: () => ({ bavail: 999_000_000, bsize: 1 }) },
   });
   assert.equal(tinyShortfall.ok, false);
-  assert.equal(tinyShortfall.shortfallGb, '0.01');
+  assert.equal(tinyShortfall.shortfallText, '1 MB');
   // Freeing exactly what is named must be enough.
-  for (const [shortfall, text] of [[1_000_000_000, '1.00'], [1_004_000_000, '1.01'], [2_344_900_000, '2.35'], [1_100_000_000, '1.10']]) {
-    const { shortfallGb } = checkFreeDiskSpace({
+  for (const [shortfall, text] of [[1_000_000_000, '1 GB'], [1_004_000_000, '1.01 GB'], [2_344_900_000, '2.35 GB'], [670_100_000, '670.1 MB']]) {
+    const { shortfallText } = checkFreeDiskSpace({
       targetPath: os.tmpdir(),
       requiredBytes: shortfall + 500,
       fsModule: { ...fs, statfsSync: () => ({ bavail: 500, bsize: 1 }) },
     });
-    assert.equal(shortfallGb, text);
-    assert.ok(Number(shortfallGb) * 1e9 >= shortfall);
+    assert.equal(shortfallText, text);
   }
+});
+
+test('a set-up that fails for space names the same amount as the page does before it', () => {
+  const required = 5_670_100_000;
+  let failure;
+  try {
+    assertEnoughDiskSpace({
+      targetPath: os.tmpdir(), requiredBytes: required, label: 'Parakeet v3',
+      fsModule: { ...fs, statfsSync: () => ({ bavail: 5_000_000_000, bsize: 1 }) },
+    });
+  } catch (error) { failure = error; }
+  const amount = formatBytesRoundedUp(required - 5_000_000_000);
+  assert.equal(amount, '670.1 MB');
+  const sentence = `There is not enough free space on this computer. Free ${amount}, then try again.`;
+  assert.ok(describeEngineError(failure, { platform: 'linux' }).message.endsWith(sentence));
+  assert.ok(describeAddonError(failure, { action: 'setup', platform: 'linux' }).message.endsWith(sentence));
+  // As v0.5.4 stored it.
+  const stored = 'Not enough disk space to install the Speakrs models. Free 0.68 GB and retry.';
+  assert.match(describeAddonError(stored, { action: 'setup', platform: 'linux' }).message, /Free 0\.68 GB, then try again\.$/);
 });
 
 test('downloadFile skips weak ETags in If-Range and rejects premature EOF while preserving partial', async (t) => {
