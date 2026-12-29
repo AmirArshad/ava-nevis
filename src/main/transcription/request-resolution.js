@@ -147,7 +147,13 @@ function createRequestResolution(context) {
       ...parakeetTargetOptions({ adapterId: request.adapterId }),
       includeStorage: false,
     });
-    if (status.status !== 'ready') throw Object.assign(new Error('Set up Parakeet v3 in Settings > Transcription first.'), { code: setupCode });
+    if (status.status !== 'ready') {
+      // A request for the graphics card never moves to the processor: the person chooses that.
+      const message = (status.device || request.device) === 'cuda'
+        ? 'Parakeet v3 is not ready on the NVIDIA graphics card. Set it up in Settings > Transcription, or choose CPU (int8) there.'
+        : 'Set up Parakeet v3 in Settings > Transcription first.';
+      throw Object.assign(new Error(message), { code: setupCode });
+    }
   }
 
   /** Saves the request of an attempt. With `requireReadyEngine` an engine that is not set up is refused first. */

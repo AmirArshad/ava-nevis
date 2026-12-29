@@ -36,7 +36,7 @@ function savedRequest(selection, { platform = process.platform, arch = process.a
 }
 
 function createHarness({
-  request = null, meeting = {}, kept = null, parakeet = 'ready', qwen = 'ready', models = [MODEL], cuda = false, onStatus = () => {},
+  request = null, meeting = {}, kept = null, parakeet = 'ready', parakeetDevice, qwen = 'ready', models = [MODEL], cuda = false, onStatus = () => {},
 } = {}) {
   const row = {
     id: 'm1', title: 'Weekly', audioPath: '/rec/a.opus', transcriptPath: '/rec/a.md',
@@ -81,7 +81,7 @@ function createHarness({
       staged.push({ ...next });
       return { ...row, transcriptionRequest: { ...next } };
     },
-    getParakeetStatusForImport: async (options) => { onStatus(); return { status: parakeet, adapterId: options.adapterId }; },
+    getParakeetStatusForImport: async (options) => { onStatus(); return { status: parakeet, adapterId: options.adapterId, device: parakeetDevice }; },
     getQwen3AsrStatusImplementation: async (options) => {
       onStatus();
       return {
@@ -153,6 +153,20 @@ test('Retry with a named engine that is not set up is refused before the saved r
     const { error } = await h.retry(selection);
     assert.equal(error?.code, 'TRANSCRIPTION_SETUP_REQUIRED', JSON.stringify(selection));
     assert.match(error.message, message);
+    assert.deepEqual([h.staged, h.jobs(), h.spawned], [[], [], []]);
+  }
+});
+
+test('a refused Parakeet on the graphics card says so and offers the processor, and nothing moves there', async () => {
+  const gpuText = 'Parakeet v3 is not ready on the NVIDIA graphics card. Set it up in Settings > Transcription, or choose CPU (int8) there.';
+  for (const [parakeetDevice, message] of [
+    ['cuda', gpuText],
+    ['cpu', 'Set up Parakeet v3 in Settings > Transcription first.'],
+    ['metal', 'Set up Parakeet v3 in Settings > Transcription first.'],
+  ]) {
+    const h = createHarness({ parakeet: 'device-unavailable', parakeetDevice, meeting: { transcriptionStatus: 'pending' } });
+    const { error } = await h.retry({ engine: 'parakeet' });
+    assert.deepEqual([error?.code, error?.message], ['TRANSCRIPTION_SETUP_REQUIRED', message], parakeetDevice);
     assert.deepEqual([h.staged, h.jobs(), h.spawned], [[], [], []]);
   }
 });

@@ -147,6 +147,7 @@ test('a GPU that could not be used is explained for the computer at hand, whethe
 test('a plain text of main that names the next step stays as it is', () => {
   for (const text of [
     'Set up Parakeet v3 in Settings > Transcription first.',
+    'Parakeet v3 is not ready on the NVIDIA graphics card. Set it up in Settings > Transcription, or choose CPU (int8) there.',
   ]) {
     const view = describeTranscriptionError(new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`));
     assert.deepEqual([view.message, view.details], [`Transcription failed. ${text}`, '']);

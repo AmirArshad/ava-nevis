@@ -105,6 +105,7 @@
     [/^Parakeet ran out of memory\. /, JOB_SENTENCES.PARAKEET_OUT_OF_MEMORY],
     [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry.'],
     [/^Set up (?:Parakeet v3|Qwen3-ASR) in Settings > Transcription first\./],
+    [/^Parakeet v3 is not ready on the NVIDIA graphics card\. /],
     [/^This recording was saved to use a graphics card \(GPU\), /],
     [/\bThis recording was made for /],
     [/^A model from an earlier start of AvaNevis /, JOB_SENTENCES.MODEL_JOB_STILL_RUNNING],
