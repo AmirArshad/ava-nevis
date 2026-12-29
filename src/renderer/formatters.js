@@ -145,6 +145,7 @@
       validating: 'Validating',
       ready: 'Ready',
       error: 'Error',
+      needsRepair: 'Needs repair',
       unsupported: 'Unsupported',
     };
     return labels[status] || 'Unknown';

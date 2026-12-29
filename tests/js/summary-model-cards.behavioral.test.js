@@ -389,3 +389,23 @@ test('a removal names what becomes the default and asks for a choice between sev
     assert.deepEqual((await click('Remove model', options)).calls, expected, name);
   }
 });
+
+test('the Summaries & Chat badge says Needs repair, not Ready, when only a repair can make a model usable', () => {
+  const { page, byId } = loadRendererPage();
+  const outdated = { modelId: 'a', modelName: 'A', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: true, fit: { status: 'fits' } };
+  const badges = (models, status = 'ready', diarization = 'notConfigured') => {
+    page.updateAiAddonSettings({
+      features: { summary: { status, setupComplete: true }, diarization: { status: diarization } },
+      summaryLibrary: { defaultModelId: 'a', models },
+    });
+    return ['summary-status-badge', 'ai-addons-status-badge'].map((id) => byId(id).textContent);
+  };
+  assert.deepEqual(badges([outdated]), ['Needs repair', 'Needs repair']);
+  assert.equal(byId('summary-status-badge').className, 'setting-badge disabled');
+  assert.deepEqual(badges([outdated], 'ready', 'ready'), ['Needs repair', 'Ready']);
+  assert.deepEqual(badges([outdated], 'ready', 'error'), ['Needs repair', 'Error']);
+  assert.deepEqual(badges([outdated, { ...outdated, modelId: 'b', status: 'error' }]), ['Error', 'Error']);
+  assert.deepEqual(badges([outdated, { ...outdated, modelId: 'b', runtimeOutdated: false }]), ['Ready', 'Ready']);
+  assert.deepEqual(badges([outdated], 'downloading'), ['Downloading', 'Downloading']);
+  assert.equal(badges([outdated], 'unsupported')[0], 'Unsupported');
+});

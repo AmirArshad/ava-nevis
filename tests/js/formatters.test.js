@@ -87,6 +87,7 @@ test('formatRelativeDate shows a date that lies ahead, and forgives a clock that
 test('formatStatusLabel maps known statuses and falls back', () => {
   assert.equal(formatStatusLabel('ready'), 'Ready');
   assert.equal(formatStatusLabel('needsAccount'), 'Needs account');
+  assert.equal(formatStatusLabel('needsRepair'), 'Needs repair');
   assert.equal(formatStatusLabel('nope'), 'Unknown');
 });
 

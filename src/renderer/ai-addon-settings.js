@@ -573,6 +573,7 @@ function updateAiAddonSettings(status) {
   const library = status && status.summaryLibrary;
   const usableInLibrary = library ? usableSummaryModels(library) : [];
   const hasInstalledSummaryError = Boolean(library?.models?.some((m) => summaryModelHasFiles(m) && (m.status === 'error' || m.removalPending)));
+  const needsSummaryRepair = Boolean(library?.models?.some((m) => m.installed && summaryModelNeedsRepair(m)));
   const diarizationUnsupported = diarization && diarization.status === 'unsupported';
   const diarizationSetupLocking = isAiAddonSetupLockingControls({
     featureStatus: diarization && diarization.status,
@@ -589,14 +590,18 @@ function updateAiAddonSettings(status) {
     : (summary && summary.status === 'unsupported'
       ? 'unsupported'
       : library
-        ? (usableInLibrary.length > 0 ? 'ready' : (hasInstalledSummaryError ? 'error' : (summary?.status || 'notConfigured')))
+        ? (usableInLibrary.length > 0 ? 'ready'
+          : hasInstalledSummaryError ? 'error'
+            : needsSummaryRepair ? 'needsRepair' : (summary?.status || 'notConfigured'))
         : (summary?.status || 'notConfigured'));
   const hasActiveSetup = diarizationSetupLocking || summarySetupLocking;
   const overallStatus = hasActiveSetup
     ? 'downloading'
     : ((diarization && diarization.status === 'ready') || effectiveSummaryStatus === 'ready'
       ? 'ready'
-      : ((diarization && diarization.status === 'error') || effectiveSummaryStatus === 'error' ? 'error' : 'notConfigured'));
+      : (diarization && diarization.status === 'error') || effectiveSummaryStatus === 'error'
+        ? 'error'
+        : (effectiveSummaryStatus === 'needsRepair' ? 'needsRepair' : 'notConfigured'));
 
   setStatusBadge(document.getElementById('ai-addons-status-badge'), overallStatus);
 
