@@ -251,6 +251,9 @@ def test_a_word_that_was_said_twice_or_is_in_doubt_stays(before, after, heard):
     ("气温降至", "降至\u22125°C", "气温降至\u22125°C", "\u22125°C"),
     ("气温降至", "降至\uff0b5°C", "气温降至\uff0b5°C", "\uff0b5°C"),
     ("价格下降", "下降\u2013¥5", "价格下降\u2013¥5", "\u2013¥5"),
+    # So does a decimal point, also behind a sign.
+    ("价格", "价格 .5 元", "价格 .5 元", ".5 元"),
+    ("气温降至", "降至\uff0d\uff0e５°C", "气温降至\uff0d\uff0e５°C", "\uff0d\uff0e５°C"),
     ("请把书给老师。", "老师，\u20145月再来", "请把书给老师，5月再来", "5月再来"),
     ("请把书给老师。", "老师 - 他会看的", "请把书给老师，他会看的", "他会看的"),
 ])
@@ -278,9 +281,14 @@ def test_a_sign_before_a_number_stays_after_a_shared_word(before, after, heard, 
     ("เขารัก แม่", "แม่ มาก", "เขารักแม่มาก", "มาก"),
     ("这个 API 老师", "API 老师 好", "这个API老师API老师好", "API 老师 好"),
     ("这个 API 老师", "API 老师 好", "这个API老师好", "好"),
+    # A dash that stands alone is no word. It goes with the word before it when both chunks have it there.
+    ("I said yes —", "yes — please", "I said yes — please", "please"),
+    ("I said yes — yes", "yes — yes please", "I said yes — yes please", "please"),
+    ("I said yes", "yes — please", "I said yes — please", "— please"),
+    ("I said yes —", "yes —", "I said yes", None),
 ])
 def test_as_many_copies_stay_as_are_heard_across_the_border(before, after, heard, expected):
-    assert _join_at_border(before, after, heard) == [before, expected]
+    assert _join_at_border(before, after, heard) == [before, *([expected] if expected else [])]
 
 
 @pytest.mark.parametrize("before, after, heard, expected", [
@@ -289,6 +297,13 @@ def test_as_many_copies_stay_as_are_heard_across_the_border(before, after, heard
     ("we paid 15", "1.5 euros", "we paid 1.5 euros", "1.5 euros"),
     ("it fell to -5.", "-5 degrees", "it fell to -5 degrees", "degrees"),
     ("we paid 1.5,", "1.5 euros", "we paid 1.5 euros", "euros"),
+    # Thai digits, without spaces. A number that is the same goes, whole.
+    ("อุณหภูมิ๑๕", "-๑๕องศา", "อุณหภูมิ-๑๕องศา", "-๑๕องศา"),
+    ("ราคา๑๕", "๑.๕บาท", "ราคา๑.๕บาท", "๑.๕บาท"),
+    ("ราคา๒๑๕", "๑๕บาท", "ราคา๒๑๕บาท", "๑๕บาท"),
+    ("อุณหภูมิ-๑๕", "-๑๕องศา", "อุณหภูมิ-๑๕องศา", "องศา"),
+    ("ราคา๑.๕", "ราคา๑.๕บาท", "ราคา๑.๕บาท", "บาท"),
+    ("ราคา๑๕", "๑๕บาท", "ราคา๑๕บาท", "บาท"),
 ])
 def test_other_numbers_are_other_words_at_a_border(before, after, heard, expected):
     assert _join_at_border(before, after, heard) == [before, expected]

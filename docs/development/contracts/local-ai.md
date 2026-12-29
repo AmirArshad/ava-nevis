@@ -526,7 +526,8 @@ two texts have the word more often in a row than that answer: "yes yes" on both
 sides is one word said twice, and becomes three when the answer has three. Words in
 Chinese, Japanese and Thai are counted by characters, with or without spaces. An empty
 answer or a failed extra run keeps all text. A real "yes. Yes" stays this way, and so
-does a sign before a number behind the shared word. A cut inside
+does a sign or a decimal point before a number behind the shared word. A whole number counts as one
+character there, so ๑๕ is never a copy inside -๑๕ or ๑.๕, and a dash that stands alone is no word. A cut inside
 a word can still leave a wrong part of it. The name of the boundary policy did
 not change, because `v0.5.4` reads only that one. In Auto,
 keep native Qwen language reporting enabled and disable external language
@@ -877,7 +878,7 @@ both windows, or to none. `join_windows` (`backend/transcription/parakeet_segmen
 of both windows before anything is thrown away. The longest row of equal words within 1 s of the border,
 the right copy from 0.2 s earlier to 0.5 s later, is the same speech: the text changes windows behind one
 of these words. Of equally long rows the most usual time difference wins, so a real "yes, yes" stays.
-Words are equal without case and punctuation, but a sign, a decimal point or a separator between digits makes
+Words are equal without case and punctuation, but a sign, a decimal point (also ٫ and ．) or a separator between digits makes
 another number, and then both stay (`common/word_key.py`; the path with speakers and Qwen3-ASR use it too).
 Without a shared word each window keeps its side of the border, `repair_seam` runs as before, and a word
 that only one window heard, 0.5 s or more from the words of the other, stays. The path with speakers uses
