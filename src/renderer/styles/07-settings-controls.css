@@ -507,6 +507,12 @@
   margin-bottom: 12px;
 }
 
+.ai-addon-check-error,
+#ai-addon-retry-row > .error-details {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .ai-addon-actions .cancel-download-btn {
   display: none;
 }

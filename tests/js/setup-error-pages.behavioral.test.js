@@ -122,3 +122,60 @@ test('the first-run setup shows a failed engine set-up the same way, and Details
   draw();
   assert.deepEqual(card('onboarding-parakeet-error'), { shown: '', details: [] });
 });
+
+const ADDONS_READY = {
+  features: {
+    diarization: { engine: 'speakrs', status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'cuda' } },
+    summary: { status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'cuda' } },
+  },
+};
+
+test('a failed set-up of Speaker Identification says it on its card, with the text of main in Details', async () => {
+  const raw = `EPERM: operation not permitted, rename '${PATH}/ai/speakrs.tmp'`;
+  const { page, byId, document } = loadRendererPage({
+    electronAPI: { getAiAddonStatus: async () => ({ features: { ...ADDONS_READY.features, diarization: { ...ADDONS_READY.features.diarization, status: 'notConfigured', setupComplete: false } } }) },
+  });
+  const card = document.createElement('div');
+  card.append(byId('diarization-progress-text'));
+  await page.withAiAddonSetupAction('diarization', byId('setup-diarization-btn'), 'Setting up…', 'Speaker Identification setup',
+    async () => { throw new Error(`Error invoking remote method 'setup-diarization': Error: ${raw}`); });
+  const read = readErrors(card);
+  assert.equal(read.shown, 'Speaker Identification was not set up. A file that is needed could not be opened or saved. Close other programs that may use it, then try again.');
+  assert.deepEqual(read.details, ["EPERM: operation not permitted, rename '~/.config/avanevis/ai/speakrs.tmp'"]);
+});
+
+test('a stored error of Speaker Identification from an earlier version stands in plain words on its card', async () => {
+  const raw = `Speakrs exited with code 101: thread 'main' panicked at ${PATH}/src/main.rs`;
+  const { page, byId, document } = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => ADDONS_READY } });
+  const card = document.createElement('div');
+  card.append(byId('diarization-status-text'));
+  page.updateAiAddonSettings({ features: { ...ADDONS_READY.features, diarization: { ...ADDONS_READY.features.diarization, status: 'error', setupComplete: false, error: raw } } });
+  const read = readErrors(card);
+  assert.match(read.shown, /^Speaker Identification .*\.$/);
+  assert.doesNotMatch(read.shown, /code 101|panicked|some\.user/);
+  assert.deepEqual(read.details, [raw.replace('/home/some.user', '~')]);
+});
+
+test('add-ons that cannot be read say so above the cards, and the sentence goes away once they can', async () => {
+  let fails = true;
+  const { page, byId } = loadRendererPage({
+    electronAPI: { getAiAddonStatus: async () => { if (fails) throw new Error("Error invoking remote method 'get-ai-addon-status': Error: spawn EAGAIN"); return ADDONS_READY; } },
+  });
+  await page.refreshAiAddonSettings();
+  const row = byId('ai-addon-retry-row');
+  assert.equal(row.hidden, false);
+  assert.deepEqual(readErrors(row), { shown: 'The AI add-ons could not be checked. Select Retry.', details: ['spawn EAGAIN'] });
+  fails = false;
+  await page.refreshAiAddonSettings();
+  assert.equal(row.hidden, true);
+  assert.deepEqual(readErrors(row).details, []);
+});
+
+test('a failed check of an add-on is said in a message with Details, and a cancelled one says nothing', () => {
+  const { page } = loadRendererPage();
+  const said = [];
+  page.showAppToast = (message, tone, _action, options) => said.push([message, tone, options.details]);
+  page.reportAiAddonFailure('diarization', 'validate', new Error('Speakrs exited with code 101'));
+  page.reportAiAddonFailure('diarization', 'validate', Object.assign(new Error('Stopped.'), { code: 'AI_ADDON_SETUP_CANCELLED' }));
+  assert.deepEqual(said, [['The check of Speaker Identification did not succeed. Its files are installed, but the test did not succeed. Restart AvaNevis, then select Check setup.', 'error', 'Speakrs exited with code 101']]);
+});

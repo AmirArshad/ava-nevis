@@ -32,6 +32,9 @@ const {
   LINUX_SUMMARY_UNAVAILABLE_REASON,
 } = require('../../src/ai-addon-state');
 
+/** What an add-on needs, for a computer without it. */
+const needs = (name) => `${name} needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.`;
+
 test('parseTranscriptMarkdownSegments renders saved speaker labels from Markdown', () => {
   const segments = parseTranscriptMarkdownSegments(`# Meeting Transcription
 
@@ -86,9 +89,9 @@ test('setup messages explain graceful degradation paths', () => {
   assert.match(
     getDiarizationSetupMessage({
       status: 'unsupported',
-      availability: { reason: 'Speaker Identification on macOS requires Apple Silicon with CoreML acceleration.' },
+      availability: { reason: 'Speaker Identification on macOS requires Apple Silicon. Intel Macs are not supported.' },
     }),
-    /Apple Silicon.*CoreML/i,
+    /needs a Mac with Apple Silicon\. This Mac can still record audio\./,
   );
   assert.equal(
     getDiarizationSetupMessage({
@@ -101,14 +104,14 @@ test('setup messages explain graceful degradation paths', () => {
         reason: 'Speaker Identification on Linux requires the managed CUDA 12 runtime and a working NVIDIA GPU. CPU-only Speaker Identification is not supported.',
       },
     }),
-    'Speaker Identification on Linux requires the managed CUDA 12 runtime and a working NVIDIA GPU. CPU-only Speaker Identification is not supported.',
+    'Speaker Identification needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.',
   );
   assert.match(
     getSummarySetupMessage({
       status: 'error',
       runtimeCache: { reason: 'llama.cpp runtime is not installed.' },
     }),
-    /llama\.cpp runtime is not installed.*set up summaries.*check setup.*disable and remove/i,
+    /^Summaries & Chat files are missing or damaged\. Select Repair\.$/,
   );
   assert.doesNotMatch(
     getSummarySetupMessage({ status: 'error' }),
@@ -131,15 +134,14 @@ test('setup messages explain graceful degradation paths', () => {
     status: 'error',
     error: 'Speakrs runtime dependency failed to load.',
   });
-  assert.match(runtimeFailure, /select Set up Speaker Identification again/i);
+  assert.match(runtimeFailure, /select Set up Speaker Identification/i);
+  assert.doesNotMatch(runtimeFailure, /Speakrs|dependency/);
   assert.doesNotMatch(runtimeFailure, /token.*model terms/i);
   const localCacheFailure = getDiarizationSetupMessage({
     status: 'error',
     error: 'Could not access local cache directory.',
   });
   assert.match(localCacheFailure, /Check setup/);
-  const abiReason = 'Speaker Identification dependencies are incompatible. Enable Speaker Identification again to reinstall.';
-  assert.equal(getDiarizationSetupMessage({ status: 'error', error: abiReason }), abiReason);
   assert.doesNotMatch(localCacheFailure, /token.*model terms/i);
 });
 
@@ -250,7 +252,7 @@ test('unknown summary status stays clickable where the platform supports summari
     { platformSupportsSummaries: true },
   );
   assert.equal(unsupported.enabled, false);
-  assert.equal(unsupported.title, LINUX_SUMMARY_UNAVAILABLE_REASON);
+  assert.equal(unsupported.title, needs('Summaries & Chat'));
 });
 
 test('AI add-on action guard follows the fail-closed control state', () => {
@@ -392,9 +394,9 @@ test('Linux add-on control state is fully disabled and shows future-version copy
   assert.equal(summaryControls.canValidate, false);
   assert.equal(summaryControls.canRemove, false);
   assert.equal(summaryAction.enabled, false);
-  assert.equal(summaryAction.title, LINUX_SUMMARY_UNAVAILABLE_REASON);
-  assert.equal(getDiarizationSetupMessage(diarization), LINUX_DIARIZATION_UNAVAILABLE_REASON);
-  assert.equal(getSummarySetupMessage(summary), LINUX_SUMMARY_UNAVAILABLE_REASON);
+  assert.equal(summaryAction.title, needs('Summaries & Chat'));
+  assert.equal(getDiarizationSetupMessage(diarization), needs('Speaker Identification'));
+  assert.equal(getSummarySetupMessage(summary), needs('Summaries & Chat'));
 });
 
 test('startup status refresh reapplies History summary availability', () => {
@@ -675,24 +677,23 @@ test('getDiarizationSetupMessage includes platform-aware notConfigured and error
   assert.match(winNotConfigured, /no CUDA Toolkit required/);
 
   const storeDriverError = getDiarizationSetupMessage(
-    { status: 'error', error: 'NVIDIA driver could not be detected.' },
+    { status: 'error', error: 'Speakrs did not validate on the required accelerator.' },
     { platform: 'win32', isStoreBuild: true },
   );
-  assert.match(storeDriverError, /Install or update (?:the|your) NVIDIA driver/);
-  assert.match(storeDriverError, /Re-check system CUDA/i);
+  assert.equal(storeDriverError, 'Speaker Identification could not use the GPU. Update the NVIDIA driver, restart the computer, then try again.');
 
   const linuxCudaError = getDiarizationSetupMessage(
-    { status: 'error', error: 'libcuda.so.1 missing from managed CUDA runtime.' },
+    { status: 'error', error: 'NVIDIA driver 470.10 is too old for Speaker Identification. Update it to 525.60.13 or newer.' },
     { platform: 'linux' },
   );
-  assert.match(linuxCudaError, /Install or update (?:the|your) NVIDIA driver/);
-  assert.doesNotMatch(linuxCudaError.replace('libcuda.so.1 missing from managed CUDA runtime.', ''), /CUDA 12|managed/i);
+  assert.match(linuxCudaError, /^The NVIDIA driver is too old\. Update it, restart the computer/);
+  assert.doesNotMatch(linuxCudaError, /CUDA/);
 
   const transientError = getDiarizationSetupMessage(
-    { status: 'error', error: 'Download checksum verification failed.' },
+    { status: 'error', error: 'Download failed: could not verify the file. Try again.' },
     { platform: 'darwin' },
   );
-  assert.match(transientError, /Set up Speaker Identification again.*Check setup.*Disable and remove/);
+  assert.equal(transientError, 'The downloaded files did not pass a check, so they were not used. Try again.');
 });
 
 test('buildHomeAiAddonPrompt includes prerequisite and download size for Speakrs', () => {
@@ -779,15 +780,16 @@ test('buildRecordingSpeakerSetupGuidance handles error, setup-hint, and historic
   };
   const errGuidance = buildRecordingSpeakerSetupGuidance({
     meeting: failedRecording,
-    diarization: { status: 'error', error: 'NVIDIA driver reset.', availability: { supported: true } },
+    diarization: { status: 'error', error: 'No NVIDIA GPU was found.', availability: { supported: true } },
     platform: 'win32',
     hasNvidiaGpu: true,
     isStoreBuild: true,
   });
   assert.equal(errGuidance.kind, 'error');
   assert.equal(errGuidance.actionLabel, 'Open Speaker Identification');
-  assert.match(errGuidance.message, /Driver reset during run/);
-  assert.match(errGuidance.recoveryHint, /NVIDIA driver/);
+  assert.equal(errGuidance.message, 'Speaker Identification failed for this recording. The transcript was saved without speaker labels.');
+  assert.equal(errGuidance.details, 'Driver reset during run.', 'the stored text stands behind Details');
+  assert.match(errGuidance.recoveryHint, /^No NVIDIA GPU was found\. Speaker Identification needs/);
 
   // Legacy Pyannote or named speaker recording suppresses banner so #history-speaker-bar stays primary
   assert.equal(buildRecordingSpeakerSetupGuidance({
@@ -824,7 +826,7 @@ test('buildRecordingSpeakerSetupGuidance handles error, setup-hint, and historic
   assert.equal(readyRecovery.kind, 'error');
   assert.equal(
     readyRecovery.recoveryHint,
-    'Speaker Identification is set up on this device. Select Retry transcription, or check available GPU memory if it fails again.',
+    'It is set up on this device now. To get speaker labels for this recording, import its audio as a new recording. Close other programs that use the GPU first.',
   );
   assert.doesNotMatch(readyRecovery.recoveryHint, /added automatically to new transcripts/i);
 });

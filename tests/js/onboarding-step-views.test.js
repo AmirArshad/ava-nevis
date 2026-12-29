@@ -193,11 +193,11 @@ test('the add-ons step gives the first reason an add-on is not available', () =>
     return view[own].requirementText;
   };
   assert.equal(requirement('diarization', { diarization: { cliPresent: false, cliMissingMessage: 'Reinstall it.' } }), 'Reinstall it.');
-  assert.equal(requirement('diarization', { diarization: { cliPresent: false, error: 'Broken.' } }), 'Broken.');
+  assert.equal(requirement('diarization', { diarization: { cliPresent: false, error: 'EACCES: speakrs-cli' } }).includes('EACCES'), false);
   assert.match(requirement('diarization', { diarization: { cliPresent: false } }), /components are missing\. Get AvaNevis again/);
-  const blocked = { availability: { supported: false, reason: ' No GPU here. ' } };
-  assert.equal(requirement('diarization', { diarization: blocked }), 'No GPU here.');
-  assert.equal(requirement('summary', { summary: blocked }), 'No GPU here.');
+  const blocked = { availability: { supported: false, reason: 'sm_61 < sm_75' } };
+  assert.equal(requirement('diarization', { diarization: blocked }), 'Requires Apple Silicon or a supported NVIDIA GPU (Turing or newer).');
+  assert.equal(requirement('summary', { summary: blocked }), 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card.');
   assert.match(requirement('diarization', linux('470.10')), /on Linux requires an NVIDIA GPU .* and driver \S+ or newer\./);
   assert.match(requirement('summary', linux('550.10')), /On Linux, Summaries & Chat needs an NVIDIA graphics card .* and driver \S+ or newer\./);
   assert.equal(addonsView(linux('550.10')).diarization.isEligible, true);

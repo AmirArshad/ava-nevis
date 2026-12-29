@@ -5,6 +5,7 @@
       () => require('./gpu-status-helpers'),
       () => require('./transcript-header-helpers'),
       () => require('./download-facts-helpers'),
+      () => require('./ai-addon-error-helpers'),
     );
     return;
   }
@@ -14,8 +15,9 @@
     () => root.gpuStatusHelpers,
     () => root.transcriptHeaderHelpers,
     () => root.downloadFactsHelpers,
+    () => root.aiAddonErrorHelpers,
   );
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, gpuStatusHelpersOrGetter, getTranscriptHeaderHelpers, getDownloadFactsHelpers) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildHistoryDetailHelpers({ isCanonicalSpeakerKey, normalizeSpeakerName }, gpuStatusHelpersOrGetter, getTranscriptHeaderHelpers, getDownloadFactsHelpers, getAiAddonErrorHelpers) {
   const HISTORY_DETAIL_TABS = new Set(['transcript', 'summary']);
   const SUMMARY_SETUP_PROMPTS_DISMISSED_STORAGE_KEY = 'avanevis-summary-setup-prompts-dismissed';
   const TRANSCRIPT_TIMESTAMP_LINE_RE = /^(?:\*\*)?\[(\d{1,3}:\d{2}(?::\d{2})?)\s+-\s+(\d{1,3}:\d{2}(?::\d{2})?)\](?:\*\*)?\s*(.*)$/;
@@ -214,35 +216,21 @@
     return fallbackDefault ? 'download size unavailable' : '';
   }
 
-  function getDiarizationErrorRecoveryHint(reason, { platform, isStoreBuild = false } = {}) {
-    if (isSpeakrsPackagedCliMissingMessage(reason)) {
-      return '';
-    }
-    const text = String(reason || '').toLowerCase();
-    if (text.includes('enable speaker identification again to reinstall')) {
-      return '';
-    }
-    if (platform === 'win32' && isStoreBuild && /driver|nvidia|system cuda|gpu/i.test(text)) {
-      return 'Install or update the NVIDIA driver, then select Re-check system CUDA in GPU Acceleration or Check setup.';
-    }
-    if (platform === 'linux' && /cuda|libcud|driver|nvidia|gpu/i.test(text)) {
-      return 'Install or update your NVIDIA driver, then retry or run Check setup.';
-    }
-    if (/download|network|timeout|checksum|hash|sha256|validat|corrupt|fetch|connect/i.test(text)) {
-      return 'Select Set up Speaker Identification again, run Check setup, or use Disable and remove to start over.';
-    }
-    if (/dependency|runtime|module|import|installed/.test(text)) {
-      return 'Select Set up Speaker Identification again, run Check setup, or use Disable and remove to start over.';
-    }
-    return 'Run Check setup, select Set up Speaker Identification again, or use Disable and remove to start over.';
+  /**
+   * Why an add-on does not work, for a person: `{ known, message, details }`, empty without a reason. Main stores
+   * its own texts, also those of earlier versions; `details` keeps them for the card in Settings.
+   */
+  function describeFeatureReason(feature, type, { isStoreBuild } = {}) {
+    return getAiAddonErrorHelpers().describeAddonError(featureReason(feature), { feature: type, isStoreBuild });
   }
 
-  function getDiarizationSetupMessage(feature, { platform, isStoreBuild = false } = {}) {
+  function getDiarizationSetupMessage(feature, { platform, isStoreBuild } = {}) {
     const status = feature && feature.status;
-    const reason = featureReason(feature);
-    if (isSpeakrsPackagedCliMissingMessage(reason) || (feature && feature.cliPresent === false && isSpeakrsPackagedCliMissingMessage(feature.cliMissingMessage))) {
-      return feature.cliMissingMessage || reason;
+    if (feature && feature.cliPresent === false && isSpeakrsPackagedCliMissingMessage(feature.cliMissingMessage)) {
+      return feature.cliMissingMessage;
     }
+    const { known, message } = describeFeatureReason(feature, 'diarization', { isStoreBuild });
+    const reason = known ? message : '';
     if (status === 'ready' && feature && feature.setupComplete) {
       return 'Speaker labels are added automatically to new transcripts.';
     }
@@ -273,8 +261,7 @@
       return 'Checking Speaker Identification setup…';
     }
     if (status === 'error') {
-      const hint = getDiarizationErrorRecoveryHint(reason, { platform, isStoreBuild });
-      return `${reason || 'Speaker Identification setup failed.'}${hint ? ` ${hint}` : ''}`;
+      return reason || 'Speaker Identification does not work at the moment. Select Check setup. If that does not help, select Set up Speaker Identification.';
     }
     return reason || 'Speaker Identification setup is available only on supported platforms.';
   }
@@ -315,13 +302,14 @@
     return /^Summary model artifact is not installed\.?$/i.test(String(reason || '').trim());
   }
 
-  function getSummarySetupMessage(feature, { platform = '', isStoreBuild = false } = {}) {
+  function getSummarySetupMessage(feature, { isStoreBuild } = {}) {
     if (!feature) {
       return 'The Summaries & Chat setup status is unavailable. Check it in Settings > AI Add-ons.';
     }
 
     const status = feature && feature.status;
-    const reason = featureReason(feature);
+    const { known, message } = describeFeatureReason(feature, 'summary', { isStoreBuild });
+    const reason = known ? message : '';
     if (status === 'ready' && feature && feature.setupComplete) {
       return 'Ready. Generate summaries from transcripts or ask questions in Chat.';
     }
@@ -335,23 +323,13 @@
       return reason || 'Checking the Summaries & Chat model. Try again after the check finishes.';
     }
     if (status === 'error') {
-      const lower = String(reason || '').toLowerCase();
-      if (platform === 'win32' && isStoreBuild && /cuda|driver|nvidia|gpu/i.test(lower)) {
-        return `${reason} Install or update your NVIDIA driver and matching CUDA Toolkit, then select Re-check system CUDA in GPU Acceleration or Check setup.`;
-      }
-      if (platform === 'win32' && /driver|nvidia|gpu/i.test(lower)) {
-        return `${reason} Install or update your NVIDIA driver, then select Set up Summaries & Chat again or run Check setup.`;
-      }
-      if (platform === 'linux' && /cuda|driver|nvidia|gpu/i.test(lower)) {
-        return `${reason} Ensure your NVIDIA driver and CUDA runtime are ready in GPU Acceleration, then select Set up Summaries & Chat again or run Check setup.`;
-      }
-      return `${reason || 'Summaries & Chat setup failed.'} Select Set up Summaries & Chat again, run Check setup, or use Disable and remove to start over.`;
+      return reason || 'Summaries & Chat does not work at the moment. Select Check setup. If that does not help, set up the model again.';
     }
     if (status === 'ready') {
       return reason || 'Setup is incomplete. Run Check setup in Settings.';
     }
     // No model yet is the ordinary first-run state, not an error to report by artifact name.
-    return reason && !isSummaryModelMissingReason(reason)
+    return reason && !isSummaryModelMissingReason(featureReason(feature))
       ? reason
       : 'Set up Summaries & Chat to generate a summary.';
   }
@@ -820,11 +798,11 @@
         && (guidance.missingComponent === 'CUDA 13 Toolkit' || guidance.missingComponent === 'CUDA 12 Toolkit'),
       );
       const explicitUnsupportedReason = summary && summary.availability && summary.availability.supported === false && summary.availability.reason
-        ? String(summary.availability.reason).trim()
+        ? describeFeatureReason({ status: 'unsupported', availability: summary.availability }, 'summary', { isStoreBuild }).message
         : '';
       let baseReason = explicitUnsupportedReason
         || (guidance && guidance.message ? String(guidance.message).trim() : '')
-        || 'Summaries & Chat needs an Apple Silicon Mac or a compatible NVIDIA graphics card with CUDA 13 graphics software.';
+        || `Summaries & Chat needs an Apple Silicon Mac or a compatible NVIDIA graphics card${isStoreBuild ? ' with CUDA 13 graphics software' : ''}.`;
       if (missingCudaToolkit && /select Re-check\.?$/i.test(baseReason)) {
         baseReason = baseReason.replace(/select Re-check\.?$/i, 'select Re-check in Settings > GPU Acceleration.');
       }
@@ -972,7 +950,7 @@
     if (shouldShowHomeSpeakerPrompt({ diarization, platform, hasNvidiaGpu, progressActive })) {
       const missingCliMessage = diarization
         && diarization.cliPresent === false
-        && (diarization.cliMissingMessage || diarization.error);
+        && diarization.cliMissingMessage;
       let message = missingCliMessage;
       if (!message) {
         if (diarization.status === 'error') {
@@ -1056,7 +1034,7 @@
     if (meetingDiarization && meetingDiarization.status === 'error') {
       const rawError = String(meetingDiarization.error || '').trim();
       const recoveryHint = diarization && diarization.status === 'ready'
-        ? 'Speaker Identification is set up on this device. Select Retry transcription, or check available GPU memory if it fails again.'
+        ? 'It is set up on this device now. To get speaker labels for this recording, import its audio as a new recording. Close other programs that use the GPU first.'
         : (diarization
           ? getDiarizationSetupMessage(diarization, { platform, isStoreBuild })
           : 'Open Settings to review Speaker Identification setup.');
@@ -1075,7 +1053,8 @@
       }
       return {
         kind: 'error',
-        message: `Speaker Identification failed for this recording. ${rawError || 'The transcript was saved without speaker labels.'}`,
+        message: 'Speaker Identification failed for this recording. The transcript was saved without speaker labels.',
+        details: rawError,
         actionLabel: 'Open Speaker Identification',
         recoveryHint,
         ...(links.length > 0 ? { links } : {}),
@@ -1167,6 +1146,7 @@
     hasSummaryLocalState,
     getDiarizationDownloadSizeLabel,
     getDiarizationHardwareRequirement,
+    describeFeatureReason,
     getDiarizationSetupMessage,
     getEmptySummaryPlaceholderMessage,
     getSummaryActionControlState,

@@ -301,7 +301,7 @@ test('the wizard keeps one block under each add-on, outside the line that a scre
 
 // Only a status read says what a download would fetch: the answer of a removal or a check does not.
 for (const [wrapper, act] of [
-  ['withAiAddonAction', (page, button, action) => page.withAiAddonAction(button, 'Removing…', action)],
+  ['withAiAddonAction', (page, button, action) => page.withAiAddonAction('diarization', 'remove', button, 'Removing…', action)],
   ['withAiAddonSetupAction', (page, button, action) => page.withAiAddonSetupAction('diarization', button, 'Setting up…', 'Set-up', action)],
 ]) {
   test(`${wrapper} reads the status again instead of keeping the answer of the action`, async () => {
@@ -318,6 +318,6 @@ for (const [wrapper, act] of [
 test('the answer of an action stands where the status cannot be read', async () => {
   const loaded = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => { throw new Error('no answer'); } } });
   const { document, page, run } = loaded;
-  await page.withAiAddonAction(document.createElement('button'), 'Removing…', async () => ({ features: {}, marker: 'answer' }));
+  await page.withAiAddonAction('diarization', 'remove', document.createElement('button'), 'Removing…', async () => ({ features: {}, marker: 'answer' }));
   assert.equal(run('aiAddonStatusSnapshot.marker'), 'answer');
 });

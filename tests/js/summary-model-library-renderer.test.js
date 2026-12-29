@@ -56,12 +56,18 @@ function libraryContext(globals) {
   return vm.createContext({
     // The nodes of the download block have their own tests, on the real page.
     syncSummaryDownloadFacts: () => [],
+    // Details have their own tests, on the real page.
+    setErrorDetailsAfter() {},
+    resolveDownloadsIndicatorModelLabel: () => '',
+    describeFeatureReason: () => ({ message: '', details: '' }),
     ...globals,
     window: {
       ...globals.window,
       summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),
       downloadFactsHelpers: require('../../src/renderer/download-facts-helpers'),
       formatters: require('../../src/renderer/formatters'),
+      errorMessageHelpers: require('../../src/renderer/error-message-helpers'),
+      aiAddonErrorHelpers: require('../../src/renderer/ai-addon-error-helpers'),
     },
   });
 }
@@ -1469,7 +1475,8 @@ test('Check setup transitions terminal and hides progress bar on notConfigured p
   assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.terminal, true);
   assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.cancelling, false);
   assert.equal(errorHarness.toasts.length, 1);
-  assert.equal(errorHarness.toasts[0].message, 'Validation check failed.');
+  assert.equal(errorHarness.toasts[0].message, 'The check of Qwen3.5 9B did not succeed. Try again. If it still fails, restart AvaNevis.');
+  assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.active, false, 'the card does not call a failed check cancelled');
   errorHarness.flushTimers();
   assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.active, false);
   const errorProgressBox = errorHarness.byId['summary-model-library'].querySelector('.summary-library-card-progress');
@@ -1657,7 +1664,7 @@ test('installed ready model with outdated legacy runtime shows repairMessage, Re
   // Installed outdated card shows repairMessage and enabled Repair button; uninstalled card does not.
   const repairNotes = elements.filter((el) => el.className.includes('summary-library-model-repair'));
   assert.equal(repairNotes.length, 1);
-  assert.match(repairNotes[0].textContent, /older macOS Metal runtime.*b13368/);
+  assert.match(repairNotes[0].textContent, /^This model uses files of an earlier AvaNevis version\. Select Repair to update them\./);
   const repairButtons = elements.filter((el) => el.tag === 'button' && el.textContent === 'Repair');
   assert.equal(repairButtons.length, 1);
   assert.equal(repairButtons[0].disabled, false);
@@ -1725,7 +1732,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
     });
     const notes = elements.filter((el) => el.className.includes('summary-library-model-repair'));
     assert.equal(notes.length, 2);
-    assert.match(notes[0].textContent, /CUDA 12 runtime.*CUDA 13/);
+    assert.match(notes[0].textContent, /^This model uses files of an earlier AvaNevis version\. Select Repair to update them\./);
     const repairButtons = elements.filter((el) => el.tag === 'button' && el.textContent === 'Repair');
     assert.equal(repairButtons.length, 2);
     assert.equal(repairButtons[0].disabled, false);
@@ -1804,7 +1811,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
     };
     if (scenario === 'replacement-ineligible') {
       baseModel.repairAvailable = false;
-      baseModel.repairBlockedReason = 'NVIDIA driver 570.10 is older than 580.65.06.';
+      baseModel.repairBlockedReason = 'NVIDIA driver 570.10 does not support CUDA 13. Update it to 580.65.06 or newer.';
       baseModel.repairFit = { status: 'runtime_needed', blocked: true, reason: baseModel.repairBlockedReason };
     } else if (scenario === 'device-blocked') {
       baseModel.fit = { status: 'needs_more_memory', blocked: true, reason: 'Needs more graphics memory.' };
@@ -1827,7 +1834,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
     if (scenario === 'replacement-ineligible') {
       const note = elements.find((el) => el.className.includes('summary-library-model-repair'));
       assert.ok(note);
-      assert.match(note.textContent, /Repair unavailable:.*580\.65\.06/);
+      assert.match(note.textContent, /Repair unavailable: The NVIDIA driver is too old\. Update it/);
     }
   }
 

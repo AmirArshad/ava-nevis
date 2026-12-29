@@ -283,7 +283,7 @@
     }
 
     const missingCliMessage = diarization.cliPresent === false
-      && (diarization.cliMissingMessage || diarization.error);
+      && diarization.cliMissingMessage;
     let message = missingCliMessage || '';
     if (!message) {
       if (diarization.status === 'error' && historyDetailHelpers && typeof historyDetailHelpers.getDiarizationSetupMessage === 'function') {

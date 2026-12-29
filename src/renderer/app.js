@@ -132,6 +132,7 @@ const {
   buildHomeAiAddonPrompt,
   buildRecordingSpeakerSetupGuidance,
   canRunAiAddonControlAction,
+  describeFeatureReason,
   getDiarizationSetupMessage,
   getEmptySummaryPlaceholderMessage,
   getSummaryActionControlState,

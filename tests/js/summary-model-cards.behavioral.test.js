@@ -10,6 +10,7 @@ const INSTALLED = { modelId: 'a', modelName: 'Alpha', installed: true, setupComp
 const AVAILABLE = { modelId: 'b', modelName: 'Beta', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 5e9, downloadFacts: factsOf(5e9), fit: { status: 'fits' } };
 /** What the block says of a row with that download, and of a row that downloads with no facts. */
 const SIZE = ['download-facts-total: Download 5 GB (5,000,000,000 bytes)', 'download-facts-source: huggingface.co · Apache 2.0'];
+const REPAIR_IT = 'This model uses the older CUDA 12 runtime. Run Repair to move it to CUDA 13.';
 const UNKNOWN = 'download-facts-total: Download size unavailable';
 /** The lines of that download in the row's own Details. */
 const DETAILS = [
@@ -78,18 +79,18 @@ test('each model state shows its badges, texts and buttons', () => {
       { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Removal incomplete|is-error'],
         texts: ['storage: 1.07 GB left after removal'], buttons: ['Retry removal|danger remove-btn'] }],
     ['a failed setup of an installed model', { ...INSTALLED, setupComplete: false, status: 'error', error: 'Broken.', downloadFacts: factsOf(4e9, { upperBound: true }) }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.29 GB on disk', 'download-facts-total: Download up to 4 GB (4,000,000,000 bytes)', 'download-facts-source: huggingface.co · Apache 2.0', 'error: Broken.', 'download-facts-part: Model: 4,000,000,000 bytes, 1 file', `download-facts-line: From AvaNevis's copy · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`, `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`, 'download-facts-line: License: Apache 2.0'],
-        buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
-    ['an old runtime that cannot be repaired here', { ...INSTALLED, runtimeOutdated: true, repairAvailable: false, repairMessage: 'Repair it.', repairBlockedReason: 'Old driver.' }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: Repair it. Repair unavailable: Old driver.'],
+      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.29 GB on disk', 'download-facts-total: Download up to 4 GB (4,000,000,000 bytes)', 'download-facts-source: huggingface.co · Apache 2.0', 'error: Alpha does not work at the moment. Try again. If it still fails, restart AvaNevis.', 'download-facts-part: Model: 4,000,000,000 bytes, 1 file', `download-facts-line: From AvaNevis's copy · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`, `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`, 'download-facts-line: License: Apache 2.0'],
+        buttons: ['Details|secondary error-details-toggle', 'Copy|secondary error-details-copy', 'Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
+    ['an old runtime that cannot be repaired here', { ...INSTALLED, runtimeOutdated: true, repairAvailable: false, repairMessage: REPAIR_IT, repairBlockedReason: 'Old driver.' }, {},
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them. Repair unavailable: Old driver.'],
         buttons: ['Check setup|secondary', 'Repair|secondary|off', 'Remove model|danger remove-btn'] }],
-    ['an old runtime whose repair needs the memory of the loaded model', { ...INSTALLED, runtimeOutdated: true, repairMessage: 'Repair it.', repairFit: { ...LOADED_ONLY, reason: 'Busy.' } }, { chat: LOADED },
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: Repair it.'],
+    ['an old runtime whose repair needs the memory of the loaded model', { ...INSTALLED, runtimeOutdated: true, repairMessage: REPAIR_IT, repairFit: { ...LOADED_ONLY, reason: 'Busy.' } }, { chat: LOADED },
+      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them.'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
-    ['an old runtime in the Store edition', { ...INSTALLED, runtimeBundled: true, runtimeOutdated: true, repairMessage: 'Repair it.' }, {},
+    ['an old runtime in the Store edition', { ...INSTALLED, runtimeBundled: true, runtimeOutdated: true, repairMessage: REPAIR_IT }, {},
       { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk'],
         buttons: ['Check setup|secondary', 'Remove model|danger remove-btn'] }],
-    ['a retired model with an old runtime', { ...INSTALLED, retired: true, replacedByModelName: 'Beta', modelWeightsValid: true, runtimeOutdated: true, repairMessage: 'Repair it.' }, {},
+    ['a retired model with an old runtime', { ...INSTALLED, retired: true, replacedByModelName: 'Beta', modelWeightsValid: true, runtimeOutdated: true, repairMessage: REPAIR_IT }, {},
       { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'replacement: Suggested replacement: Beta'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['a retired model without files', { ...AVAILABLE, retired: true }, {},
@@ -97,7 +98,7 @@ test('each model state shows its badges, texts and buttons', () => {
     ['a download of unknown size', { ...AVAILABLE, downloadBytes: null, downloadFacts: null, estimatedInstalledBytes: 6 * GB }, {},
       { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: 6.44 GB installed', 'download-facts-total: Download size unavailable'], buttons: ['Download|primary'] }],
     ['a failed download', { ...AVAILABLE, status: 'error', error: 'No network.', estimatedInstalledBytes: 5e9 }, {},
-      { card: '', badges: ['Download failed|is-error'], texts: ['storage: ', ...SIZE, 'error: No network.', ...DETAILS], buttons: ['Retry download|primary'] }],
+      { card: '', badges: ['Download failed|is-error'], texts: ['storage: ', ...SIZE, 'error: Beta was not set up. Try again. If it still fails, restart AvaNevis.', ...DETAILS], buttons: ['Details|secondary error-details-toggle', 'Copy|secondary error-details-copy', 'Retry download|primary'] }],
     ['a fit that is not known', { ...AVAILABLE, fit: { status: 'unknown', reason: 'Not checked.' } }, {},
       { card: 'is-available-row', badges: ['Couldn’t check memory|'], texts: ['storage: ', ...SIZE, 'fit: Not checked.', ...DETAILS], buttons: ['Download|primary'] }],
     ['a model blocked only by the loaded one', { ...AVAILABLE, fit: { ...LOADED_ONLY, reason: 'Memory in use.' } }, { chat: LOADED },
@@ -123,18 +124,19 @@ test('each model state shows its badges, texts and buttons', () => {
 });
 
 test('a card repeats no reason that it shows already', () => {
-  const reason = 'Too little.';
+  const reason = 'Not available on this platform yet.';
+  const said = (name) => `${name} does not run on this computer.`;
   // The block of a download stands beside these lines and has its own tests.
   const texts = (model, options) => show(open({ models: [model], ...options }).card()).texts.filter((line) => !line.startsWith('download-facts'));
   const blocked = { status: 'unavailable', blocked: true, reason };
-  assert.deepEqual(texts({ ...AVAILABLE, status: 'error', error: reason, fit: blocked }), ['storage: ', `fit: ${reason}`]);
+  assert.deepEqual(texts({ ...AVAILABLE, status: 'error', error: reason, fit: blocked }), ['storage: ', `fit: ${said('Beta')}`]);
   const old = { ...INSTALLED, runtimeOutdated: true, repairAvailable: false };
-  assert.deepEqual(texts({ ...old, fit: blocked, repairMessage: 'Repair it.' }), ['storage: 4.29 GB on disk', `fit: ${reason}`, 'repair: Repair it.']);
-  assert.deepEqual(texts({ ...old, error: reason, repairMessage: reason, repairBlockedReason: reason }), ['storage: 4.29 GB on disk', `error: ${reason}`]);
+  assert.deepEqual(texts({ ...old, fit: blocked, repairMessage: REPAIR_IT }), ['storage: 4.29 GB on disk', `fit: ${said('Alpha')}`, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them.']);
+  assert.deepEqual(texts({ ...old, error: reason, repairMessage: reason, repairBlockedReason: reason }), ['storage: 4.29 GB on disk', `error: ${said('Alpha')}`]);
   const checked = { b: { fit: { ...blocked }, storageFit: { requiredBytes: 0, reason: 'Disk full.' } } };
   const last = 'device: Last device check · Unavailable · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
-  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked }, { checked }), ['storage: ', `${last} · ${reason} · Disk full.`]);
-  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked, storageFit: { requiredBytes: 0, blocked: true, reason: 'Disk full.' } }, { checked }), ['storage: ', `${last} · ${reason} · Disk full.`]);
+  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked }, { checked }), ['storage: ', `${last} · ${said('Beta')} · Disk full.`]);
+  assert.deepEqual(texts({ ...AVAILABLE, fit: blocked, storageFit: { requiredBytes: 0, blocked: true, reason: 'Disk full.' } }, { checked }), ['storage: ', `${last} · ${said('Beta')} · Disk full.`]);
 });
 
 test('the last device check is shown in the details of the card', () => {
@@ -237,8 +239,8 @@ test('only the latest device check shows its result', async () => {
   for (const [stale, settleWith, expected] of [
     [true, ([resolve]) => resolve({ tag: 2 }), []],
     [true, ([, reject]) => reject(new Error('Late.')), []],
-    [false, ([, reject]) => reject(new Error('No GPU.')), ['toast error: No GPU.']],
-    [false, ([, reject]) => reject(new Error('')), ['toast error: Couldn’t check this device. Try again.']],
+    [false, ([, reject]) => reject(new Error('No GPU.')), ['toast error: This device could not be checked. Try again.']],
+    [false, ([, reject]) => reject(new Error('')), ['toast error: This device could not be checked. Try again.']],
   ]) {
     check.fire('click');
     calls.length = 0;
@@ -290,9 +292,9 @@ const FREE = [['progress', { active: false, terminal: false, cancelling: false, 
 const setup = (extra) => [['indicator begin', 'summary', 'b'], START, ['setupSummaryModel', { modelId: 'b', ...extra }]];
 const ended = (percent, message, modelId = 'b') => [['progress', { active: true, terminal: true, cancelling: false, percent, modelId, message }], 'hide in 5000'];
 /** A cancel hides itself; a failure stays until the next try. */
-const setupEnded = (percent, message) => (percent === 0
+const setupEnded = (percent, message, details) => (percent === 0
   ? [['progress', { active: true, terminal: true, error: false, cancelling: false, percent, modelId: 'b', message }], 'hide in 5000']
-  : [['progress', { active: true, terminal: true, error: true, cancelling: false, percent, modelId: 'b', message }]]);
+  : [['progress', { active: true, terminal: true, error: true, cancelling: false, percent, modelId: 'b', message, details }]]);
 const ASK = 'confirm Download Beta?';
 const UNLOAD = { unloadLoadedModel: true };
 
@@ -308,10 +310,10 @@ test('a download asks first, unloads another model when that is needed, and repo
     ['main finds a loaded model, unloaded', { ipc: [loadedError()], unload: [true] }, [ASK, ...setup(), ...FREE, ['unload', 'A local model', 'Beta'], ...setup(UNLOAD), done, ...FINISH, ...REFRESH]],
     ['main names the loaded model', { ipc: [Object.assign(loadedError('a'), { loadedModelName: 'Named' })], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Named', 'Beta']]],
     ['the chat state names the loaded model', { chat: { modelName: 'Chat model' }, ipc: [loadedError()], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Chat model', 'Beta']]],
-    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError('a')] }, [ASK, ['unload', 'Other', 'Beta'], ...setup(UNLOAD), ['indicator error', 'summary', 'Loaded.', 'b'], ...setupEnded(100, 'Loaded.'), 'toast error: Loaded.', REFRESH[0]]],
+    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError('a')] }, [ASK, ['unload', 'Other', 'Beta'], ...setup(UNLOAD), ['indicator error', 'summary', 'Loaded.', 'b'], ...setupEnded(100, 'Beta was not set up. Another model is still in memory. Select Free memory on its card, then try again.', 'Loaded.'), ...REFRESH]],
     ['cancelled', { ipc: [cancelled()] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Stop.'), ...REFRESH]],
     ['cancelled without a text', { ipc: [Object.assign(cancelled(), { message: '' })] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Summaries & Chat setup was cancelled.'), ...REFRESH]],
-    ['failed', { ipc: [new Error('')] }, [ASK, ...setup(), ['indicator error', 'summary', 'Setup failed.', 'b'], ...setupEnded(100, 'Setup failed.'), 'toast error: Setup failed.', REFRESH[0]]],
+    ['failed', { ipc: [new Error('')] }, [ASK, ...setup(), ['indicator error', 'summary', 'Setup failed.', 'b'], ...setupEnded(100, 'Beta was not set up. Try again. If it still fails, restart AvaNevis.', ''), ...REFRESH]],
   ];
   for (const [name, options, expected] of table) {
     const { calls, button, disabledDuring, refocused } = await click('Download', options);
@@ -341,8 +343,8 @@ test('a new default model is offered only when it can be used, and may need an u
     ['main finds a loaded model', { ipc: [loadedError('q')], unload: [true] }, [send(), ['unload', 'q', 'Zeta'], send(UNLOAD), ...REFRESH]],
     ['main names the loaded model, kept', { ipc: [Object.assign(loadedError('q'), { loadedModelName: 'Named' })], unload: [false] }, [send(), ['unload', 'Named', 'Zeta']]],
     ['main gives no name', { ipc: [loadedError()], unload: [false] }, [send(), ['unload', 'A local model', 'Zeta']]],
-    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError()] }, [['unload', 'Other', 'Zeta'], send(UNLOAD), 'toast error: Loaded.', REFRESH[0]]],
-    ['failed', { ipc: [new Error('')] }, [send(), 'toast error: Could not update the model.', REFRESH[0]]],
+    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError()] }, [['unload', 'Other', 'Zeta'], send(UNLOAD), 'toast error: Zeta could not be changed. Another model is still in memory. Select Free memory on its card, then try again.', REFRESH[0]]],
+    ['failed', { ipc: [new Error('')] }, [send(), 'toast error: Zeta could not be changed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
   ]) {
     assert.deepEqual((await click('Use as main model', { model, ...options })).calls, expected, name);
   }
@@ -362,8 +364,8 @@ test('a setup check unloads only another model and closes the progress it starte
     ['the model itself is loaded', { chat: { status: 'loaded', modelId: 'a' } }, [send(), ...REFRESH]],
     ['another model is loaded', { chat: LOADED, unload: [true] }, [['unload', 'Other', 'Alpha'], send(UNLOAD), ...REFRESH]],
     ['main finds a loaded model', { progress, ipc: [loadedError()], unload: [true] }, [send(), ['unload', 'A local model', 'Alpha'], send(UNLOAD), ...FINISH, ...REFRESH]],
-    ['failed without progress', { ipc: [new Error('Bad.')] }, [send(), 'toast error: Bad.', REFRESH[0]]],
-    ['failed with progress', { progress, ipc: [Object.assign(new Error('x'), { message: '' })] }, [send(), ...ended(100, 'Validation failed.', 'a'), 'toast error: Could not update the model.', REFRESH[0]]],
+    ['failed without progress', { ipc: [new Error('Bad.')] }, [send(), 'toast error: The check of Alpha did not succeed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
+    ['failed with progress', { progress, ipc: [Object.assign(new Error('x'), { message: '' })] }, [send(), ['progress', { active: false, terminal: true, cancelling: false, message: '' }], 'toast error: The check of Alpha did not succeed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
     ['cancelled with progress', { progress, ipc: [Object.assign(cancelled(), { message: '' })] }, [send(), ...ended(0, 'Setup check cancelled.', 'a'), ...REFRESH]],
   ]) {
     // The button is off while a setup runs, but a click that was already on its way still counts.
@@ -382,7 +384,7 @@ test('a removal names what becomes the default and asks for a choice between sev
     ['declined', { model: other('x'), confirm: false }, ['confirm Remove X and free about 0 MB? Saved summaries and chats stay available.']],
     ['a choice, the suggested one first', { model: INSTALLED, models: [{ ...INSTALLED, replacedByModelId: 'y' }, other('x'), other('y')], replacement: 'x' }, [['choose', 'y,x'], ...send('a', 'x')]],
     ['a choice, closed', { model: INSTALLED, models: [INSTALLED, other('x'), other('y')], replacement: null }, [['choose', 'x,y']]],
-    ['failed', { model: INSTALLED, ipc: [new Error('Locked.')] }, ['confirm Remove Alpha and free about 0 MB? Saved summaries and chats stay available, and no main model will be set.', ['removeSummaryModel', { modelId: 'a', replacementModelId: null }], 'toast error: Locked.', REFRESH[0]]],
+    ['failed', { model: INSTALLED, ipc: [new Error('Locked.')] }, ['confirm Remove Alpha and free about 0 MB? Saved summaries and chats stay available, and no main model will be set.', ['removeSummaryModel', { modelId: 'a', replacementModelId: null }], 'toast error: Alpha was not removed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
   ]) {
     assert.deepEqual((await click('Remove model', options)).calls, expected, name);
   }

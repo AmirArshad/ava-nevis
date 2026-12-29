@@ -582,7 +582,7 @@ test('buildOnboardingAddonsStepView enforces independent Linux Speakrs vs Summar
         },
         summary: {
           status: 'notConfigured',
-          availability: { supported: false, reason: 'Summaries & Chat requires NVIDIA driver 580.65.06 or newer for CUDA 13.' },
+          availability: { supported: false, reason: 'NVIDIA driver 550.54.14 is too old for CUDA 13. Install driver 580.65.06 or newer.' },
         },
       },
       summaryLibrary: SAMPLE_SUMMARY_LIBRARY,
@@ -594,7 +594,7 @@ test('buildOnboardingAddonsStepView enforces independent Linux Speakrs vs Summar
   assert.equal(linuxDriver550.summary.isEligible, false);
   assert.equal(linuxDriver550.summary.showSetupButton, false);
   assert.equal(linuxDriver550.summary.showModelPicker, false);
-  assert.match(linuxDriver550.summary.requirementText, /580\.65\.06|CUDA 13/i);
+  assert.match(linuxDriver550.summary.requirementText, /^The NVIDIA driver is too old\. Update it/);
   assert.doesNotMatch(linuxDriver550.summary.requirementText, /cpu fallback|cloud/i);
 
   // CPU-only Windows -> both read-only with NO setup buttons, no CPU/cloud alternatives
@@ -1507,7 +1507,9 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
       hideAiAddonProgressSoon() {},
       clearDownloadsIndicatorEntry: (id) => cleared.push(id),
       ensureDownloadsIndicatorError: (id, message, modelId) => pinned.push([id, message, modelId]),
+      resolveDownloadsIndicatorModelLabel: () => 'Qwen3.5 9B',
       window: {
+        aiAddonErrorHelpers: require('../../src/renderer/ai-addon-error-helpers'),
         electronAPI: {
           setupSummaryModel: async () => ({
             features: { diarization: { status: 'notConfigured' }, summary: { status: modelStatus, modelId: 'qwen35-9b-q4' } },
@@ -1521,17 +1523,18 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
         },
       },
     });
-    vm.runInContext(['requireAiAddonSetupSuccess', 'startOnboardingSummarySetup']
+    vm.runInContext(['requireAiAddonSetupSuccess', 'describeAiAddonFailure', 'startOnboardingSummarySetup']
       .map((name) => extractTopLevelFunctionSource(appSource, name)).join('\n'), context);
     await context.startOnboardingSummarySetup();
     return { pinned, cleared, progress };
   };
 
-  const message = 'The model download did not match its checksum.';
+  const message = 'Download failed: could not verify the file. Try again.';
   const failed = await run({ state: 'error', modelId: 'qwen35-9b-q4', message }, 'notConfigured');
   assert.deepEqual(failed.pinned, [['summary', message, 'qwen35-9b-q4']]);
   assert.equal(failed.progress.error, true);
-  assert.equal(failed.progress.message, message);
+  assert.deepEqual([failed.progress.message, failed.progress.details],
+    ['Qwen3.5 9B was not set up. The downloaded files did not pass a check, so they were not used. Try again.', message]);
 
   const cancelled = await run({ state: 'cancelled', modelId: 'qwen35-9b-q4', message: 'Setup was cancelled.' }, 'notConfigured');
   assert.deepEqual(cancelled.pinned, []);

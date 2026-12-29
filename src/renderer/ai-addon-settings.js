@@ -52,6 +52,7 @@ function renderAiAddonProgress(feature) {
     el.setAttribute?.('aria-busy', state.active && !state.cancelling ? 'true' : 'false');
     bar.style.width = `${Math.max(0, Math.min(100, state.percent || 0))}%`;
     textEl.textContent = state.cancelling ? 'Cancelling and removing partial files…' : (state.message || 'Starting…');
+    setErrorDetailsAfter(textEl, state.error ? state.details : '');
     if (cancelEl) {
       cancelEl.style.display = showCancel ? 'inline-flex' : 'none';
       cancelEl.disabled = Boolean(state.cancelling);
@@ -131,6 +132,18 @@ function hideAiAddonProgressSoon(feature, delayMs = 2500) {
   }, delayMs);
 }
 
+/** What the page shows about a failed action: `{ message, details }`. Without a model name it is about the feature. */
+function describeAiAddonFailure(feature, action, error, name = '') {
+  const { message, details } = window.aiAddonErrorHelpers.describeAddonError(error, { feature, action, name });
+  return { message, details };
+}
+
+/** Says that a check, a removal or another action of an add-on did not work. Main keeps no trace of a refusal. A cancelled one says nothing. */
+function reportAiAddonFailure(feature, action, error, name = '') {
+  const { message, details, isCancelled } = window.aiAddonErrorHelpers.describeAddonError(error, { feature, action, name });
+  if (!isCancelled) showAppToast(message, 'error', undefined, { details });
+}
+
 function handleAiAddonProgress(progress) {
   if (!progress || (progress.feature !== 'summary' && progress.feature !== 'diarization')) {
     return;
@@ -173,6 +186,7 @@ function handleAiAddonProgress(progress) {
       cancelling: false,
       percent: terminalPercent,
       message: progress.message || '',
+      ...(isError ? describeAiAddonFailure(progress.feature, progress.operation === 'validate' ? 'validate' : 'setup', progress, resolveDownloadsIndicatorModelLabel(progress.modelId)) : {}),
       modelId: progress.modelId || aiAddonDownloadState[progress.feature].modelId || null,
     });
     if (isError) {
@@ -635,6 +649,7 @@ function updateAiAddonSettings(status) {
       }
       statusText.textContent = statusMessage;
       statusText.hidden = !statusMessage;
+      setErrorDetailsAfter(statusText, statusMessage ? describeFeatureReason(diarization, 'diarization').details : '');
     }
     if (aiAddonDownloadState.diarization.error && diarization.status === 'ready') {
       clearAiAddonProgressHideTimer('diarization');
@@ -697,6 +712,7 @@ function updateAiAddonSettings(status) {
     const statusText = document.getElementById('summary-status-text');
     if (statusText) {
       statusText.textContent = getSummarySetupMessage(summary);
+      setErrorDetailsAfter(statusText, summary.status === 'ready' ? '' : describeFeatureReason(summary, 'summary').details);
     }
     const summaryErrorModelId = aiAddonDownloadState.summary.modelId;
     const summaryErrorNowReady = aiAddonDownloadState.summary.error && (
@@ -764,6 +780,9 @@ async function cancelAiAddonSetup(feature, requestCancel) {
   let canceled = false;
   try {
     canceled = Boolean((await requestCancel())?.canceled);
+  } catch (error) {
+    addLog(`Could not cancel the setup: ${window.errorMessageHelpers.rawErrorText(error)}`, 'error');
+    showAppToast(SETUP_CANCEL_FAILED, 'error', undefined, { details: window.errorMessageHelpers.rawErrorText(error) });
   } finally {
     const state = aiAddonDownloadState[feature];
     if (!canceled && state?.cancelling && !state.terminal) {
@@ -771,6 +790,23 @@ async function cancelAiAddonSetup(feature, requestCancel) {
     }
   }
   return canceled;
+}
+
+/** The add-ons could not be read at all: a sentence, its details and Retry stand above the cards. */
+function showAiAddonCheckFailure(error) {
+  const retryRow = document.getElementById('ai-addon-retry-row');
+  if (!retryRow) return;
+  retryRow.hidden = !error;
+  let text = retryRow.querySelector('.ai-addon-check-error');
+  if (!text && !error) return;
+  if (!text) {
+    text = document.createElement('p');
+    text.className = 'ai-addon-check-error';
+    text.setAttribute('role', 'alert');
+    retryRow.prepend(text);
+  }
+  text.textContent = error ? 'The AI add-ons could not be checked. Select Retry.' : '';
+  setErrorDetailsAfter(text, error ? window.errorMessageHelpers.rawErrorText(error) : '');
 }
 
 async function refreshAiAddonSettings() {
@@ -797,10 +833,7 @@ async function refreshAiAddonSettings() {
       if (typeof refreshOpenMeetingDiarizationBanner === 'function') {
         refreshOpenMeetingDiarizationBanner();
       }
-      const retryRow = document.getElementById('ai-addon-retry-row');
-      if (retryRow) {
-        retryRow.hidden = true;
-      }
+      showAiAddonCheckFailure(null);
       return status;
     } catch (error) {
       if (generation !== summaryDeviceCheckGeneration) return null;
@@ -809,10 +842,7 @@ async function refreshAiAddonSettings() {
       addLog(`Failed to check AI add-ons: ${error.message}`, 'error');
       setStatusBadge(document.getElementById('ai-addons-status-badge'), 'error');
       updateHomeAiAddonCTA(null);
-      const retryRow = document.getElementById('ai-addon-retry-row');
-      if (retryRow) {
-        retryRow.hidden = false;
-      }
+      showAiAddonCheckFailure(error);
       return null;
     } finally {
       if (generation === summaryDeviceCheckGeneration && !isReplaced()) aiAddonStatusRefreshPromise = null;
@@ -892,7 +922,7 @@ async function refreshHomeAiAddonPrompt() {
   }
 }
 
-async function withAiAddonAction(button, label, action) {
+async function withAiAddonAction(feature, operation, button, label, action) {
   setAiAddonControlsDisabled(true);
   setButtonBusy(button, true, label);
   let latestStatus = null;
@@ -906,6 +936,7 @@ async function withAiAddonAction(button, label, action) {
     console.error('AI add-on action failed:', error);
     addLog(`AI add-on action failed: ${error.message}`, 'error');
     appendAiAddonLog(`ERROR: ${error.message}`);
+    if (!isSetupCancelError(error)) reportAiAddonFailure(feature, operation, error);
     latestStatus = await refreshAiAddonSettings();
   } finally {
     setButtonBusy(button, false);
@@ -988,7 +1019,7 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
         error: true,
         cancelling: false,
         percent: 100,
-        message,
+        ...describeAiAddonFailure(feature, 'setup', error),
       });
       clearAiAddonProgressHideTimer(feature);
     }
@@ -1103,12 +1134,7 @@ function setupAiAddonSettingsListeners() {
   }
 
   async function cancelDiarizationSetup() {
-    try {
-      await cancelAiAddonSetup('diarization', () => window.electronAPI.cancelDiarizationSetup());
-    } catch (error) {
-      addLog(`Failed to cancel Speaker Identification setup: ${error.message}`, 'error');
-      appendAiAddonLog(`ERROR: ${error.message}`);
-    }
+    await cancelAiAddonSetup('diarization', () => window.electronAPI.cancelDiarizationSetup());
   }
 
   if (setupDiarizationBtn) {
@@ -1130,7 +1156,7 @@ function setupAiAddonSettingsListeners() {
       if (!canRunControlAction('diarization', 'validate')) {
         return;
       }
-      withAiAddonAction(validateDiarizationBtn, 'Validating…', async () => {
+      withAiAddonAction('diarization', 'validate', validateDiarizationBtn, 'Validating…', async () => {
         const status = await window.electronAPI.validateDiarizationSetup();
         addLog('Speaker Identification validation complete.');
         return status;
@@ -1146,7 +1172,7 @@ function setupAiAddonSettingsListeners() {
       if (!confirm(getDiarizationRemoveConfirmMessage())) {
         return;
       }
-      withAiAddonAction(removeDiarizationBtn, 'Removing…', async () => {
+      withAiAddonAction('diarization', 'remove', removeDiarizationBtn, 'Removing…', async () => {
         const status = await window.electronAPI.removeDiarizationSetup();
         addLog('Speaker Identification setup removed.');
         return status;
@@ -1171,12 +1197,7 @@ function setupAiAddonSettingsListeners() {
 
   if (cancelSummaryBtn) {
     cancelSummaryBtn.addEventListener('click', async () => {
-      try {
-        await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
-      } catch (error) {
-        addLog(`Failed to cancel Summaries & Chat setup: ${error.message}`, 'error');
-        appendAiAddonLog(`ERROR: ${error.message}`);
-      }
+      await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
     });
   }
 
@@ -1185,7 +1206,7 @@ function setupAiAddonSettingsListeners() {
       if (!canRunControlAction('summary', 'validate')) {
         return;
       }
-      withAiAddonAction(validateSummaryBtn, 'Validating…', async () => {
+      withAiAddonAction('summary', 'validate', validateSummaryBtn, 'Validating…', async () => {
         const status = await window.electronAPI.validateSummaryModel({});
         addLog('Summary model validation complete.');
         return status;
@@ -1201,7 +1222,7 @@ function setupAiAddonSettingsListeners() {
       if (!confirm('Disable and remove the Summaries & Chat model from this device? Summaries and Chat will stay off until you enable them again. Your recordings and transcripts are not affected.')) {
         return;
       }
-      withAiAddonAction(removeSummaryBtn, 'Removing…', async () => {
+      withAiAddonAction('summary', 'remove', removeSummaryBtn, 'Removing…', async () => {
         const removedModelId = aiAddonStatusSnapshot?.features?.summary?.modelId || null;
         const status = await window.electronAPI.removeSummaryModel({});
         clearResolvedDownloadFailures('summary', removedModelId);

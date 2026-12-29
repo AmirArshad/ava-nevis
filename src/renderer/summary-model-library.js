@@ -225,11 +225,7 @@ function createSummaryCardCancelButton() {
   cancel.className = 'btn btn-small btn-secondary summary-library-cancel-btn';
   cancel.textContent = 'Cancel setup';
   cancel.addEventListener('click', async () => {
-    try {
-      await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
-    } catch (error) {
-      showAppToast(error.message || 'Could not cancel setup.', 'error');
-    }
+    await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
   });
   return cancel;
 }
@@ -268,6 +264,7 @@ function createSummaryCardProgressBox(progress, modelName = '') {
   progressText.textContent = formatSummaryCardProgressText(progress);
   box.appendChild(barWrap);
   box.appendChild(progressText);
+  setErrorDetailsAfter(progressText, progress?.error ? progress.details : '');
   return box;
 }
 
@@ -334,6 +331,7 @@ function updateSummaryModelLibraryProgressInPlace(library) {
       const progressText = progressBox.querySelector('.progress-text');
       if (progressText) {
         progressText.textContent = formatSummaryCardProgressText(progress);
+        setErrorDetailsAfter(progressText, progress.error ? progress.details : '');
       }
     } else if (progressBox) {
       progressBox.hidden = true;
@@ -529,7 +527,7 @@ function renderSummaryModelLibrary(library) {
       updateHomeAiAddonCTA(status);
     } catch (error) {
       if (generation === summaryDeviceCheckGeneration) {
-        showAppToast(error.message || 'Couldn’t check this device. Try again.', 'error');
+        showAppToast('This device could not be checked. Try again.', 'error', undefined, { details: window.errorMessageHelpers.rawErrorText(error) });
       }
     } finally {
       summaryDeviceCheckPending = false;
@@ -743,8 +741,20 @@ function createSummaryModelStorageLine(model, { installed, isRestricted, removal
   return storageP;
 }
 
+/** What a text of main about a model says in plain words: `{ known, message, details }`. */
+function describeSummaryModelReason(model, reason, action = '') {
+  return window.aiAddonErrorHelpers.describeAddonError(reason, { feature: 'summary', name: model.modelName, action });
+}
+
+/** The reason of a fit. Only what main says about the GPU and its software is technical, the rest is plain. */
+function describeSummaryFitReason(model, fit) {
+  if (!fit?.reason || !['runtime_needed', 'unavailable'].includes(fit.status)) return fit?.reason || '';
+  const view = describeSummaryModelReason(model, fit.reason);
+  return view.known ? view.message : `${model.modelName} cannot run on this computer at the moment.`;
+}
+
 /** What the last "Check this device" measured for a model. */
-function createSummaryDeviceCheckLine(checked, activeStorageFit) {
+function createSummaryDeviceCheckLine(model, checked, activeStorageFit) {
   const fit = checked.fit || {};
   const storageFit = activeStorageFit || {};
   const measuredDisk = (value) => value == null ? 'unknown' : formatBytes(value);
@@ -766,12 +776,12 @@ function createSummaryDeviceCheckLine(checked, activeStorageFit) {
   const deviceDetailsEl = document.createElement('p');
   deviceDetailsEl.className = 'setting-description summary-library-model-device';
   const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
-  deviceDetailsEl.textContent = ['Last device check', fitLabel, memory, system, storage, fit.reason, storageFit.reason].filter(Boolean).join(' · ');
+  deviceDetailsEl.textContent = ['Last device check', fitLabel, memory, system, storage, describeSummaryFitReason(model, fit), storageFit.reason].filter(Boolean).join(' · ');
   return deviceDetailsEl;
 }
 
 /** Storage, memory and setup problems. Returns whether the memory note is shown. */
-function appendSummaryModelProblems(card, model, { installed, isRestricted, removalIncomplete, checked, activeStorageFit }) {
+function appendSummaryModelProblems(card, model, { installed, isRestricted, removalIncomplete, checked, activeStorageFit, setupFailed }) {
   if (!isRestricted && model.storageFit?.blocked && model.storageFit.reason && model.storageFit.reason !== activeStorageFit?.reason) {
     const storageNote = document.createElement('p');
     storageNote.className = 'setting-description summary-library-card-error';
@@ -795,20 +805,23 @@ function appendSummaryModelProblems(card, model, { installed, isRestricted, remo
       : null;
     const fitP = document.createElement('p');
     fitP.className = 'setting-description summary-library-model-fit';
-    fitP.textContent = [model.fit.reason, deviceMemoryNote].filter(Boolean).join(' ');
+    fitP.textContent = [describeSummaryFitReason(model, model.fit), deviceMemoryNote].filter(Boolean).join(' ');
     card.appendChild(fitP);
   }
 
   const showError = Boolean(
     model.error
+    && !setupFailed // The set-up that just failed says it on its own line.
     && !(removalIncomplete && /removal is incomplete/i.test(model.error))
     && model.error !== model.fit?.reason,
   );
   if (showError) {
     const errorP = document.createElement('p');
     errorP.className = 'setting-description summary-library-card-error';
-    errorP.textContent = model.error;
+    const { message, details } = describeSummaryModelReason(model, model.error, installed ? '' : 'setup');
+    errorP.textContent = message;
     card.appendChild(errorP);
+    setErrorDetailsAfter(errorP, details);
   }
   return showFitNote;
 }
@@ -834,10 +847,10 @@ function appendSummaryModelRepairNote(card, model, { installed, removalIncomplet
   const repairUnavailableNote = repairBlockedReason
     && repairBlockedReason !== model.error
     && (!showFitNote || repairBlockedReason !== model.fit?.reason)
-    ? `Repair unavailable: ${repairBlockedReason}`
+    ? `Repair unavailable: ${describeSummaryFitReason(model, { ...(model.repairFit || model.fit), reason: repairBlockedReason })}`
     : null;
   const repairNoteParts = [
-    model.repairMessage && model.repairMessage !== model.error ? model.repairMessage : null,
+    model.repairMessage && model.repairMessage !== model.error ? describeSummaryModelReason(model, model.repairMessage).message : null,
     repairUnavailableNote,
   ].filter(Boolean);
   const showRepairNote = Boolean(
@@ -869,7 +882,7 @@ function createSummaryModelActions(model, {
   }
   // A failed setup stays visible (`active` with `error`), but nothing runs any more.
   const isSetupRunning = () => Boolean(aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.error);
-  const addAction = (label, action, disabled = false, variant = 'secondary') => {
+  const addAction = (label, action, disabled = false, variant = 'secondary', operation = 'update') => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `btn btn-small btn-${variant}${variant === 'danger' ? ' summary-library-remove-btn' : ''}`;
@@ -889,7 +902,7 @@ function createSummaryModelActions(model, {
         await refreshAiAddonSettings();
         await refreshChatEligibility();
       }
-      catch (error) { showAppToast(error.message || 'Could not update the model.', 'error'); await refreshAiAddonSettings(); }
+      catch (error) { reportAiAddonFailure('summary', operation, error, model.modelName); await refreshAiAddonSettings(); }
       finally {
         button.disabled = (button.dataset?.baseDisabled === 'true') || isSetupRunning();
         if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {
@@ -965,13 +978,12 @@ function createSummaryModelActions(model, {
           cancelling: false,
           percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
           modelId: model.modelId,
-          message,
+          ...(wasCancelled ? { message } : describeAiAddonFailure('summary', 'setup', error, model.modelName)),
         });
         if (wasCancelled) {
           hideAiAddonProgressSoon('summary', 5000);
-          return true;
         }
-        throw new Error(message);
+        // A failure stays on the card, with its details, until the next try.
       }
       return true;
     };
@@ -1043,24 +1055,20 @@ function createSummaryModelActions(model, {
               throw error;
             }
             if (aiAddonDownloadState.summary.active) {
-              const wasCancelled = isSetupCancelError(error);
-              setAiAddonProgressState('summary', {
-                active: true,
-                terminal: true,
-                cancelling: false,
-                percent: wasCancelled ? 0 : Math.max(aiAddonDownloadState.summary.percent || 0, 100),
-                modelId: model.modelId,
-                message: getIpcErrorMessage(error, wasCancelled ? 'Setup check cancelled.' : 'Validation failed.'),
-              });
-              hideAiAddonProgressSoon('summary', 5000);
-              if (wasCancelled) {
+              if (isSetupCancelError(error)) {
+                setAiAddonProgressState('summary', {
+                  active: true, terminal: true, cancelling: false, percent: 0, modelId: model.modelId, message: 'Setup check cancelled.',
+                });
+                hideAiAddonProgressSoon('summary', 5000);
                 return;
               }
+              // Nothing was set up, so the card goes back to the state of the model. A message says why.
+              setAiAddonProgressState('summary', { active: false, terminal: true, cancelling: false, message: '' });
             }
             throw error;
           }
         },
-      }), false, 'secondary');
+      }), false, 'secondary', 'validate');
       if (model.retired
         ? isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild)
         : ((!model.setupComplete && model.status === 'error') || outdatedRuntimeRepair)) {
@@ -1090,7 +1098,7 @@ function createSummaryModelActions(model, {
         clearResolvedDownloadFailures('summary', model.modelId);
       }
       return true;
-    }, false, 'danger');
+    }, false, 'danger', 'remove');
   }
   return actions;
 }
@@ -1186,10 +1194,10 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
 
   const checked = summaryDeviceCheckSnapshot?.get(model.modelId);
   const activeStorageFit = checked ? (model.storageFit || checked.storageFit) : null;
-  const deviceDetailsEl = checked ? createSummaryDeviceCheckLine(checked, activeStorageFit) : null;
+  const deviceDetailsEl = checked ? createSummaryDeviceCheckLine(model, checked, activeStorageFit) : null;
 
   // Actionable warnings, failed checks, progress, and repair guidance stay outside Details.
-  const showFitNote = appendSummaryModelProblems(card, model, { installed, isRestricted, removalIncomplete, checked, activeStorageFit });
+  const showFitNote = appendSummaryModelProblems(card, model, { installed, isRestricted, removalIncomplete, checked, activeStorageFit, setupFailed: Boolean(activeModel && progress.error) });
   const { isStoreBuild, outdatedRuntimeRepair, repairFitBlocked, repairBlockedReason } = resolveSummaryModelRepair(model, { blockedOnlyByLoadedModel, fitBlocked });
   appendSummaryModelRepairNote(card, model, { installed, removalIncomplete, showFitNote, outdatedRuntimeRepair, repairBlockedReason });
   if (retiredNotice?.replacement) {

@@ -77,6 +77,12 @@
     return view.known ? view.message : '';
   }
 
+  /** Why an add-on cannot run on this computer. A reason that nobody knows becomes what the add-on needs. */
+  function describeAddonLimit(feature, reason, needs, isStoreBuild) {
+    const view = aiAddonErrorHelpers.describeAddonError(String(reason), { feature, isStoreBuild });
+    return view.known ? view.message : needs;
+  }
+
   function resolveFormatBytes(fn) {
     return typeof fn === 'function' ? fn : formatters.formatBytes;
   }
@@ -970,12 +976,13 @@
       speakrsEligible = false;
     }
 
+    const diarizationNeeds = 'Requires Apple Silicon or a supported NVIDIA GPU (Turing or newer).';
     let diarizationRequirement = '';
     if (!speakrsEligible) {
       if (cliMissing) {
-        diarizationRequirement = diarization.cliMissingMessage || diarization.error || `Speaker Identification components are missing. ${appRepairHelpers.getAppRepairAdvice()}`;
+        diarizationRequirement = diarization.cliMissingMessage || `Speaker Identification components are missing. ${appRepairHelpers.getAppRepairAdvice()}`;
       } else if (diarization && diarization.availability && diarization.availability.supported === false && diarization.availability.reason) {
-        diarizationRequirement = String(diarization.availability.reason).trim();
+        diarizationRequirement = describeAddonLimit('diarization', diarization.availability.reason, diarizationNeeds, store);
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER)) {
         diarizationRequirement = `Speaker Identification on Linux requires an NVIDIA GPU (Turing or newer) and driver ${LINUX_SPEAKRS_MIN_DRIVER} or newer. No CUDA Toolkit install is required.`;
       } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
@@ -989,9 +996,9 @@
           systemCuda: effectiveSystemCuda,
           availability: diarization && diarization.availability ? diarization.availability : null,
         });
-        diarizationRequirement = (g && g.message) || 'Requires Apple Silicon or a supported NVIDIA GPU (Turing or newer).';
+        diarizationRequirement = (g && g.message) || diarizationNeeds;
       } else {
-        diarizationRequirement = 'Requires Apple Silicon or a supported NVIDIA GPU (Turing or newer).';
+        diarizationRequirement = diarizationNeeds;
       }
     }
 
@@ -1078,10 +1085,11 @@
       && modelOptions.every((m) => m.disabled),
     );
 
+    const summaryNeeds = `Needs an Apple Silicon Mac or a compatible NVIDIA graphics card${store ? ' with CUDA 13 graphics software' : ''}.`;
     let summaryRequirement = '';
     if (!summaryEligible) {
       if (summary && summary.availability && summary.availability.supported === false && summary.availability.reason) {
-        summaryRequirement = String(summary.availability.reason).trim();
+        summaryRequirement = describeAddonLimit('summary', summary.availability.reason, summaryNeeds, store);
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
         summaryRequirement = `On Linux, Summaries & Chat needs an NVIDIA graphics card (Turing or newer) and driver ${LINUX_CUDA13_MIN_DRIVER} or newer.`;
       } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
@@ -1095,9 +1103,9 @@
           systemCuda: effectiveSystemCuda,
           availability: summary && summary.availability ? summary.availability : null,
         });
-        summaryRequirement = (g && g.message) || 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card with CUDA 13 graphics software.';
+        summaryRequirement = (g && g.message) || summaryNeeds;
       } else {
-        summaryRequirement = 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card with CUDA 13 graphics software.';
+        summaryRequirement = summaryNeeds;
       }
     } else if (memoryInsufficient) {
       const firstReason = modelOptions.find((m) => m.disabledReason)?.disabledReason || '';

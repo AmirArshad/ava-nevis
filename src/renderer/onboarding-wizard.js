@@ -339,11 +339,7 @@ async function startOnboardingDiarizationSetup() {
 }
 
 async function cancelOnboardingDiarizationSetup() {
-  try {
-    await cancelAiAddonSetup('diarization', () => window.electronAPI.cancelDiarizationSetup());
-  } catch (error) {
-    addLog(`Failed to cancel Speaker Identification setup: ${error.message}`, 'error');
-  }
+  await cancelAiAddonSetup('diarization', () => window.electronAPI.cancelDiarizationSetup());
 }
 
 async function startOnboardingSummarySetup() {
@@ -386,7 +382,7 @@ async function startOnboardingSummarySetup() {
       cancelling: false,
       modelId,
       percent: wasCancelled ? 0 : 100,
-      message,
+      ...(wasCancelled ? { message } : describeAiAddonFailure('summary', 'setup', error, resolveDownloadsIndicatorModelLabel(modelId))),
     });
     // A failure stays until the next try; its timer could otherwise end that try's progress.
     if (wasCancelled) hideAiAddonProgressSoon('summary', 5000);
@@ -395,11 +391,7 @@ async function startOnboardingSummarySetup() {
 }
 
 async function cancelOnboardingSummarySetup() {
-  try {
-    await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
-  } catch (error) {
-    addLog(`Failed to cancel Summaries & Chat setup: ${error.message}`, 'error');
-  }
+  await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
 }
 
 async function recheckOnboardingSystemCuda() {

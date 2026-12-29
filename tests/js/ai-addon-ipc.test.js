@@ -552,7 +552,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     appSource.slice(appSource.indexOf('function summaryModelHasFiles('), appSource.indexOf('function chooseSummaryReplacement(')),
     ctx,
   );
-  vm.runInContext(appSource.slice(appSource.indexOf('async function refreshAiAddonSettings('), appSource.indexOf('async function refreshHomeAiAddonPrompt(')), ctx);
+  vm.runInContext(appSource.slice(appSource.indexOf('function showAiAddonCheckFailure('), appSource.indexOf('async function refreshHomeAiAddonPrompt(')), ctx);
   vm.runInContext(appSource.slice(appSource.indexOf('function requireAiAddonSetupSuccess('), appSource.indexOf('async function withAiAddonSetupAction(')), ctx);
 
   const library = {

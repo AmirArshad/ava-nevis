@@ -741,6 +741,7 @@ test('a deferred summary response cannot replace the selected meeting facts or t
     'generateSummaryForMeeting',
     'saveMeetingSummaryToFile',
     'updateAiAddonSettings',
+    'showAiAddonCheckFailure',
     'refreshAiAddonSettings',
   ]) {
     vm.runInContext(extractTopLevelFunctionSource(source, name), context);

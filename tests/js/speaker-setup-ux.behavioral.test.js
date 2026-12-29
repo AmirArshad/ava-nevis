@@ -229,6 +229,7 @@ function createSpeakerSetupContext({
   const cancelCalls = [];
   const activatedTabs = [];
   const logs = [];
+  const toasts = [];
   let currentStatus = initialDiarization
     ? { features: { diarization: initialDiarization, summary: { status: 'ready', setupComplete: true } } }
     : {
@@ -312,7 +313,15 @@ function createSpeakerSetupContext({
       confirmCalls.push(msg);
       return confirmResponses.length ? confirmResponses.shift() : true;
     },
+    SETUP_CANCEL_FAILED: 'The setup could not be cancelled and goes on. Try again.',
+    toasts,
+    showAppToast: (message, tone, _action, options) => { toasts.push({ message, tone, ...options }); },
+    resolveDownloadsIndicatorModelLabel: () => '',
+    createErrorDetails: (text) => (text ? Object.assign(makeFakeElement('div'), { textContent: text }) : null),
+    setErrorDetailsAfter: (el, details) => { el.shownDetails = details; },
     window: {
+      errorMessageHelpers: require('../../src/renderer/error-message-helpers'),
+      aiAddonErrorHelpers: require('../../src/renderer/ai-addon-error-helpers'),
       electronAPI: {
         getDistributionMode: async () => (
           getDistributionModeImpl
@@ -367,6 +376,8 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'function hideAiAddonProgressSoon(feature, delayMs = 2500) {'),
     'const aiAddonProgressLogState = { diarization: { lastKey: "", lastPercent: -1, lastAt: 0, errorLogged: false }, summary: { lastKey: "", lastPercent: -1, lastAt: 0, errorLogged: false } };',
     extractBalancedSource(appSource, 'function logAiAddonErrorOnce(feature, message) {'),
+    extractBalancedSource(appSource, 'function describeAiAddonFailure('),
+    extractBalancedSource(appSource, 'function reportAiAddonFailure('),
     extractBalancedSource(appSource, 'function handleAiAddonProgress(progress) {'),
     extractBalancedSource(appSource, 'function renderFootprintRows(container, rows) {'),
     extractBalancedSource(appSource, 'function describeInstalledSize(installed, estimated) {'),
@@ -375,6 +386,7 @@ function createSpeakerSetupContext({
     extractBalancedSource(appSource, 'function applyAiAddonButtonState('),
     extractBalancedSource(appSource, 'function updateAiAddonSettings(status) {'),
     extractBalancedSource(appSource, 'async function cancelAiAddonSetup('),
+    extractBalancedSource(appSource, 'function showAiAddonCheckFailure('),
     extractBalancedSource(appSource, 'async function refreshAiAddonSettings() {'),
     extractBalancedSource(appSource, 'async function refreshHomeAiAddonPrompt() {'),
     extractBalancedSource(appSource, 'async function withAiAddonAction('),
@@ -631,7 +643,7 @@ test('Recording detail renders error recovery CTA and non-labeled setup hint nav
   const errorBanner = container.children[0];
   assert.ok(errorBanner);
   assert.equal(errorBanner.classList.contains('is-error'), true);
-  assert.match(errorBanner.children[0].children[0].textContent, /CoreML failed to initialize/);
+  assert.equal(errorBanner.children[0].children[0].textContent, 'Speaker Identification failed for this recording. The transcript was saved without speaker labels.');
   const errorCta = errorBanner.children[1];
   assert.equal(errorCta.textContent, 'Open Speaker Identification');
 
@@ -708,7 +720,8 @@ test('setupDiarization rejecting with ECONNRESET while manifest stays notConfigu
   const homePrompt = ctx.elements.get('diarization-setup-prompt');
   assert.equal(homePrompt.style.display, 'flex');
   assert.equal(homePrompt.classList.contains('is-error'), true);
-  assert.equal(ctx.elements.get('diarization-setup-prompt-message').textContent, 'ECONNRESET');
+  assert.equal(ctx.elements.get('diarization-setup-prompt-message').textContent, 'Speaker Identification was not set up. The internet connection did not work. Check it, then try again.');
+  assert.equal(ctx.aiAddonDownloadState.diarization.details, 'ECONNRESET');
   assert.equal(ctx.elements.get('home-setup-diarization-btn').textContent, 'Retry setup');
   ctx.clearAiAddonProgressHideTimer('diarization');
 
@@ -920,7 +933,8 @@ test('late cancel refusal preserves a real terminal failure', async () => {
   await cancel;
   assert.equal(ctx.aiAddonDownloadState.diarization.terminal, true);
   assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
-  assert.match(ctx.aiAddonDownloadState.diarization.message, /Driver probe failed/);
+  assert.match(ctx.aiAddonDownloadState.diarization.message, /^Speaker Identification was not set up\. The NVIDIA GPU could not be checked\./);
+  assert.equal(ctx.aiAddonDownloadState.diarization.details, 'Driver probe failed.');
   ctx.clearAiAddonProgressHideTimer('diarization');
 });
 
@@ -987,7 +1001,8 @@ test('rejected speaker cancel preserves a concurrent terminal result', async () 
   await cancel;
   assert.equal(ctx.aiAddonDownloadState.diarization.terminal, true);
   assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
-  assert.equal(ctx.aiAddonDownloadState.diarization.message, 'Validation failed.');
+  assert.match(ctx.aiAddonDownloadState.diarization.message, /^Speaker Identification was not set up\. /);
+  assert.equal(ctx.aiAddonDownloadState.diarization.details, 'Validation failed.');
   resolveSetup({ features: { diarization: { status: 'error', setupComplete: false }, summary: { status: 'ready' } } });
   await setup;
   ctx.clearAiAddonProgressHideTimer('diarization');
@@ -1047,6 +1062,7 @@ function createClockedSetupContext(options = {}) {
 test('setup failure stays visible past 5s for Speaker ID and wizard, and clears on retry, cancel, or ready status', async () => {
   const onboardingHelpers = require('../../src/renderer/onboarding-wizard-step-helpers');
   const failMessage = 'Download failed: could not connect to the download server.';
+  const shownMessage = 'Speaker Identification was not set up. The download server could not be reached. Check your internet connection, then try again.';
   let backendDiarizationStatus = {
     engine: 'speakrs',
     status: 'notConfigured',
@@ -1070,14 +1086,14 @@ test('setup failure stays visible past 5s for Speaker ID and wizard, and clears 
   clock.advance(60000);
   assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
   assert.equal(ctx.elements.get('diarization-progress').style.display, 'block');
-  assert.equal(ctx.elements.get('diarization-progress-text').textContent, failMessage);
+  assert.equal(ctx.elements.get('diarization-progress-text').textContent, shownMessage);
   const wizardAfterCatch = onboardingHelpers.buildOnboardingAddonsStepView({
     aiStatus: ctx.aiAddonStatusSnapshot,
     platform: 'win32',
     hasNvidiaGpu: true,
     diarizationProgress: ctx.aiAddonDownloadState.diarization,
   });
-  assert.equal(wizardAfterCatch.diarization.errorText, failMessage);
+  assert.equal(wizardAfterCatch.diarization.errorText, shownMessage);
 
   // Starting setup again clears the stale failure immediately
   let resolveRetry;
@@ -1101,7 +1117,8 @@ test('setup failure stays visible past 5s for Speaker ID and wizard, and clears 
   clock.advance(60000);
   assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
   assert.equal(ctx.elements.get('diarization-progress').style.display, 'block');
-  assert.equal(ctx.elements.get('diarization-progress-text').textContent, 'Progress failure.');
+  assert.equal(ctx.elements.get('diarization-progress-text').textContent, 'Speaker Identification was not set up. Try again. If it still fails, restart AvaNevis.');
+  assert.equal(ctx.aiAddonDownloadState.diarization.details, 'Progress failure.');
 
   // A later ready status clears the error
   backendDiarizationStatus = { status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'cuda' } };
@@ -1142,7 +1159,8 @@ test('Summaries & Chat setup failure stays visible past 5s and clears on ready s
   clock.advance(60000);
   assert.equal(ctx.aiAddonDownloadState.summary.error, true);
   assert.equal(ctx.aiAddonDownloadState.summary.active, true);
-  assert.equal(ctx.aiAddonDownloadState.summary.message, failMessage);
+  assert.equal(ctx.aiAddonDownloadState.summary.message, 'Summaries & Chat was not set up. The internet connection did not work. Check it, then try again.');
+  assert.equal(ctx.aiAddonDownloadState.summary.details, failMessage);
 
   // Ready status clears the stale failure
   ctx.updateAiAddonSettings({

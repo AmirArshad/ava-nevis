@@ -573,6 +573,7 @@ test('AI status failure renders a single-flight inline retry', async () => {
   context.setStatusBadge = (badge, status) => context.badges.push(status);
   context.updateAiAddonSettings = () => {};
   context.updateHomeAiAddonCTA = () => {};
+  context.showAiAddonCheckFailure = (error) => context.retryHidden.push(!error);
   vm.createContext(context);
   vm.runInContext(`${refreshSrc}\nthis.__refresh = refreshAiAddonSettings;`, context);
   const refresh = vm.runInContext('__refresh', context);

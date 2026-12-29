@@ -14,11 +14,11 @@ test('a failed set-up says what happened and the next step, in the words of the 
     ['Download failed: could not verify the file. Try again.', 'The downloaded files did not pass a check, so they were not used. Try again.'],
     ['Not enough free disk space for the summary model download and setup.', 'There is not enough free space on this computer. Free some space, then try again.'],
     ['Failed to inspect llama.cpp runtime archive: tar exited with code 2.', 'The downloaded files could not be unpacked. Check the free space on this computer, then try again.'],
-    ['Summary runtime file hash mismatch: bin/llama-cli', 'Its files are missing or damaged. Select Repair.'],
+    ['Summary runtime file hash mismatch: bin/llama-cli', 'Its files are missing or damaged. Try again.'],
     ['llama.cpp runtime validation failed.', 'Its files are installed, but the test did not succeed. Restart AvaNevis, then select Check setup.'],
     ['Setup is already running.', 'Other work with a local model is still running. Wait until it has finished, then try again.'],
   ]) {
-    assert.deepEqual(summary({ message: raw }), { message: `Summaries & Chat was not set up. ${expected}`, details: raw, isCancelled: false }, raw);
+    assert.deepEqual(summary({ message: raw }), { known: true, message: `Summaries & Chat was not set up. ${expected}`, details: raw, isCancelled: false }, raw);
   }
   assert.equal(speaker('Speakrs model directory is invalid.', 'validate').message,
     'The check of Speaker Identification did not succeed. Its files are missing or damaged. Select Set up Speaker Identification.');
@@ -29,6 +29,7 @@ test('a failed set-up says what happened and the next step, in the words of the 
 test('an unknown error gets a general sentence, and its text without the home folder is kept for Details', () => {
   const raw = "Error invoking remote method 'setup-diarization': Error: TypeError: x of undefined at /home/some.user/app/main.js:3";
   assert.deepEqual(speaker(new Error(raw)), {
+    known: false,
     message: 'Speaker Identification was not set up. Try again. If it still fails, restart AvaNevis.',
     details: 'x of undefined at ~/app/main.js:3', isCancelled: false,
   });
@@ -43,7 +44,8 @@ test('CUDA 13 is a step only where a person installs it', () => {
 
 test('a status stands alone and names its feature, and without an error there is nothing to say', () => {
   assert.equal(speaker('Speakrs model directory is invalid.', '').message, 'Speaker Identification files are missing or damaged. Select Set up Speaker Identification.');
-  assert.deepEqual(summary('', ''), { message: '', details: '', isCancelled: false });
+  assert.deepEqual(summary('', ''), { known: false, message: '', details: '', isCancelled: false });
+  assert.equal(summary('Summary model cache is missing.', '', { name: 'Gemma 4 12B' }).message, 'Gemma 4 12B files are missing or damaged. Select Repair.');
   // A stored text of an earlier version is read the same way.
   assert.match(summary('This Summaries & Chat install uses the older CUDA 12 runtime and must be repaired.', '').message, /^Summaries & Chat uses files of an earlier AvaNevis version .* Select Repair\.$/);
 });

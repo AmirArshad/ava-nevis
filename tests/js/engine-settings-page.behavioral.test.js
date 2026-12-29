@@ -367,7 +367,7 @@ test('an add-on status read from before a removal does not replace the one after
   muteAddonViews(page);
   const older = page.refreshAiAddonSettings();
   await settled();
-  const removal = page.withAiAddonAction(document.createElement('button'), 'Removing…', async () => ({}));
+  const removal = page.withAiAddonAction('diarization', 'remove', document.createElement('button'), 'Removing…', async () => ({}));
   await settled();
   assert.equal(reads.length, 2);
   reads[1].resolve({ tag: 'removed' });
@@ -389,7 +389,7 @@ test('an add-on status that Home read before a removal does not replace the one 
     page.updateHomeAiAddonCTA = (status) => { badges.push(status?.tag || null); };
     const home = page.refreshHomeAiAddonPrompt();
     await settled();
-    const removal = page.withAiAddonAction(document.createElement('button'), 'Removing…', async () => ({ tag: 'removed' }));
+    const removal = page.withAiAddonAction('diarization', 'remove', document.createElement('button'), 'Removing…', async () => ({ tag: 'removed' }));
     await settled();
     // Home answers first, while the newer read still runs, or last.
     const [homeRead, newer] = reads;

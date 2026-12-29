@@ -886,6 +886,8 @@ function renderMeetingDiarizationStatus(meeting, container) {
     hint.textContent = guidance.recoveryHint;
     copy.appendChild(hint);
   }
+  const details = createErrorDetails(guidance.details || '');
+  if (details) copy.appendChild(details);
 
   if (Array.isArray(guidance.links) && guidance.links.length > 0 && typeof renderOfficialGuidanceLinks === 'function') {
     const linksWrap = document.createElement('div');
