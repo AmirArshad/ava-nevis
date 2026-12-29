@@ -27,7 +27,8 @@ const tools = {
     window.addEventListener('resize', () => { heard = true; }, { once: true });
     await input('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await until(() => heard && window.innerWidth === width, `a window of ${width}`);
-    await pause(60);
+    // The new size can also make the page scroll, and that is told one picture later.
+    await nextPictures();
   },
   /** As on a touch screen, where "⋯" stands in each row. */
   touchScreen: async function touchScreen() {

@@ -39,6 +39,8 @@ async function runJourney(name, journey) {
     height: journey.size?.[1] || 900,
     webPreferences: {
       backgroundThrottling: false, offscreen: true, contextIsolation: false, sandbox: false,
+      // Its own storage: a log that one journey opens must not be open in the next page that starts.
+      partition: name,
       preload: path.join(__dirname, 'recording-view-preload.js'),
     },
   });

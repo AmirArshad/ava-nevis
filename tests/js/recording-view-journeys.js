@@ -13,6 +13,8 @@ const tools = {
     }
   },
   pause: function pause(ms) { return new Promise((resolve) => { setTimeout(resolve, ms); }); },
+  /** The browser tells of a scroll or a new size with its next picture, however long that takes on a busy computer. */
+  nextPictures: function nextPictures() { return new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }); },
   startPage: async function startPage() {
     // Later than the page's own listeners, so that the player already shows the sound when this says it is there.
     const audio = document.getElementById('audio-player');
@@ -22,7 +24,7 @@ const tools = {
     await until(() => document.querySelectorAll('.meeting-item').length > 0, 'the list');
     await until(() => !isInitializing, 'the end of the start');
     // What the browser still has to tell about the new window, such as its size, closes an open menu.
-    await new Promise((resolve) => { requestAnimationFrame(() => requestAnimationFrame(resolve)); });
+    await nextPictures();
   },
   /** As a person does it: the button of the rail takes the focus and is pressed. */
   goTo: async function goTo(tab) {

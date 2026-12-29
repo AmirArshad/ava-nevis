@@ -38,7 +38,7 @@ const tools = {
   openByKey: async function openByKey(button) {
     button.focus();
     // The page scrolls to it first, and a scroll closes what is open.
-    await pause(60);
+    await nextPictures();
     await realKey('Enter');
     await pause(60);
   },
