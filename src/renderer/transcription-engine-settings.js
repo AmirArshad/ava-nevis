@@ -145,17 +145,23 @@ function renderTranscriptionEngineSettings() {
     ? parakeetEngineStatus.availableAdapters
     : (parakeetEngineStatus === null ? previousAdapters : []);
   if (adapterRow && adapterSelect) {
-    if (availableAdapters.length > 1) {
+    const chosenAdapterId = transcriptionEnginePreferences?.parakeet?.adapterId
+      || parakeetEngineStatus?.adapterId;
+    // Only a check that answered "no card" hides the NVIDIA choice. A chosen one stays, so it can be left.
+    const gpu = typeof lastGpuCheckInfo !== 'undefined' ? lastGpuCheckInfo : null;
+    const noNvidiaCard = gpu?.hasGPU === false && !gpu.probeError;
+    const shownAdapters = availableAdapters.filter((item) => !noNvidiaCard
+      || item.device !== 'cuda'
+      || item.adapterId === chosenAdapterId);
+    if (shownAdapters.length > 1) {
       adapterRow.hidden = false;
-      const activeAdapterId = transcriptionEnginePreferences?.parakeet?.adapterId
-        || parakeetEngineStatus?.adapterId
-        || availableAdapters[0].adapterId;
-      const signature = availableAdapters
+      const activeAdapterId = chosenAdapterId || shownAdapters[0].adapterId;
+      const signature = shownAdapters
         .map((item) => `${item.adapterId}:${item.device || ''}:${Number.isFinite(item.downloadBytes) ? item.downloadBytes : ''}`)
         .join('|');
       if (adapterSelect.dataset.adapterSignature !== signature) {
         const fragment = document.createDocumentFragment();
-        for (const item of availableAdapters) {
+        for (const item of shownAdapters) {
           const option = document.createElement('option');
           option.value = item.adapterId;
           option.dataset.device = item.device || '';
@@ -170,8 +176,8 @@ function renderTranscriptionEngineSettings() {
       adapterSelect.value = activeAdapterId;
       adapterSelect.disabled = isParakeetActionBlocked() || parakeetEngineStatus === null;
       if (adapterHint) {
-        const activeAdapter = availableAdapters.find((item) => item.adapterId === activeAdapterId)
-          || availableAdapters[0];
+        const activeAdapter = shownAdapters.find((item) => item.adapterId === activeAdapterId)
+          || shownAdapters[0];
         if (activeAdapter) {
           adapterHint.textContent = activeAdapter.device === 'cpu' ? 'INT8 · No NVIDIA GPU required' : 'FP32';
           adapterHint.hidden = false;

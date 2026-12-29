@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
 const TOPICS = ['renderDirectGpuSettingsGuidance', 'renderStoreGpuStatusPanel', 'syncActivityPacingState', 'renderActivityList',
-  'updateHomeAiAddonCTA', 'renderChatOnboardingAndComposer', 'refreshCurrentMeetingEmptySummaryPlaceholder', 'updateAiAddonSettings', 'renderCudaMigrationCard'];
+  'updateHomeAiAddonCTA', 'renderTranscriptionEngineSettings', 'renderChatOnboardingAndComposer', 'refreshCurrentMeetingEmptySummaryPlaceholder', 'updateAiAddonSettings', 'renderCudaMigrationCard'];
 
 /** The GPU settings of a page. An Error in `answers` rejects that call; `calls` holds each question and each view that is told. */
 function open(answers, { isStoreBuild = false, missing, quiet = true } = {}) {
@@ -120,7 +120,7 @@ test('after a check every view that depends on the GPU is told once, in the same
   const state = { cudaInfo: { installed: true } };
   const told = (arch) => ['getArch',
     ['renderDirectGpuSettingsGuidance', { platform: 'linux', arch, gpuInfo, cudaInfo: state.cudaInfo, systemCuda: null, isStoreBuild: false }],
-    ['syncActivityPacingState', [{ meetingId: '1' }]], ['renderActivityList'], ['updateHomeAiAddonCTA', status], ['renderChatOnboardingAndComposer'],
+    ['syncActivityPacingState', [{ meetingId: '1' }]], ['renderActivityList'], ['updateHomeAiAddonCTA', status], ['renderTranscriptionEngineSettings'], ['renderChatOnboardingAndComposer'],
     ['refreshCurrentMeetingEmptySummaryPlaceholder'], ['updateAiAddonSettings', status], ['renderCudaMigrationCard']];
   await page.checkGPUStatus();
   assert.deepEqual(calls.splice(0), ['getPlatform', 'getDistributionMode', 'checkGPU', 'checkCUDA', ...told('arm64')]);
@@ -144,7 +144,7 @@ test('after a check every view that depends on the GPU is told once, in the same
 
 test('the Store edition shows its own panel and leaves the rows alone', async () => {
   const systemCuda = { driver: { available: true, gpuName: 'RTX' }, overallStatus: 'ready' };
-  const views = ['getArch', 'syncActivityPacingState', 'renderActivityList', 'updateHomeAiAddonCTA', 'renderChatOnboardingAndComposer', 'refreshCurrentMeetingEmptySummaryPlaceholder', 'renderCudaMigrationCard'];
+  const views = ['getArch', 'syncActivityPacingState', 'renderActivityList', 'updateHomeAiAddonCTA', 'renderTranscriptionEngineSettings', 'renderChatOnboardingAndComposer', 'refreshCurrentMeetingEmptySummaryPlaceholder', 'renderCudaMigrationCard'];
   for (const [name, answers, asked, shown, gpuInfo] of [
     ['with the CUDA check', { checkCUDA: { systemCuda } }, ['checkCUDA'], systemCuda, { hasGPU: true, gpuName: 'RTX' }],
     ['with a second check', { checkCUDA: { installed: false }, recheckSystemCuda: { driver: { available: false } } }, ['checkCUDA', 'recheckSystemCuda'], { driver: { available: false } }, { hasGPU: false, gpuName: null }],

@@ -507,6 +507,9 @@ function refreshGpuDependentViews(ctaState, arch, checkFailed) {
     renderActivityList();
   }
   updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+  if (typeof renderTranscriptionEngineSettings === 'function') {
+    renderTranscriptionEngineSettings();
+  }
   if (typeof renderChatOnboardingAndComposer === 'function') {
     renderChatOnboardingAndComposer();
   }

@@ -572,6 +572,25 @@ test('Parakeet adapter selector uses concise labels, preserves adapter IDs, and 
   assert.equal(adapterHint.hidden, false);
   assert.equal(adapterHint.textContent, 'INT8 · No NVIDIA GPU required');
 
+  // Without an answer, or with a failed check, the NVIDIA choice stays
+  const shownIds = (gpu) => {
+    ctx.lastGpuCheckInfo = gpu;
+    ctx.renderTranscriptionEngineSettings();
+    return adapterRow.hidden ? [] : adapterSelect.options.map((option) => option.value);
+  };
+  const both = adapters.map((item) => item.adapterId);
+  assert.deepEqual(shownIds(null), both);
+  assert.deepEqual(shownIds({ hasGPU: false, probeError: 'timed out' }), both);
+  assert.deepEqual(shownIds({ hasGPU: true }), both);
+  // No card: with the CPU chosen one adapter is left, so the row hides; a later answer brings it back
+  assert.deepEqual(shownIds({ hasGPU: false }), []);
+  assert.equal(adapterHint.hidden, true);
+  assert.deepEqual(shownIds({ hasGPU: true }), both);
+  // The chosen NVIDIA adapter stays, so that the person can leave it
+  ctx.transcriptionEnginePreferences.parakeet = { adapterId: 'parakeet-onnx-win-cuda-v1', device: 'cuda' };
+  assert.deepEqual(shownIds({ hasGPU: false }), both);
+  assert.equal(adapterSelect.value, 'parakeet-onnx-win-cuda-v1');
+
   // Single adapter hides row and hint
   ctx.parakeetEngineStatus = { status: 'ready', device: 'metal', availableAdapters: [{ adapterId: 'parakeet-mlx-darwin-arm64-v1', device: 'metal' }] };
   ctx.renderTranscriptionEngineSettings();
