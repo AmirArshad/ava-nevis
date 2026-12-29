@@ -96,6 +96,8 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     window: {
       historyDetailHelpers,
       recordBannerHelpers,
+      errorMessageHelpers: require('../../src/renderer/error-message-helpers'),
+      transcriptionErrorHelpers: require('../../src/renderer/transcription-error-helpers'),
       electronAPI: {
         getTranscriptionEngineStatus: async () => {
           main.statusChecks += 1;
@@ -123,6 +125,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     parakeetEngineStatus: status,
     parakeetEngineOperation: null,
     parakeetEngineOperationError: '',
+    setErrorDetailsAfter() {},
     parakeetEngineSettingsBusy: false,
     parakeetSetupProgress: null,
     parakeetSetupOperationId: null,
@@ -164,7 +167,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     'getTranscriptionRetryContext',
     'promptParakeetBeforeRecording', 'startRecording', 'validateStartSources', 'createStartAttempt', 'snapshotStartSelection',
     'finishDiscardedStart', 'showRecordingStarted', 'reportStartFailure', 'renderTranscriptionEngineSettings', 'getParakeetSetupActivity',
-    'buildParakeetIpcOptions', 'refreshTranscriptionEngineStatus', 'sendParakeetSetupCancellation',
+    'buildParakeetIpcOptions', 'describeEngineFailure', 'refreshTranscriptionEngineStatus', 'sendParakeetSetupCancellation',
     'handleParakeetSetupProgress', 'confirmParakeetDownload', 'requestParakeetSetup', 'forgetParakeetSetupRun', 'setupParakeetEngine', 'cancelParakeetSetup', 'validateParakeetEngine',
     'removeParakeetEngine', 'isParakeetActionBlocked', 'setDownloadsIndicatorState',
     'handleDownloadsIndicatorParakeetProgress', 'clearResolvedDownloadFailures', 'cancelDownloadFromIndicator',

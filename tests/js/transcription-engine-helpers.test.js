@@ -133,7 +133,7 @@ test('Parakeet settings view covers all documented setup and removal states', ()
   const { buildParakeetSettingsView } = requireHelpers();
   const states = [
     [{ status: 'checking' }, 'checking', []],
-    [{ status: 'unsupported', message: 'Requires Apple Silicon macOS 14 or newer.' }, 'unsupported', []],
+    [{ status: 'unsupported', message: 'Parakeet requires macOS 14 or newer on Apple Silicon.' }, 'unsupported', []],
     [{ status: 'device-unavailable', installed: true }, 'device-unavailable', ['recheck', 'repair', 'remove']],
     [{ status: 'not-installed', downloadBytes: 1234 }, 'not-installed', ['setup']],
     [{ status: 'ready' }, 'ready', ['validate', 'repair', 'remove']],
@@ -151,7 +151,7 @@ test('Parakeet settings view covers all documented setup and removal states', ()
   assert.match(checking.statusText, /Checking Parakeet/);
   assert.equal(checking.activeUnavailable, false);
   const unsupported = buildParakeetSettingsView({ status: states[1][0] });
-  assert.match(unsupported.statusText, /Apple Silicon macOS 14/);
+  assert.match(unsupported.statusText, /needs .*Apple Silicon and macOS 15/);
   const notInstalled = buildParakeetSettingsView({ status: states[3][0] });
   assert.equal(notInstalled.downloadOffered, true);
 });

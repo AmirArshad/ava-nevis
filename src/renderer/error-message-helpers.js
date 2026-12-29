@@ -31,6 +31,35 @@
   /** The `texts` for a full disk, a denied file and a missing file, in the words of the place: `{ full, denied, missing }`. */
   const fileFaultTexts = (sentences) => FILE_FAULTS.map(([pattern, fault]) => [pattern, sentences[fault]]);
 
+  const TRY_LATER = 'Try again later.';
+  /**
+   * What a download or a set-up of any engine or model can run into, as `texts` for describeError. Main writes
+   * these texts in `src/ai-addon/download-helpers.js`.
+   */
+  const DOWNLOAD_FAULT_TEXTS = Object.freeze([
+    [/^Download failed: could not connect /, 'The download server could not be reached. Check your internet connection, then try again.'],
+    [/^Download failed: the connection was interrupted/, 'The internet connection was interrupted during the download. Check your connection, then try again.'],
+    [/^Download failed: the download could not be resumed/, 'The download could not go on from where it stopped. Try again.'],
+    [/^Download failed: the file is larger than expected/, `The download server sent a file of the wrong size, so it was not used. ${TRY_LATER}`],
+    [/^Download failed: (?:.* returned HTTP \d+\.|the server )/, `The download server did not answer as expected. ${TRY_LATER}`],
+    [/^Download failed: (?:the download source does not use HTTPS|.* is not an approved download source)/, 'The download was refused, because it did not come from a source that AvaNevis trusts. Update AvaNevis, then try again.'],
+    [/^Download failed: could not save the file/, 'The downloaded file could not be saved. Check the free space on this computer and close other programs that may use the AvaNevis folder, then try again.'],
+    [/^Download failed: not enough free disk space/, 'There is not enough free space on this computer. Free some space, then try again.'],
+    [/^Not enough (?:free )?disk space (?:for|to) .*Free (\d[\d.]* GB) and retry\.$/, 'There is not enough free space on this computer. Free $1, then try again.'],
+    [/(?:download(?:ed)?\b.*(?:checksum|SHA-256|truncated|did not produce)|did not produce the expected artifact|does not match the pinned size and checksum|could not verify the file)/i, 'The downloaded files did not pass a check, so they were not used. Try again.'],
+    ...fileFaultTexts({
+      full: 'There is not enough free space on this computer. Free some space, then try again.',
+      denied: 'A file that is needed could not be opened or saved. Close other programs that may use it, then try again.',
+      missing: 'A file that is needed was not found. Try again.',
+    }),
+  ]);
+
+  /** What a place shows about a failure: a text is a sentence without details, an object holds both. */
+  function shownError(error) {
+    if (error && typeof error === 'object') return { message: String(error.message || ''), details: String(error.details || '') };
+    return { message: String(error || '').trim(), details: '' };
+  }
+
   // Electron wraps errors from main in its own prefix, which callers may have put mid-sentence.
   function stripIpcErrorPrefix(message) {
     return String(message || '')
@@ -71,8 +100,8 @@
   /**
    * `sentences` maps the codes a place knows to what a person should read and do. `texts` does the same for
    * errors without a code: `[pattern, sentence]`, or only `[pattern]` for a text that is already plain and
-   * stays as it is. `fallback` is the sentence of that place for everything else. `details` is empty when it
-   * would add nothing.
+   * stays as it is. In a sentence, `$1` stands for the first group of the pattern. `fallback` is the sentence of
+   * that place for everything else. `details` is empty when it would add nothing.
    */
   function describeError(error, { sentences = null, texts = [], fallback = '' } = {}) {
     const code = errorCodeOf(error);
@@ -80,7 +109,7 @@
     let sentence = code && sentences && Object.prototype.hasOwnProperty.call(sentences, code) ? sentences[code] : null;
     if (typeof sentence !== 'string') {
       const text = raw ? texts.find(([pattern]) => pattern.test(raw)) : null;
-      sentence = text ? text[1] || raw : null;
+      sentence = text ? (text[1] || raw).replace('$1', () => text[0].exec(raw)[1] || '') : null;
     }
     const known = sentence !== null;
     const message = known ? sentence : (String(fallback || '').trim() || GENERAL_ERROR_SENTENCE);
@@ -88,12 +117,14 @@
   }
 
   return {
+    DOWNLOAD_FAULT_TEXTS,
     GENERAL_ERROR_SENTENCE,
     describeError,
     errorCodeOf,
     fileFaultTexts,
     rawErrorText,
     removePrivatePaths,
+    shownError,
     stripIpcErrorPrefix,
   };
 }));

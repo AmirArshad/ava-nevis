@@ -130,7 +130,8 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
     operationId: 'op-2',
     operation: 'repair',
     phase: 'error',
-    message: 'Checksum verification failed.',
+    code: 'PARAKEET_ARTIFACT_INVALID',
+    message: 'Parakeet files failed the integrity check.',
   }, { now: 5000 });
   view = buildDownloadsIndicatorView(state);
   assert.equal(view.visible, true);
@@ -140,7 +141,8 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
   assert.equal(view.items[0].isError, true);
   assert.equal(view.items[0].canCancel, false);
   assert.equal(view.items[0].label, 'Parakeet v3 (Repair)');
-  assert.equal(view.items[0].detailText, 'Checksum verification failed.');
+  assert.match(view.items[0].detailText, /^Parakeet v3 was not repaired\. .*did not pass a check/);
+  assert.equal(view.items[0].errorDetails, 'Parakeet files failed the integrity check.');
 
   // Completed removes entry
   state = applyParakeetSetupProgress(state, {
@@ -217,7 +219,7 @@ test('AI add-on progress handles diarization and summary phases, repair cancel w
     modelId: 'gemma-4-12b',
     phase: 'error',
     status: 'ready',
-    message: 'Could not verify downloaded runtime archive.',
+    message: 'Download failed: could not verify the file. Try again.',
   }, {
     now: 1300,
     resolveModelLabel: (modelId) => (modelId === 'gemma-4-12b' ? 'Gemma 4 12B' : ''),
@@ -228,7 +230,9 @@ test('AI add-on progress handles diarization and summary phases, repair cancel w
   assert.equal(view.items[0].id, 'diarization');
   assert.equal(view.items[1].id, 'summary');
   assert.equal(view.items[1].isError, true);
-  assert.equal(view.items[1].detailText, 'Could not verify downloaded runtime archive.');
+  assert.equal(view.items[1].detailText, 'Summaries & Chat was not set up. The downloaded files did not pass a check, so they were not used. Try again.');
+  assert.equal(view.items[1].errorDetails, 'Download failed: could not verify the file. Try again.');
+  assert.deepEqual([view.items[0].errorDetails], [''], 'running work has no details');
 
   // Diarization finishes cleanly
   state = applyAiAddonProgress(state, {
@@ -290,7 +294,7 @@ test('beginDownloadAttempt drops the previous failure before the first progress 
 
   // A retry that fails immediately shows its own message.
   state = markDownloadFailed(state, 'diarization', { message: 'Second failure.' });
-  assert.equal(buildDownloadsIndicatorView(state).items[0].detailText, 'Second failure.');
+  assert.equal(buildDownloadsIndicatorView(state).items[0].errorDetails, 'Second failure.');
 
   // It never removes a running download.
   const running = applyAiAddonProgress(state, { feature: 'diarization', phase: 'downloading' });
@@ -559,6 +563,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     return '';
   }
 
+  const shownDetails = [];
   let focused = null;
   function makeEl(tag, id = '') {
     const classes = new Set();
@@ -730,6 +735,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     downloadsIndicatorState: downloadsHelpers.createDownloadsIndicatorState(),
     downloadsIndicatorPopoverOpen: false,
     downloadsIndicatorCustomCancelHandlers: new Map(),
+    setErrorDetailsAfter: (el, details) => { shownDetails.push(details); },
     parakeetEngineSettingsBusy: false,
     parakeetEngineOperation: null,
     parakeetSetupOperationId: null,
@@ -926,7 +932,8 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
   context.beginDownloadsIndicatorAttempt('summary', 'a');
   assert.equal(container.hidden, true);
   context.ensureDownloadsIndicatorError('summary', 'Second failure.', 'a');
-  assert.equal(listEl.children[0].querySelector('.downloads-item-detail').textContent, 'Second failure.');
+  assert.match(listEl.children[0].querySelector('.downloads-item-detail').textContent, /^Summaries & Chat was not set up\. /);
+  assert.equal(shownDetails.at(-1), 'Second failure.');
   context.clearResolvedDownloadFailures('summary', 'a');
   assert.equal(container.hidden, true);
 
@@ -1305,6 +1312,7 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
     downloadsIndicatorState: downloadsHelpers.createDownloadsIndicatorState(),
     downloadsIndicatorPopoverOpen: false,
     downloadsIndicatorCustomCancelHandlers: new Map(),
+    setErrorDetailsAfter() {},
     parakeetEngineSettingsBusy: false,
     parakeetEngineOperation: null,
     parakeetSetupOperationId: null,
@@ -1516,29 +1524,22 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
   assert.deepEqual(cancelCalls, [{ engine: 'qwen3-asr', operationId: 'qwen-reloaded-77' }]);
 });
 
-test('failed download detail drops a repeated "Download failed:" prefix without eating the message', () => {
-  const detailFor = (message) => {
+test('a failed row says in plain words what happened, and keeps the text of main for Details', () => {
+  const rowFor = (message) => {
     const state = applyAiAddonProgress(createDownloadsIndicatorState(), {
       feature: 'diarization',
       phase: 'error',
       status: 'error',
       message,
     });
-    return buildDownloadsIndicatorView(state).items[0].detailText;
+    const { detailText, errorDetails } = buildDownloadsIndicatorView(state).items[0];
+    return [detailText, errorDetails];
   };
 
-  assert.equal(
-    detailFor('Download failed: could not connect to the download server. Check your connection and try again.'),
-    'Could not connect to the download server. Check your connection and try again.',
-  );
-  assert.equal(
-    detailFor('Download failed: the connection was interrupted. Check your connection and try again.'),
-    'The connection was interrupted. Check your connection and try again.',
-  );
-  assert.equal(detailFor('Download failed: could not connect: ECONNRESET'), 'could not connect: ECONNRESET', 'a technical message stays as it is');
-  assert.equal(detailFor('download failed: network timed out.'), 'network timed out.');
-  assert.equal(detailFor('Download failed'), 'Download failed');
-  assert.equal(detailFor('Download failed.'), 'Download failed.');
-  assert.equal(detailFor('Download failed:   '), 'Download failed:');
-  assert.equal(detailFor('Checksum verification failed.'), 'Checksum verification failed.');
+  const noServer = 'Download failed: could not connect to the download server. Check your connection and try again.';
+  assert.deepEqual(rowFor(noServer),
+    ['Speaker Identification was not set up. The download server could not be reached. Check your internet connection, then try again.', noServer]);
+  const unknown = 'Speaker Identification was not set up. Try again. If it still fails, restart AvaNevis.';
+  assert.deepEqual(rowFor('TypeError: x is undefined'), [unknown, 'TypeError: x is undefined']);
+  assert.deepEqual(rowFor(''), [unknown, ''], 'without a text there is nothing to open');
 });

@@ -9,6 +9,9 @@
       require('./cuda-migration-helpers'),
       require('./app-repair-helpers'),
       require('./formatters'),
+      require('./error-message-helpers'),
+      require('./transcription-error-helpers'),
+      require('./ai-addon-error-helpers'),
     );
     return;
   }
@@ -21,6 +24,9 @@
     root.cudaMigrationHelpers,
     root.appRepairHelpers,
     root.formatters,
+    root.errorMessageHelpers,
+    root.transcriptionErrorHelpers,
+    root.aiAddonErrorHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildOnboardingWizardStepHelpers(
   recordBannerHelpers,
@@ -30,6 +36,9 @@
   cudaMigrationHelpers,
   appRepairHelpers,
   formatters,
+  errorMessageHelpers,
+  transcriptionErrorHelpers,
+  aiAddonErrorHelpers,
 ) {
   'use strict';
 
@@ -55,6 +64,18 @@
     { value: 'mic-only', label: 'Microphone only' },
     { value: 'desktop-only', label: 'Desktop audio only' },
   ]);
+
+  /** What a step shows about a failure: the sentence, and the technical text for Details. */
+  function errorFields(error) {
+    const { message, details } = errorMessageHelpers.shownError(error);
+    return { errorText: message, errorDetails: details };
+  }
+
+  /** Why an engine cannot run on this computer, or '' when main gives no reason that a person can use. */
+  function describeUnsupported(engine, status) {
+    const view = transcriptionErrorHelpers.describeEngineError(status, { engine, action: '' });
+    return view.known ? view.message : '';
+  }
 
   function resolveFormatBytes(fn) {
     return typeof fn === 'function' ? fn : formatters.formatBytes;
@@ -378,7 +399,7 @@
   function buildUnsupportedTranscriptionStepView({ sourceStatus, normalizedPlatform, error }) {
     const msg = normalizedPlatform === 'darwin'
       ? 'Parakeet v3 needs an Apple Silicon Mac. This Mac can record audio, but can’t transcribe it.'
-      : (sourceStatus.message || 'Parakeet v3 can’t run on this device. You can still record audio.');
+      : (describeUnsupported('parakeet', sourceStatus) || 'Parakeet v3 can’t run on this device. You can still record audio.');
     return {
       state: 'unsupported',
       isUnsupported: true,
@@ -402,7 +423,7 @@
       setupButtonLabel: '',
       setupOperation: 'install',
       cancelButtonLabel: 'Cancel',
-      errorText: String(error || '').trim(),
+      ...errorFields(error),
       progress: { visible: false, percent: null, indeterminate: false, text: '' },
     };
   }
@@ -583,7 +604,7 @@
         setupButtonLabel: isRepair ? 'Repair Parakeet v3' : 'Set up Parakeet v3',
         setupOperation: isRepair ? 'repair' : 'install',
         cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
-        errorText: String(error || '').trim(),
+        ...errorFields(error),
         progress: {
           visible: isBusy,
           percent: settingsView ? settingsView.progressPercent : null,
@@ -666,7 +687,7 @@
       setupButtonLabel: isRepair ? 'Repair Parakeet v3' : 'Set up Parakeet v3',
       setupOperation: isRepair ? 'repair' : 'install',
       cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
-      errorText: String(error || '').trim(),
+      ...errorFields(error),
       progress: {
         visible: isBusy,
         percent: settingsView ? settingsView.progressPercent : null,
@@ -817,7 +838,7 @@
       setupButtonLabel: isUnknown ? 'Check again' : (selectedRepair ? 'Repair Qwen3-ASR' : 'Set up Qwen3-ASR'),
       setupOperation: isUnknown ? 'recheck' : (selectedRepair ? 'repair' : 'install'),
       cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
-      errorText: String(error || '').trim(),
+      ...errorFields(error),
       progress: activeProgress,
     };
   }
@@ -997,9 +1018,7 @@
         percent: diarizationProgress && Number.isFinite(diarizationProgress.percent) ? Math.round(diarizationProgress.percent) : null,
         text: (diarizationProgress && diarizationProgress.message) || 'Setting up Speaker Identification…',
       },
-      errorText: Boolean(diarizationProgress && diarizationProgress.error && diarizationProgress.message)
-        ? String(diarizationProgress.message)
-        : '',
+      ...errorFields(diarizationProgress && diarizationProgress.error ? { message: diarizationProgress.message, details: diarizationProgress.details } : ''),
     };
   }
 
@@ -1134,9 +1153,7 @@
         percent: summaryProgress && Number.isFinite(summaryProgress.percent) ? Math.round(summaryProgress.percent) : null,
         text: (summaryProgress && summaryProgress.message) || 'Setting up Summaries & Chat…',
       },
-      errorText: Boolean(summaryProgress && summaryProgress.error && summaryProgress.message)
-        ? String(summaryProgress.message)
-        : '',
+      ...errorFields(summaryProgress && summaryProgress.error ? { message: summaryProgress.message, details: summaryProgress.details } : ''),
     };
   }
 

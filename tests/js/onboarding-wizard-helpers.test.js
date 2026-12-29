@@ -1452,6 +1452,7 @@ test('wizard Repair of a GPU install saves and sets up the GPU adapter it shows,
     parakeetSetupCancelRequested: false,
     downloadsIndicatorState: { entries: {} },
     ensureParakeetSetupProgressListener() {},
+    setErrorDetailsAfter() {},
     // The nodes of the download block have their own tests, on the real page.
     syncWizardDownloadFacts() {},
     setupParakeetEngine: async (operation, options) => {

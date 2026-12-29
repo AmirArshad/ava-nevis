@@ -31,5 +31,10 @@
     return distributionMode?.distributionMode === 'direct' ? DIRECT_ADVICE : GENERAL_ADVICE;
   }
 
-  return { MICROSOFT_STORE_ADVICE, getAppRepairAdvice, setAppRepairMode };
+  /** The Store version uses the CUDA of the computer; the direct version downloads its own. False while not known. */
+  function isStoreVersion(distributionMode = pageMode) {
+    return distributionMode?.isStoreBuild === true;
+  }
+
+  return { MICROSOFT_STORE_ADVICE, getAppRepairAdvice, isStoreVersion, setAppRepairMode };
 }));

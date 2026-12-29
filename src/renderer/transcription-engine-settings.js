@@ -91,8 +91,11 @@ function renderTranscriptionEngineSettings() {
   }
   if (parakeetActiveWarning) parakeetActiveWarning.hidden = activeEngine !== 'parakeet' || !view.activeUnavailable;
   if (operationError) {
-    operationError.textContent = parakeetEngineOperationError;
-    operationError.hidden = !parakeetEngineOperationError;
+    // A status that could not be read is said by the status line, so the error stands there once.
+    const shown = view.statusFailed ? { message: '', details: view.statusDetails } : window.errorMessageHelpers.shownError(parakeetEngineOperationError);
+    operationError.textContent = shown.message;
+    operationError.hidden = !shown.message;
+    setErrorDetailsAfter(operationError, shown.details || view.statusDetails);
   }
   const parakeetGpuGuidanceEl = document.getElementById('parakeet-gpu-guidance');
   if (parakeetGpuGuidanceEl && typeof renderInlineGpuGuidanceBox === 'function') {
@@ -458,6 +461,8 @@ function renderQwen3AsrSettings() {
       errEl.setAttribute('role', 'alert');
       errEl.textContent = model.errorText;
       row.appendChild(errEl);
+      const errorDetails = createErrorDetails(model.errorDetails);
+      if (errorDetails) row.appendChild(errorDetails);
     }
 
     if (model.progress && model.progress.visible) {
@@ -506,6 +511,12 @@ function renderQwen3AsrSettings() {
   listEl.replaceChildren(frag);
 }
 
+/** What the page shows about a failed action: `{ message, details }`, or '' when the person cancelled it. */
+function describeEngineFailure(engine, action, error) {
+  const { isCancelled, message, details } = window.transcriptionErrorHelpers.describeEngineError(error, { engine, action });
+  return isCancelled ? '' : { message, details };
+}
+
 async function refreshQwen3AsrEngineStatus({ allowWhileBusy = false, includeStorage = true } = {}) {
   // After a reload a download may run whose status this page never read. That first read still happens.
   const skipWhileBusy = () => qwenEngineSettingsBusy && !allowWhileBusy && qwenEngineStatus !== null;
@@ -524,7 +535,7 @@ async function refreshQwen3AsrEngineStatus({ allowWhileBusy = false, includeStor
     });
   } catch (error) {
     nextStatus = { engine: 'qwen3-asr', status: 'unknown', supported: true, models: [] };
-    nextError = error?.message || 'Could not check Qwen3-ASR status.';
+    nextError = describeEngineFailure('qwen3-asr', 'status', error);
   }
   if (epoch !== refreshQwen3AsrEngineStatus._epoch || skipWhileBusy()) {
     return qwenEngineStatus;
@@ -570,7 +581,8 @@ function updateQwenDownloadsIndicator(event) {
     totalBytes: event?.totalBytes,
     speedBytesPerSec: event?.speedBytesPerSec,
     etaSeconds: event?.etaSeconds,
-    message: event?.message || (isError ? 'Qwen3-ASR setup failed.' : `Downloading Qwen3-ASR ${modelMeta.shortLabel}…`),
+    code: event?.code,
+    message: event?.message || (isError ? '' : `Downloading Qwen3-ASR ${modelMeta.shortLabel}…`),
     settingsTarget: 'transcription',
   }, {
     onCancel: () => cancelQwen3AsrSetup(),
@@ -599,7 +611,7 @@ function handleQwen3AsrSetupProgress(event) {
       qwenSetupCancelRequested = false;
       qwenSetupCancelSent = false;
       if (phase === 'error') {
-        qwenEngineOperationError = event.message || 'Qwen3-ASR setup failed.';
+        qwenEngineOperationError = describeEngineFailure('qwen3-asr', event.operation || 'install', event);
         qwenEngineOperationErrorModelId = finishedModelId;
       }
       renderQwen3AsrSettings();
@@ -645,7 +657,7 @@ async function sendQwen3AsrSetupCancellation() {
       operationId,
     });
   } catch (error) {
-    addLog(`Could not cancel Qwen3-ASR setup: ${error?.message || error}`, 'error');
+    addLog(`Could not cancel Qwen3-ASR setup: ${window.errorMessageHelpers.rawErrorText(error)}`, 'error');
     if (operationId !== qwenSetupOperationId) return;
     // The set-up goes on, so Cancel can be tried again and a success counts as one.
     qwenSetupCancelRequested = false;
@@ -683,12 +695,11 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
       modelId: normalizedModelId,
       ...(repair ? { repair: true } : {}),
     });
-    if (result && result.ok === false
-        && result.code !== 'QWEN3_ASR_SETUP_CANCELLED'
-        && result.code !== 'AI_ADDON_SETUP_CANCELLED') {
-      qwenEngineOperationError = result.message || 'Qwen3-ASR setup did not finish.';
+    const failure = result?.ok === false ? describeEngineFailure('qwen3-asr', qwenEngineOperation, result) : '';
+    if (failure) {
+      qwenEngineOperationError = failure;
       qwenEngineOperationErrorModelId = normalizedModelId;
-      updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'error', message: qwenEngineOperationError });
+      updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'error', code: result.code, message: result.message });
     } else if (result && result.ok !== false && !qwenSetupCancelRequested) {
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'completed' });
       const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
@@ -703,12 +714,12 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'cancelled' });
     }
   } catch (error) {
-    qwenEngineOperationError = error?.message || 'Qwen3-ASR setup failed.';
-    qwenEngineOperationErrorModelId = normalizedModelId;
+    qwenEngineOperationError = qwenSetupCancelRequested ? '' : describeEngineFailure('qwen3-asr', qwenEngineOperation, error);
+    qwenEngineOperationErrorModelId = qwenEngineOperationError ? normalizedModelId : '';
     updateQwenDownloadsIndicator({
       modelId: normalizedModelId,
-      phase: qwenSetupCancelRequested ? 'cancelled' : 'error',
-      message: qwenEngineOperationError,
+      phase: qwenEngineOperationError ? 'error' : 'cancelled',
+      message: window.errorMessageHelpers.rawErrorText(error),
     });
   } finally {
     const savedErr = qwenEngineOperationError;
@@ -772,7 +783,7 @@ async function removeQwen3AsrModel(modelId) {
       modelId: normalizedModelId,
     });
     if (result && result.ok === false) {
-      qwenEngineOperationError = result.message || 'Could not remove Qwen3-ASR model.';
+      qwenEngineOperationError = describeEngineFailure('qwen3-asr', 'remove', result);
       qwenEngineOperationErrorModelId = normalizedModelId;
     } else {
       const pinned = downloadsIndicatorState?.entries?.['qwen3-asr'];
@@ -781,7 +792,7 @@ async function removeQwen3AsrModel(modelId) {
       addLog(`Qwen3-ASR ${meta.shortLabel} was removed from this device.`);
     }
   } catch (error) {
-    qwenEngineOperationError = error?.message || 'Could not remove Qwen3-ASR model.';
+    qwenEngineOperationError = describeEngineFailure('qwen3-asr', 'remove', error);
     qwenEngineOperationErrorModelId = normalizedModelId;
   } finally {
     const savedErr = qwenEngineOperationError;
@@ -852,7 +863,7 @@ async function refreshTranscriptionEngineStatus(overrideOptions = null, { allowW
     nextStatus = await window.electronAPI.getTranscriptionEngineStatus(queryOptions);
   } catch (error) {
     nextStatus = { status: 'unknown' };
-    nextError = error.message || 'Could not check Parakeet v3 status.';
+    nextError = describeEngineFailure('parakeet', 'status', error);
   }
   if (epoch !== refreshTranscriptionEngineStatus._epoch || (parakeetEngineSettingsBusy && !allowWhileBusy)) {
     return parakeetEngineStatus;
@@ -884,7 +895,7 @@ async function sendParakeetSetupCancellation() {
       buildSetupCancellationOptions(operationId),
     );
   } catch (error) {
-    addLog(`Could not cancel Parakeet v3 setup: ${error?.message || error}`, 'error');
+    addLog(`Could not cancel Parakeet v3 setup: ${window.errorMessageHelpers.rawErrorText(error)}`, 'error');
     if (operationId !== parakeetSetupOperationId) return;
     parakeetSetupCancelRequested = false;
     parakeetSetupCancelSent = false;
@@ -1004,21 +1015,19 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false,
       },
     });
     if (setupResult && setupResult.status) parakeetEngineStatus = setupResult;
-    if (setupResult && setupResult.ok === false
-        && setupResult.code !== 'PARAKEET_SETUP_CANCELLED'
-        && setupResult.code !== 'AI_ADDON_SETUP_CANCELLED') {
-      parakeetEngineOperationError = setupResult.message || 'Parakeet v3 setup did not finish.';
+    if (setupResult?.ok === false) {
+      parakeetEngineOperationError = describeEngineFailure('parakeet', parakeetEngineOperation, setupResult);
     } else if (setupResult && setupResult.status === 'ready' && !parakeetSetupCancelRequested) {
       addLog('Parakeet v3 is ready. New recordings and imports will be transcribed on this device.');
     }
   } catch (error) {
-    parakeetEngineOperationError = error.message || 'Parakeet v3 setup failed.';
+    parakeetEngineOperationError = parakeetSetupCancelRequested ? '' : describeEngineFailure('parakeet', parakeetEngineOperation, error);
     if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
       handleDownloadsIndicatorParakeetProgress({
         operationId: parakeetSetupOperationId,
         operation: parakeetEngineOperation,
-        phase: parakeetSetupCancelRequested ? 'cancelled' : 'error',
-        message: parakeetEngineOperationError,
+        phase: parakeetEngineOperationError ? 'error' : 'cancelled',
+        message: window.errorMessageHelpers.rawErrorText(error),
       });
     }
   } finally {
@@ -1067,19 +1076,15 @@ async function validateParakeetEngine() {
   try {
     const result = await window.electronAPI.validateTranscriptionEngine(buildParakeetIpcOptions());
     if (result && result.status) parakeetEngineStatus = result;
-    if (result && result.ok === false
-        && result.code !== 'AI_ADDON_SETUP_CANCELLED'
-        && result.code !== 'PARAKEET_SETUP_CANCELLED') {
-      parakeetEngineOperationError = result.message || 'Parakeet v3 validation failed.';
-    }
+    if (result?.ok === false) parakeetEngineOperationError = describeEngineFailure('parakeet', 'validate', result);
   } catch (error) {
-    parakeetEngineOperationError = error.message || 'Parakeet v3 validation failed.';
+    parakeetEngineOperationError = parakeetSetupCancelRequested ? '' : describeEngineFailure('parakeet', 'validate', error);
     if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
       handleDownloadsIndicatorParakeetProgress({
         operationId: parakeetSetupOperationId,
         operation: 'validate',
-        phase: parakeetSetupCancelRequested ? 'cancelled' : 'error',
-        message: parakeetEngineOperationError,
+        phase: parakeetEngineOperationError ? 'error' : 'cancelled',
+        message: window.errorMessageHelpers.rawErrorText(error),
       });
     }
   } finally {
@@ -1132,7 +1137,7 @@ async function removeParakeetEngine() {
     const result = await window.electronAPI.removeTranscriptionEngine(buildParakeetIpcOptions());
     if (result && result.status) parakeetEngineStatus = result;
     if (result && result.ok === false) {
-      parakeetEngineOperationError = result.message || 'Parakeet v3 could not be removed.';
+      parakeetEngineOperationError = describeEngineFailure('parakeet', 'remove', result);
     } else {
       if (typeof clearResolvedDownloadFailures === 'function') {
         clearResolvedDownloadFailures('parakeet');
@@ -1140,7 +1145,7 @@ async function removeParakeetEngine() {
       addLog('Parakeet v3 was removed. Download the model again in Settings > Transcription to transcribe new recordings.');
     }
   } catch (error) {
-    parakeetEngineOperationError = error.message || 'Parakeet v3 could not be removed.';
+    parakeetEngineOperationError = describeEngineFailure('parakeet', 'remove', error);
   } finally {
     parakeetEngineOperation = null;
     const operationError = parakeetEngineOperationError;

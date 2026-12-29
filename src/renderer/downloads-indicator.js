@@ -67,7 +67,7 @@ function clearResolvedDownloadFailures(source, modelId = null) {
   setDownloadsIndicatorState(clearResolvedFailures(downloadsIndicatorState, source, { modelId }));
 }
 
-function ensureDownloadsIndicatorError(id, message, modelId = null) {
+function ensureDownloadsIndicatorError(id, message, modelId = null, code = null) {
   if (typeof markDownloadFailed !== 'function') return;
   const existing = downloadsIndicatorState?.entries?.[id];
   if (existing && existing.status === 'error') {
@@ -76,6 +76,7 @@ function ensureDownloadsIndicatorError(id, message, modelId = null) {
   setDownloadsIndicatorState(markDownloadFailed(downloadsIndicatorState, id, {
     source: id,
     message,
+    code,
     ...(modelId ? { modelId } : {}),
     resolveModelLabel: resolveDownloadsIndicatorModelLabel,
   }));
@@ -315,6 +316,7 @@ function updateDownloadsItemNode(row, item) {
   const detailEl = row.querySelector('.downloads-item-detail');
   if (detailEl) {
     detailEl.textContent = item.detailText;
+    setErrorDetailsAfter(detailEl, item.errorDetails);
   }
 
   const settingsBtn = row.querySelector('[data-download-action="settings"]');

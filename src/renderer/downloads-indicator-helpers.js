@@ -1,11 +1,11 @@
 (function initDownloadsIndicatorHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(() => require('./formatters'));
+    module.exports = factory(() => require('./formatters'), () => require('./transcription-error-helpers'), () => require('./ai-addon-error-helpers'));
     return;
   }
 
-  root.downloadsIndicatorHelpers = factory(() => root.formatters);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildDownloadsIndicatorHelpers(getFormatters) {
+  root.downloadsIndicatorHelpers = factory(() => root.formatters, () => root.transcriptionErrorHelpers, () => root.aiAddonErrorHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildDownloadsIndicatorHelpers(getFormatters, getTranscriptionErrorHelpers, getAiAddonErrorHelpers) {
   'use strict';
 
   const AI_ADDON_ACTIVE_PHASES = new Set([
@@ -281,7 +281,7 @@
         totalBytes: null,
         speedBytesPerSec: null,
         etaSeconds: null,
-        message: String(progress.message || '').trim() || `${label} setup failed.`,
+        message: String(progress.message || '').trim(),
         cancellable: false,
         settingsTarget,
         startedAt: live ? live.startedAt : now,
@@ -379,7 +379,8 @@
         totalBytes: null,
         speedBytesPerSec: null,
         etaSeconds: null,
-        message: String(event.message || '').trim() || 'Parakeet v3 setup failed.',
+        code: event.code || null,
+        message: String(event.message || '').trim(),
         cancellable: false,
         settingsTarget: 'transcription',
         startedAt: live ? live.startedAt : now,
@@ -488,7 +489,8 @@
       totalBytes: null,
       speedBytesPerSec: null,
       etaSeconds: null,
-      message: String(options.message || '').trim() || `${label} failed.`,
+      code: options.code || null,
+      message: String(options.message || '').trim(),
       cancellable: false,
       settingsTarget,
       startedAt: existing ? existing.startedAt : now,
@@ -550,12 +552,13 @@
       totalBytes: isError ? null : totalBytes,
       speedBytesPerSec: isError ? null : speedBytesPerSec,
       etaSeconds: isError ? null : etaSeconds,
-      message: String(entry.message || (live && !isError ? live.message : '')).trim() || (isError ? 'Download failed.' : 'Working…'),
+      message: String(entry.message || (live && !isError ? live.message : '')).trim() || (isError ? (engine ? '' : 'Download failed.') : 'Working…'),
       cancellable: isError || isCancelling ? false : (entry.cancellable !== false),
       settingsTarget: String(entry.settingsTarget || (existing ? existing.settingsTarget : 'ai-addons')),
       startedAt: live ? live.startedAt : (Number.isFinite(entry.startedAt) ? entry.startedAt : now),
       updatedAt: now,
       ...(isError && entry.resolvedBy ? { resolvedBy: entry.resolvedBy } : {}),
+      ...(isError ? { code: entry.code || null, errorDetails: String(entry.errorDetails || '') } : {}),
       ...(!isError && entry.covers ? { covers: entry.covers } : {}),
     });
   }
@@ -688,14 +691,21 @@
     return nextState;
   }
 
-  function formatEntryDetailText(entry, options = {}) {
-    if (entry.status === 'error') {
-      const raw = String(entry.message || '').trim() || 'Download failed.';
-      // The row already reads "Failed" (and the pill "Download failed"); drop a repeated prefix only when a reason follows.
-      const reason = raw.replace(/^download failed:\s*/i, '').trim();
-      // The app's own two sentences now stand alone; technical messages stay as they are.
-      return reason.replace(/^(could not connect to the download server|the connection was interrupted)\./, (text) => text[0].toUpperCase() + text.slice(1)) || raw;
+  /** What a failed row says, and the technical text for its Details. The entry keeps the text of main. */
+  function describeEntryFailure(entry) {
+    if (entry.source === 'parakeet' || entry.source === 'qwen3-asr') {
+      return getTranscriptionErrorHelpers().describeEngineError(entry, {
+        engine: entry.source, action: entry.operation === 'repair' ? 'repair' : 'install',
+      });
     }
+    if (entry.source === 'diarization' || entry.source === 'summary') {
+      return getAiAddonErrorHelpers().describeAddonError(entry, { feature: entry.source, action: 'setup' });
+    }
+    return { message: entry.message, details: entry.errorDetails || '' };
+  }
+
+  function formatEntryDetailText(entry, options = {}) {
+    if (entry.status === 'error') return describeEntryFailure(entry).message;
     if (entry.status === 'cancelling') {
       return entry.message || 'Cancelling…';
     }
@@ -839,6 +849,7 @@
         percentLabel: entry.percent !== null ? `${entry.percent}%` : '',
         indeterminate: itemIndeterminate,
         detailText: getDetailText(entry),
+        errorDetails: isError ? describeEntryFailure(entry).details : '',
         canCancel: entry.status === 'active' && Boolean(entry.cancellable),
         isCancelling,
         isError,

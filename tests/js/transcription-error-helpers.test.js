@@ -124,8 +124,8 @@ test('an engine from before an app update asks for Repair and is not called dama
 });
 
 test('a GPU that could not be used is explained for the computer at hand, whether main sends the code or its text', () => {
-  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, or choose the CPU option in Settings > Transcription. Then retry the transcription.';
-  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration, or choose another engine in Settings > Transcription. Then retry the transcription.';
+  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose the CPU option in Settings > Transcription. Then retry the transcription.';
+  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose another engine in Settings > Transcription. Then retry the transcription.';
   // A Mac has no NVIDIA driver, no CUDA and no CPU option.
   const parakeetMac = 'Transcription failed. Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.';
   const qwenMac = 'Transcription failed. Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription, or choose another engine in Settings > Transcription.';

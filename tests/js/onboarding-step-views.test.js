@@ -63,8 +63,9 @@ test('the transcription step names its state, badge and buttons for each engine 
 test('the transcription step says why a device cannot transcribe', () => {
   const intel = transcriptionView({ status: 'not-installed' }, { platform: 'darwin', arch: 'x64' });
   assert.match(intel.unsupportedMessage, /needs an Apple Silicon Mac/);
-  const other = transcriptionView({ status: 'unsupported', message: 'No engine for this PC.' });
-  assert.equal(other.unsupportedMessage, 'No engine for this PC.');
+  const other = transcriptionView({ status: 'unsupported', message: 'Parakeet is not available for Windows arm64.' });
+  assert.match(other.unsupportedMessage, /^Parakeet v3 /);
+  assert.doesNotMatch(other.unsupportedMessage, /arm64/);
   assert.match(transcriptionView({ status: 'unsupported' }).unsupportedMessage, /can’t run on this device/);
   for (const view of [intel, other]) {
     assert.deepEqual([view.state, view.canSetup, view.statusBadge, view.showVariantPicker], ['unsupported', false, 'Unavailable', false]);

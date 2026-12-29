@@ -63,6 +63,19 @@ function createErrorDetails(details) {
   return view;
 }
 
+/** Puts the details under the element with the sentence, or takes them away. An open view stays open while its text stays. */
+function setErrorDetailsAfter(el, details) {
+  if (!el || !el.parentElement) return;
+  const text = String(details || '');
+  if (el.errorDetails?.text === text && el.errorDetails.view.parentElement) return;
+  el.errorDetails?.view.remove();
+  el.errorDetails = null;
+  const view = createErrorDetails(text);
+  if (!view) return;
+  el.after(view);
+  el.errorDetails = { text, view };
+}
+
 /** The line for the log: the sentence, and the raw text when the sentence leaves it out. */
 function joinErrorDetails(message, details) {
   return details ? `${message} (${details})` : message;

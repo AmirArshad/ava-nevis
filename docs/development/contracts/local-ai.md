@@ -697,7 +697,7 @@ keep their names. `src/renderer/transcription-error-helpers.js` holds one senten
 code that a job or a set-up can leave on a recording, and for the texts that main stores or
 throws without a code. A sentence says what happened and the next step, names the engine
 (Repair, driver check, CPU option in Settings, or Retry transcription with the engine that will
-run), and never implies an automatic CPU or Whisper fallback. A failure with no sentence gets
+run), names CUDA 13 as a step only in the Store version, and never implies an automatic CPU or Whisper fallback. A failure with no sentence gets
 a general one, and the stored text stays readable behind "Details". A cancelled run, a
 deleted recording and a run that is already going are not called a failure. A sentence says
 that an earlier transcript was kept only where the stored failure proves it: a cancel does

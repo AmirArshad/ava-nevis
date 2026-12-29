@@ -46,13 +46,6 @@ const STORAGE_EXPORT_PLAIN_TEXTS = [
   [/^The destination drive is full\./],
 ];
 
-function setErrorDetailsAfter(el, details) {
-  if (!el || !el.parentElement) return;
-  el.parentElement.querySelector('.error-details')?.remove();
-  const view = details && typeof createErrorDetails === 'function' ? createErrorDetails(details) : null;
-  if (view) el.after(view);
-}
-
 /** The status line says that the sizes could not be read. The next good reading takes that sentence away. */
 let storageUsageFailureShown = false;
 

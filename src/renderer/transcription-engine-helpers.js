@@ -12,6 +12,14 @@
     // Read when used: in Node it is a module, on the page a script that may load later.
     const downloadFactsHelpers = () => root.downloadFactsHelpers || require('./download-facts-helpers');
     const formatters = () => root.formatters || require('./formatters');
+    const errorMessageHelpers = () => root.errorMessageHelpers || require('./error-message-helpers');
+    /** The sentence for what main says about the state of an engine, and the text of main as its details. */
+    const describeEngineStatus = (engine, status) => {
+      if (!status.message && !status.code) return { message: '', details: '' };
+      const view = (root.transcriptionErrorHelpers || require('./transcription-error-helpers')).describeEngineError(status, { engine, action: '' });
+      // The state has its own sentence, so a text that nobody knows only gives its details.
+      return { message: view.known ? view.message : '', details: view.details };
+    };
     const ENGINE_PARAKEET = 'parakeet';
     const ENGINE_QWEN3_ASR = 'qwen3-asr';
     const ENGINE_NAMES = Object.freeze(['whisper', ENGINE_PARAKEET, ENGINE_QWEN3_ASR]);
@@ -574,7 +582,7 @@
       const isUnknown = String((sourceStatus && sourceStatus.status) || '').toLowerCase() === 'unknown';
       const supported = sourceStatus ? sourceStatus.supported !== false && String(sourceStatus.status || '').toLowerCase() !== 'unsupported' : true;
       const unsupportedMessage = !supported
-        ? String(sourceStatus.message || 'Qwen3-ASR can’t run on this device.')
+        ? (describeEngineStatus(ENGINE_QWEN3_ASR, sourceStatus).message || 'Qwen3-ASR can’t run on this device.')
         : '';
       const device = (sourceStatus && sourceStatus.device) || 'cpu';
       const deviceLabel = describeQwenDeviceShort(device);
@@ -724,9 +732,8 @@
           progressText = `Removing Qwen3-ASR ${meta.shortLabel}…`;
         }
 
-        const rowError = error && (!normalizedErrorModelId || normalizedErrorModelId === id)
-          ? String(error)
-          : '';
+        const { message: rowError, details: errorDetails } = errorMessageHelpers()
+          .shownError(!normalizedErrorModelId || normalizedErrorModelId === id ? error : '');
         const otherBusy = Boolean(actionBlocked || (operation && !isThisModelOp));
         const actions = [];
         if (ACTIVE_SETUP_STATES.has(state)) {
@@ -829,6 +836,7 @@
             text: progressText,
           },
           errorText: rowError,
+          errorDetails,
           actions,
         };
       });
@@ -937,9 +945,12 @@
         'repair-required': 'Repair required',
         removing: 'Removing',
       };
+      const statusReason = state === 'unsupported' || state === 'repair-required'
+        ? describeEngineStatus(ENGINE_PARAKEET, sourceStatus)
+        : { message: '', details: '' };
       const statusTexts = {
         checking: 'Checking Parakeet v3…',
-        unsupported: sourceStatus.message || 'Parakeet v3 is not supported on this system.',
+        unsupported: statusReason.message || 'Parakeet v3 is not supported on this system.',
         'device-unavailable': isCpuMode
           ? 'CPU runtime unavailable. Recheck or repair Parakeet v3.'
           : 'Compatible GPU not found. Recheck or repair Parakeet v3.',
@@ -958,7 +969,7 @@
           ? 'Testing Parakeet v3 on your CPU…'
           : 'Testing Parakeet v3 on your GPU…',
         ready: 'Ready',
-        'repair-required': sourceStatus.message || (runtimeBundled
+        'repair-required': statusReason.message || (runtimeBundled
           ? 'Parakeet v3 model files are missing or damaged. Run Repair to download the model again.'
           : 'Parakeet v3 files are missing or damaged. Run Repair to reinstall them.'),
         removing: 'Removing Parakeet v3…',
@@ -1061,8 +1072,10 @@
       return {
         state,
         statusLabel: labels[state] || 'Unavailable',
+        statusFailed: Boolean(error && state === 'unknown'),
+        statusDetails: error && state === 'unknown' ? errorMessageHelpers().shownError(error).details : statusReason.details,
         statusText: error && state === 'unknown'
-          ? String(error.message || error)
+          ? errorMessageHelpers().shownError(error).message
           : (statusTexts[state] || 'Could not check Parakeet v3. Recheck its status.'),
         progressText,
         progressPercent,

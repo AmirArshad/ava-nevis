@@ -246,7 +246,7 @@ function getOnboardingQwenView(ctx, selectedModelId = onboardingSelectedQwenMode
 /** The view of the Qwen3-ASR model in use, without the error of a set-up of another model. */
 function getActiveOnboardingQwenView(ctx, modelId) {
   const view = getOnboardingQwenView(ctx, modelId);
-  return view && qwenEngineOperationErrorModelId && qwenEngineOperationErrorModelId !== modelId ? { ...view, errorText: '' } : view;
+  return view && qwenEngineOperationErrorModelId && qwenEngineOperationErrorModelId !== modelId ? { ...view, errorText: '', errorDetails: '' } : view;
 }
 
 function setOnboardingEngineDrawerState(card, trigger, drawer, { selected, expanded, disabled }) {
@@ -432,6 +432,7 @@ function renderOnboardingParakeetDrawer(view) {
   if (errorEl) {
     errorEl.textContent = view.errorText || '';
     errorEl.hidden = !view.errorText;
+    setErrorDetailsAfter(errorEl, view.errorDetails);
   }
 
   const progressWrap = document.getElementById('onboarding-parakeet-progress');
@@ -542,6 +543,7 @@ function renderOnboardingQwenDrawer(effectiveQwen) {
   if (qwenErrorEl) {
     qwenErrorEl.textContent = effectiveQwen.errorText || '';
     qwenErrorEl.hidden = !effectiveQwen.errorText;
+    setErrorDetailsAfter(qwenErrorEl, effectiveQwen.errorDetails);
   }
 
   const qwenProgWrap = document.getElementById('onboarding-qwen-progress');
@@ -637,6 +639,7 @@ function renderOnboardingAddonsStep(view) {
   if (dErr) {
     dErr.textContent = d.errorText || '';
     dErr.hidden = !d.errorText;
+    setErrorDetailsAfter(dErr, d.errorDetails);
   }
   const dProg = document.getElementById('onboarding-diarization-progress');
   const dTrack = document.getElementById('onboarding-diarization-progress-track');
@@ -693,6 +696,7 @@ function renderOnboardingAddonsStep(view) {
   if (sErr) {
     sErr.textContent = s.errorText || '';
     sErr.hidden = !s.errorText;
+    setErrorDetailsAfter(sErr, s.errorDetails);
   }
 
   const sProg = document.getElementById('onboarding-summary-progress');

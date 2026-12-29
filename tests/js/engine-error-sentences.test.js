@@ -1,0 +1,101 @@
+'use strict';
+
+// What a person reads when a set-up, repair, check or removal of a transcription engine fails.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { ROOT, readThrownTranscriptionErrors, readUtf8 } = require('./source-scan-helpers');
+const { TRANSCRIPTION_ERROR_SENTENCES, describeEngineError, describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
+
+const GENERAL = 'Try again. If it still fails, restart AvaNevis.';
+const TECHNICAL = /[A-Z0-9]+_[A-Z0-9_]+|SHA|checksum|\bRuntime(?:Error)|remote method|\/home\/|allowlist|adapter|Please|!|undefined|\{/;
+const describe = (error, options = {}) => describeEngineError(error, { platform: 'linux', isStoreBuild: false, ...options });
+
+test('no text of main about an engine reaches the sentence, and each stays in the details', () => {
+  for (const { code, text } of readThrownTranscriptionErrors().map((entry) => (typeof entry === 'string' ? { text: entry } : entry))) {
+    for (const action of ['install', 'repair', 'validate', 'remove', 'status']) {
+      const engine = /^Qwen/.test(text) || /^QWEN/.test(code || '') ? 'qwen3-asr' : 'parakeet';
+      const view = describe({ ok: false, code, message: text }, { engine, action });
+      assert.doesNotMatch(view.message, TECHNICAL, `${code} ${text}`);
+      assert.match(view.message, /^(?:Parakeet v3|Qwen3-ASR|The check of|AvaNevis could not check) /);
+      assert.equal(view.details, text);
+    }
+  }
+});
+
+test('every code of an engine has a sentence of its own in a set-up', () => {
+  for (const code of Object.keys(TRANSCRIPTION_ERROR_SENTENCES).filter((name) => /^(?:PARAKEET|QWEN3_ASR)_(?!GUIDED|UNSUPPORTED_LANGUAGE|SETUP_CANCELLED|CPU_)/.test(name))) {
+    const engine = code.startsWith('QWEN') ? 'qwen3-asr' : 'parakeet';
+    const view = describe({ code, message: 'raw' }, { engine });
+    assert.ok(!view.message.endsWith(GENERAL), code);
+    assert.doesNotMatch(view.message, TECHNICAL, code);
+  }
+});
+
+test('a failure says what did not happen, why, and the next step', () => {
+  const cases = [
+    [{ message: 'Download failed: the connection was interrupted. Check your connection and try again.' }, {},
+      'Parakeet v3 was not set up. The internet connection was interrupted during the download. Check your connection, then try again.'],
+    [{ code: 'INSUFFICIENT_DISK_SPACE', message: 'Not enough free disk space for Parakeet v3. Free 1.27 GB and retry.' }, { action: 'repair' },
+      'Parakeet v3 was not repaired. There is not enough free space on this computer. Free 1.27 GB, then try again.'],
+    [{ code: 'PARAKEET_ARTIFACT_INVALID', message: 'Parakeet pinned file is missing.' }, { action: 'validate' },
+      'The check of Parakeet v3 did not succeed. Its files are missing or damaged. Select Repair.'],
+    [{ code: 'PARAKEET_ARTIFACT_INVALID', message: 'Parakeet pinned file is missing.' }, {},
+      'Parakeet v3 was not set up. The downloaded files did not pass a check, so they were not used. Try again.'],
+    [{ code: 'QWEN3_ASR_SETUP_BUSY', message: 'Wait for active transcription or setup work to finish before removing Qwen3-ASR.' }, { engine: 'qwen3-asr', action: 'remove' },
+      'Qwen3-ASR was not removed. It is in use or being set up. Wait until that has finished, then try again.'],
+    [new Error("Error invoking remote method 'get-transcription-engine-status': TypeError: x is not a function"), { action: 'status' },
+      `AvaNevis could not check Parakeet v3. ${GENERAL}`],
+    [{ code: 'PARAKEET_GPU_UNAVAILABLE', message: 'NVIDIA driver 535.10 does not support CUDA 13.' }, {},
+      'Parakeet v3 was not set up. The NVIDIA driver is too old. Update it, restart the computer, then try again.'],
+  ];
+  for (const [error, options, message] of cases) assert.equal(describe(error, options).message, message);
+  const unknown = describe(new Error("Error invoking remote method 'x': Error: spawn /home/ann/avanevis/python EIO"));
+  assert.equal(unknown.message, `Parakeet v3 was not set up. ${GENERAL}`);
+  assert.equal(unknown.details, 'spawn ~/avanevis/python EIO');
+});
+
+test('only the Store version sends a person to CUDA 13, because the direct version downloads its own', () => {
+  for (const [engine, code] of [['parakeet', 'PARAKEET_GPU_UNAVAILABLE'], ['qwen3-asr', 'QWEN3_ASR_GPU_UNAVAILABLE']]) {
+    const direct = [describe({ code }, { engine }), describeTranscriptionError(code, { platform: 'win32', isStoreBuild: false })];
+    const store = [describe({ code }, { engine, platform: 'win32', isStoreBuild: true }), describeTranscriptionError(code, { platform: 'win32', isStoreBuild: true })];
+    const mac = [describe({ code }, { engine, platform: 'darwin' }), describeTranscriptionError(code, { platform: 'darwin', isStoreBuild: false })];
+    for (const { message } of direct) {
+      assert.doesNotMatch(message, /CUDA/);
+      assert.match(message, /Update the NVIDIA driver/);
+    }
+    for (const { message } of store) assert.match(message, /NVIDIA driver, CUDA 13 and cuDNN 9 in Settings > GPU Acceleration/);
+    for (const { message } of mac) assert.doesNotMatch(message, /NVIDIA|CUDA|CPU/);
+  }
+});
+
+test('a cancelled job is known as cancelled, by its code or by its text', () => {
+  for (const error of [{ code: 'AI_ADDON_SETUP_CANCELLED' }, { code: 'QWEN3_ASR_SETUP_CANCELLED', message: 'x' }, new Error('Parakeet setup was cancelled.')]) {
+    assert.equal(describe(error).isCancelled, true);
+  }
+  assert.equal(describe({ code: 'PARAKEET_SETUP_BUSY' }).isCancelled, false);
+});
+
+test('a status without an action reads as a whole sentence about the engine', () => {
+  const status = (message, code, engine) => describe({ message, code }, { action: '', engine }).message;
+  assert.equal(status('An earlier Parakeet runtime is installed. Use Repair in Settings to download the one this version of AvaNevis needs.', 'PARAKEET_ARTIFACT_INVALID'),
+    'AvaNevis was updated, so Parakeet v3 needs a one-time repair. Select Repair.');
+  assert.equal(status('Parakeet runtime was built for cp313.', 'PARAKEET_ARTIFACT_INVALID'), 'Parakeet v3 files are missing or damaged. Select Repair.');
+  assert.equal(status('Qwen3-ASR requires Windows 10/11 x64.', 'QWEN3_ASR_UNSUPPORTED_TARGET', 'qwen3-asr'), 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 instead.');
+});
+
+test('the texts of a failed download in main are the texts that the page knows', () => {
+  const source = readUtf8(`${ROOT}/src/ai-addon/download-helpers.js`);
+  for (const text of ['could not connect to the download server', 'the connection was interrupted', 'the download could not be resumed', 'the file is larger than expected',
+    'not enough free disk space', 'could not save the file', 'the download source does not use HTTPS', 'is not an approved download source', 'the server redirected',
+    'the server sent an address', 'returned HTTP', 'could not verify the file']) assert.ok(source.includes(text), text);
+  for (const text of ['could not connect to the download server. Check it.', 'the connection was interrupted. Check it.', 'the download could not be resumed. Try again.',
+    'the file is larger than expected. Try again later.', 'not enough free disk space. Free up space and try again.', 'could not save the file. Check it.',
+    'the download source does not use HTTPS.', 'cdn.example.org is not an approved download source.', 'the server redirected too many times. Try again later.',
+    'the server sent an address that is not valid. Try again later.', 'cdn.example.org returned HTTP 503. Try again later.', 'could not verify the file. Try again.']) {
+    const { message } = describe(new Error(`Download failed: ${text}`));
+    assert.ok(!message.endsWith(GENERAL), text);
+    assert.doesNotMatch(message, /Download failed|HTTP|example\.org/);
+  }
+});

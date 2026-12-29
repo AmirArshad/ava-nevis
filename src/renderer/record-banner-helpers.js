@@ -3,6 +3,7 @@
     module.exports = factory(
       require('./history-detail-helpers'),
       () => require('./gpu-status-helpers'),
+      () => require('./transcription-error-helpers'),
     );
     return;
   }
@@ -10,8 +11,9 @@
   root.recordBannerHelpers = factory(
     root.historyDetailHelpers,
     () => root.gpuStatusHelpers,
+    () => root.transcriptionErrorHelpers,
   );
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordBannerHelpers(historyDetailHelpers, gpuStatusHelpersOrGetter) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordBannerHelpers(historyDetailHelpers, gpuStatusHelpersOrGetter, getTranscriptionErrorHelpers) {
   'use strict';
 
   const DIARIZATION_SETUP_PROMPT_DISMISSED_STORAGE_KEY = 'avanevis-diarization-setup-prompt-dismissed';
@@ -181,7 +183,9 @@
   function buildParakeetSetupBanner(parakeetStatus) {
     const { label, name, engine, readyLabel } = getEngineNames(parakeetStatus);
     const status = String((parakeetStatus && parakeetStatus.status) || '').trim();
-    const statusMessage = typeof parakeetStatus?.message === 'string' ? parakeetStatus.message.trim() : '';
+    // The banner has no Details. Its button opens the card of the engine, which has them.
+    const reason = parakeetStatus?.message ? getTranscriptionErrorHelpers().describeEngineError(parakeetStatus, { engine, action: '' }) : null;
+    const statusMessage = reason?.known ? reason.message : '';
     const base = {
       banner: 'parakeet', feature: 'parakeet', priority: 1, dismissible: false, isError: false, action: 'setup', focusRepair: false, engine,
     };

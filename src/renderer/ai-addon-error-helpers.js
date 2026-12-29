@@ -1,0 +1,115 @@
+// What a person reads when a set-up, check, repair or removal of Speaker Identification or of a Summaries & Chat
+// model fails, or when the NVIDIA GPU cannot be used for them. Main stores and matches its own texts, so they stay
+// as they are and get their sentence here.
+
+(function initAiAddonErrorHelpers(root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./error-message-helpers'), require('./app-repair-helpers'));
+    return;
+  }
+
+  root.aiAddonErrorHelpers = factory(root.errorMessageHelpers, root.appRepairHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildAiAddonErrorHelpers(
+  { DOWNLOAD_FAULT_TEXTS, describeError, rawErrorText }, { getAppRepairAdvice, isStoreVersion },
+) {
+  const FALLBACK = 'Try again. If it still fails, restart AvaNevis.';
+  const REPAIR = 'Its files are missing or damaged. {repair}';
+  const NO_GPU = 'No NVIDIA GPU was found. {name} needs an NVIDIA GPU and its driver.';
+  const OLD_GPU = 'This NVIDIA GPU is too old. {name} needs a GTX 16 or RTX 20 series GPU, or a newer one.';
+  const OLD_DRIVER = 'The NVIDIA driver is too old. Update it, restart the computer, then select Re-check in Settings > GPU Acceleration.';
+  const GPU_NOT_READ = 'The NVIDIA GPU could not be checked. Select Re-check in Settings > GPU Acceleration.';
+  const TEST_FAILED = 'Its files are installed, but the test did not succeed. Restart AvaNevis, then select Check setup.';
+  const BUSY = 'Other work with a local model is still running. Wait until it has finished, then try again.';
+
+  /** `[pattern, sentence]` for the texts of main; the first that fits counts. Without a sentence a text is already plain. */
+  const ADDON_TEXTS = [
+    ...DOWNLOAD_FAULT_TEXTS,
+    [/^The list of installed AI models could not be read\./],
+    [/^(?:Speaker Identification components are missing|The Summaries & Chat files that come with AvaNevis are missing or damaged)\./, 'A part of AvaNevis is missing or damaged. {repairApp}'],
+    [/bundled (?:Store |Linux )?(?:llama\.cpp|summary) runtime|Summaries & Chat CUDA 13 runtime|speakrs-cli(?! exited| produced)|native CLI/i, 'A part of AvaNevis is missing or damaged. {repairApp}'],
+    [/^Repair was cancelled\. The model keeps using (CUDA \d+)/, 'The repair was cancelled. The model keeps using $1 until you repair it.'],
+    [/^Repair failed: .*The model keeps using (CUDA \d+)/s, 'The repair did not succeed, so the model keeps using $1. Try the repair again.'],
+    [/^This model needs Repair before it can run\.$/, 'This model must be repaired before it can run. Select Repair.'],
+    [/^This Summaries & Chat install uses the older CUDA 12 runtime/, 'It uses files of an earlier AvaNevis version that are no longer installed. Select Repair.'],
+
+    [/is quitting/, 'AvaNevis was closing. Open it again, then try again.'],
+    [/already (?:running|in progress)|_BUSY\b|^Wait for .*(?:work|transcription) to finish|is queued for transcription/i, BUSY],
+    [/^Unknown (?:summary model|speaker engine)|is not available in the model catalog|^No summary (?:model|setup) artifact is available/, 'This version of AvaNevis does not have this model for this computer. Update AvaNevis, then try again.'],
+    [/ has been replaced by .+ in Settings instead\.$/],
+    [/^Choose a replacement default before removing this model\.$/, 'It is your main model. Choose another main model first, then remove this one.'],
+    [/^Replacement summary model is not ready\.$/, 'The model that you chose as the new main model is not ready. Choose another one, or select Check setup for it first.'],
+    [/^Select an installed, ready summary model\.$|^Check setup for this model before/, 'This model is not ready. Select Check setup for it first.'],
+    [/^(?:Could not remove the local summary model|Removal is incomplete)/, 'Some of its files are still on this device. Close other programs that may use them, then select Retry removal.'],
+    [/^(?:The previous speaker engine could not be removed|Speakrs is ready\. Retry setup to finish removing)/, 'Some files of an earlier version could not be deleted. Close other programs that may use them, then set it up again.'],
+
+    [/^Needs more (?:unified|graphics) memory /],
+    [/^This device cannot safely run the selected summary model\.$/, 'This computer does not have enough memory for this model. Choose a smaller model.'],
+    [/out of (?:GPU )?memory|could not allocate memory|not enough (?:GPU |graphics )?memory/i, 'This computer ran out of memory. Close other programs or choose a smaller model, then try again.'],
+    [/^Not enough free disk space for the summary model/, 'There is not enough free space on this computer. Free some space, then try again.'],
+
+    [/Store builds? (?:cannot download|does not)|disabled in Store builds/, '{name} needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.'],
+    [/Intel Macs are not supported/, '{name} needs a Mac with Apple Silicon. This Mac can still record audio.'],
+    [/Failed to (?:inspect|extract) |extraction worker exited|extraction .*did not produce|did not produce the expected executable/i, 'The downloaded files could not be unpacked. Check the free space on this computer, then try again.'],
+    [/cannot be read|cannot (?:inspect|resolve|validate)|cache validation failed|library path is not a directory|archive format|Unexpected CUDA loader/, REPAIR],
+    [/^(?:The )?NVIDIA GPU has not been checked yet/, 'The NVIDIA GPU has not been checked yet. Select Re-check in Settings > GPU Acceleration.'],
+    [/could not check which CUDA libraries|could not read the model process memory map/, TEST_FAILED],
+
+    [/could not be checked|not been (?:checked|verified) yet|nvidia-smi|probe|device check|live CUDA runtime resolver|did not end in time|System CUDA check worker/i, GPU_NOT_READ],
+    [/No NVIDIA GPU (?:was found|or driver was detected)/, NO_GPU],
+    [/older than .* supports|not supported by CUDA 13/, OLD_GPU],
+    [/NVIDIA driver .*(?:too old|does not support CUDA)|^Update your NVIDIA driver/, OLD_DRIVER],
+    [/requires a compatible NVIDIA GPU and the CUDA 13 Toolkit|^(?:Install NVIDIA CUDA 13 Toolkit|CUDA 13 Toolkit)|No system NVIDIA CUDA/, '{name} needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.'],
+    [/^Speaker Identification on macOS requires Apple Silicon/, 'Speaker Identification needs a Mac with Apple Silicon. This Mac can still record audio.'],
+    [/^(?:Speaker Identification|Summaries & Chat) on Linux (?:requires?|needs?) /, '{name} needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and its driver.'],
+    [/not supported on this (?:platform|system)|^Linux local summaries require x86_64|^Not available on this platform/, '{name} does not run on this computer.'],
+    [/did not validate on the required accelerator|requires either CUDA or Metal|unexpected device|did not load the CUDA|CUDA libraries loaded from outside/, '{gpu}'],
+    [/timed out|deadline/i, 'It took too long and was stopped. Close other programs, then try again.'],
+
+    [/^(?:Run speaker setup or repair|Summary model artifact is not installed|Set up the required local runtime)/, 'It is not set up on this device.'],
+    [/checksum|hash|size mismatch|not installed|is missing|metadata|escape|unsafe|symlink|symbolic link|loader files|do not point at|directory (?:is|cannot|must)|not found|does not match|outside the (?:managed|local)|executable/i, REPAIR],
+    [/runtime validation failed|failed to parse|exited with code|produced (?:no|an|invalid)|diarization failed|generation failed/i, TEST_FAILED],
+  ];
+
+  const LEADS = {
+    setup: '{name} was not set up.',
+    validate: 'The check of {name} did not succeed.',
+    remove: '{name} was not removed.',
+    update: '{name} could not be changed.',
+  };
+  const FEATURE_NAMES = { diarization: 'Speaker Identification', summary: 'Summaries & Chat' };
+
+  const isCancelText = (text) => /^(?:.* (?:setup|check)(?: check)? (?:was )?cancelled\.|AI add-on setup was cancelled\.|Download was cancelled\.|Cancelled\.|GPU runtime setup was cancelled\.)$/i.test(text);
+
+  /**
+   * `error` is what main threw, sent as progress or stored for the add-on. `name` is the model it is about. An
+   * empty `action` is a status, whose sentence stands alone. Returns `{ message, details, isCancelled }`, empty
+   * without an error.
+   */
+  function describeAddonError(error, { feature = 'summary', action = '', name = '', isStoreBuild = isStoreVersion() } = {}) {
+    const raw = rawErrorText(error);
+    if (!raw && !action) return { message: '', details: '', isCancelled: false };
+    const view = describeError(error, { texts: ADDON_TEXTS, fallback: FALLBACK });
+    const label = name || FEATURE_NAMES[feature] || 'This feature';
+    const gpuStep = isStoreBuild && feature === 'summary' ? 'Check the NVIDIA driver and CUDA 13 in Settings > GPU Acceleration' : 'Update the NVIDIA driver, restart the computer';
+    const lead = LEADS[action] || (view.known ? '' : `${label} does not work at the moment.`);
+    const message = (lead ? `${lead} ${view.message}` : view.message.replace(/^Its? /, `${label} `))
+      .replaceAll('{gpu}', `It could not use the GPU. ${gpuStep}, then try again.`)
+      .replaceAll('{repair}', feature === 'diarization' ? 'Select Set up Speaker Identification.' : 'Select Repair.')
+      .replaceAll('{repairApp}', () => getAppRepairAdvice())
+      .replaceAll('{name}', FEATURE_NAMES[feature] && lead === '' ? FEATURE_NAMES[feature] : label);
+    return { message, details: view.details, isCancelled: error?.code === 'AI_ADDON_SETUP_CANCELLED' || isCancelText(raw) };
+  }
+
+  /** What the GPU page says when the NVIDIA GPU or its driver could not be read. */
+  function describeGpuCheckError(error) {
+    return describeError(error, {
+      texts: [
+        [/not found|ENOENT/, 'The NVIDIA driver was not found. If this computer has an NVIDIA GPU, install its driver, then select Re-check.'],
+        [/timed out|did not end in time/, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check.'],
+      ],
+      fallback: 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select Re-check.',
+    });
+  }
+
+  return { describeAddonError, describeGpuCheckError };
+}));

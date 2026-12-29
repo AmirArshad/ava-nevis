@@ -175,7 +175,8 @@ test('a repair that needs model files asks with their facts, and only a yes send
   // Without facts there is nothing to say yes to.
   const unknown = await openRepair({});
   await unknown.attempts[0].ask(null);
-  assert.deepEqual([unknown.questions.length, unknown.attempts.length, unknown.run('parakeetEngineOperationError')], [0, 1, 'More files are needed.']);
+  assert.deepEqual([unknown.questions.length, unknown.attempts.length, unknown.run('parakeetEngineOperationError.message')],
+    [0, 1, 'Parakeet v3 was not repaired. More files are needed, but their size is not known, so nothing was downloaded. Restart AvaNevis, then try again.']);
 });
 
 test('a repair sends the download that its card showed', async () => {
@@ -296,7 +297,7 @@ test('a Qwen3-ASR status that could not be read offers a new check, and a good c
   await page.refreshQwen3AsrEngineStatus();
   const failed = page.getQwen3AsrSettingsView().models;
   for (const model of failed) assert.deepEqual(plain(model.actions).map(({ id, label }) => [id, label]), [['recheck', 'Check again']], model.id);
-  assert.ok(failed.some((model) => /no answer/.test(model.errorText)));
+  assert.ok(failed.some((model) => /^AvaNevis could not check Qwen3-ASR\./.test(model.errorText) && model.errorDetails === 'no answer'));
 
   broken = false;
   clickQwen('recheck', 'qwen3-asr-1.7b');
