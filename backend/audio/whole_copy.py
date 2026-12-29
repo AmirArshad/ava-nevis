@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
+import sys
 from pathlib import Path
+from typing import Optional, Tuple
 
 from .capture_manifest import _replace_manifest_with_retry
 from .disk_sync import sync_saved_file
@@ -31,6 +34,37 @@ def clear_staging_name(path: Path) -> None:
     """
     if os.path.lexists(path):
         path.unlink()
+
+
+FileIdentity = Tuple[int, int, int, int]
+
+
+def file_identity(path: Path) -> Optional[FileIdentity]:
+    """What tells this very file from any other that gets its name, or None when the disk cannot tell.
+
+    A number is given again after its file is gone, so the size and the time of the last write count too.
+    """
+    info = os.lstat(path)
+    if not stat.S_ISREG(info.st_mode) or not info.st_ino:
+        return None
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def remove_own_file(path: Path, made: Optional[FileIdentity]) -> None:
+    """Take back the file that was made here. Another one under its name stays, and so does it in any doubt.
+
+    shortcut: a file that is swapped between the look and the delete goes, delete through a handle if that is ever seen.
+    """
+    try:
+        if made is not None and file_identity(path) == made:
+            path.unlink()
+            return
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        print(f"WARNING: {path.name} could not be removed: {exc}", file=sys.stderr)
+        return
+    print(f"WARNING: {path.name} is not certainly the file that was made here, so it stays", file=sys.stderr)
 
 
 def move_to_free_name(source: Path, target: Path) -> None:

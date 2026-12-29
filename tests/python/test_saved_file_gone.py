@@ -20,6 +20,7 @@ from recorder_process import DESKTOP_HZ, MIC_HZ, SELECTION, decode, tone_strengt
 from test_crash_recovery_desktop_audio import STEM, crashed_capture
 from test_library_attention import NOW
 from backend.meetings import attention
+from meetings import saved_file_gone  # As capture_recovery finds it.
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -317,3 +318,67 @@ def test_the_command_says_why_it_refuses(folder, capsys):
     command = ["--recordings-dir", str(folder), "--recover", str(session), "--save-again"]
     assert capture_recovery.main(command) == 1
     assert json.loads(capsys.readouterr().out)["failed"][0]["code"] == "SAVED_FILE_FOUND"
+
+
+def write_anew(target, text):
+    with open(target, "wb") as handle:
+        handle.write(text)
+
+
+def put_beside_and_move(target, text):
+    write_anew(f"{target}.tmp", text)
+    os.replace(f"{target}.tmp", target)
+
+
+def remove_and_write(target, text):
+    os.unlink(target)
+    write_anew(target, text)
+
+
+def before_history_is_told(monkeypatch, step):
+    real = saved_file_gone.put_audio_back
+
+    def put(manager, lost, audio):
+        step(audio)
+        return real(manager, lost, audio)
+
+    monkeypatch.setattr(saved_file_gone, "put_audio_back", put)
+
+
+@pytest.mark.parametrize("replace", [put_beside_and_move, remove_and_write, write_anew], ids=lambda way: way.__name__)
+def test_a_save_that_history_refuses_keeps_a_file_that_somebody_else_put_there(folder, monkeypatch, replace):
+    session, entry = lost_recording(folder)
+
+    def restore(audio):
+        replace(audio, b"the only copy of the restored recording")
+        (folder / "meetings.json").write_text("[]")
+
+    before_history_is_told(monkeypatch, restore)
+    with pytest.raises(FinalizationError, match="changed in History"):
+        recover_capture(folder, session, save_again=True)
+    with open(entry["audioPath"], "rb") as handle:
+        assert handle.read() == b"the only copy of the restored recording"
+    assert session.is_dir()
+
+
+def test_a_save_that_history_refuses_keeps_the_file_on_a_disk_that_does_not_number_its_files(folder, monkeypatch):
+    session, entry = lost_recording(folder)
+    real = os.lstat
+
+    def without_number(path, **options):
+        info = real(path, **options)
+        return os.stat_result((info.st_mode, 0, *info[2:])) if os.path.basename(path) == os.path.basename(entry["audioPath"]) else info
+
+    monkeypatch.setattr(whole_copy.os, "lstat", without_number)
+    before_history_is_told(monkeypatch, lambda _audio: (folder / "meetings.json").write_text("[]"))
+    with pytest.raises(FinalizationError, match="changed in History"):
+        recover_capture(folder, session, save_again=True)
+    assert os.path.isfile(entry["audioPath"]) and session.is_dir()
+
+
+def test_a_save_that_is_deleted_at_the_last_moment_leaves_no_file(folder, monkeypatch):
+    session, _entry = lost_recording(folder)
+    before_history_is_told(monkeypatch, lambda _audio: (folder / "meetings.json").write_text("[]"))
+    with pytest.raises(FinalizationError, match="changed in History"):
+        recover_capture(folder, session, save_again=True)
+    assert session.is_dir() and not list(folder.glob("*.opus"))

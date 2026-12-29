@@ -775,17 +775,12 @@ def _save_again(
     selection = data.get("transcriptionSelection")
 
     def tell_history(audio: str, duration: float) -> None:
-        try:
-            if lost.row is not None:
-                # Its transcript, or the request that History holds, stays. A handoff could put the old one back.
-                put_audio_back(MeetingManager(recordings_dir=str(recordings_dir)), lost, Path(audio))
-            else:
-                write_recovery_handoff(root, lost.stem, audio, duration, selection,
-                                       audio_only=data.get("audioOnly") is True)
-        except Exception:
-            # The capture is whole and stays. A file that History does not know would become a second recording.
-            Path(audio).unlink(missing_ok=True)
-            raise
+        if lost.row is not None:
+            # Its transcript, or the request that History holds, stays. A handoff could put the old one back.
+            put_audio_back(MeetingManager(recordings_dir=str(recordings_dir)), lost, Path(audio))
+        else:
+            write_recovery_handoff(root, lost.stem, audio, duration, selection,
+                                   audio_only=data.get("audioOnly") is True)
 
     try:
         result = _finalize_staged(

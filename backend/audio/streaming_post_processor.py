@@ -66,7 +66,7 @@ from .processor import (
     apply_stereo_enhance_inplace,
 )
 from .wav_io import probe_wav_pcm_geometry
-from .whole_copy import clear_staging_name, copy_whole_wav, move_to_free_name
+from .whole_copy import FileIdentity, clear_staging_name, copy_whole_wav, file_identity, move_to_free_name, remove_own_file
 
 ProgressCallback = Optional[Callable[[str, str], None]]
 
@@ -681,6 +681,8 @@ class _FinalizeRun:
     def __init__(self) -> None:
         # The best file to offer when a later step fails.
         self.recoverable: Optional[str] = None
+        # Of a file that was saved again: what tells it from one that somebody else puts under its name.
+        self.promoted: Optional[FileIdentity] = None
         # The length of the mix, once it is known. A final PCM with other frames is not whole.
         self.final_frames: Optional[int] = None
         self.stages: list[dict[str, Any]] = []
@@ -1190,6 +1192,7 @@ def _encode_final_audio(
                 sync_saved_file(staged)
                 if only_if_free:
                     move_to_free_name(staged, dest)
+                    run.promoted = file_identity(dest)
                 else:
                     os.replace(staged, dest)
             final_path = str(dest)
@@ -1360,7 +1363,13 @@ def finalize_capture(
 
         # Persist the recovery request before any irreversible manifest cleanup.
         if before_cleanup is not None:
-            before_cleanup(final_path, final_pcm.duration)
+            try:
+                before_cleanup(final_path, final_pcm.duration)
+            except Exception:
+                if saves_again:
+                    # The capture is whole and stays. A file that History does not know would become a second recording.
+                    remove_own_file(Path(final_path), run.promoted)
+                raise
 
         # Mark complete + store basename only (same directory as output).
         coordinator.set_final_relative_path(Path(final_path).name)
