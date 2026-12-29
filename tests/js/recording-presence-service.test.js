@@ -170,11 +170,11 @@ function createDeps(overrides = {}) {
 test('buildReminderCopy uses whole elapsed hours', () => {
   assert.deepEqual(buildReminderCopy(3_600_000), {
     title: 'AvaNevis is still recording',
-    body: 'Recording has been active for 1 hour. Open AvaNevis to stop and transcribe when you are finished.',
+    body: 'Recording for 1 hour. Open AvaNevis to stop when you are done.',
   });
   assert.deepEqual(buildReminderCopy(7_200_000), {
     title: 'AvaNevis is still recording',
-    body: 'Recording has been active for 2 hours. Open AvaNevis to stop and transcribe when you are finished.',
+    body: 'Recording for 2 hours. Open AvaNevis to stop when you are done.',
   });
 });
 
@@ -187,7 +187,7 @@ test('formatTrayElapsed switches to H:MM:SS after one hour', () => {
 test('buildTrayView returns idle, starting, recording, and stopping labels', () => {
   assert.deepEqual(buildTrayView({ state: 'idle', startedAt: null }, 1_000), {
     title: '',
-    tooltip: 'AvaNevis - Local audio recorder and transcriber',
+    tooltip: 'AvaNevis',
     statusLabel: 'Ready',
     trayImage: 'idle',
   });
@@ -202,7 +202,7 @@ test('buildTrayView returns idle, starting, recording, and stopping labels', () 
   assert.deepEqual(buildTrayView({ state: 'recording', startedAt: 1_000 }, 3_724_000), {
     title: 'REC',
     tooltip: 'AvaNevis - Recording (1:02:03)',
-    statusLabel: 'REC  Recording - 1:02:03',
+    statusLabel: 'Recording - 1:02:03',
     trayImage: 'recording',
   });
 
@@ -232,7 +232,7 @@ test('buildTrayView reflects active source mute state during recording', () => {
     {
       title: 'REC',
       tooltip: 'AvaNevis - Recording (Mic muted, 2:14)',
-      statusLabel: 'REC  Recording (Mic muted) - 2:14',
+      statusLabel: 'Recording (Mic muted) - 2:14',
       trayImage: 'recording',
     },
   );
@@ -247,7 +247,7 @@ test('buildTrayView reflects active source mute state during recording', () => {
     {
       title: 'REC',
       tooltip: 'AvaNevis - Recording (Desktop muted, 2:14)',
-      statusLabel: 'REC  Recording (Desktop muted) - 2:14',
+      statusLabel: 'Recording (Desktop muted) - 2:14',
       trayImage: 'recording',
     },
   );
@@ -262,7 +262,7 @@ test('buildTrayView reflects active source mute state during recording', () => {
     {
       title: 'REC',
       tooltip: 'AvaNevis - Recording (Muted, 2:14)',
-      statusLabel: 'REC  Recording (Muted) - 2:14',
+      statusLabel: 'Recording (Muted) - 2:14',
       trayImage: 'recording',
     },
   );
@@ -277,7 +277,7 @@ test('buildTrayView reflects active source mute state during recording', () => {
     {
       title: 'REC',
       tooltip: 'AvaNevis - Recording (Muted, 2:14)',
-      statusLabel: 'REC  Recording (Muted) - 2:14',
+      statusLabel: 'Recording (Muted) - 2:14',
       trayImage: 'recording',
     },
   );
@@ -294,7 +294,7 @@ test('buildTrayView reflects active source mute state during recording', () => {
     {
       title: 'REC',
       tooltip: 'AvaNevis - Recording (Muted, 2:14)',
-      statusLabel: 'REC  Recording (Muted) - 2:14',
+      statusLabel: 'Recording (Muted) - 2:14',
       trayImage: 'recording',
     },
   );
@@ -366,7 +366,7 @@ test('reminder fire coalesces missed milestones and reschedules the next future 
   assert.equal(harness.notifications.length, 1);
   assert.equal(
     harness.notifications[0].options.body,
-    'Recording has been active for 2 hours. Open AvaNevis to stop and transcribe when you are finished.',
+    'Recording for 2 hours. Open AvaNevis to stop when you are done.',
   );
   assert.equal(harness.timers.length, 2);
   // Next milestone is 3h = startedAt + 3*interval = 10_801_000; delay = 10_801_000 - 7_300_000.
@@ -491,7 +491,7 @@ test('Linux tray uses context menu only and survives a missing SNI host', () => 
   );
   assert.deepEqual(degradedPending.buttons, ['Keep AvaNevis Minimized', 'Close App', 'Cancel']);
   assert.equal(degradedPending.keepRecordingAction, 'minimize');
-  assert.match(degradedPending.detail, /taskbar/i);
+  assert.equal(degradedPending.detail, '2 recordings will finish transcribing next time you open AvaNevis.');
 
   const degradedIdle = buildWindowCloseDialogOptions(
     { state: 'idle' },

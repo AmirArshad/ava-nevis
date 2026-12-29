@@ -16,7 +16,7 @@ Evidence recorded 2026-07-13 on Windows (`feature/recording-awareness-r1`). Diff
 
 **Idle close dialog today**
 - Title: `Minimize to Tray`
-- Message: `Would you like to close the app or minimize it to the system tray?`
+- Message: `Close AvaNevis or minimize it to the tray?`
 - Detail: `Minimizing to tray keeps the app running in the background.`
 - Buttons: `Minimize to Tray` / `Close App` / `Cancel` (`defaultId: 0`, `cancelId: 2`)
 - Default action: `mainWindow.hide()` (not minimize)
@@ -128,7 +128,7 @@ Evidence 2026-08-27 on `test host` (Omarchy 4.0.1) used the product recorder CLI
 - [ ] Forced failure (corrupt fixture): error banner with `Retry`; all capture files kept; next launch re-prompts.
 - [ ] Partial failure: copy distinguishes finished vs remaining; `Retry` excludes already-successful candidates; `Dismiss` returns to `available` with unresolved set still banner-visible.
 - [ ] Quit during active recovery: unfinished candidates recoverable next launch; no quit-triggered capture deletion.
-- [ ] `Recover Now` refused while recording; recovery banner hidden while capture state ≠ `idle`; concurrent Recover activations join one action.
+- [ ] `Recover now` refused while recording; recovery banner hidden while capture state ≠ `idle`; concurrent Recover activations join one action.
 - [ ] `start-recording` during startup scan waits briefly for gate release instead of hard busy error; scan and accepted recovery never overlap file mutation.
 
 ## v0.5.3 recorder check (slices 3.2 to 3.32)
@@ -295,7 +295,7 @@ the whole block per platform and record the date + build.
 mixed-mic speech stays PARTIAL; 60 s recordings, packaged rebuilds, screen
 reader, quit-drain, and leftover Linux edge rows are not required for merge.
 
-The primary `Start Recording` button is always `mic-and-desktop`. The two
+The primary `Start recording` button is always `mic-and-desktop`. The two
 single-source modes come from the split-button disclosure menu.
 
 macOS 14+ arm64 development evidence for this matrix was recorded 2026-09-05

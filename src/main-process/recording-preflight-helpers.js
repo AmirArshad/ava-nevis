@@ -33,16 +33,16 @@ function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage, stopResu
 
   let title = 'Recorder Still Busy';
   let message = 'AvaNevis could not stop the recorder cleanly.';
-  let detail = 'Quitting now may interrupt recorder startup or discard any audio already captured. Keep the app open and try stopping again, or quit anyway and risk losing the recording.';
+  let detail = 'If you quit now, audio captured so far may be lost. Keep the app open and try stopping again.';
 
   if (quitState === 'recording') {
     title = 'Recording Still In Progress';
     message = 'AvaNevis could not stop and save the current recording cleanly.';
-    detail = 'Quitting now may discard the in-progress recording. Keep the app open to stop it manually and wait for saving to finish, or quit anyway and risk losing the recording.';
+    detail = 'If you quit now, the recording may be lost. Keep the app open, stop it yourself and wait for saving to finish.';
   } else if (quitState === 'stopping') {
     title = 'Recording Save Still Running';
     message = 'AvaNevis is still finishing the current recording.';
-    detail = 'Quitting now may interrupt post-processing before the recording is fully saved. Keep the app open and let it finish, or quit anyway and risk losing the recording.';
+    detail = 'If you quit now, the recording may be lost because it is not fully saved yet. Keep the app open and let it finish.';
   } else if (quitState === 'cancelling') {
     title = 'Still Discarding Recording';
     message = 'AvaNevis is still discarding the recording.';
@@ -54,7 +54,7 @@ function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage, stopResu
   } else if (quitState === 'notDiscarded') {
     title = 'Recording Not Fully Discarded';
     message = 'The recording could not be fully deleted.';
-    detail = 'Part of its audio may still be on this computer.';
+    detail = 'Part of its audio may still be on this device.';
   } else if (quitState === 'notSaved') {
     title = 'Recording Not Saved';
     message = 'The recording could not be saved.';

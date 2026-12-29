@@ -483,7 +483,7 @@ test('the first question of a quit says what the recorder was told', async (t) =
       quit();
       await h.wait(60_000);
       assert.deepEqual([dialogs[0].title, dialogs[0].buttons], [title, buttons]);
-      assert.equal(/stop it manually/.test(dialogs[0].detail), !isSent);
+      assert.equal(/stop it yourself/.test(dialogs[0].detail), !isSent);
     });
   }
 });

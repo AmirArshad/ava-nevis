@@ -1428,11 +1428,11 @@ test('getRecorderEventAction maps required stdout startup events to renderer act
       },
     },
     {
-      payload: { event: 'recording_started', message: 'Recording started!' },
+      payload: { event: 'recording_started', message: 'Recording started.' },
       expected: {
         initProgress: null,
         warning: null,
-        recordingStartedMessage: 'Recording started!',
+        recordingStartedMessage: 'Recording started.',
         progressMessage: null,
       },
     },
@@ -1730,7 +1730,7 @@ test('buildQuitRecordingDialogOptions warns clearly about recording data loss', 
   assert.equal(result.title, 'Recording Still In Progress');
   assert.equal(result.message, 'AvaNevis could not stop and save the current recording cleanly.');
   assert.match(result.detail, /Recorder stop is taking longer than expected\./);
-  assert.match(result.detail, /may discard the in-progress recording/i);
+  assert.match(result.detail, /the recording may be lost\. Keep the app open/);
   assert.deepEqual(result.buttons, ['Keep App Open', 'Quit Anyway']);
 });
 

@@ -31,7 +31,7 @@ function buildReminderCopy(elapsedMs) {
   const hours = Math.max(1, Math.floor(elapsedMs / RECORDING_REMINDER_INTERVAL_MS));
   return {
     title: 'AvaNevis is still recording',
-    body: `Recording has been active for ${hours} ${hours === 1 ? 'hour' : 'hours'}. Open AvaNevis to stop and transcribe when you are finished.`,
+    body: `Recording for ${hours} ${hours === 1 ? 'hour' : 'hours'}. Open AvaNevis to stop when you are done.`,
   };
 }
 
@@ -78,8 +78,8 @@ function buildTrayView(captureState, now = Date.now()) {
         ? `AvaNevis - Recording (${muteSummary}, ${elapsed})`
         : `AvaNevis - Recording (${elapsed})`,
       statusLabel: muteSummary
-        ? `REC  Recording (${muteSummary}) - ${elapsed}`
-        : `REC  Recording - ${elapsed}`,
+        ? `Recording (${muteSummary}) - ${elapsed}`
+        : `Recording - ${elapsed}`,
       trayImage: 'recording',
     };
   }
@@ -104,7 +104,7 @@ function buildTrayView(captureState, now = Date.now()) {
 
   return {
     title: '',
-    tooltip: 'AvaNevis - Local audio recorder and transcriber',
+    tooltip: 'AvaNevis',
     statusLabel: 'Ready',
     trayImage: 'idle',
   };
@@ -223,8 +223,8 @@ function buildWindowCloseDialogOptions(
       return {
         type: 'question',
         title: 'Keep AvaNevis Minimized',
-        message: 'Would you like to close the app or keep it minimized?',
-        detail: `${pendingCount} ${noun} will finish transcribing next time you open AvaNevis. Keeping the window minimized preserves a visible taskbar entry.`,
+        message: 'Close AvaNevis or keep it minimized?',
+        detail: `${pendingCount} ${noun} will finish transcribing next time you open AvaNevis.`,
         buttons: ['Keep AvaNevis Minimized', 'Close App', 'Cancel'],
         defaultId: 0,
         cancelId: 2,
@@ -234,7 +234,7 @@ function buildWindowCloseDialogOptions(
     return {
       type: 'question',
       title: 'Minimize to Tray',
-      message: 'Would you like to close the app or minimize it to the system tray?',
+      message: 'Close AvaNevis or minimize it to the tray?',
       detail: `${pendingCount} ${noun} will finish transcribing next time you open AvaNevis. Minimizing keeps the app running in the background.`,
       buttons: ['Minimize to Tray', 'Close App', 'Cancel'],
       defaultId: 0,
@@ -247,8 +247,8 @@ function buildWindowCloseDialogOptions(
     return {
       type: 'question',
       title: 'Keep AvaNevis Minimized',
-      message: 'Would you like to close the app or keep it minimized?',
-      detail: 'No system tray is available in this desktop session. Keeping AvaNevis minimized preserves a visible taskbar entry.',
+      message: 'Close AvaNevis or keep it minimized?',
+      detail: 'No system tray is available. Minimizing keeps AvaNevis in the taskbar.',
       buttons: ['Keep AvaNevis Minimized', 'Close App', 'Cancel'],
       defaultId: 0,
       cancelId: 2,
@@ -260,7 +260,7 @@ function buildWindowCloseDialogOptions(
   return {
     type: 'question',
     title: 'Minimize to Tray',
-    message: 'Would you like to close the app or minimize it to the system tray?',
+    message: 'Close AvaNevis or minimize it to the tray?',
     detail: 'Minimizing to tray keeps the app running in the background.',
     buttons: ['Minimize to Tray', 'Close App', 'Cancel'],
     defaultId: 0,
