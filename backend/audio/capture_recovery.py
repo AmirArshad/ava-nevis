@@ -586,7 +586,7 @@ def recover_capture(
 
     ffmpeg_exe = ffmpeg_path or "ffmpeg"
     from meeting_manager import MeetingManager
-    from meetings.saved_file_gone import find_settled_recording, put_audio_back_if_gone
+    from meetings.saved_file_gone import find_saved_recording, has_its_request, put_audio_back_if_gone
 
     # Peek outputStem without holding the lock across finalize (finalize opens it).
     try:
@@ -611,15 +611,17 @@ def recover_capture(
     # If a verified, duration-complete final already exists, never overwrite it
     # with ffmpeg -y — and never delete the capture when the final is truncated.
     audio_only = peek.get("audioOnly") is True
-    settled = find_settled_recording(Path(recordings_dir), peek)
+    saved_row = find_saved_recording(Path(recordings_dir), peek)
+    is_settled = has_its_request(saved_row)
 
     def tell_history(audio: str, duration: float) -> None:
-        if settled is not None:
-            put_audio_back_if_gone(MeetingManager(recordings_dir=str(recordings_dir)), settled, Path(audio))
+        if saved_row is not None:
+            put_audio_back_if_gone(MeetingManager(recordings_dir=str(recordings_dir)), saved_row, Path(audio))
+        if is_settled:
             return
         write_recovery_handoff(root, stem, audio, duration, peek.get("transcriptionSelection"), audio_only=audio_only)
 
-    choice = {} if settled is not None else _captured_choice(peek, handoff=True)
+    choice = {} if is_settled else _captured_choice(peek, handoff=True)
     expected_duration = expected_output_duration_seconds(peek)
     preexisting_final: Optional[Path] = None
     preexisting_duration: Optional[float] = None

@@ -9,10 +9,11 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 
 import pytest
 
-from backend.audio import capture_recovery, streaming_post_processor as spp, whole_copy
+from backend.audio import capture_recovery, compressor, streaming_post_processor as spp, whole_copy
 from backend.audio.capture_recovery import SaveAgainError, discover_captures, recover_capture, write_recovery_handoff
 from backend.audio.streaming_post_processor import FinalizationError
 from backend.meeting_manager import MeetingManager
@@ -67,6 +68,12 @@ def offered(folder):
     candidates, lost = discover_captures(folder)
     assert candidates == []
     return lost
+
+
+def offered_for_recovery(folder):
+    candidates, lost = discover_captures(folder)
+    assert lost == []
+    return candidates
 
 
 def refusal(folder, session):
@@ -382,3 +389,111 @@ def test_a_save_that_is_deleted_at_the_last_moment_leaves_no_file(folder, monkey
     with pytest.raises(FinalizationError, match="changed in History"):
         recover_capture(folder, session, save_again=True)
     assert session.is_dir() and not list(folder.glob("*.opus"))
+
+
+# --- a save that is cut off when no Opus file could be made ----------------------------------------
+
+def save_again_as_wav_and_stop(folder, session, monkeypatch, step):
+    """The encoder fails, and the process ends at the call of ``step``, a module and a name."""
+    run = subprocess.run
+
+    def no_opus(command, *args, **options):
+        if "libopus" in command:
+            raise subprocess.CalledProcessError(1, command, stderr=b"no encoder")
+        return run(command, *args, **options)
+
+    def killed(*_args, **_options):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(compressor.subprocess, "run", no_opus)
+        patch.setattr(*step, killed)
+        with pytest.raises(KeyboardInterrupt):
+            recover_capture(folder, session, save_again=True)
+    data = json.loads((session / "manifest.json").read_text())
+    assert (data["state"], data["schemaVersion"]) == ("complete", 1)
+    return data["finalRelativePath"]
+
+
+def scan(folder):
+    MeetingManager(recordings_dir=str(folder)).scan_and_sync_recordings()
+
+
+def test_a_wav_that_history_does_not_name_yet_is_taken_by_the_next_start(folder, monkeypatch):
+    session, entry = lost_recording(folder)
+    [before] = history(folder)
+    named = save_again_as_wav_and_stop(folder, session, monkeypatch, (saved_file_gone, "put_audio_back"))
+    wav = os.path.splitext(entry["audioPath"])[0] + ".wav"
+    assert os.path.isfile(wav) and named == os.path.basename(wav)
+    scan(folder)
+    [waiting] = offered_for_recovery(folder)
+    done = recover_capture(folder, waiting["captureDir"])
+    assert done["audioPath"] == wav and "transcriptionSelection" not in done
+    scan(folder)
+    assert history(folder) == [{**before, "audioPath": wav}]
+    assert not session.exists() and not list(folder.glob("*.recovery-request.json"))
+
+
+def test_a_wav_of_an_audio_only_recording_is_taken_by_the_next_start(folder, monkeypatch):
+    session, audio = saved_audio_only(folder)
+    [before] = listed_by_a_scan(folder, session, audio)
+    assert before["transcriptionError"] == "AUDIO_ONLY_NOT_TRANSCRIBED"
+    os.unlink(before["audioPath"])
+    save_again_as_wav_and_stop(folder, session, monkeypatch, (saved_file_gone, "put_audio_back"))
+    [waiting] = offered_for_recovery(folder)
+    recover_capture(folder, waiting["captureDir"])
+    scan(folder)
+    assert history(folder) == [{**before, "audioPath": str(audio.with_suffix(".wav"))}]
+    assert not session.exists() and not list(folder.glob("*.recovery-request.json"))
+
+
+def test_a_save_that_ends_before_the_file_has_its_name_is_offered_again(folder, monkeypatch):
+    session, entry = lost_recording(folder)
+    save_again_as_wav_and_stop(folder, session, monkeypatch, (spp, "move_to_free_name"))
+    assert len(offered(folder)) == 1
+    done = recover_capture(folder, session, save_again=True)
+    assert done["audioPath"] == entry["audioPath"] and not session.exists()
+    assert not list(folder.glob("*.recovering.*"))
+
+
+def test_a_file_that_came_back_during_a_wav_save_is_finished_by_the_next_start(folder, monkeypatch):
+    session, entry = lost_recording(folder)
+    other = folder.parent / "other"
+    other.mkdir()
+    shutil.copytree(session, other / session.name)
+    old = other / f"{STEM}.opus"
+    spp.finalize_capture(other / session.name, old, saves_again=True)
+    real = spp._is_as_long_as
+    seen = []
+
+    def come_back(path, *args):
+        # The first look is the one at the encoded file. The save then falls back to a WAV.
+        seen.append(path)
+        if len(seen) == 1:
+            shutil.copy(old, entry["audioPath"])
+            return False
+        return real(path, *args)
+
+    monkeypatch.setattr(spp, "_is_as_long_as", come_back)
+    assert refusal(folder, session) == "SAVED_FILE_FOUND"
+    [waiting] = offered_for_recovery(folder)
+    assert recover_capture(folder, waiting["captureDir"])["audioPath"] == entry["audioPath"]
+    assert not session.exists()
+
+
+def saved_audio_only(folder):
+    session = saved_capture(folder, audioOnly=True)
+    MeetingManager(recordings_dir=str(folder))
+    (folder / "meetings.json").write_text("[]")
+    audio = folder / f"{STEM}.opus"
+    write_recovery_handoff(folder, STEM, str(audio), 4.0, SELECTION, audio_only=True)
+    return session, audio
+
+
+def listed_by_a_scan(folder, session, audio):
+    """A scan takes no file that has its capture beside it, so the capture comes back afterwards."""
+    aside = session.rename(folder.parent / session.name)
+    audio.write_bytes(b"OggS saved audio")
+    scan(folder)
+    aside.rename(session)
+    return history(folder)

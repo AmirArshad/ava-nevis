@@ -132,11 +132,8 @@ def find_lost_file(recordings_dir: Path, data: Dict[str, Any]) -> Optional[LostF
     return LostFile(row, stem)
 
 
-def find_settled_recording(recordings_dir: Path, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The recording in History that already got the request of this complete capture, or None.
-
-    Its transcript can be finished, or made with other choices since. So the request must not come a second time.
-    """
+def find_saved_recording(recordings_dir: Path, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The recording of this complete capture in History, or None."""
     if data.get('state') != 'complete' or not isinstance(data.get('finalRelativePath'), str):
         return None
     try:
@@ -145,8 +142,15 @@ def find_settled_recording(recordings_dir: Path, data: Dict[str, Any]) -> Option
         return None
     if library.problem is not None:
         return None
-    row = _row_of(library.rows, data, {str(data['outputStem']), Path(data['finalRelativePath']).stem})
-    return row if row and (row.get('transcriptionRequest') or row.get('transcriptionResult')) else None
+    return _row_of(library.rows, data, {str(data['outputStem']), Path(data['finalRelativePath']).stem})
+
+
+def has_its_request(row: Optional[Dict[str, Any]]) -> bool:
+    """Whether History already got the request of the capture. It must not come a second time then.
+
+    The transcript can be finished, or made with other choices since.
+    """
+    return bool(row and (row.get('transcriptionRequest') or row.get('transcriptionResult')))
 
 
 def put_audio_back_if_gone(manager, row: Dict[str, Any], audio: Path) -> None:

@@ -67,15 +67,17 @@ def remove_own_file(path: Path, made: Optional[FileIdentity]) -> None:
     print(f"WARNING: {path.name} is not certainly the file that was made here, so it stays", file=sys.stderr)
 
 
-def move_to_free_name(source: Path, target: Path) -> None:
-    """Give a finished file its name, and raise FileExistsError rather than replace a recording.
-
-    A recording has one name in two formats, so a file in the other format stands in the way too.
-    """
+def require_free_name(target: Path) -> None:
+    """Raise FileExistsError when a recording has this name. It has one name in two formats, so both count."""
     for suffix in (".opus", ".wav"):
         other = target.with_suffix(suffix)
         if os.path.lexists(other):
             raise FileExistsError(f"{other.name} already exists")
+
+
+def move_to_free_name(source: Path, target: Path) -> None:
+    """Give a finished file its name, and raise FileExistsError rather than replace a recording."""
+    require_free_name(target)
     if os.name == "nt":
         os.rename(source, target)  # Never replaces a file there.
         return

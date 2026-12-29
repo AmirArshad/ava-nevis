@@ -66,7 +66,15 @@ from .processor import (
     apply_stereo_enhance_inplace,
 )
 from .wav_io import probe_wav_pcm_geometry
-from .whole_copy import FileIdentity, clear_staging_name, copy_whole_wav, file_identity, move_to_free_name, remove_own_file
+from .whole_copy import (
+    FileIdentity,
+    clear_staging_name,
+    copy_whole_wav,
+    file_identity,
+    move_to_free_name,
+    remove_own_file,
+    require_free_name,
+)
 
 ProgressCallback = Optional[Callable[[str, str], None]]
 
@@ -1137,9 +1145,12 @@ def _encode_final_audio(
     ffmpeg_path: str,
     promote_to_path: Optional[PathLike],
     *,
-    only_if_free: bool = False,
+    saved_again: Optional[CaptureManifestCoordinator] = None,
 ) -> tuple[str, Dict[str, Any]]:
-    """Encode, check that the output is whole and decodes, and move it to its final name."""
+    """Encode, check that the output is whole and decodes, and move it to its final name.
+
+    ``saved_again`` is the complete capture of a file that is made anew. Such a file replaces nothing.
+    """
     final_temp = final_pcm.path
     if promote_to_path is not None:
         clear_staging_name(Path(output_path))
@@ -1190,7 +1201,11 @@ def _encode_final_audio(
                 # First the bytes, then the name: after a power cut an empty file under the final name would
                 # stand in the way of a capture that lost its end, because nothing may replace it.
                 sync_saved_file(staged)
-                if only_if_free:
+                if saved_again is not None:
+                    require_free_name(dest)
+                    if saved_again.to_dict().get("finalRelativePath") != dest.name:
+                        # A WAV after all. A save that is cut off from here on is finished by this name.
+                        saved_again.set_final_relative_path(dest.name)
                     move_to_free_name(staged, dest)
                     run.promoted = file_identity(dest)
                 else:
@@ -1355,7 +1370,8 @@ def finalize_capture(
 
         _emit_progress(progress_callback, "audio_encoding", "Encoding audio...")
         final_path, compress_stats = _encode_final_audio(
-            run, final_pcm, output_path, ffmpeg_path, promote_to_path, only_if_free=saves_again
+            run, final_pcm, output_path, ffmpeg_path, promote_to_path,
+            saved_again=coordinator if saves_again else None,
         )
 
         # The capture is deleted below. From here on this file is the only copy.
