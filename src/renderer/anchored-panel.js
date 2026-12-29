@@ -3,23 +3,32 @@
 /**
  * Under the anchor, or above it where that has more room. It is drawn above everything, so no pane cuts it off, and it
  * scrolls inside itself where neither side has enough. `align: 'start'` begins at the start of the anchor, else it ends
- * at the end of it, or of `endAt`. It stays inside `within`, where that is given and wide enough.
+ * at the end of it, or of `endAt`. It stays inside `within`, where that is given and wide enough. An anchor that is
+ * scrolled out of the window counts as standing at its edge. In a window so low that too little would be left on either
+ * side, it covers the anchor. It is never higher than its style allows.
  */
-function placeAtAnchor(element, anchor, { align = 'end', endAt = anchor, within = null } = {}) {
-  const [gap, edge] = [4, 8];
-  const place = anchor.getBoundingClientRect();
-  const bounds = within?.getBoundingClientRect() || { left: 0, right: window.innerWidth };
+function placeAtAnchor(element, anchor, { align = 'end', endAt = anchor, within = null, gap = 4 } = {}) {
+  const [edge, enough] = [8, 160];
+  const anchorBox = anchor.getBoundingClientRect();
+  const inWindow = (y) => Math.max(edge, Math.min(y, window.innerHeight - edge));
+  const { scrollTop } = element;
   element.style.maxHeight = '';
   const height = element.offsetHeight;
   const width = element.offsetWidth;
-  const below = window.innerHeight - place.bottom - gap - edge;
-  const above = place.top - gap - edge;
+  const pane = within?.getBoundingClientRect();
+  const bounds = pane && pane.right - pane.left >= width + 2 * edge ? pane : { left: 0, right: window.innerWidth };
+  const below = window.innerHeight - inWindow(anchorBox.bottom) - gap - edge;
+  const above = inWindow(anchorBox.top) - gap - edge;
   const upwards = height > below && above > below;
-  const room = Math.max(0, upwards ? above : below);
-  const wanted = align === 'start' ? place.left : endAt.getBoundingClientRect().right - width;
+  const covers = Math.max(above, below) < Math.min(height, enough);
+  const room = Math.max(0, covers ? window.innerHeight - 2 * edge : (upwards ? above : below));
+  const shown = Math.min(height, room);
+  const top = upwards ? inWindow(anchorBox.top) - gap - shown : inWindow(anchorBox.bottom) + gap;
+  const wanted = align === 'start' ? anchorBox.left : endAt.getBoundingClientRect().right - width;
   const last = Math.min(bounds.right, window.innerWidth) - edge - width;
-  element.style.maxHeight = `${room}px`;
-  element.style.top = `${upwards ? place.top - gap - Math.min(height, room) : place.bottom + gap}px`;
+  if (shown < height) element.style.maxHeight = `${room}px`;
+  element.scrollTop = scrollTop;
+  element.style.top = `${covers ? Math.max(edge, Math.min(top, window.innerHeight - edge - shown)) : top}px`;
   element.style.left = `${Math.max(edge, bounds.left + edge, Math.min(wanted, last))}px`;
 }
 
@@ -40,7 +49,10 @@ function createAnchoredPanel({ button, panel, align, endAt, within, onOpen = () 
 
   const isShown = (element) => element && element.isConnected !== false && element.checkVisibility?.() !== false;
   const place = () => {
-    if (state.open) placeAtAnchor(panel, state.anchor, { align, endAt, within: within?.() });
+    if (!state.open) return;
+    placeAtAnchor(panel, state.anchor, { align, endAt, within: within?.() });
+    // What is cut off can be scrolled by the keyboard: Tab goes into the panel first, and the arrow keys move it.
+    panel.tabIndex = panel.scrollHeight > panel.clientHeight ? 0 : -1;
   };
   const close = ({ restoreFocus = false } = {}) => {
     if (!state.open) return;

@@ -210,6 +210,7 @@ function renderScopePopover(focusedTag) {
   }
 
   if (listEl) renderScopeRecordings(listEl, draft);
+  placeChatScopePopover();
 }
 
 /** What a recording that is not in the list is called: the title that Recently Deleted still has, else a number of its own. */
@@ -391,6 +392,12 @@ async function applyChatScope(nextScope) {
   }
 }
 
+/** Over the box of the question, where it also stays when the page scrolls or its content gets higher. */
+function placeChatScopePopover() {
+  if (!chatState.popoverOpen) return;
+  placeAtAnchor(document.getElementById('chat-scope-popover'), document.getElementById('chat-composer-dock'), { align: 'start', gap: 10 });
+}
+
 function toggleChatScopePopover(forceOpen = null) {
   const popover = document.getElementById('chat-scope-popover');
   const btn = document.getElementById('chat-scope-btn');
@@ -400,7 +407,9 @@ function toggleChatScopePopover(forceOpen = null) {
     return;
   }
   chatState.popoverOpen = open;
+  if (!open) popover.hidePopover?.();
   popover.hidden = !open;
+  if (open) popover.showPopover?.();
   btn.setAttribute('aria-expanded', String(open));
   if (open) {
     const cur = getCurrentChatScope();
@@ -1039,4 +1048,9 @@ function setupChatScopeListeners() {
     }
     toggleChatScopePopover(false);
   });
+
+  window.addEventListener('resize', placeChatScopePopover);
+  window.addEventListener('scroll', (event) => {
+    if (event.target.contains?.(document.getElementById('chat-composer-dock'))) placeChatScopePopover();
+  }, true);
 }

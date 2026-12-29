@@ -135,18 +135,21 @@
   --tag-fg: var(--text-secondary);
 }
 
+/* Drawn above the page, at the place its script gives it, so that the top bar never covers it. */
 .recording-tag-popover {
   position: fixed;
+  inset: auto;
+  box-sizing: border-box;
   width: 344px;
-  max-width: calc(100vw - 24px);
-  max-height: calc(100vh - 24px);
+  max-width: calc(100vw - 16px);
+  margin: 0;
   overflow-y: auto;
   padding: 8px;
+  scroll-padding: 8px;
   border-radius: var(--r-md);
   background: var(--surface-2);
   border: 1px solid var(--hairline-strong);
   box-shadow: var(--shadow-3);
-  z-index: 40;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;

@@ -28,7 +28,10 @@ function closeActiveTagPopover({ restoreFocus = false } = {}) {
   if (!activeOpenTagPopover) return;
   const { triggerBtn, popoverEl } = activeOpenTagPopover;
   activeOpenTagPopover = null;
-  if (popoverEl) popoverEl.hidden = true;
+  if (popoverEl) {
+    popoverEl.hidePopover?.();
+    popoverEl.hidden = true;
+  }
   if (triggerBtn) {
     triggerBtn.setAttribute('aria-expanded', 'false');
     if (restoreFocus && triggerBtn.isConnected) {
@@ -46,7 +49,6 @@ function toggleTagPickerPopover({ triggerBtn, popoverEl, currentTag = null, righ
   closeActiveTagPopover({ restoreFocus: false });
 
   clearElement(popoverEl);
-  popoverEl.classList.toggle('is-right-aligned', Boolean(rightAlign));
 
   const optionButtons = [];
   for (const tag of RECORDING_TAGS) {
@@ -90,6 +92,11 @@ function toggleTagPickerPopover({ triggerBtn, popoverEl, currentTag = null, righ
     optionButtons.push(clearBtn);
   }
 
+  // In a low window the list scrolls inside itself, and the option with the focus is always in sight.
+  const focusOption = (option) => {
+    option.focus({ preventScroll: true });
+    option.scrollIntoView?.({ block: 'nearest' });
+  };
   popoverEl.onkeydown = (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -108,29 +115,24 @@ function toggleTagPickerPopover({ triggerBtn, popoverEl, currentTag = null, righ
     else if (event.key === 'End') nextIdx = optionButtons.length - 1;
     if (nextIdx >= 0) {
       event.preventDefault();
-      optionButtons[nextIdx]?.focus({ preventScroll: true });
+      focusOption(optionButtons[nextIdx]);
     }
   };
 
   popoverEl.hidden = false;
+  popoverEl.showPopover?.();
   triggerBtn.setAttribute('aria-expanded', 'true');
   activeOpenTagPopover = { triggerBtn, popoverEl };
   const positionPopover = () => {
     if (activeOpenTagPopover?.popoverEl !== popoverEl) return;
-    const trigger = triggerBtn.getBoundingClientRect();
-    const popup = popoverEl.getBoundingClientRect();
-    const left = rightAlign ? trigger.right - popup.width : trigger.left;
-    const below = trigger.bottom + 6;
-    const top = below + popup.height <= window.innerHeight - 12 ? below : trigger.top - popup.height - 6;
-    popoverEl.style.left = `${Math.max(12, Math.min(left, window.innerWidth - popup.width - 12))}px`;
-    popoverEl.style.top = `${Math.max(12, Math.min(top, window.innerHeight - popup.height - 12))}px`;
+    placeAtAnchor(popoverEl, triggerBtn, { align: rightAlign ? 'end' : 'start' });
   };
   positionPopover();
   requestAnimationFrame(positionPopover);
   const initialFocus = optionButtons.find((btn) => btn.classList.contains('is-selected')) || optionButtons[0];
   requestAnimationFrame(() => {
     if (activeOpenTagPopover?.popoverEl === popoverEl && initialFocus?.isConnected) {
-      initialFocus.focus({ preventScroll: true });
+      focusOption(initialFocus);
     }
   });
 }

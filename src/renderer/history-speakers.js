@@ -260,22 +260,9 @@ function focusHistorySpeaker(speaker, opener) {
   openHistorySpeakerPanel({ opener });
   const field = historySpeakers.fields.get(speaker);
   if (!field) return;
-  const rows = document.getElementById('history-speaker-rows');
-  const row = typeof field.closest === 'function' ? field.closest('.speaker-row') : null;
-  if (rows && row && typeof rows.scrollTop === 'number' && typeof row.offsetTop === 'number') {
-    const rowTop = row.offsetTop - rows.offsetTop;
-    const rowBottom = rowTop + (row.offsetHeight || 0);
-    if (rowTop < rows.scrollTop) {
-      rows.scrollTop = rowTop;
-    } else if (rowBottom > rows.scrollTop + rows.clientHeight) {
-      rows.scrollTop = Math.max(0, rowBottom - rows.clientHeight);
-    }
-  }
-  try {
-    field.focus({ preventScroll: true });
-  } catch (_err) {
-    field.focus();
-  }
+  field.focus({ preventScroll: true });
+  // The panel scrolls inside itself in a low window. The page behind it stays where it is, or the panel would close.
+  field.scrollIntoView?.({ block: 'nearest' });
   if (typeof field.select === 'function' && field.value) {
     field.select();
   }

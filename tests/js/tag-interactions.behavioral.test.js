@@ -119,7 +119,7 @@ test('unsaved scope dates survive tag pills and the tag list toggle', () => {
       createTextNode: (label) => label,
       addEventListener() {},
     },
-    window: {},
+    window: { addEventListener() {} },
     clearElement: (element) => { element.children.length = 0; },
   };
   loadRendererFunctions(context, [
@@ -143,12 +143,12 @@ test('unsaved scope dates survive tag pills and the tag list toggle', () => {
   assert.equal(tags.children.length, tagHelpers.RECORDING_TAGS.length);
 });
 
-test('tag popover flips and clamps against the viewport and cancels queued focus on close', () => {
+test('tag popover stands above its button where there is more room, inside the window, and cancels queued focus on close', () => {
   const animationFrames = [];
   const triggerBtn = makeElement();
   const popoverEl = makeElement();
   triggerBtn.getBoundingClientRect = () => ({ left: 330, right: 365, top: 260, bottom: 285 });
-  popoverEl.getBoundingClientRect = () => ({ width: 200, height: 120 });
+  Object.assign(popoverEl, { offsetWidth: 200, offsetHeight: 120 });
   const context = {
     ...tagHelpers,
     activeOpenTagPopover: null,
@@ -158,9 +158,10 @@ test('tag popover flips and clamps against the viewport and cancels queued focus
     requestAnimationFrame: (callback) => animationFrames.push(callback),
   };
   loadRendererFunctions(context, [['function closeActiveTagPopover(', '\nfunction renderRecordingTagControl(']]);
+  vm.runInContext(extractTopLevelFunctionSource(source, 'placeAtAnchor'), context);
   context.toggleTagPickerPopover({ triggerBtn, popoverEl });
-  assert.equal(popoverEl.style.left, '148px');
-  assert.equal(popoverEl.style.top, '134px');
+  assert.equal(popoverEl.style.left, '152px');
+  assert.equal(popoverEl.style.top, '136px');
   assert.equal(context.activeOpenTagPopover.popoverEl, popoverEl);
   context.closeActiveTagPopover();
   for (const callback of animationFrames) callback();

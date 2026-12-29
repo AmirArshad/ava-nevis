@@ -52,7 +52,7 @@ const LISTENERS = [
   '#chat-onboarding-dismiss-btn click', '#ask-meeting-in-chat-btn click', '#chat-input input', '#chat-input keydown', '#chat-send-btn click', '#chat-send-btn keydown', '#chat-scope-btn click',
   '#chat-scope-all-btn click', '#chat-scope-selected-btn click', '#chat-scope-none-btn click', '#chat-scope-meeting-filter input',
   '#chat-scope-date-from input', '#chat-scope-date-from change', '#chat-scope-date-to input', '#chat-scope-date-to change', '#chat-scope-tags-toggle-btn click',
-  '#chat-scope-clear-btn click', '#chat-scope-apply-btn click', 'document keydown', 'document pointerdown',
+  '#chat-scope-clear-btn click', '#chat-scope-apply-btn click', 'document keydown', 'document pointerdown', 'window resize', 'window scroll true',
 ];
 
 test('the Chat tab adds each listener once, in this order', () => {
@@ -62,8 +62,8 @@ test('the Chat tab adds each listener once, in this order', () => {
   assert.equal(order.length, LISTENERS.length, 'a second set-up adds nothing');
   const ids = [...new Set(LISTENERS.map((entry) => entry.match(/^#([\w-]+)/)?.[1]).filter(Boolean))];
   const bare = open({ missing: ids, electronAPI: { onHistoryQaModelState: undefined, onHistoryQaProgress: undefined }, matchMedia: null });
-  assert.deepEqual(bare.order, ['document keydown', 'document keydown', 'document pointerdown'], 'what the page lacks is skipped');
-  assert.deepEqual(open({ missing: ids, matchMedia: () => ({}) }).order, [...LISTENERS.slice(0, 4), 'document keydown', 'document keydown', 'document pointerdown']);
+  assert.deepEqual(bare.order, ['document keydown', 'document keydown', 'document pointerdown', 'window resize', 'window scroll true'], 'what the page lacks is skipped');
+  assert.deepEqual(open({ missing: ids, matchMedia: () => ({}) }).order, [...LISTENERS.slice(0, 4), 'document keydown', 'document keydown', 'document pointerdown', 'window resize', 'window scroll true']);
 });
 
 test('a new model state refreshes the pill and the library, and says when memory is freed', () => {

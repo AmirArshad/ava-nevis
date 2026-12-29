@@ -467,3 +467,21 @@ test('the engine and the model of a retry stand in the hint of a row, in its tou
   const uses = 'Uses Parakeet v3.';
   assert.deepEqual(journey('retryNamesItsEngine'), { record: [uses, uses], history: [uses, uses], touch: ['Retry', uses], open: [uses] });
 });
+
+test('at twice the size in a small window the facts can be read to their end by the keyboard', () => {
+  assert.deepEqual(journey('factsInASmallWindow'), {
+    atOnce: true, reached: true, ring: true, last: true, closed: [false, true], tabIndexWhenWhole: -1,
+  });
+});
+
+test('at twice the size in a small window every tag that has the focus is in sight, on Record and in the open recording', () => {
+  const whole = { inside: true, hidden: [], open: true, closed: [false, true] };
+  assert.deepEqual(journey('tagsInASmallWindow'), { record: whole, recording: whole });
+});
+
+test('at twice the size in a small window every menu and panel is whole, shows what has the focus, and gives it back', () => {
+  const whole = { hidden: [], inside: true, closed: true, focus: true };
+  assert.deepEqual(journey('menusInASmallWindow'), { mode: whole, row: whole, menu: whole, speakers: whole, engine: whole });
+  assert.deepEqual(journey('scopeInASmallWindow'), { ...whole, down: [], last: true });
+  assert.deepEqual(journey('speakersFromTheText'), { seenThere: [true, true], back: true });
+});

@@ -1094,10 +1094,11 @@
 }
 
 .chat-scope-popover {
-  position: absolute;
-  left: 0;
-  bottom: calc(100% + 10px);
-  width: min(460px, 100%);
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(460px, 100vw - 16px);
+  margin: 0;
   max-height: max(160px, min(560px, calc(100vh - 332px)));
   overflow-y: auto;
   /* A control that takes the focus stays clear of the buttons at the foot. */
@@ -1107,7 +1108,7 @@
   background: var(--surface-2);
   border: 1px solid var(--hairline-strong);
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
-  z-index: 30;
+  color: inherit;
   display: flex;
   flex-direction: column;
   gap: 10px;

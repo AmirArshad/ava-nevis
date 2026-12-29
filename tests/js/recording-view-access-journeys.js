@@ -84,7 +84,131 @@ async function retryNamesItsEngine() {
   return results;
 }
 
+/** All of the facts can be read without a mouse, and Escape gives the focus back. */
+async function factsInASmallWindow() {
+  const { ai } = window.__recordingView.library.get('r1');
+  await change('r1', { ai: { ...ai, summary: {
+    ...ai.summary, modelId: 'small', model: 'Small', modelProfile: 'balanced', tag: 'meeting', template: 'meeting', generatedAt: '2026-12-20T11:02:33.120Z',
+  } } });
+  await openOnHome('r1');
+  await resize(410, 260);
+  const button = document.querySelector('.recording-summary-btn');
+  const panel = document.getElementById('recording-summary-facts');
+  await openByKey(button);
+  const atOnce = isInSight(panel.querySelector('dl > div:last-child'));
+  await realKey('Escape');
+  // Lower still, they scroll.
+  await resize(410, 180);
+  await openByKey(button);
+  await realKey('Tab');
+  const reached = document.activeElement === panel;
+  const ring = hasOutline(panel);
+  await realKey('End');
+  await until(() => panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1, 'the end of the facts', 1000).catch(() => {});
+  const last = isInSight(panel.querySelector('dl > div:last-child'));
+  await realKey('Escape');
+  const closed = [panel.matches(':popover-open'), document.activeElement === button];
+  // Where all of it can be seen, there is nothing to stop at.
+  await resize(1280);
+  await openByKey(button);
+  return { atOnce, reached, ring, last, closed, tabIndexWhenWhole: panel.tabIndex };
+}
+
+/** Both tag menus: the option with the focus is in sight, on the way through all of them and back. */
+async function tagsInASmallWindow() {
+  await change('r1', { tag: 'meeting' });
+  const results = {};
+  const look = async (button, popover) => {
+    await openByKey(button);
+    await until(() => popover.contains(document.activeElement), 'the focus in the tags');
+    const inside = isWhole(popover);
+    const hidden = await hiddenOnTheWay(['End', ...Array(6).fill('ArrowUp'), 'ArrowRight', 'End', 'Home', ...Array(6).fill('ArrowDown')]);
+    const open = popover.checkVisibility();
+    await realKey('Escape');
+    return { inside, hidden, open, closed: [popover.checkVisibility(), document.activeElement === button] };
+  };
+  await resize(410, 260);
+  results.record = await look(document.getElementById('recording-tag-btn'), document.getElementById('recording-tag-popover'));
+  await openOnHome('r1');
+  results.recording = await look(document.getElementById('meeting-tag-btn'), document.getElementById('meeting-tag-popover'));
+  return results;
+}
+
+/** Everything else that opens over the page beside its button. */
+async function menusInASmallWindow() {
+  await touchScreen();
+  await resize(410, 260);
+  const results = {};
+  const walk = async (name, button, box, keys) => {
+    await openByKey(button);
+    await until(() => box.contains(document.activeElement), `the focus in ${name}`);
+    const hidden = await hiddenOnTheWay(keys);
+    const inside = isWhole(box) && box.contains(document.activeElement);
+    await realKey('Escape');
+    results[name] = { hidden, inside, closed: !box.checkVisibility(), focus: document.activeElement === button };
+  };
+  const downs = (count) => Array(count).fill('ArrowDown');
+  await walk('mode', document.getElementById('record-mode-toggle'), document.getElementById('record-mode-menu'), downs(2));
+  await change('r1', { transcriptionRequest: { engine: 'parakeet', language: 'en', attemptId: 'attempt-1' } });
+  await walk('row', rowOf('r5').querySelector('.recording-row-more'), document.getElementById('recording-row-menu'), downs(3));
+  await openOnHome('r1');
+  await walk('menu', menuButton(), document.getElementById('recording-menu'), [...downs(9), 'End', 'Home']);
+  document.getElementById('history-transcript-tab-btn').click();
+  // The speakers stand in the menu here, and their panel gives the focus back to it.
+  const panel = document.getElementById('history-speaker-bar');
+  await openByKey(menuButton());
+  await realKey('Enter');
+  await until(() => panel.contains(document.activeElement), 'the focus in the speakers');
+  results.speakers = { hidden: await hiddenOnTheWay(['Tab', 'Tab']), inside: isWhole(panel) && panel.contains(document.activeElement) };
+  await realKey('Escape');
+  Object.assign(results.speakers, { closed: !panel.checkVisibility(), focus: document.activeElement === menuButton() });
+  // "More details" is a button in the panel of the transcript, and what it opens is under it.
+  const facts = document.getElementById('recording-engine-facts');
+  const engine = document.querySelector('.recording-engine-btn');
+  await openByKey(engine);
+  while (document.activeElement !== facts.querySelector('.recording-more-btn') && facts.checkVisibility()) await realKey('Tab');
+  results.engine = { hidden: await hiddenOnTheWay([]), inside: isWhole(facts) && facts.contains(document.activeElement) };
+  await realKey('Escape');
+  Object.assign(results.engine, { closed: !facts.checkVisibility(), focus: document.activeElement === engine });
+  return results;
+}
+
+/** The speakers panel opens from a name in the text too, when its own button is scrolled out of the window. */
+async function speakersFromTheText() {
+  await openOnHome('r2');
+  await resize(820, 420);
+  const name = document.querySelectorAll('.history-transcript-speaker')[9];
+  name.scrollIntoView({ block: 'center' });
+  await openByKey(name);
+  await until(() => isPanelOpen(), 'the panel of the speakers');
+  const field = document.activeElement;
+  const seenThere = [field.classList.contains('speaker-name-input'), isInSight(field)];
+  await realKey('Escape');
+  return { seenThere, back: document.activeElement === name };
+}
+
+/** The window of Chat in which the recordings are chosen. */
+async function scopeInASmallWindow() {
+  await goTo('chat');
+  await until(() => !document.getElementById('chat-scope-btn').disabled, 'Chat');
+  await resize(410, 260);
+  const button = document.getElementById('chat-scope-btn');
+  const box = document.getElementById('chat-scope-popover');
+  await openByKey(button);
+  await until(() => box.contains(document.activeElement), 'the focus in the scope');
+  document.getElementById('chat-scope-selected-btn').focus();
+  await realKey('Enter');
+  const hidden = await hiddenOnTheWay(Array(12).fill('Tab'));
+  const inside = isWhole(box) && box.contains(document.activeElement);
+  const down = await hiddenOnTheWay(Array(12).fill('Tab'));
+  document.getElementById('chat-scope-apply-btn').focus();
+  const last = isInSight(document.activeElement);
+  await realKey('Escape');
+  return { hidden, inside, down, last, closed: !box.checkVisibility(), focus: document.activeElement === button };
+}
+
 module.exports = {
-  retryNamesItsEngine,
+  retryNamesItsEngine, factsInASmallWindow, tagsInASmallWindow, menusInASmallWindow, speakersFromTheText,
+  scopeInASmallWindow,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });
