@@ -151,6 +151,7 @@ test('top settings bar, footer alignment, and About support email render cleanly
   for (const [size, box] of Object.entries(result.chatScopeWindow)) {
     assert.ok(box.height >= 160 && box.top >= 0, `Chat scope window at ${size}: height=${box.height} top=${box.top}`);
   }
+  assert.deepEqual(result.chatScopeSelect, { datesAboveButtons: true, listScrolls: true, panelScrolls: false });
   assert.ok(result.chatShortViewport.scrollHeight > 140, `Short Chat stream height=${result.chatShortViewport.scrollHeight}`);
   assert.ok(result.chatShortViewport.composerHeight <= 115, `Short Chat composer height=${result.chatShortViewport.composerHeight}`);
   assert.ok(result.chatShortViewport.sourcesHeight <= 145, `Short Chat expanded Sources height=${result.chatShortViewport.sourcesHeight}`);

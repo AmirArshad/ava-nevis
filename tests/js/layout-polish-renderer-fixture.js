@@ -349,7 +349,29 @@ async function runMeasurements(win) {
     })()`);
   }
 
-  return { error: null, topSettingsByMotion, footer, aboutSupport, historySearch, chatShortViewport, chatListFocus, chatScopeWindow };
+  // With recordings to select, the tags and dates stay above the buttons at the foot: the list gives up height.
+  await setViewport(820, 860, 1);
+  const chatScopeSelect = await win.webContents.executeJavaScript(`(() => {
+    const popover = document.getElementById('chat-scope-popover');
+    const panel = document.getElementById('chat-scope-selected-panel');
+    const list = document.getElementById('chat-scope-meetings-list');
+    list.innerHTML = '<label class="chat-scope-meeting-option"><input type="checkbox"> Recording</label>'.repeat(20);
+    document.getElementById('chat-scope-tags-row').innerHTML = '<button class="chat-scope-tag-pill">Meeting</button>';
+    popover.hidden = false;
+    panel.hidden = false;
+    const actions = popover.querySelector('.chat-scope-popover-actions').getBoundingClientRect();
+    const dates = document.getElementById('chat-scope-dates-row').getBoundingClientRect();
+    const result = {
+      datesAboveButtons: Math.round(actions.top - dates.bottom) >= 0,
+      listScrolls: list.scrollHeight > list.clientHeight,
+      panelScrolls: popover.scrollHeight > popover.clientHeight,
+    };
+    popover.hidden = true;
+    panel.hidden = true;
+    return result;
+  })()`);
+
+  return { error: null, topSettingsByMotion, footer, aboutSupport, historySearch, chatShortViewport, chatListFocus, chatScopeWindow, chatScopeSelect };
 }
 
 app.whenReady().then(async () => {

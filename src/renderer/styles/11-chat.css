@@ -1100,6 +1100,8 @@
   width: min(460px, 100%);
   max-height: max(160px, min(560px, calc(100vh - 332px)));
   overflow-y: auto;
+  /* A control that takes the focus stays clear of the buttons at the foot. */
+  scroll-padding-bottom: 56px;
   padding: 12px;
   border-radius: var(--r-md);
   background: var(--surface-2);
@@ -1145,10 +1147,12 @@
   color: var(--text-primary);
 }
 
+/* In a low window the list of recordings gives up height first, so that tags and dates stay in sight. */
 .chat-scope-selected-panel {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-height: 128px;
 }
 
 .chat-scope-filter-input {
@@ -1168,6 +1172,8 @@
 }
 
 .chat-scope-meetings-list {
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: min(240px, 36vh);
   overflow-y: auto;
   overflow-x: hidden;
@@ -1275,6 +1281,8 @@
   margin: -10px -12px -12px;
   padding: 10px 12px 12px;
   background: var(--surface-2);
+  /* What goes on below ends at this line. */
+  border-top: 1px solid var(--hairline);
 }
 
 @media (max-width: 900px) {
