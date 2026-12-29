@@ -17,7 +17,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
-from common.word_key import NUMBER_START
+from common.word_key import NUMBER_SIGN, NUMBER_START
 
 from .base_transcriber import BaseTranscriber
 from .captions import (
@@ -543,32 +543,38 @@ def _spoken_chars(text: str) -> List[Tuple[int, str]]:
     return [(at, char.lower()) for at, char in enumerate(text) if unicodedata.category(char)[0] in "LMN"]
 
 
-def _find_shared_words(before: str, after: str) -> Optional[Tuple[List[str], str]]:
-    """Return the words that end one text and begin the next, and the rest of the next text."""
-    words = after.split()
-    left = [_normalize_word_token(word) for word in before.split()]
-    right = [_normalize_word_token(word) for word in words]
+def _find_shared_words(before: str, after: str) -> Optional[List[str]]:
+    """Return the words that end one text and begin the next."""
+    left, right = ([_normalize_word_token(word) for word in text.split()] for text in (before, after))
     for count in range(min(len(left), len(right), _MAX_SHARED_WORDS), 0, -1):
         if left[-count:] == right[:count] and any(right[:count]):
-            return right[:count], " ".join(words[count:])
+            return right[:count]
     return None
 
 
-def _find_shared_chars(before: str, after: str) -> Optional[Tuple[List[str], str]]:
+def _find_shared_chars(before: str, after: str) -> Optional[List[str]]:
     """The same for scripts without spaces, by characters."""
-    left = [char for _, char in _spoken_chars(before)]
-    places = _spoken_chars(after)
-    right = [char for _, char in places]
+    left, right = ([char for _, char in _spoken_chars(text)] for text in (before, after))
     for count in range(min(len(left), len(right), _MAX_SHARED_CHARS), _MIN_SHARED_CHARS - 1, -1):
         shared = right[:count]
         # A mark belongs to the letter before it, so the text is not divided there.
         splits_letter = any(unicodedata.category(char) == "Mn" for char in (shared[0], *right[count:count + 1]))
         if left[-count:] == shared and not splits_letter and _NO_SPACE_SCRIPT_RE.fullmatch("".join(shared)):
-            rest = after[places[count - 1][0] + 1:]
-            while rest and (rest[0].isspace() or unicodedata.category(rest[0]) in ("Po", "Pd", "Pe", "Pf")):
-                rest = rest[1:]
-            return shared, rest
+            return shared
     return None
+
+
+def _find_shared(before: str, after: str) -> Tuple[Optional[List[str]], bool]:
+    """Return the words or characters that both texts have at the border, and whether they are characters."""
+    words = _find_shared_words(before, after)
+    if words is not None and not _NO_SPACE_SCRIPT_RE.search("".join(words)):
+        return words, False
+    if words is not None:
+        # A space says little in these scripts: the model hears the same words without it the next time.
+        left, right = ([char for _, char in _spoken_chars(text)] for text in (before, " ".join(after.split()[:len(words)])))
+        if left[-len(right):] == right:
+            return right, True
+    return _find_shared_chars(before, after), True
 
 
 def _count_repeats(units: Sequence[str], shared: List[str]) -> int:
@@ -580,18 +586,39 @@ def _count_repeats(units: Sequence[str], shared: List[str]) -> int:
     return count
 
 
-def _is_heard_too_often(before: str, after: str, shared: List[str], *, by_chars: bool, heard: str) -> bool:
-    """Whether the two texts have the shared words more often in a row than the model hears them across the border."""
+def _count_heard_twice(before: str, after: str, shared: List[str], *, by_chars: bool, heard: Optional[str]) -> int:
+    """How many of the shared words or characters of ``after`` are a second hearing of the end of ``before``.
+
+    Without ``heard``, what the model hears across the border, all of them are.
+    """
+    if heard is None:
+        return len(shared)
+
     def split(text: str) -> List[str]:
         if by_chars:
             return [char for _, char in _spoken_chars(text)]
         return [word for word in map(_normalize_word_token, text.split()) if word]
 
-    in_texts = _count_repeats(split(before)[::-1], shared[::-1]) + _count_repeats(split(after), shared)
+    # "yes yes" is one word said twice, so its copies count one by one.
+    size = next(size for size in range(1, len(shared) + 1) if shared[:size] * (len(shared) // size) == shared)
+    unit = shared[:size]
+    in_texts = _count_repeats(split(before)[::-1], unit[::-1]) + _count_repeats(split(after), unit)
     units = split(heard)
     # Heard in other words, the shared audio stays the likely reason. When nothing is heard, the text stays.
-    in_audio = max((_count_repeats(units[at:], shared) for at in range(len(units))), default=in_texts)
-    return in_texts > max(1, in_audio)
+    in_audio = max((_count_repeats(units[at:], unit) for at in range(len(units))), default=in_texts)
+    return size * min(len(shared) // size, max(0, in_texts - max(1, in_audio)))
+
+
+def _without_first(text: str, count: int, *, by_chars: bool) -> str:
+    """Leave out the first words, or characters with the punctuation behind them. The sign of a number is none."""
+    if not by_chars:
+        return " ".join(text.split()[count:])
+    rest = text[_spoken_chars(text)[count - 1][0] + 1:]
+    while rest and (rest[0].isspace() or unicodedata.category(rest[0]) in ("Po", "Pd", "Pe", "Pf")):
+        if re.match(NUMBER_SIGN, rest):
+            break
+        rest = rest[1:]
+    return rest
 
 
 def deduplicate_overlap_segments(
@@ -616,15 +643,13 @@ def deduplicate_overlap_segments(
             prev = merged[-1]
             # Only check boundary overlap when timestamps are close or overlapping.
             if current["start"] <= prev["end"] + overlap_window_sec:
-                found = _find_shared_words(prev["text"], current["text"])
-                by_chars = found is None
-                if by_chars:
-                    found = _find_shared_chars(prev["text"], current["text"])
-                if found and (hear_border is None or _is_heard_too_often(
-                        prev["text"], current["text"], found[0], by_chars=by_chars, heard=hear_border())):
-                    if not found[1]:
+                shared, by_chars = _find_shared(prev["text"], current["text"])
+                twice = shared and _count_heard_twice(prev["text"], current["text"], shared, by_chars=by_chars,
+                                                      heard=hear_border and hear_border())
+                if twice:
+                    current["text"] = _without_first(current["text"], twice, by_chars=by_chars)
+                    if not current["text"]:
                         continue
-                    current["text"] = found[1]
                     current["start"] = round(max(current["start"], prev["end"]), 3)
                     if current["end"] < current["start"]:
                         current["end"] = current["start"]

@@ -521,9 +521,12 @@ seconds of new audio for the final window and overlaps hard cuts by half a
 second. It trims repeated words only across overlapping windows. When the end
 of one window and the start of the next have the same words there, or the same 2
 to 12 characters in Chinese, Japanese and Thai, `_hear_border` (`v0.5.5`)
-transcribes the 6 seconds around the border once more. One copy goes only if the
-two texts have the word more often in a row than that answer; an empty answer or
-a failed extra run keeps all text. A real "yes. Yes" stays this way. A cut inside
+transcribes the 6 seconds around the border once more. Copies go only as far as the
+two texts have the word more often in a row than that answer: "yes yes" on both
+sides is one word said twice, and becomes three when the answer has three. Words in
+Chinese, Japanese and Thai are counted by characters, with or without spaces. An empty
+answer or a failed extra run keeps all text. A real "yes. Yes" stays this way, and so
+does a sign before a number behind the shared word. A cut inside
 a word can still leave a wrong part of it. The name of the boundary policy did
 not change, because `v0.5.4` reads only that one. In Auto,
 keep native Qwen language reporting enabled and disable external language

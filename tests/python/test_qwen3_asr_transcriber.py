@@ -236,11 +236,51 @@ def test_a_word_that_two_chunks_share_stands_once(before, after, heard, expected
     # One character says too little, and a Thai word must not lose its first letter and keep the sign above it.
     ("路过多数偏。", "偏僻的边缘地区", "多数偏僻的边缘"),
     ("เขามาที", "มาที่บ้าน", "เขามาที่บ้าน"),
+    ("นี่คือ แม", "แม่ มาก", "นี่คือแม่มาก"),
     # Without an answer nothing says that the word was only heard twice.
     ("虚拟实地考察是高科技。", "科技的解决方案", ""),
 ])
 def test_a_word_that_was_said_twice_or_is_in_doubt_stays(before, after, heard):
     assert _join_at_border(before, after, heard) == [before, after]
+
+
+@pytest.mark.parametrize("before, after, heard, expected", [
+    # A sign belongs to its number, also in full width. Other punctuation after the shared word goes.
+    ("气温降至", "降至-5°C", "气温降至-5°C", "-5°C"),
+    ("气温降至", "降至 \uff0d5°C", "气温降至\uff0d5°C", "\uff0d5°C"),
+    ("气温降至", "降至\u22125°C", "气温降至\u22125°C", "\u22125°C"),
+    ("气温降至", "降至\uff0b5°C", "气温降至\uff0b5°C", "\uff0b5°C"),
+    ("价格下降", "下降\u2013¥5", "价格下降\u2013¥5", "\u2013¥5"),
+    ("请把书给老师。", "老师，\u20145月再来", "请把书给老师，5月再来", "5月再来"),
+    ("请把书给老师。", "老师 - 他会看的", "请把书给老师，他会看的", "他会看的"),
+])
+def test_a_sign_before_a_number_stays_after_a_shared_word(before, after, heard, expected):
+    assert _join_at_border(before, after, heard) == [before, expected]
+
+
+@pytest.mark.parametrize("before, after, heard, expected", [
+    # Said three times, and both chunks have two of them.
+    ("我说可以可以", "可以可以走", "我说可以可以可以走", "可以走"),
+    ("I said yes yes", "yes yes please", "I said yes yes yes please", "yes please"),
+    ("oh thank you thank you", "thank you thank you all", "thank you thank you thank you all", "thank you all"),
+    ("他说对对", "对对走吧", "他说对对对走吧", "对走吧"),
+    # Said four times, or only twice.
+    ("我说可以可以", "可以可以走", "我说可以可以可以可以走", "可以可以走"),
+    ("我说可以可以", "可以可以走", "我说可以可以走", "走"),
+    ("I said yes yes", "yes yes please", "I said yes yes please", "please"),
+    ("大家谢谢", "谢谢大家", "谢谢大家", "大家"),
+    # More copies in the first chunk than in the next one: never more goes than both have.
+    ("no no no", "no I do", "no I do", "I do"),
+    # A space beside a word does not decide in scripts without spaces.
+    ("老师。", "老师 好", "老师老师好", "老师 好"),
+    ("老师。", "老师 好", "老师好", "好"),
+    ("我说 可以可以", "可以可以 走", "我说可以可以可以走", "可以 走"),
+    ("เขารัก แม่", "แม่ มาก", "เขารักแม่มาก", "มาก"),
+    ("这个 API 老师", "API 老师 好", "这个API老师API老师好", "API 老师 好"),
+    ("这个 API 老师", "API 老师 好", "这个API老师好", "好"),
+])
+def test_as_many_copies_stay_as_are_heard_across_the_border(before, after, heard, expected):
+    assert _join_at_border(before, after, heard) == [before, expected]
 
 
 @pytest.mark.parametrize("before, after, heard, expected", [
