@@ -11,7 +11,7 @@ function buildSegmentStepButton(action, label, path) {
   button.title = `${label} (${getKeyboardShortcutDisplay(action, { platform })})`;
   button.setAttribute('aria-label', label);
   button.setAttribute('aria-keyshortcuts', getKeyboardShortcutAria(action, { platform }));
-  button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${path}"/></svg>`;
+  button.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
   return button;
 }
 
@@ -112,8 +112,8 @@ function setupTranscriptFollow(audio, controls, playButton, timeLabel) {
   let away = false; // Hardly anything of the spoken segment is in sight.
   let due = ''; // Bring the segment into sight although it stays the same: after 'play', or 'asked' for by the person.
 
-  const previous = buildSegmentStepButton('previous-segment', 'Previous segment', 'M6 5h2v14H6zM19 5v14L9 12z');
-  const next = buildSegmentStepButton('next-segment', 'Next segment', 'M16 5h2v14h-2zM5 5v14l10-7z');
+  const previous = buildSegmentStepButton('previous-segment', 'Previous segment', 'M18 6v12l-9-6zM6 6v12');
+  const next = buildSegmentStepButton('next-segment', 'Next segment', 'M6 6v12l9-6zM18 6v12');
   controls.insertBefore(previous, playButton);
   controls.insertBefore(next, timeLabel);
   // In the line of the player. In a narrow pane only its arrow shows; the name stays.

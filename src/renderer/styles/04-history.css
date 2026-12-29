@@ -818,6 +818,11 @@
   color: var(--text-secondary);
 }
 
+/* The tag is a button with room around its words: it takes back what the line already leaves. */
+.meeting-facts .recording-tag-pill {
+  margin-inline: -8px;
+}
+
 .recording-facts-text {
   min-width: 0;
   margin: 0;
@@ -1194,9 +1199,11 @@
 .custom-audio-player .cap-speed {
   flex: none;
   width: auto;
+  /* As wide as the chosen speed, not as the widest one, so no gap stands before it. */
+  field-sizing: content;
   height: 28px;
   min-height: 28px;
-  padding: 0 26px 0 8px;
+  padding: 0 26px 0 2px;
   font-size: 12px;
   line-height: 26px;
   /* The speed stands in the player as a word with its arrow, without a box, the word
