@@ -14,6 +14,13 @@ BOUNDARY_POLICY = 'parakeet-boundaries-v1'
 SEAM_REACH_SECONDS = 1.0
 SHARED_EARLIEST, SHARED_USUAL, SHARED_LATEST = -.2, .1, .5
 HEARD_ALONE_SECONDS = .5
+# Speech without a word for this long was left out by the engine, not paused or drawn out.
+SILENT_SPEECH_SECONDS = 2.0
+# Fewer new words than this are more often a wrong copy of a neighbour than lost speech.
+FEWEST_FOUND_WORDS = 3
+FOUND_WORD_GUARD_SECONDS = .3
+# The same speech in another piece of audio is mostly read: from where the words stop, or from a little later.
+READ_AGAIN_OFFSETS_SECONDS = (0.0, .5)
 
 
 class InvalidParakeetOutput(ValueError):
@@ -189,6 +196,55 @@ def join_windows(heard: list[tuple[Window, list[dict]]]) -> list[dict]:
             result.extend(left)
         left = words
     return result + left
+
+
+def silent_speech(words: list[dict], speech: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """Return the parts of the detected speech in which no word starts for a long time."""
+    found = []
+    for begin, end in speech:
+        marks = [begin, *(word['start'] for word in words if begin <= word['start'] <= end), end]
+        found.extend((a, b) for a, b in zip(marks, marks[1:]) if b - a >= SILENT_SPEECH_SECONDS)
+    return found
+
+
+def fill_silence(words: list[dict], heard: list[dict], start: float, end: float) -> list[dict] | None:
+    """Put what a second reading heard between `start` and `end` into `words`, or return None when that is too little."""
+    before = [word for word in words if word['start'] <= start]
+    after = words[len(before):]
+    if after and after[0]['start'] == end:
+        heard = [word for word in heard if word['start'] < end - FOUND_WORD_GUARD_SECONDS]
+    if before and before[-1]['start'] == start:     # the second reading begins with this word
+        before, heard = join_shared(before, heard, start) or (
+            before, [word for word in heard if word['start'] >= start + FOUND_WORD_GUARD_SECONDS])
+    if len(before) + len(heard) + len(after) < len(words) + FEWEST_FOUND_WORDS:
+        return None
+    for part, following in ((before, heard), (heard, after)):
+        if part and following:
+            part[-1] = {**part[-1], 'end': max(part[-1]['start'], min(part[-1]['end'], following[0]['start']))}
+    return before + heard + after
+
+
+def read_silent_speech_again(read, audio, words: list[dict], speech: list[tuple[float, float]],
+                             input_start: float) -> list[dict]:
+    """The model sometimes returns nothing for clear speech: read those parts again, alone, and fill the gaps.
+
+    `read(audio, start, end)` returns the words of a piece of audio.
+    """
+    for start, end in silent_speech(words, speech):
+        last = round((end - input_start) * SAMPLE_RATE)
+        for offset in READ_AGAIN_OFFSETS_SECONDS:
+            first = round((start + offset - input_start) * SAMPLE_RATE)
+            piece = audio[first:last]
+            piece_start = input_start + first / SAMPLE_RATE
+            try:
+                heard = read(piece, piece_start, piece_start + len(piece) / SAMPLE_RATE)
+            except InvalidParakeetOutput:       # the first reading stays
+                continue
+            filled = fill_silence(words, heard, start, end)
+            if filled is not None:
+                words = filled
+                break
+    return words
 
 
 def assemble(words: list[dict], duration: float) -> list[dict]:

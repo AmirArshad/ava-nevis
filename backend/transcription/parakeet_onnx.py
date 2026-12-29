@@ -5,7 +5,8 @@ import logging
 import os
 
 from .parakeet_int8_check import int8_products_are_exact
-from .parakeet_segments import InvalidParakeetOutput, token_words
+from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, read_silent_speech_again,
+                                token_words)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -230,10 +231,28 @@ class _BaseOnnxParakeet:
             return []
         audio = samples.astype(np.float32)
         audio *= _INV_INT16_SCALE
+        words, speech = self._read(audio, input_start, input_end)
+        if self.device == 'cuda':
+            need_verify = (
+                not verified_first
+                or (has_nonzero and not getattr(self, '_verified_maps_after_nonsilent_infer', False))
+                or (speech and not getattr(self, '_verified_maps_after_speech_infer', False))
+            )
+            if need_verify:
+                self._verify_cuda_maps()
+                self._verified_maps_after_infer = True
+                if has_nonzero:
+                    self._verified_maps_after_nonsilent_infer = True
+                if speech:
+                    self._verified_maps_after_speech_infer = True
+        return read_silent_speech_again(lambda *piece: self._read(*piece)[0], audio, words, speech, input_start)
+
+    def _read(self, audio, input_start: float, input_end: float) -> tuple[list[dict], list[tuple[float, float]]]:
+        """Return the words of the audio and where the voice detection heard speech."""
         words = []
-        saw_segment = False
-        for segment in self.model.recognize(audio, sample_rate=16000):
-            saw_segment = True
+        speech = []
+        for segment in self.model.recognize(audio, sample_rate=SAMPLE_RATE):
+            speech.append((input_start + float(segment.start), input_start + float(segment.end)))
             tokens = getattr(segment, 'tokens', None)
             starts = getattr(segment, 'timestamps', None)
             if tokens is None or starts is None or len(tokens) != len(starts):
@@ -243,20 +262,7 @@ class _BaseOnnxParakeet:
                                      input_start=input_start, input_end=input_end,
                                      segment_start=float(segment.start),
                                      segment_end=float(segment.end), starts_only=True))
-        if self.device == 'cuda':
-            need_verify = (
-                not verified_first
-                or (has_nonzero and not getattr(self, '_verified_maps_after_nonsilent_infer', False))
-                or (saw_segment and not getattr(self, '_verified_maps_after_speech_infer', False))
-            )
-            if need_verify:
-                self._verify_cuda_maps()
-                self._verified_maps_after_infer = True
-                if has_nonzero:
-                    self._verified_maps_after_nonsilent_infer = True
-                if saw_segment:
-                    self._verified_maps_after_speech_infer = True
-        return words
+        return words, speech
 
 
 class CudaParakeet(_BaseOnnxParakeet):

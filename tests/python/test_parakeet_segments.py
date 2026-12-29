@@ -3,7 +3,8 @@ import math
 import pytest
 
 from backend.transcription.parakeet_segments import (
-    InvalidParakeetOutput, assemble, join_windows, repair_seam, token_words, windows,
+    InvalidParakeetOutput, assemble, fill_silence, join_windows, read_silent_speech_again,
+    repair_seam, silent_speech, token_words, windows,
 )
 
 
@@ -144,3 +145,58 @@ def test_joined_words_stay_in_order_and_do_not_overlap():
 def test_a_word_at_the_very_end_of_the_recording_stays():
     window = list(windows(18))
     assert join_windows([(window[0], [{'start': 18, 'end': 18, 'text': 'end'}])])[0]['text'] == 'end'
+
+
+def _words(text):
+    return [{'start': float(at), 'end': float(at) + .2, 'text': word}
+            for word, at in (item.rsplit('@', 1) for item in text.split())]
+
+
+@pytest.mark.parametrize('words, speech, silent', [
+    ('', [(1, 5)], [(1, 5)]),                                   # nothing at all was read
+    ('we@4 go@4.4', [(1, 5)], [(1, 4)]),                        # the start is missing
+    ('we@1.1 go@4', [(1, 5)], [(1.1, 4)]),                      # the middle
+    ('we@1.1 go@1.5', [(1, 5)], [(1.5, 5)]),                    # the end
+    ('we@1.1 go@3 on@4.9', [(1, 5)], []),                       # a long word or a short pause
+    ('we@1.1 go@8.2', [(1, 2), (8, 9)], []),                    # a pause without speech
+])
+def test_speech_without_a_word_for_two_seconds_is_found(words, speech, silent):
+    assert silent_speech(_words(words), speech) == silent
+
+
+@pytest.mark.parametrize('words, heard, start, end, text', [
+    # From the start of the speech; a new word right before the next one is that word again.
+    ('home@5', 'we@1.2 all@1.6 went@2 Home.@4.9', 1, 5, 'we all went home'),
+    # The second reading begins with the last word before the gap: once, or read a little differently.
+    ('so@1 we@1.5', 'we@1.7 all@2.1 went@2.5 home@2.9', 1.5, 5, 'so we all went home'),
+    ('so@1 we@1.5', 'He@1.6 all@2.1 went@2.5 home@2.9', 1.5, 5, 'so we all went home'),
+    # Real repetitions stay.
+    ('no@1', 'no@1.1 no@1.6 no@2.1 never@2.6', 1, 5, 'no no no never'),
+    # Fewer than three new words are no proof.
+    ('home@5', 'we@1.2 went@2', 1, 5, None), ('home@5', '', 1, 5, None),
+])
+def test_only_the_gap_is_filled(words, heard, start, end, text):
+    first = _words(words)
+    filled = fill_silence(first, _words(heard), start, end)
+    assert (filled and ' '.join(word['text'] for word in filled)) == text
+    assert first == _words(words)       # the first reading is not changed
+    if filled:
+        assert all(a['start'] <= a['end'] <= b['start'] for a, b in zip(filled, filled[1:]))
+        assert assemble(filled, 10)
+
+
+def test_silent_speech_is_read_twice_at_most_and_a_bad_second_reading_changes_nothing():
+    calls = []
+
+    def read(audio, start, end):
+        calls.append((len(audio), start, end))
+        if len(calls) == 1:
+            raise InvalidParakeetOutput('bad')
+        return []
+
+    words = _words('we@19 go@19.4')
+    assert read_silent_speech_again(read, [0] * 16000 * 10, words, [(18.5, 24.0)], 18.0) == words
+    assert calls == [(73600, 19.4, 24.0), (65600, 19.9, 24.0)]
+    calls.clear()
+    assert read_silent_speech_again(read, [0] * 16000 * 10, words, [(18.5, 20.0)], 18.0) == words
+    assert calls == []

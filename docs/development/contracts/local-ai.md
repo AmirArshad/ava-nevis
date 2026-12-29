@@ -878,8 +878,18 @@ Without a shared word each window keeps its side of the border, `repair_seam` ru
 that only one window heard, 0.5 s or more from the words of the other, stays. The path with speakers uses
 `join_shared` between the windows of one turn longer than 18 s; the rest stays with
 `assign_words_to_speaker_turns`. The rule needs no second run of the model and is the same for all adapters.
-Its numbers were measured with the ONNX model. It cannot bring back speech that neither window heard. The
-name `parakeet-boundaries-v1` did not change, because `v0.5.4` reads only that one.
+The name `parakeet-boundaries-v1` did not change, because `v0.5.4` reads only that one.
+
+**Parakeet: speech the model leaves out (`v0.5.5`).** Parakeet sometimes returns nothing for seconds of clear
+speech, at the start, inside or at the end of a window. The same speech in another piece of audio is mostly
+read. So the ONNX adapter looks at its own window before it returns the words: where there is speech and no word
+starts for 2 s (`silent_speech`), `read_silent_speech_again` reads only that piece again, and once more from
+0.5 s later when that gives fewer than three new words. Only the gap is filled (`fill_silence`): the words
+around it stay, the piece begins with the last word before it and is joined there by `join_shared`, and new
+words within 0.3 s of a neighbour go. With fewer than three new words nothing changes, because one or two
+are more often a wrong copy of a neighbour. A second reading that is not valid is ignored; any other error
+fails the job as in the first reading. What counts as speech are the Silero segments of the window,
+so silence, noise and music are not read again. MLX has no voice detection and does not do this. Speech that the model leaves out twice stays missing.
 
 **Parakeet ONNX model revision (`v0.5.1`).** Windows and Linux use
 `ONNX_MODEL_REVISION` (`12905fe…`) for CPU `int8` and CUDA `fp32`. Recordings made with
