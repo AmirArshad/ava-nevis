@@ -228,7 +228,8 @@ def read_silent_speech_again(read, audio, words: list[dict], speech: list[tuple[
                              input_start: float) -> list[dict]:
     """The model sometimes returns nothing for clear speech: read those parts again, alone, and fill the gaps.
 
-    `read(audio, start, end)` returns the words of a piece of audio.
+    `read(audio, start, end)` returns the words of a piece of audio, or none when the model is not sure of them:
+    a short piece is sometimes misread as another language, or as words nobody said.
     """
     for start, end in silent_speech(words, speech):
         last = round((end - input_start) * SAMPLE_RATE)

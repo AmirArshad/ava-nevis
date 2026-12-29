@@ -1236,9 +1236,9 @@ def test_m3_scaled_whole_file_timeout_and_enospc_per_window_fallback(tmp_path, m
     assert len(per_window_attempts) == 1
 
 
-def _reading(words, start, end):
+def _reading(words, start, end, sure=-.05):
     return SimpleNamespace(start=start, end=end, tokens=[f' {text}' for text, _ in words],
-                           timestamps=[at for _, at in words])
+                           timestamps=[at for _, at in words], logprobs=[sure] * len(words))
 
 
 def test_onnx_reads_speech_without_words_again_and_fills_only_the_gap():
@@ -1256,6 +1256,27 @@ def test_onnx_reads_speech_without_words_again_and_fills_only_the_gap():
     assert [word['text'] for word in words] == ['so', 'we', 'all', 'went', 'back', 'home']
     assert [word['start'] for word in words] == pytest.approx([37.1, 37.5, 38.0, 38.5, 39.5, 42.0])
     assert lengths == [128000, 72000]
+
+
+def test_onnx_does_not_use_a_second_reading_the_model_is_not_sure_of():
+    from backend.transcription.parakeet_onnx import CpuParakeet
+
+    calls = []
+    first = [_reading([('so', .1), ('we', .5), ('home', 5.0)], 1.0, 7.0)]
+    adapter = CpuParakeet('unused')
+
+    def recognize(_audio, sample_rate=16000):
+        calls.append(1)
+        return first if len(calls) == 1 else second
+
+    adapter.model = SimpleNamespace(recognize=recognize)
+    wrong = _reading([('then', .6), ('got', 1.0), ('to', 1.2), ('see', 2.0)], 0.0, 4.0, sure=-1.1)
+    without = SimpleNamespace(start=0.0, end=4.0, tokens=wrong.tokens, timestamps=wrong.timestamps, logprobs=None)
+    for second in ([wrong], [without]):
+        calls.clear()
+        words = adapter.transcribe_window(b'\x00\x40' * 16000 * 8, input_start=36.0, input_end=44.0)
+        assert [word['text'] for word in words] == ['so', 'we', 'home']
+        assert len(calls) == 3
 
 
 def test_onnx_does_not_read_again_where_the_voice_detection_hears_nothing():

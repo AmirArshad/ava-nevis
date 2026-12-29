@@ -891,6 +891,14 @@ are more often a wrong copy of a neighbour. A second reading that is not valid i
 fails the job as in the first reading. What counts as speech are the Silero segments of the window,
 so silence, noise and music are not read again. MLX has no voice detection and does not do this. Speech that the model leaves out twice stays missing.
 
+**Parakeet: a second reading counts only when the model is sure (`v0.5.5`).** A short piece is sometimes
+misread: as English in a recording of another language, or as words nobody said. The model's own confidence
+shows it. So the adapter uses a second reading of left out speech only from a limit on, over all its tokens;
+with ONNX a mean log probability of -0.3, which onnx-asr works out in every run. Below it the next try
+follows, or the text stays as it was. Without the values nothing is filled. More audio around the piece did
+not help: it brought back less and was misread more often. No language is named anywhere. A new model or
+runtime needs the limit measured again.
+
 **Parakeet ONNX model revision (`v0.5.1`).** Windows and Linux use
 `ONNX_MODEL_REVISION` (`12905fe…`) for CPU `int8` and CUDA `fp32`. Recordings made with
 `PREVIOUS_ONNX_MODEL_REVISION` (`8f23f0c…`, `v0.5.0`) stay valid in both the JS and Python

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 
 from .parakeet_int8_check import int8_products_are_exact
@@ -19,6 +20,8 @@ _ONNX_MODEL_NAMES = {
 
 _MAX_CPU_INTRA_THREADS = 8
 _INV_INT16_SCALE = 1.0 / 32768.0
+# Mean log probability of the tokens from which a second reading of left out speech is used.
+_SURE_LOG_PROBABILITY = -.3
 # Variable-length 0.5-18.7 s audio windows benefit from kSameAsRequested
 # (avoiding power-of-two VRAM spikes on 6-8 GB GPUs) and HEURISTIC cuDNN
 # algorithm selection (avoiding per-shape exhaustive benchmark stalls).
@@ -231,7 +234,7 @@ class _BaseOnnxParakeet:
             return []
         audio = samples.astype(np.float32)
         audio *= _INV_INT16_SCALE
-        words, speech = self._read(audio, input_start, input_end)
+        words, speech, _ = self._read(audio, input_start, input_end)
         if self.device == 'cuda':
             need_verify = (
                 not verified_first
@@ -245,12 +248,18 @@ class _BaseOnnxParakeet:
                     self._verified_maps_after_nonsilent_infer = True
                 if speech:
                     self._verified_maps_after_speech_infer = True
-        return read_silent_speech_again(lambda *piece: self._read(*piece)[0], audio, words, speech, input_start)
 
-    def _read(self, audio, input_start: float, input_end: float) -> tuple[list[dict], list[tuple[float, float]]]:
-        """Return the words of the audio and where the voice detection heard speech."""
+        def read(*piece):
+            heard, _, confidence = self._read(*piece)
+            return heard if confidence >= _SURE_LOG_PROBABILITY else []
+        return read_silent_speech_again(read, audio, words, speech, input_start)
+
+    def _read(self, audio, input_start: float,
+              input_end: float) -> tuple[list[dict], list[tuple[float, float]], float]:
+        """Return the words, where the voice detection heard speech, and the mean log probability of the tokens."""
         words = []
         speech = []
+        log_probabilities = []
         for segment in self.model.recognize(audio, sample_rate=SAMPLE_RATE):
             speech.append((input_start + float(segment.start), input_start + float(segment.end)))
             tokens = getattr(segment, 'tokens', None)
@@ -262,7 +271,9 @@ class _BaseOnnxParakeet:
                                      input_start=input_start, input_end=input_end,
                                      segment_start=float(segment.start),
                                      segment_end=float(segment.end), starts_only=True))
-        return words, speech
+            log_probabilities.extend(getattr(segment, 'logprobs', None) or [-math.inf] * len(tokens))
+        confidence = sum(log_probabilities) / len(log_probabilities) if log_probabilities else -math.inf
+        return words, speech, confidence
 
 
 class CudaParakeet(_BaseOnnxParakeet):
