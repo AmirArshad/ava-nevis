@@ -23,6 +23,11 @@ FEWEST_FOUND_WORDS = 3
 FOUND_WORD_GUARD_SECONDS = .3
 # The same speech in another piece of audio is mostly read: from where the words stop, or from a little later.
 READ_AGAIN_OFFSETS_SECONDS = (0.0, .5)
+# Sound this far above the quiet level of its window may be speech, for an engine without voice detection.
+LOUD_FRAME_SAMPLES = 480
+LOUD_ABOVE_QUIET_DB = 12.0
+LOUD_AT_LEAST_DB = -60.0
+LOUD_LONGEST_PAUSE_SECONDS = .5
 
 
 class InvalidParakeetOutput(ValueError):
@@ -212,6 +217,26 @@ def token_scores(values, count: int, lowest: float, highest: float) -> list[floa
     if len(scores) == count and all(lowest <= score <= highest for score in scores):
         return scores
     return [-math.inf] * count
+
+
+def loud_parts(audio) -> list[tuple[float, float]]:
+    """Return the parts, in seconds, of audio from -1 to 1 that are clearly louder than its quiet level."""
+    import numpy as np
+    count = len(audio) // LOUD_FRAME_SAMPLES
+    if not count:
+        return []
+    frames = audio[:count * LOUD_FRAME_SAMPLES].reshape(count, LOUD_FRAME_SAMPLES)
+    level = 10 * np.log10(np.square(frames).mean(axis=1) + 1e-12)
+    loud = level > max(np.percentile(level, 10) + LOUD_ABOVE_QUIET_DB, LOUD_AT_LEAST_DB)
+    parts: list[tuple[float, float]] = []
+    for index in np.flatnonzero(loud).tolist():
+        start = index * LOUD_FRAME_SAMPLES / SAMPLE_RATE
+        end = (index + 1) * LOUD_FRAME_SAMPLES / SAMPLE_RATE
+        if parts and start - parts[-1][1] < LOUD_LONGEST_PAUSE_SECONDS:
+            parts[-1] = (parts[-1][0], end)
+        else:
+            parts.append((start, end))
+    return parts
 
 
 def silent_speech(words: list[dict], speech: list[tuple[float, float]]) -> list[tuple[float, float]]:

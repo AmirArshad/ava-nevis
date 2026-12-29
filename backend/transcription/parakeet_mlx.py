@@ -4,7 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .parakeet_segments import InvalidParakeetOutput, token_words
+from .parakeet_segments import (InvalidParakeetOutput, loud_parts, read_silent_speech_again,
+                                token_words)
 
 
 def _clear_mlx_cache(mx) -> None:
@@ -92,17 +93,23 @@ class MetalParakeet:
         if self.model is None:
             raise RuntimeError('Parakeet model is not loaded.')
         import numpy as np
+        if len(pcm) % 2:
+            raise InvalidParakeetOutput('Invalid PCM length.')
+        audio = np.frombuffer(pcm, dtype='<i2').astype(np.float32) / 32768.0
+        words = self._read(audio, input_start, input_end)
+        # There is no voice detection here: sound clearly above the quiet level stands for speech.
+        loud = [(input_start + start, input_start + end) for start, end in loud_parts(audio)]
+        return read_silent_speech_again(self._read, audio, words, loud, input_start)
+
+    def _read(self, samples, input_start: float, input_end: float) -> list[dict]:
+        if len(samples) < self.model.preprocessor_config.hop_length:
+            return []
         from parakeet_mlx.audio import get_logmel
         decoding_config = self._decoding_config
         if decoding_config is None:
             from parakeet_mlx.parakeet import DecodingConfig, Greedy
             decoding_config = DecodingConfig(decoding=Greedy())
             self._decoding_config = decoding_config
-        if len(pcm) % 2:
-            raise InvalidParakeetOutput('Invalid PCM length.')
-        samples = np.frombuffer(pcm, dtype='<i2')
-        if len(samples) < self.model.preprocessor_config.hop_length:
-            return []
         mx = self.mx
         audio = None
         mel = None
@@ -110,7 +117,7 @@ class MetalParakeet:
         try:
             # Keep log-mel FFT/filterbank preprocessing in float32, then cast to
             # the model's inference dtype (bfloat16 on Apple Silicon Metal).
-            audio = mx.array(samples).astype(mx.float32) / 32768.0
+            audio = mx.array(samples)
             mel = get_logmel(audio, self.model.preprocessor_config)
             if self._dtype is not None and self._dtype != mx.float32:
                 mel = mel.astype(self._dtype)

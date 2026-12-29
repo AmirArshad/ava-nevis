@@ -888,15 +888,18 @@ The name `parakeet-boundaries-v1` did not change, because `v0.5.4` reads only th
 
 **Parakeet: speech the model leaves out (`v0.5.5`).** Parakeet sometimes returns nothing for seconds of clear
 speech, at the start, inside or at the end of a window. The same speech in another piece of audio is mostly
-read. So the ONNX adapter looks at its own window before it returns the words: where there is speech and no word
+read. So each adapter looks at its own window before it returns the words: where there is speech and no word
 starts for 2 s (`silent_speech`), `read_silent_speech_again` reads only that piece again, and once more from
 0.5 s later when that gives fewer than three new words. Only the gap is filled (`fill_silence`): every word
 of the first reading stays, in its order. The piece begins with the last word before the gap, so its first copy
 of that word goes, and so do new words within 0.3 s of a neighbour. A neighbour that starts up to 0.3 s outside
 the detected speech counts too, because the sign for speech can begin or end inside a word. With fewer than
-three words that are really added nothing changes, because one or two are more often a wrong copy of a neighbour. A second reading that is not valid is ignored; any other error
-fails the job as in the first reading. What counts as speech are the Silero segments of the window,
-so silence, noise and music are not read again. MLX has no voice detection and does not do this. Speech that the model leaves out twice stays missing.
+three words that are really added nothing changes, because one or two are more often a wrong copy of a
+neighbour. A second reading that is not valid is ignored; any other error fails the job as in the first
+reading. What counts as speech: with ONNX the Silero segments of the window, so silence, noise and music are
+not read again; with MLX, which has no voice detection, sound at least 12 dB above the quiet level of its
+window (`loud_parts`). In a recording with strong steady noise that sign finds nothing, and the text stays as
+it was. Speech that the model leaves out twice stays missing.
 
 **Parakeet: a second reading counts only when the model is sure (`v0.5.5`).** A short piece is sometimes
 misread: as English in a recording of another language, or as words nobody said. The model's own confidence

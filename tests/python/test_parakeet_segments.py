@@ -3,7 +3,7 @@ import math
 import pytest
 
 from backend.transcription.parakeet_segments import (
-    InvalidParakeetOutput, assemble, fill_silence, join_windows, read_silent_speech_again,
+    InvalidParakeetOutput, assemble, fill_silence, join_windows, loud_parts, read_silent_speech_again,
     repair_seam, silent_speech, token_words, windows,
 )
 
@@ -262,3 +262,16 @@ def test_silent_speech_is_read_twice_at_most_and_a_bad_second_reading_changes_no
     calls.clear()
     assert read_silent_speech_again(read, [0] * 16000 * 10, words, [(18.5, 20.0)], 18.0) == words
     assert calls == []
+
+
+def test_loud_parts_are_above_the_quiet_level_and_steady_sound_is_not_loud():
+    import numpy as np
+    time = np.arange(16000 * 6) / 16000
+    hum = .01 * np.sin(2 * np.pi * 120 * time).astype(np.float32)
+    voice = hum.copy()
+    voice[16000 * 1:16000 * 3] *= 20
+    voice[int(16000 * 3.3):16000 * 4] *= 20         # a short pause does not divide it
+    assert loud_parts(hum) == [] and loud_parts(hum[:100]) == [] and loud_parts(hum * 0) == []
+    assert loud_parts(hum[:16000 * 4] * 1e-3) == []
+    [(start, end)] = loud_parts(voice)
+    assert start == pytest.approx(1, abs=.04) and end == pytest.approx(4, abs=.04)

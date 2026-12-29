@@ -1353,3 +1353,38 @@ def test_onnx_does_not_read_again_where_the_voice_detection_hears_nothing():
     adapter.model = SimpleNamespace(recognize=lambda audio, sample_rate=16000: calls.append(1) or [])
     assert adapter.transcribe_window(b'\x00\x40' * 16000 * 8, input_start=0.0, input_end=8.0) == []
     assert calls == [1]
+
+
+def test_metal_reads_loud_sound_without_words_again(monkeypatch):
+    import sys
+    from types import ModuleType
+    import numpy as np
+
+    lengths = []
+    readings = [
+        [(' so', 1.0), (' we', 1.5)],
+        [(' we', .1), (' all', .5), (' went', 1.0), (' home', 2.0)],
+    ]
+    audio_mod = ModuleType('parakeet_mlx.audio')
+    audio_mod.get_logmel = lambda audio, _config: lengths.append(len(audio)) or audio
+    parakeet_mod = ModuleType('parakeet_mlx.parakeet')
+    parakeet_mod.DecodingConfig = lambda decoding=None: decoding
+    parakeet_mod.Greedy = lambda: 'greedy'
+    monkeypatch.setitem(sys.modules, 'parakeet_mlx.audio', audio_mod)
+    monkeypatch.setitem(sys.modules, 'parakeet_mlx.parakeet', parakeet_mod)
+    adapter = MetalParakeet('unused')
+    adapter.mx = SimpleNamespace(float32=np.float32, array=lambda samples: samples, clear_cache=lambda: None)
+    adapter.model = SimpleNamespace(
+        preprocessor_config=SimpleNamespace(hop_length=160),
+        generate=lambda _mel, decoding_config=None: [SimpleNamespace(tokens=[
+            SimpleNamespace(text=text, start=at, duration=.2) for text, at in readings[len(lengths) - 1]])],
+    )
+    samples = np.zeros(16000 * 8, dtype='<i2')
+    samples[16000:16000 * 6] = 8000
+    words = adapter.transcribe_window(samples.tobytes(), input_start=18.0, input_end=26.0)
+    assert [word['text'] for word in words] == ['so', 'we', 'all', 'went', 'home']
+    assert len(lengths) == 2 and lengths[1] == pytest.approx(4.5 * 16000, abs=480)
+
+    lengths.clear()
+    adapter.transcribe_window(np.zeros(16000 * 8, dtype='<i2').tobytes(), input_start=18.0, input_end=26.0)
+    assert len(lengths) == 1        # silence is not read again
