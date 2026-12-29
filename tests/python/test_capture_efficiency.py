@@ -124,7 +124,8 @@ def test_track_spool_commits_uncommitted_tail_once_then_blocks_without_polling(t
 
         t_close = time.perf_counter()
         result = spool.close()
-        assert (time.perf_counter() - t_close) * 1000.0 < 200.0
+        # A writer that sleeps on is waited for at least 5 s. Closing once took 570 ms on a hosted Windows runner.
+        assert time.perf_counter() - t_close < 3.0
         assert result.committed_frames == 512
         # Close must not perform a redundant commit when already committed.
         assert len(commits) == commits_after_flush

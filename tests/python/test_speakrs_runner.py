@@ -58,7 +58,10 @@ def _write_fake_cli(
         script.write_text(
             'import os, time\n'
             'from pathlib import Path\n'
-            "Path(os.environ['SPEAKRS_TEST_PID_FILE']).write_text(str(os.getpid()), encoding='utf-8')\n"
+            # Renamed into place: the test must never find the file while it is still empty.
+            "pid_file = Path(os.environ['SPEAKRS_TEST_PID_FILE'])\n"
+            "pid_file.with_suffix('.tmp').write_text(str(os.getpid()), encoding='utf-8')\n"
+            "pid_file.with_suffix('.tmp').replace(pid_file)\n"
             'time.sleep(120)\n',
             encoding='utf-8',
         )
