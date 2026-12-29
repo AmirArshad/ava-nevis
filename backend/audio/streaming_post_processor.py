@@ -66,7 +66,7 @@ from .processor import (
     apply_stereo_enhance_inplace,
 )
 from .wav_io import probe_wav_pcm_geometry
-from .whole_copy import copy_whole_wav, move_to_free_name
+from .whole_copy import clear_staging_name, copy_whole_wav, move_to_free_name
 
 ProgressCallback = Optional[Callable[[str, str], None]]
 
@@ -1139,6 +1139,8 @@ def _encode_final_audio(
 ) -> tuple[str, Dict[str, Any]]:
     """Encode, check that the output is whole and decodes, and move it to its final name."""
     final_temp = final_pcm.path
+    if promote_to_path is not None:
+        clear_staging_name(Path(output_path))
     final_path, compress_stats = compress_and_report(
         str(final_temp),
         str(output_path),

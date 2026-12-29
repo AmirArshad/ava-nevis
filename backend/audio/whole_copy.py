@@ -14,12 +14,23 @@ from pathlib import Path
 from .capture_manifest import _replace_manifest_with_retry
 from .disk_sync import sync_saved_file
 
-# One of the staging names in meetings.scan_import and capture_recovery.
+# The staging names of a recovery, as in meetings.scan_import.
 STAGING_SUFFIX = ".recovering.wav"
+STAGING_SUFFIXES = (".recovering.opus", STAGING_SUFFIX)
 
 
 def _size_of(path: Path) -> int:
     return os.stat(path).st_size
+
+
+def clear_staging_name(path: Path) -> None:
+    """Take away what an earlier try left under a name that only the app writes under.
+
+    Writing over it instead would go through a link into another file, also through a hard link. Of a link
+    only the link goes. Raises when the name cannot be freed.
+    """
+    if os.path.lexists(path):
+        path.unlink()
 
 
 def move_to_free_name(source: Path, target: Path) -> None:
@@ -52,12 +63,13 @@ def copy_whole_wav(source: str | os.PathLike, target: str | os.PathLike) -> str:
     """
     source, target = Path(source), Path(target)
     # A recovery already writes under a staging name, and moves the file itself. What an earlier crash
-    # left under that name is written over.
+    # left under that name goes first.
     is_staged = target.name.endswith(STAGING_SUFFIX)
     staging = target if is_staged else target.with_name(f"{target.stem}{STAGING_SUFFIX}")
     if not is_staged and os.path.lexists(target):
         raise FileExistsError(f"{target.name} already exists")
     try:
+        clear_staging_name(staging)
         shutil.copy(source, staging)
         if _size_of(staging) != _size_of(source):
             raise OSError(f"The audio copy {target.name} is incomplete")

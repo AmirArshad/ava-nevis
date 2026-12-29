@@ -22,6 +22,8 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from filelock import FileLock, Timeout
 
+from meetings.capture_folders import is_link
+
 from .capture_desktop_mix import (
     capture_must_be_kept,
     desktop_choice_is_unknown,
@@ -58,6 +60,7 @@ from .streaming_post_processor import (
     finished_file_may_be_replaced,
     probe_audio_duration_seconds,
 )
+from .whole_copy import STAGING_SUFFIXES, clear_staging_name
 
 PathLike = Union[str, Path]
 
@@ -216,23 +219,20 @@ def _safe_output_stem(stem: Any) -> str:
 
 def _unlink_recovery_staging(root: Path, stem: str) -> None:
     """Best-effort sweep of leftover ``.recovering.*`` staging beside the root."""
-    for suffix in (".recovering.opus", ".recovering.wav"):
+    for suffix in STAGING_SUFFIXES:
         try:
-            path = _resolve_output_beside_root(root, stem, suffix)
-        except CaptureRecoveryError:
-            continue
-        try:
-            if path.is_file():
-                path.unlink()
-        except OSError:
+            clear_staging_name(_resolve_output_beside_root(root, stem, suffix))
+        except (CaptureRecoveryError, OSError):
             pass
 
 
 def _resolve_output_beside_root(root: Path, stem: str, suffix: str) -> Path:
-    candidate = (root / f"{stem}{suffix}").resolve(strict=False)
-    if candidate.parent != root.resolve(strict=False):
+    """The file name itself in the resolved folder. A link under that name is never followed."""
+    folder = root.resolve(strict=False)
+    candidate = root / f"{stem}{suffix}"
+    if candidate.parent.resolve(strict=False) != folder:
         raise CaptureRecoveryError("Resolved output path escapes the recordings root")
-    return candidate
+    return folder / candidate.name
 
 
 def candidate_from_manifest(
@@ -442,6 +442,7 @@ def write_recovery_handoff(
         payload["transcriptionSelection"] = selection
     if audio_only:
         payload["audioOnly"] = True
+    clear_staging_name(temporary)
     with temporary.open("w", encoding="utf-8") as handle:
         json.dump(payload, handle, ensure_ascii=False)
         handle.flush()
@@ -602,6 +603,10 @@ def recover_capture(
 
     output_opus = _resolve_output_beside_root(root, stem, ".opus")
     output_wav = _resolve_output_beside_root(root, stem, ".wav")
+    for candidate in (output_opus, output_wav):
+        if is_link(candidate):
+            # The app makes no links. What this one points at can be another recording.
+            raise CaptureRecoveryError(f"{candidate.name} is a link. It and the captured audio are kept.")
 
     # If a verified, duration-complete final already exists, never overwrite it
     # with ffmpeg -y — and never delete the capture when the final is truncated.
@@ -730,16 +735,7 @@ def _finalize_staged(root: Path, session_dir: Path, stem: str, **options: Any) -
         ) from exc
     except FinalizationError:
         # Leave any pre-existing finals alone; remove failed staging only.
-        for leftover in (
-            staging_path,
-            staging_path.with_suffix(".wav"),
-            _resolve_output_beside_root(root, stem, ".recovering.wav"),
-        ):
-            try:
-                if leftover.is_file():
-                    leftover.unlink()
-            except OSError:
-                pass
+        _unlink_recovery_staging(root, stem)
         raise
 
     _unlink_recovery_staging(root, stem)
