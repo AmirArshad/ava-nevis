@@ -725,6 +725,7 @@ test('buildOnboardingAddonsStepView exposes inline Summaries model picker, disab
   });
   assert.equal(downloadingOther.summary.isBusy, true);
   assert.equal(downloadingOther.summary.selectedModelName, 'Gemma 4 E4B');
+  assert.equal(downloadingOther.summary.downloadingModelId, 'gemma4-e4b');
 
   // All models needs_more_memory -> read-only memory requirement and NO setup button
   const lowVram = buildOnboardingAddonsStepView({

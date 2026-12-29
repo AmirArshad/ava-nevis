@@ -236,13 +236,13 @@ function renderSetupModelChoice(s) {
       return option;
     }));
   }
-  // Without a choice only a ready model or a running download is named.
-  const canChoose = s.showModelPicker || s.isBusy;
+  // Without a choice only a ready model is named, and during a download only its model.
+  const canChoose = s.showModelPicker && !s.isBusy;
   const ready = s.modelOptions.filter(option => option.ready);
-  const shownId = canChoose ? s.selectedModelId
+  const shownId = s.isBusy ? s.downloadingModelId : canChoose ? s.selectedModelId
     : (ready.find(option => option.modelId === s.selectedModelId) || ready[0])?.modelId;
   select.value = shownId || '';
-  select.disabled = !s.showModelPicker || s.isBusy;
+  select.disabled = !canChoose;
   select.parentElement.hidden = !s.modelOptions.length || (!canChoose && !shownId);
   select.onchange = () => {
     onboardingSelectedSummaryModelId = select.value;

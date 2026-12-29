@@ -1072,6 +1072,11 @@
       defaultModelId: summaryLibrary && summaryLibrary.defaultModelId ? summaryLibrary.defaultModelId : '',
     });
 
+    // A running download may be for another model than the selected one, for example after the wizard was reopened.
+    const downloadingModel = summaryBusy
+      ? modelOptions.find((m) => m.modelId === String((summaryProgress && summaryProgress.modelId) || ''))
+      : null;
+
     const memoryInsufficient = Boolean(
       summaryEligible
       && !summaryReady
@@ -1143,10 +1148,8 @@
       showModelPicker,
       modelOptions,
       selectedModelId: selectedModel ? selectedModel.modelId : null,
-      // A running download may be for another model, for example after the wizard was reopened.
-      selectedModelName: (summaryBusy
-        ? modelOptions.find((m) => m.modelId === String((summaryProgress && summaryProgress.modelId) || ''))
-        : selectedModel)?.modelName || '',
+      downloadingModelId: downloadingModel ? downloadingModel.modelId : null,
+      selectedModelName: (summaryBusy ? downloadingModel : selectedModel)?.modelName || '',
       selectedModelReady: selectedIsReady,
       showSetupButton: showSummarySetupButton,
       setupDisabled: Boolean(diarizationBusy),

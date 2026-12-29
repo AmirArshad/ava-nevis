@@ -322,8 +322,14 @@ test('the set-up offers no model menu and says nothing about a model when none c
   assert.deepEqual(show({}), [true, '', true, false]);
   assert.deepEqual(show({ selectedModelId: null }), [true, '', true, false]);
   assert.equal(byId('onboarding-summary-language').value, 'recording', 'the language is still offered');
-  assert.deepEqual(show({ isBusy: true }).slice(0, 1), [false]);
-  assert.equal(select.value, 'Big', 'a running download keeps its model');
+  // The set-up was opened again during the download of Old, and Big is selected.
+  for (const showModelPicker of [true, false]) {
+    const running = { isBusy: true, showModelPicker };
+    assert.deepEqual(show({ ...running, downloadingModelId: 'Old' }).slice(0, 3), [false, 'Compact · Best in English', true]);
+    assert.deepEqual([select.value, select.disabled], ['Old', true], 'a running download shows its own model');
+    assert.deepEqual(show({ ...running, downloadingModelId: 'Big' }).slice(0, 3), [false, 'Balanced · Best in English', false]);
+    assert.deepEqual(show({ ...running, downloadingModelId: null }), [true, '', true, false], 'an unknown one names no other');
+  }
   assert.deepEqual(show({}, true).slice(0, 3), [false, 'Compact · Best in English · Ready for Summaries & Chat', true]);
   assert.equal(select.value, 'Old', 'only the ready model is named');
 });
