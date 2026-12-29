@@ -107,6 +107,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
   if (!markdown || typeof markdown !== 'string') return;
 
   const aiLinkPolicy = options.aiLinkPolicy === true;
+  const tables = options.tables === true;
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   let i = 0;
 
@@ -203,12 +204,29 @@ function renderMarkdownInto(container, markdown, options = {}) {
     return t === '---' || t === '***' || t === '___';
   }
 
+  // A GFM table starts with a row of cells above a row of dashes.
+  function isTableStart(at) {
+    const rule = (lines[at + 1] || '').trim();
+    return tables && lines[at].includes('|') && rule.includes('|')
+      && /^\|?(\s*:?-+:?\s*\|)*(\s*:?-+:?\s*)?$/.test(rule);
+  }
+
   while (i < lines.length) {
     const line = lines[i];
     const trimmed = line.trim();
 
     // Blank line
     if (trimmed === '') { i++; continue; }
+
+    // A table is drawn by Chat's renderer. Only the table goes there: it would drop the links of the rest.
+    if (isTableStart(i)) {
+      const rows = [];
+      while (i < lines.length && lines[i].includes('|')) rows.push(lines[i++]);
+      const holder = document.createElement('div');
+      renderGroundedMarkdown(holder, rows.join('\n'));
+      container.append(...holder.childNodes);
+      continue;
+    }
 
     // Headings
     const headingMatch = /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(trimmed);
@@ -276,7 +294,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
       const curTrim = cur.trim();
       if (curTrim === '' || isHr(cur) || /^(#{1,6})\s+/.test(curTrim) ||
           /^[-*+]\s+/.test(curTrim) || /^\d+\.\s+/.test(curTrim) ||
-          /^>\s?/.test(curTrim)) break;
+          /^>\s?/.test(curTrim) || isTableStart(i)) break;
       // Two trailing spaces = hard break
       const hardBreak = /  $/.test(cur);
       buf.push({ text: curTrim, hardBreak });

@@ -636,20 +636,21 @@
   border-color: var(--accent-line);
 }
 
-.chat-markdown table {
+/* A summary has the tables of a Chat answer. */
+:is(.chat-markdown, .meeting-summary) table {
   width: 100%;
   border-collapse: collapse;
   margin: 10px 0;
   font-size: 13px;
 }
 
-.chat-markdown th,
-.chat-markdown td {
+:is(.chat-markdown, .meeting-summary) th,
+:is(.chat-markdown, .meeting-summary) td {
   border: 1px solid var(--hairline);
   padding: 6px 10px;
 }
 
-.chat-markdown th {
+:is(.chat-markdown, .meeting-summary) th {
   background: var(--surface-2);
   font-weight: 600;
 }

@@ -231,6 +231,18 @@ test('real Chromium strict CSP loads bundled marked + DOMPurify, strips XSS & fo
   assert.deepEqual(english, { sides: ['p left', 'p left'], isolated: ['قیمت ثابت است.', 'The price is fixed.', 'قیمت ثابت است.'], stops: ['left', 'right', 'left'], pills: 2 });
   assert.deepEqual({ ...streamed, pills: 3 }, persian);
 
+  // A table in a summary is drawn like one in a Chat answer, and the rest of the summary as before.
+  assert.deepEqual(result.summaryTable, {
+    blocks: ['p', 'h2', 'p', 'table', 'p'],
+    // HTML that is no text shaping stays words.
+    cells: ['Owner', 'Task', 'Alice', '<img src=x onerror="window.__xss = 1"> Ship it', 'Bo', 'Call'],
+    links: 1,
+    images: 0,
+    border: '1px',
+    width: true,
+    tablesWithoutOption: 0,
+  });
+
   // Most letters decide, not the first one: "Speaker 3" and a long quote do not turn a Persian line.
   const { answer: speakers, summary: speakerSummary } = result.speakers;
   assert.deepEqual(speakers.starts, ['h2 right', 'li right', 'li right', 'li right', 'p right', 'li right', 'li left', 'p left', 'p left']);

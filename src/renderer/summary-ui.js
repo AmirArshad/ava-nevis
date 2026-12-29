@@ -162,7 +162,7 @@ function renderSummaryMarkdown(markdown, options = {}) {
   if (markdown && markdown.trim()) {
     summaryEl.dataset.markdown = markdown;
     // Only the drawn text leaves the head out. What is copied and saved is the whole text.
-    renderMarkdownInto(summaryEl, window.summaryHeaderHelpers.stripSummaryHeader(markdown, options.meeting?.ai?.summary), { aiLinkPolicy: true });
+    renderMarkdownInto(summaryEl, window.summaryHeaderHelpers.stripSummaryHeader(markdown, options.meeting?.ai?.summary), { aiLinkPolicy: true, tables: true });
     const note = window.summaryLanguageHelpers.getUnsureSummaryNote(options.meeting);
     if (note) {
       const status = document.createElement('p');

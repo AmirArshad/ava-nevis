@@ -331,6 +331,29 @@ app.whenReady().then(async () => {
         streamed: render(${JSON.stringify(PERSIAN_WITH_QUOTES)}),
       };
     })()`, true);
+    result.summaryTable = await win.webContents.executeJavaScript(`(() => {
+      const root = document.createElement('div');
+      root.className = 'meeting-summary markdown-body';
+      document.body.appendChild(root);
+      const text = [
+        'See [the plan](https://example.com/plan).', '',
+        '## Action Items', 'Who does what:',
+        '| Owner | Task |', '| :--- | ---: |', '| Alice | <img src=x onerror="window.__xss = 1"> Ship it |', '| Bo | **Call** |', '',
+        'a | b',
+      ].join('\\n');
+      renderMarkdownInto(root, text, { aiLinkPolicy: true, tables: true });
+      const plain = document.createElement('div');
+      renderMarkdownInto(plain, text, {});
+      return {
+        blocks: [...root.children].map((element) => element.tagName.toLowerCase()),
+        cells: [...root.querySelectorAll('th, td')].map((cell) => cell.textContent.trim()),
+        links: root.querySelectorAll('p a').length,
+        images: root.querySelectorAll('img').length,
+        border: getComputedStyle(root.querySelector('td')).borderTopWidth,
+        width: root.querySelector('table').offsetWidth === root.querySelector('p').offsetWidth,
+        tablesWithoutOption: plain.querySelectorAll('table').length,
+      };
+    })()`, true);
     result.speakers = await win.webContents.executeJavaScript(`(() => {
       const add = (className) => {
         const root = document.createElement('div');
