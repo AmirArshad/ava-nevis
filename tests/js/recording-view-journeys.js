@@ -877,6 +877,17 @@ const newRecordingWhileATagIsChosen = async () => {
   } });
   return { ...seenThen, menu: activeOpenTagPopover !== null };
 };
+/** The room between "No summary yet." and the button under it. */
+async function emptySummaryInANarrowWindow() {
+  await openRecording('r2');
+  document.getElementById('history-summary-tab-btn').click();
+  await until(() => seen('generate-summary-btn'), 'the button');
+  const range = document.createRange();
+  range.selectNodeContents(document.getElementById('meeting-summary'));
+  const gap = document.getElementById('generate-summary-btn').getBoundingClientRect().top - range.getBoundingClientRect().bottom;
+  return { underTheSentence: gap >= 0 && gap <= 40 };
+}
+emptySummaryInANarrowWindow.size = [820, 900];
 const tagNamesInTheMenu = async () => tagNames();
 const tagNamesInANarrowWindow = async () => tagNames();
 tagNamesInANarrowWindow.size = [820, 900];
@@ -1350,7 +1361,7 @@ module.exports = {
   openingOnHome, leavingBeforeThePlaceStands, readingBetweenTwoSegments, linkToHistory, deletingOnHome, deletingInHistory, behindRecentlyDeleted, summaryAfterClosing, playing, readingWithoutAnEdit, renaming, namingSpeakers, makingASummary,
   noTranscriptYet, waitingForItsText, transcribingAgain, unreadableRecording, summaryPlaces, finishingWhileOpen, finishingDuringACapture,
   newRecordingOpens, newRecordingWhileOneIsOpen, newRecordingDuringACapture, newRecordingAsACaptureStarts, newRecordingAsAnotherIsOpened,
-  newRecordingInANarrowWindow, newRecordingOnAnotherPage, newRecordingWhileATagIsChosen, tagNamesInTheMenu, tagNamesInANarrowWindow, newRecordingThatFails, oldRecordingIsTranscribed,
+  newRecordingInANarrowWindow, newRecordingOnAnotherPage, newRecordingWhileATagIsChosen, emptySummaryInANarrowWindow, tagNamesInTheMenu, tagNamesInANarrowWindow, newRecordingThatFails, oldRecordingIsTranscribed,
   importedFilesOpen, importedFileBehindItsWindow, importedFileWhileOneIsOpen, importedFileDuringACapture, importedFileInANarrowWindow, importedFileOnAnotherPage,
   captureLeavesItAlone, progressCostsNothing, outcomesAreSaid, lowAndNarrow, menuInANarrowWindow, changingTheTab, threeCards, recordCard, recordCardNarrow,
 };

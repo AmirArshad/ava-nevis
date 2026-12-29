@@ -323,6 +323,11 @@
   display: none;
 }
 
+/* In a narrow window the empty place is as high as its sentence, so that the button stands right under it. */
+.summary-make:not(:has(> .btn[hidden])) ~ .meeting-summary.is-empty {
+  min-height: 0;
+}
+
 /* While a summary is written the empty place says nothing of its own. */
 .summary-section.is-summary-running > .meeting-summary.is-empty {
   display: none;

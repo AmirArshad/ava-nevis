@@ -102,6 +102,10 @@ test('Rename and Change tag in the menu use the title field and the tags of the 
   });
 });
 
+test('in a narrow window "Generate summary" stands right under the sentence that there is none', () => {
+  assert.deepEqual(journey('emptySummaryInANarrowWindow'), { underTheSentence: true });
+});
+
 test('the tag menu shows every name whole', () => {
   for (const name of ['tagNamesInTheMenu', 'tagNamesInANarrowWindow']) assert.deepEqual(journey(name), { names: 11, cut: [] }, name);
 });
