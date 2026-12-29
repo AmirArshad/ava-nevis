@@ -132,11 +132,12 @@ test('a sync that could not read a transcript is made again by the next search',
     },
   });
 
-  const search = () => handlers.get('search-history')({}, { query: 'budget' });
+  // Another word each time: on a slow computer the same one can be answered from the cache, without a process.
+  const search = (query) => handlers.get('search-history')({}, { query });
   await service.ensureSynced();
-  await search();
-  await search();
-  await search();
+  await search('budget');
+  await search('walrus');
+  await search('orchard');
   assert.deepEqual(spawned.map(({ args }) => args.includes('--no-sync')), [false, false, false, true]);
 });
 
@@ -175,7 +176,8 @@ test('a punctuation search returning unreadMeetings forces the next search to sy
 
   await handlers.get('search-history')({}, { query: '...' });
   await handlers.get('search-history')({}, { query: 'walrus' });
-  await handlers.get('search-history')({}, { query: 'walrus' });
+  // Another word: on a slow computer the same one can be answered from the cache, without a process.
+  await handlers.get('search-history')({}, { query: 'orchard' });
   assert.deepEqual(spawned.map(({ args }) => args.includes('--no-sync')), [false, false, true]);
 });
 
