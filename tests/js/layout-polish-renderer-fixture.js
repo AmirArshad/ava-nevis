@@ -362,7 +362,7 @@ async function runMeasurements(win) {
     const actions = popover.querySelector('.chat-scope-popover-actions').getBoundingClientRect();
     const dates = document.getElementById('chat-scope-dates-row').getBoundingClientRect();
     const result = {
-      datesAboveButtons: Math.round(actions.top - dates.bottom) >= 0,
+      datesAboveButtons: Math.round(actions.top - dates.bottom) >= 8,
       listScrolls: list.scrollHeight > list.clientHeight,
       panelScrolls: popover.scrollHeight > popover.clientHeight,
     };

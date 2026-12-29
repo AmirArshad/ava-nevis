@@ -1199,6 +1199,7 @@
   width: auto;
   /* As wide as the chosen speed, not as the widest one, so no gap stands before it. */
   field-sizing: content;
+  margin-left: -3px;
   height: 28px;
   min-height: 28px;
   padding: 0 26px 0 2px;
