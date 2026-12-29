@@ -664,3 +664,10 @@ def test_assign_words_to_speaker_turns_matches_linear_reference_and_handles_repe
     elapsed = time.perf_counter() - t0
     assert len(big_out) == 4000
     assert elapsed < 0.5, f"expected linear scan, took {elapsed:.3f}s"
+
+
+@pytest.mark.parametrize('one, other, kept', [('1.5', '15', 2), ('-5', '5', 2), ('5,', '5', 1), ('\u22125', '-5', 1)])
+def test_two_numbers_at_one_place_are_one_word_only_when_they_are_equal(one, other, kept):
+    turns = [{'start': 0.0, 'end': 4.0, 'speaker': 'SPEAKER_00'}, {'start': 1.0, 'end': 5.0, 'speaker': 'SPEAKER_01'}]
+    words = [{'start': 2.0, 'end': 2.4, 'text': one}, {'start': 2.1, 'end': 2.5, 'text': other}]
+    assert len(guided.assign_words_to_speaker_turns(words, turns)) == kept

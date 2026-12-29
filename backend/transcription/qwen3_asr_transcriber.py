@@ -17,6 +17,8 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
+from common.word_key import NUMBER_START
+
 from .base_transcriber import BaseTranscriber
 from .captions import (
     build_caption_cues,
@@ -519,8 +521,12 @@ def offset_chunk_segments(
     return shifted
 
 
+# The sign and the point of a number are no punctuation: "-5" and ".5" are not "5".
+_AROUND_WORD_RE = re.compile(rf"^(?:(?!{NUMBER_START})[^\w\u0600-\u06FF])+|[^\w\u0600-\u06FF]+$")
+
+
 def _normalize_word_token(word: str) -> str:
-    return re.sub(r"^[^\w\u0600-\u06FF]+|[^\w\u0600-\u06FF]+$", "", word.lower())
+    return _AROUND_WORD_RE.sub("", word.lower())
 
 
 # Chinese, Japanese and Thai, which are written without spaces.

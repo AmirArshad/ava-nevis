@@ -5,6 +5,8 @@ import math
 import re
 from dataclasses import dataclass
 
+from common.word_key import word_key
+
 SAMPLE_RATE = 16000
 OWNERSHIP_SECONDS = 18.0
 CONTEXT_SECONDS = 0.35
@@ -112,7 +114,7 @@ def token_words(tokens: list[dict], *, input_start: float, input_end: float,
 
 
 def _key(word: dict) -> str:
-    return re.sub(r'[^\w]+', '', word['text'].casefold())
+    return word_key(word['text'])
 
 
 def repair_seam(previous: list[dict], following: list[dict], seam: float) -> list[dict]:

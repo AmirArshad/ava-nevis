@@ -13,7 +13,6 @@ from bisect import bisect_left, bisect_right, insort
 from itertools import accumulate
 import json
 import math
-import re
 import sys
 import tempfile
 from pathlib import Path
@@ -31,6 +30,7 @@ from .diarization_pipeline import (
 )
 from .speaker_segments import _to_float
 from common.sensitive_text import redact_sensitive_text
+from common.word_key import word_key
 
 
 DEFAULT_TURN_PADDING_SECONDS = 0.35
@@ -45,7 +45,6 @@ SAME_SOUND_SECONDS = 0.081
 # How much of an estimated word is sound. The rest of its time can be silence.
 ESTIMATED_WORD_SECONDS = 0.3
 
-_NON_WORD_RE = re.compile(r"[^\w]+")
 
 
 def normalize_speaker_turns(
@@ -131,11 +130,6 @@ def build_diarization_guided_windows(
     return windows
 
 
-def _word_key(text: str) -> str:
-    # Whitespace is a subset of [^\w], so it needs no separate clean-up first.
-    return _NON_WORD_RE.sub("", text.casefold())
-
-
 def _turns_near(turns: List[Dict[str, Any]]) -> Callable[[float, float], List[Dict[str, Any]]]:
     """Return a lookup for the sorted ``turns`` no further than the padding from a time span."""
     starts = [turn["start"] for turn in turns]
@@ -188,7 +182,7 @@ class _KeptWords:
             self._index(word)
 
     def _index(self, word: Dict[str, Any]) -> None:
-        self._by_key.setdefault(_word_key(word["text"]), []).append(word)
+        self._by_key.setdefault(word_key(word["text"]), []).append(word)
         insort(self._by_start, word, key=lambda item: item["_start"])
 
     def add(self, word: Dict[str, Any]) -> None:
@@ -199,7 +193,7 @@ class _KeptWords:
         """Say whether another window heard this word. Each kept word stands for one word of a window."""
         window = word.get("_window")
         matches = [
-            other for other in self._by_key.get(_word_key(word["text"]), [])
+            other for other in self._by_key.get(word_key(word["text"]), [])
             if other.get("_window") is not window
             and abs(other["_start"] - word["_start"]) <= SAME_WORD_SECONDS
             and id(window) not in other.get("_matched", ())
@@ -211,7 +205,7 @@ class _KeptWords:
         return True
 
     def _window_heard(self, window: Optional[Dict[str, Any]], word: Dict[str, Any]) -> bool:
-        starts = self._heard.get(id(window), {}).get(_word_key(word["text"]), ())
+        starts = self._heard.get(id(window), {}).get(word_key(word["text"]), ())
         return any(abs(start - word["_start"]) <= SAME_WORD_SECONDS for start in starts)
 
     def covers_sound(self, word: Dict[str, Any]) -> bool:
@@ -379,7 +373,7 @@ def assign_words_to_speaker_turns(
             continue
         window = word.get("_window")
         if window is not None:
-            heard.setdefault(id(window), {}).setdefault(_word_key(text), []).append(start)
+            heard.setdefault(id(window), {}).setdefault(word_key(text), []).append(start)
 
         # Turns are sorted by start; only turns with turn["start"] < end can overlap.
         hi = bisect_left(turn_starts, end)
@@ -414,7 +408,7 @@ def assign_words_to_speaker_turns(
         if not _window_owns(window, best_turn, start):
             neighbour_words.append(candidate)
             continue
-        key = _word_key(text)
+        key = word_key(text)
         duplicate_index: Optional[int] = None
         if key:
             key_bins = bins_by_key.get(key)

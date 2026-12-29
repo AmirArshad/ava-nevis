@@ -176,6 +176,29 @@ def test_a_word_at_a_window_border_is_neither_doubled_nor_lost(guided):
     assert 'no no thanks' in ' '.join(cue['text'] for cue in result['captionCues'])
 
 
+@pytest.mark.parametrize('guided', [False, True])
+@pytest.mark.parametrize('left, right, text', [
+    ('1.5', '15', 'pay 1.5 15 today'), ('-5', '5', 'pay -5 5 today'), ('1,500', '1.500', 'pay 1,500 1.500 today'),
+    ('1.5', '1.5,', 'pay 1.5 today'), ('-5', '\u22125', 'pay -5 today'),
+])
+def test_two_windows_that_heard_different_numbers_keep_both(guided, left, right, text):
+    class Adapter:
+        device = 'metal'
+
+        def transcribe_window(self, _pcm, *, input_start, input_end):
+            heard = [('pay', 17.68), (left, 17.84)] if input_start < 1 else [(right, 18.08), ('today', 18.4)]
+            return [{'text': word, 'start': start, 'end': start + .1} for word, start in heard]
+
+    transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-mlx-metal-v1', ffmpeg='ffmpeg')
+    transcriber.adapter = Adapter()
+    transcriber._duration = lambda _: 24.0
+    transcriber._decode = lambda *args: b'\0' * 32000
+    turns = {'speakerSegments': [{'start': 0.0, 'end': 24.0, 'speaker': 'SPEAKER_00'}]} if guided else None
+    result = transcriber.transcribe_file('audio.opus', guided_turns=turns)
+    assert result['text'] == text
+    assert ' '.join(cue['text'] for cue in result['captionCues']) == text
+
+
 def test_guided_turns_without_usable_windows_do_not_load_parakeet(monkeypatch):
     transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-mlx-metal-v1', ffmpeg='ffmpeg')
     transcriber._duration = lambda _: 5.0

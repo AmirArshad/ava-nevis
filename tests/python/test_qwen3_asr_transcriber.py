@@ -243,6 +243,17 @@ def test_a_word_that_was_said_twice_or_is_in_doubt_stays(before, after, heard):
     assert _join_at_border(before, after, heard) == [before, after]
 
 
+@pytest.mark.parametrize("before, after, heard, expected", [
+    ("it fell to 5", "-5 degrees", "it fell to -5 degrees", "-5 degrees"),
+    ("it grew by 5", ".5 percent", "it grew by .5 percent", ".5 percent"),
+    ("we paid 15", "1.5 euros", "we paid 1.5 euros", "1.5 euros"),
+    ("it fell to -5.", "-5 degrees", "it fell to -5 degrees", "degrees"),
+    ("we paid 1.5,", "1.5 euros", "we paid 1.5 euros", "euros"),
+])
+def test_other_numbers_are_other_words_at_a_border(before, after, heard, expected):
+    assert _join_at_border(before, after, heard) == [before, expected]
+
+
 def test_the_border_is_heard_again_only_when_both_chunks_have_the_same_words_there(tmp_path, monkeypatch):
     def run(second_text, error=None):
         transcriber = Qwen3AsrTranscriber(runtime_bin="runtime", model_path="model", language="zh")
