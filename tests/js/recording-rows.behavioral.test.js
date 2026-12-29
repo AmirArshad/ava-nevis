@@ -31,5 +31,5 @@ test('the touch menu offers what the row offers, with what a retry uses under it
   failed[2].run();
   assert.deepEqual(failed.slice(3), ['retryActivityTranscription 7', 'deleteMeetingHandler 7']);
   const running = menuOf({ status: 'active', chip: 'Transcribing', actions: ['cancel'] });
-  assert.equal(running[0].label, 'Cancel');
+  assert.deepEqual(running.map(({ label }) => label), ['Cancel']);
 });

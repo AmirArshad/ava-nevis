@@ -236,8 +236,37 @@ async function menuFollowsItsButtons() {
 }
 menuFollowsItsButtons.size = [820, 900];
 
+/** A running or waiting recording offers Cancel, and nothing else, whatever it is used with. */
+async function runningRowOffersOnlyCancel() {
+  await touchScreen();
+  const answer = {};
+  answerWith({ cancelPendingTranscription: () => new Promise((resolve) => { answer.cancel = resolve; }) });
+  const menu = document.getElementById('recording-row-menu');
+  const items = () => [...menu.querySelectorAll('button')].map((item) => item.innerText.split('\n')[0]);
+  const results = {};
+  for (const tab of ['record', 'history']) {
+    await goTo(tab);
+    for (const status of ['queued', 'active']) {
+      queue([{ meetingId: 'r5', title: 'Recording 5', status, phase: 'transcribing', percent: 42 }]);
+      await pause(30);
+      await openByKey(rowOf('r5').querySelector('.recording-row-more'));
+      results[`${tab} ${status}`] = [items(), [...rowOf('r5').querySelectorAll('.recording-row-actions button')].map((button) => button.textContent)];
+      await realKey('Escape');
+    }
+  }
+  await openByKey(rowOf('r5').querySelector('.recording-row-more'));
+  await realKey('Enter');
+  await until(() => answer.cancel, 'the cancel');
+  // Now the only entry is disabled, and the keyboard still finds the way out.
+  await openByKey(rowOf('r5').querySelector('.recording-row-more'));
+  results.cancelling = [items(), menu.contains(document.activeElement)];
+  await realKey('Escape');
+  results.closed = [menu.matches(':popover-open'), document.activeElement === rowOf('r5').querySelector('.recording-row-more')];
+  return results;
+}
+
 module.exports = {
   retryNamesItsEngine, factsInASmallWindow, tagsInASmallWindow, menusInASmallWindow, speakersFromTheText,
-  scopeInASmallWindow, menuFollowsItsButtons,
+  scopeInASmallWindow, menuFollowsItsButtons, runningRowOffersOnlyCancel,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });

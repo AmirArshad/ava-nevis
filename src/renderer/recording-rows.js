@@ -203,8 +203,8 @@ function fillRecordingRow(item, row, { open, tag = null, busy = false, names }) 
   const more = createRowIconButton('more', 'recording-row-more', 'More actions', `More actions for "${row.title}"`, (from) => {
     openRecordingRowMenu(from, [
       job && { label: job.label, note: item.querySelector('.recording-row-action').getAttribute('aria-description'), run: job.run, disabled: busy },
-      { label: 'Rename', run: rename },
-      { label: 'Delete', run: remove, isDanger: true },
+      !isWork && { label: 'Rename', run: rename },
+      !isWork && { label: 'Delete', run: remove, isDanger: true },
     ].filter(Boolean));
   });
   more.setAttribute('aria-haspopup', 'menu');
@@ -279,11 +279,13 @@ function openRecordingRowMenu(button, entries) {
   button.setAttribute('aria-expanded', 'true');
   menu.showPopover();
   placeAtAnchor(menu, button);
-  menu.querySelector('button:not(:disabled)')?.focus();
+  // With nothing to choose, for example while a cancel runs, the menu itself takes the keys that close it.
+  (menu.querySelector('button:not(:disabled)') || menu).focus();
 }
 
 function handleRecordingRowMenuKey(event) {
-  const items = [...recordingRowOverlay.menu.querySelectorAll('button:not(:disabled)')];
+  const enabled = [...recordingRowOverlay.menu.querySelectorAll('button:not(:disabled)')];
+  const items = enabled.length ? enabled : [recordingRowOverlay.menu];
   const decision = window.recordingStateHelpers.resolveRecordModeMenuKeyAction({
     key: event.key, itemCount: items.length, activeIndex: items.indexOf(document.activeElement), isOpen: true,
   });
@@ -309,6 +311,7 @@ function setupRecordingRows() {
   recordingRowOverlay.hint = make('recording-row-hint', 'presentation');
   recordingRowOverlay.hint.setAttribute('aria-hidden', 'true');
   recordingRowOverlay.menu = make('recording-row-menu', 'menu');
+  recordingRowOverlay.menu.tabIndex = -1;
   recordingRowOverlay.menu.addEventListener('keydown', handleRecordingRowMenuKey);
 
   const { menu } = recordingRowOverlay;

@@ -493,3 +493,11 @@ test('an open menu of the recording follows the buttons that it stands for, and 
     onSpeakers: '2 speakers…', summary: { items: rest.slice(0, 2), open: true, inside: true },
   });
 });
+
+test('a running or waiting recording offers only Cancel, by mouse, touch and keyboard, and its menu can always be left', () => {
+  const only = [['Cancel'], ['Cancel']];
+  assert.deepEqual(journey('runningRowOffersOnlyCancel'), {
+    'record queued': only, 'record active': only, 'history queued': only, 'history active': only,
+    cancelling: [['Cancelling…'], true], closed: [false, true],
+  });
+});
