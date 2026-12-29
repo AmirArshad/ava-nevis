@@ -5,8 +5,9 @@
  * `place` is the page that holds the view. `panes` are its two places, null until the page has started. `restoring` is
  * the jump that brings the text back to `reading`, until the person was seen to read there.
  */
-// `fresh`: the recordings made since the app started whose transcript has not been ready yet.
-const recordingView = { place: 'history', panes: null, reading: null, restoring: null, fresh: new Set() };
+// `fresh`: the recordings made since the app started whose transcript has not been ready yet. `opening` ends when the
+// ones that are ready have been opened or left closed.
+const recordingView = { place: 'history', panes: null, reading: null, restoring: null, fresh: new Set(), opening: Promise.resolve() };
 
 function setupRecordingView() {
   // On Home the view stands beside the list, or in its place where both do not fit.
@@ -208,13 +209,28 @@ function isPlaceOnHomeFree() {
 }
 
 /**
- * Opens a new recording, or an imported file, on Home, the first time its transcript is ready and only if nothing is open. It is read first,
- * so that a recording which starts meanwhile, or a click, is seen before anything is shown. The focus stays.
+ * Opens a new recording, or an imported file, on Home, the first time its transcript is ready and only if nothing is open.
+ * Of several the first one ready opens, however fast each is read; the next one gets its turn only when that one is gone
+ * or cannot be read. `listed` is the read of the list that holds them.
  */
-async function showFreshRecording(meetingId) {
-  const id = String(meetingId);
-  if (!recordingView.fresh.delete(id) || !isPlaceOnHomeFree()) return;
-  const selection = meetingSelectionRequestEpoch;
+function showFreshRecordings(meetingIds, listed) {
+  const before = recordingView.opening;
+  const open = async () => {
+    await listed;
+    const selection = meetingSelectionRequestEpoch;
+    const waiting = meetingIds.map(String).filter((id) => recordingView.fresh.delete(id) && isPlaceOnHomeFree());
+    await before;
+    for (const id of waiting) await showFreshRecording(id, selection);
+  };
+  recordingView.opening = open().catch((error) => console.warn('Could not open the new recording:', error));
+}
+
+/**
+ * It is read first, so that a recording which starts meanwhile, or a click, is seen before anything is shown. The focus
+ * stays. `selection` is from when it was ready: whatever was opened since then keeps it closed.
+ */
+async function showFreshRecording(id, selection) {
+  if (selection !== meetingSelectionRequestEpoch || !isPlaceOnHomeFree()) return;
   // Where it cannot be read, a click on its row says so.
   if (!await fetchMeetingDetailsCoalesced(id, { storePrefetch: true }).catch(() => null)) return;
   if (selection !== meetingSelectionRequestEpoch || !isPlaceOnHomeFree() || !findMeetingById(id)) return;

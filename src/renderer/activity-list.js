@@ -730,12 +730,12 @@ function setupQueueEvents() {
       }
       if (hasNewTerminalTransition) {
         // The reason of a failure comes with the list. During a capture nothing else is read for the open recording.
-        loadMeetingHistory({ fromQueueEvent: true }).then(() => {
+        const listed = loadMeetingHistory({ fromQueueEvent: true }).then(() => {
           if (isCapturing()) refreshCurrentMeetingAudioOnlyUI();
-          return Promise.all(ready.map(showFreshRecording));
         }).catch((error) => {
           console.warn('Could not refresh history after queue-state update:', error);
         });
+        if (ready.length > 0) showFreshRecordings(ready, listed);
       }
     }));
   }
