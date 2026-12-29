@@ -185,6 +185,61 @@ def test_only_the_gap_is_filled(words, heard, start, end, text):
         assert assemble(filled, 10)
 
 
+@pytest.mark.parametrize('words, heard, start, end, text', [
+    # The second reading heard another word where the last one stands. An earlier word like it is not the place to join.
+    ('I@0.8 disagree@1.04', 'I@1.12 do@1.44 not@1.6 want@2.0 it@2.48', 1.04, 4, 'I disagree do not want it'),
+    ('so@1 I@1.4 I@1.6 think@1.9', 'I@2.0 do@2.4 not@2.8 know@3.2', 1.9, 6, 'so I I think do not know'),
+    # Two words at the same time, and one that stands there three times.
+    ('we@1 all@1', 'we@1.1 went@1.5 home@1.9 today@2.3', 1, 5, 'we all went home today'),
+    ('no@0.6 no@0.8 no@1', 'no@1.1 no@1.6 no@2.1 never@2.6', 1, 5, 'no no no no no never'),
+    # The second reading begins on a whole sample, here a moment before the word.
+    ('no@1.00002', 'no@1 we@1 can@1.3 not@1.6', 1.00002, 4, 'no we can not'),
+    # A new word before the shared one is no copy of anything.
+    ('no@1 home@6', 'well@1.35 no@1.5 I@1.9 never@2.3', 1, 6, 'no well no I never home'),
+    # The sign for speech begins or ends inside a word, or a moment beside it: that word counts once too.
+    ('yes@0.96', 'yes@1.01 we@1.49 will@1.99 go@2.49', .99, 4.02, 'yes we will go'),
+    ('yes@0.96', 'Yeah@1.01 we@1.49 will@1.99 go@2.49', .99, 4.02, 'yes we will go'),
+    ('home@4.1', 'we@1.2 all@1.6 went@2 home@3.95', 1, 4.02, 'we all went home'),
+    # Further away it is another word, also when it is the same one again.
+    ('no@0.5', 'no@0.96 no@1.4 never@1.9', .95, 4, 'no no no never'),
+    ('home@4.5', 'we@1.2 went@2 home@3.95', 1, 4.02, 'we went home home'),
+    # Only the words that are new count.
+    ('I@0.8 disagree@1.04', 'I@1.12 do@1.44 not@1.6', 1.04, 4, None),
+    ('yes@0.96', 'yes@1.01 we@1.49 will@1.99', .99, 4.02, None),
+])
+def test_every_word_of_the_first_reading_stays_and_the_one_beside_the_gap_counts_once(words, heard, start, end, text):
+    first = _words(words)
+    filled = fill_silence(first, _words(heard), start, end)
+    assert (filled and ' '.join(word['text'] for word in filled)) == text
+    if filled:
+        rest = iter((word['text'], word['start']) for word in filled)
+        assert all((word['text'], word['start']) in rest for word in first)     # the whole sequence, in its order
+        assert all(a['start'] <= b['start'] for a, b in zip(filled, filled[1:]))
+
+
+def test_no_second_reading_ever_removes_or_moves_a_word():
+    import random
+    source = random.Random(7)
+    filled = 0
+    for _ in range(3000):
+        def some(count, low, high):
+            return [{'text': source.choice(['no', 'I', 'yes', 'go']), 'start': at, 'end': at + .2}
+                    for at in sorted(source.uniform(low, high) for _ in range(count))]
+        words, readings = some(source.randint(0, 6), 0, 8), []
+
+        def read(_audio, start, end):
+            readings.append(some(source.randint(0, 6), start, end))
+            return readings[-1]
+
+        result = read_silent_speech_again(read, [0] * 8, words, [(source.uniform(0, 3), source.uniform(5, 8))], 0.0)
+        rest = iter((word['text'], word['start']) for word in result)
+        assert all((word['text'], word['start']) in rest for word in words)
+        assert len(result) == len(words) or len(result) >= len(words) + 3
+        assert all(a['start'] <= b['start'] for a, b in zip(result, result[1:]))
+        filled += len(result) > len(words)
+    assert filled > 500
+
+
 def test_silent_speech_is_read_twice_at_most_and_a_bad_second_reading_changes_nothing():
     calls = []
 

@@ -207,17 +207,34 @@ def silent_speech(words: list[dict], speech: list[tuple[float, float]]) -> list[
     return found
 
 
+def _without_first_copy(heard: list[dict], word: dict) -> list[dict]:
+    """Leave out what a second reading heard in place of `word`, where it begins with that word or close after it."""
+    count = sum(new['start'] < word['start'] + FOUND_WORD_GUARD_SECONDS for new in heard)
+    # The same word may be timed later, but only when nothing else was heard before it.
+    copies = [index for index, new in enumerate(heard[:count + 1])
+              if _key(word) and _key(new) == _key(word) and new['start'] - word['start'] <= SHARED_LATEST]
+    if copies:
+        # Of several copies the one with the usual time difference: the others were said again.
+        count = 1 + min(copies, key=lambda index: abs(heard[index]['start'] - word['start'] - SHARED_USUAL))
+    return heard[count:]
+
+
 def fill_silence(words: list[dict], heard: list[dict], start: float, end: float) -> list[dict] | None:
-    """Put what a second reading heard between `start` and `end` into `words`, or return None when that is too little."""
+    """Put what a second reading heard between `start` and `end` into `words`, or return None when that is too little.
+
+    Every one of `words` stays. The speech may begin or end inside a word, so its neighbours are looked for by
+    their own times.
+    """
     before = [word for word in words if word['start'] <= start]
     after = words[len(before):]
-    if after and after[0]['start'] == end:
-        heard = [word for word in heard if word['start'] < end - FOUND_WORD_GUARD_SECONDS]
-    if before and before[-1]['start'] == start:     # the second reading begins with this word
-        before, heard = join_shared(before, heard, start) or (
-            before, [word for word in heard if word['start'] >= start + FOUND_WORD_GUARD_SECONDS])
-    if len(before) + len(heard) + len(after) < len(words) + FEWEST_FOUND_WORDS:
+    if after and after[0]['start'] <= end + FOUND_WORD_GUARD_SECONDS:
+        heard = [word for word in heard if word['start'] < after[0]['start'] - FOUND_WORD_GUARD_SECONDS]
+    if before and before[-1]['start'] >= start - FOUND_WORD_GUARD_SECONDS:
+        heard = _without_first_copy(heard, before[-1])
+    if len(heard) < FEWEST_FOUND_WORDS:
         return None
+    if before:      # the piece begins on a whole sample, which can be a moment before the word
+        heard = [{**word, 'start': max(word['start'], before[-1]['start'])} for word in heard]
     for part, following in ((before, heard), (heard, after)):
         if part and following:
             part[-1] = {**part[-1], 'end': max(part[-1]['start'], min(part[-1]['end'], following[0]['start']))}

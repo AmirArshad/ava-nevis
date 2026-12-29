@@ -1258,6 +1258,18 @@ def test_onnx_reads_speech_without_words_again_and_fills_only_the_gap():
     assert lengths == [128000, 72000]
 
 
+def test_a_second_reading_never_takes_the_place_of_a_word_that_was_heard():
+    from backend.transcription.parakeet_onnx import CpuParakeet
+
+    readings = [[_reading([('I', .8), ('disagree', 1.04)], 0.0, 4.0)],
+                [_reading([('I', .08), ('do', .4), ('not', .56), ('want', .96), ('it', 1.44)], 0.0, 2.96)]]
+    adapter = CpuParakeet('unused')
+    adapter.model = SimpleNamespace(recognize=lambda _audio, sample_rate=16000: readings.pop(0))
+    words = adapter.transcribe_window(b'\x00\x40' * 16000 * 4, input_start=0.0, input_end=4.0)
+    assert [word['text'] for word in words] == ['I', 'disagree', 'do', 'not', 'want', 'it']
+    assert readings == []
+
+
 def test_onnx_does_not_use_a_second_reading_the_model_is_not_sure_of():
     from backend.transcription.parakeet_onnx import CpuParakeet
 
