@@ -8,6 +8,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const { sanitizeUpdaterError } = require('../../src/main/updater-service');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
 const PATH = '/home/some.user/.config/avanevis';
@@ -218,6 +219,64 @@ test('a failed update says it in Settings and in the update window, with the tec
   assert.deepEqual(readErrors(around).details, expected.details);
   page.applyIncomingUpdateState({ seq: 2, status: 'up-to-date' }, { isHydration: false });
   assert.deepEqual([readErrors(card).details, readErrors(around).details], [[], []]);
+});
+
+/** The page after the installer of the update threw. The reply and the pushed status are those of main. */
+async function failTheInstall(error) {
+  const loaded = loadRendererPage();
+  const { page, byId, document } = loaded;
+  const sanitized = sanitizeUpdaterError(error, 'install');
+  const base = { mode: 'in-app', currentVersion: '0.5.4', availableVersion: '0.5.5' };
+  const card = document.createElement('div');
+  card.append(byId('update-settings-error'));
+  const around = document.createElement('div');
+  around.append(byId('update-popover-error'));
+  byId('update-popover-error').append(byId('update-popover-error-text'));
+  page.applyIncomingUpdateState({ ...base, seq: 1, status: 'ready-to-install', error: null }, { isHydration: true });
+  page.window.electronAPI.installUpdateNow = async () => {
+    page.applyIncomingUpdateState({ ...base, seq: 2, status: 'installing', error: null });
+    const state = { ...base, seq: 3, status: 'ready-to-install', error: sanitized };
+    page.applyIncomingUpdateState(state);
+    return { ok: false, code: sanitized.code, message: sanitized.message, state };
+  };
+  await page.handleInstallUpdateNow();
+  return { ...loaded, base, places: () => [readErrors(card), { shown: byId('update-popover-error').hidden ? '' : byId('update-popover-error-text').textContent, details: readErrors(around).details }] };
+}
+
+test('an install that main could not start says so in plain words in both update views, and can be tried again', async () => {
+  const { page, byId, base, places } = await failTheInstall(new Error("EPERM: open '/home/some.user/pending'"));
+  const expected = { shown: 'Could not install the update. Try again later.', details: ["EPERM: open '~/pending'"] };
+  assert.deepEqual(places(), [expected, expected]);
+  assert.equal(byId('update-settings-primary-btn').dataset.action, 'install');
+  const log = byId('progress-log').textContent;
+  assert.match(log, /Could not install the update\. Try again later\. \(EPERM: open '~\/pending'\)/);
+
+  // A refusal comes with a sentence of its own, which takes the place of the older failure.
+  const state = { ...base, seq: 4, status: 'ready-to-install', error: { code: 'UPDATE_ERROR', step: 'install', message: 'EPERM' } };
+  page.window.electronAPI.installUpdateNow = async () => ({ ok: false, code: 'UPDATE_BLOCKED_IMPORT_SAVE', message: 'Wait for the audio import to finish saving before restarting to update.', state });
+  await page.handleInstallUpdateNow();
+  const refused = { shown: 'Wait for the audio import to finish saving before restarting to update.', details: [] };
+  assert.deepEqual(places(), [refused, refused]);
+});
+
+test('an install that fails for a known reason needs no Details', async () => {
+  const { places } = await failTheInstall(Object.assign(new Error('write'), { code: 'ENOSPC' }));
+  const expected = { shown: 'There is not enough free space on this computer for the update. Free some space, then try again.', details: [] };
+  assert.deepEqual(places(), [expected, expected]);
+});
+
+test('a download that fails the same way twice keeps its plain sentence', async () => {
+  const { page, byId } = loadRendererPage();
+  const error = sanitizeUpdaterError(new Error(`EPERM: open '${PATH}/pending'`), 'download');
+  const failed = (seq) => ({ mode: 'in-app', seq, status: 'error', availableVersion: '0.5.5', error });
+  page.applyIncomingUpdateState(failed(1));
+  page.window.electronAPI.downloadUpdate = async () => {
+    page.applyIncomingUpdateState({ ...failed(2), status: 'downloading', error: null });
+    page.applyIncomingUpdateState(failed(3));
+    return { ok: false, code: error.code, message: error.message, state: failed(3) };
+  };
+  await page.handleUpdateAction('download');
+  assert.equal(byId('update-settings-error').textContent, 'Could not download the update. Try again later.');
 });
 
 test('the two logs keep the technical text of an error without the home folder and the prefix of Electron', async () => {

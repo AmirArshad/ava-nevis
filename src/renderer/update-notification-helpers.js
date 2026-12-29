@@ -444,6 +444,7 @@
     versionDelta,
     lastCheckedText,
     showRecordingNotice,
+    showsFailure,
     errorMessage,
     errorDetails,
     actionProblem,
@@ -598,9 +599,9 @@
       showManualPackage,
       manualGuidance: 'System package installs update through your package manager.',
       manualInstallCommand: manualInstallCommand || '',
-      showError: Boolean(actionProblem) || status === 'error',
+      showError: Boolean(actionProblem) || showsFailure,
       errorMessage: actionProblem || errorMessage,
-      errorDetails: !actionProblem && status === 'error' ? errorDetails : '',
+      errorDetails: !actionProblem && showsFailure ? errorDetails : '',
       primaryAction,
       secondaryAction,
       tertiaryAction,
@@ -620,6 +621,7 @@
     roundedPercent,
     isRecordingActive,
     showRecordingNotice,
+    showsFailure,
     errorMessage,
     errorDetails,
     settingsProblem,
@@ -770,9 +772,9 @@
       }),
       showProgress: status === 'downloading',
       showRecordingNotice,
-      showError: Boolean(settingsProblem) || status === 'error',
+      showError: Boolean(settingsProblem) || showsFailure,
       errorMessage: settingsProblem || errorMessage,
-      errorDetails: !settingsProblem && status === 'error' ? errorDetails : '',
+      errorDetails: !settingsProblem && showsFailure ? errorDetails : '',
       primaryAction: {
         visible: true,
         ...settingsPrimaryAction,
@@ -842,6 +844,8 @@
     const lastCheckedText = formatUpdateLastChecked(state.lastCheckedAt, nowMs);
     const showRecordingNotice = status === 'ready-to-install' && isRecordingActive;
     const { message: errorMessage, details: errorDetails } = describeUpdateReason(state.error, failure);
+    // After a failed install the update is ready still, and main says why with that status.
+    const showsFailure = status === 'error' || (status === 'ready-to-install' && Boolean(state.error));
     // The page drops it when a newer status error arrives, so here it is always the newest failure.
     const actionProblem = options.actionProblem || null;
 
@@ -857,6 +861,7 @@
       versionDelta,
       lastCheckedText,
       showRecordingNotice,
+      showsFailure,
       errorMessage,
       errorDetails,
       actionProblem,
@@ -873,6 +878,7 @@
       roundedPercent,
       isRecordingActive,
       showRecordingNotice,
+      showsFailure,
       errorMessage,
       errorDetails,
       settingsProblem: options.settingsProblem || actionProblem,

@@ -592,6 +592,14 @@ const UPDATE_ACTION_FAILURES = {
   github: 'The page on GitHub could not be opened. Try again.',
 };
 
+/** The failure of a started download or install, which main also put into its state. A refusal is no such failure. */
+function readFailedUpdateStep(result) {
+  const error = result?.state?.error;
+  if (!error || error.code !== result.code || error.message !== result.message) return null;
+  const { errorMessage, errorDetails } = buildUpdateViewModel(result.state).settings;
+  return { message: errorMessage, details: errorDetails };
+}
+
 async function handleUpdateAction(action) {
   setUpdateActionProblem(null);
   try {
@@ -612,7 +620,8 @@ async function handleUpdateAction(action) {
             applyIncomingUpdateState(result.state, { isHydration: false });
           }
           // A download that began and failed has its reason in the new status.
-          if (result?.ok === false && !hasNewUpdateError(before, updateUiState)) setUpdateActionProblem(result.message || UPDATE_ACTION_FAILURES.download);
+          const hasReason = readFailedUpdateStep(result) || hasNewUpdateError(before, updateUiState);
+          if (result?.ok === false && !hasReason) setUpdateActionProblem(result.message || UPDATE_ACTION_FAILURES.download);
         }
         break;
       }
@@ -680,9 +689,11 @@ async function handleInstallUpdateNow({ confirmAiInterrupt = false } = {}) {
         return;
       }
       closeUpdateAiQuestion();
+      const failure = readFailedUpdateStep(result);
       const problem = result.message || UPDATE_INSTALL_FAILURE;
-      addLog(problem, 'warning');
-      setUpdateActionProblem(problem);
+      addLog(failure ? joinErrorDetails(failure.message, failure.details) : problem, 'warning');
+      // The failure of the installer stands in the status, with its Details.
+      if (!failure) setUpdateActionProblem(problem);
     }
   } catch (error) {
     console.error('Failed to install update:', error);
