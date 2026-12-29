@@ -270,7 +270,8 @@ h5 {
   max-width: 100%;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  /* clip, not hidden: a jump to a place in Settings also scrolls every hidden box around it, and the top bar left the window. */
+  overflow: clip;
 }
 
 /* ---- Vertical icon rail ---- */

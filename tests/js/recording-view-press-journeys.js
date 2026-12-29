@@ -248,7 +248,22 @@ async function newRecordingThatMainSaved() {
   return { open: currentMeetingId, shown: isRecordingViewShown() && document.querySelectorAll('.history-transcript-segment').length > 0 };
 }
 
+/** A message on Home opens its place far down in Settings. Only the page inside scrolls, never the window around it. */
+async function openingAPlaceInSettings() {
+  const results = {};
+  for (const [name, open] of Object.entries({
+    speakers: openSettingsAtDiarizationAddon, summary: openSettingsAtSummaryAddon, transcription: openSettingsAtTranscription,
+  })) {
+    await goTo('record');
+    open();
+    await pause(700);
+    results[name] = [document.querySelector('.container').scrollTop, Math.round(document.querySelector('.rail-logo').getBoundingClientRect().top)];
+  }
+  return results;
+}
+
 module.exports = {
+  openingAPlaceInSettings,
   typingOnAfterARedraw, typingAsANewTranscriptComes, speakersFromTheMenuByKeyboard, narrowingWithThePanelOpen,
   rowMenuAsThePageChanges, renamingWhileItIsRead, pressingARunningRow, newRecordingThatMainSaved,
 };

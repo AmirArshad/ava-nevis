@@ -166,6 +166,10 @@ test('a new recording that main ended and saved opens by itself too', () => {
   assert.deepEqual(journey('newRecordingThatMainSaved'), { open: 'r3', shown: true });
 });
 
+test('a jump from Home to a place in Settings leaves the top of the window where it is', () => {
+  assert.deepEqual(journey('openingAPlaceInSettings'), { speakers: [0, 0], summary: [0, 0], transcription: [0, 0] });
+});
+
 test('Retry in the box over a kept transcript, on Home, says there that it runs, and the box is gone meanwhile', () => {
   assert.deepEqual(journey('retryingAKeptTranscript'), {
     before: [true, true, 'Retry'], during: [false, false],
