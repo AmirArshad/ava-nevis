@@ -236,7 +236,8 @@ function evaluateQwen3AsrDeviceFit({
         reason: 'Qwen3-ASR 0.6B requires at least 4 GB of system memory.',
       };
     }
-    if (freeRam !== null && freeRam < spec.estimatedWorkingRamBytes) {
+    // On macOS free memory leaves out what the system can free on demand, so it says nothing there.
+    if (platform !== 'darwin' && freeRam !== null && freeRam < spec.estimatedWorkingRamBytes) {
       return {
         status: 'tight',
         recommendedModelId: QWEN3_ASR_DEFAULT_MODEL_ID,

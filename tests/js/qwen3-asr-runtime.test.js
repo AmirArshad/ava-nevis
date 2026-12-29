@@ -130,6 +130,17 @@ test('evaluateQwen3AsrDeviceFit blocks 1.7B on an 8 GB Mac, calls 11 GB tight an
   assert.deepEqual(fit(16), ['fits', false, 'qwen3-asr-1.7b']);
 });
 
+test('evaluateQwen3AsrDeviceFit does not call free memory low on macOS, and still does elsewhere', () => {
+  const fit = (platform, arch) => runtime.evaluateQwen3AsrDeviceFit({
+    modelId: 'qwen3-asr-0.6b', totalRamBytes: 16 * GIB, freeRamBytes: 0.2 * GIB, platform, arch,
+  });
+  assert.deepEqual([fit('darwin', 'arm64').status, fit('darwin', 'arm64').reason], ['fits', null]);
+  for (const platform of ['win32', 'linux']) {
+    assert.equal(fit(platform, 'x64').status, 'tight', platform);
+    assert.match(fit(platform, 'x64').reason, /Available memory is low/, platform);
+  }
+});
+
 test('evaluateQwen3AsrDeviceFit hard-blocks 1.7B on <=8.5 GB RAM without CUDA 13 and recommends 0.6B', () => {
   // Ivy Bridge i5-3470 + 8 GB RAM + no CUDA 13
   const fit06 = runtime.evaluateQwen3AsrDeviceFit({
