@@ -95,7 +95,7 @@
       });
     }
 
-    parsed.sort((a, b) => (a.startMs - b.startMs) || (a.endMs - b.endMs) || (a.index - b.index));
+    parsed.sort((a, b) => (a.startMs - b.startMs) || (a.index - b.index));
 
     const normalized = [];
     let prevEndMs = 0;

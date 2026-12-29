@@ -285,6 +285,12 @@ def test_timings_of_any_well_formed_engine_name_are_read_but_only_our_own_are_wr
         normalize_caption_engine("apple-speech")
 
 
+def test_captions_with_one_start_keep_their_order():
+    segments = [{"start": 1.0, "end": end, "text": text} for end, text in ((4.0, "Yes."), (2.4, "Sir."))]
+    cues, _ = build_caption_cues([*segments, {"start": 5.0, "end": 6.0, "text": "Go."}], audio_duration=8.0)
+    assert [cue["text"] for cue in cues] == ["Yes.", "Sir.", "Go."]
+
+
 @pytest.mark.parametrize("words, duration, expected", [
     # A word at the very end, alone and behind another one.
     ([(1.0, 1.0, "end")], 1.0, [(900, 1000, "end")]),

@@ -253,7 +253,12 @@ def fill_silence(words: list[dict], heard: list[dict], start: float, end: float)
         heard = [{**word, 'start': max(word['start'], before[-1]['start'])} for word in heard]
     for part, following in ((before, heard), (heard, after)):
         if part and following:
-            part[-1] = {**part[-1], 'end': max(part[-1]['start'], min(part[-1]['end'], following[0]['start']))}
+            # Words with one start share an estimated end, so more than the last one can reach too far.
+            for index in range(len(part) - 1, -1, -1):
+                word = part[index]
+                if word['start'] < part[-1]['start']:
+                    break
+                part[index] = {**word, 'end': max(word['start'], min(word['end'], following[0]['start']))}
     return before + heard + after
 
 

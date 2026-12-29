@@ -887,6 +887,12 @@ test('any text reads back as the same words in SRT and WebVTT', () => {
   assert.deepEqual(texts(serializeCuesToSrt(odd)), ['A -> B: Hi']);
 });
 
+test('subtitles with one start keep their order', () => {
+  const cues = [{ startMs: 1000, endMs: 4000, text: 'Yes.' }, { startMs: 1000, endMs: 2400, text: 'Sir.' }];
+  const srt = serializeCuesToSrt(cues);
+  assert.ok(srt.indexOf('Yes.') < srt.indexOf('Sir.'), srt);
+});
+
 test('timings of any well-formed engine name are read, and other names are refused', () => {
   const { readable, refused } = require('../fixtures/caption-engine-names.json');
   const { validateCaptionsPayloadStructure } = require('../../src/main/meetings/normalize-records');

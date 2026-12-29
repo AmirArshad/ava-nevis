@@ -217,6 +217,13 @@ def test_every_word_of_the_first_reading_stays_and_the_one_beside_the_gap_counts
         assert all(a['start'] <= b['start'] for a, b in zip(filled, filled[1:]))
 
 
+def test_two_first_words_with_one_start_both_end_before_the_words_that_are_added():
+    first = [{**word, 'end': 4, 'estimated': True} for word in _words('Yes.@1 Sir.@1')]
+    filled = fill_silence(first, _words('Sir.@1.08 we@2.36 will@2.76 go@3.24'), 1, 4)
+    assert [word['text'] for word in filled] == ['Yes.', 'Sir.', 'we', 'will', 'go']
+    assert [word['end'] for word in filled[:2]] == [2.36, 2.36]
+
+
 def test_no_second_reading_ever_removes_or_moves_a_word():
     import random
     source = random.Random(7)

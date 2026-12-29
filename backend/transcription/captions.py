@@ -288,7 +288,7 @@ def build_caption_cues(
             )
         )
 
-    raw_cues.sort(key=lambda item: (item["startMs"], item["endMs"]))
+    raw_cues.sort(key=lambda item: item["startMs"])    # of two with one start the first stays first
 
     normalized: List[Dict[str, Any]] = []
     prev_end_ms = 0
