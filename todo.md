@@ -630,7 +630,7 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 **Found on macOS in Phase 6 (`2026-12-29`), minor, not fixed.** The check is in [`V0_5_QUALIFICATION.md`](docs/development/V0_5_QUALIFICATION.md). The owed items below that it covered only in part stay open for the other systems and for a person.
 
-- [ ] **Listen for an echo in a Mac recording made with speakers.** The microphone's copy of the played sound is about 90 ms behind the desktop track (built-in speakers and microphone, `0.5.5` build). Not compared with `v0.5.4`.
+- [ ] **Listen for an echo in a Mac recording made with speakers.** The microphone's copy of the played sound is about 90 ms behind the desktop track (built-in speakers and microphone). The same in `v0.5.4` and the `0.5.5` build.
 - [ ] **"Available memory is low" shows on a Mac with 48 GB.** The free memory that macOS reports leaves out what it can free. Older than `v0.5.5`.
 - [ ] **The "Recording saved" line keeps saying "Waiting to be transcribed"** after the transcript is ready.
 - [ ] **A Chat citation can highlight the segment before the quoted sentence,** because the passage starts there.
