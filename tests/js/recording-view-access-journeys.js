@@ -301,8 +301,40 @@ async function runningRowOffersOnlyCancel() {
   return results;
 }
 
+/** Small grey text, on the ground that it stands on. */
+async function contrastOfGreyText() {
+  const results = {};
+  const look = (name, selector, part) => { results[name] = Math.floor(contrastOf(document.querySelector(selector), part) * 100) / 100; };
+  look('foot', 'footer');
+  await goTo('history');
+  look('search', '#meeting-search', '::placeholder');
+  await openRecording('r2');
+  look('speaker name', '#history-speaker-name-Speaker-1', '::placeholder');
+  document.getElementById('meeting-tag-btn').click();
+  look('hint on a card', '.recording-tag-popover:not([hidden]) .recording-tag-option');
+  closeActiveTagPopover();
+  await goTo('chat');
+  look('chats', '#chat-thread-search', '::placeholder');
+  look('question', '#chat-input', '::placeholder');
+  look('hint of Chat', '#chat-composer-hint');
+  const open = document.createElement('div');
+  open.className = 'chat-thread-item is-active';
+  open.innerHTML = '<span class="chat-thread-item-scope">2 recordings</span>';
+  document.querySelector('.chat-thread-list').append(open);
+  look('open chat', '.chat-thread-item.is-active .chat-thread-item-scope');
+  await goTo('settings');
+  look('settings', '#summary-setup-clarity');
+  look('engine', '.transcription-engine-evidence p');
+  look('badge', '#onboarding-cuda-badge');
+  await goTo('record');
+  await touchScreen();
+  await openByKey(rowOf('r3').querySelector('.recording-row-more'));
+  look('note under Retry', '.recording-row-menu-note');
+  return results;
+}
+
 module.exports = {
-  retryNamesItsEngine, factsInASmallWindow, tagsInASmallWindow, menusInASmallWindow, speakersFromTheText,
-  scopeInASmallWindow, ringsInForcedColors, menuFollowsItsButtons, runningRowOffersOnlyCancel,
+  retryNamesItsEngine, factsInASmallWindow, tagsInASmallWindow, menusInASmallWindow, speakersFromTheText, scopeInASmallWindow,
+  ringsInForcedColors, menuFollowsItsButtons, runningRowOffersOnlyCancel, contrastOfGreyText,
 };
 Object.defineProperty(module.exports, 'tools', { value: tools, enumerable: false });

@@ -97,7 +97,7 @@
 .transcription-engine-evidence p {
   max-width: 75ch;
   margin: 6px 0 0;
-  color: var(--text-quaternary);
+  color: var(--text-tertiary);
   line-height: 1.45;
 }
 

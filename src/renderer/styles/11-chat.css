@@ -143,6 +143,10 @@
   text-overflow: ellipsis;
 }
 
+.chat-thread-item.is-active .chat-thread-item-scope {
+  color: var(--text-secondary);
+}
+
 .chat-thread-item-actions {
   display: flex;
   align-items: center;
@@ -1093,6 +1097,7 @@
   border-radius: var(--r-sm);
 }
 
+/* Drawn above the page, at the place its script gives it: neither the top bar nor the foot of the page covers it. */
 .chat-scope-popover {
   position: fixed;
   inset: auto;

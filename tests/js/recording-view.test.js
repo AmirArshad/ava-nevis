@@ -505,3 +505,9 @@ test('a running or waiting recording offers only Cancel, by mouse, touch and key
     cancelling: [['Cancelling…'], true], closed: [false, true],
   });
 });
+
+test('small grey text stands out at least 4.5 to 1 from its ground', () => {
+  const contrast = journey('contrastOfGreyText');
+  assert.equal(Object.keys(contrast).length, 12);
+  assert.deepEqual(Object.entries(contrast).filter(([, value]) => value < 4.5), []);
+});

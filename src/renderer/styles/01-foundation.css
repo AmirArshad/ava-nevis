@@ -65,7 +65,9 @@
   /* ---- Text ---- */
   --text-primary: #e7e9e6;
   --text-secondary: #b8bfbc;
-  --text-tertiary: #838b88;
+  /* At least 4.5 to 1 up to surface 2. Text on a lighter ground names a lighter colour. */
+  --text-tertiary: #848c89;
+  /* Never for text: a mark or a line that says nothing alone. */
   --text-quaternary: #626966;
 
   /* ---- Accents: dusty lilac + periwinkle companion ---- */
@@ -184,6 +186,12 @@ h5 {
   color: var(--text-primary);
   font-weight: 600;
   letter-spacing: -0.015em;
+}
+
+/* The browser's own grey is too dark on these grounds. */
+::placeholder {
+  color: var(--text-tertiary);
+  opacity: 1;
 }
 
 ::selection {

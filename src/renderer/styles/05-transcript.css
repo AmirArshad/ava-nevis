@@ -632,7 +632,7 @@ button.history-transcript-speaker:hover {
 footer {
   margin-top: 8px;
   text-align: center;
-  color: var(--text-quaternary);
+  color: var(--text-tertiary);
   font-size: 11px;
   flex-shrink: 0;
   padding: 6px var(--space-5) 8px;

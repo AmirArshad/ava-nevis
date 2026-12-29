@@ -64,7 +64,7 @@
 
 .progress-log:empty::after {
   content: "No log entries yet.";
-  color: var(--text-quaternary);
+  color: var(--text-tertiary);
   font-style: italic;
 }
 
@@ -482,10 +482,6 @@
   transition: border-color 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out);
 }
 
-.sidebar-search input::placeholder {
-  color: var(--text-quaternary);
-}
-
 .sidebar-search input:focus {
   border-color: var(--accent-line);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -900,11 +896,11 @@
 /* Opens over the page beside its button. Its script gives it its place and how high it may be. */
 .anchored-panel {
   position: fixed;
-  scroll-padding: 8px;
   inset: auto;
   box-sizing: border-box;
   margin: 0;
   overflow-y: auto;
+  scroll-padding: 8px;
   border: 1px solid var(--hairline-strong);
   border-radius: 9px;
   background: var(--surface-2);

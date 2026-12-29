@@ -539,6 +539,6 @@ button.recording-row-open::after {
 
 .recording-row-menu-note {
   display: block;
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
   font-size: 11.5px;
 }
