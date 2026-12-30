@@ -16,7 +16,7 @@ function closeQuestionDialog() {
   if (openQuestionDialog) openQuestionDialog.finish(openQuestionDialog.closedId);
 }
 
-function buildQuestionDialog({ title, subject, message, actions }) {
+function buildQuestionDialog({ title, subject, message, body: extra, actions }) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay question-dialog';
   overlay.setAttribute('role', 'dialog');
@@ -42,6 +42,7 @@ function buildQuestionDialog({ title, subject, message, actions }) {
     paragraph.textContent = text;
     body.append(paragraph);
   }
+  if (extra) body.append(extra);
 
   const row = document.createElement('div');
   row.className = 'modal-actions';
@@ -65,12 +66,13 @@ function buildQuestionDialog({ title, subject, message, actions }) {
  * closeQuestionDialog() answer with `cancelId`, which must be the answer that loses nothing.
  * `actions` is `[{ id, label, kind }]` in the order shown; `kind` is 'secondary', 'primary' or
  * 'danger'. `message` is one text or a list of paragraphs. `subject` names what the question is
- * about, such as a recording, and stands above the message. The focus starts on `focusId`. `closedId` is
+ * about, such as a recording, and stands above the message. `body` is an element of the caller below the
+ * message, such as a box to tick. The focus starts on `focusId`. `closedId` is
  * for a caller that must tell closeQuestionDialog() from an answer of the person.
  */
-function showQuestionDialog({ title, subject, message, actions, cancelId, focusId = cancelId, closedId = cancelId }) {
+function showQuestionDialog({ title, subject, message, body, actions, cancelId, focusId = cancelId, closedId = cancelId }) {
   closeQuestionDialog();
-  const { overlay, buttons } = buildQuestionDialog({ title, subject, message, actions });
+  const { overlay, buttons } = buildQuestionDialog({ title, subject, message, body, actions });
   const trigger = document.activeElement;
   if ([...document.body.children].some((el) => el.classList.contains('modal-overlay') && !el.classList.contains('hidden'))) {
     overlay.classList.add('over-modal');
