@@ -834,6 +834,26 @@ test('without the NVIDIA driver the page stops asking and says why, and a driver
     assert.equal(old.summaryLibrary.models.some((model) => model.fit.status === 'runtime_checking'), false);
     await new Promise(setImmediate);
     assert.equal((await read()).features.summary.availability.supported, true);
+
+    // An answer that names a card is not asked again behind the page, however old: that would unload the Chat model.
+    const before = probes;
+    Date.now.mock.mockImplementation(() => now + 60 * 60 * 1000);
+    assert.equal(service.getCachedSummaryCudaStatus(), null, 'the answer is old');
+    await read();
+    await new Promise(setImmediate);
+    assert.equal(probes, before);
+  });
+});
+
+test('a GPU answer from before the clock was set back is not fresh', async (t) => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    const { service, cleanup } = createLinuxGpuService({ probeLinuxSummaryCuda: async () => NO_DRIVER });
+    t.after(cleanup);
+    await service.resolveSummaryCudaStatus();
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now - 2 * 60 * 60 * 1000);
+    assert.equal(service.getCachedSummaryCudaStatus(), null);
+    assert.equal(service.getCachedSummaryCudaStatus({ allowStale: true })?.driverMissing, true);
   });
 });
 

@@ -457,16 +457,17 @@ function createGpuRuntimeService(deps) {
     }
   }
 
+  /** True for the first five minutes. A time in the future means that the clock was set back, so the age is not known. */
+  function isFreshGpuAnswer(answeredAt) {
+    const ageMs = Date.now() - answeredAt;
+    return ageMs >= 0 && ageMs <= 5 * 60 * 1000;
+  }
+
   function getCachedCudaStatus({ allowStale = false } = {}) {
     if (!cachedCudaStatus || typeof cachedCudaStatus !== 'object') {
       return null;
     }
-    if (!allowStale) {
-      const maxAgeMs = 5 * 60 * 1000;
-      if (!Number.isFinite(cachedCudaStatus.checkedAt) || Date.now() - cachedCudaStatus.checkedAt > maxAgeMs) {
-        return null;
-      }
-    }
+    if (!allowStale && !isFreshGpuAnswer(cachedCudaStatus.checkedAt)) return null;
     return cachedCudaStatus;
   }
 
@@ -474,12 +475,7 @@ function createGpuRuntimeService(deps) {
     if (!cachedSummaryCudaStatus || typeof cachedSummaryCudaStatus !== 'object') {
       return null;
     }
-    if (!allowStale) {
-      const maxAgeMs = 5 * 60 * 1000;
-      if (!Number.isFinite(cachedSummaryCudaStatus.cachedAt) || Date.now() - cachedSummaryCudaStatus.cachedAt > maxAgeMs) {
-        return null;
-      }
-    }
+    if (!allowStale && !isFreshGpuAnswer(cachedSummaryCudaStatus.cachedAt)) return null;
     return cachedSummaryCudaStatus;
   }
 
