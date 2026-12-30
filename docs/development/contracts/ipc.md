@@ -273,7 +273,8 @@ device?, gpuAvailable? }`, and for set-up `acceptedDownload? { model?, vad? }` i
 and `legacyV2Bytes`; not-installed statuses also carry `requiredFreeBytes`, the
 setup disk-space estimate shown in the download consent, and every
 `availableAdapters` entry carries its own `requiredFreeBytes` beside `downloadBytes`
-so a consent always describes the adapter it would set up. Completed Parakeet v3 attempts persist `language`,
+so a consent always describes the adapter it would set up. `nvidiaNeedsRepair: true` stands only on a ready
+processor status while an NVIDIA version is set up that certainly needs Repair. Completed Parakeet v3 attempts persist `language`,
 `detectedLanguage`, `languageSource`, `transcriptionEngine`, `transcriptionModelId`,
 `transcriptionDevice`, and `transcriptionComputeType` in `meetings.json`.
 Status payloads also carry `storageBytes` (H-2): bytes held by the downloaded
@@ -288,7 +289,9 @@ and UI copy never implies that choosing a language steers recognition. The
 renderer never sends a Whisper retry selection. Retry sends the engine and model chosen
 in Settings when they are ready and differ from the saved request. A recording without
 a usable saved Parakeet or Qwen3-ASR request always sends the engine that will run, once
-it is ready. Otherwise it sends no selection and main uses the saved or kept request.
+it is ready. Otherwise it sends no engine and main uses the saved or kept request. When NVIDIA is chosen in Settings,
+it then sends only that `adapterId` or `device`: it says how Parakeet runs if nothing usable is saved, and main refuses
+with `TRANSCRIPTION_SETUP_REQUIRED` instead of moving to the processor when NVIDIA is not ready.
 The selection carries no language: main uses the saved one. When a Retry moves to
 Qwen3-ASR from anything else, main uses `detectedLanguage` instead if `languageSource`
 is `parakeet-v3-auto` and Qwen3-ASR supports it. A recording with the model `unknown`
