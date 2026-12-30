@@ -50,16 +50,19 @@ async function verifyFile(filePath, pin, { signal } = {}) {
 async function unpackModelFile(packedPath, destination, file, { signal } = {}) {
   await verifyFile(packedPath, file.packed, { signal });
   const partial = `${destination}.${crypto.randomUUID()}.partial`;
+  const output = fs.createWriteStream(partial, { flags: 'wx', flush: true });
   try {
     await pipeline(
       fs.createReadStream(packedPath),
       createGunzip(),
       checkBytes(file, file.path),
-      fs.createWriteStream(partial, { flags: 'wx', flush: true }),
+      output,
       { signal },
     );
     await fs.promises.rename(partial, destination);
   } catch (error) {
+    // The archive can fail while the file is still being opened, and it would appear after the removal.
+    if (!output.closed) await new Promise((resolve) => { output.once('close', resolve); output.destroy(); });
     await fs.promises.rm(partial, { force: true });
     if (/^Z_/.test(error.code)) throw damaged(error.message);
     throw error;

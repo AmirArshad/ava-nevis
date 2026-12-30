@@ -61,6 +61,17 @@ test('what comes out of the archive is checked too, and never grows past its pin
   await assertRefused(stage(t, { packed: Buffer.from('no archive') }), /incorrect header check/);
 });
 
+test('an archive that fails while its file is still being opened leaves nothing', async (t) => {
+  const open = fs.open;
+  t.mock.method(fs, 'open', (file, ...rest) => (
+    String(file).endsWith('.partial') ? setTimeout(() => open(file, ...rest), 50) : open(file, ...rest)
+  ));
+  const { dir, packedPath, destination, file } = stage(t, { packed: Buffer.from('no archive') });
+  await assert.rejects(unpackModelFile(packedPath, destination, file), /incorrect header check/);
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  assert.deepEqual(fs.readdirSync(dir), ['xx.tzf.gz']);
+});
+
 test('a canceled unpacking leaves nothing', async (t) => {
   const { dir, packedPath, destination, file } = stage(t);
   await assert.rejects(unpackModelFile(packedPath, destination, file, { signal: AbortSignal.abort() }), { name: 'AbortError' });
