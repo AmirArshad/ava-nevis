@@ -242,8 +242,14 @@ QWEN3_ASR_SUPPORTED_LANGUAGES = {
     "fr", "hi", "hu", "id", "it", "ja", "ko", "mk", "ms", "nl",
     "pl", "pt", "ro", "ru", "sv", "th", "tr", "vi", "yue", "zh",
 }
-REQUEST_ENGINES = {"whisper", "parakeet", "qwen3-asr"}
-RESULT_ENGINES = {"whisper", "parakeet", "qwen3-asr", "unknown"}
+# Only the form is checked, so a transcript of a model or a language that this version does not have stays readable.
+# What can run is decided in src/main/transcription-engine-resolver.js.
+TINYASR_MODEL_RE = re.compile(r"^tinyasr(?:-[a-z]{2,8})+$")
+TINYASR_LANGUAGE_RE = re.compile(r"^(?!auto$)[a-z]{2,8}(?:-[A-Z][a-z]{3})?$")
+# The code of the model file, as in "no-Bokmål, beam 1".
+TINYASR_VARIANT_RE = re.compile(r"^[\w-]{2,40}, beam [0-9]{1,2}$")
+REQUEST_ENGINES = {"whisper", "parakeet", "qwen3-asr", "tinyasr"}
+RESULT_ENGINES = {"whisper", "parakeet", "qwen3-asr", "tinyasr", "unknown"}
 RESULT_DEVICES = {"cpu", "cuda", "mps"}
 
 
@@ -297,6 +303,22 @@ def _qwen3_variant(variant: object, model_id: str, *, code: str) -> Optional[str
     if normalized not in QWEN3_ASR_VARIANTS or normalized != QWEN3_ASR_MODEL_VARIANTS[model_id]:
         _reject(code)
     return normalized
+
+
+def _language(value: Dict, engine: str, *, code: str) -> str:
+    """TinyASR also has languages in one of their scripts, such as ``sr-Latn``."""
+    if engine == "tinyasr":
+        return _bounded_token(value.get("language"), pattern=TINYASR_LANGUAGE_RE, code=code)
+    return _bounded_token(str(value.get("language") or "").lower(), pattern=_LANGUAGE_RE, code=code)
+
+
+def _tinyasr_identity(value: Dict, *, code: str) -> Dict:
+    """Return the model fields that a request and its result share."""
+    return {
+        "modelId": _bounded_token(value.get("modelId"), pattern=TINYASR_MODEL_RE, code=code),
+        "variant": _bounded_token(value.get("variant"), pattern=TINYASR_VARIANT_RE, code=code),
+        "artifactRevision": _bounded_token(value.get("artifactRevision"), pattern=_HEX40_RE, code=code),
+    }
 
 
 def _parakeet_identity(value: Dict, language: str, *, code: str) -> Dict:
@@ -400,7 +422,7 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
         _reject("UNKNOWN_ENGINE")
     _require_schema_version(value.get("schemaVersion"), "INVALID_TRANSCRIPTION_REQUEST")
     attempt_id = _bounded_token(str(value.get("attemptId") or "").lower(), pattern=_UUID_RE, code="INVALID_TRANSCRIPTION_REQUEST")
-    language = _bounded_token(str(value.get("language") or "").lower(), pattern=_LANGUAGE_RE, code="INVALID_TRANSCRIPTION_REQUEST")
+    language = _language(value, engine, code="INVALID_TRANSCRIPTION_REQUEST")
     request = {
         "schemaVersion": 1,
         "attemptId": attempt_id,
@@ -444,6 +466,10 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
             request["contextTerms"] = context_terms
         return request
 
+    if engine == "tinyasr":
+        request.update(_tinyasr_identity(value, code="INVALID_TRANSCRIPTION_REQUEST"))
+        return request
+
     request.update(_parakeet_identity(value, language, code="INVALID_TRANSCRIPTION_REQUEST"))
     return request
 
@@ -467,7 +493,7 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
     result_attempt = _bounded_token(str(value.get("attemptId") or "").lower(), pattern=_UUID_RE, code="INVALID_TRANSCRIPTION_RESULT")
     if attempt_id and result_attempt != attempt_id:
         _reject("STALE_TRANSCRIPTION_ATTEMPT")
-    language = _bounded_token(str(value.get("language") or "").lower(), pattern=_LANGUAGE_RE, code="INVALID_TRANSCRIPTION_RESULT")
+    language = _language(value, engine, code="INVALID_TRANSCRIPTION_RESULT")
     device = normalize_transcription_device(value.get("device") or value.get("transcriptionDevice"))
     compute_type = normalize_transcription_compute_type(
         value.get("computeType") or value.get("compute_type") or value.get("transcriptionComputeType")
@@ -534,6 +560,10 @@ def normalize_transcription_result(value: object, *, attempt_id: Optional[str] =
             result["detectedLanguage"] = detected_language
         if language_source is not None:
             result["languageSource"] = language_source
+        return result
+
+    if engine == "tinyasr":
+        result.update(_tinyasr_identity(value, code="INVALID_TRANSCRIPTION_RESULT"))
         return result
 
     result.update(_parakeet_identity(value, language, code="INVALID_TRANSCRIPTION_RESULT"))

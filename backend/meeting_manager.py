@@ -1083,7 +1083,7 @@ class MeetingManager:
             else:
                 meeting.pop('languageSource', None)
             meeting['transcriptionEngine'] = normalized_result.get('engine')
-            if normalized_result.get('engine') in ('parakeet', 'qwen3-asr'):
+            if normalized_result.get('engine') in ('parakeet', 'qwen3-asr', 'tinyasr'):
                 meeting['model'] = normalized_result.get('modelId')
                 meeting['transcriptionModelId'] = normalized_result.get('modelId')
             else:

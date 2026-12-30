@@ -1026,16 +1026,18 @@ function createMeetingManagerClient(deps) {
     return Object.keys(bounded).length ? bounded : null;
   }
 
+  /** What a request, and what a result has besides the keys of every engine. */
+  const ENGINE_KEYS = new Map([
+    ['qwen3-asr', { request: ['runtimeId', 'variant', 'device', 'contextTerms'], result: ['runtimeId', 'variant'] }],
+    ['tinyasr', { request: ['variant'], result: ['variant'] }],
+  ]);
+
   function boundedTranscriptionRecord(value) {
-    return boundedRecord(value, value?.engine === 'qwen3-asr'
-      ? [...TRANSCRIPTION_REQUEST_KEYS, 'runtimeId', 'variant', 'device', 'contextTerms']
-      : TRANSCRIPTION_REQUEST_KEYS);
+    return boundedRecord(value, [...TRANSCRIPTION_REQUEST_KEYS, ...(ENGINE_KEYS.get(value?.engine)?.request || [])]);
   }
 
   function boundedTranscriptionResult(value) {
-    return boundedRecord(value, value?.engine === 'qwen3-asr'
-      ? [...TRANSCRIPTION_RESULT_KEYS, 'runtimeId', 'variant']
-      : TRANSCRIPTION_RESULT_KEYS);
+    return boundedRecord(value, [...TRANSCRIPTION_RESULT_KEYS, ...(ENGINE_KEYS.get(value?.engine)?.result || [])]);
   }
 
   function runMeetingManagerCommand(args, registerProcess = null) {

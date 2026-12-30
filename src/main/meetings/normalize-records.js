@@ -23,6 +23,11 @@ const HEX64_RE = /^[a-f0-9]{64}$/;
 const SHA256_RE = /^sha256:[a-f0-9]{64}$/;
 const LANGUAGE_RE = /^[a-z]{2,8}$/;
 const TOKEN_RE = /^[A-Za-z0-9._-]{1,80}$/;
+// Only the form is checked, as in backend/meetings/normalization.py: a transcript of a model or a language that this
+// version does not have stays readable.
+const TINYASR_MODEL_RE = /^tinyasr(?:-[a-z]{2,8})+$/;
+const TINYASR_LANGUAGE_RE = /^(?!auto$)[a-z]{2,8}(?:-[A-Z][a-z]{3})?$/;
+const TINYASR_VARIANT_RE = /^[\p{L}\p{N}_-]{2,40}, beam [0-9]{1,2}$/u;
 
 const WHISPER_MODEL_SIZES = new Set(['tiny', 'base', 'small', 'medium', 'large', 'large-v3']);
 const PARAKEET_MODEL_IDS = new Set([PARAKEET_MODEL_ID, LEGACY_PARAKEET_MODEL_ID]);
@@ -125,6 +130,21 @@ function normalizeQwenMetadata(value, target, isRequest) {
   return target;
 }
 
+/** TinyASR also has languages in one of their scripts, such as `sr-Latn`. */
+function readLanguage(value, engine) {
+  return engine === 'tinyasr'
+    ? boundedToken(value.language, TINYASR_LANGUAGE_RE)
+    : boundedToken(String(value.language == null ? '' : value.language).toLowerCase(), LANGUAGE_RE);
+}
+
+function normalizeTinyAsrMetadata(value, target) {
+  return Object.assign(target, {
+    modelId: boundedToken(value.modelId, TINYASR_MODEL_RE),
+    variant: boundedToken(value.variant, TINYASR_VARIANT_RE),
+    artifactRevision: boundedToken(value.artifactRevision, HEX40_RE),
+  });
+}
+
 function normalizeTranscriptionRequest(value) {
   if (value === null || value === undefined) {
     return null;
@@ -136,12 +156,12 @@ function normalizeTranscriptionRequest(value) {
   if (!engine) {
     return null;
   }
-  if (engine !== 'whisper' && engine !== 'parakeet' && engine !== 'qwen3-asr') {
+  if (!['whisper', 'parakeet', 'qwen3-asr', 'tinyasr'].includes(engine)) {
     throw new Error('UNKNOWN_ENGINE');
   }
   requireSchemaVersion1(value.schemaVersion);
   const attemptId = boundedToken(String(value.attemptId == null ? '' : value.attemptId).toLowerCase(), UUID_RE);
-  const language = boundedToken(String(value.language == null ? '' : value.language).toLowerCase(), LANGUAGE_RE);
+  const language = readLanguage(value, engine);
   const request = {
     schemaVersion: 1,
     attemptId,
@@ -165,6 +185,7 @@ function normalizeTranscriptionRequest(value) {
   }
 
   if (engine === 'qwen3-asr') return normalizeQwenMetadata(value, request, true);
+  if (engine === 'tinyasr') return normalizeTinyAsrMetadata(value, request);
 
   const modelId = boundedToken(value.modelId, TOKEN_RE);
   const adapterId = boundedToken(value.adapterId, TOKEN_RE);
@@ -201,7 +222,7 @@ function normalizeTranscriptionResult(value) {
     throw new Error('INVALID_TRANSCRIPTION_RESULT');
   }
   const engine = String(value.engine == null ? '' : value.engine).trim().toLowerCase();
-  if (engine !== 'whisper' && engine !== 'parakeet' && engine !== 'qwen3-asr' && engine !== 'unknown') {
+  if (!['whisper', 'parakeet', 'qwen3-asr', 'tinyasr', 'unknown'].includes(engine)) {
     throw new Error(engine ? 'UNKNOWN_ENGINE' : 'INVALID_TRANSCRIPTION_RESULT');
   }
   requireSchemaVersion1(value.schemaVersion);
@@ -213,7 +234,7 @@ function normalizeTranscriptionResult(value) {
     };
   }
   const resultAttempt = boundedToken(String(value.attemptId == null ? '' : value.attemptId).toLowerCase(), UUID_RE);
-  const language = boundedToken(String(value.language == null ? '' : value.language).toLowerCase(), LANGUAGE_RE);
+  const language = readLanguage(value, engine);
   const device = normalizeTranscriptionDevice(value.device);
   const computeType = normalizeTranscriptionComputeType(value.computeType || value.compute_type);
   if (!device || !computeType) {
@@ -255,6 +276,7 @@ function normalizeTranscriptionResult(value) {
   }
 
   if (engine === 'qwen3-asr') return normalizeQwenMetadata(value, result, false);
+  if (engine === 'tinyasr') return normalizeTinyAsrMetadata(value, result);
 
   const modelId = boundedToken(value.modelId, TOKEN_RE);
   const adapterId = boundedToken(value.adapterId, TOKEN_RE);

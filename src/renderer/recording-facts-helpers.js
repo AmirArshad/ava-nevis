@@ -23,13 +23,13 @@
     ['qwen3-asr-0.6b', 'Qwen3-ASR 0.6B'],
     ['qwen3-asr-1.7b', 'Qwen3-ASR 1.7B'],
   ]);
-  const ENGINE_NAMES = new Map([['parakeet', 'Parakeet'], ['qwen3-asr', 'Qwen3-ASR'], ['whisper', 'Whisper']]);
+  const ENGINE_NAMES = new Map([['parakeet', 'Parakeet'], ['qwen3-asr', 'Qwen3-ASR'], ['tinyasr', 'TinyASR'], ['whisper', 'Whisper']]);
   // A request says "metal" where the result says "mps".
   const PROCESSOR_NAMES = new Map([
     ['cpu', 'CPU'], ['cuda', 'NVIDIA GPU (CUDA)'], ['mps', 'Apple Silicon (Metal)'], ['metal', 'Apple Silicon (Metal)'],
   ]);
-  const BUILD_FIELDS = new Map([['parakeet', 'adapterId'], ['qwen3-asr', 'runtimeId']]);
-  const PRECISION_NAMES = new Map([['int8', '8-bit integer'], ['float16', '16-bit float'], ['float32', '32-bit float']]);
+  const BUILD_FIELDS = new Map([['parakeet', 'adapterId'], ['qwen3-asr', 'runtimeId'], ['tinyasr', 'variant']]);
+  const PRECISION_NAMES = new Map([['int4', '4-bit integer'], ['int8', '8-bit integer'], ['float16', '16-bit float'], ['float32', '32-bit float']]);
 
   const PROFILE_NAMES = new Map([['concise', 'Concise'], ['balanced', 'Balanced'], ['detailed', 'Detailed'], ['action-items', 'Action items']]);
 

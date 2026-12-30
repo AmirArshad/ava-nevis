@@ -11,7 +11,7 @@
   const VALID_EXPORT_FORMATS = Object.freeze(['md', 'txt', 'json', 'srt', 'vtt']);
   // The engines that this app writes. Another device can have used one that does not run here, and its timings
   // are just as good, so reading takes any well-formed name (also normalize-records.js and captions.py).
-  const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet', 'qwen3-asr']);
+  const VALID_CAPTION_ENGINES = new Set(['faster-whisper', 'mlx-whisper', 'parakeet', 'qwen3-asr', 'tinyasr']);
   const CAPTION_ENGINE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
   // Text with this arrow would read as the timing line of a cue.
   const ARROW_RE = /--+>/g;

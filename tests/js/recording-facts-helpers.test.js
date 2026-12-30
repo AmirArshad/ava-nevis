@@ -171,3 +171,10 @@ test('the facts of a summary: model, tag, format, profile, language and time, ea
   assert.deepEqual(view({ markdownPath: 'a.md' }), ['Model not recorded', 'Model: Not recorded', 'Language: Not recorded', 'Made: Not recorded']);
   assert.equal(view(undefined), null);
 });
+
+test('a transcript that the phone made with TinyASR names its engine', () => {
+  // The phone stores no result that this app could check, and its engine in the header of the transcript.
+  const transcript = '# Audio Transcript\n\n**File:** a.m4a\n**Date:** 2026-12-14 15:15:00\n**Duration:** 0:01:00\n**Language:** Persian\n**Transcribed with:** TinyASR\n\n---\n\n## Transcript\n\nسلام.\n';
+  const view = facts({ transcript, language: 'fa', model: 'tinyasr-fa', transcriptionEngine: 'tinyasr', transcriptionResult: { schemaVersion: 1, engine: 'unknown', artifactRevision: null } });
+  assert.deepEqual([view.engine.text, view.items.at(-1).text], ['TinyASR', 'Persian']);
+});
