@@ -137,7 +137,8 @@ function createModelCardFacts(card) {
   const { describeSharedFiles } = window.languagePageHelpers;
   const view = window.downloadFactsHelpers.describeDownloadFacts(facts);
   const lines = [
-    ...(facts ? [view.total.label, ...view.sources] : []),
+    // What is on the device is no download. Sources and licenses stand in the lines below.
+    facts && !row.installed ? view.total.label : '',
     row.installed && row.sizeText ? `${row.sizeText} on this device` : '',
     parakeet?.runsOn ? `Runs on: ${parakeet.runsOn}` : '',
     parakeet?.storage ? `Storage used: ${parakeet.storage}` : '',
@@ -252,7 +253,8 @@ function setCardProgress(element, row) {
 function listCardActions(card) {
   const { row, line } = card;
   const own = row.actions.filter((item) => !line || item.id !== 'remove')
-    .map((item) => ({ ...item, run: () => runModelAction(item.id, row) }));
+    // "All models" offers many downloads; none of them is the next step.
+    .map((item) => ({ ...item, variant: !line && item.id === 'download' ? 'secondary' : item.variant, run: () => runModelAction(item.id, row) }));
   if (['failed', 'no-space'].includes(row.state)) own.push({ id: 'skip', label: 'Skip for now', variant: 'quiet', run: () => runModelAction('skip', row) });
   if (!line) return own;
   return [
@@ -601,7 +603,9 @@ function createAddLanguageList() {
     showNote();
   };
   search.addEventListener('input', filter);
-  element.append(search, list, empty, note);
+  const searchRow = createLanguageElement('div', 'language-search');
+  searchRow.append(search);
+  element.append(searchRow, list, empty, note);
   filter();
   return { element, search, picked: () => picked };
 }

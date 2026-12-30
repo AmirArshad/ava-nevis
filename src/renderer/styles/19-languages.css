@@ -240,8 +240,8 @@
   color: var(--amber);
 }
 
-.language-add > input[type="search"] {
-  width: 100%;
+.language-add > .language-search {
+  display: flex;
 }
 
 .language-add-list {
