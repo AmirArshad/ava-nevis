@@ -93,7 +93,7 @@ def test_what_follows_a_piece_that_cannot_be_read_stays_in_its_place(tmp_path, d
 
 
 @pytest.mark.parametrize("raising", ["off", "on", "fails"])
-@pytest.mark.parametrize(("start", "seconds"), [(0, None), (5, 22), (20.25, 8)])
+@pytest.mark.parametrize(("start", "seconds"), [(0, None), (5, 22), (12, 15), (20.25, 8)])
 @pytest.mark.parametrize("name", ["talk.flac", "talk.m4a"])
 def test_a_part_for_qwen3_asr_keeps_its_times_too(tmp_path, name, start, seconds, raising):
     source = _make(tmp_path / name)

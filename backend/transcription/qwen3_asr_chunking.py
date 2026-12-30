@@ -418,10 +418,24 @@ def decode_wav_chunk(
     A piece that cannot be read becomes silence, so what follows keeps its time.
     """
     target = Path(output_wav)
-    cmd = [ffmpeg_path, "-hide_banner", "-nostdin", "-v", "error", "-y"]
-    if start_sec is not None and start_sec > 0:
-        cmd.extend(["-ss", f"{start_sec:.6f}"])
-    cmd.extend(["-i", str(audio_path)])
+    seek = ["-ss", f"{start_sec:.6f}"] if start_sec is not None and start_sec > 0 else []
+    _decode_wav(target, ffmpeg_path, [*seek, "-i", str(audio_path)], duration_sec, timeout, cancel_check)
+    # In a damaged FLAC file the jump to the start can fail. FFmpeg then says that all went well and gives no sound, so
+    # everything before the start is read too.
+    if seek and probe_wav_duration(target) == 0:
+        _decode_wav(target, ffmpeg_path, ["-i", str(audio_path), *seek], duration_sec, timeout, cancel_check)
+    return target
+
+
+def _decode_wav(
+    target: Path,
+    ffmpeg_path: str,
+    source: List[str],
+    duration_sec: Optional[float],
+    timeout: float,
+    cancel_check: Optional[Callable[[], None]],
+) -> None:
+    cmd = [ffmpeg_path, "-hide_banner", "-nostdin", "-v", "error", "-y", *source]
     if duration_sec is not None:
         cmd.extend(["-t", f"{duration_sec:.6f}"])
     cmd.extend([
@@ -446,7 +460,6 @@ def decode_wav_chunk(
         )
     if not target.is_file() or target.stat().st_size < 44:
         raise Qwen3AsrChunkingError(f"FFmpeg produced an empty or invalid WAV chunk: {target.name}")
-    return target
 
 
 def _keep_evened_part(path: Path, offset: int, count: Optional[int]) -> None:
