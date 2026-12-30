@@ -238,19 +238,21 @@
       const row = getRow(modelId);
       const languages = pageHelpers.listLanguagesOfModel(after, context, modelId);
       const by = better.filter((item) => item.from.includes(modelId));
-      const takers = new Intl.ListFormat('en').format(by.map((item) => pageHelpers.getShortModelName(item.modelId)));
+      const names = [...new Set(by.map((item) => pageHelpers.getShortModelName(item.modelId)))];
+      const takers = by.length > 1 && names.length === 1 ? `the ${names[0]} models` : new Intl.ListFormat('en').format(names);
       const taken = by.length === 1 ? `${takers} is ready and set for ${listNames(by[0].languages)}` : `${takers} are ready and set for their languages`;
       const free = by.length ? `Only removed after ${taken}.`
         : (awaited.length ? `Only removed after ${describeReady(awaited)}.` : 'None of your languages uses it anymore.');
       const why = isNeeded ? `Still needed for ${languages.length ? listNames(languages) : 'Auto-detect'}.` : `Kept until ${describeReady(lacking)}.`;
       return {
-        key: `old:${modelId}`, modelId, name: getModelName(modelId), sizeBytes: row.sizeBytes, sizeText: row.sizeText || '',
+        key: `old:${modelId}`, modelId, name: getModelName(modelId), sizeBytes: row.installedBytes || row.sizeBytes,
         locked, checked: !locked && !unticked.has(`old:${modelId}`),
         note: locked ? why : free,
       };
     });
   }
 
+  const isUpTo = (row) => !row.ready && row.facts?.upperBound === true;
   const asDownloads = (rows) => rows.map((row) => ({
     row: { ready: Boolean(row.ready), state: 'needed', sizeBytes: row.sizeBytes || 0, requiredFreeBytes: row.ready ? 0 : row.requiredFreeBytes || 0 }, facts: row.facts,
   }));
@@ -262,17 +264,19 @@
     return rows.map((row) => (row.checked ? ticked.shift() : own(asDownloads([row]))[0]));
   }
 
-  /** `{ downloadBytes, neededBytes }` of these rows together. */
+  /** `{ downloadBytes, neededBytes, isUpTo }` of these rows together. `isUpTo`: files on the disk may be kept, so it can be less. */
   function countUpdate(rows) {
     const list = asDownloads(rows);
-    return { downloadBytes: downloads.sumDownload(list), neededBytes: downloads.neededBytes(list) };
+    return { downloadBytes: downloads.sumDownload(list), neededBytes: downloads.neededBytes(list), isUpTo: rows.some(isUpTo) };
   }
 
   /** The line on Home. Without the files of the language check nothing is wrong with a model. */
   function describeHomeLine({ rows, removals }) {
-    const count = rows.filter((row) => row.key !== LANGUAGE_CHECK).length + removals.length;
-    if (count === 0) return 'The language check can be downloaded.';
-    return count === 1 ? 'A model needs attention.' : 'Some models need attention.';
+    const others = rows.filter((row) => row.key !== LANGUAGE_CHECK);
+    // An old model that has to wait is no news beside the language check.
+    const count = others.length + removals.filter((item) => !item.locked).length;
+    if (count === 0 && rows.length) return 'The language check can be downloaded.';
+    return count <= 1 ? 'A model needs attention.' : 'Some models need attention.';
   }
 
   function describeUpdateButton({ rows, removals, isShort = false }) {
@@ -285,6 +289,6 @@
   }
 
   return {
-    canRemoveOld, changeToBetter, countUpdate, decideUpdateReview, declineRows, describeHomeLine, describeReady, describeUpdateButton, listNotReady, planModelUpdate, readRemovals,
+    canRemoveOld, changeToBetter, countUpdate, decideUpdateReview, declineRows, describeHomeLine, describeReady, describeUpdateButton, isUpTo, listNotReady, planModelUpdate, readRemovals,
   };
 }));

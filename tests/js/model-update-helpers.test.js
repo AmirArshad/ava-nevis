@@ -41,6 +41,18 @@ test('a better model for Persian is a row, for both sizes, and says what changes
   }
 });
 
+test('the old model names each model that takes its languages once', () => {
+  const noteFor = (...recordingLanguages) => plan(oldPersian(BIG, { recordingLanguages }), { [BIG]: 'installed' }).removals[0].note;
+  assert.equal(noteFor('fa', 'cs'), 'Only removed after the TinyASR models are ready and set for their languages.');
+  assert.equal(noteFor('fa', 'cs', 'en'), 'Only removed after Parakeet v3 and TinyASR are ready and set for their languages.');
+});
+
+test('a download that may keep files on the disk is "up to" its size, alone and in the total', () => {
+  const facts = { totalBytes: 4e9, upperBound: true, parts: [{ kind: 'runtime', bytes: 4e9 }] };
+  assert.equal(updates.countUpdate([{ sizeBytes: 4e9, facts }, { sizeBytes: 1e6 }]).isUpTo, true);
+  assert.equal(updates.countUpdate([{ sizeBytes: 4e9, facts, ready: true }]).isUpTo, false, 'it is there already');
+});
+
 test('the row that ends Auto-detect says so', () => {
   const auto = oldPersian(BIG, { transcriptionLanguage: 'auto' });
   assert.equal(auto.keptAuto, 'qwen3-asr');
@@ -162,8 +174,8 @@ test('shared software is counted once, and the needed space is more than the dow
   const part = (id) => ({ key: id, kind: 'repair', engine: 'summary', id, name: id, reason: '', sizeBytes: 200e6, requiredFreeBytes: 500e6, facts: { parts: [runtime] } });
   const { rows } = plan({ ...oldPersian(), languageModels: {} }, {}, { parts: [part('one'), part('two')] });
   assert.deepEqual(rows.map((row) => row.countedBytes), [200e6, 0]);
-  assert.deepEqual(updates.countUpdate(rows), { downloadBytes: 200e6, neededBytes: 500e6 });
-  assert.deepEqual(updates.countUpdate([]), { downloadBytes: 0, neededBytes: 0 });
+  assert.deepEqual(updates.countUpdate(rows), { downloadBytes: 200e6, neededBytes: 500e6, isUpTo: false });
+  assert.deepEqual(updates.countUpdate([]), { downloadBytes: 0, neededBytes: 0, isUpTo: false });
 });
 
 test('the button says what a press does', () => {
@@ -194,7 +206,7 @@ test('the language check has a row of its own when a model is fine and its files
   const [row] = rows;
   assert.deepEqual([row.key, row.name, row.checked, row.canRemove, row.operation, row.countedBytes], [CHECK, 'Language check', true, false, 'install', 5.8e6]);
   assert.equal(row.reason, 'Can warn you when a recording does not sound like the language you chose.');
-  assert.deepEqual(updates.countUpdate(rows), { downloadBytes: 5.8e6, neededBytes: 15e6 });
+  assert.deepEqual(updates.countUpdate(rows), { downloadBytes: 5.8e6, neededBytes: 15e6, isUpTo: false });
   assert.equal(plan(english, { [PARAKEET]: 'installed' }, { languageCheck: needed('repair-required') }).rows[0].operation, 'repair');
 });
 
@@ -239,5 +251,7 @@ test('the line on Home says what is wrong with a model only when something is', 
   assert.equal(line([{ key: CHECK }]), 'The language check can be downloaded.');
   assert.equal(line([model, { key: CHECK }]), 'A model needs attention.');
   assert.equal(line([], [{ key: 'old' }]), 'A model needs attention.');
+  assert.equal(line([{ key: CHECK }], [{ key: 'old', locked: true }]), 'The language check can be downloaded.', 'an old model that has to wait is no news');
+  assert.equal(line([], [{ key: 'old', locked: true }]), 'A model needs attention.');
   assert.equal(line([model, model]), 'Some models need attention.');
 });

@@ -339,13 +339,16 @@ function createModelUpdateResult(row, result) {
   return [line, track];
 }
 
+/** "up to 4.09 GB", as before every other download that may keep files on the disk. */
+const formatUpdateSize = (bytes, isUpTo) => `${isUpTo ? 'up to ' : ''}${window.downloadFactsHelpers.formatDownloadSize(bytes)}`;
+
 function createModelUpdateItem(item, { result = null, isLocked, isRemoval = false }) {
   const element = createLanguageElement('li', 'model-update-row');
   element.dataset.key = item.key;
   const label = createLanguageElement('label', 'model-update-label');
   const head = createLanguageElement('span', 'setup-model-head');
   const bytes = isRemoval ? item.sizeBytes : item.countedBytes;
-  const size = bytes ? window.downloadFactsHelpers.formatDownloadSize(bytes) : (isRemoval ? '' : 'No download');
+  const size = bytes ? formatUpdateSize(bytes, !isRemoval && window.modelUpdateHelpers.isUpTo(item)) : (isRemoval ? '' : 'No download');
   head.append(createLanguageElement('span', 'setup-model-name', item.name), createLanguageElement('span', 'setup-model-size', size));
   const words = createLanguageElement('span', 'model-update-words');
   words.append(head, createLanguageElement('span', 'setup-model-reason', isRemoval ? item.note : item.reason));
@@ -423,12 +426,12 @@ function describeModelUpdateWindow() {
   }
   const { shortage } = modelUpdateWindow;
   const button = helpers.describeUpdateButton({ ...plan, isShort: Boolean(shortage) });
-  const { downloadBytes, neededBytes } = helpers.countUpdate(plan.rows.filter((row) => row.checked));
+  const { downloadBytes, neededBytes, isUpTo } = helpers.countUpdate(plan.rows.filter((row) => row.checked));
   const free = modelUpdateWindow.availableBytes >= 0 ? ` · ${formatBytes(modelUpdateWindow.availableBytes)} free on this device` : '';
   const space = neededBytes ? `${window.formatters.formatBytesRoundedUp(neededBytes)} free space needed${free}` : '';
   return {
     state: 'review', title: 'Update your models', intro: 'Your recordings stay on this device.', rows: plan.rows, removals: plan.removals, kept: [],
-    downloadBytes, totalLabel: 'Total download', shortage,
+    downloadBytes, isUpTo, totalLabel: 'Total download', shortage,
     message: button.disabled && plan.rows.length ? 'Select at least one update to continue.' : space,
     buttons: [{ id: 'close', label: 'Later', kind: 'quiet' }, { id: 'start', label: button.label, kind: 'primary', disabled: button.disabled }],
   };
@@ -497,7 +500,7 @@ function drawModelUpdateWindow(view) {
 
   const foot = document.getElementById('model-update-total');
   const total = createLanguageElement('p', 'model-update-total-line');
-  total.append(createLanguageElement('span', '', view.totalLabel || ''), createLanguageElement('span', 'setup-model-size', window.downloadFactsHelpers.formatDownloadSize(view.downloadBytes || null) || '0 MB'));
+  total.append(createLanguageElement('span', '', view.totalLabel || ''), createLanguageElement('span', 'setup-model-size', view.downloadBytes ? formatUpdateSize(view.downloadBytes, view.isUpTo) : '0 MB'));
   const message = createLanguageElement('p', view.shortage ? 'language-status-line is-warning' : 'setup-model-reason', view.shortage || view.message || '');
   if (view.shortage) message.setAttribute('role', 'alert');
   foot.replaceChildren(...(view.rows?.length ? [total] : []), ...(message.textContent ? [message] : []));
