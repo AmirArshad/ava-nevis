@@ -761,6 +761,10 @@ test('a missing NVIDIA driver is kept as an answer until the next check, any oth
 });
 
 test('without the NVIDIA driver the page stops asking and says why, and a driver installed later is noticed', async (t) => {
+  // The sentences of the page go by the navigator, which on a Mac would name the Mac's own GPU.
+  const hostNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { platform: 'Linux x86_64' } });
+  t.after(() => Object.defineProperty(globalThis, 'navigator', hostNavigator));
   await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
     let answer = NO_DRIVER;
     let probes = 0;
