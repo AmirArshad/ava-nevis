@@ -206,6 +206,19 @@ fn single_line(message: &str) -> String {
     message.replace(['\n', '\r'], " ")
 }
 
+/// Reads one chunk whole. The size in the header can be wrong, so no more memory is asked for than the file has bytes.
+fn read_chunk(file: &mut File, name: &str, size: u64) -> Result<Vec<u8>, String> {
+    let file_size = file.metadata().map_or(0, |metadata| metadata.len());
+    let mut bytes = Vec::with_capacity(size.min(file_size) as usize);
+    file.take(size)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("invalid {name} chunk: {error}"))?;
+    if bytes.len() as u64 != size {
+        return Err(format!("invalid {name} chunk: failed to fill whole buffer"));
+    }
+    Ok(bytes)
+}
+
 fn decode_s16le_wav(path: &Path) -> Result<Vec<f32>, String> {
     let mut file = File::open(path).map_err(|error| format!("cannot open wav: {error}"))?;
     let mut header = [0u8; 12];
@@ -231,9 +244,7 @@ fn decode_s16le_wav(path: &Path) -> Result<Vec<f32>, String> {
                 .map_err(|_| "invalid wav chunk size".to_string())?,
         ) as u64;
         if chunk_id == b"fmt " {
-            let mut fmt = vec![0u8; chunk_size as usize];
-            file.read_exact(&mut fmt)
-                .map_err(|error| format!("invalid fmt chunk: {error}"))?;
+            let fmt = read_chunk(&mut file, "fmt", chunk_size)?;
             if fmt.len() < 16 {
                 return Err("fmt chunk is too short".to_string());
             }
@@ -243,10 +254,7 @@ fn decode_s16le_wav(path: &Path) -> Result<Vec<f32>, String> {
             let bits_per_sample = u16::from_le_bytes([fmt[14], fmt[15]]);
             format = Some((audio_format, channels, sample_rate, bits_per_sample));
         } else if chunk_id == b"data" {
-            let mut data = vec![0u8; chunk_size as usize];
-            file.read_exact(&mut data)
-                .map_err(|error| format!("invalid data chunk: {error}"))?;
-            pcm = Some(data);
+            pcm = Some(read_chunk(&mut file, "data", chunk_size)?);
         } else {
             file.seek(SeekFrom::Current(chunk_size as i64))
                 .map_err(|error| format!("cannot skip wav chunk: {error}"))?;
@@ -365,9 +373,43 @@ mod tests {
         }).is_ok());
         assert!(configure_windows_dll_search_with(|_| 0).is_err());
     }
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::cell::Cell;
     use std::fs;
     use std::io::Write;
     use std::path::PathBuf;
+
+    /// Remembers the largest block of memory that a test asked for on its own thread.
+    struct WatchedMemory;
+
+    thread_local! {
+        static LARGEST_BLOCK: Cell<usize> = const { Cell::new(0) };
+    }
+
+    fn note_block(size: usize) {
+        let _ = LARGEST_BLOCK.try_with(|largest| largest.set(largest.get().max(size)));
+    }
+
+    unsafe impl GlobalAlloc for WatchedMemory {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            note_block(layout.size());
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+            note_block(layout.size());
+            unsafe { System.alloc_zeroed(layout) }
+        }
+        unsafe fn realloc(&self, block: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+            note_block(size);
+            unsafe { System.realloc(block, layout, size) }
+        }
+        unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
+            unsafe { System.dealloc(block, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static MEMORY: WatchedMemory = WatchedMemory;
 
     fn write_s16le_wav(path: &std::path::Path, samples: &[i16], channels: u16, sample_rate: u32) {
         let data_bytes = samples.len() * 2;
@@ -526,5 +568,75 @@ mod tests {
                 .contains("mono 16 kHz")
         );
         let _ = fs::remove_file(&stereo);
+    }
+
+    /// What decoding gives, and the largest block of memory it asked for.
+    fn decode_bytes(name: &str, bytes: &[u8]) -> (Result<Vec<f32>, String>, usize) {
+        let path = temp_path(name);
+        fs::write(&path, bytes).expect("write wav");
+        LARGEST_BLOCK.with(|largest| largest.set(0));
+        let decoded = decode_s16le_wav(&path);
+        let largest = LARGEST_BLOCK.with(Cell::get);
+        let _ = fs::remove_file(&path);
+        (decoded, largest)
+    }
+
+    #[test]
+    fn a_wrong_size_in_the_header_takes_no_more_memory_than_the_file_has() {
+        let path = temp_path("sizes.wav");
+        write_s16le_wav(&path, &[0; 1000], 1, 16_000);
+        let right = fs::read(&path).unwrap();
+        let _ = fs::remove_file(&path);
+        let (decoded, _) = decode_bytes("sizes-right.wav", &right);
+        assert_eq!(decoded.unwrap().len(), 1000);
+
+        // The size of the fmt chunk stands at byte 16, that of the data chunk at byte 40.
+        for (at, chunk) in [(16, "fmt"), (40, "data")] {
+            for size in [u32::MAX, u32::MAX - 1, 0x7fff_fff0, 2_002] {
+                let mut wrong = right.clone();
+                wrong[at..at + 4].copy_from_slice(&size.to_le_bytes());
+                if size == 2_002 {
+                    wrong.truncate(1_500);
+                }
+                let (decoded, largest) = decode_bytes(&format!("sizes-{at}-{size}.wav"), &wrong);
+                assert_eq!(
+                    decoded.unwrap_err(),
+                    format!("invalid {chunk} chunk: failed to fill whole buffer"),
+                    "{size}"
+                );
+                assert!(largest <= 64 * 1024, "{chunk} {size}: {largest} bytes");
+            }
+        }
+    }
+
+    #[test]
+    fn a_cut_off_file_an_odd_chunk_and_an_open_size_end_as_before() {
+        let path = temp_path("ends.wav");
+        write_s16le_wav(&path, &[0; 100], 1, 16_000);
+        let right = fs::read(&path).unwrap();
+        let _ = fs::remove_file(&path);
+
+        let (cut_off, _) = decode_bytes("ends-cut.wav", &right[..right.len() - 50]);
+        assert!(cut_off.unwrap_err().starts_with("invalid data chunk"));
+        let (no_data, _) = decode_bytes("ends-no-data.wav", &right[..36]);
+        assert_eq!(no_data.unwrap_err(), "wav is missing a data chunk");
+
+        let mut odd_data = right.clone();
+        odd_data[40..44].copy_from_slice(&199u32.to_le_bytes());
+        let (odd_data, _) = decode_bytes("ends-odd-data.wav", &odd_data);
+        assert_eq!(odd_data.unwrap_err(), "wav data chunk is truncated");
+
+        // A chunk of another kind with an odd size is followed by one byte that fills it up.
+        let mut other_chunk = right[..36].to_vec();
+        other_chunk.extend_from_slice(b"LIST\x03\0\0\0abc\0");
+        other_chunk.extend_from_slice(&right[36..]);
+        let (other_chunk, _) = decode_bytes("ends-other-chunk.wav", &other_chunk);
+        assert_eq!(other_chunk.unwrap().len(), 100);
+
+        // A writer that never came back to fill in the size left 0: no sound, and no error.
+        let mut open_size = right;
+        open_size[40..44].copy_from_slice(&0u32.to_le_bytes());
+        let (open_size, _) = decode_bytes("ends-open-size.wav", &open_size);
+        assert_eq!(open_size.unwrap().len(), 0);
     }
 }
