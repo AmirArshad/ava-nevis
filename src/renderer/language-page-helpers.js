@@ -15,18 +15,6 @@
 
   const listNames = (codes) => new Intl.ListFormat('en').format(codes.map(getLanguageName));
 
-  /** The one reason on the card of a model. */
-  function describeReason(modelId) {
-    const engine = getModelEngine(modelId);
-    if (engine === ENGINE_PARAKEET) return 'Detects the language automatically for 25 European languages.';
-    if (engine === ENGINE_QWEN3_ASR) {
-      return modelId.endsWith('1.7b')
-        ? 'More accurate transcripts when this device has enough memory.'
-        : 'Smaller download and uses less memory than Qwen3-ASR 1.7B.';
-    }
-    return 'Small download that uses little storage and needs no graphics card.';
-  }
-
   /** The files a model shares with the others of its engine, for its details. */
   function describeSharedFiles(modelId) {
     const engine = getModelEngine(modelId);
@@ -147,7 +135,6 @@
     canChooseStart,
     describeLanguageRemoval,
     describeModelRemoval,
-    describeReason,
     describeSharedFiles,
     describeStart,
     getShortModelName,

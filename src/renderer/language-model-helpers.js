@@ -193,6 +193,16 @@
     return LANGUAGE_ORDER.filter((code) => getRecommendedModel(code, build));
   }
 
+  /** The one reason beside a model, wherever it is offered. */
+  function getModelReason(modelId) {
+    const engine = getModelEngine(modelId);
+    if (engine === ENGINE_PARAKEET) return 'Detects the language automatically for 25 European languages.';
+    if (engine === ENGINE_TINYASR) return 'Small download that uses little storage and needs no graphics card.';
+    return modelId === QWEN3_ASR_DEFAULT_MODEL_ID
+      ? 'Smaller download and uses less memory than Qwen3-ASR 1.7B.'
+      : 'More accurate transcripts when this device has enough memory.';
+  }
+
   return {
     ENGINE_PARAKEET,
     ENGINE_QWEN3_ASR,
@@ -205,6 +215,7 @@
     TINYASR_LANGUAGES,
     LANGUAGE_ORDER,
     findTinyAsrLanguage,
+    getModelReason,
     sortLanguages,
     normalizeLanguageCode,
     getLanguageName,

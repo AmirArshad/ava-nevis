@@ -40,6 +40,7 @@
         TINYASR_SETUP_INVALID: 'TinyASR could not be set up, because its files or its folder did not pass a check. Run Repair in Settings > Transcription.',
       },
       engine: {
+        TINYASR_NOT_INSTALLED: 'Its files are not on this device. Select Download.',
         TINYASR_AUDIO_INVALID: 'Its test did not give a result that can be used. Try again.',
         TINYASR_INVALID_OUTPUT: 'Its test did not give a result that can be used. Try again.',
         TINYASR_PATH_UNSAFE: 'Its folder for temporary files did not pass a safety check. Restart the computer, then try again.',

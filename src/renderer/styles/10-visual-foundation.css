@@ -504,7 +504,8 @@ select:dir(rtl),
 .transcript-export-checkbox code,
 .download-facts-code,
 .update-manual-cmd,
-.error-details-text {
+.error-details-text,
+.retranscribe-model-name {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: normal;

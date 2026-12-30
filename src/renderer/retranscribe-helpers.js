@@ -11,16 +11,10 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRetranscribeHelpers(models, languageChoices, retryHelpers) {
   'use strict';
 
-  const { ENGINE_PARAKEET, ENGINE_QWEN3_ASR, ENGINE_TINYASR, PARAKEET_MODEL_ID } = models;
+  const { ENGINE_QWEN3_ASR, ENGINE_TINYASR, PARAKEET_MODEL_ID } = models;
   const AUTO = 'auto';
   // TinyASR gives the time of whole parts only in these languages, not of words.
   const COARSE_SPEAKER_LANGUAGES = Object.freeze(['ja', 'ko', 'th', 'lo', 'my', 'yue', 'zh', 'zh-Hant']);
-  const REASONS = Object.freeze({
-    [ENGINE_PARAKEET]: 'Detects the language automatically for 25 European languages.',
-    [ENGINE_TINYASR]: 'Small download that uses little storage and needs no graphics card.',
-    'qwen3-asr-0.6b': 'Smaller download and uses less memory than Qwen3-ASR 1.7B.',
-    'qwen3-asr-1.7b': 'More accurate transcripts when this device has enough memory.',
-  });
 
   /** Whether the recording has a transcript. A row of the list comes without its text. */
   const hasTranscript = (meeting) => Boolean(meeting?.transcriptionStatus === 'completed' || meeting?.transcriptionResult || meeting?.ai?.diarization);
@@ -59,7 +53,7 @@
     const build = { ...choice, qwenModelId: languageChoices.getQwenModelId(context.preferences || {}, choice) };
     const listed = language === AUTO ? [{ modelId: PARAKEET_MODEL_ID, isRecommended: true }] : models.listLanguageModels(language, build);
     return listed.map(({ modelId, isRecommended }) => ({
-      modelId, isRecommended, name: models.getModelName(modelId), reason: REASONS[modelId] || REASONS[models.getModelEngine(modelId)],
+      modelId, isRecommended, name: models.getModelName(modelId), reason: models.getModelReason(modelId),
     }));
   }
 

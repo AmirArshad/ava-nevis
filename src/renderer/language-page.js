@@ -295,7 +295,7 @@ function createModelCard(card) {
   head.append(...(line ? [badge, name, size] : [name, badge]));
 
   const body = createLanguageElement('div', 'language-card-body');
-  body.append(head, createLanguageElement('p', 'language-reason', window.languagePageHelpers.describeReason(row.modelId)));
+  body.append(head, createLanguageElement('p', 'language-reason', window.languageModelHelpers.getModelReason(row.modelId)));
   if (!line && card.usedBy.length) {
     body.append(createLanguageElement('p', 'language-used', `Used for ${new Intl.ListFormat('en').format(card.usedBy.map((code) => window.languageModelHelpers.getLanguageName(code)))}.`));
   }
