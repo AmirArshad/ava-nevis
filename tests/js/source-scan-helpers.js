@@ -203,6 +203,11 @@ function loadExtractedFunctions(appSource, functionNames) {
   return factory();
 }
 
+// The steps that two engines share, as each of them runs them.
+const SHARED_STEPS = 'src/main/transcription/attempt-steps.js';
+const SHARED_STEP_ENGINES = [['Qwen3-ASR', 'QWEN3_ASR']];
+const asRunBy = ([label, codePrefix], source) => source.replaceAll('${label}', label).replace(/nameCode\('([A-Z_]+)'\)/g, `'${codePrefix}_$1'`);
+
 /** The files of main that can refuse or run the transcription of a recording. Set-up and removal belong to Settings. */
 const TRANSCRIPTION_SOURCES_RE = /^src\/main\/(?:transcription\/(?!engine-setup)|parakeet\/|parakeet-runtime|qwen3-asr-(?:runtime|catalog)|transcription-engine-)/;
 
@@ -214,14 +219,17 @@ function readThrownTranscriptionErrors() {
   const text = (name) => String.raw`(?<${name}>['"\x60])(?<text>(?:\\.|(?!\k<${name}>)[^\\])*)\k<${name}>`;
   const code = String.raw`[^;'\n]*'(?<code>[A-Z][A-Z0-9_]+)'`;
   const patterns = [
-    String.raw`create(?:Parakeet|Qwen3Asr)Error\(\s*${text('q')}\s*,\s*${code}`,
+    String.raw`create(?:Parakeet|Qwen3Asr|TinyAsr|)Error\(\s*${text('q')}\s*,\s*${code}`,
     String.raw`\b(?:fail|failure)\(\s*${code}\s*,\s*${text('q')}`,
     String.raw`\bcode: ${code},\s*message: ${text('q')}`,
     String.raw`new Error\(\s*${text('q')},?\s*\);\s*\w+\.code = ${code}`,
   ];
   const found = new Map();
-  for (const { relativePath, source } of readMainProcessSources()) {
-    if (!TRANSCRIPTION_SOURCES_RE.test(relativePath)) continue;
+  const sources = readMainProcessSources().filter(({ relativePath }) => TRANSCRIPTION_SOURCES_RE.test(relativePath))
+    .flatMap((file) => (file.relativePath === SHARED_STEPS
+      ? SHARED_STEP_ENGINES.map((engine) => ({ source: asRunBy(engine, file.source) }))
+      : [file]));
+  for (const { source } of sources) {
     for (const pattern of patterns) {
       for (const { groups } of source.matchAll(new RegExp(pattern, 'g'))) {
         const thrown = { code: groups.code, text: groups.text.replace(/\$\{(?:[^{}]|\{[^}]*\})*\}/g, 'sample') };

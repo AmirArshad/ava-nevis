@@ -1,8 +1,9 @@
 'use strict';
 
-// The temp folder of Qwen3-ASR jobs: its jailed root and the clean-up of stale folders.
+// The temp folders of Qwen3-ASR and TinyASR jobs: their jailed root and the clean-up of stale folders.
 
-const QWEN3_ASR_TEMP_DIR_NAME_RE = /^avanevis-qwen3-asr-[A-Za-z0-9._-]+$/;
+const ENGINES = ['qwen3-asr', 'tinyasr'];
+const JOB_TEMP_DIR_NAME_RE = /^avanevis-(?:qwen3-asr|tinyasr)-[A-Za-z0-9._-]+$/;
 
 function comparablePathForJail(targetPath, pathModule = require('path')) {
   const normalized = pathModule.normalize(String(targetPath || ''));
@@ -11,9 +12,9 @@ function comparablePathForJail(targetPath, pathModule = require('path')) {
     : normalized;
 }
 
-async function resolveJailedQwen3AsrTempRoot(
+async function resolveJailedEngineTempRoot(
   userDataDir,
-  { create = false, fsModule = require('fs'), pathModule = require('path') } = {},
+  { engine, create = false, fsModule = require('fs'), pathModule = require('path') } = {},
 ) {
   if (typeof userDataDir !== 'string' || !userDataDir.trim()) {
     return { status: 'unsupported', dir: null };
@@ -31,7 +32,7 @@ async function resolveJailedQwen3AsrTempRoot(
     return { status: 'unsupported', dir: null };
   }
   let cursor = realUserData;
-  for (const segment of ['temp', 'qwen3-asr']) {
+  for (const segment of ['temp', engine]) {
     const next = pathModule.join(cursor, segment);
     let st = null;
     try {
@@ -76,26 +77,28 @@ async function cleanupQwen3AsrTempDirs(
   ) {
     return { removed: [] };
   }
-  const jailed = await resolveJailedQwen3AsrTempRoot(userDataDir, {
-    create: false,
-    fsModule,
-    pathModule,
-  });
-  if (jailed.status !== 'ok' || !jailed.dir) {
-    return { removed: [] };
-  }
   const removed = [];
+  for (const engine of ENGINES) {
+    const jailed = await resolveJailedEngineTempRoot(userDataDir, { engine, create: false, fsModule, pathModule });
+    if (jailed.status === 'ok' && jailed.dir) {
+      await sweepTempRoot(jailed, removed, { fsModule, pathModule, activeDirs });
+    }
+  }
+  return { removed };
+}
+
+async function sweepTempRoot(jailed, removed, { fsModule, pathModule, activeDirs }) {
   let entries = [];
   try {
     entries = await fsModule.promises.readdir(jailed.dir, { withFileTypes: true });
   } catch (error) {
     if (error && error.code !== 'ENOENT') {
-      console.warn('Could not scan temp dir for stale Qwen3-ASR temp directories:', error.message);
+      console.warn('Could not scan temp dir for stale transcription temp directories:', error.message);
     }
-    return { removed };
+    return;
   }
   for (const entry of entries) {
-    if (!entry || !QWEN3_ASR_TEMP_DIR_NAME_RE.test(entry.name)) {
+    if (!entry || !JOB_TEMP_DIR_NAME_RE.test(entry.name)) {
       continue;
     }
     const candidatePath = pathModule.join(jailed.dir, entry.name);
@@ -123,14 +126,13 @@ async function cleanupQwen3AsrTempDirs(
       removed.push(candidatePath);
     } catch (error) {
       if (error && error.code !== 'ENOENT') {
-        console.warn('Could not clean up stale Qwen3-ASR temp directory:', error.message);
+        console.warn('Could not clean up stale transcription temp directory:', error.message);
       }
     }
   }
-  return { removed };
 }
 
 module.exports = {
-  resolveJailedQwen3AsrTempRoot,
+  resolveJailedEngineTempRoot,
   cleanupQwen3AsrTempDirs,
 };
