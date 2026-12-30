@@ -674,8 +674,9 @@ async function sendQwen3AsrSetupCancellation() {
   }
 }
 
+/** Answers 'done', 'failed', 'cancelled', or 'blocked' while other work holds the set-up back. */
 async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess = false } = {}) {
-  if (isQwenActionBlocked()) return;
+  if (isQwenActionBlocked()) return 'blocked';
   const normalizedModelId = typeof normalizeQwenModelId === 'function'
     ? normalizeQwenModelId(modelId)
     : (modelId || 'qwen3-asr-0.6b');
@@ -695,6 +696,8 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
   updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'downloading' });
   renderTranscriptionEngineSettings();
 
+  let finished = false;
+  let failed = false;
   try {
     const result = await window.electronAPI.setupTranscriptionEngine({
       engine: 'qwen3-asr',
@@ -707,6 +710,7 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
       qwenEngineOperationErrorModelId = normalizedModelId;
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'error', code: result.code, message: result.message });
     } else if (result && result.ok !== false && !qwenSetupCancelRequested) {
+      finished = true;
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'completed' });
       const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
       addLog(`Qwen3-ASR ${meta.shortLabel} is ready on this device.`);
@@ -727,6 +731,7 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
   } finally {
     const savedErr = qwenEngineOperationError;
     const savedErrModel = qwenEngineOperationErrorModelId;
+    failed = Boolean(savedErr);
     qwenEngineOperation = null;
     qwenEngineOperationModelId = '';
     qwenSetupProgress = null;
@@ -745,6 +750,9 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
       updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
     }
   }
+  if (failed) return 'failed';
+  if (!finished) return 'cancelled';
+  return qwenEngineStatus?.models?.some((model) => model.id === normalizedModelId && model.ready) ? 'done' : 'failed';
 }
 
 async function cancelQwen3AsrSetup() {
@@ -1000,9 +1008,10 @@ function forgetParakeetSetupRun() {
   parakeetSetupCancelSent = false;
 }
 
+/** Answers 'done', 'failed', 'cancelled', or 'blocked' while other work holds the set-up back. */
 async function setupParakeetEngine(operation = 'install', { skipConfirm = false, shownFacts = parakeetEngineStatus?.downloadFacts } = {}) {
-  if (isParakeetActionBlocked()) return;
-  if (!skipConfirm && !confirmParakeetDownload(operation)) return;
+  if (isParakeetActionBlocked()) return 'blocked';
+  if (!skipConfirm && !confirmParakeetDownload(operation)) return 'cancelled';
   parakeetEngineSettingsBusy = true;
   parakeetEngineOperation = operation === 'repair' ? 'repair' : 'install';
   forgetParakeetSetupRun();
@@ -1014,6 +1023,7 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false,
     refreshCurrentMeetingAudioOnlyUI();
   }
   let setupResult = null;
+  let failed = false;
   try {
     setupResult = await requestParakeetSetup(buildParakeetIpcOptions({ operation: parakeetEngineOperation }), {
       shownFacts: parakeetEngineOperation === 'repair' ? shownFacts : null,
@@ -1046,6 +1056,7 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false,
     parakeetSetupCancelRequested = false;
     parakeetSetupCancelSent = false;
     const operationError = parakeetEngineOperationError;
+    failed = Boolean(operationError);
     await refreshTranscriptionEngineStatus(null, { allowWhileBusy: true });
     parakeetEngineSettingsBusy = false;
     if (operationError) {
@@ -1059,6 +1070,10 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false,
       refreshCurrentMeetingAudioOnlyUI();
     }
   }
+  if (failed) return 'failed';
+  // A cancel, in the page or in main, leaves no result that succeeded.
+  if (!setupResult || setupResult.ok === false) return 'cancelled';
+  return parakeetEngineStatus?.status === 'ready' ? 'done' : 'failed';
 }
 
 async function cancelParakeetSetup() {

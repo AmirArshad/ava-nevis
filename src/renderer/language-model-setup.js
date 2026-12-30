@@ -20,18 +20,18 @@ async function refreshTinyAsrEngineStatus() {
   return tinyAsrEngineStatus;
 }
 
+const SETUP_BLOCKED_MESSAGE = 'Another model is being set up or removed. Try again when it has finished.';
+
 /** Runs one set-up and answers `{ state: 'done' | 'failed' | 'cancelled', message, details }`. */
 async function setUpLanguageModel({ engine, modelId, operation = 'install' }) {
-  if (engine === ENGINE_PARAKEET) {
-    await setupParakeetEngine(operation, { skipConfirm: true });
-    const { message, details } = window.errorMessageHelpers.shownError(parakeetEngineOperationError);
-    return { state: parakeetEngineStatus?.status === 'ready' ? 'done' : (message ? 'failed' : 'cancelled'), message, details };
-  }
-  if (engine === ENGINE_QWEN3_ASR) {
-    await setupQwen3AsrModel(modelId, { repair: operation === 'repair' });
-    const { message, details } = window.errorMessageHelpers.shownError(qwenEngineOperationError);
-    const isReady = qwenEngineStatus?.models?.some((model) => model.id === modelId && model.ready);
-    return { state: isReady ? 'done' : (message ? 'failed' : 'cancelled'), message, details };
+  if (engine === ENGINE_PARAKEET || engine === ENGINE_QWEN3_ASR) {
+    const isParakeet = engine === ENGINE_PARAKEET;
+    const state = isParakeet
+      ? await setupParakeetEngine(operation, { skipConfirm: true })
+      : await setupQwen3AsrModel(modelId, { repair: operation === 'repair' });
+    if (state === 'blocked') return { state: 'failed', message: SETUP_BLOCKED_MESSAGE, details: '' };
+    const { message, details } = window.errorMessageHelpers.shownError(isParakeet ? parakeetEngineOperationError : qwenEngineOperationError);
+    return { state, message, details };
   }
   ensureParakeetSetupProgressListener();
   let failure = null;
