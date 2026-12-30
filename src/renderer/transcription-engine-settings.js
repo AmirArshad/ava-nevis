@@ -492,6 +492,7 @@ function handleParakeetSetupProgress(event) {
   }
   if (event.engine === 'tinyasr') {
     setDownloadsIndicatorState(window.downloadsIndicatorHelpers.applyTinyAsrProgress(downloadsIndicatorState, event));
+    if (typeof renderLanguagePage === 'function') renderLanguagePage();
     // A set-up that this window started reads the status itself.
     if (event.phase === 'completed' && !tinyAsrOperations.has(event.modelId)) void refreshTinyAsrEngineStatus();
     return;

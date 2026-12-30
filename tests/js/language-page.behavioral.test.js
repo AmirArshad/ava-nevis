@@ -225,3 +225,17 @@ test('the vocabulary of Qwen3-ASR is typed in the details of its model and saved
   assert.equal(view.page.loadSettings().qwen3Asr.contextTerms, 'HbA1c');
   assert.equal(view.line('zh').querySelectorAll('textarea')[0], input, 'the field is not drawn again while typing');
 });
+
+test('a progress event of a TinyASR download moves the card by itself, and Cancel reaches main', async () => {
+  const cancelled = [];
+  const view = await open({
+    tiny: [],
+    electronAPI: { setupTranscriptionEngine: () => new Promise(() => {}), cancelTranscriptionEngineSetup: async (request) => { cancelled.push(request.engine); return { canceled: true }; } },
+  });
+  await view.press('fa', 'download');
+  await view.answer('yes');
+  view.page.handleParakeetSetupProgress({ engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', label: 'TinyASR Persian', phase: 'downloading-model', percent: 43, cancellable: true });
+  assert.match(view.line('fa').textContent, /Downloading TinyASR · 43%/);
+  await view.press('fa', 'cancel');
+  assert.deepEqual(cancelled, ['tinyasr']);
+});
