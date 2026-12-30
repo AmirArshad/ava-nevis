@@ -196,6 +196,7 @@ function createMuteRendererHarness({ setMuteImpl, getStateImpl } = {}) {
     stripIpcErrorPrefix: String,
     setTranscriptMessage: (msg, isError) => messages.push([msg, isError]),
     startTimer: () => {},
+    takeRunningRecordLanguage: () => {},
     startRecordingPresencePoll: () => {},
     updateControlsState: () => {},
     updateDiscardRecordingButtonVisibility: () => {},
