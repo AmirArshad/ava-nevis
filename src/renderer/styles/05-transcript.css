@@ -33,9 +33,8 @@
 .meeting-transcript {
   flex: 1;
   overflow-y: auto;
-  /* The text begins at the edge of the title and the player above it, and its lines are never wider than 92 characters of
-     its 13px face, 701px. The room is inside the box, so that the scrollbar stands at the edge of the pane. */
-  padding: var(--space-3) max(var(--space-5), 100% - var(--space-5) - 701px) var(--space-6) var(--space-5);
+  /* The margins of 17-recording-view.css stand inside the box, so that the scrollbar stands at the edge of the pane. */
+  padding: var(--space-3) calc(var(--space-5) + var(--reading-side, 0px)) var(--space-6);
   color: var(--text-primary);
   line-height: 1.72;
   font-size: 15px;
@@ -44,10 +43,9 @@
 }
 
 .meeting-summary {
-  /* A line of a summary is 70 characters at most. */
   flex: 1;
   overflow-y: auto;
-  padding: var(--space-4) max(var(--space-5), 100% - var(--space-5) - 70ch) var(--space-6) var(--space-5);
+  padding: var(--space-4) calc(var(--space-5) + var(--reading-side, 0px)) var(--space-6);
   color: var(--text-primary);
   line-height: 1.62;
   font-size: 14px;

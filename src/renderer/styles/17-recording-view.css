@@ -26,6 +26,32 @@
   min-height: 0;
 }
 
+/* One column for the title, the facts, the player, the tabs, the transcript and the summary, in the middle of the
+   pane: 701px are about 92 characters of a transcript and 100 of a summary. The room beside it follows the width of the
+   pane ("cqw" of the container "history-detail") and is gone where the pane is narrower. */
+.meeting-details,
+.home-recording-back {
+  --reading-side: max(0px, (100cqw - 701px) / 2 - var(--space-5));
+}
+
+/* Margins, so that the narrow layouts keep their own paddings. */
+.meeting-detail-header,
+.audio-player-section,
+.history-detail-bar {
+  margin-inline: var(--reading-side);
+}
+
+.transcript-retry.is-kept {
+  margin-inline: calc(var(--space-5) + var(--reading-side));
+}
+
+/* A small window gives this one less room, in 10-visual-foundation.css. */
+@media (min-width: 641px) {
+  .summary-tag-mismatch-banner {
+    margin-inline: calc(var(--space-5) + var(--reading-side));
+  }
+}
+
 /* The title, or the field that renames it, and on Home the way to History at the end of the line. */
 .meeting-title-line {
   display: flex;
@@ -64,7 +90,7 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  margin: var(--space-2) var(--space-5) 0;
+  margin: var(--space-2) calc(var(--space-5) + var(--reading-side)) 0;
   color: var(--text-secondary);
 }
 
@@ -412,7 +438,7 @@
   align-items: center;
   gap: 2px var(--space-3);
   max-height: 50%;
-  margin: var(--space-4) var(--space-5) 0;
+  margin-top: var(--space-4);
   padding: 12px 14px;
   overflow: auto;
   border: 1px solid var(--hairline-strong);

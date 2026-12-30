@@ -186,7 +186,7 @@ test('sizes and weights are the drawn ones', () => {
   assert.deepEqual([getStyle(summary)['font-size'], getStyle(summary)['line-height']], ['14px', '1.62']);
   assert.deepEqual(type(summaryHeading), ['14.5px', '600']);
   assert.equal(getStyle(summaryHeading)['text-transform'], undefined);
-  assert.match(getStyle(summary)['padding-inline-end'] || getStyle(summary).padding, /70ch/, 'a line of a summary is 70 characters at most');
+  assert.match(getStyle(summary).padding, /--reading-side/, 'a summary stands in the column of the open recording');
 });
 
 test('buttons are regular and the main one semibold, and no words are smaller than 11px', () => {
