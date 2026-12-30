@@ -155,6 +155,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     refreshCurrentMeetingAudioOnlyUI() {},
     resolveDownloadsIndicatorModelLabel: () => '',
     persistTranscriptionEnginePreferences() {},
+    isUpdatingEngine: () => false,
     openSettingsAtTranscription: () => starts.push('settings'),
     // Recording
     normalizeCaptureMode: (mode) => mode,

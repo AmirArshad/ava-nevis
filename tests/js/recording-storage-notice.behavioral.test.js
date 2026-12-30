@@ -131,7 +131,7 @@ test('a recording that ended because the storage filled gets the notice in the p
   page.page.renderNextStopHint();
   await settle();
   assert.deepEqual([page.text(), page.announced()], [SAFE, before]);
-  assert.equal(page.lines.timeLeft.textContent, 'Less than a minute left', 'the time for the next recording still comes');
+  assert.equal(page.lines.timeLeft.textContent, 'Space for less than a minute of recording', 'the time for the next recording still comes');
 });
 
 test('while another screen is open the same words are also a message', async () => {
