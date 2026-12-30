@@ -1,11 +1,12 @@
 'use strict';
 
 // Status, set-up or Repair, check and removal of one TinyASR model. A cancel goes through the handler of all engines,
-// and the progress through the same channel and list. One operation of any engine runs at a time.
+// and the progress through the same channel and list. One operation of any engine runs at a time. The files of the
+// language check are set up here too, under their own ID, when they are to come without a model.
 
 const crypto = require('crypto');
 const { AI_COMPUTE_TIMEOUT_MS } = require('../../main-process-helpers');
-const { ENGINE_TINYASR, getTinyAsrModelSpec } = require('../tinyasr-catalog');
+const { ENGINE_TINYASR, LANGUAGE_DETECTOR, getTinyAsrModelSpec } = require('../tinyasr-catalog');
 
 /** For a set-up that did not start for lack of space: the two numbers that the page shows. */
 const spaceNumbers = (error) => (error?.code === 'INSUFFICIENT_DISK_SPACE'
@@ -48,9 +49,9 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
   });
 
   /** Runs `action` as the one operation, which the downloads list shows and a cancel finds. */
-  async function runOperation({ modelId, operation, word, phase }, action) {
+  async function runOperation({ modelId, label = '', operation, word, phase }, action) {
     if (parakeetSetupControllers.size > 0) {
-      return refuse('TINYASR_SETUP_BUSY', busyMessage);
+      return refuse('TINYASR_SETUP_BUSY', busyMessage, modelId);
     }
     const operationId = crypto.randomUUID();
     const controller = new AbortController();
@@ -61,7 +62,7 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
       source: ENGINE_TINYASR,
       feature: ENGINE_TINYASR,
       engine: ENGINE_TINYASR,
-      label: getTinyAsrModelSpec(modelId).displayName,
+      label: label || getTinyAsrModelSpec(modelId).displayName,
       modelId,
       operationId,
       operation,
@@ -100,9 +101,21 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
 
   const describeInstall = () => ({ userDataDir: app.getPath('userData'), resourcesPath: getTinyAsrResourcesPath(), fsModule: fs });
 
+  const setUpLanguageCheck = (opts) => runOperation(
+    { modelId: LANGUAGE_DETECTOR.id, label: 'Language check', operation: opts.operation === 'repair' ? 'repair' : 'install', word: 'setup', phase: 'downloading' },
+    ({ operationId, cancelSignal, runInSlot }) => {
+      assertAllowed(cancelSignal, 'setup');
+      return languageDetector.setUp({
+        operationId, cancelSignal, isQuitCommitted, runPromotion: runInSlot,
+        onProgress: ({ phase, ...progress }) => sendEngineProgress(operationId, phase, progress),
+      });
+    },
+  );
+
   /** Repair is a set-up that keeps what is good. */
   async function setUp(opts) {
     const { modelId } = opts;
+    if (modelId === LANGUAGE_DETECTOR.id) return setUpLanguageCheck(opts);
     return refuseBeforeStart(opts, 'setup') || runOperation(
       { modelId, operation: opts.operation === 'repair' ? 'repair' : 'install', word: 'setup', phase: 'downloading' },
       async ({ operationId, cancelSignal, runInSlot }) => {

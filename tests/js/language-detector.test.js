@@ -196,3 +196,96 @@ test('the next start puts back an only copy of the files', async (t) => {
   await cleanupEngineSetupLeftovers({ userDataDir: app.home.userDataDir });
   assert.equal(app.hasFiles(), true);
 });
+
+const CHECK = { engine: 'tinyasr', modelId: 'language-detector' };
+/** A person with a model of an earlier version: the files are not there. */
+async function openWithoutFiles(t, options) {
+  const app = openApp(t, options);
+  await app.setUp('qwen3-asr', { modelId: 'qwen3-asr-0.6b' });
+  fs.rmSync(app.files, { recursive: true, force: true });
+  app.downloader.asked?.splice(0);
+  app.events.splice(0);
+  return app;
+}
+const stateOf = async (app) => (await app.status('tinyasr')).languageCheck;
+
+test('the status of TinyASR says what the files need, with their size', async (t) => {
+  const app = await openWithoutFiles(t);
+  const missing = await stateOf(app);
+  assert.deepEqual([missing.status, missing.downloadFacts.totalBytes, missing.requiredFreeBytes], ['not-installed', PACKED, Math.ceil((PACKED + UNPACKED) * 1.15)]);
+  assert.equal((await app.status('qwen3-asr')).languageCheck, undefined, 'one status has it');
+  await app.setUp('qwen3-asr', { modelId: 'qwen3-asr-0.6b' });
+  assert.deepEqual(await stateOf(app), { status: 'ready', downloadFacts: null, requiredFreeBytes: 0 });
+  fs.writeFileSync(path.join(app.files, 'tinylid.bin'), 'cut');
+  assert.equal((await stateOf(app)).status, 'repair-required');
+  const lstat = fs.lstatSync;
+  t.mock.method(fs, 'lstatSync', (target, ...more) => {
+    if (String(target).endsWith('language-detector')) throw Object.assign(new Error('no'), { code: 'EACCES' });
+    return lstat(target, ...more);
+  });
+  assert.equal((await stateOf(app)).status, 'unknown', 'what cannot be read is not missing');
+  const without = openApp(t, { home: createTinyAsrHome(t, { withProgram: false }) });
+  assert.equal((await stateOf(without)).status, 'unsupported');
+});
+
+test('a set-up of the files alone brings a missing and a damaged one, and says how far it is', async (t) => {
+  const app = await openWithoutFiles(t);
+  const done = await app.setUp('tinyasr', CHECK);
+  assert.deepEqual([done.ok, done.languageCheck.status, app.hasFiles(), namesOf(app.downloader.asked)], [true, 'ready', true, NAMES]);
+  const events = app.events.filter(([channel]) => channel === 'transcription-engine-setup-progress').map(([, event]) => event);
+  assert.ok(events.every((event) => event.modelId === 'language-detector' && event.label === 'Language check'));
+  assert.ok(events.some((event) => event.phase === 'downloading-model' && event.totalBytes === PACKED && event.downloadedBytes > 0));
+  assert.equal(events.at(-1).phase, 'completed');
+  fs.writeFileSync(path.join(app.files, 'tinylid.bin'), 'cut');
+  assert.deepEqual([(await app.setUp('tinyasr', { ...CHECK, operation: 'repair' })).ok, app.hasFiles(), app.downloader.asked.length], [true, true, 4]);
+  await app.setUp('tinyasr', CHECK);
+  assert.equal(app.downloader.asked.length, 4, 'what is good is not downloaded again');
+});
+
+test('a set-up of the files alone fails when they do not come, and leaves nothing behind', async (t) => {
+  const offline = Object.assign(async () => { throw new Error('offline'); }, { asked: [] });
+  for (const downloader of [offline, createDownloader({ change: flip })]) {
+    const app = await openWithoutFiles(t, { downloader });
+    const answer = await app.setUp('tinyasr', CHECK);
+    assert.deepEqual([answer.ok, answer.modelId, app.hasFiles(), fs.existsSync(app.files)], [false, 'language-detector', false, false]);
+    assert.deepEqual(fs.readdirSync(path.join(app.home.userDataDir, 'ai-addons', 'staging', 'tinyasr')), []);
+    assert.equal(app.events.at(-1)[1].phase, 'error');
+  }
+  const app = await openWithoutFiles(t, { downloader: async ({ cancelSignal }) => {
+    if (app) await app.invoke('cancel-transcription-engine-setup', { engine: 'tinyasr' });
+    cancelSignal.throwIfAborted();
+    throw new Error('offline');
+  } });
+  assert.deepEqual([(await app.setUp('tinyasr', CHECK)).code, fs.existsSync(app.files)], ['AI_ADDON_SETUP_CANCELLED', false]);
+});
+
+test('a set-up of the files alone says what space it needs, waits for a running model, and is one of the set-ups', async (t) => {
+  const app = await openWithoutFiles(t);
+  t.mock.method(fs, 'statfsSync', () => ({ bavail: 1, bsize: 1 }));
+  const short = await app.setUp('tinyasr', CHECK);
+  assert.deepEqual([short.code, short.availableBytes, short.requiredBytes > 0, app.downloader.asked], ['INSUFFICIENT_DISK_SPACE', 1, true, []]);
+  t.mock.restoreAll();
+
+  let finishJob;
+  const job = app.gpuQueue.enqueue(() => new Promise((resolve) => { finishJob = resolve; }));
+  const running = app.setUp('tinyasr', CHECK);
+  while (!app.events.some(([, event]) => event?.phase === 'waiting-for-validation')) await new Promise((resolve) => { setTimeout(resolve, 5); });
+  assert.equal(fs.existsSync(app.files), false, 'nothing changes while a model runs');
+  const second = await app.setUp('tinyasr', { modelId: 'tinyasr-fa' });
+  assert.equal(second.code, 'TINYASR_SETUP_BUSY');
+  assert.equal((await app.remove('tinyasr', { modelId: 'tinyasr-fa' })).ok, false);
+  finishJob();
+  await job;
+  assert.deepEqual([(await running).ok, app.hasFiles()], [true, true]);
+});
+
+test('the files alone can be set up, but are no model to remove or check', async (t) => {
+  const app = await openWithoutFiles(t);
+  await app.setUp('tinyasr', CHECK);
+  assert.equal((await app.remove('tinyasr', CHECK)).code, 'TINYASR_SELECTION_UNAVAILABLE');
+  assert.equal((await app.invoke('validate-transcription-engine', CHECK)).code, 'TINYASR_SELECTION_UNAVAILABLE');
+  assert.equal(app.hasFiles(), true);
+  const empty = openApp(t);
+  assert.equal((await empty.setUp('tinyasr', CHECK)).ok, false, 'without a transcription model nobody needs them');
+  assert.deepEqual(empty.downloader.asked, []);
+});

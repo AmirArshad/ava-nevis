@@ -88,7 +88,7 @@ function createTinyAsrApp({ userDataDir, resourcesPath }, { ffmpegPath = 'ffmpeg
   service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
   const library = path.join(recordingsDir, 'meetings.json');
   return {
-    children, client, computeQueue, events, recordingsDir, service,
+    children, client, computeQueue, events, gpuQueue, recordingsDir, service,
     invoke: (channel, options) => handlers[channel]({}, options),
     row: (id) => JSON.parse(fs.readFileSync(library, 'utf8')).find((item) => item.id === id),
     /** Saves a recording and queues it, as after Stop. */
