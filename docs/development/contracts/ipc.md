@@ -21,7 +21,11 @@ Styles are `src/renderer/styles/01-…` to `18-…`, linked in the order of thei
 
 **A failed set-up, check, repair or removal (`v0.5.5`)** follows the same rule. `describeEngineError` in `transcription-error-helpers.js` holds the sentences for Parakeet and Qwen3-ASR, `describeAddonError` in `ai-addon-error-helpers.js` those for Speaker Identification and Summaries & Chat; both read the codes and texts of main and change none of them, and a text stored by `v0.5.4` is read the same way. An empty `action` is a status, whose sentence stands alone. A cancelled job (`isCancelled`) shows nothing, and an event with the phase `cancelled` is no error, although its `status` can be the `error` of an earlier try. A Mac gets no sentence about NVIDIA or CUDA, and a failed removal advises to try the removal again. The variables of the page and the props of a view hold `{ message, details }` or `errorText` with `errorDetails`; the state of the downloads list keeps the text and `code` of main and gets its sentence in `buildDownloadsIndicatorView`. `setErrorDetailsAfter(el, details)` puts Details under the sentence, and an open one stays open while the page redraws. A model that is not installed says that it "was not set up", on its card and not in a toast as well; a failed check, removal or change says it in a toast with Details, and the card goes back to its state. When the add-ons cannot be read at all, a sentence with Details stands above **Retry**. An error stored in a recording by a failed Speaker Identification gets one fixed sentence, with the stored text in Details. A step of the CUDA upgrade that failed gets the sentence of its part (`describeStepFailure` in `cuda-migration-helpers.js`), on the card and in Downloads; the runner keeps the text and code. Chat describes why its model cannot be used with the same helpers. An update error with the code `UPDATE_ERROR` holds technical text, so the page shows the sentence of the step that failed and puts that text in Details. A failed install leaves the status `ready-to-install`, with the reason in `error`, and the page shows it beside the button. A banner on Home has no Details: its button opens the card that has them. The step "CUDA 13" appears only in the Store version (`isStoreVersion` in `app-repair-helpers.js`), because the direct version downloads its own.
 
-**The first set-up goes on after a restart (`v0.5.5`).** While the first set-up is open, the page keeps the ID of its step as `onboardingOpenStep` in its settings. Finish, Skip, the close button, Escape and a click outside write `''` with `onboardingCompleted`. A valid step without `onboardingCompleted` opens the set-up at that step, or at the next one when this computer no longer has it, and then an installed engine or add-on does not count as an existing user; a recording still does. The transcription step stays in the list then. "Run setup again" never writes the step, no download starts by itself, and the settings export leaves the key out. `v0.5.4` ignores it.
+**The first set-up (`v0.5.6`)** has five steps: `languages`, `downloads`, `settings` (Audio), `addons`, `finish`. `onboarding-wizard.js` opens, closes and moves, `onboarding-wizard-view.js` draws, `onboarding-languages-step.js` and `onboarding-downloads-step.js` hold the first two steps, and what they list, count and offer is pure in `onboarding-downloads-helpers.js`.
+
+- *Stored.* The languages, the usual one and what follows for the models are written once, when the first step is left forward; the later steps read settings only. `onboardingOpenStep` holds the open step. "Set up later", Escape and a click outside write `onboardingCompleted` and keep the step, so the window never comes by itself again and Record offers "Resume setup" while a chosen language misses its model; Finish clears it. A step without `onboardingCompleted` (the app was closed) opens the set-up there. `cuda` and `transcription` of `v0.5.5` open the downloads. `onboardingDownloadStarted` is true only while something that was asked for is missing: after a restart it says "paused", and nothing starts by itself. "Run setup again" never writes the step, and left without Finish it keeps the line of a set-up that was put off. The export leaves both keys out.
+- *Downloads.* The page shows models, sizes and sources, so no question follows the press. `modelSetupRunner` runs them; the list is what the chosen languages need, the ticked others and every queued set-up, also of a language that was removed meanwhile. A shared file (`vad`, `runtime`, `language`) counts once in the total and in the free-space check, which main answers through `get-free-disk-space` (`getFreeDiskSpace`, `availableBytes`, -1 when unknown). A person can go on while it downloads; the last step names what still downloads, is paused or missing, and a failure or a lack of space with "Try again". Add-ons have their own queue in main and may download at the same time; the tests of the models still run one at a time.
+- *The NVIDIA card* is chosen at Parakeet v3 only, where it can run; the shown choice is the one that is stored and used.
 
 **The engine in use on the last step (`v0.5.5`).** While Qwen3-ASR is the active engine and its chosen model cannot run, the transcription row names that model and its state, whichever card was opened and whatever else is ready. While a Qwen3-ASR model is being set up, no button is offered, because that model becomes the engine in use when it is done. **Use Parakeet v3** stores Parakeet as the active engine only when Parakeet is ready; otherwise the button reads **Set up Parakeet v3**, opens its card and stores and downloads nothing. Opening an engine card never changes the active engine, and the row never describes an engine only because its card was opened: it names the active engine, and no engine while nothing was set up.
 
@@ -77,7 +81,7 @@ Each service file wires its service and returns the public functions. The larger
 | `history-search-service.js` | `search-history` |
 | `history-qa-service.js` | `get-history-qa-eligibility`, `get-history-qa-model-state`, `unload-history-qa-model`, `ask-history`, `cancel-history-qa`, `list-chat-threads`, `get-chat-thread`, `create-chat-thread`, `rename-chat-thread`, `delete-chat-thread`, `update-chat-thread-scope`, `update-chat-thread-model`, plus `history-qa-model-state` / `history-qa-progress` events |
 | `meeting-manager-client.js` | `list-meetings`, `get-meeting`, `delete-meeting`, `scan-recordings`, `update-meeting`, `get-library-attention`, `list-recently-deleted`, `restore-recently-deleted`, `delete-recently-deleted`, `delete-all-recently-deleted` |
-| `device-ipc.js` | `get-audio-devices`, `warm-up-audio-system` |
+| `device-ipc.js` | `get-audio-devices`, `warm-up-audio-system`, `get-free-disk-space`, `write-settings-now` |
 | `file-export-ipc.js` | `save-transcript-as`, `open-legal-notices` |
 | `storage-export-service.js` | `get-storage-usage`, `open-data-folder`, `clear-transient-caches`, `remove-retired-whisper-cache`, `export-user-data-zip`, `cancel-data-export`, plus `data-export-progress` (event) |
 | `gpu-runtime-service.js` | `check-gpu`, `check-cuda`, `recheck-system-cuda`, `install-gpu`, `ensure-compatible-gpu-runtime`, `uninstall-gpu` (direct Windows rejects install/ensure/uninstall with `unsupportedPlatform` since H-4; since H-7 Linux rejects install/ensure the same way and `uninstall-gpu` only removes a leftover Linux managed CUDA 12 tree; the `gpu-install-progress` push and `onGPUInstallProgress` are gone) |
@@ -302,6 +306,28 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   `openRetranscribeWindow(meeting)`, with the pure `retranscribe-helpers.js`. The choice counts for
   one recording and changes no setting. It closes when the queue has the job and stays when main
   refuses. Closing it leaves a download running.
+- **"Update your models" (`v0.5.6`)** is `model-update-window.js` (window, line on Home) over
+  `model-update-run.js` (states, order) and the pure `model-update-helpers.js` (rules, words).
+  It opens by itself once after an update, when something needs a Repair or a chosen language
+  has a better model, and only when the page is not locked, nothing runs and every state is
+  known. A start follows an update when `lastAppVersion` differs from the version, or is
+  missing in a profile that was used before. `modelUpdateReview` is `'waiting'`, `'later'` or
+  `''`. Nothing is downloaded or removed without the press.
+  *Order for a better model:* downloaded and checked, then the choice of its languages together
+  with the note of the old model (`modelUpdateRemovals`) in one write, then
+  `write-settings-now`, then the old model. `localStorage` reaches the disk seconds later, so
+  that channel flushes it and waits 500 ms; only `{ ok: true }` within 5 s allows a removal.
+  Directly before each removal the states and the queue are read again. An old model stays
+  while a language or Auto-detect uses it, or while the model that took its languages is not
+  ready; a replacement that is gone is offered as a row. A language changes only when it still
+  has the model it had at the press, a start language that is allowed stays, and a language
+  picked on Record stays. `declinedLanguageModels` (`{ code: model id }`) holds the recommended
+  model that a person turned down, in this window or by choosing another by hand
+  (`setLanguageModel`); an unticked Repair is offered again. Only that key is exported.
+- **A Store build** reads an earlier choice of Qwen3-ASR as the recommended model and leaves
+  what is stored.
+- **A running recording** keeps its model: the languages page and the update window refuse to
+  remove it. Removing a language whose model downloads offers to stop the download.
 - **A Retry without a usable saved request** takes the saved language, then the detected one,
   then the start choice. New subtitle timings use the engine and language that made the text.
 - **Several models** are set up one after the other by `modelSetupRunner`

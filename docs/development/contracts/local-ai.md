@@ -553,9 +553,13 @@ and a whole number only when the record has `durationMeasured: true`, because th
 can take such a length from text.
 Without an older transcript the job goes on. An older text that is there and cannot be read when
 the job starts counts as a transcript (`textReadable: false`). Qwen3-ASR
-decodes by position and hears no more of a damaged file than the check counts as missing,
-so the same check holds for it. A part that begins inside the damage can be lost as a
-whole. `refuseToReplaceWithPart` is the one place for all three engines. Its only way past is
+decodes by position, and the same check holds for it. A part that cannot be read after the
+jump to its start is read once more from the beginning of the file; the job fails only when
+that fails too, and a cancel, a timeout or a full disk causes no second read. In an MP3 with a
+long missing end each empty part costs about 7 s in a 3-hour file. A damaged Opus file can
+state no length: Qwen3-ASR and Parakeet then count it by decoding (`count_seconds`). Behind a
+hole in a damaged Opus or MP3 file seconds at its edge can be off, and in some damaged M4A files
+FFmpeg places what follows wrongly when it decodes the whole file. `refuseToReplaceWithPart` is the one place for all three engines. Its only way past is
 `isPartAccepted`, after the page said that words will be missing. It counts for one job and is
 never saved, so a job that a restart takes up is refused again.
 
