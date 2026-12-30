@@ -157,4 +157,4 @@ class TrackPlacement:
                 waiting[index] = pcm[before_opening:]
                 before_opening = max(0, before_opening - len(pcm))
         self._started = True
-        return all([self._put(pcm) for pcm in waiting])
+        return all(self._put(pcm) for pcm in waiting)

@@ -88,3 +88,16 @@ def test_the_normal_limit_still_covers_four_blocks():
     track = Track()
     track.hold_up(5)
     np.testing.assert_array_equal(track.frames, played(0, 2.5))
+
+
+def test_after_a_failed_write_the_blocks_that_waited_are_not_tried_any_more():
+    """A track that refused a block takes no other one either, so more tries only cost time in the callback."""
+    tried = []
+    placement = TrackPlacement(RATE, 1, lambda pcm, position: tried.append(position) or False, max_waiting_blocks=10)
+    pcm = bytes(BLOCK * 2)
+    # All four arrive at once, after a hold-up, so they wait for each other.
+    for _ in range(4):
+        assert placement.add(pcm, STARTED + 1, STARTED)
+    assert not placement.settle()
+    assert len(tried) == 1
+    assert placement.settle() and len(tried) == 1  # Nothing is left that could be tried again.
