@@ -54,6 +54,9 @@
     String(settings?.activeEngine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR ? ENGINE_QWEN3_ASR : ENGINE_PARAKEET
   );
 
+  /** The same as this build can use it: the Microsoft Store build has no Qwen3-ASR. What is stored stays as it is. */
+  const getUsableEarlierEngine = (settings, { isStoreBuild = false } = {}) => (isStoreBuild ? ENGINE_PARAKEET : readEarlierEngine(settings));
+
   const getEngineModelId = (engine, settings, context) => (
     engine === ENGINE_QWEN3_ASR ? getQwenModelId(settings, context) : PARAKEET_MODEL_ID
   );
@@ -77,7 +80,7 @@
   /** The model for a language: `{ engine, modelId }`, or null when this build does not offer the language. */
   function getLanguageModel(settings, code, context = {}) {
     if (!hasLanguageChoices(settings)) {
-      const engine = readEarlierEngine(settings);
+      const engine = getUsableEarlierEngine(settings, context);
       if (engineKnowsLanguage(engine, code)) return { engine, modelId: getEngineModelId(engine, settings, context) };
     }
     const other = getOtherModelId(settings, code, context);
@@ -123,7 +126,7 @@
   function resolveTranscriptionModel(settings, language = settings?.transcriptionLanguage, context = {}) {
     const code = resolveLanguageChoice(settings, language, context);
     if (code !== AUTO_DETECT) return { language: code, ...getLanguageModel(settings, code, context) };
-    const engine = hasLanguageChoices(settings) ? (getKeptAutoEngine(settings, context) || ENGINE_PARAKEET) : readEarlierEngine(settings);
+    const engine = hasLanguageChoices(settings) ? (getKeptAutoEngine(settings, context) || ENGINE_PARAKEET) : getUsableEarlierEngine(settings, context);
     return { language: AUTO_DETECT, engine, modelId: getEngineModelId(engine, settings, context) };
   }
 
@@ -197,6 +200,8 @@
       languageModels: withEngine({}, engine, chosen, settings, context),
       ...(fixed ? {} : { keptAuto: engine }),
     };
+    // The Store build cannot start with every choice of a Direct build. It resolves that when it reads, and writes nothing over it.
+    if (context.isStoreBuild) return change;
     return { ...change, transcriptionLanguage: resolveLanguageChoice({ ...settings, ...change }, fixed || AUTO_DETECT, context) };
   }
 

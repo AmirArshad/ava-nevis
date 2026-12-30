@@ -95,6 +95,29 @@ test('without any language everything stays as before until there is one', () =>
   }
 });
 
+test('Store: settings of a Direct build with Qwen3-ASR never ask for it, and stay as they are', () => {
+  for (const transcriptionLanguage of ['auto', 'fa', 'en']) {
+    for (const recordingLanguages of [[], undefined, ['fa', 'en']]) {
+      const settings = earlier({ activeEngine: 'qwen3-asr', qwen3Asr: { modelId: LARGE }, recordingLanguages, transcriptionLanguage });
+      const kept = structuredClone(settings);
+      const after = convert(settings, STORE) || settings;
+      const name = JSON.stringify([transcriptionLanguage, recordingLanguages]);
+      for (const seen of [settings, after]) {
+        for (const language of ['auto', 'fa', 'en', 'zh', 'ar']) {
+          assert.notEqual(choices.resolveTranscriptionModel(seen, language, STORE).engine, 'qwen3-asr', `${name} ${language}`);
+        }
+        assert.ok(choices.listUsedModels(seen, STORE).every(({ engine }) => engine !== 'qwen3-asr'), name);
+      }
+      for (const key of ['activeEngine', 'qwen3Asr']) assert.deepEqual(after[key], kept[key], name);
+      // The Direct build finds its choice again in what the Store build stored.
+      if (transcriptionLanguage === 'fa') assert.deepEqual(record(after), ['fa', LARGE], name);
+      if (transcriptionLanguage === 'auto') assert.deepEqual(record(after), ['auto', LARGE], name);
+    }
+  }
+  const empty = earlier({ activeEngine: 'qwen3-asr', recordingLanguages: [] });
+  assert.deepEqual([record(empty, STORE), choices.getLanguageModel(empty, 'fa', STORE).modelId], [['auto', 'parakeet'], 'tinyasr-fa']);
+});
+
 test('the languages of a new person go by the table: Parakeet is stored from the start and is nobody’s choice', () => {
   for (const settings of [{ languageModels: {} }, earlier({ onboardingCompleted: undefined })]) {
     const after = store(settings, choices.setChosenLanguages(settings, ['cs', 'fa']));
