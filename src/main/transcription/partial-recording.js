@@ -3,6 +3,7 @@
 // A new transcript never replaces an older one when only a part of the recording can still be read: it would miss
 // words that the older one has. Without an older transcript the words of the part are better than none.
 
+const path = require('path');
 const { splitTranscriptHeader } = require('../../renderer/transcript-header-helpers');
 const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-speech');
 
@@ -12,13 +13,27 @@ function hasTranscriptToKeep(meeting) {
   return Boolean(text.trim()) && !splitTranscriptHeader(text).isNote && !isTranscriptWithoutSpeech(text);
 }
 
+// The name of every file that the app saved itself: a recording, an import or a recovered recording.
+const SAVED_BY_APP_RE = /^meeting_\d{8}_\d{6}(?:_\d+)?\.(?:opus|wav)$/i;
+
+/**
+ * The length that the library has for the recording, when the app counted it in the finished sound, else null. The scan
+ * keeps the name of a file that it finds, and takes the length from its header or, in whole seconds, from a transcript.
+ */
+function readMeasuredSeconds(meeting, audioFile) {
+  const seconds = meeting?.durationSeconds;
+  const isCounted = Number.isFinite(seconds) && seconds > 0 && !Number.isInteger(seconds);
+  return isCounted && SAVED_BY_APP_RE.test(path.basename(audioFile)) ? seconds : null;
+}
+
 function createPartialRecordingCheck(context) {
   const { pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput } = context;
 
-  function measure(audioFile, registerProcess) {
+  function measure(audioFile, savedSeconds, registerProcess) {
     return new Promise((resolve, reject) => {
       const child = spawnTrackedPython(getBackendModuleArgs('transcription.readable_audio', [
         '--audio-path', audioFile, '--ffmpeg-path', pythonConfig.ffmpegPath,
+        ...(savedSeconds === null ? [] : ['--saved-seconds', String(savedSeconds)]),
       ]), { cwd: pythonConfig.backendPath, modelJob: true });
       registerProcess(child);
       const output = collectPythonProcessOutput(child, { jsonResult: true });
@@ -38,7 +53,7 @@ function createPartialRecordingCheck(context) {
   async function refuseToReplaceWithPart({ meeting, audioFile, registerProcess, throwIfInterrupted }) {
     throwIfInterrupted();
     if (!hasTranscriptToKeep(meeting)) return;
-    const { isPartlyReadable } = await measure(audioFile, registerProcess);
+    const { isPartlyReadable } = await measure(audioFile, readMeasuredSeconds(meeting, audioFile), registerProcess);
     throwIfInterrupted();
     if (isPartlyReadable) {
       throw Object.assign(
@@ -51,4 +66,4 @@ function createPartialRecordingCheck(context) {
   return { refuseToReplaceWithPart };
 }
 
-module.exports = { createPartialRecordingCheck };
+module.exports = { createPartialRecordingCheck, readMeasuredSeconds };

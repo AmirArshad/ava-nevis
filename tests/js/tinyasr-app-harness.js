@@ -91,10 +91,10 @@ function createTinyAsrApp({ userDataDir, resourcesPath }, { ffmpegPath = 'ffmpeg
     invoke: (channel, options) => handlers[channel]({}, options),
     row: (id) => JSON.parse(fs.readFileSync(library, 'utf8')).find((item) => item.id === id),
     /** Saves a recording and queues it, as after Stop. */
-    async record(audioFile, transcriptionSelection, name = path.basename(audioFile)) {
+    async record(audioFile, transcriptionSelection, name = path.basename(audioFile), duration = 1) {
       const audioPath = path.join(recordingsDir, name);
       fs.copyFileSync(audioFile, audioPath);
-      return service.finalizeRecordingTranscription({ audioPath, duration: 1, transcriptionSelection });
+      return service.finalizeRecordingTranscription({ audioPath, duration, transcriptionSelection });
     },
     /** A Retry with a yes to the question about the transcript that it replaces. */
     async retry(id, transcriptionSelection) {

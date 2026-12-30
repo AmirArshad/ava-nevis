@@ -1,4 +1,4 @@
-"""How much of a recording can still be read, against the length that its file states.
+"""How much of a recording can still be read, against the length that its file states and the one it was saved with.
 
 Main asks before a new transcript replaces an older one. FFmpeg ends without an error when it could read only a part, and
 the sound for an engine does not tell either, because its gaps are filled with silence.
@@ -36,8 +36,12 @@ def read_stated_seconds(report: str) -> Optional[float]:
     return max(0.0, int(hours) * 3600 + int(minutes) * 60 + float(seconds) - max(0.0, float(start or 0)))
 
 
-def measure(audio_path: str, ffmpeg_path: str) -> dict:
-    """Decode the whole file once and count what comes out, without filling a gap."""
+def measure(audio_path: str, ffmpeg_path: str, saved_seconds: Optional[float] = None) -> dict:
+    """Decode the whole file once and count what comes out, without filling a gap.
+
+    ``saved_seconds`` is the length that the app counted when it saved the recording. An Ogg or WAV file that was cut off
+    states only what it still has, or nothing.
+    """
     command = [ffmpeg_path, "-hide_banner", "-nostdin", "-nostats", "-i", audio_path, "-vn", "-ac", "1", "-ar", "16000",
                "-f", "s16le", "-"]
     # A damaged file can print many errors. In a file they never fill a pipe that nobody reads.
@@ -49,11 +53,12 @@ def measure(audio_path: str, ffmpeg_path: str) -> dict:
         report.seek(0)
         stated = read_stated_seconds(report.read(1 << 20).decode("utf-8", errors="replace"))
     readable = count / BYTES_PER_SECOND
-    missing = 0.0 if stated is None else max(0.0, stated - readable)
+    whole = max(stated or 0.0, saved_seconds or 0.0)
+    missing = max(0.0, whole - readable)
     return {
         "statedSeconds": stated,
         "readableSeconds": readable,
-        "isPartlyReadable": missing > max(LEAST_MISSING_SECONDS, (stated or 0.0) * LEAST_MISSING_SHARE),
+        "isPartlyReadable": missing > max(LEAST_MISSING_SECONDS, whole * LEAST_MISSING_SHARE),
     }
 
 
@@ -61,8 +66,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Measure how much of a recording can be read")
     parser.add_argument("--audio-path", required=True)
     parser.add_argument("--ffmpeg-path", required=True)
+    parser.add_argument("--saved-seconds", type=float)
     args = parser.parse_args()
-    print(json.dumps(measure(args.audio_path, args.ffmpeg_path)))
+    print(json.dumps(measure(args.audio_path, args.ffmpeg_path, args.saved_seconds)))
     return 0
 
 
