@@ -36,7 +36,7 @@ function extractKeyframesBlocks(css) {
   return blocks;
 }
 
-test('styles.css eliminates animated box-shadow keyframes and keeps pulse-dot compositor-only', () => {
+test('styles.css eliminates animated box-shadow keyframes and leaves the recording dot still', () => {
   const keyframes = extractKeyframesBlocks(cssSource);
   assert.ok(keyframes.length > 0, 'expected keyframes in styles.css');
   for (const kf of keyframes) {
@@ -47,13 +47,11 @@ test('styles.css eliminates animated box-shadow keyframes and keeps pulse-dot co
     );
   }
 
-  const pulseDot = keyframes.find((kf) => kf.name === 'pulse-dot');
-  assert.ok(pulseDot, 'expected @keyframes pulse-dot');
-  assert.match(pulseDot.body, /\btransform\s*:\s*scale\(/);
-  assert.match(pulseDot.body, /\bopacity\s*:/);
-
-  assert.match(cssSource, /\.status-indicator\.recording::after\s*\{[\s\S]*?animation:\s*pulse-dot\b/);
-  assert.match(cssSource, /\.status-indicator\.muted::after\s*\{[\s\S]*?animation:\s*none;/);
+  // A dot that moves makes the window draw all the time while recording.
+  assert.ok(!keyframes.some((kf) => kf.name === 'pulse-dot'));
+  const dotRules = [...cssSource.matchAll(/\.status-indicator\.recording(?:::after)?\s*\{([^}]*)\}/g)].map((match) => match[1]);
+  assert.ok(dotRules.some((body) => /background:\s*var\(--crimson\)/.test(body)), 'the dot stays red');
+  for (const body of dotRules) assert.doesNotMatch(body, /\banimation\s*:/);
   assert.match(cssSource, /\.loading-screen\.hidden\s+\.loading-spinner\s*\{\s*animation:\s*none;\s*\}/);
 });
 

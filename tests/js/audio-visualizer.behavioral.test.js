@@ -251,7 +251,8 @@ function createVisualizerHarness({ reducedMotion = false, dpr = 2, width = 529, 
 }
 
 const HEAD_X = 529 - 7;
-const FRAME_MS = 1000 / 60;
+/** One drawn picture: every second frame of a 60 Hz display. */
+const FRAME_MS = 1000 / 30;
 
 /** What the last draw of a canvas shows: the committed bars, oldest first, and the live bar at the right edge. */
 function readPicture(canvas, headX = HEAD_X) {
@@ -287,12 +288,12 @@ test('one level moves the trace for 600 ms, then it stands still and nothing is 
   assert.equal(h.rafQueue.size, 1, 'updateLevels must not schedule duplicate RAFs or invoke synchronously');
 
   const newest = [];
-  for (let frame = 0; frame < 35; frame += 1) {
+  for (let frame = 0; frame < 17; frame += 1) {
     h.stepFrame(FRAME_MS);
     assert.equal(h.rafQueue.size, 1, `frame ${frame} keeps exactly one outstanding RAF`);
     newest.push(readPicture(h.micCanvas).bars.at(-1));
   }
-  for (let i = 9; i < newest.length; i += 1) {
+  for (let i = 5; i < newest.length; i += 1) {
     assert.notEqual(newest[i], newest[i - 1], `expected horizontal movement between frames ${i - 1} and ${i}`);
   }
 
@@ -597,23 +598,22 @@ test('AudioVisualizer supports prefers-reduced-motion live meter, runtime prefer
   assert.equal(h.container.style.display, 'none');
 });
 
-test('AudioVisualizer caps redraw cadence to ~60fps on 120Hz displays without dropping elapsed time', () => {
-  const h = createVisualizerHarness();
-  h.visualizer.start('mic-only');
-  h.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
-
-  let drawCount = 0;
-  for (let tick = 0; tick < 12; tick += 1) {
-    h.micCanvas._ctx.ops.length = 0;
-    h.stepFrame(1000 / 120);
-    if (h.micCanvas._ctx.ops.some((op) => op[0] === 'clearRect')) {
-      drawCount += 1;
+test('AudioVisualizer draws 30 pictures a second on 60 Hz and 120 Hz displays without dropping elapsed time', () => {
+  for (const [hertz, expected] of [[60, 30], [120, 30], [144, 29]]) {
+    const h = createVisualizerHarness();
+    h.visualizer.start('mic-only');
+    let drawCount = 0;
+    for (let tick = 0; tick < hertz; tick += 1) {
+      // The recorder sends a level every 200 ms.
+      if (tick % (hertz / 5) < 1) h.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
+      h.micCanvas._ctx.ops.length = 0;
+      h.stepFrame(1000 / hertz);
+      if (h.micCanvas._ctx.ops.some((op) => op[0] === 'clearRect')) drawCount += 1;
+      assert.equal(h.rafQueue.size, 1);
     }
-    assert.equal(h.rafQueue.size, 1);
+    assert.equal(drawCount, expected, `${hertz} Hz`);
+    assert.ok(h.visualizer._tracks.mic.sampleCount >= 1);
   }
-  assert.equal(drawCount, 6, '120Hz display should redraw at ~60Hz');
-  // 12 ticks * 8.333ms = 100ms, last draw at tick 10 (~91.7ms) -> 1 history sample committed cleanly
-  assert.ok(h.visualizer._tracks.mic.sampleCount >= 1);
 });
 
 test('AudioVisualizer sleeps RAF during steady silence and wakes immediately on speech', () => {

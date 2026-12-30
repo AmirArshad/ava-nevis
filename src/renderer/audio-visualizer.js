@@ -9,7 +9,9 @@
 
 const VISUALIZER_BAR_WIDTH = 3;
 const VISUALIZER_BAR_PITCH = 5;
-const VISUALIZER_MIN_FRAME_INTERVAL_MS = 15; // cap redraws at ~60fps on 120Hz ProMotion displays
+// 30 pictures a second on 60 Hz and 120 Hz displays, 28.8 on 144 Hz: just below two frames of 60 Hz (33.3 ms), so that a
+// frame that comes a little early still counts.
+const VISUALIZER_MIN_FRAME_INTERVAL_MS = 31;
 const VISUALIZER_MIN_BAR_HEIGHT = 1.5;
 
 class AudioVisualizer {
