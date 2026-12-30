@@ -51,6 +51,13 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     assert.deepEqual([gone.end.installed, gone.end.title], [[TINY], 'Updates complete'], 'the download comes first, then the old model goes');
   });
 
+  await t.test('nothing asks for the Repair of a model that the hidden update replaces', () => {
+    const { before, during, asked, after, failed, title } = result.repairBannerMeanwhile;
+    assert.deepEqual([before, during, after, failed], ['Qwen3-ASR 0.6B needs repair', '', '', 'Qwen3-ASR 0.6B needs repair']);
+    assert.deepEqual(asked, ['Your models are being updated', 'Show progress']);
+    assert.deepEqual(title, [true, 'rgba(0, 0, 0, 0)'], 'the title that gets the focus by itself has the quiet mark');
+  });
+
   await t.test('a language picked on Record stays when a download ends', () => {
     assert.deepEqual(result.pickOnRecord, ['fa', TINY]);
   });

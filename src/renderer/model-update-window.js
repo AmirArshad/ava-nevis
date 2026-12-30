@@ -21,6 +21,14 @@ const MODEL_UPDATE_PROGRESS_MS = 400;
 
 const isModelUpdateRunning = () => modelUpdate.run?.isRunning === true;
 
+/** Whether the running update still repairs, brings or replaces a model of this engine. */
+function isUpdatingEngine(engine = ENGINE_PARAKEET) {
+  if (!isModelUpdateRunning()) return false;
+  const { rows, results } = modelUpdate.run;
+  return rows.some((row) => results.get(row.key).state !== 'done'
+    && (row.engine === engine || row.from?.some((id) => window.languageModelHelpers.getModelEngine(id) === engine)));
+}
+
 /** A first set-up that is not finished, or was put off and still has its own line, comes before this window. */
 function isSetupBeforeModelUpdate() {
   return loadSettings().onboardingCompleted !== true || onboardingWizardOpen || document.getElementById('setup-resume-card')?.hidden === false;
@@ -208,7 +216,7 @@ async function finishModelUpdate(running) {
   // Stopped by the person: the window lists what is left.
   if (run.stopRequested && ![...run.results.values()].some(({ state }) => state === 'failed')) modelUpdate.run = null;
   if (!modelUpdateWindow.overlay) saveSettings({ modelUpdateReview: 'later' });
-  syncModelUpdate();
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
   if (modelUpdateWindow.overlay && !modelUpdateWindow.overlay.inert && !modelUpdateWindow.overlay.contains(document.activeElement)) {
     document.getElementById('model-update-title').focus({ preventScroll: true });
   }
@@ -221,7 +229,8 @@ function onModelUpdateStep() {
     const words = { running: 'Updating', done: 'Finished', failed: 'Failed' };
     live.textContent = rows.map((row) => [words[results.get(row.key).state], row.name]).filter(([word]) => word).map((item) => item.join(': ')).join('. ');
   }
-  syncModelUpdate();
+  // Also draws the line and the window of the update.
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
 }
 
 function describePartRemoval(row) {

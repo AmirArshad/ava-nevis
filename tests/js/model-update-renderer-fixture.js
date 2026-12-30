@@ -79,6 +79,16 @@ app.whenReady().then(async () => {
     await wait(250);
     fs.writeFileSync(path.join(pictures, `${name}.png`), (await win.webContents.capturePage()).toPNG());
   };
+  /** Runs the code as if the window had the focus. */
+  const withFocus = async (code) => {
+    win.webContents.debugger.attach('1.3');
+    await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    try {
+      return await js(code);
+    } finally {
+      win.webContents.debugger.detach();
+    }
+  };
   const widths = async (name = 'review') => {
     const found = {};
     win.webContents.debugger.attach('1.3');
@@ -323,7 +333,7 @@ app.whenReady().then(async () => {
       result.starts.nvidia.end = await see();
     },
   };
-  const more = require('./model-update-renderer-cases')({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, picture, widths, BIG, SMALL });
+  const more = require('./model-update-renderer-cases')({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, picture, widths, withFocus, BIG, SMALL });
   try {
     await win.loadFile(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'));
     const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length);

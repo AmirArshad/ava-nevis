@@ -237,6 +237,7 @@ function updateHomeAiAddonCTA(aiStatus) {
   const prompt = bannerSelector
     ? bannerSelector({
       parakeetStatus: getParakeetRecordStatus(),
+      isUpdating: typeof isUpdatingEngine === 'function' && isUpdatingEngine(getParakeetRecordStatus()?.engine),
       aiStatus,
       platform: getRendererPlatform(),
       arch: typeof homePromptContext !== 'undefined' && homePromptContext && homePromptContext.arch ? homePromptContext.arch : '',

@@ -18,6 +18,7 @@
 
   const DIARIZATION_SETUP_PROMPT_DISMISSED_STORAGE_KEY = 'avanevis-diarization-setup-prompt-dismissed';
   const SUPPORTED_HOST_PLATFORMS = new Set(['win32', 'linux', 'darwin']);
+  const REPAIR_STATES = new Set(['repair-required', 'corrupt']);
   const ACTIVE_PARAKEET_STATES = new Set([
     'checking-device',
     'downloading',
@@ -355,6 +356,7 @@
     diarizationProgressError = false,
     diarizationDismissed = false,
     summaryDismissed = false,
+    isUpdating = false,
   } = {}) {
     // Wait until the status of the chosen engine is known before showing any setup banner so
     // Speaker ID / Summaries never flash ahead of Priority 1 on cold start.
@@ -367,6 +369,8 @@
       if (!isParakeetHardwareEligible({ parakeetStatus, platform, arch })) {
         return null;
       }
+      // "Update your models" has its own line, and may be about to remove this model.
+      if (isUpdating && REPAIR_STATES.has(parakeetStatus.status)) return null;
       return buildParakeetSetupBanner(parakeetStatus);
     }
 
@@ -474,7 +478,8 @@
     }
   }
 
-  function buildPreRecordParakeetPrompt(parakeetStatus) {
+  /** `isUpdating`: "Update your models" works on this engine now. */
+  function buildPreRecordParakeetPrompt(parakeetStatus, { isUpdating = false } = {}) {
     const { label, name, engine, readyLabel, language } = getEngineNames(parakeetStatus);
     const status = String((parakeetStatus && parakeetStatus.status) || 'not-installed').trim();
     const base = { recordAudioOnlyLabel: 'Record audio only', showSetupAction: true, focusRepair: false, engine };
@@ -485,6 +490,15 @@
         description: `${label} can’t run on this device. You can still record audio, and it will be saved in Library.`,
         setupLabel: '',
         showSetupAction: false,
+      };
+    }
+    if (isUpdating && REPAIR_STATES.has(status)) {
+      return {
+        ...base,
+        title: 'Your models are being updated',
+        description: 'Record audio now and transcribe it later in Library after the update.',
+        setupLabel: 'Show progress',
+        showsUpdate: true,
       };
     }
     if (status === 'repair-required' || status === 'corrupt') {

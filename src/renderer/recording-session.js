@@ -121,7 +121,7 @@ function promptParakeetBeforeRecording(status) {
     return Promise.resolve({ decision: 'record-audio-only', focusRepair: false });
   }
 
-  const promptView = buildPreRecordParakeetPrompt(status);
+  const promptView = buildPreRecordParakeetPrompt(status, { isUpdating: isUpdatingEngine(status?.engine) });
 
   if (titleEl) titleEl.textContent = promptView.title;
   if (descEl) descEl.textContent = promptView.description;
@@ -160,7 +160,7 @@ function promptParakeetBeforeRecording(status) {
       if (restoreFocus && triggerEl && triggerEl.isConnected && typeof triggerEl.focus === 'function' && !triggerEl.disabled) {
         triggerEl.focus();
       }
-      resolve({ decision, focusRepair: promptView.focusRepair, engine: promptView.engine });
+      resolve({ decision, focusRepair: promptView.focusRepair, engine: promptView.engine, showsUpdate: promptView.showsUpdate });
     };
 
     const onCancel = () => finish('cancel', { restoreFocus: true });
@@ -250,9 +250,10 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       && shouldShowPreRecordParakeetPrompt(currentParakeetStatus)
     ) {
       startControl = document.activeElement;
-      const { decision, focusRepair, engine } = await promptParakeetBeforeRecording(currentParakeetStatus);
+      const { decision, focusRepair, engine, showsUpdate } = await promptParakeetBeforeRecording(currentParakeetStatus);
       if (decision === 'setup') {
-        if (engine === ENGINE_TINYASR) void offerTinyAsrModel(currentParakeetStatus.modelId, { language: currentParakeetStatus.languageLabel });
+        if (showsUpdate) openModelUpdateWindow(startControl);
+        else if (engine === ENGINE_TINYASR) void offerTinyAsrModel(currentParakeetStatus.modelId, { language: currentParakeetStatus.languageLabel });
         else openSettingsAtTranscription({ focusRepair, engine });
         return;
       }

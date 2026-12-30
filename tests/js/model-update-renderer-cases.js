@@ -2,7 +2,7 @@
 
 // More cases for model-update-renderer-fixture.js (--more): what a model's removal and the stored choice depend on.
 
-module.exports = ({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, picture, widths, BIG, SMALL }) => {
+module.exports = ({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, picture, widths, withFocus, BIG, SMALL }) => {
   const TINY = 'tinyasr-fa';
   /** The window, the line on Home, the disk and the settings together. */
   const look = async () => {
@@ -56,6 +56,44 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await release();
       await ended();
       seen.during = await look();
+      return seen;
+    },
+    /** The model in use needs a Repair, and the hidden window is about to replace it. */
+    async repairBannerMeanwhile() {
+      const banner = () => js(`(() => {
+        const box = document.getElementById('parakeet-setup-banner');
+        return getComputedStyle(box).display === 'none' ? '' : document.getElementById('parakeet-setup-banner-title').textContent;
+      })()`);
+      const seen = {};
+      await start({ settings: old(SMALL), broken: [SMALL], hang: [TINY] });
+      await opened();
+      seen.before = await banner();
+      // The hidden window has no focus of its own.
+      seen.title = await withFocus(`(() => {
+        const title = document.getElementById('model-update-title');
+        const { outlineColor } = getComputedStyle(title);
+        return [title.matches(':focus-visible'), outlineColor];
+      })()`);
+      await press('start');
+      await downloading();
+      await press('Hide');
+      seen.during = await banner();
+      seen.asked = await js(`(async () => {
+        const answer = promptParakeetBeforeRecording(getParakeetRecordStatus());
+        const words = [document.getElementById('parakeet-pre-record-title').textContent, document.getElementById('parakeet-pre-record-setup-btn').textContent];
+        document.getElementById('parakeet-pre-record-cancel-btn').click();
+        await answer;
+        return words;
+      })()`);
+      await release();
+      await ended();
+      seen.after = await banner();
+
+      await start({ settings: old(SMALL), broken: [SMALL], fail: [TINY] });
+      await opened();
+      await press('start');
+      await ended();
+      seen.failed = await banner();
       return seen;
     },
     async pickOnRecord() {

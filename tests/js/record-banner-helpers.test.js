@@ -532,6 +532,11 @@ test('shouldShowPreRecordParakeetPrompt and buildPreRecordParakeetPrompt cover a
   assert.equal(repairPrompt.focusRepair, true);
   assert.equal(repairPrompt.showSetupAction, true);
 
+  // "Update your models" may be about to remove that model.
+  const updating = buildPreRecordParakeetPrompt({ status: 'repair-required' }, { isUpdating: true });
+  assert.deepEqual([updating.title, updating.setupLabel, updating.showsUpdate, updating.focusRepair], ['Your models are being updated', 'Show progress', true, false]);
+  assert.equal(buildPreRecordParakeetPrompt({ status: 'not-installed' }, { isUpdating: true }).setupLabel, 'Set up transcription');
+
   for (const [status, label] of [
     ['downloading', 'View progress'],
     ['validating', 'View progress'],

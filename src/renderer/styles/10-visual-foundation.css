@@ -10,7 +10,7 @@ body {
   line-height: 1.5;
 }
 
-:where(button, input, select, textarea, a[href], [tabindex]:not(#onboarding-wizard-step-title)):focus-visible {
+:where(button, input, select, textarea, a[href], [tabindex]:not(#onboarding-wizard-step-title, #model-update-title)):focus-visible {
   outline: 2px solid var(--accent-strong) !important;
   outline-offset: 2px !important;
   box-shadow: var(--focus-ring) !important;
