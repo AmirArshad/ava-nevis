@@ -13,6 +13,7 @@ const {
 const crypto = require('crypto');
 const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
 const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-speech');
+const { getLanguageName } = require('../../renderer/language-model-helpers');
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const { ENGINE_TINYASR, TINYASR_PRECISION, findTinyAsrLanguage, getTinyAsrModelSpec } = require('../tinyasr-catalog');
 const { createAttemptState, createAttemptSteps } = require('./attempt-steps');
@@ -24,11 +25,6 @@ const CHILD_FAILURE_RE = /^ERROR: (TINYASR_[A-Z_]+): (.*)$/m;
 
 function createTinyAsrError(message, code) {
   return Object.assign(new Error(message), { code });
-}
-
-/** The name of a language for the header of the transcript, as the page shows it. */
-function nameLanguage(language) {
-  return new Intl.DisplayNames(['en'], { type: 'language' }).of(language);
 }
 
 function createTinyAsrJob(context) {
@@ -80,7 +76,8 @@ function createTinyAsrJob(context) {
 
   async function runTinyAsrChild({ files, turns, jobTempDir, meeting, meetingId, jobRequest, audioFile, attemptState, registerProcess, throwIfInterrupted }) {
     const more = [
-      '--language-name', nameLanguage(jobRequest.language),
+      // For the header of the transcript, as the page shows it.
+      '--language-name', getLanguageName(jobRequest.language),
       '--audio-path', audioFile,
       '--ffmpeg-path', pythonConfig.ffmpegPath,
       '--output-markdown', attemptState.candidatePath,

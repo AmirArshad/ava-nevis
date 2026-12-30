@@ -14,18 +14,13 @@ const {
   QWEN3_ASR_SUPPORTED_LANGUAGES,
   QWEN3_ASR_VARIANTS,
 } = require('./qwen3-asr-catalog');
+const { ENGINE_PARAKEET, PARAKEET_MODEL_ID, PARAKEET_SUPPORTED_LANGUAGES } = require('../renderer/language-model-helpers');
 
 const ENGINE_WHISPER = 'whisper';
-const ENGINE_PARAKEET = 'parakeet';
-const PARAKEET_MODEL_ID = 'parakeet-tdt-0.6b-v3';
 const LEGACY_PARAKEET_MODEL_ID = 'parakeet-tdt-0.6b-v2';
 const LEGACY_PARAKEET_MODEL_REVISIONS = Object.freeze([
   '0bbb45a3365852604aef28b538a8f066f4ccaa85',
   '8ae155301e23d820d82aa60d24817c900e69e487',
-]);
-const PARAKEET_SUPPORTED_LANGUAGES = Object.freeze([
-  'bg', 'hr', 'cs', 'da', 'nl', 'en', 'et', 'fi', 'fr', 'de', 'el', 'hu',
-  'it', 'lv', 'lt', 'mt', 'pl', 'pt', 'ro', 'sk', 'sl', 'es', 'sv', 'ru', 'uk',
 ]);
 const BOUNDARY_POLICY = 'parakeet-boundaries-v1';
 const EXECUTION_PRECISION = 'float32';

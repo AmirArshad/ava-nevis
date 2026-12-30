@@ -2,28 +2,20 @@
 
 const fs = require('fs');
 const path = require('path');
+const {
+  ENGINE_QWEN3_ASR,
+  QWEN3_ASR_DEFAULT_MODEL_ID,
+  QWEN3_ASR_MODELS,
+  QWEN3_ASR_SUPPORTED_LANGUAGES,
+} = require('../renderer/language-model-helpers');
 
-const ENGINE_QWEN3_ASR = 'qwen3-asr';
-const QWEN3_ASR_MODELS = Object.freeze([
-  'qwen3-asr-0.6b',
-  'qwen3-asr-1.7b',
-]);
 const QWEN3_ASR_VARIANTS = Object.freeze([
   '0.6b',
   '1.7b',
 ]);
-const QWEN3_ASR_DEFAULT_MODEL_ID = 'qwen3-asr-0.6b';
 const QWEN3_ASR_BOUNDARY_POLICY = 'qwen3-asr-boundaries-v1';
 const QWEN3_ASR_MAX_CONTEXT_CHARS = 1000;
 const SCHEMA_VERSION = 1;
-
-// 30 base ISO language codes supported by Qwen3-ASR (covering 30 languages + 22
-// Chinese dialects, including `fa` for Persian/Farsi).
-const QWEN3_ASR_SUPPORTED_LANGUAGES = Object.freeze([
-  'ar', 'cs', 'da', 'de', 'el', 'en', 'es', 'fa', 'fi', 'fil',
-  'fr', 'hi', 'hu', 'id', 'it', 'ja', 'ko', 'mk', 'ms', 'nl',
-  'pl', 'pt', 'ro', 'ru', 'sv', 'th', 'tr', 'vi', 'yue', 'zh',
-]);
 
 const VALID_ARCHIVE_TYPES = new Set(['zip', 'tar.gz']);
 const VALID_DEVICES = new Set(['cpu', 'cuda', 'metal']);
