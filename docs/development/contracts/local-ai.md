@@ -497,7 +497,8 @@ for each chosen language, which heard ones may raise a warning. A language that
 is missing there never warns.
 - *The check (`language-check.js`, `backend/transcription/language_check.py`).* It runs in the job
   of each engine, after the commit and the speaker names, when a language was chosen. It makes its
-  own sound from the recording, not raised. A cancel, a failure or a missing file means no doubt;
+  own sound from the recording, not raised. It compares with the language of the saved transcript,
+  which Parakeet hears itself, and the page names that one. A cancel, a failure or a missing file means no doubt;
   only a deletion and Quit end the job, and the transcript is saved by then. The codes of the app
   and of the detector differ, so an answer is compared only with the lists of the table.
 - *Its files (`src/main/language-detector.js`).* `tinylid.bin` and `silero_vad.onnx` in
@@ -550,7 +551,8 @@ a picture never counts as damage. A cut-off Ogg Opus or WAV file states only wha
 counts too when it is larger, but only for files with the app's own name (`meeting_<id>`)
 and a whole number only when the record has `durationMeasured: true`, because the scan
 can take such a length from text.
-Without an older transcript the job goes on. Qwen3-ASR
+Without an older transcript the job goes on. An older text that is there and cannot be read when
+the job starts counts as a transcript (`textReadable: false`). Qwen3-ASR
 decodes by position and hears no more of a damaged file than the check counts as missing,
 so the same check holds for it. A part that begins inside the damage can be lost as a
 whole. `refuseToReplaceWithPart` is the one place for all three engines. Its only way past is
