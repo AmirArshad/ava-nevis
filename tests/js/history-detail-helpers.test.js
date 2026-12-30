@@ -669,6 +669,13 @@ test('getDiarizationHardwareRequirement returns platform-accurate Speakrs prereq
   );
 });
 
+test('the promise of speaker labels names the engine that adds none', () => {
+  assert.equal(
+    getDiarizationSetupMessage({ status: 'ready', setupComplete: true }),
+    'Speaker labels are added automatically to new transcripts, except with Qwen3-ASR.',
+  );
+});
+
 test('getDiarizationSetupMessage includes platform-aware notConfigured and error recovery copy', () => {
   const winNotConfigured = getDiarizationSetupMessage(
     { status: 'notConfigured', storage: { downloadFacts: factsOf(31855000) } },
