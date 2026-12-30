@@ -94,7 +94,7 @@ function renderSetupLanguages() {
 /** Stores the languages, the usual one and what follows for the models, in one step. */
 function storeSetupLanguages() {
   const draft = setupLanguageDraft;
-  if (!draft) return;
+  if (!draft) return false;
   const choices = window.languageChoiceHelpers;
   const prefs = getLanguagePreferences();
   const context = getLanguageContext();
@@ -103,6 +103,7 @@ function storeSetupLanguages() {
   const usual = draft.usual && draft.usual !== choices.getUsualLanguage(next, context)
     ? choices.setUsualLanguage(next, draft.usual, context) : null;
   if (change || usual) saveLanguageChange({ ...change, ...usual });
+  return Boolean(change);
 }
 
 function setupOnboardingLanguageControls() {

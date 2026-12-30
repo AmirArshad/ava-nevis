@@ -30,6 +30,9 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
   const buttons = (models, extra = {}) => describeButtons({ models, shortage: '', isPaused: false, ...extra });
   const off = { download: '', pause: false, onward: false, without: false };
   assert.deepEqual(buttons([model('downloading'), model('waiting')]), { ...off, pause: true, onward: true });
+  // While it stops, nothing new is offered: the press that starts again comes when it has ended.
+  const stopping = { row: { ...model('downloading').row, isStopping: true } };
+  assert.deepEqual(buttons([stopping, model('not-installed')], { isPaused: true }), { ...off, pause: 'stopping', onward: true });
   // Beside a running download, a model that is not queued still has its button.
   for (const [models, extra, label] of [
     [[model('downloading'), model('not-installed')], { isPaused: true }, 'Download'],

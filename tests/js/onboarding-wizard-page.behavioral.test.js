@@ -215,3 +215,94 @@ test('devices that are found while the last step is open appear in it', () => {
   page.showDeviceLists({ inputs: [], loopbacks: [], defaults: {} }, 'mme');
   assert.equal(renders, 1);
 });
+
+/** Step 2 for these languages on a computer without any model. A set-up runs until `ends` is called for its engine. */
+async function openDownloadsStep(languages, electronAPI = {}) {
+  const ends = {};
+  const cancels = [];
+  const model = (id) => ({ id, ready: false, installed: false, status: 'not-installed', downloadFacts: { totalBytes: 38e6, parts: [] } });
+  const statuses = {
+    parakeet: { ok: true, ...NOT_INSTALLED, downloadFacts: { totalBytes: 669e6, parts: [] } },
+    tinyasr: { ok: true, status: 'ready', supported: true, models: ['tinyasr-fa', 'tinyasr-he'].map(model) },
+    'qwen3-asr': { ok: true, status: 'ready', supported: true, models: ['qwen3-asr-0.6b', 'qwen3-asr-1.7b'].map(model) },
+  };
+  const view = openPage({
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => statuses[engine] || statuses.parakeet,
+      setupTranscriptionEngine: ({ engine = 'parakeet' }) => new Promise((resolve) => { ends[engine] = resolve; }),
+      cancelTranscriptionEngineSetup: async ({ engine = 'parakeet' }) => { cancels.push(engine); return { ok: true }; },
+      getActiveDownloadsState: async () => ({ items: [] }),
+      getFreeDiskSpace: async () => ({ availableBytes: 1e12 }),
+      ...electronAPI,
+    },
+  });
+  const { page, byId, run } = view;
+  page.loadTranscriptionPreferences();
+  page.saveSettings({ recordingLanguages: languages, usualLanguage: languages[0], languageModels: {} });
+  page.openOnboardingWizard({ mode: 'rerun' });
+  const wait = async () => { for (let i = 0; i < 5; i += 1) await settle(); };
+  await wait();
+  await page.refreshTranscriptionEngineStatus();
+  await page.refreshQwen3AsrEngineStatus();
+  page.goToOnboardingStep(1);
+  await wait();
+  const shown = (id) => { const button = byId(`onboarding-${id}`); return button.hidden ? '' : button.textContent; };
+  return {
+    ...view, ends, cancels, wait,
+    models: () => [...run('describeSetupDownloads().models.map(({ modelId }) => modelId)')],
+    buttons: () => ['download-btn', 'download-pause-btn'].map(shown),
+    says: () => byId('onboarding-download-progress-text').textContent,
+  };
+}
+
+test('a model that was added on step 2 stays when a person looks at step 1 again, until the languages change', async () => {
+  const view = await openDownloadsStep(['fa']);
+  view.run("setupDownloads.extras.add('qwen3-asr-0.6b')");
+  assert.deepEqual(view.models(), ['tinyasr-fa', 'qwen3-asr-0.6b']);
+  view.page.goToOnboardingStep(0);
+  view.page.goToOnboardingStep(1);
+  assert.deepEqual(view.models(), ['tinyasr-fa', 'qwen3-asr-0.6b']);
+  view.page.goToOnboardingStep(0);
+  view.page.changeSetupLanguages(['fa', 'he']);
+  view.page.goToOnboardingStep(1);
+  assert.deepEqual(view.models(), ['tinyasr-he', 'tinyasr-fa']);
+});
+
+test('after "Pause" the step says that the download is stopping, and offers no other until it has ended', async () => {
+  for (const [languages, engine, code] of [[['fa', 'en'], 'parakeet', 'PARAKEET_SETUP_CANCELLED'], [['fa', 'he'], 'tinyasr', 'AI_ADDON_SETUP_CANCELLED']]) {
+    const view = await openDownloadsStep(languages);
+    view.byId('onboarding-download-btn').click();
+    await view.wait();
+    const modelId = view.run('modelSetupRunner.list()[0].modelId');
+    const progress = { engine, ...(engine === 'tinyasr' ? { modelId } : {}), operationId: 'op', operation: 'install', phase: 'downloading', downloadedBytes: 43, totalBytes: 100, cancellable: true };
+    view.page.handleParakeetSetupProgress(progress);
+    assert.deepEqual(view.buttons(), ['', 'Pause'], engine);
+    assert.match(view.says(), /^Downloading .* · 43%$/);
+    view.byId('onboarding-download-pause-btn').click();
+    await view.wait();
+    view.page.handleParakeetSetupProgress(progress);
+    assert.deepEqual([view.says(), view.buttons()], ['Stopping…', ['', 'Stopping…']], engine);
+    assert.equal(view.byId('onboarding-download-pause-btn').getAttribute('aria-disabled'), 'true');
+    view.byId('onboarding-download-pause-btn').click();
+    await view.wait();
+    assert.deepEqual(view.cancels, [engine], 'it is asked once');
+    view.page.handleParakeetSetupProgress({ ...progress, phase: 'cancelled' });
+    view.ends[engine]({ ok: false, code, message: 'Stopped.' });
+    await view.wait();
+    assert.deepEqual(view.buttons(), ['Resume download', ''], engine);
+  }
+});
+
+test('a "Pause" that main could not be asked for says so, and the download is shown again', async () => {
+  const view = await openDownloadsStep(['fa'], {
+    cancelTranscriptionEngineSetup: async () => { throw new Error('no answer'); },
+    getActiveDownloadsState: async () => ({ items: [{ id: 'tinyasr:tinyasr-fa', source: 'tinyasr', engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', phase: 'downloading', status: 'active', downloadedBytes: 43, totalBytes: 100, cancellable: true }] }),
+  });
+  view.byId('onboarding-download-btn').click();
+  await view.wait();
+  view.page.handleParakeetSetupProgress({ engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', phase: 'downloading', downloadedBytes: 43, totalBytes: 100, cancellable: true });
+  view.byId('onboarding-download-pause-btn').click();
+  await view.wait();
+  assert.match(view.byId('app-toast').textContent, /The setup could not be cancelled and goes on\. Try again\./);
+  assert.deepEqual([view.says(), view.buttons()], ['Downloading TinyASR · 43%', ['', 'Pause']]);
+});

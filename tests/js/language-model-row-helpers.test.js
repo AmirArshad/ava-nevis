@@ -45,7 +45,8 @@ test('a waiting and a running set-up have Cancel, and a download says how far it
   const view = row({ status: tiny(NEW), setup: { state: 'running', progress: { phase: 'downloading', downloadedBytes: 9, totalBytes: 36 } } });
   assert.deepEqual([view.state, view.percent, view.text], ['downloading', 25, 'Downloading TinyASR · 25%']);
   const starting = row({ status: tiny(NEW), setup: { state: 'running', cancelRequested: true } });
-  assert.deepEqual([starting.percent, starting.text, starting.actions], [null, 'Downloading TinyASR…', [{ id: 'cancel', label: 'Cancelling…', disabled: true }]]);
+  assert.deepEqual([starting.percent, starting.text, starting.actions], [null, 'Stopping…', [{ id: 'cancel', label: 'Cancelling…', disabled: true }]]);
+  assert.deepEqual([starting.isStopping, view.isStopping], [true, false]);
   const checking = row({ status: tiny(NEW), setup: { state: 'running', progress: { phase: 'verifying' } } });
   assert.equal(checking.text, 'Checking files…');
 });

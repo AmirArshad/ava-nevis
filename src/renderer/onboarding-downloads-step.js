@@ -322,8 +322,9 @@ async function startSetupDownloads() {
 /** Stops the downloads. What is downloaded stays; the stopped one starts again from the beginning. */
 async function pauseSetupDownloads() {
   setupDownloads.isPaused = true;
-  const running = describeSetupDownloads().models.filter(({ row }) => window.onboardingDownloadsHelpers.RUNNING.includes(row.state));
+  const running = describeSetupDownloads().models
+    .filter(({ row }) => window.onboardingDownloadsHelpers.RUNNING.includes(row.state) && !row.isStopping);
   // The waiting ones first, so that none of them starts when the running one stops.
-  for (const { row } of [...running].reverse()) await cancelModelSetup(row.modelId);
+  for (const { row } of [...running].reverse()) await stopModelSetup(row.modelId);
   renderOnboardingWizardIfOpen();
 }

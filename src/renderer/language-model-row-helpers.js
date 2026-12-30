@@ -128,6 +128,7 @@
     const failure = setup?.failure || {};
     if (state === 'waiting') return 'Waiting for another download to finish.';
     if (state === 'downloading') {
+      if (setup.cancelRequested) return 'Stopping…';
       const phase = String(setup.progress?.phase || '').toLowerCase();
       return PHASE_TEXTS[phase] || `Downloading ${name}${percent === null ? '…' : ` · ${percent}%`}`;
     }
@@ -145,7 +146,8 @@
    * failed: `{ state: 'waiting' | 'running' | 'removing' | 'failed', operation, cancelRequested, progress: { phase,
    * percent, downloadedBytes, totalBytes }, failure: { code, message, details, requiredBytes, availableBytes } }`.
    * Returns `{ modelId, engine, name, state, mark, text, details, note, sizeBytes, sizeText, percent, installed, ready,
-   * actions: [{ id, label, variant?, disabled? }] }`. `percent` is null while the progress is not known.
+   * isStopping, actions: [{ id, label, variant?, disabled? }] }`. `percent` is null while the progress is not known, and
+   * `isStopping` says that the set-up was asked to stop and has not ended yet.
    */
   function describeModelRow({ modelId, status = null, setup = null }) {
     const model = readModel(modelId, status);
@@ -169,6 +171,7 @@
       percent,
       installed: Boolean(model.installed),
       ready: Boolean(model.ready),
+      isStopping: state === 'downloading' && Boolean(setup.cancelRequested),
       actions: listActions(state, model, setup),
     };
   }

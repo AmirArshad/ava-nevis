@@ -93,12 +93,14 @@
   }
 
   /**
-   * The buttons below the list: `{ download: '' | label, pause, onward, without }`. `onward` is Continue, when nothing
+   * The buttons below the list: `{ download: '' | label, pause: false | true | 'stopping', onward, without }`. `onward` is Continue, when nothing
    * is left to press here or a download runs, and `without` goes on although something is missing.
    */
   function describeButtons({ models, shortage, isPaused }) {
     const nothing = { download: '', pause: false, onward: false, without: false };
     const wanted = listWanted(models);
+    // What a press would download next is offered once the running one has stopped.
+    if (models.some(({ row }) => row.isStopping)) return { ...nothing, pause: 'stopping', onward: true };
     // A model that is not queued, of a language added meanwhile or after a failure, has its button beside "Pause".
     if (models.some(({ row }) => RUNNING.includes(row.state))) {
       return { ...nothing, download: describeDownload(wanted, shortage, false), pause: true, onward: true };

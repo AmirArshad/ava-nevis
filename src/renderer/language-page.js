@@ -480,11 +480,32 @@ async function checkParakeetSetup() {
   renderLanguagePage();
 }
 
+/** Asks main to stop a set-up and shows that at once. False when that did not work: the set-up goes on. */
+async function stopModelSetup(modelId) {
+  // Only TinyASR has no mark of its own for this.
+  setDownloadsIndicatorState(markDownloadCancelling(downloadsIndicatorState, `tinyasr:${modelId}`));
+  renderLanguagePage();
+  renderOnboardingWizardIfOpen();
+  try {
+    await cancelModelSetup(modelId);
+  } catch (error) {
+    addLog(`Could not cancel the setup of ${modelId}: ${window.errorMessageHelpers.rawErrorText(error)}`, 'error');
+    await hydrateActiveDownloadsIndicator();
+    renderLanguagePage();
+    renderOnboardingWizardIfOpen();
+    showAppToast(SETUP_CANCEL_FAILED, 'error');
+    return false;
+  }
+  const { engine, state, isStopping } = getModelRow(modelId);
+  // Parakeet v3 and Qwen3-ASR say a failure themselves and take their mark back.
+  return engine === ENGINE_TINYASR || isStopping || !['waiting', 'downloading'].includes(state);
+}
+
 function runModelAction(id, row) {
   const { modelId, engine } = row;
   if (id === 'download') void startModelSetup(modelId, 'install');
   else if (id === 'repair') void startModelSetup(modelId, 'repair');
-  else if (id === 'cancel') void cancelModelSetup(modelId);
+  else if (id === 'cancel') void stopModelSetup(modelId);
   else if (id === 'remove') void askModelRemoval(modelId);
   else if (id === 'check') void checkParakeetSetup();
   else if (id === 'recheck') void recheckModel(engine);

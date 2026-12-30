@@ -41,9 +41,9 @@ function goToOnboardingStep(nextIndex) {
   }
   // Left forward, the languages are stored; going back changes nothing.
   if (prevStep?.id === 'languages' && clamped > onboardingWizardStepIndex) {
-    storeSetupLanguages();
+    const isChanged = storeSetupLanguages();
     onboardingSelectedSummaryModelId = '';
-    resetSetupDownloads();
+    if (isChanged) resetSetupDownloads();
   }
   onboardingWizardStepIndex = clamped;
   saveOpenOnboardingStep();

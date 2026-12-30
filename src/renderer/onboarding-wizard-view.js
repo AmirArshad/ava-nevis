@@ -486,7 +486,10 @@ function renderOnboardingFooter(stepId, idx, buttons) {
   };
   show('onboarding-wizard-back-btn', idx > 0);
   show('onboarding-download-without-btn', Boolean(buttons?.without));
-  show('onboarding-download-pause-btn', Boolean(buttons?.pause));
+  const isStopping = buttons?.pause === 'stopping';
+  show('onboarding-download-pause-btn', Boolean(buttons?.pause), isStopping ? 'Stopping…' : 'Pause');
+  // It keeps the focus until the download has ended.
+  document.getElementById('onboarding-download-pause-btn')?.setAttribute('aria-disabled', String(isStopping));
   show('onboarding-download-btn', Boolean(buttons?.download), buttons?.download);
   show('onboarding-wizard-next-btn', !isLast && (!buttons || buttons.onward));
   show('onboarding-wizard-finish-btn', isLast);
