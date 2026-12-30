@@ -25,6 +25,7 @@ LEAST_MISSING_SHARE = 0.005
 
 _LENGTH_RE = re.compile(r"^\s*Duration: (\d+):(\d+):(\d+(?:\.\d+)?)(?:, start: (-?\d+(?:\.\d+)?))?", re.MULTILINE)
 _PICTURE_RE = re.compile(r"^\s*Stream #.*: Video: (?!.*\(attached pic\))", re.MULTILINE)
+_OGG_WITHOUT_LENGTH_RE = re.compile(r"^Input #0, ogg,.*(?:\n(?!  Duration:).*)*\n  Duration: N/A", re.MULTILINE)
 _GUESS = "Estimating duration from bitrate"
 
 
@@ -77,16 +78,17 @@ def measure(audio_path: str, ffmpeg_path: str, saved_seconds: Optional[float] = 
     """Decode the whole file once and count what comes out, without filling a gap.
 
     ``saved_seconds`` is the length that the app counted when it saved the recording. An Ogg or WAV file that was cut off
-    states only what it still has, or nothing.
+    states only what it still has, or nothing. A whole Ogg file always states its length, because its last page has it.
     """
     readable, _, report = count_seconds(audio_path, ffmpeg_path)
     stated = read_stated_seconds(report)
     whole = max(stated or 0.0, saved_seconds or 0.0)
     missing = max(0.0, whole - readable)
+    lost_its_end = saved_seconds is None and _OGG_WITHOUT_LENGTH_RE.search(report) is not None
     return {
         "statedSeconds": stated,
         "readableSeconds": readable,
-        "isPartlyReadable": missing > max(LEAST_MISSING_SECONDS, whole * LEAST_MISSING_SHARE),
+        "isPartlyReadable": lost_its_end or missing > max(LEAST_MISSING_SECONDS, whole * LEAST_MISSING_SHARE),
     }
 
 

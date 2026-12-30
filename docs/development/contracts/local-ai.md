@@ -547,7 +547,8 @@ Before any of the three engines replaces a real transcript, `partial-recording.j
 sound that can be read (`readable_audio.py`). When more than 2 seconds and more than 0.5 %
 are missing, the job ends with `RECORDING_PARTLY_READABLE` and the old transcript stays.
 A length that is not stated, only guessed from the bit rate, or that belongs to a file with
-a picture never counts as damage. A cut-off Ogg Opus or WAV file states only what is left, so the length saved in the library
+a picture never counts as damage, except that an Ogg file (Opus) without a stated and without a
+saved length does: a whole one states it at its end. A cut-off Ogg Opus or WAV file states only what is left, so the length saved in the library
 counts too when it is larger, but only for files with the app's own name (`meeting_<id>`)
 and a whole number only when the record has `durationMeasured: true`, because the scan
 can take such a length from text.

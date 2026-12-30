@@ -52,3 +52,20 @@ def test_a_missing_piece_counts_wherever_it_is(tmp_path, name, start, end):
 ])
 def test_only_a_length_that_the_file_states_counts(report, seconds):
     assert read_stated_seconds(report) == seconds
+
+
+@needs_ffmpeg
+def test_an_opus_file_that_states_no_length_is_damaged_unless_its_saved_length_is_there(tmp_path):
+    """Every whole Opus file states its length at its end. A live WebM file never does."""
+    whole = _make(tmp_path / "a.opus", "-c:a", "libopus")
+    assert not measure(str(whole), FFMPEG)["isPartlyReadable"]
+    live = _make(tmp_path / "a.webm", "-c:a", "libopus", "-live", "1")
+    assert measure(str(live), FFMPEG)["statedSeconds"] is None and not measure(str(live), FFMPEG)["isPartlyReadable"]
+
+    data = whole.read_bytes()
+    first = int(len(data) * 0.6)
+    whole.write_bytes(data[:first] + bytes(len(data) - first))
+    found = measure(str(whole), FFMPEG)
+    assert found["statedSeconds"] is None and found["isPartlyReadable"], found
+    assert measure(str(whole), FFMPEG, 30.0)["isPartlyReadable"]
+    assert not measure(str(whole), FFMPEG, found["readableSeconds"])["isPartlyReadable"]
