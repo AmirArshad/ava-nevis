@@ -25,7 +25,7 @@ Complete the current Partner Center questionnaire from the actual application an
 
 ### Target version & qualification status (updated 2026-12-16)
 
-**Target submission version: `v0.5.1` or later.** The submission is decoupled from the `v0.5.1` Direct release and follows from its published tag, or from `v0.5.2` (`v0.5.0` ships as the Direct release; Microsoft Store MSIX submission is retargeted to `v0.5.1` so Store users receive the guided FTUE onboarding wizard, Chat empty state, global download indicator, and Record banner priority). Re-confirm the Electron pin and reviewer walkthrough against the exact `v0.5.1` MSIX before upload.
+**Target submission version: `v0.5.1` or later.** The submission is decoupled from the `v0.5.1` Direct release and follows from its published tag, or from `v0.5.2` (`v0.5.0` ships as the Direct release; Microsoft Store MSIX submission is retargeted to `v0.5.1` so Store users receive the guided FTUE onboarding wizard, Chat empty state, global download indicator, and Record banner priority). Re-confirm the Electron pin and reviewer walkthrough against the exact `v0.5.6` MSIX before upload.
 
 Earlier `v0.5.0` pre-cut evidence (2026-12-13): Gate A2 approved `v0.5.0` on Electron `46.0.0-beta.3`. The [pre-cut artifact hashes and audit](../development/V0_5_QUALIFICATION.md#windows-qualification-follow-up-2026-12-13) cover test identity `0.4.1.0` only. The signed x64 archive passed structural verification (5,359 entries, 45 visual assets). Windows rejected the test certificate chain and WACK required elevation. No certification report exists. Keep MS-5, MS-6 and MS-8 open pending `v0.5.1` package build, system cuDNN 9, trusted AppX launch and uninstall, clean CPU-only testing and elevated WACK. Supply all three Partner Center identity variables locally and verify the final `v0.5.1` submission archive without either test switch.
 
@@ -59,7 +59,7 @@ Preview the listing with the verified package attached. Choose the publishing ho
 
 The Store package is designed to bundle its executable runtimes. Certification notes should describe the observed network and file activity on the final package, including the model file types and what starts each download. Disclose the user-installed NVIDIA driver and, where required by the feature, CUDA Toolkit and cuDNN 9. Check the code-loading and external dependency disclosures against Microsoft's policies. [Microsoft Store Policies 10.2.2 and 10.2.4](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)
 
-Startup downloads no model files until the user agrees. First-launch setup (`v0.5.6`) asks for the languages, then offers the model downloads with their sizes shown, and **Set up later** downloads nothing. The same downloads are in **Settings → Transcription**. Verify that setup downloads only model data and that all executable runtimes it uses are bundled in the exact `v0.5.1` MSIX.
+Startup downloads no model files until the user agrees. First-launch setup (`v0.5.6`) asks for the languages, then offers the model downloads with their sizes shown, and **Set up later** downloads nothing. The same downloads are in **Settings → Transcription**. Verify that setup downloads only model data and that all executable runtimes it uses are bundled in the exact `v0.5.6` MSIX.
 
 **Candidate reviewer walkthrough (confirm each screen on the exact package):**
 
