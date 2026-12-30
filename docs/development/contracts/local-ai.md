@@ -459,6 +459,19 @@ operation is still in flight in this process
 that list cannot be read). Unknown entries are kept, the jail folder goes only
 when empty, and a JSON report is logged only when something changed.
 
+**TinyASR program (`v0.5.6`, not yet used by the app).** The bundled
+`tinyasr-cli <16 kHz mono s16le wav> <model.tzf> <silero_vad.onnx> <language>`
+prints one JSON object, also when it fails. Exit codes: 0 good, 1 output not
+written, 2 usage, 3 audio, 4 model, 5 language, 6 engine. It runs on the
+processor only and has no network code. Greedy search, one pass over the whole
+recording (windows of 30 seconds lost phrases at their edges). A word with
+`"join":true` has no space before it. In languages written without spaces a
+"word" can be a whole phrase of up to 20 seconds, so its times are coarse there;
+there is no certainty for a word. Models are pinned in
+`build/tinyasr/tinyasr-models.lock.json` and come as gzip: check, unpack, check
+again (`src/main/tinyasr-model-files.js`), because a damaged model can still
+load and then writes wrong text.
+
 **Qwen3-ASR local runtime and temp cleanup (`v0.5.2`).** Optional Qwen3-ASR
 (`qwen3-asr-0.6b` Q8_0 and `qwen3-asr-1.7b` Q4_K GGUF) is pinned in
 `build/qwen3-asr/qwen3-asr-models.lock.json` (packaged via `package.json`),
