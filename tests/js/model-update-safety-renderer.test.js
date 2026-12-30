@@ -114,4 +114,12 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     const { reopened, unticked } = result.pressBeforeReopening;
     assert.deepEqual([reopened.open, reopened.calls, unticked.open, unticked.calls], [true, [], true, []]);
   });
+
+  await t.test('stopped after a failure, the updates that never started are named', () => {
+    const { stopped, end } = result.stoppedAfterFailure;
+    assert.deepEqual([stopped.title, stopped.buttons.map(([label]) => label)], ['One update failed', ['Later', 'Retry updates']]);
+    assert.match(stopped.total, /Summaries & Chat was not started\. Retry them to finish\.$/);
+    assert.match(wordsOf(stopped, 'summary-runtime'), /Not started/);
+    assert.deepEqual([end.title, end.calls.filter((name) => name === 'repair speakers').length], ['Updates complete', 1]);
+  });
 });

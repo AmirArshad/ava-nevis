@@ -197,7 +197,7 @@ async function startModelUpdate() {
   }
 }
 
-/** Tries what did not work again. What is done stays done. */
+/** Tries what did not work again, and what was not started. What is done stays done. */
 function retryModelUpdate() {
   const { run } = modelUpdate;
   const rows = run.rows.filter((row) => run.results.get(row.key).state !== 'done');
@@ -327,7 +327,8 @@ function readModelUpdateProgress(row) {
 
 function createModelUpdateResult(row, result) {
   if (!result) return row.result ? [createLanguageElement('p', 'setup-model-reason', row.result)] : [];
-  if (result.state === 'waiting') return [createLanguageElement('p', 'setup-model-reason', 'Waiting')];
+  // Stopped before its turn: nothing waits any more.
+  if (result.state === 'waiting') return [createLanguageElement('p', 'setup-model-reason', isModelUpdateRunning() ? 'Waiting' : 'Not started')];
   if (result.state === 'done') return [createLanguageElement('p', 'model-update-done', '✓ Finished')];
   if (result.state === 'cancelled') return [createLanguageElement('p', 'language-status-line is-warning', 'Cancelled. Your current setup is unchanged.')];
   if (result.state === 'failed') return [createLanguageElement('p', 'language-status-line is-error', result.message || 'Download failed. Check your connection and try again.')];
@@ -397,6 +398,9 @@ function describeModelUpdateWindow() {
     const open = run.rows.filter((row) => run.results.get(row.key).state !== 'done');
     const current = failed.find((row) => row.kind === 'better' && row.from?.some((id) => getModelUpdateRow(id).ready));
     const names = current && new Intl.ListFormat('en').format(current.languages.map(window.languageModelHelpers.getLanguageName));
+    const waiting = open.filter((row) => run.results.get(row.key).state === 'waiting');
+    const isRest = waiting.length === 0 && run.rows.length > failed.length;
+    const notStarted = waiting.length ? `${new Intl.ListFormat('en').format(waiting.map((row) => row.name))} ${waiting.length > 1 ? 'were' : 'was'} not started.` : '';
     const broken = failed.filter((row) => run.results.get(row.key).state === 'failed').length;
     // Only cancelled rows are left: nothing failed.
     let failedTitle = failed.length > 1 ? 'Updates cancelled' : 'Update cancelled';
@@ -407,10 +411,10 @@ function describeModelUpdateWindow() {
       intro: run.isRunning || !current ? 'Your recordings stay on this device.' : `Your current model still works for ${names}.`,
       rows: run.rows.map((row) => ({ ...row, startNote: '', vocabularyNote: '' })), results: run.results, removals: run.isRunning ? run.shownRemovals : plan.removals, kept: run.kept,
       ...helpers.countUpdate(open), totalLabel: 'Remaining download',
-      message: run.isRunning ? '' : [run.rows.length > failed.length ? 'All other selected updates finished.' : '', `Retry ${failed.length > 1 ? 'them' : failed[0].name} to finish.`].filter(Boolean).join(' '),
+      message: run.isRunning ? '' : [isRest ? 'All other selected updates finished.' : notStarted, `Retry ${open.length > 1 ? 'them' : failed[0].name} to finish.`].filter(Boolean).join(' '),
       buttons: run.isRunning
         ? [{ id: 'hide', label: 'Hide', kind: 'quiet' }, { id: 'stop', label: run.stopRequested ? 'Stopping after this update…' : 'Stop after this update', disabled: run.stopRequested }]
-        : [{ id: 'close', label: 'Later', kind: 'quiet' }, { id: 'retry', label: failed.length > 1 ? 'Retry updates' : `Retry ${failed[0].name}`, kind: 'primary' }],
+        : [{ id: 'close', label: 'Later', kind: 'quiet' }, { id: 'retry', label: open.length > 1 ? 'Retry updates' : `Retry ${failed[0].name}`, kind: 'primary' }],
     };
   }
   if (plan.rows.length + plan.removals.length === 0) {

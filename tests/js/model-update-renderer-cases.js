@@ -221,5 +221,19 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       seen.unticked = await answer();
       return seen;
     },
+    async stoppedAfterFailure() {
+      await start(persian({ settings: old(BIG, { languageModels: {}, usualLanguage: 'fa' }), installed: [], broken: [TINY, 'speakers', 'qwen3.5-9b'], fail: [TINY], hang: ['speakers'] }));
+      await opened();
+      await press('start');
+      await until(`window.electronAPI.fake.disk().calls.includes('repair speakers')`);
+      await press('Stop after this update');
+      await release();
+      await ended();
+      const stopped = await look();
+      await js(`window.electronAPI.fake.live.fail = []`);
+      await press(stopped.buttons.at(-1)[0]);
+      await ended();
+      return { stopped, end: await look() };
+    },
   };
 };
