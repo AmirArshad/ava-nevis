@@ -16,6 +16,7 @@ const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-spe
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const { ENGINE_TINYASR, TINYASR_PRECISION, findTinyAsrLanguage, getTinyAsrModelSpec } = require('../tinyasr-catalog');
 const { createAttemptState, createAttemptSteps } = require('./attempt-steps');
+const { createPartialRecordingCheck } = require('./partial-recording');
 const { createSpeakerState, createSpeakerStep } = require('./speaker-step');
 
 // The Python job puts the code of a failure before its text.
@@ -52,6 +53,7 @@ function createTinyAsrJob(context) {
   const {
     canFindSpeakers, describeSpeakerFailure, findSpeakers, resolveSpeakerStatus, saveSpeakerOutcome,
   } = createSpeakerStep(context);
+  const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
 
   function buildChildArgs(mode, { programPath, modelPath, detectorPath, modelId, code, jobTempDir }, more = []) {
     return getBackendModuleArgs('transcription.tinyasr_transcriber', [
@@ -127,6 +129,7 @@ function createTinyAsrJob(context) {
 
     return withJobTempDir({ attemptId: jobRequest.attemptId, activeTempDirs: activeEngineTempDirs }, async (jobTempDir) => {
       let files = await verify();
+      await refuseToReplaceWithPart({ meeting, audioFile, registerProcess, throwIfInterrupted });
       let turns = null;
       if (canFindSpeakers({ speakerState })) {
         const speakerAudioDir = path.join(jobTempDir, 'speakers');

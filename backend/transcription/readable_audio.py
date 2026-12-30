@@ -1,0 +1,72 @@
+"""How much of a recording can still be read, against the length that its file states.
+
+Main asks before a new transcript replaces an older one. FFmpeg ends without an error when it could read only a part, and
+the sound for an engine does not tell either, because its gaps are filled with silence.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from typing import Optional
+
+BYTES_PER_SECOND = 2 * 16000
+# Of the whole files that were measured (WAV, FLAC, M4A, MP3, Opus and WebM, up to an hour), none missed more than 0.2
+# seconds. A longer one may miss half a percent: refusing it for a moment would leave the person without a Retry.
+LEAST_MISSING_SECONDS = 2.0
+LEAST_MISSING_SHARE = 0.005
+
+_LENGTH_RE = re.compile(r"^\s*Duration: (\d+):(\d+):(\d+(?:\.\d+)?)(?:, start: (-?\d+(?:\.\d+)?))?", re.MULTILINE)
+_PICTURE_RE = re.compile(r"^\s*Stream #.*: Video: (?!.*\(attached pic\))", re.MULTILINE)
+_GUESS = "Estimating duration from bitrate"
+
+
+def read_stated_seconds(report: str) -> Optional[float]:
+    """The length of the sound that the file states, or None when it states none that can be compared."""
+    match = _LENGTH_RE.search(report)
+    # With a picture the length can be that of the picture. A guess from the bit rate is not what the file states.
+    if match is None or _GUESS in report or _PICTURE_RE.search(report):
+        return None
+    hours, minutes, seconds, start = match.groups()
+    # In some formats the length includes a late start.
+    return max(0.0, int(hours) * 3600 + int(minutes) * 60 + float(seconds) - max(0.0, float(start or 0)))
+
+
+def measure(audio_path: str, ffmpeg_path: str) -> dict:
+    """Decode the whole file once and count what comes out, without filling a gap."""
+    command = [ffmpeg_path, "-hide_banner", "-nostdin", "-nostats", "-i", audio_path, "-vn", "-ac", "1", "-ar", "16000",
+               "-f", "s16le", "-"]
+    # A damaged file can print many errors. In a file they never fill a pipe that nobody reads.
+    with tempfile.TemporaryFile() as report:
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=report) as child:
+            count = 0
+            while chunk := child.stdout.read(1 << 20):
+                count += len(chunk)
+        report.seek(0)
+        stated = read_stated_seconds(report.read(1 << 20).decode("utf-8", errors="replace"))
+    readable = count / BYTES_PER_SECOND
+    missing = 0.0 if stated is None else max(0.0, stated - readable)
+    return {
+        "statedSeconds": stated,
+        "readableSeconds": readable,
+        "isPartlyReadable": missing > max(LEAST_MISSING_SECONDS, (stated or 0.0) * LEAST_MISSING_SHARE),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Measure how much of a recording can be read")
+    parser.add_argument("--audio-path", required=True)
+    parser.add_argument("--ffmpeg-path", required=True)
+    args = parser.parse_args()
+    print(json.dumps(measure(args.audio_path, args.ffmpeg_path)))
+    return 0
+
+
+if __name__ == "__main__":
+    from common.app_watch import end_with_app
+    end_with_app()
+    raise SystemExit(main())

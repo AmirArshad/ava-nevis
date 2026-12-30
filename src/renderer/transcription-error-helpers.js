@@ -96,12 +96,11 @@
     STORE_BUNDLED_RUNTIME_MISSING: `A part of AvaNevis is missing or damaged. ${MICROSOFT_STORE_ADVICE} Then retry the transcription.`,
     MODEL_JOB_STILL_RUNNING: 'A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then retry the transcription.',
     MODEL_JOB_CHECK_FAILED: 'AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then retry the transcription.',
+    RECORDING_PARTLY_READABLE: 'Only a part of this recording can be read, because its file is damaged. The transcript it already has was kept, because a new one would miss words.',
     AI_ADDON_SETUP_CANCELLED: 'The check of the transcription engine was stopped early. Retry the transcription.',
     PENDING_MEETING_PERSIST_FAILED: 'The request to transcribe was not saved. Check that the disk has free space, then retry the transcription.',
     ENOSPC: 'The disk is full. Free some space, then retry the transcription.',
-    EACCES: FILE_IN_USE,
-    EBUSY: FILE_IN_USE,
-    EPERM: FILE_IN_USE,
+    ...Object.fromEntries(['EACCES', 'EBUSY', 'EPERM'].map((code) => [code, FILE_IN_USE])),
     ENOENT: `A file that the transcription needs was not found. ${REPAIR_AND_RETRY}`,
   };
 
@@ -160,6 +159,7 @@
     [/\bThis recording was made for /],
     [/^A model from an earlier start of AvaNevis /, JOB_SENTENCES.MODEL_JOB_STILL_RUNNING],
     [/^AvaNevis could not check whether a model from an earlier start is still running\. /, JOB_SENTENCES.MODEL_JOB_CHECK_FAILED],
+    [/^Only a part of this recording can be read, /],
     [/^Audio file was not found\.$/, 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     [/^Transcription request was not saved\.$/, JOB_SENTENCES.PENDING_MEETING_PERSIST_FAILED],
     [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.'],

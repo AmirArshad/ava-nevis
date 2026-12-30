@@ -1,0 +1,54 @@
+"""How much of a recording can be read, against what its file states. With the real FFmpeg."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+
+import pytest
+
+from transcription.readable_audio import measure, read_stated_seconds
+
+FFMPEG = shutil.which("ffmpeg")
+needs_ffmpeg = pytest.mark.skipif(FFMPEG is None, reason="needs ffmpeg")
+
+
+def _make(path, *codec, late=0):
+    subprocess.run([FFMPEG, "-nostdin", "-v", "error", *(["-itsoffset", str(late)] if late else []), "-f", "lavfi", "-i",
+                    "anoisesrc=d=30:a=0.3:r=48000", *codec, str(path)], check=True)
+    return path
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("name", "codec", "late"), [
+    ("a.wav", (), 0), ("a.flac", (), 0), ("a.m4a", (), 0), ("late.mka", ("-c:a", "flac"), 3), ("late.m4a", (), 3), ("a.aac", (), 0),
+])
+def test_a_whole_file_is_never_called_damaged(tmp_path, name, codec, late):
+    found = measure(str(_make(tmp_path / name, *codec, late=late)), FFMPEG)
+    assert not found["isPartlyReadable"], found
+    assert abs(found["readableSeconds"] - 30) < 0.1
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("name", ["a.flac", "a.m4a"])
+@pytest.mark.parametrize(("start", "end"), [(0.3, 0.6), (0.5, 0.97)])
+def test_a_missing_piece_counts_wherever_it_is(tmp_path, name, start, end):
+    path = _make(tmp_path / name)
+    data = bytearray(path.read_bytes())
+    first, last = int(len(data) * start), int(len(data) * end)
+    data[first:last] = bytes(last - first)
+    path.write_bytes(data)
+    found = measure(str(path), FFMPEG)
+    assert found["isPartlyReadable"] and abs(found["statedSeconds"] - 30) < 0.1, found
+
+
+@pytest.mark.parametrize(("report", "seconds"), [
+    ("  Duration: 01:02:03.50, start: 0.000000, bitrate: 1 kb/s\n  Stream #0:0: Audio: opus\n", 3723.5),
+    ("  Duration: 00:00:33.00, start: 3.000000, bitrate: 1 kb/s\n", 30.0),
+    ("  Duration: 00:00:30.00, bitrate: 1 kb/s\n  Stream #0:1: Video: mjpeg, 64x64 (attached pic)\n", 30.0),
+    ("  Duration: 00:00:30.00, start: 0.000000\n  Stream #0:0(und): Video: h264, 64x64\n", None),
+    ("[mp3] Estimating duration from bitrate, this may be inaccurate\n  Duration: 00:00:30.00, start: 0.0\n", None),
+    ("  Duration: N/A, start: 0.000000\n", None), ("", None),
+])
+def test_only_a_length_that_the_file_states_counts(report, seconds):
+    assert read_stated_seconds(report) == seconds

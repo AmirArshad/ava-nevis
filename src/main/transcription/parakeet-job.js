@@ -42,6 +42,7 @@ const {
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
 const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-speech');
+const { createPartialRecordingCheck } = require('./partial-recording');
 const { createSpeakerState, createSpeakerStep } = require('./speaker-step');
 
 function createParakeetJob(context) {
@@ -65,6 +66,7 @@ function createParakeetJob(context) {
   const {
     canFindSpeakers, describeSpeakerFailure, findSpeakers, resolveSpeakerStatus, saveSpeakerOutcome,
   } = createSpeakerStep(context);
+  const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
 
   function resolveParakeetBundledSitePackages(adapterId) {
     if (!isCpuParakeetAdapter(adapterId)) {
@@ -516,7 +518,7 @@ function createParakeetJob(context) {
   }
 
   async function runParakeetCompute(
-    { meetingId, epoch, jobRequest, audioFile, canRunGuided, parakeetJobState, speakerState },
+    { meetingId, epoch, jobRequest, meeting, audioFile, canRunGuided, parakeetJobState, speakerState },
     registerProcess,
     { signal } = {},
   ) {
@@ -533,6 +535,7 @@ function createParakeetJob(context) {
       options,
     );
 
+    await refuseToReplaceWithPart({ meeting, audioFile, registerProcess, throwIfInterrupted });
     const canSkipDirectProbe = !runParakeetProcessForJob;
     if (!canRunGuided) return runAttempt(null, { skipStandaloneProbe: canSkipDirectProbe });
 
@@ -659,7 +662,7 @@ function createParakeetJob(context) {
       meetingId,
       terminateProcess: terminateProcessBestEffort,
       action: (registerProcess, options) => runParakeetCompute(
-        { meetingId, epoch, jobRequest, audioFile, canRunGuided, parakeetJobState, speakerState },
+        { meetingId, epoch, jobRequest, meeting, audioFile, canRunGuided, parakeetJobState, speakerState },
         registerProcess,
         options,
       ),
