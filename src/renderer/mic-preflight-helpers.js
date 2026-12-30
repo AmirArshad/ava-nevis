@@ -23,6 +23,7 @@
   const DEFAULT_SAMPLE_INTERVAL_MS = 80;
   const DEFAULT_STARTUP_IGNORE_MS = 300;
   const DEFAULT_MAX_SESSION_MS = 15000;
+  const LIST_CHECK_MS = 1000;
 
   const METER_MIN_DB = -60;
   const METER_MAX_DB = -6;
@@ -194,6 +195,7 @@
   const MIC_PROBLEMS = Object.freeze({
     [MIC_PREFLIGHT_MATCH.MISSING]: (mic) => [`Not found · ${mic}`, `${mic} was not found. Connect it or choose another microphone.`],
     [MIC_PREFLIGHT_MATCH.SEVERAL]: (mic) => [`Several with this name · ${mic}`, `Several microphones are named ${mic}, so the test can’t tell which one you chose.`],
+    disconnected: (mic) => [`Disconnected · ${mic}`, `${mic} was disconnected during the test.`],
     unopened: (mic) => [`Couldn’t open · ${mic}`, `${mic} could not be opened. Try again or choose another microphone.`],
   });
 
@@ -329,6 +331,14 @@
     }
 
     return withoutTarget(MIC_PREFLIGHT_MATCH.MISSING);
+  }
+
+  /** Whether the microphone that `target` opened is no longer in a newer list. */
+  function hasTargetLeft(target, selection, browserAudioInputs) {
+    if (target.match === MIC_PREFLIGHT_MATCH.DEFAULT) {
+      return resolveMicPreflightTarget({ ...selection, browserAudioInputs }).match === MIC_PREFLIGHT_MATCH.MISSING;
+    }
+    return !browserAudioInputs.some((device) => device?.deviceId === target.matchedDeviceId);
   }
 
   function buildMicPreflightConstraints(options = {}) {
@@ -475,6 +485,8 @@
     let startedAt = 0;
     let deviceMatch = null;
     let testedDeviceName = '';
+    let hasLeft = null;
+    let nextListCheckAt = 0;
 
     function snapshot() {
       return {
@@ -571,8 +583,8 @@
       if (currentRunId !== runId) {
         return;
       }
-      const err = new Error('Microphone disconnected during test.');
-      const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
+      const err = micProblem('disconnected');
+      const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err, testedDeviceName });
       runId += 1;
       teardownResources();
       emit({
@@ -632,6 +644,15 @@
       return teardownPromise;
     }
 
+    /**
+     * PipeWire moves the stream of an unplugged microphone to the default one, and the track goes on under the old
+     * name without an event. Only a new list shows it.
+     */
+    async function checkStillListed(currentRunId) {
+      const inputs = await listInputs();
+      if (inputs && currentRunId === runId && hasLeft(inputs)) handleTrackEnded(currentRunId);
+    }
+
     function sampleAnalyser(currentRunId) {
       if (currentRunId !== runId || !analyserNode) {
         return;
@@ -640,6 +661,10 @@
       if (currentTrack && currentTrack.readyState === 'ended') {
         handleTrackEnded(currentRunId);
         return;
+      }
+      if (now() >= nextListCheckAt) {
+        nextListCheckAt = now() + LIST_CHECK_MS;
+        void checkStillListed(currentRunId);
       }
       const fftSize = Number(analyserNode.fftSize) > 0 ? Number(analyserNode.fftSize) : 256;
       let sampleLevel = 0;
@@ -788,21 +813,23 @@
       return { started: false, reason: 'error', error: err };
     }
 
-    /** The audio inputs that the browser lists now, or none when it cannot tell. */
+    /** The devices that the browser lists now, or `null` when it cannot tell. */
     async function listInputs() {
-      if (typeof enumerateDevices !== 'function') return [];
+      if (typeof enumerateDevices !== 'function') return null;
       try {
         const devices = await enumerateDevices();
-        return Array.isArray(devices) ? devices : [];
+        return Array.isArray(devices) ? devices : null;
       } catch (_err) {
-        return [];
+        return null;
       }
     }
 
     /** Publish the opened stream and graph as the running test and schedule the first sample. */
     function beginListening({
-      currentRunId, stream, openedTrack, openedMatch, nextTestedDeviceName, localCtx, localSource, localAnalyser,
+      currentRunId, stream, openedTrack, openedMatch, nextTestedDeviceName, nextHasLeft, localCtx, localSource, localAnalyser,
     }) {
+      hasLeft = nextHasLeft;
+      nextListCheckAt = 0;
       testedDeviceName = nextTestedDeviceName;
       deviceMatch = openedMatch;
       activeStream = stream;
@@ -888,7 +915,7 @@
       }
 
       const selection = { selectedMicId: trimmedSelectedId, selectedMicLabel, isSystemDefault: Boolean(isSystemDefault) };
-      const browserAudioInputs = await listInputs();
+      const browserAudioInputs = await listInputs() || [];
       if (currentRunId !== runId) {
         return { started: false, reason: 'cancelled' };
       }
@@ -916,7 +943,7 @@
 
       // The permission has brought the names. A default with a name can be another one now.
       if (!hadNames && selectedMicLabel) {
-        const namedInputs = await listInputs();
+        const namedInputs = await listInputs() || [];
         if (currentRunId !== runId) {
           stopStreamTracks(stream);
           return { started: false, reason: 'cancelled' };
@@ -992,6 +1019,7 @@
 
       return beginListening({
         currentRunId, stream, openedTrack, openedMatch, nextTestedDeviceName, localCtx, localSource, localAnalyser,
+        nextHasLeft: (inputs) => hasTargetLeft(target, selection, inputs),
       });
     }
 

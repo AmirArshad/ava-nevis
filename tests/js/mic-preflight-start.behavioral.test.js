@@ -248,3 +248,40 @@ test('stop() disconnects the audio graph and the track listener of a running tes
   await controller.stop();
   assert.deepEqual(released, ['ended', 'source', 'analyser']);
 });
+
+test('a microphone that leaves the list during the test ends it, though its track goes on', async () => {
+  const USB = NAMED[1];
+  const list = (name) => [{ kind: 'audioinput', deviceId: 'default', label: `Default - ${name}` }, { kind: 'audioinput', deviceId: 'cam-1', label: 'Webcam' }];
+  const failing = () => { throw new Error('no list'); };
+  for (const [title, selection, before, after, ends] of [
+    ['a chosen one', USB_MIC, NAMED, NAMED.slice(0, 1), true],
+    ['the last one', USB_MIC, NAMED, [], true],
+    ['the default', { ...USB_MIC, isSystemDefault: true }, [...list('USB Mic'), USB], list('Webcam'), true],
+    ['the default is another one now', { ...USB_MIC, isSystemDefault: true }, [...list('USB Mic'), USB], [...list('Webcam'), USB], false],
+    ['a list that cannot be read', USB_MIC, NAMED, failing, false],
+    ['one more of that name', USB_MIC, NAMED, [...NAMED, { ...USB, deviceId: 'usb-2' }], false],
+  ]) {
+    let time = 0;
+    let inputs = before;
+    const timers = [];
+    const { calls, controller } = harness({
+      enumerate: [async () => (typeof inputs === 'function' ? inputs() : inputs)], streams: [{ label: 'USB Mic' }],
+      now: () => time, setTimer: (run) => timers.push(run),
+      context: { createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData: (buffer) => buffer.fill(0.3) }) },
+    });
+    const sampleUntil = async (end) => { for (; time < end; time += 80) { timers.pop()?.(); await settle(); } };
+    await controller.start(selection);
+    await sampleUntil(2000);
+    assert.equal(controller.getState().state, 'detected', title);
+    inputs = after;
+    await sampleUntil(3200);
+    const { state, active, message, detailMessage } = controller.getState();
+    if (ends) {
+      assert.deepEqual([state, active, message, detailMessage],
+        ['error', false, 'Disconnected · USB Mic', 'USB Mic was disconnected during the test.'], title);
+      assert.ok(calls.includes('stop stream1') && calls.includes('close context'), title);
+    } else {
+      assert.deepEqual([state, active], ['detected', true], title);
+    }
+  }
+});
