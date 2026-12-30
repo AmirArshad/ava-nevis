@@ -170,17 +170,23 @@ function storeUntickedModelUpdates(plan) {
 
 // ---- What a press does ----
 
+const listTickedKeys = (plan) => [...plan.rows, ...plan.removals].filter((item) => item.checked).map((item) => item.key).join();
+
 async function startModelUpdate() {
   if (modelUpdateWindow.isStarting || isModelUpdateRunning()) return;
+  const { overlay } = modelUpdateWindow;
+  const pressed = listTickedKeys(planModelUpdateNow());
   modelUpdateWindow.isStarting = true;
   try {
     const space = await window.electronAPI.getFreeDiskSpace().catch(() => null);
     const plan = planModelUpdateNow();
+    // The window was closed, also when it is open again, or lists something else now: that needs a new press.
+    if (modelUpdateWindow.overlay !== overlay || listTickedKeys(plan) !== pressed) return;
     const rows = plan.rows.filter((row) => row.checked);
     const { neededBytes } = window.modelUpdateHelpers.countUpdate(rows);
     modelUpdateWindow.availableBytes = space?.availableBytes ?? -1;
     modelUpdateWindow.shortage = window.onboardingDownloadsHelpers.describeShortage(neededBytes, modelUpdateWindow.availableBytes);
-    if (modelUpdateWindow.shortage || !modelUpdateWindow.overlay) return;
+    if (modelUpdateWindow.shortage) return;
     storeUntickedModelUpdates(plan);
     // Until all is done a start after a crash opens the window again.
     saveSettings({ modelUpdateReview: 'waiting' });

@@ -109,4 +109,9 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     assert.deepEqual([later, back], ['A model needs attention. | Review updates', '']);
     assert.deepEqual(keys(opened), ['parakeet:cuda-1'], 'the window reads the other version again when it opens');
   });
+
+  await t.test('a press counts only for the window and the ticks it was made with', () => {
+    const { reopened, unticked } = result.pressBeforeReopening;
+    assert.deepEqual([reopened.open, reopened.calls, unticked.open, unticked.calls], [true, [], true, []]);
+  });
 });

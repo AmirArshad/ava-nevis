@@ -195,5 +195,31 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await wait(300);
       return { later, back, opened: await look() };
     },
+    async pressBeforeReopening() {
+      const seen = {};
+      const begin = async () => {
+        await start(persian({ broken: ['speakers'] }));
+        await opened();
+        await tick(`better:${TINY}`);
+        await js(`window.electronAPI.fake.live.holdSpace = true`);
+        await press('start');
+      };
+      const answer = async () => {
+        await js(`window.electronAPI.fake.live.holdSpace = false`);
+        await release();
+        await wait(300);
+        return look();
+      };
+      await begin();
+      // The first read of the free space is held too, and it is the one of the press that is let go.
+      await js(`window.electronAPI.fake.live.holdSpace = false`);
+      await press('Later');
+      await js(`openModelUpdateWindow()`);
+      seen.reopened = await answer();
+      await begin();
+      await tick('speakers');
+      seen.unticked = await answer();
+      return seen;
+    },
   };
 };
