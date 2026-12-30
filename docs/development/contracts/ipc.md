@@ -266,8 +266,13 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   chosen. `keptAuto` (`'parakeet'` or `'qwen3-asr'`) keeps the Auto-detect of an earlier
   version and ends with the first change of languages, usual one or model. A value that is
   damaged or not offered in this build is ignored and stays stored.
-- **The start of a recording:** `keptAuto`; else Auto-detect when Parakeet v3 takes every
-  chosen language; else the usual language.
+- **The start of a recording:** `transcriptionLanguage` holds what every new recording starts
+  on: `keptAuto`, or a fixed language from an earlier version, or the choice in Settings;
+  else Auto-detect when Parakeet v3 takes every chosen language, else the usual language.
+  A language picked on Record is no setting. It counts for the recording that is made or
+  comes next, survives a reload of the window and not a restart, and Record shows the start
+  again once that recording is saved or discarded. The import window starts on it too. The
+  request is fixed when the recording starts.
 - **From an earlier version:** `convertEarlierChoices` runs once, after the first fill of
   `recordingLanguages`, as one write. The earlier engine stays for every chosen language it
   knows, and a new recording asks for exactly what it asked for before. "Converted" means
