@@ -11,7 +11,7 @@
   }
 
   root.transcriptionRetryHelpers = factory(root.transcriptionEngineHelpers, root.languageChoiceHelpers, root.languageModelHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionRetryHelpers(engineHelpers, languageChoices, { findTinyAsrLanguage, getLanguageName, getModelName, getRecommendedModel }) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionRetryHelpers(engineHelpers, languageChoices, { findTinyAsrLanguage, getLanguageName, getModelEngine, getModelName, getRecommendedModel }) {
   const {
     ENGINE_PARAKEET,
     ENGINE_QWEN3_ASR,
@@ -309,6 +309,32 @@
     };
   }
 
+  /**
+   * What main gets for a language and a model that the person chose for this recording: `{ selection, note }`. The device is
+   * the one in Settings. A move from the graphics card to the processor is allowed, and `note` says it before the start.
+   */
+  function describeNewChoice(meeting, context, { modelId, language }) {
+    const engine = getModelEngine(modelId);
+    const isQwen = engine === ENGINE_QWEN3_ASR;
+    const request = getSavedRequest(meeting);
+    const terms = request?.contextTerms;
+    const selection = {
+      ...snapshotTranscriptionSelection(context.preferences || {}, { engine, modelId, language }),
+      ...(isQwen && terms ? { contextTerms: terms } : {}),
+    };
+    const [adapterDevice = ''] = lower(selection.adapterId).match(/cpu|cuda|metal/) || [];
+    const device = selection.device || adapterDevice || (isQwen ? context.qwenStatus : context.parakeetStatus)?.device;
+    // TinyASR only has the processor, so choosing it says so already.
+    const movesToCpu = engine !== ENGINE_TINYASR && savedRequestRunsOnGpu(request) && lower(device) === 'cpu';
+    return {
+      selection: movesToCpu ? { ...selection, allowCpu: true } : selection,
+      note: [
+        movesToCpu ? 'Runs on your processor (CPU) instead of the graphics card (GPU) this recording was saved for.' : '',
+        terms && !isQwen ? 'Custom vocabulary saved with this recording won’t be used.' : '',
+      ].filter(Boolean).join(' '),
+    };
+  }
+
   /** The engines that a Retry can use, the preferred one first. Empty for a language that this build does not have. */
   function listCandidates(meeting, context) {
     const saved = describeSavedCandidate(meeting, context);
@@ -557,6 +583,7 @@
     addsProcessorNote,
     canStillBeTranscribed,
     describeChosenEngineStatus,
+    describeNewChoice,
     describeReplacementQuestion,
     describeRetryEngine,
     describeRetryRun,
