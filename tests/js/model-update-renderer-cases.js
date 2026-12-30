@@ -122,5 +122,12 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       seen.retried = await look();
       return seen;
     },
+    async vocabulary() {
+      await start(persian({ settings: old(BIG, { qwen3Asr: { modelId: BIG, contextTerms: 'metformin, HbA1c' } }) }));
+      await opened();
+      const first = await look();
+      await tick(`better:${TINY}`);
+      return [first, await look()];
+    },
   };
 };

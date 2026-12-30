@@ -94,6 +94,13 @@
     return start(before) === start(after) ? '' : `Auto-detect ends. ${pageHelpers.describeStart(after, context)}`;
   }
 
+  /** Qwen3-ASR alone takes a vocabulary. The words stay stored, but new recordings of these languages do not use them. */
+  function describeVocabularyNote(settings, { modelId, from }) {
+    const isQwen = (id) => models.getModelEngine(id) === models.ENGINE_QWEN3_ASR;
+    const isLeft = String(settings?.qwen3Asr?.contextTerms || '').trim() && from.some(isQwen) && !isQwen(modelId);
+    return isLeft ? `Your custom vocabulary is not used with ${pageHelpers.getShortModelName(modelId)}.` : '';
+  }
+
   /** The declined better models to store, or null. An unticked Repair is offered again, so it is not stored. */
   function declineRows(settings, rows) {
     const declined = rows.filter((row) => row.kind === 'better' && !row.checked);
@@ -146,7 +153,7 @@
         ...item, key, kind: 'better', engine: row.engine, name: getModelName(item.modelId), checked, state: row.state, ready: row.ready,
         operation: row.state === 'needs-repair' ? 'repair' : 'install',
         reason: `Use ${pageHelpers.getShortModelName(item.modelId)} for ${listNames(item.languages)} instead of ${old}.`,
-        startNote: describeStartNote(after, next, context),
+        startNote: describeStartNote(after, next, context), vocabularyNote: checked ? describeVocabularyNote(settings, item) : '',
         result: checked ? '' : `Keep ${old} for ${listNames(item.languages)}.`,
         sizeBytes: row.ready ? 0 : row.sizeBytes, requiredFreeBytes: row.requiredFreeBytes, facts: getFacts(item.modelId), canRemove: false,
       });

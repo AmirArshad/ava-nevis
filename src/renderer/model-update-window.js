@@ -328,7 +328,7 @@ function createModelUpdateItem(item, { result = null, isLocked, isRemoval = fals
   head.append(createLanguageElement('span', 'setup-model-name', item.name), createLanguageElement('span', 'setup-model-size', size));
   const words = createLanguageElement('span', 'model-update-words');
   words.append(head, createLanguageElement('span', 'setup-model-reason', isRemoval ? item.note : item.reason));
-  if (item.startNote) words.append(createLanguageElement('span', 'model-update-note', item.startNote));
+  for (const note of [item.startNote, item.vocabularyNote].filter(Boolean)) words.append(createLanguageElement('span', 'model-update-note', note));
   label.append(createModelUpdateCheck(item, isLocked || item.locked === true), words);
   element.append(label);
 
@@ -385,7 +385,7 @@ function describeModelUpdateWindow() {
       state: run.isRunning ? 'running' : 'failed',
       title: run.isRunning ? 'Update your models' : failedTitle,
       intro: run.isRunning || !current ? 'Your recordings stay on this device.' : `Your current model still works for ${names}.`,
-      rows: run.rows.map((row) => ({ ...row, startNote: '' })), results: run.results, removals: run.isRunning ? run.shownRemovals : plan.removals, kept: run.kept,
+      rows: run.rows.map((row) => ({ ...row, startNote: '', vocabularyNote: '' })), results: run.results, removals: run.isRunning ? run.shownRemovals : plan.removals, kept: run.kept,
       ...helpers.countUpdate(open), totalLabel: 'Remaining download',
       message: run.isRunning ? '' : [run.rows.length > failed.length ? 'All other selected updates finished.' : '', `Retry ${failed.length > 1 ? 'them' : failed[0].name} to finish.`].filter(Boolean).join(' '),
       buttons: run.isRunning

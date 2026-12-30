@@ -77,4 +77,9 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     assert.match(alone.body, /Qwen3-ASR 1\.7B was kept\. Your settings could not be saved\. Try again\./);
     assert.deepEqual([retried.installed, retried.title], [[TINY], 'Updates complete']);
   });
+
+  await t.test('the row says that the vocabulary of Qwen3-ASR is not used any more', () => {
+    const [first, unticked] = result.vocabulary.map((view) => wordsOf(view, `better:${TINY}`).includes('Your custom vocabulary is not used with TinyASR.'));
+    assert.deepEqual([first, unticked], [true, false]);
+  });
 });

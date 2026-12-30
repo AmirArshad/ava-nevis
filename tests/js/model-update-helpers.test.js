@@ -54,6 +54,14 @@ test('the row that ends Auto-detect says so', () => {
   assert.equal(updates.changeToBetter(german, row, direct, []).transcriptionLanguage, 'de');
 });
 
+test('a row that leaves Qwen3-ASR says that its vocabulary is not used, when there is one', () => {
+  const noteOf = (contextTerms, unticked = new Set()) => plan(oldPersian(BIG, { qwen3Asr: { modelId: BIG, contextTerms } }), {}, { unticked }).rows[0].vocabularyNote;
+  assert.equal(noteOf('metformin, HbA1c'), 'Your custom vocabulary is not used with TinyASR.');
+  assert.deepEqual([noteOf(''), noteOf(' '), noteOf('metformin', new Set(['better:tinyasr-fa']))], ['', '', '']);
+  const smaller = { recordingLanguages: ['zh'], usualLanguage: 'zh', languageModels: { zh: BIG }, qwen3Asr: { modelId: SMALL, contextTerms: 'metformin' } };
+  assert.deepEqual(plan(smaller).rows.map((row) => [row.modelId, row.vocabularyNote]), [[SMALL, '']], 'both sizes take it');
+});
+
 test('an unticked better model keeps the old one, and is not offered again until the recommendation changes', () => {
   const settings = oldPersian();
   const { rows, removals } = plan(settings, { [BIG]: 'installed' }, { unticked: new Set(['better:tinyasr-fa']) });
