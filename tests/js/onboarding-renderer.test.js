@@ -53,6 +53,9 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   assert.deepEqual(result.nvidia.step.runsOn, ['Runs on: NVIDIA card']);
   assert.deepEqual(result.nvidia.setups.map((item) => item.adapterId), ['cuda-1'], 'never the processor where the card was chosen');
 
+  assert.deepEqual([result.oldDriver.step.cardCheck, result.oldDriver.step.runsOn], [true, []]);
+  assert.match(result.oldDriver.box, /driver 580\.65\.06 or newer/);
+
   assert.deepEqual(result.mandarinDirect.models, ['Qwen3-ASR 0.6B, Download needed']);
   assert.deepEqual(result.mandarinStore.models, ['TinyASR Chinese, Download needed']);
   assert.deepEqual([result.mac.runsOn, result.mac.cardCheck], [[], false]);

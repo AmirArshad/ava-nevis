@@ -194,6 +194,7 @@
     delete cleaned.onboardingCompleted;
     delete cleaned.onboardingVersion;
     delete cleaned.onboardingOpenStep;
+    delete cleaned.onboardingDownloadStarted;
     delete cleaned.recordingReminderSeen;
     delete cleaned.savedFileGoneTold;
     return {

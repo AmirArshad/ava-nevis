@@ -162,6 +162,16 @@ app.whenReady().then(async () => {
     await wait(400);
     result.nvidia.setups = await setups();
 
+    // A driver that is too old: the check of the card says so, and the processor is what downloads.
+    await start({ gpu: true, driver: '550.00' });
+    await opened();
+    await until(`document.querySelector('#onboarding-language-list input[value="en"]')?.checked`);
+    await onwards();
+    await wait(300);
+    result.oldDriver = { step: await step(), box: await text('onboarding-cuda-box') };
+    await js(`document.getElementById('onboarding-cuda-box').scrollIntoView()`);
+    await picture('2-downloads-old-driver');
+
     // Mandarin: Qwen3-ASR in the Direct build, TinyASR in the Store build.
     for (const [name, isStore] of [['mandarinDirect', false], ['mandarinStore', true]]) {
       await start({ isStore, systemLanguages: ['zh-CN'] });
