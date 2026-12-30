@@ -16,9 +16,10 @@ function huggingFaceFileUrl(repository, revision, filePath) {
   return `${HUGGING_FACE_ORIGIN}/${repository}/resolve/${revision}/${encoded}`;
 }
 
+/** Our copy of a pinned repository, or null. One that is not published yet has no revision and is not asked. */
 function getModelMirror(repository, revision) {
   return MODEL_MIRRORS.find((item) => item.upstreamRepository === repository
-    && item.upstreamRevision === revision) || null;
+    && item.upstreamRevision === revision && item.revision) || null;
 }
 
 /** Download addresses for one pinned file, in the order to try them. */

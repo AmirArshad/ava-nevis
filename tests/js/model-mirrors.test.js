@@ -23,9 +23,15 @@ function failingFirst(error) {
 }
 
 test('every mirror pins full commits in the avanevis organisation', () => {
-  assert.equal(MODEL_MIRRORS.length, 6);
+  assert.equal(MODEL_MIRRORS.length, 7);
   for (const mirror of MODEL_MIRRORS) {
     assert.match(mirror.repository, /^avanevis\/[\w.-]+$/);
+    if (mirror.revision === null) {
+      // Not published yet: only the original is asked.
+      assert.deepEqual(modelFileUrls(mirror.upstreamRepository, mirror.upstreamRevision, 'x').map((url) => new URL(url).pathname),
+        [`/${mirror.upstreamRepository}/resolve/${mirror.upstreamRevision}/x`]);
+      continue;
+    }
     assert.match(mirror.revision, /^[0-9a-f]{40}$/);
     assert.match(mirror.upstreamRevision, /^[0-9a-f]{40}$/);
     const urls = modelFileUrls(mirror.upstreamRepository, mirror.upstreamRevision, 'a b/c.bin');

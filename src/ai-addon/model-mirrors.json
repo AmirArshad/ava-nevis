@@ -36,6 +36,13 @@
       "upstreamRevision": "4ce923c5130a538937b4e692d97f80e92414aea7",
       "repository": "avanevis/qwen3-asr-1.7b-gguf",
       "revision": "e916c46dd91775f0c3184b956f387a870484eb0a"
+    },
+    {
+      "upstreamRepository": "TelegramMessenger/TinyASR",
+      "upstreamRevision": "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239",
+      "repository": "avanevis/tinyasr",
+      "revision": null,
+      "tag": "avanevis-r1"
     }
   ]
 }

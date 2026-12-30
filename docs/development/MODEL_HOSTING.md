@@ -10,6 +10,7 @@ AvaNevis keeps its own unmodified copies of the speech models it downloads, unde
 | [`avanevis/speakrs-models`](https://huggingface.co/avanevis/speakrs-models) | `avencera/speakrs-models` | Speaker Identification |
 | [`avanevis/qwen3-asr-0.6b-gguf`](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf) | `cstr/qwen3-asr-0.6b-GGUF` | Qwen3-ASR 0.6B (`Q8_0` GGUF, `avanevis-r2`) on Windows, macOS, and Linux |
 | [`avanevis/qwen3-asr-1.7b-gguf`](https://huggingface.co/avanevis/qwen3-asr-1.7b-gguf) | `cstr/qwen3-asr-1.7b-GGUF` | Qwen3-ASR 1.7B (`Q4_K` GGUF) on Windows, macOS, and Linux |
+| [`avanevis/tinyasr`](https://huggingface.co/avanevis/tinyasr) | `TelegramMessenger/TinyASR` | TinyASR on Windows, macOS and Linux: 38 speech models, the speech detector and the language detector, as gzip like the original (`avanevis-r1`) |
 | [`avanevis/parakeet-tdt-0.6b-v3-coreml`](https://huggingface.co/avanevis/parakeet-tdt-0.6b-v3-coreml) | `FluidInference/parakeet-tdt-0.6b-v3-coreml` | Parakeet, used by the iPhone and iPad app (Core ML, `int8-v2`, `avanevis-r1`). The desktop app does not download it |
 
 Four more copies belong to the iPhone and iPad app only, published on `2026-12-30`: [`nemotron-3-diarization-coreml`](https://huggingface.co/avanevis/nemotron-3-diarization-coreml), [`speaker-diarization-coreml`](https://huggingface.co/avanevis/speaker-diarization-coreml), [`gemma-4-e4b-it-gguf`](https://huggingface.co/avanevis/gemma-4-e4b-it-gguf) and [`ternary-bonsai-2-9b-gguf`](https://huggingface.co/avanevis/ternary-bonsai-2-9b-gguf).
@@ -29,10 +30,10 @@ The four other copies of that app follow the same rules. Each has its own list, 
 
 ## How the app uses them
 
-- `src/ai-addon/model-mirrors.json` maps each original repository and commit to our repository and commit. Both are pinned to full commits.
+- `src/ai-addon/model-mirrors.json` maps each original repository and commit to our repository and commit. Both are pinned to full commits. An entry whose `revision` is `null` is not published yet: the app then asks only the original. `tag` beside an entry replaces the common one.
 - The app downloads from our copy first. It uses the original only when ours answers HTTP 401, 403, 404, 410 or 5xx, or cannot be reached (a refused connection, an unknown host, no answer before the response starts). A cancel, a broken transfer, a TLS failure, a full disk or a wrong size or checksum stops the download instead. Within one set-up, a copy that could not be reached is asked last for the files that are left; the next set-up asks it first again. The exact rule is in the local AI contract, under "Speech model downloads".
 - Both copies are on the same host today, so the second source helps against a missing or blocked repository now, and against an unreachable host only once one of the copies moves.
-- File lists, sizes and SHA-256 values stay in `build/parakeet/*.lock.json`, `build/qwen3-asr/*.lock.json` and `src/ai-addon/speakrs-model-files.json`. Both sources must match them.
+- File lists, sizes and SHA-256 values stay in `build/parakeet/*.lock.json`, `build/qwen3-asr/*.lock.json`, `build/tinyasr/tinyasr-models.lock.json` and `src/ai-addon/speakrs-model-files.json`. Both sources must match them.
 - The original repository and commit stay the model's identity in folder names and saved recordings. Changing where a file is hosted never makes anyone download it again.
 
 ## Rules for the published copies

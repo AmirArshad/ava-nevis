@@ -25,6 +25,7 @@ CARDS = ROOT / "scripts" / "model-mirrors"
 SPEAKRS_LEGAL = ROOT / "legal" / "speakrs-model-pack"
 CC_BY = SPEAKRS_LEGAL / "LICENSES" / "CC-BY-4.0.txt"
 APACHE_2 = SPEAKRS_LEGAL / "LICENSES" / "Apache-2.0.txt"
+TINYASR_LEGAL = ROOT / "legal" / "tinyasr"
 HUB = "https://huggingface.co"
 
 
@@ -61,6 +62,11 @@ def pinned_files(repository: str, revision: str) -> list[dict]:
         pins = json.loads((ROOT / "src" / "ai-addon" / "speakrs-model-files.json").read_text("utf-8"))
         for entry in pins["cudaPins"] + pins["coremlPins"]:
             add(entry)
+    tinyasr = json.loads((ROOT / "build" / "tinyasr" / "tinyasr-models.lock.json").read_text("utf-8"))
+    if (tinyasr["repository"], tinyasr["revision"]) == (repository, revision):
+        # Published as the makers publish them, so the pins of the gzip files count.
+        for item in [tinyasr["voiceActivity"], tinyasr["languageDetector"], *(model["file"] for model in tinyasr["models"])]:
+            add(item["packed"])
     if not found:
         raise SystemExit(f"No pinned files use {repository}@{revision}")
     return [found[name] for name in sorted(found)]
@@ -72,6 +78,10 @@ def notices(name: str) -> dict[str, Path]:
         return {item: SPEAKRS_LEGAL / item for item in wanted}
     if name == "silero-vad-onnx":
         return {"LICENSE": CARDS / "silero-vad-LICENSE.txt"}
+    if name == "tinyasr":
+        return {"LICENSE": TINYASR_LEGAL / "TinyASR-LICENSE.txt",
+                "LICENSES/silero-vad-MIT.txt": TINYASR_LEGAL / "silero-vad-LICENSE.txt",
+                "LICENSES/whisper-MIT.txt": TINYASR_LEGAL / "whisper-LICENSE.txt"}
     if name.startswith("qwen3-asr-"):
         return {"LICENSE": APACHE_2}
     return {"LICENSE": CC_BY}
@@ -164,6 +174,8 @@ def main() -> int:
         parser.error(f"unknown repository: {args.only}")
     if args.verify:
         for mirror in mirrors:
+            if not mirror["revision"]:
+                raise SystemExit(f"{mirror['repository']} is not published yet: it has no revision")
             files = pinned_files(mirror["upstreamRepository"], mirror["upstreamRevision"])
             # A new folder each time: `fetch` keeps a file that is already there, and then nothing
             # would ask whether the published copy still exists.
@@ -189,7 +201,7 @@ def main() -> int:
             local.read_bytes()
         print(f"Checked {mirror['upstreamRepository']}: {len(files)} files, {size:.2f} GB", flush=True)
         if api:
-            mirror["revision"] = upload(api, mirror, files, source, config["tag"])
+            mirror["revision"] = upload(api, mirror, files, source, mirror.get("tag", config["tag"]))
             MIRRORS.write_text(json.dumps(config, indent=2) + "\n", "utf-8", newline="\n")
             print(f"Published {mirror['repository']}@{mirror['revision']}", flush=True)
     if not api:
