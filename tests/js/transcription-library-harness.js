@@ -93,4 +93,4 @@ async function until(condition) {
   }
 }
 
-module.exports = { openLibrary, startRetry, until, skip, TEXT };
+module.exports = { openLibrary, startRetry, until, pythonExe, skip, TEXT };

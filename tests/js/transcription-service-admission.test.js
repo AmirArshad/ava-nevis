@@ -385,7 +385,7 @@ test('cancel queued B persists durable failed and quit/head neither spawns nor o
       if (argList.includes('update-transcription')) {
         const statusIdx = argList.indexOf('--status');
         statusUpdates.push({
-          meetingId: argList[argList.indexOf('update-transcription') + 1],
+          meetingId: argList[argList.indexOf('--') + 1],
           status: statusIdx >= 0 ? argList[statusIdx + 1] : null,
         });
       }
@@ -3285,7 +3285,7 @@ test('Retry asks Python what would be lost with the lookup it already makes', as
   const reply = await registerHandlers(harness)['retry-transcription']({}, { meetingId: TRANSCRIBED_MEETING.id });
   assert.equal(reply.code, 'REPLACEMENT_NOT_CONFIRMED');
   assert.equal(spawned.length, 1);
-  assert.deepEqual(spawned[0].slice(-3), ['get', TRANSCRIBED_MEETING.id, '--with-replacement']);
+  assert.deepEqual(spawned[0].slice(-4), ['get', '--with-replacement', '--', TRANSCRIBED_MEETING.id]);
 });
 
 test('a waiting recording with speaker names or edited text waits for the user at every start and blocks nothing', async () => {

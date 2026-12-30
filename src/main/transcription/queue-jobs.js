@@ -345,8 +345,8 @@ function createQueueJobs(context) {
       let python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
         '--recordings-dir', recordingsDir,
         'get',
-        meetingId,
         ...(withReplacement ? ['--with-replacement'] : []),
+        '--', meetingId,
       ]), { cwd: pythonConfig.backendPath });
       if (typeof registerProcess === 'function') {
         python = registerProcess(python);
@@ -416,14 +416,13 @@ function createQueueJobs(context) {
     const args = [
       '--recordings-dir', recordingsDir,
       'update-transcription',
-      meetingId,
       '--status', status,
     ];
     if (language) {
-      args.push('--language', String(language));
+      args.push(`--language=${language}`);
     }
     if (model) {
-      args.push('--model', String(model));
+      args.push(`--model=${model}`);
     }
     if (duration !== undefined && duration !== null) {
       args.push('--duration', String(duration || 0));
@@ -437,8 +436,9 @@ function createQueueJobs(context) {
     if (clearError) {
       args.push('--clear-error');
     } else if (transcriptionError) {
-      args.push('--error', sanitizeTranscriptionError(transcriptionError));
+      args.push(`--error=${sanitizeTranscriptionError(transcriptionError)}`);
     }
+    args.push('--', meetingId);
 
     await waitForLibraryCommands();
     return new Promise((resolve, reject) => {

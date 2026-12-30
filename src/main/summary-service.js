@@ -248,7 +248,7 @@ function createSummaryService(deps) {
     await waitForLibraryCommands();
     return new Promise((resolve) => {
       const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
-        '--recordings-dir', path.join(app.getPath('userData'), 'recordings'), 'get', meetingId,
+        '--recordings-dir', path.join(app.getPath('userData'), 'recordings'), 'get', '--', meetingId,
       ]), { cwd: pythonConfig.backendPath });
       const answer = collectPythonProcessOutput(python, { jsonResult: true });
       python.on('error', () => resolve(undefined));
@@ -403,8 +403,7 @@ function createSummaryService(deps) {
           const recordingsDir = path.join(app.getPath('userData'), 'recordings');
           const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
             '--recordings-dir', recordingsDir,
-            'get',
-            normalizedMeetingId,
+            'get', '--', normalizedMeetingId,
           ]), { cwd: pythonConfig.backendPath });
           activeSummaryGeneration.process = python;
           const preflightOutput = collectPythonProcessOutput(python, { jsonResult: true });
@@ -1067,8 +1066,8 @@ function createSummaryService(deps) {
               const pythonUpdate = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
                 '--recordings-dir', recordingsDir,
                 'update-ai',
-                normalizedMeetingId,
                 '--summary-json', JSON.stringify(summaryMetadata),
+                '--', normalizedMeetingId,
               ]), { cwd: pythonConfig.backendPath });
               if (activeSummaryGeneration && activeSummaryGeneration.controller === controller) {
                 activeSummaryGeneration.process = pythonUpdate;

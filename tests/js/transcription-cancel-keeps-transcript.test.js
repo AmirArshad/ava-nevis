@@ -53,3 +53,17 @@ test('a cancel of a waiting new transcription that no job runs keeps the earlier
   assert.deepEqual([reply.success, reply.cancelled, reply.durableOnly], [true, true, true]);
   assertKept(h, before);
 });
+
+test('a recording whose ID begins with a dash is found and cancelled like any other', { skip }, async (t) => {
+  const id = '--clear-error';
+  const h = await openLibrary(t, { ids: [id] });
+  const reply = await h.handlers['retry-transcription']({}, { meetingId: id });
+  assert.equal(reply.code, 'REPLACEMENT_NOT_CONFIRMED', 'the recording was found');
+  const resolved = resolveTranscriptionRequest({ engine: 'parakeet', language: 'en' },
+    { platform: process.platform, arch: process.arch, osRelease: '24.0.0' });
+  await h.manage('stage-transcription-request', '--request-json',
+    JSON.stringify({ ...resolved.request, attemptId: '00000000-0000-4000-8000-000000000002' }), '--', id);
+  const cancelled = await h.handlers['cancel-pending-transcription']({}, { meetingId: id });
+  assert.equal(cancelled.success, true);
+  assert.deepEqual([h.row().transcriptionStatus, h.row().transcriptionError], ['failed', 'Cancelled by user']);
+});

@@ -97,7 +97,6 @@ function registerMeetingIpc(ipcMain, context) {
     const args = [
       '--recordings-dir', recordingsDir,
       'update',
-      String(meetingId),
     ];
     if (typeof updates.title === 'string') {
       args.push(`--title=${updates.title}`);
@@ -133,6 +132,8 @@ function registerMeetingIpc(ipcMain, context) {
         args.push(`--expected-transcription-attempt-id=${expectedAttempt}`);
       }
     }
+    // After `--` even an ID that begins with a dash is no option.
+    args.push('--', String(meetingId));
 
     return enqueueMeetingUpdate(meetingId, () => trackMutation(() => afterLibraryCommands(() => new Promise((resolve, reject) => {
       const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', args), {

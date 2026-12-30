@@ -7,12 +7,14 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const { createHash } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
 
 const { confirmedHash, confirmedOptions, createHarness, createProcess } = require('./summary-service-harness');
 const { makeTempDir } = require('./temp-dir');
 const { createSummaryService } = require('../../src/main/summary-service');
 const { createAiAddonCancelErrorStandalone } = require('../../src/main/ai-addon-ipc');
 const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon-setup');
+const { pythonExe, skip: noPython } = require('./transcription-library-harness');
 
 test('generate-summary stays fail-closed before spawning preflight when the feature is unsupported', async () => {
   const { handlers, getSpawnedArgs } = createHarness({
@@ -288,6 +290,19 @@ function createWaitingHarness(waitAt) {
   const harness = createHarness({ waitForLibraryCommands: async () => { waits += 1; if (waits === waitAt) await copying; } });
   return { ...harness, end, isWaiting: () => waits === waitAt, count: (command) => harness.getSpawnedArgs().filter((args) => args.includes(command)).length };
 }
+
+test('a summary asks the real Python for a recording whose ID begins with a dash, and saves to it', { skip: noPython }, async () => {
+  const id = '--clear-summary';
+  // After a save that fails, the library is asked once more what it holds.
+  const { handlers, getSpawnedArgs } = createHarness({ onUpdate: (proc) => proc.emit('close', 1) });
+  await assert.rejects(handlers['generate-summary']({ sender: {} }, { ...confirmedOptions, meetingId: id }));
+  const calls = getSpawnedArgs().filter((args) => args.includes('meeting_manager'));
+  assert.deepEqual(calls.map((args) => args.find((arg) => ['get', 'update-ai'].includes(arg))), ['get', 'update-ai', 'get']);
+  for (const args of calls) {
+    const run = spawnSync(pythonExe, args, { cwd: path.join(__dirname, '../../backend'), encoding: 'utf8' });
+    assert.equal(run.stderr.trim(), `Meeting not found: ${id}`);
+  }
+});
 
 test('a summary waits for a delete that copies between two disks before it reads the recording', async () => {
   const { handlers, end, isWaiting, count } = createWaitingHarness(1);

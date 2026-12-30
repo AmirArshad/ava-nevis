@@ -375,7 +375,7 @@ test('update-meeting preserves leading-dash titles and serializes concurrent ren
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(processes.length, 1, 'second rename must wait for the first subprocess');
 
-  assert.deepEqual(processes[0].args.slice(-3), ['update', 'meeting', '--title=-Standup']);
+  assert.deepEqual(processes[0].args.slice(-3), ['--title=-Standup', '--', 'meeting']);
   processes[0].stdout.emit('data', Buffer.from('{"id":"meeting","title":"-Standup"}'));
   processes[0].emit('close', 0);
   assert.deepEqual(await first, { id: 'meeting', title: '-Standup' });
@@ -428,6 +428,7 @@ test('getMeeting spawns --recordings-dir ... get <id> and surfaces errors', asyn
     '--recordings-dir',
     path.join('/tmp/avanevis-test', 'recordings'),
     'get',
+    '--',
     'meeting-42',
   ]);
   spawned[0].proc.stdout.emit('data', Buffer.from('{"id":"meeting-42","captionsAvailable":true}'));
@@ -583,10 +584,10 @@ test('addMeetingToHistory and update-meeting validate and forward --tag / --clea
   assert.equal(spawnedArgs[3].includes('--clear-tag'), true);
 
   await handlers['update-meeting']({}, { meetingId: 'meeting-1', updates: { tag: '   ' } });
-  assert.deepEqual(spawnedArgs[4].slice(-2), ['meeting-1', '--clear-tag']);
+  assert.deepEqual(spawnedArgs[4].slice(3), ['update', '--clear-tag', '--', 'meeting-1']);
 
   await handlers['update-meeting']({}, { meetingId: 'meeting-1', updates: { title: 'Renamed', tag: undefined } });
-  assert.deepEqual(spawnedArgs[5].slice(3), ['update', 'meeting-1', '--title=Renamed']);
+  assert.deepEqual(spawnedArgs[5].slice(3), ['update', '--title=Renamed', '--', 'meeting-1']);
 
   await assert.rejects(
     handlers['update-meeting']({}, { meetingId: 'meeting-1', updates: { tag: 'not-a-tag' } }),
@@ -604,11 +605,12 @@ test('addMeetingToHistory and update-meeting validate and forward --tag / --clea
       expectedTranscriptionAttemptId: '',
     },
   });
-  assert.deepEqual(spawnedArgs[6].slice(5), [
+  assert.deepEqual(spawnedArgs[6].slice(4), [
     '--tag', 'interview',
     '--speaker-names-json', '{"Speaker 1":"Ada","SPEAKER_03":""}',
     '--expected-source-transcript-hash', expectedSourceTranscriptHash,
     '--expected-transcription-attempt-id=',
+    '--', 'meeting-1',
   ]);
   await assert.rejects(
     handlers['update-meeting']({}, { meetingId: 'meeting-1', updates: { speakerNames: { Unknown: 'Ada' } } }),
@@ -624,7 +626,7 @@ test('addMeetingToHistory and update-meeting validate and forward --tag / --clea
 const fs = require('node:fs');
 const os = require('node:os');
 const crypto = require('node:crypto');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const {
   ADAPTERS,
   BOUNDARY_POLICY,
@@ -865,6 +867,61 @@ test('listMeetings and getMeeting Node fast-path match Python normalization, cac
   const listedAfterEdit = await client.listMeetings();
   assert.equal(spawnCount, 0);
   assert.equal(listedAfterEdit[0].title, 'Externally Renamed Sync');
+});
+
+test('an ID that begins with a dash reaches the real Python as an ID, never as an option', async (t) => {
+  const pythonExe = findPythonWithFilelock();
+  if (!pythonExe) {
+    t.skip('no Python with the packages of the app');
+    return;
+  }
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-mm-dash-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 }));
+  const recDir = path.join(tmpDir, 'recordings');
+  const library = path.join(recDir, 'meetings.json');
+  fs.mkdirSync(recDir);
+  const client = makeRealDirClient(tmpDir, (args, options) => spawn(pythonExe, ['-m', ...args], options));
+  const handlers = {};
+  client.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+  const attemptId = '11111111-1111-4111-8111-111111111111';
+  const request = { schemaVersion: 1, attemptId, engine: 'whisper', language: 'en', modelSize: 'small' };
+  const candidatePath = path.join(recDir, 'candidate.md');
+  const update = (id, updates) => handlers['update-meeting']({}, { meetingId: id, updates });
+  const commands = {
+    get: (id) => client.getMeeting(id, { textLanguage: true }),
+    update: (id) => update(id, { title: '-Standup', tag: 'call' }),
+    'update-ai': (id) => client.updateMeetingAiMetadata(id, { summary: null }),
+    stage: (id) => client.stageTranscriptionRequest(id, request),
+    fail: (id) => client.failTranscriptionAttempt(id, attemptId, '--broken'),
+    commit: (id) => client.commitTranscriptionAttempt(id, { attemptId, candidatePath, result: request, replacementStamp: '-stamp' }),
+    exclude: (id) => client.excludeIncompleteTranscription(id),
+  };
+  const outcomeOf = (run) => run.then(() => 'done', (error) => error.message);
+
+  // Nothing is there: each command says so, for an odd ID in the same words as for a usual one.
+  fs.writeFileSync(library, '[]');
+  for (const [name, run] of Object.entries(commands)) {
+    const usual = (await outcomeOf(run('missing'))).replace('missing', 'ID');
+    for (const id of ['--clear-tag', '-1', '-x']) {
+      assert.equal((await outcomeOf(run(id))).replace(id, 'ID'), usual, `${name} ${id}`);
+    }
+    if (name !== 'commit') assert.equal(usual, 'Meeting not found: ID', name);
+  }
+
+  // Such a recording is there: the command changes this one, and its tag is not cleared by its own name.
+  const row = (id) => {
+    const file = path.join(recDir, `file${id}.md`);
+    fs.writeFileSync(file, 'words');
+    return { id, title: id, date: '2026-01-01T10:00:00', transcriptPath: file, tag: 'call', transcriptionStatus: 'completed' };
+  };
+  fs.writeFileSync(library, JSON.stringify(['--clear-tag', 'usual'].map(row)));
+  for (const id of ['--clear-tag', 'usual']) {
+    const updated = await update(id, { title: '-Standup' });
+    assert.deepEqual([updated.id, updated.title, updated.tag], [id, '-Standup', 'call']);
+    assert.equal((await commands.get(id)).title, '-Standup');
+    await commands.stage(id);
+    assert.equal((await commands.fail(id)).transcriptionError, '--broken');
+  }
 });
 
 test('listMeetings falls back to Python on corrupt JSON, duplicates, symlinks, and coalesces concurrent spawns', async (t) => {
@@ -1115,9 +1172,9 @@ test('a commit names the state the user accepted, and a refusal says in plain wo
   });
 
   await commit();
-  assert.equal(spawned[0].includes('--replacement-stamp'), false);
+  assert.equal(spawned[0].some((arg) => arg.startsWith('--replacement-stamp')), false);
   await commit({ replacementStamp: 'sha256:accepted' });
-  assert.deepEqual(spawned[1].slice(-2), ['--replacement-stamp', 'sha256:accepted']);
+  assert.deepEqual(spawned[1].slice(-3), ['--replacement-stamp=sha256:accepted', '--', 'meeting-1']);
 
   answer = { stdout: '', stderr: 'a warning\r\nTRANSCRIPT_CHANGED_DURING_ATTEMPT\r\n', code: 1 };
   await assert.rejects(commit(), (error) => {

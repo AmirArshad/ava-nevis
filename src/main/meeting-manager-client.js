@@ -179,8 +179,8 @@ function createMeetingManagerClient(deps) {
         '--audio', resolvedAudioPath,
         '--transcript', resolvedTranscriptPath,
         '--duration', String(duration || 0),
-        '--language', language || 'en',
-        '--model', model || 'unknown'
+        `--language=${language || 'en'}`,
+        `--model=${model || 'unknown'}`,
       ]);
 
       if (title) {
@@ -193,7 +193,7 @@ function createMeetingManagerClient(deps) {
         args.push('--transcription-status', String(transcriptionStatus));
       }
       if (transcriptionError) {
-        args.push('--transcription-error', sanitizeTranscriptionError(transcriptionError));
+        args.push(`--transcription-error=${sanitizeTranscriptionError(transcriptionError)}`);
       }
       if (transcriptionDevice) {
         args.push('--transcription-device', String(transcriptionDevice));
@@ -842,8 +842,7 @@ function createMeetingManagerClient(deps) {
     return afterLibraryCommands(() => new Promise((resolve, reject) => {
       const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
         '--recordings-dir', recordingsDir,
-        'get',
-        trimmedId,
+        'get', '--', trimmedId,
       ]), { cwd: pythonConfig.backendPath });
 
       const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
@@ -934,7 +933,6 @@ function createMeetingManagerClient(deps) {
     const args = [
       '--recordings-dir', recordingsDir,
       'update-ai',
-      String(meetingId),
     ];
 
     if (Object.prototype.hasOwnProperty.call(updates, 'diarization')) {
@@ -952,6 +950,7 @@ function createMeetingManagerClient(deps) {
         args.push('--summary-json', JSON.stringify(updates.summary));
       }
     }
+    args.push('--', String(meetingId));
 
     return trackMutation(() => new Promise((resolve, reject) => {
       let python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', args), {
@@ -1080,10 +1079,10 @@ function createMeetingManagerClient(deps) {
     }
     return runMeetingManagerCommand([
       'stage-transcription-request',
-      String(meetingId),
       '--request-json', JSON.stringify(bounded),
       '--cancel-generation', String(guards.cancelGeneration || 0),
       '--delete-generation', String(guards.deleteGeneration || 0),
+      '--', String(meetingId),
     ]);
   }
 
@@ -1092,8 +1091,7 @@ function createMeetingManagerClient(deps) {
       return Promise.reject(new Error('exclude-incomplete-transcription requires a meeting'));
     }
     return runMeetingManagerCommand([
-      'exclude-incomplete-transcription',
-      String(meetingId),
+      'exclude-incomplete-transcription', '--', String(meetingId),
     ]).then((result) => {
       notifyMeetingsMutated({ action: 'exclude-incomplete', meetingId: String(meetingId) });
       return result;
@@ -1105,9 +1103,10 @@ function createMeetingManagerClient(deps) {
       return Promise.reject(new Error('fail-transcription-attempt requires a meeting and attempt'));
     }
     return runMeetingManagerCommand([
-      'fail-transcription-attempt', String(meetingId),
-      '--attempt-id', String(attemptId),
-      '--error', String(errorMessage || 'Transcription failed.').slice(0, 500),
+      'fail-transcription-attempt',
+      `--attempt-id=${attemptId}`,
+      `--error=${String(errorMessage || 'Transcription failed.').slice(0, 500)}`,
+      '--', String(meetingId),
     ], registerProcess).then((result) => {
       notifyMeetingsMutated({ action: 'fail-transcription', meetingId: String(meetingId) });
       return result;
@@ -1121,8 +1120,7 @@ function createMeetingManagerClient(deps) {
     }
     const args = [
       'commit-transcription-attempt',
-      String(meetingId),
-      '--attempt-id', String(payload.attemptId),
+      `--attempt-id=${payload.attemptId}`,
       '--candidate', String(payload.candidatePath),
       '--result-json', JSON.stringify(bounded),
       '--cancel-generation', String(payload.cancelGeneration || 0),
@@ -1132,8 +1130,9 @@ function createMeetingManagerClient(deps) {
       args.push('--captions-candidate', String(payload.captionsCandidatePath));
     }
     if (payload.replacementStamp) {
-      args.push('--replacement-stamp', String(payload.replacementStamp));
+      args.push(`--replacement-stamp=${payload.replacementStamp}`);
     }
+    args.push('--', String(meetingId));
     return runMeetingManagerCommand(args, registerProcess).then((result) => {
       notifyMeetingsMutated({ action: 'commit-transcription', meetingId: String(meetingId), meeting: result });
       return result;
