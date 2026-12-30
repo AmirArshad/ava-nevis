@@ -12,9 +12,12 @@ import re
 import subprocess
 import sys
 import tempfile
-from typing import Optional
+import threading
+from typing import Callable, Optional, Sequence, Tuple
 
 BYTES_PER_SECOND = 2 * 16000
+# How often a running count asks whether it should end.
+ASK_SEC = 0.2
 # Of the whole files that were measured (WAV, FLAC, M4A, MP3, Opus and WebM, up to an hour), none missed more than 0.2
 # seconds. A longer one may miss half a percent: refusing it for a moment would leave the person without a Retry.
 LEAST_MISSING_SECONDS = 2.0
@@ -36,23 +39,48 @@ def read_stated_seconds(report: str) -> Optional[float]:
     return max(0.0, int(hours) * 3600 + int(minutes) * 60 + float(seconds) - max(0.0, float(start or 0)))
 
 
+def count_seconds(
+    audio_path: str, ffmpeg_path: str, options: Sequence[str] = (), ask: Optional[Callable[[], None]] = None,
+) -> Tuple[float, int, str]:
+    """Decode the whole file once, keep nothing, and count: the seconds, FFmpeg's exit code and the start of its report.
+
+    ``options`` go to FFmpeg behind the file. ``ask`` raises to end it, and is asked all the time.
+    """
+    command = [ffmpeg_path, "-hide_banner", "-nostdin", "-nostats", "-i", audio_path, "-vn", *options, "-ac", "1", "-ar", "16000",
+               "-f", "s16le", "-"]
+    count = 0
+    # A damaged file can print many errors. In a file they never fill a pipe that nobody reads.
+    with tempfile.TemporaryFile() as report:
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=report) as child:
+
+            def read() -> None:
+                nonlocal count
+                while chunk := child.stdout.read(1 << 20):
+                    count += len(chunk)
+
+            reader = threading.Thread(target=read, daemon=True)
+            reader.start()
+            try:
+                while reader.is_alive():
+                    if ask is not None:
+                        ask()
+                    reader.join(ASK_SEC)
+            except BaseException:
+                child.kill()
+                reader.join()
+                raise
+        report.seek(0)
+        return count / BYTES_PER_SECOND, child.returncode, report.read(1 << 20).decode("utf-8", errors="replace")
+
+
 def measure(audio_path: str, ffmpeg_path: str, saved_seconds: Optional[float] = None) -> dict:
     """Decode the whole file once and count what comes out, without filling a gap.
 
     ``saved_seconds`` is the length that the app counted when it saved the recording. An Ogg or WAV file that was cut off
     states only what it still has, or nothing.
     """
-    command = [ffmpeg_path, "-hide_banner", "-nostdin", "-nostats", "-i", audio_path, "-vn", "-ac", "1", "-ar", "16000",
-               "-f", "s16le", "-"]
-    # A damaged file can print many errors. In a file they never fill a pipe that nobody reads.
-    with tempfile.TemporaryFile() as report:
-        with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=report) as child:
-            count = 0
-            while chunk := child.stdout.read(1 << 20):
-                count += len(chunk)
-        report.seek(0)
-        stated = read_stated_seconds(report.read(1 << 20).decode("utf-8", errors="replace"))
-    readable = count / BYTES_PER_SECOND
+    readable, _, report = count_seconds(audio_path, ffmpeg_path)
+    stated = read_stated_seconds(report)
     whole = max(stated or 0.0, saved_seconds or 0.0)
     missing = max(0.0, whole - readable)
     return {

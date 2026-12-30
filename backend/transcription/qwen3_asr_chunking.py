@@ -24,6 +24,8 @@ from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Un
 from common.audio_decode import KEEP_TIMES, says_disk_full
 from common.wav_extent import verify_riff_wav_data_extent
 
+from .readable_audio import count_seconds
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +44,9 @@ _SILENCE_END_RE = re.compile(r"silence_end:\s*(-?\d+(?:\.\d+)?)")
 
 # How often a running program is checked for a cancel.
 CANCEL_POLL_SEC = 0.2
+
+# Counting the length of a file that states none decodes all of it: about 10 s for 3 hours.
+COUNT_TIMEOUT_SEC = 30 * 60.0
 
 
 class Qwen3AsrChunkingError(RuntimeError):
@@ -256,7 +261,7 @@ def probe_audio_duration(
     timeout: float = 60.0,
     cancel_check: Optional[Callable[[], None]] = None,
 ) -> float:
-    """Return audio duration in seconds using WAV header or FFmpeg stderr probe."""
+    """The length in seconds that the file states, in a WAV header or to FFmpeg. If it states none, it is counted."""
     wav_dur = probe_wav_duration(audio_path)
     if wav_dur is not None:
         return wav_dur
@@ -268,11 +273,30 @@ def probe_audio_duration(
     )
     match = _DURATION_RE.search(proc.stderr or "")
     if not match:
-        raise Qwen3AsrChunkingError(f"Unable to determine audio duration for: {audio_path}")
+        return _count_duration(audio_path, ffmpeg_path=ffmpeg_path, cancel_check=cancel_check)
     duration = int(match.group(1)) * 3600 + int(match.group(2)) * 60 + float(match.group(3))
     if not math.isfinite(duration) or duration < 0:
         raise Qwen3AsrChunkingError(f"Invalid audio duration parsed for: {audio_path}")
     return duration
+
+
+def _count_duration(audio_path: Union[str, Path], *, ffmpeg_path: str, cancel_check: Optional[Callable[[], None]]) -> float:
+    """The length of the sound as the parts will have it, with its gaps filled: a file without a length can have those too."""
+    deadline = time.monotonic() + COUNT_TIMEOUT_SEC
+
+    def ask() -> None:
+        if cancel_check is not None:
+            cancel_check()
+        if time.monotonic() >= deadline:
+            raise Qwen3AsrChunkingError(f"FFmpeg timed out counting the length of: {audio_path}")
+
+    try:
+        seconds, exit_code, _ = count_seconds(str(audio_path), ffmpeg_path, KEEP_TIMES, ask)
+    except OSError as exc:
+        raise Qwen3AsrChunkingError(f"FFmpeg could not count the length: {exc}") from exc
+    if exit_code != 0 or seconds <= 0:
+        raise Qwen3AsrChunkingError(f"Unable to determine audio duration for: {audio_path}")
+    return seconds
 
 
 def parse_silencedetect_output(stderr_text: str) -> List[Tuple[float, float]]:

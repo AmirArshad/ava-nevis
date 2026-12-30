@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
+import time
 import wave
 from array import array
 from pathlib import Path
@@ -231,3 +233,57 @@ def test_the_real_ffmpeg_says_when_the_disk_is_full(tmp_path, monkeypatch):
     with pytest.raises(chunking.Qwen3AsrChunkingError, match="No space left"):
         chunking.decode_wav_chunk(source, tmp_path / "full.wav", ffmpeg_path=FFMPEG, start_sec=84, duration_sec=20)
     assert len(reads) == 1
+
+
+# Opus is the app's own format. A WebM file that was written while it was sent never states a length.
+NO_LENGTH = {
+    "the end of an Opus file": ("talk.opus", ["-c:a", "libopus"], (0.9, 1)),
+    "a third of an Opus file": ("talk.opus", ["-c:a", "libopus"], (0.7, 1)),
+    "a hole in a live WebM file": ("talk.webm", ["-c:a", "libopus", "-live", "1"], (0.3, 0.6)),
+    "a whole live WebM file": ("talk.webm", ["-c:a", "libopus", "-live", "1"], (0, 0)),
+}
+
+
+@pytest.mark.parametrize(("name", "codec", "damage"), NO_LENGTH.values(), ids=NO_LENGTH)
+def test_a_file_that_states_no_length_is_counted_and_keeps_its_times(tmp_path, name, codec, damage):
+    source = _rising(tmp_path / name, *codec)
+    _damage(source, *damage)
+    stated = subprocess.run([FFMPEG, "-i", str(source)], capture_output=True, encoding="utf-8", errors="replace").stderr
+    assert "Duration: N/A" in stated
+    seconds, whole = _hear_whole(source, tmp_path)
+    length, heard = _hear_all(source, tmp_path)
+    assert length == pytest.approx(seconds, abs=0.01)
+    assert len(heard) > 60 and all(abs(second - place) <= 1 for second, place in heard.items()), heard
+    # The seconds at the edge of a hole or a part can differ.
+    assert len(set(whole) ^ set(heard)) <= 6
+
+
+def test_a_file_without_any_sound_still_has_no_length(tmp_path):
+    (tmp_path / "talk.opus").write_bytes(b"OggS" + bytes(5000))
+    with pytest.raises(chunking.Qwen3AsrChunkingError, match="Unable to determine audio duration"):
+        chunking.probe_audio_duration(tmp_path / "talk.opus", ffmpeg_path=FFMPEG)
+
+
+@pytest.mark.parametrize("end", ["cancel", "timeout"])
+def test_counting_ends_at_once(tmp_path, monkeypatch, end):
+    """With a program that never ends, as FFmpeg on a network drive that hangs."""
+    program = tmp_path / "hang.py"
+    program.write_text("import time\ntime.sleep(60)\n", encoding="utf-8")
+    popen, children = subprocess.Popen, []
+
+    def hang(_command, **more):
+        children.append(popen([sys.executable, str(program)], **more))
+        return children[-1]
+
+    monkeypatch.setattr("transcription.readable_audio.subprocess.Popen", hang)
+    started = time.monotonic()
+
+    def cancel():
+        if end == "cancel" and time.monotonic() > started + 0.5:
+            raise _Cancelled()
+
+    if end == "timeout":
+        monkeypatch.setattr(chunking, "COUNT_TIMEOUT_SEC", 0.5)
+    with pytest.raises(_Cancelled if end == "cancel" else chunking.Qwen3AsrChunkingError):
+        chunking._count_duration("talk.opus", ffmpeg_path=FFMPEG, cancel_check=cancel)
+    assert time.monotonic() - started < 10 and children[0].poll() is not None
