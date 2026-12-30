@@ -439,3 +439,12 @@ test('on Windows a GPU that could not be verified is not called too old, and one
     'Parakeet v3 was not set up. The NVIDIA GPU could not be checked. Restart the computer, then try again. You can also choose the CPU option in Settings > Transcription.');
   assert.match(await refuse({ gpuName: 'GTX 1080', computeCapability: '6.1' }), /It needs a newer NVIDIA GPU \(GTX 16 or RTX 20 series, or later\)\./);
 });
+
+test('a set-up without space says how much it needs and how much is free', async () => {
+  const full = () => { throw Object.assign(new Error('Not enough free disk space.'), { code: 'INSUFFICIENT_DISK_SPACE', requiredBytes: 900, availableBytes: 8 }); };
+  for (const request of [{ engine: QWEN }, { engine: 'parakeet' }]) {
+    const { invoke } = createHandlers({ points: { 'set up': full } });
+    const answer = await invoke(SETUP, request);
+    assert.deepEqual([answer.ok, answer.requiredBytes, answer.availableBytes], [false, 900, 8], request.engine);
+  }
+});

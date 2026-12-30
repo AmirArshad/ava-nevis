@@ -7,6 +7,11 @@ const crypto = require('crypto');
 const { AI_COMPUTE_TIMEOUT_MS } = require('../../main-process-helpers');
 const { ENGINE_TINYASR, getTinyAsrModelSpec } = require('../tinyasr-catalog');
 
+/** For a set-up that did not start for lack of space: the two numbers that the page shows. */
+const spaceNumbers = (error) => (error?.code === 'INSUFFICIENT_DISK_SPACE'
+  ? { requiredBytes: error.requiredBytes, availableBytes: error.availableBytes }
+  : {});
+
 function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure, runInGpuSlot, sendEngineProgress }) {
   const {
     app, fs, enqueueAiComputeAction, hasPendingAiComputeWork, isQuitCommitted, terminateProcessBestEffort,
@@ -86,7 +91,7 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
     } catch (error) {
       const { isCancelled, code } = describeSetupFailure(error, controller, 'TINYASR_RUNTIME_INVALID');
       sendEngineProgress(operationId, isCancelled ? 'cancelled' : 'error', { modelId, code, message: error.message });
-      return { ...refuse(code, error.message, modelId), operationId };
+      return { ...refuse(code, error.message, modelId), ...spaceNumbers(error), operationId };
     } finally {
       parakeetSetupControllers.delete(operationId);
       parakeetSetupSnapshots.delete(operationId);
@@ -154,4 +159,4 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
   };
 }
 
-module.exports = { createTinyAsrSetupHandlers };
+module.exports = { createTinyAsrSetupHandlers, spaceNumbers };

@@ -29,7 +29,7 @@ const {
   getQwen3AsrModelSpec,
 } = require('../qwen3-asr-catalog');
 const { ENGINE_TINYASR } = require('../tinyasr-catalog');
-const { createTinyAsrSetupHandlers } = require('./tinyasr-setup-ipc');
+const { createTinyAsrSetupHandlers, spaceNumbers } = require('./tinyasr-setup-ipc');
 
 function registerEngineSetupIpc(ipcMain, context) {
   const {
@@ -562,6 +562,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         operationId,
         code,
         message: error.message,
+        ...spaceNumbers(error),
       };
     } finally {
       parakeetSetupControllers.delete(operationId);
@@ -642,6 +643,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         code,
         message: error.message,
         ...(error && error.downloadFacts ? { downloadFacts: error.downloadFacts } : {}),
+        ...spaceNumbers(error),
       };
     } finally {
       parakeetSetupControllers.delete(operationId);
@@ -827,6 +829,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         operationId,
         code,
         message: error.message,
+        ...spaceNumbers(error),
       };
     } finally {
       parakeetSetupControllers.delete(operationId);
