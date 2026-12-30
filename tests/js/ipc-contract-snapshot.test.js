@@ -349,7 +349,10 @@ test('renderer retry entry points send saved-request retries only (H-2)', () => 
   const recovery = functionSource('async function handleRecoverRecordingAction');
 
   assert.match(activityRetry, /retryTranscriptionAskingFirst\(id, retry,/);
-  assert.match(historyRetry, /retryTranscriptionAskingFirst\(meetingId, retry,/);
+  assert.match(historyRetry, /runMeetingTranscription\(meeting, retry,/);
+  assert.match(appSource.slice(appSource.indexOf('async function runMeetingTranscription')), /retryTranscriptionAskingFirst\(meetingId, retry,/);
+  // A Retry repeats what was saved. Only the Retranscribe window sends a new choice, or accepts missing words.
+  for (const field of ['isNewChoice', 'isPartAccepted']) assert.equal(appSource.match(new RegExp(`\\b${field}: `, 'g')).length, 1, `${field}: the window alone`);
   assert.doesNotMatch(activityRetry, /languageSelect|modelSelect/);
   assert.doesNotMatch(historyRetry, /languageSelect|modelSelect/);
   assert.match(historyRetry, /getMeetingRetry\(meeting\)/);
