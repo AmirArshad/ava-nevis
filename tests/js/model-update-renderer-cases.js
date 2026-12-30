@@ -94,5 +94,33 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await quiet();
       return { stored, next: await look() };
     },
+    async writeFails() {
+      const seen = {};
+      for (const write of ['fails', 'hangs']) {
+        await start(persian({ write }));
+        await opened();
+        await press('start');
+        await ended();
+        seen[write] = await look();
+        await start({ settings: {} }, { keep: true });
+        await opened();
+        seen[write].next = await look();
+      }
+      // The same run of the app: the old model alone is left, and the settings still cannot be written.
+      await start(leftOver({ installed: [BIG, TINY], write: 'fails' }));
+      await opened();
+      await press('start');
+      await ended();
+      seen.alone = await look();
+      await start(persian({ write: 'fails' }));
+      await opened();
+      await press('start');
+      await ended();
+      await js(`window.electronAPI.fake.live.write = ''`);
+      await press('Retry TinyASR Persian');
+      await ended();
+      seen.retried = await look();
+      return seen;
+    },
   };
 };

@@ -38,7 +38,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     for (const size of [SMALL, BIG]) {
       const { first, done, disk, settings, after, second } = result.sizes[size];
       assert.deepEqual([keys(first), first.focus], [['better:tinyasr-fa', `old:${size}`], 'model-update-title']);
-      assert.deepEqual(disk.calls, ['install tinyasr-fa', 'settings written', `remove ${size}`]);
+      assert.deepEqual(disk.calls, ['install tinyasr-fa', 'settings written', 'settings written', `remove ${size}`]);
       assert.deepEqual([settings.languageModels, settings.lastAppVersion, settings.modelUpdateReview, settings.modelUpdateRemovals], [{}, '0.5.6', '', []]);
       assert.deepEqual([done.title, buttons(done), after, second], ['Updates complete', ['Done'], { open: false, line: '' }, { open: false, line: '' }]);
     }
@@ -54,7 +54,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     assert.ok(words['better:tinyasr-fa'].includes('Keep Qwen3-ASR 1.7B for Persian.'));
     assert.ok(words.speakers.includes('Repair will be offered again.'));
     assert.deepEqual([unticked.rows.at(-1).words.at(-1), unticked.rows.at(-1).disabled, buttons(unticked)], ['Still needed for Persian.', true, ['Later', 'Update 2 selected']]);
-    assert.deepEqual(done.disk.calls, ['repair cpu', 'settings written', 'install tinyasr-fa', 'settings written', 'repair speakers', 'repair qwen3.5-9b', `remove ${BIG}`]);
+    assert.deepEqual(done.disk.calls, ['repair cpu', 'settings written', 'install tinyasr-fa', 'settings written', 'repair speakers', 'repair qwen3.5-9b', 'settings written', `remove ${BIG}`]);
   });
 
   await t.test('ended at any step, Persian still has a model that works, and the next start lists the rest', () => {

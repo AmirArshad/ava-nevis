@@ -134,6 +134,18 @@ async function repairUpdateAddon(row) {
   return result;
 }
 
+/** Main waits half a second for the disk. After this time it does not answer any more. */
+const SETTINGS_WRITE_LIMIT_MS = 5000;
+
+/** Has the settings written to the disk now. False when that failed or nobody answered: then nothing may be removed. */
+async function writeSettingsToDisk() {
+  let timer = null;
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, SETTINGS_WRITE_LIMIT_MS, null); });
+  const answer = await Promise.race([window.electronAPI.writeSettingsNow().catch(() => null), late]);
+  clearTimeout(timer);
+  return answer?.ok === true;
+}
+
 /** Downloads and checks a better model, and only then gives it the languages. */
 async function takeBetterModel(row, oldModels) {
   if (!getModelUpdateRow(row.modelId).ready) {
@@ -147,8 +159,10 @@ async function takeBetterModel(row, oldModels) {
   // The person did not choose this now, so a language that they picked on Record stays.
   if (wanted) saveLanguageChange(wanted, { isByPerson: false });
   if (change()) return { state: 'failed', message: 'The choice could not be saved. Try again.', details: '' };
-  await window.electronAPI.writeSettingsNow();
-  return { state: 'done', message: '', details: '' };
+  if (await writeSettingsToDisk()) return { state: 'done', message: '', details: '' };
+  const kept = row.from.filter((id) => getModelUpdateRow(id).installed).map(window.languageModelHelpers.getModelName);
+  const why = kept.length ? `, so ${new Intl.ListFormat('en').format(kept)} ${kept.length > 1 ? 'were' : 'was'} kept` : '';
+  return { state: 'failed', message: `${row.name} is ready, but the change may not be saved yet${why}. Try again.`, details: '' };
 }
 
 function runModelUpdateRow(row, oldModels) {
@@ -187,6 +201,22 @@ async function removeOldModel(modelId) {
   return '';
 }
 
+/** The last step of a run. The old models of an update that did not finish stay, and its row says why. */
+async function removeOldModels(run) {
+  const unfinished = run.rows.filter((row) => row.kind === 'better' && run.results.get(row.key).state !== 'done');
+  const isFree = (id) => window.modelUpdateHelpers.canRemoveOld(getLanguagePreferences(), getLanguageContext(), id);
+  const oldModels = run.removals.filter((id) => !unfinished.some((row) => row.from.includes(id)) && (!unfinished.length || isFree(id)));
+  if (run.stopRequested || !oldModels.length) return;
+  // The choice can be of an earlier run whose write failed, or have changed since the last write.
+  const isSaved = await writeSettingsToDisk();
+  for (const modelId of oldModels) {
+    if (run.stopRequested) break;
+    const reason = isSaved ? await removeOldModel(modelId)
+      : `${window.languageModelHelpers.getModelName(modelId)} was kept. Your settings could not be saved. Try again.`;
+    if (reason) run.kept.push(reason);
+  }
+}
+
 /** Runs these rows, then removes the old models. A failure does not stop the rest. `onChange` is called after each step. */
 async function runModelUpdate(rows, oldModels, onChange) {
   const shownRemovals = planModelUpdateNow().removals;
@@ -208,14 +238,7 @@ async function runModelUpdate(rows, oldModels, onChange) {
     run.results.set(row.key, result);
     onChange();
   }
-  const isWhole = rows.every((row) => run.results.get(row.key).state === 'done');
-  for (const modelId of oldModels) {
-    if (run.stopRequested) break;
-    // After a failure only what is free goes. Its better model is ready and stored then.
-    if (!isWhole && !window.modelUpdateHelpers.canRemoveOld(getLanguagePreferences(), getLanguageContext(), modelId)) continue;
-    const reason = await removeOldModel(modelId);
-    if (reason) run.kept.push(reason);
-  }
+  await removeOldModels(run);
   await readModelUpdateStates();
   run.isRunning = false;
   onChange();

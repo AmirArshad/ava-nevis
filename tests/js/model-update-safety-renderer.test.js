@@ -65,4 +65,16 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     assert.deepEqual([stored.languageModels, stored.declinedLanguageModels], [{ zh: BIG }, { zh: SMALL }]);
     assert.deepEqual([next.open, next.line, next.settings.lastAppVersion], [false, '', '0.5.7']);
   });
+
+  await t.test('a write of the settings that fails or never answers removes nothing', () => {
+    const { fails, hangs, alone, retried } = result.writeFails;
+    for (const view of [fails, hangs]) {
+      assert.deepEqual([view.installed, view.settings.modelUpdateRemovals, view.title], [[BIG, TINY], [BIG], 'One update failed']);
+      assert.match(wordsOf(view, `better:${TINY}`), /TinyASR Persian is ready, but the change may not be saved yet, so Qwen3-ASR 1\.7B was kept\. Try again\./);
+      assert.deepEqual(keys(view.next), [`old:${BIG}`], 'the next start lists the rest');
+    }
+    assert.deepEqual([alone.installed, alone.title], [[BIG, TINY], 'Model was kept']);
+    assert.match(alone.body, /Qwen3-ASR 1\.7B was kept\. Your settings could not be saved\. Try again\./);
+    assert.deepEqual([retried.installed, retried.title], [[TINY], 'Updates complete']);
+  });
 });
