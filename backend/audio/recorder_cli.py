@@ -6,7 +6,9 @@ import sys
 import time
 
 from .capture_hold import NOT_HELD
+from .capture_manifest import parse_transcription_selection_argument
 from .recorder_stdin import parse_recorder_stdin_control
+from .recorder_stdout import send_event_message
 
 
 def add_capture_arguments(parser):
@@ -49,8 +51,25 @@ def exit_after_failed_start(stdin_command, send_json):
     sys.exit(0)
 
 
-def read_stdin_commands(get_recorder, stdin_command, stop_event, hold=NOT_HELD):
-    """Handle stop, cancel, begin and mute lines from stdin until a terminal command or its end.
+def change_transcription_selection(recorder, raw, send_json):
+    """Replace the request this capture is transcribed with, in the capture first and then in the result.
+
+    When it cannot be written, the request before it stays in both. Stop comes on the same stdin, so a
+    change that was sent before it counts. Every line gets one answer, in the order of the lines.
+    """
+    try:
+        selection = parse_transcription_selection_argument(raw)
+        recorder._capture_manifest.set_transcription_selection(selection)
+        recorder.transcription_selection = selection
+        saved = True
+    except Exception as exc:  # noqa: BLE001 - the recording goes on
+        print(f"Warning: Failed to change the transcription request: {exc}", file=sys.stderr)
+        saved = False
+    send_event_message("transcription_selection_changed", "", send_json=send_json, saved=saved)
+
+
+def read_stdin_commands(get_recorder, stdin_command, stop_event, hold=NOT_HELD, *, send_json=None):
+    """Handle stop, cancel, begin, mute and selection lines from stdin until a terminal command or its end.
 
     ``get_recorder`` is asked on every mute line, because a recorder may not exist yet.
     """
@@ -63,6 +82,9 @@ def read_stdin_commands(get_recorder, stdin_command, stop_event, hold=NOT_HELD):
             break
         if control[0] == "begin":
             hold.begin()
+            continue
+        if control[0] == "selection":
+            change_transcription_selection(get_recorder(), control[1], send_json)
             continue
         if control[0] == "mute":
             source, muted = control[1]

@@ -95,6 +95,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'set-default-summary-model',
   'set-recording-source-mute',
   'set-recording-tag',
+  'set-recording-transcription-selection',
   'setup-diarization',
   'setup-summary-model',
   'setup-transcription-engine',

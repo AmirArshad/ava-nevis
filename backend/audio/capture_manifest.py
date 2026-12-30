@@ -672,6 +672,16 @@ class CaptureManifestCoordinator:
             self._data["state"] = state
             self._persist_unlocked()
 
+    def set_transcription_selection(self, selection: Dict[str, Any]) -> None:
+        """Replace the request in one write. When that fails, the one before it stays, here and on disk."""
+        checked = coerce_transcription_selection(selection)
+        if checked is None:
+            raise CaptureManifestError("INVALID_TRANSCRIPTION_REQUEST")
+        with self._thread_lock:
+            self._ensure_open()
+            self._data["transcriptionSelection"] = checked
+            self._persist_unlocked()
+
     def set_processing_profile(self, profile: str) -> None:
         with self._thread_lock:
             self._ensure_open()

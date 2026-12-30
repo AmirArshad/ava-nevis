@@ -6,8 +6,8 @@
  */
 
 const os = require('os');
-const { resolveTranscriptionRequest } = require('../transcription-engine-resolver');
 const { buildRecorderBusyResponse, isRecorderBusy } = require('../../main-process-helpers');
+const { resolveCaptureRequest } = require('./change-selection');
 const { createStartExit } = require('./start-exit');
 const { createStartOutput } = require('./start-output');
 
@@ -80,19 +80,7 @@ function createStartRecording(context) {
 
     let resolvedTranscriptionRequest = null;
     if (options?.transcriptionSelection) {
-      let targetOptions = null;
-      if (typeof getTranscriptionTargetOptions === 'function') {
-        try {
-          targetOptions = getTranscriptionTargetOptions();
-        } catch (_error) {
-          targetOptions = null;
-        }
-      }
-      const resolved = resolveTranscriptionRequest(options.transcriptionSelection, targetOptions || {
-        platform: process.platform,
-        arch: process.arch,
-        osRelease: os.release(),
-      });
+      const resolved = resolveCaptureRequest(options.transcriptionSelection, getTranscriptionTargetOptions);
       if (!resolved.ok) {
         return {
           done: true,

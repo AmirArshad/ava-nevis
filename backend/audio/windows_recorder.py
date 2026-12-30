@@ -1280,7 +1280,8 @@ def main():
 
     def input_listener():
         try:
-            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
+            read_stdin_commands(
+                lambda: recorder, stdin_command, stop_event, hold, send_json=lambda message: _send_json_message(message))
         except Exception:
             stdin_command["cmd"] = hold.end_command("stop")
             stop_event.set()

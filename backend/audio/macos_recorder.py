@@ -1115,7 +1115,8 @@ def main():
     def input_listener():
         """Listen for stop/cancel/mute commands from Electron via stdin (exact-token)."""
         try:
-            read_stdin_commands(lambda: recorder, stdin_command, stop_event, hold)
+            read_stdin_commands(
+                lambda: recorder, stdin_command, stop_event, hold, send_json=lambda message: _send_json_message(message))
         except Exception as e:
             print(f"Error in command listener: {e}", file=sys.stderr)
             stdin_command.update(cmd=hold.end_command("stop"), received=True)

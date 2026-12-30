@@ -562,7 +562,8 @@ function updateControlsState() {
   const setupMicSelect = document.getElementById('onboarding-mic-select');
   if (setupMicSelect) setupMicSelect.disabled = micSelect.disabled;
   desktopSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
-  languageSelect.disabled = isBusy || isInitializing || lifecycleBlocked;
+  // Until Stop the running recording can still take another language.
+  languageSelect.disabled = (isBusy && !canChangeRunningLanguage()) || isInitializing || lifecycleBlocked;
   refreshBtn.disabled = isBusy || isInitializing || lifecycleBlocked;
   if (recordModeToggle) {
     recordModeToggle.disabled = isBusy || isInitializing || lifecycleBlocked;

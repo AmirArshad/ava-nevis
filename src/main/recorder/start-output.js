@@ -36,6 +36,7 @@ function createStartOutput(context) {
     publishCaptureState,
     clearRecordingRuntimeState,
     attachCapturedTranscriptionSelection,
+    takeSelectionAnswer,
     notifyWhenAway,
   } = context;
 
@@ -329,6 +330,11 @@ function createStartOutput(context) {
 
             if (eventAction.muteState && recorderState.pythonProcess === startAttempt.proc && recorderState.activeRecordingSessionId === sessionId) {
               applySourceMuteAck(eventAction);
+            }
+
+            if (message.payload?.event === 'transcription_selection_changed'
+              && recorderState.pythonProcess === startAttempt.proc && recorderState.activeRecordingSessionId === sessionId) {
+              takeSelectionAnswer(message.payload);
             }
 
             if (message.payload?.event === 'recording_started') {

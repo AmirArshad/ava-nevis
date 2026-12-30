@@ -304,6 +304,49 @@ test('a pick survives a reload, a running recording keeps showing its language, 
   assert.equal((await open({ ...TINY_READY, session })).select.value, 'fa', 'a damaged pick is none');
 });
 
+test('the language can be changed until Stop, also to one whose model is missing, and a change that fails goes back', async () => {
+  const asked = [];
+  const view = await open({
+    ...TINY_READY,
+    electronAPI: {
+      setRecordingTranscriptionSelection: (request) => new Promise((resolve) => { asked.push({ request: plain(request), resolve }); }),
+    },
+  });
+  const toasts = [];
+  view.page.showAppToast = (text) => { toasts.push(text); };
+  await view.start();
+  view.set({ activeRecordingSessionId: 7, recordingHydrated: true, isInitializing: false });
+  view.page.setRecordingState('recording');
+  view.page.updateControlsState();
+  assert.equal(view.select.disabled, false);
+
+  view.choose('ja');
+  assert.deepEqual(asked[0].request, { sessionId: 7, transcriptionSelection: { engine: 'tinyasr', modelId: 'tinyasr-ja', language: 'ja' } });
+  assert.equal(view.run('getRunningRecordLanguage()'), 'fa', 'main has not got it yet');
+  asked[0].resolve({ success: true, transcriptionSelection: { ...asked[0].request.transcriptionSelection, attemptId: 'x' } });
+  await settle();
+  assert.deepEqual([view.select.value, view.run('activeRecordingTranscriptionSelection.attemptId')], ['ja', 'x']);
+  assert.match(view.banner()[0], /isn’t set up/, 'the missing model is offered while the recording runs');
+
+  view.choose('de');
+  asked[1].resolve({ success: false, message: 'no' });
+  await settle();
+  assert.equal(view.select.value, 'ja');
+  assert.deepEqual(toasts, ['The language could not be changed. This recording is still in Japanese.']);
+
+  // Stop comes before the answer: the result of the recording names the language, and not the page.
+  view.choose('de');
+  view.page.setRecordingState('stopping');
+  view.page.updateControlsState();
+  assert.equal(view.select.disabled, true);
+  asked[2].resolve({ success: true, transcriptionSelection: { language: 'de' } });
+  await settle();
+  assert.equal(view.run('activeRecordingTranscriptionSelection.language'), 'ja');
+  view.set({ currentAudioFile: '/rec/a.opus' });
+  await view.page.transcribeAudio({ transcriptionSelection: { engine: 'parakeet', language: 'de' } });
+  assert.deepEqual([view.finalized[0].language, view.select.value], ['de', 'fa'], 'the next recording starts as before');
+});
+
 test('a fixed language of an earlier version is the start until the languages change, and Settings sets the start', async () => {
   const before = {
     schemaVersion: 1, activeEngine: 'parakeet', transcriptionLanguage: 'de', whisper: { language: 'en', modelSize: 'small' }, recordingLanguages: ['de', 'en'],

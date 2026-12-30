@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * The eleven recorder IPC handlers: state, time left, recovery, preflight, start, stop, cancel,
- * source mute and tag. They read and write the one state object of recorder-service.js.
+ * The twelve recorder IPC handlers: state, time left, recovery, preflight, start, stop, cancel,
+ * source mute, language and tag. They read and write the one state object of recorder-service.js.
  * start-recording.js holds the body of the start handler.
  */
 
@@ -11,6 +11,7 @@ const { buildRecordingPreflightReport } = require('../../main-process-helpers');
 const { describeStorageFailure } = require('../../renderer/recording-storage-notice-helpers');
 const { describeRecordingReason, describeStartFailure } = require('../../renderer/recording-outcome-helpers');
 const { normalizeTag } = require('../../renderer/tag-helpers');
+const { createChangeSelection } = require('./change-selection');
 const { createStartRecording } = require('./start-recording');
 
 function createRecorderIpc(context) {
@@ -38,7 +39,8 @@ function createRecorderIpc(context) {
     rememberChosenDevices,
   } = context;
 
-  const { startRecording } = createStartRecording(context);
+  const { changeSelection, takeAnswer } = createChangeSelection(context);
+  const { startRecording } = createStartRecording({ ...context, takeSelectionAnswer: takeAnswer });
 
   /** Waits for a stop that the user asked for, and tells a user who is not looking when it failed. */
   async function stopAndReport() {
@@ -233,6 +235,8 @@ function createRecorderIpc(context) {
       recorderState.chosenTag.tag = normalizeTag(options.tag);
       return { success: true };
     });
+
+    ipcMain.handle('set-recording-transcription-selection', changeSelection);
 
     ipcMain.handle('set-recording-source-mute', async (event, options = {}) => {
       assertTrustedRendererSender(event);

@@ -108,6 +108,39 @@ function pickRecordLanguage(language) {
   showRecordLanguage();
 }
 
+function canChangeRunningLanguage() {
+  return recordingState === 'recording' && activeRecordingSessionId != null;
+}
+
+let runningLanguageChanges = 0;
+
+/** Another language for the recording that runs. It counts once main has it, and else the list goes back. */
+async function changeRunningRecordLanguage(language) {
+  const change = ++runningLanguageChanges;
+  const sessionId = activeRecordingSessionId;
+  const transcriptionSelection = snapshotTranscriptionSelection(language);
+  let result;
+  try {
+    result = await window.electronAPI.setRecordingTranscriptionSelection({ sessionId, transcriptionSelection });
+  } catch (error) {
+    result = { success: false, message: error.message };
+  }
+  // After Stop the result of the recording says which language it has, and the list is for the next one.
+  if (recordingState !== 'recording' || activeRecordingSessionId !== sessionId) return;
+  if (result?.success) {
+    activeRecordingTranscriptionSelection = result.transcriptionSelection;
+    setRecordLanguagePick({ language, isUsed: true, isPicked: true });
+  } else {
+    addLog(`Could not change the language of the recording: ${result?.message || 'no answer'}`, 'warning');
+  }
+  // A newer change shows its own language when its answer comes.
+  if (change !== runningLanguageChanges) return;
+  showRecordLanguage();
+  if (!result?.success) {
+    showAppToast(`The language could not be changed. This recording is still in ${getTranscriptionLanguageLabel(getRecordLanguage())}.`, 'error');
+  }
+}
+
 /** A new start choice counts at once, except for the recording that runs. */
 function dropUnusedRecordLanguage() {
   if (recordLanguagePick && !recordLanguagePick.isUsed) setRecordLanguagePick(null);

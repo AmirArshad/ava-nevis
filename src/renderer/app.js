@@ -696,7 +696,8 @@ function setupDeviceSelectListeners() {
   });
 
   languageSelect.addEventListener('change', () => {
-    pickRecordLanguage(languageSelect.value);
+    if (canChangeRunningLanguage()) void changeRunningRecordLanguage(languageSelect.value);
+    else pickRecordLanguage(languageSelect.value);
   });
 }
 

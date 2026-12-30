@@ -145,6 +145,7 @@ function createRecorderState() {
     // Desktop audio is missing because of a problem and not by choice.
     activeDesktopFailed: false,
     activeCaptureTranscriptionRequest: null,
+    selectionChanges: [], // Sent to the recorder and not answered yet: `{ request, resolve }`, oldest first.
     // The user chose to keep this capture without transcribing it. Lives exactly as long as the request.
     activeCaptureAudioOnly: false,
     // Last structured result seen by the live stdout listener (not only stop buffer).
@@ -394,6 +395,8 @@ function createRecorderService(deps) {
     resetStopWorkflowState();
 
     recorderState.activeCaptureTranscriptionRequest = null;
+    // What the recorder wrote last counts. Its result or its capture says what that is.
+    for (const change of recorderState.selectionChanges.splice(0)) change.resolve(null);
     recorderState.activeCaptureAudioOnly = false;
     recorderState.activeMutedSources = { mic: false, desktop: false };
     recorderState.pendingMuteAcks = { mic: 0, desktop: 0 };

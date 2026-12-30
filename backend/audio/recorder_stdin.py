@@ -14,6 +14,8 @@ from typing import Optional, Tuple, Union
 RECORDER_STDIN_STOP = "stop"
 RECORDER_STDIN_CANCEL = "cancel"
 RECORDER_STDIN_BEGIN_CAPTURE = "begin_capture"
+# The only line with a value: one JSON object in ASCII, on the same line.
+RECORDER_STDIN_SET_SELECTION = "set_transcription_selection"
 RECORDER_STDIN_MUTE_MIC = "mute_mic"
 RECORDER_STDIN_UNMUTE_MIC = "unmute_mic"
 RECORDER_STDIN_MUTE_DESKTOP = "mute_desktop"
@@ -50,6 +52,7 @@ def parse_recorder_stdin_control(line: str) -> Optional[RecorderStdinControl]:
       - ``("terminal", "stop" | "cancel")`` for terminal commands
       - ``("begin", "capture")`` to start keeping the audio of a held capture
       - ``("mute", ("mic" | "desktop", bool))`` for non-terminal mute commands
+      - ``("selection", "<JSON>")`` with a new request for the transcription of this capture
       - ``None`` for unknown, empty, or malformed lines
     """
     if not isinstance(line, str):
@@ -59,6 +62,9 @@ def parse_recorder_stdin_control(line: str) -> Optional[RecorderStdinControl]:
         return ("terminal", token)
     if token == RECORDER_STDIN_BEGIN_CAPTURE:
         return ("begin", "capture")
+    command, _, value = line.strip().partition(" ")
+    if command == RECORDER_STDIN_SET_SELECTION and value:
+        return ("selection", value)
     mute_target = _MUTE_CONTROLS.get(token)
     if mute_target is not None:
         return ("mute", mute_target)
