@@ -11,7 +11,7 @@
   }
 
   root.transcriptionRetryHelpers = factory(root.transcriptionEngineHelpers, root.languageChoiceHelpers, root.languageModelHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionRetryHelpers(engineHelpers, languageChoices, { getLanguageName, getModelName, getRecommendedModel }) {
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionRetryHelpers(engineHelpers, languageChoices, { findTinyAsrLanguage, getLanguageName, getModelName, getRecommendedModel }) {
   const {
     ENGINE_PARAKEET,
     ENGINE_QWEN3_ASR,
@@ -85,6 +85,10 @@
       return { engine: ENGINE_PARAKEET, language: 'auto', ...instead, standsIn: true };
     }
     if (isAuto) {
+      const detected = isSaved ? '' : getKnownDetectedLanguage(meeting);
+      const model = detected && getLanguageModel(preferences, detected, choice);
+      // Parakeet v3 detects it again by itself. The others have to be told.
+      if (model) return { ...model, language: model.engine === ENGINE_PARAKEET ? 'auto' : detected };
       if (isSaved && !allowsAutoDetect(preferences, choice)) return null;
       return resolveTranscriptionModel(preferences, allowsAutoDetect(preferences, choice) ? 'auto' : undefined, choice);
     }
@@ -199,6 +203,24 @@
     return getRecordingLanguage(meeting);
   }
 
+  /** The language that an engine heard, or ''. What a scan guessed ('unknown') says nothing. */
+  function getKnownDetectedLanguage(meeting) {
+    const detected = normalizeTranscriptionLanguage(meeting.detectedLanguage);
+    return meeting.model !== 'unknown' && getLanguageName(detected) ? detected : '';
+  }
+
+  /** What made a finished transcript, where no request is saved: `{ engine, modelId, language }`, or null. */
+  function getModelOfTranscript(meeting) {
+    const result = meeting.transcriptionResult;
+    const engine = lower(result && result.engine);
+    const known = [result && result.language, meeting.language].map(normalizeTranscriptionLanguage).find(getLanguageName);
+    const language = (meeting.model !== 'unknown' && known) || getKnownDetectedLanguage(meeting) || 'auto';
+    if (engine === ENGINE_PARAKEET) return { engine, language: 'auto' };
+    if (engine === ENGINE_QWEN3_ASR) return { engine, modelId: normalizeQwenModelId(result.modelId), language };
+    const entry = engine === ENGINE_TINYASR && findTinyAsrLanguage(language);
+    return entry ? { engine, modelId: entry.modelId, language } : null;
+  }
+
   /** The engine saved with the recording, which Retry uses without a selection. Null when none is usable. */
   function describeSavedCandidate(meeting, context) {
     const request = getSavedRequest(meeting);
@@ -301,6 +323,12 @@
         if (parakeet.state !== 'ready') Object.assign(parakeet, { selection: null, parakeetChoice: getChosenNvidiaVersion(context.preferences) });
         return parakeet;
       };
+      // For new subtitle timings, what made the transcript comes first.
+      const maker = isFinished && hasLanguageChoices(context.preferences) ? getModelOfTranscript(meeting) : null;
+      if (maker) {
+        const others = model && model.engine !== maker.engine ? [describeSettingsCandidate(meeting, context, model)] : [];
+        return [describeSettingsCandidate(meeting, context, maker), ...others];
+      }
       if (!model) return [];
       if (model.engine === ENGINE_PARAKEET) return [describeParakeet(model)];
       const chosen = describeSettingsCandidate(meeting, context, model);

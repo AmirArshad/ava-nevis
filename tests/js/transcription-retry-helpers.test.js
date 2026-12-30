@@ -434,3 +434,32 @@ test('a waiting recording waits for the user when Parakeet has no such language,
   assert.equal(waitsForTranscribe(waiting('fr'), { ...onlyTiny, ...TINY() }), false);
   assert.equal(waitsForTranscribe(waiting('fr', { engine: 'parakeet', language: 'fr' }), onlyTiny), false);
 });
+
+test('a Retry takes the language that was detected before the start choice, and never forces the usual one on it', () => {
+  const ask = (meeting, languages = ['fa', 'en'], models) => {
+    const { engine, language, selection } = resolveTranscriptionRetryAvailability(meeting, { ...chosen(languages, models), ...TINY({ 'tinyasr-fa': 'ready' }) });
+    return [engine, language, selection];
+  };
+  const heard = (detectedLanguage, extra) => recording(null, { language: 'auto', detectedLanguage, languageSource: 'parakeet-v3-auto', ...extra });
+  assert.deepEqual(ask(heard('en')), ['parakeet', 'auto', { engine: 'parakeet' }]);
+  assert.deepEqual(ask(heard('en'), ['fa', 'en'], { en: SMALL }), ['qwen3-asr', 'en', { engine: 'qwen3-asr', modelId: SMALL, language: 'en' }]);
+  assert.equal(ask(heard('de'))[0], 'parakeet', 'a language that is not among the chosen ones');
+  assert.equal(ask(heard('en', { language: 'fa' }))[1], 'fa', 'the saved language comes first');
+  for (const nothing of [heard('unknown'), heard('auto'), heard(undefined), heard('en', { model: 'unknown' })]) {
+    assert.equal(ask(nothing)[1], 'fa', 'only then the start choice');
+  }
+});
+
+test('new subtitle timings come from what made the transcript, in its language', () => {
+  const ask = (meeting) => {
+    const { engine, selection } = resolveTranscriptionRetryAvailability(meeting, { ...chosen(['fa', 'en']), ...TINY({ 'tinyasr-fa': 'ready', 'tinyasr-el': 'ready' }) });
+    return [engine, selection];
+  };
+  const finished = (transcriptionResult, extra) => recording(null, { transcriptionStatus: 'completed', language: 'auto', transcriptionResult, ...extra });
+  assert.deepEqual(ask(finished({ engine: 'parakeet' })), ['parakeet', { engine: 'parakeet' }]);
+  assert.deepEqual(ask(finished({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' })), ['qwen3-asr', { engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }]);
+  assert.deepEqual(ask(finished({ engine: 'tinyasr', modelId: 'tinyasr-el', language: 'el' })), ['tinyasr', { engine: 'tinyasr', modelId: 'tinyasr-el', language: 'el' }]);
+  assert.deepEqual(ask(finished({ engine: 'whisper' }, { detectedLanguage: 'en' })), ['parakeet', { engine: 'parakeet' }]);
+  const saved = recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }, { transcriptionStatus: 'completed' });
+  assert.deepEqual(ask(saved), ['qwen3-asr', null], 'a saved request is used as it is');
+});
