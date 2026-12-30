@@ -144,7 +144,8 @@ async function takeBetterModel(row, oldModels) {
   const change = () => window.modelUpdateHelpers.changeToBetter(getLanguagePreferences(), row, getLanguageContext(), oldModels);
   // Null: the person chose another model for the language, or removed it, while this one was downloaded.
   const wanted = change();
-  if (wanted) saveLanguageChange(wanted);
+  // The person did not choose this now, so a language that they picked on Record stays.
+  if (wanted) saveLanguageChange(wanted, { isByPerson: false });
   if (change()) return { state: 'failed', message: 'The choice could not be saved. Try again.', details: '' };
   await window.electronAPI.writeSettingsNow();
   return { state: 'done', message: '', details: '' };

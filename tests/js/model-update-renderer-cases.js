@@ -58,5 +58,16 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       seen.during = await look();
       return seen;
     },
+    async pickOnRecord() {
+      await start(englishAndPersian({ transcriptionLanguage: 'en' }));
+      await opened();
+      await press('start');
+      await downloading();
+      await press('Hide');
+      await js(`pickRecordLanguage('fa')`);
+      await release();
+      await ended();
+      return js('[getRecordLanguage(), getTranscriptionModel().modelId]');
+    },
   };
 };

@@ -50,4 +50,8 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     assert.match(gone.unticked.rows[0].words, /The download will be offered again\./);
     assert.deepEqual([gone.end.installed, gone.end.title], [[TINY], 'Updates complete'], 'the download comes first, then the old model goes');
   });
+
+  await t.test('a language picked on Record stays when a download ends', () => {
+    assert.deepEqual(result.pickOnRecord, ['fa', TINY]);
+  });
 });
