@@ -15,6 +15,16 @@
       "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
     }
   },
+  "languageDetector": {
+    "path": "tinylid.bin",
+    "sizeBytes": 4443098,
+    "sha256": "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc",
+    "packed": {
+      "path": "models/tinylid.bin.gz",
+      "sizeBytes": 3877996,
+      "sha256": "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"
+    }
+  },
   "models": [
     {
       "id": "tinyasr-am",

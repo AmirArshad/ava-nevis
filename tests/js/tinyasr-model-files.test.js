@@ -68,7 +68,7 @@ test('a canceled unpacking leaves nothing', async (t) => {
 });
 
 test('the lock file has complete pins and one plain file name for each model', () => {
-  const files = [LOCK.voiceActivity, ...LOCK.models.map((model) => model.file)];
+  const files = [LOCK.voiceActivity, LOCK.languageDetector, ...LOCK.models.map((model) => model.file)];
   assert.match(LOCK.revision, /^[0-9a-f]{40}$/);
   for (const file of files) {
     for (const pin of [file, file.packed]) {
