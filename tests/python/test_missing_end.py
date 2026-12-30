@@ -324,9 +324,10 @@ def saved_beside_its_capture(root, **places):
     copy = root / "copy"
     copy.mkdir()
     audio = recover(copy, late_desktop(copy, **places))["recovered"][0]["audioPath"]
+    session = late_desktop(root, **places)
     shutil.move(audio, root / f"{STEM}.opus")
     shutil.rmtree(copy)
-    return late_desktop(root, **places)
+    return session
 
 
 def test_a_file_that_was_made_before_the_microphone_lost_its_end_is_still_taken(tmp_path):

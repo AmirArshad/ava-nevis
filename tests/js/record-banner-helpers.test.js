@@ -566,7 +566,7 @@ test('index.html, styles.css, and app.js enforce single-banner hierarchy and per
   assert.match(html, /id="parakeet-setup-banner-btn"/);
   assert.doesNotMatch(html, /id="parakeet-setup-banner-dismiss"/);
   assert.match(html, /id="diarization-setup-prompt-dismiss"[^>]*aria-label="Dismiss Speaker Identification setup prompt"/);
-  assert.match(html, /id="parakeet-pre-record-modal"[^>]*role="dialog"[^>]*aria-modal="true"/);
+  assert.match(html, /id="parakeet-pre-record-modal"[^>]*role="dialog"[^>]*aria-labelledby="parakeet-pre-record-title"/);
   assert.match(html, /id="parakeet-pre-record-setup-btn"/);
   assert.match(html, /id="parakeet-pre-record-audio-only-btn"/);
   assert.match(css, /\.diarization-setup-prompt-dismiss\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
