@@ -6,7 +6,10 @@ const { spawn } = require('node:child_process');
 const path = require('node:path');
 const { createElectronTestLaunch } = require('./electron-test-helpers');
 
-async function run(t) {
+let shared = null;
+const run = (t) => (shared ||= launchPage(t));
+
+async function launchPage(t) {
   // A throwaway profile: never the default Electron user data folder.
   const launch = createElectronTestLaunch(path.join(__dirname, 'onboarding-renderer-fixture.js'), { prefix: 'avanevis-onboarding-' });
   t.after(() => launch.cleanup());
@@ -23,7 +26,7 @@ async function run(t) {
   return JSON.parse(line.slice('ONBOARDING_RESULT '.length));
 }
 
-test('languages and downloads of the first set-up, by the cases of its brief', { timeout: 120000 }, async (t) => {
+test('languages and downloads of the first set-up, by the cases of its brief', { timeout: 240000 }, async (t) => {
   const result = await run(t);
   assert.deepEqual(result.errors, []);
 
@@ -93,4 +96,60 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   assert.deepEqual([result.rerun.ticked, result.rerun.usual], [['en', 'fa'], 'fa']);
   assert.deepEqual(result.rerun.stored.recordingLanguages, ['fa']);
   assert.deepEqual(result.rerun.setups, []);
+});
+
+test('step 2: shared files once, damaged and unchecked models, an other model and Resume', { timeout: 240000 }, async (t) => {
+  const result = await run(t);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual([result.shared.total, result.shared.sizes], ['74 MB', ['38 MB', '36 MB']], 'the voice detection is counted once');
+  assert.deepEqual(result.shared.lines, ['TinyASR files are missing or damaged. The download repairs them.']);
+  assert.deepEqual(result.shared.setups, [['tinyasr-ja', 'install'], ['tinyasr-fa', 'repair']]);
+  assert.match(result.unknown.text, /AvaNevis could not check TinyASR\./);
+  assert.deepEqual([result.unknown.total, result.unknown.buttons], ['', ['Back', 'Continue']]);
+  assert.deepEqual(result.extra.models, ['Qwen3-ASR 0.6B, Downloading']);
+  assert.deepEqual(result.extra.buttons, ['Pause']);
+  assert.deepEqual(result.resumed.step.buttons, ['Pause']);
+  assert.equal(result.resumed.setups.filter((id) => id === 'qwen3-asr-0.6b').length, 2);
+});
+
+test('audio, add-ons and ready to record, by the cases of the brief', { timeout: 240000 }, async (t) => {
+  const result = await run(t);
+  assert.deepEqual(result.errors, []);
+  const { audio, addons, both, unable } = result;
+  assert.deepEqual([audio.step.title, audio.step.count, audio.step.buttons], ['Audio', 'Step 3 of 5', ['Back', 'Continue']]);
+  assert.deepEqual([audio.mic, audio.test, audio.what, audio.unnamed], [true, true, true, []]);
+
+  assert.deepEqual(addons.first.boxes, [['Speaker Identification', false, false], ['Summaries & Chat', false, false]]);
+  assert.match(addons.first.text, /Separates voices so you can name speakers\./);
+  assert.match(addons.first.text, /33 MB[\s\S]*5\.68 GB/);
+  assert.deepEqual([addons.step.buttons, addons.first.total], [['Back', 'Continue'], '']);
+  assert.deepEqual([addons.tabbed, addons.tabbedNext], [true, true], 'by keyboard');
+  assert.deepEqual([addons.chosen.buttons, addons.chosen.total], [['Back', 'Download and continue'], '5.71 GB']);
+  assert.deepEqual(addons.unnamed, []);
+
+  assert.deepEqual(both.calls, ['diarization', 'summary'], 'main runs them one after the other');
+  assert.deepEqual([both.step.id, both.step.buttons], ['finish', ['Back', 'Finish']]);
+  assert.equal(both.finish.note, 'You can record audio now. Download your models in Settings to transcribe.\nDownloads continue in the background. Check progress in Downloads.');
+  assert.deepEqual(both.back.boxes, [['Speaker Identification', true, true], ['Summaries & Chat', true, true]]);
+  assert.deepEqual(both.back.buttons, ['Back', 'Continue']);
+
+  assert.deepEqual(result.addonFailed.calls, ['diarization', 'summary'], 'one failure stops nothing');
+  assert.match(result.addonFailed.finish.note, /Speaker Identification setup failed\. Try again in Settings > AI Add-ons\./);
+  assert.deepEqual(result.addonFailed.back.buttons, ['Back', 'Continue']);
+  assert.equal(result.addonFailed.back.boxes[0][2], false, 'the failed one can be chosen again');
+
+  assert.deepEqual(unable.boxes.map((box) => box.slice(1)), [[false, true], [false, true]]);
+  assert.match(unable.text, /NVIDIA/);
+  assert.deepEqual(unable.buttons, ['Back', 'Continue']);
+  assert.deepEqual(result.macAddons.boxes.map((box) => box.slice(1)), [[false, false], [false, false]]);
+
+  const { ready, missing } = result;
+  assert.deepEqual([ready.step.title, ready.step.buttons, ready.note], ['Ready to record', ['Back', 'Finish'], '']);
+  assert.deepEqual(ready.lines, ['English', 'Auto-detect is on.', 'Test microphone and desktop audio']);
+  assert.deepEqual(ready.unnamed, []);
+  assert.deepEqual(missing.lines.slice(0, 2), ['English, Persian', 'New recordings start in English.']);
+  assert.equal(missing.note, 'You can record audio now. Download your models in Settings to transcribe.');
+  for (const step of [audio, addons, ready]) assert.deepEqual(step.widths, { narrow: [], 'text 125%': [], 'narrow 125%': [] });
+  assert.deepEqual(result.cut, ['settings', 'addons', 'finish']);
+  assert.deepEqual(result.later3, [[true, 'settings'], [true, 'addons'], [true, 'finish']]);
 });

@@ -70,13 +70,13 @@
       id: 'addons',
       shortLabel: 'Add-ons',
       title: 'Add-ons',
-      description: 'Both run on this device. Nothing downloads unless you start it.',
+      description: 'Optional. You can add these later in Settings.',
     }),
     finish: Object.freeze({
       id: 'finish',
       shortLabel: 'Finish',
       title: 'Ready to record',
-      description: 'Recordings stay on this device. You can change these choices or run setup again in Settings.',
+      description: '',
     }),
   });
 

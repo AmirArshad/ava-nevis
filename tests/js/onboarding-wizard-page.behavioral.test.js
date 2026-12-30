@@ -111,9 +111,13 @@ test('going through all steps and closing starts no download and cancels none', 
 });
 
 test('the set-up button does ask main, so the list above would show it', async () => {
-  const { page, byId, changes } = openPage();
+  const { page, byId, changes, run } = openPage();
   page.openOnboardingWizard({ mode: 'rerun' });
-  byId('onboarding-diarization-setup-btn').click();
+  page.goToOnboardingStep(3);
+  run('onboardingAddonPicks.diarization = true');
+  page.renderOnboardingAddonsStep = () => ({});
+  page.getOnboardingAddonsView = () => ({ diarization: { showSetupButton: true }, summary: {} });
+  byId('onboarding-download-btn').click();
   await settle();
   assert.ok(changes().includes('setupDiarization'), String(changes()));
 });
@@ -191,13 +195,13 @@ test('the microphone list keeps its entries until the devices change, and follow
   assert.deepEqual([own.children[1].textContent, own.value], ['Headset', '0']);
 
   // The last step reads the same list.
-  const audioRow = () => byId('onboarding-finish-summary-list').children.map((row) => row.textContent).find((text) => text.startsWith('Audio'));
+  const audioRow = () => byId('onboarding-finish-audio').textContent;
   page.openOnboardingWizard({ mode: 'rerun' });
   page.goToOnboardingStep(run('onboardingWizardSteps.length') - 1);
-  assert.equal(audioRow(), 'AudioHeadset · Mic and desktop audioReady');
+  assert.equal(audioRow(), 'Headset and desktop audio');
   main.value = '';
   page.renderOnboardingWizard();
-  assert.equal(audioRow(), 'AudioChoose a microphone on the Record page.Not chosen');
+  assert.equal(audioRow(), 'No microphone chosen. Choose one on the Record page.');
 });
 
 test('devices that are found while the last step is open appear in it', () => {

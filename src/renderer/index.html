@@ -429,18 +429,14 @@
             </div>
           </section>
 
-          <!-- Step: Preferred Settings (Audio & capture) -->
           <section id="onboarding-step-settings" class="onboarding-step-panel" data-onboarding-step="settings" hidden>
-            <div class="onboarding-card onboarding-form-card">
+            <div class="setup-box">
               <div class="ai-addon-field">
                 <label for="onboarding-mic-select">Microphone</label>
                 <div class="onboarding-mic-row">
                   <select id="onboarding-mic-select" class="device-select">
-                    <option value="">Loading…</option>
-                  </select>
-                  <button type="button" id="onboarding-mic-preflight-btn" class="btn btn-secondary btn-small" aria-controls="onboarding-mic-preflight-status" aria-pressed="false">
-                    Test mic
-                  </button>
+<option value="">Loading…</option></select>
+                  <button type="button" id="onboarding-mic-preflight-btn" class="btn btn-secondary btn-small" aria-controls="onboarding-mic-preflight-status" aria-pressed="false">Test mic</button>
                 </div>
                 <div id="onboarding-mic-preflight-status" class="onboarding-mic-preflight-status" data-state="idle" role="status" aria-live="polite" hidden>
                   <div class="mic-preflight-meter" aria-hidden="true">
@@ -449,83 +445,86 @@
                   <span id="onboarding-mic-preflight-text" class="mic-preflight-text"></span>
                 </div>
               </div>
-
-              <div class="onboarding-settings-grid">
-                <div class="ai-addon-field">
-                  <label for="onboarding-capture-mode">What to record</label>
-                  <select id="onboarding-capture-mode" class="device-select">
-                    <option value="mic-and-desktop">Mic and desktop audio</option>
-                    <option value="mic-only">Microphone only</option>
-                    <option value="desktop-only">Desktop audio only</option>
-                  </select>
-                </div>
+              <div class="ai-addon-field">
+                <label for="onboarding-capture-mode">What to record</label>
+                <select id="onboarding-capture-mode" class="device-select">
+                  <option value="mic-and-desktop">Mic and desktop audio</option><option value="mic-only">Microphone only</option><option value="desktop-only">Desktop audio only</option>
+                </select>
               </div>
             </div>
           </section>
 
-          <!-- Step: Optional AI Add-ons -->
           <section id="onboarding-step-addons" class="onboarding-step-panel" data-onboarding-step="addons" hidden>
-            <div class="onboarding-addons-stack">
-              <div id="onboarding-addon-diarization" class="onboarding-card">
-                <div class="onboarding-card-header">
-                  <div>
-                    <h3>Speaker Identification</h3>
-                    <p class="onboarding-card-subtitle">Adds speaker labels to new transcripts.</p>
-                  </div>
-                  <span id="onboarding-diarization-badge" class="setting-badge">Optional</span>
+            <ul class="setup-models">
+              <li id="onboarding-addon-diarization" class="setup-model">
+                <div class="setup-model-head">
+                  <label class="setup-addon-pick"><input type="checkbox" id="onboarding-diarization-pick" data-focus-key="addon:diarization" /><span class="setup-model-name">Speaker Identification</span></label>
+                  <span id="onboarding-diarization-badge" class="language-mark" hidden></span>
+                  <span id="onboarding-diarization-size" class="setup-model-size"></span>
                 </div>
-                <p id="onboarding-diarization-download-note" class="setting-description" hidden></p>
-                <p id="onboarding-diarization-requirement" class="setting-description onboarding-readonly-note" hidden></p>
-                <p id="onboarding-diarization-error" class="modal-inline-error" role="alert" hidden></p>
+                <div class="setup-addon-body">
+                  <p class="setup-model-reason">Separates voices so you can name speakers.</p>
+                  <p id="onboarding-diarization-requirement" class="language-status-line is-warning" hidden></p>
+                  <p id="onboarding-diarization-error" class="modal-inline-error" role="alert" hidden></p>
                 <div id="onboarding-diarization-progress" class="onboarding-progress" hidden>
+                  <p id="onboarding-diarization-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Speaker Identification…</p>
                   <div id="onboarding-diarization-progress-track" class="progress-bar-container" role="progressbar" aria-label="Speaker Identification setup progress" aria-valuemin="0" aria-valuemax="100">
                     <div id="onboarding-diarization-progress-bar" class="progress-bar"></div>
                   </div>
-                  <p id="onboarding-diarization-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Speaker Identification…</p>
                 </div>
-                <div class="onboarding-card-actions">
-                  <button type="button" id="onboarding-diarization-setup-btn" class="btn btn-secondary btn-small" hidden>Set up Speaker Identification</button>
-                  <button type="button" id="onboarding-diarization-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
-                </div>
-              </div>
-
-              <div id="onboarding-addon-summary" class="onboarding-card">
-                <div class="onboarding-card-header">
-                  <div>
-                    <h3>Summaries &amp; Chat</h3>
-                    <p class="onboarding-card-subtitle">Summarizes recordings and answers questions on this device.</p>
-                  </div>
-                  <span id="onboarding-summary-badge" class="setting-badge">Optional</span>
-                </div>
-                <p id="onboarding-summary-installed-note" class="setting-description" hidden></p>
-                <p id="onboarding-summary-requirement" class="setting-description onboarding-readonly-note" hidden></p>
-                <div class="language-model-pair">
-                  <div class="ai-addon-field"><label for="onboarding-summary-model-picker">Model</label><select id="onboarding-summary-model-picker" class="device-select"></select></div>
-                  <div class="ai-addon-field"><label for="onboarding-summary-language">Summary language</label><select id="onboarding-summary-language" class="device-select"></select></div>
-                </div>
-                <p class="setting-description" role="status"><span id="onboarding-summary-recommended" class="onboarding-pill is-accent" hidden>Recommended</span> <span id="onboarding-summary-model-facts"></span></p>
-                <p id="onboarding-model-language-note" class="setting-description" role="status"></p>
-                <div id="onboarding-summary-action-row" class="onboarding-model-action">
-                  <p id="onboarding-summary-error" class="modal-inline-error" role="alert" hidden></p>
-                  <div id="onboarding-summary-progress" class="onboarding-progress" hidden>
-                    <div id="onboarding-summary-progress-track" class="progress-bar-container" role="progressbar" aria-label="Summaries & Chat setup progress" aria-valuemin="0" aria-valuemax="100">
-                      <div id="onboarding-summary-progress-bar" class="progress-bar"></div>
+                  <button type="button" id="onboarding-diarization-cancel-btn" class="btn btn-secondary btn-small" data-focus-key="cancel:diarization" hidden>Cancel</button>
+                  <details id="onboarding-diarization-details" class="setup-details">
+                    <summary aria-label="Details, Speaker Identification"><span>Details</span></summary>
+                    <div class="setup-details-body">
+                      <p id="onboarding-diarization-download-note" hidden></p>
+                      <div id="onboarding-diarization-download-facts" class="setup-details-lines"></div>
                     </div>
-                    <p id="onboarding-summary-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Summaries &amp; Chat…</p>
-                  </div>
-                  <div class="onboarding-card-actions">
-                    <button type="button" id="onboarding-summary-setup-btn" class="btn btn-secondary btn-small" hidden>Set up Summaries &amp; Chat</button>
-                    <button type="button" id="onboarding-summary-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
+                  </details>
+                </div>
+              </li>
+              <li id="onboarding-addon-summary" class="setup-model">
+                <div class="setup-model-head">
+                  <label class="setup-addon-pick"><input type="checkbox" id="onboarding-summary-pick" data-focus-key="addon:summary" /><span class="setup-model-name">Summaries &amp; Chat</span></label>
+                  <span id="onboarding-summary-badge" class="language-mark" hidden></span>
+                  <span id="onboarding-summary-size" class="setup-model-size"></span>
+                </div>
+                <div class="setup-addon-body">
+                  <p class="setup-model-reason">Summarizes recordings and answers questions about them.</p>
+                  <p id="onboarding-summary-installed-note" class="setup-model-reason" hidden></p>
+                  <p id="onboarding-summary-requirement" class="language-status-line is-warning" hidden></p>
+                  <p id="onboarding-model-language-note" class="setup-model-reason" role="status"></p>
+                  <p id="onboarding-summary-error" class="modal-inline-error" role="alert" hidden></p>
+                <div id="onboarding-summary-progress" class="onboarding-progress" hidden>
+                  <p id="onboarding-summary-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Summaries &amp; Chat…</p>
+                  <div id="onboarding-summary-progress-track" class="progress-bar-container" role="progressbar" aria-label="Summaries &amp; Chat setup progress" aria-valuemin="0" aria-valuemax="100">
+                    <div id="onboarding-summary-progress-bar" class="progress-bar"></div>
                   </div>
                 </div>
-              </div>
-            </div>
+                  <button type="button" id="onboarding-summary-cancel-btn" class="btn btn-secondary btn-small" data-focus-key="cancel:summary" hidden>Cancel</button>
+                  <details id="onboarding-summary-details" class="setup-details">
+                    <summary><span id="onboarding-summary-details-label">Model and summary language</span></summary>
+                    <div class="setup-details-body">
+                      <div class="language-model-pair">
+                        <div class="ai-addon-field"><label for="onboarding-summary-model-picker">Model</label><select id="onboarding-summary-model-picker" class="device-select"></select></div>
+                        <div class="ai-addon-field"><label for="onboarding-summary-language">Summary language</label><select id="onboarding-summary-language" class="device-select"></select></div>
+                      </div>
+                      <p role="status"><span id="onboarding-summary-recommended" class="language-tag" hidden>Recommended</span> <span id="onboarding-summary-model-facts"></span></p>
+                      <div id="onboarding-summary-download-facts" class="setup-details-lines"></div>
+                    </div>
+                  </details>
+                </div>
+              </li>
+            </ul>
+            <div id="onboarding-addons-total" class="setup-total" hidden><span>Total download</span><span id="onboarding-addons-total-size" class="setup-model-size"></span></div>
           </section>
 
-          <!-- Step: Finish -->
           <section id="onboarding-step-finish" class="onboarding-step-panel" data-onboarding-step="finish" hidden>
-            <div id="onboarding-finish-downloads-note" class="onboarding-note-box onboarding-note-active" role="status" hidden></div>
-            <div id="onboarding-finish-summary-list" class="onboarding-finish-list" role="list"></div>
+            <p id="onboarding-finish-note" class="setup-note" role="status" hidden></p>
+            <div class="setup-box">
+              <p id="onboarding-finish-languages" class="setup-box-title"></p>
+              <p id="onboarding-finish-start"></p>
+              <p id="onboarding-finish-audio"></p>
+            </div>
           </section>
         </div>
 
@@ -536,7 +535,7 @@
             <button type="button" id="onboarding-download-pause-btn" class="btn btn-quiet" hidden>Pause</button>
             <button type="button" id="onboarding-download-btn" class="btn btn-primary" hidden>Download all</button>
             <button type="button" id="onboarding-wizard-next-btn" class="btn btn-primary">Continue</button>
-            <button type="button" id="onboarding-wizard-finish-btn" class="btn btn-primary" hidden>Start using AvaNevis</button>
+            <button type="button" id="onboarding-wizard-finish-btn" class="btn btn-primary" hidden>Finish</button>
           </div>
         </div>
       </div>

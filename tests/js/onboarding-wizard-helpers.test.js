@@ -499,74 +499,44 @@ function readReducedMotionRules(css) {
   }).join('\n');
 }
 
-test('buildOnboardingFinishStepView summarizes models, background downloads, and audio preferences', () => {
-  const view = buildOnboardingFinishStepView({
-    models: [{ name: 'Parakeet v3', state: 'downloading', ready: false }],
-    addonsView: buildOnboardingAddonsStepView({
-      platform: 'darwin',
-      arch: 'arm64',
-      aiStatus: {
-        features: {
-          diarization: { status: 'ready', setupComplete: true, availability: { supported: true } },
-          summary: { status: 'notConfigured', availability: { supported: true } },
-        },
-      },
-      summaryProgress: { active: true, message: 'Downloading…' },
-    }),
-    selectedMicId: '0',
-    selectedMicName: 'Studio USB Mic',
-    defaultCaptureMode: 'mic-and-desktop',
+test('the last step says that downloads go on, with a model or an add-on under way', () => {
+  const running = buildOnboardingAddonsStepView({
+    platform: 'darwin',
+    arch: 'arm64',
+    aiStatus: { features: { diarization: { status: 'ready', setupComplete: true, availability: { supported: true } },
+      summary: { status: 'notConfigured', availability: { supported: true } } } },
+    summaryProgress: { active: true, message: 'Downloading…' },
   });
-  assert.equal(view.hasBackgroundDownloads, true);
-  assert.match(view.backgroundDownloadsNote, /Downloads|top bar|continue/i);
-  assert.ok(view.items.some((item) => item.id === 'transcription' && item.tone === 'active'));
-  assert.ok(view.items.some((item) => item.id === 'diarization' && item.tone === 'ready'));
-  assert.ok(view.items.some((item) => item.id === 'summary' && item.tone === 'active'));
-  assert.ok(view.items.some((item) => item.id === 'audio' && item.detail.includes('Studio USB Mic')));
+  const going = 'Downloads continue in the background. Check progress in Downloads.';
+  assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'downloading', ready: false }] }).notes, [going]);
+  assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'installed', ready: true }], addonsView: running }).notes, [going]);
 });
 
-test('Finish is only ready for audio when the microphone that the mode needs is chosen', () => {
-  const audio = (options) => {
-    const { status, detail, tone } = buildOnboardingFinishStepView(options).items.find(({ id }) => id === 'audio');
-    return [status, detail, tone];
-  };
+test('the last step says what is recorded, and asks for a microphone only where one is needed', () => {
+  const audio = (options) => buildOnboardingFinishStepView(options).audio;
   const prompt = { selectedMicId: '', selectedMicName: 'Select microphone…' };
-  const notChosen = ['Not chosen', 'Choose a microphone on the Record page.', 'warning'];
-  assert.deepEqual(audio({ ...prompt, defaultCaptureMode: 'mic-and-desktop' }), notChosen);
-  assert.deepEqual(audio({ ...prompt, defaultCaptureMode: 'mic-only' }), notChosen);
-  assert.deepEqual(audio({ ...prompt, defaultCaptureMode: 'desktop-only' }), ['Ready', 'Desktop audio only', 'ready']);
+  const notChosen = 'No microphone chosen. Choose one on the Record page.';
+  assert.equal(audio({ ...prompt, defaultCaptureMode: 'mic-and-desktop' }), notChosen);
+  assert.equal(audio({ ...prompt, defaultCaptureMode: 'mic-only' }), notChosen);
+  assert.equal(audio({ ...prompt, defaultCaptureMode: 'desktop-only' }), 'Desktop audio only');
   // "0" is the ID of a device.
-  assert.deepEqual(audio({ selectedMicId: '0', selectedMicName: 'Desk mic', defaultCaptureMode: 'mic-only' }), ['Ready', 'Desk mic · Microphone only', 'ready']);
+  assert.equal(audio({ selectedMicId: '0', selectedMicName: 'Desk mic', defaultCaptureMode: 'mic-only' }), 'Desk mic');
+  assert.equal(audio({ selectedMicId: '0', selectedMicName: 'Desk mic' }), 'Desk mic and desktop audio');
 });
 
-test('the last step names the models that the languages need, and says when one is missing', () => {
-  const finish = (options) => buildOnboardingFinishStepView(options).items;
-  const row = (...models) => finish({ models }).find(({ id }) => id === 'transcription');
-  const model = (name, ready) => ({ name, ready, state: ready ? 'installed' : 'not-installed' });
-  assert.deepEqual([row(model('Parakeet v3', true)).status, row(model('Parakeet v3', true)).tone], ['Ready', 'ready']);
-  const missing = row(model('Parakeet v3', true), model('TinyASR Persian', false));
-  assert.deepEqual([missing.label, missing.status, missing.detail], ['Transcription (Parakeet v3, TinyASR Persian)', 'Not downloaded',
-    'You can record audio now. Download your models in Settings to transcribe.']);
-  assert.equal(row().label, 'Transcription');
-  const languages = finish({ recordingLanguages: ['fa', 'en'] })[0];
-  assert.deepEqual([languages.id, languages.status, languages.detail], ['languages', '', 'English, Persian']);
-  assert.equal(finish({})[0].detail, 'None picked');
-
-  const addonsView = buildOnboardingAddonsStepView({
-    platform: 'linux',
-    arch: 'x64',
-    aiStatus: { features: {
-      diarization: { availability: { supported: false, reason: 'Needs a supported GPU.' } },
-      summary: { availability: { supported: false, reason: 'Needs driver 580 or newer.' } },
-    } },
+test('the last step names the languages and their start, and says when a model is missing', () => {
+  const view = buildOnboardingFinishStepView({
+    models: [{ state: 'installed', ready: true }, { state: 'not-installed', ready: false }],
+    languageNames: ['English', 'Persian'],
+    startSentence: 'New recordings start in English.',
   });
-  const items = finish({ addonsView });
-  for (const id of ['diarization', 'summary']) {
-    const item = items.find((entry) => entry.id === id);
-    assert.equal(item.status, 'Unavailable');
-    assert.equal(item.status, addonsView[id].statusBadge);
-    assert.equal(item.detail, addonsView[id].requirementText);
-  }
+  assert.deepEqual([view.languages, view.start], ['English, Persian', 'New recordings start in English.']);
+  assert.deepEqual(view.notes, ['You can record audio now. Download your models in Settings to transcribe.']);
+  assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'checking', ready: false }] }).notes, [], 'not read yet');
+
+  const failed = buildOnboardingAddonsStepView({ diarizationProgress: { active: true, terminal: true, error: true, message: 'No connection.' } });
+  assert.deepEqual(buildOnboardingFinishStepView({ addonsView: failed }).notes,
+    ['Speaker Identification setup failed. Try again in Settings > AI Add-ons.']);
 });
 
 test('the stepper shows the count, finished and current segments, and step names for screen readers', () => {
@@ -746,9 +716,6 @@ test('a Summaries & Chat model that needs repair is not Ready in the first set-u
     [summary.statusBadge, summary.statusTone, summary.isReady, summary.selectedModelId, summary.showSetupButton, summary.buttonLabel],
     ['Needs repair', 'warning', false, 'old', true, 'Repair OLD'],
   );
-  const row = buildOnboardingFinishStepView({ addonsView: addons }).items.find((item) => item.id === 'summary');
-  assert.deepEqual([row.status, row.tone], ['Needs repair', 'warning']);
-  assert.match(row.detail, /Settings > AI Add-ons/);
 
   // What the person picked stays picked.
   assert.equal(addonsFor([outdated, other], { selectedSummaryModelId: 'other' }).summary.buttonLabel, 'Download OTHER');

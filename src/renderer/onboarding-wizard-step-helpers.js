@@ -5,7 +5,6 @@
       require('./record-banner-helpers'),
       require('./history-detail-helpers'),
       require('./gpu-status-helpers'),
-      require('./transcription-engine-helpers'),
       require('./cuda-migration-helpers'),
       require('./app-repair-helpers'),
       require('./formatters'),
@@ -19,7 +18,6 @@
     root.recordBannerHelpers,
     root.historyDetailHelpers,
     root.gpuStatusHelpers,
-    root.transcriptionEngineHelpers,
     root.cudaMigrationHelpers,
     root.appRepairHelpers,
     root.formatters,
@@ -30,7 +28,6 @@
   recordBannerHelpers,
   historyDetailHelpers,
   gpuStatusHelpers,
-  transcriptionEngineHelpers,
   cudaMigrationHelpers,
   appRepairHelpers,
   formatters,
@@ -55,12 +52,6 @@
     balanced: 'Balanced',
     'high-capability': 'Large',
   });
-
-  const CAPTURE_MODE_OPTIONS = Object.freeze([
-    { value: 'mic-and-desktop', label: 'Mic and desktop audio' },
-    { value: 'mic-only', label: 'Microphone only' },
-    { value: 'desktop-only', label: 'Desktop audio only' },
-  ]);
 
   /** What a step shows about a failure: the sentence, and the technical text for Details. */
   function errorFields(error) {
@@ -762,89 +753,39 @@
   }
 
   // ==========================================================================
-  // Step 5: Finish Summary View
+  // Step 5: Ready to record
   // ==========================================================================
 
-  const FINISH_ACTIVE_STATUS = Object.freeze({
-    status: 'Setting up',
-    detail: 'Ready after setup finishes.',
-    tone: 'active',
-  });
+  const DOWNLOAD_RUNNING = Object.freeze(['waiting', 'downloading']);
 
-  /** The transcription row of the last step: the models that the languages need, and whether they are there. */
-  function buildFinishTranscriptionItem(models) {
-    const label = models.length ? `Transcription (${models.map((row) => row.name).join(', ')})` : 'Transcription';
-    if (models.some((row) => ['waiting', 'downloading'].includes(row.state))) return { label, ...FINISH_ACTIVE_STATUS };
-    if (models.length && models.every((row) => row.ready)) {
-      return { label, status: 'Ready', detail: 'New recordings are transcribed on this device.', tone: 'ready' };
-    }
-    return {
-      label, status: 'Not downloaded', tone: 'muted',
-      detail: 'You can record audio now. Download your models in Settings to transcribe.',
-    };
-  }
-
-  function buildFinishAddonStatus(view, readyDetail) {
-    if (view.isBusy) return FINISH_ACTIVE_STATUS;
-    if (view.isReady) return { status: view.statusBadge, detail: readyDetail, tone: 'ready' };
-    if (view.errorText) return { status: 'Setup failed', detail: 'Try again in Settings > AI Add-ons.', tone: 'warning' };
-    if (view.needsRepair) return { status: view.statusBadge, detail: 'Repair Summaries & Chat in Settings > AI Add-ons.', tone: 'warning' };
-    if (view.requirementText) return { status: view.statusBadge, detail: view.requirementText, tone: 'muted' };
-    return { status: view.statusBadge, detail: 'You can set this up later in Settings > AI Add-ons.', tone: 'muted' };
-  }
-
-  // Takes the views of the earlier steps, so a setup state cannot read differently here.
+  /** The last step: what to know, the languages, what a new recording starts with and what it records. */
   function buildOnboardingFinishStepView({
     models = [], // The rows of the models that the chosen languages need.
     addonsView = null,
     selectedMicId = '',
     selectedMicName = '',
     defaultCaptureMode = 'mic-and-desktop',
-    recordingLanguages = [],
+    languageNames = [],
+    startSentence = '',
   } = {}) {
     const addons = addonsView || buildOnboardingAddonsStepView();
-    const transcriptionItem = { id: 'transcription', ...buildFinishTranscriptionItem(models) };
-    const diarizationItem = {
-      id: 'diarization',
-      label: 'Speaker Identification',
-      ...buildFinishAddonStatus(addons.diarization, 'New transcripts include speaker labels.'),
-    };
-    const summaryItem = {
-      id: 'summary',
-      label: 'Summaries & Chat',
-      ...buildFinishAddonStatus(addons.summary, addons.summary.installedModelName
-        ? `Installed: ${addons.summary.installedModelName}. Manage models in Settings > AI Add-ons.`
-        : 'Summaries and Chat run on this device.'),
-    };
+    const running = models.filter((row) => DOWNLOAD_RUNNING.includes(row.state));
+    const notes = [];
+    if (models.some((row) => !row.ready && !running.includes(row) && row.state !== 'checking')) {
+      notes.push('You can record audio now. Download your models in Settings to transcribe.');
+    }
+    if (running.length || addons.anyAddonBusy) notes.push('Downloads continue in the background. Check progress in Downloads.');
+    for (const [name, view] of [['Speaker Identification', addons.diarization], ['Summaries & Chat', addons.summary]]) {
+      if (view.errorText && !view.isBusy && !view.isReady) notes.push(`${name} setup failed. Try again in Settings > AI Add-ons.`);
+    }
 
-    const modeOption = CAPTURE_MODE_OPTIONS.find((opt) => opt.value === defaultCaptureMode) || CAPTURE_MODE_OPTIONS[0];
-    const languages = transcriptionEngineHelpers.sortLanguages(recordingLanguages);
-    const languageItem = {
-      id: 'languages',
-      label: 'Your languages',
-      status: '',
-      detail: languages.map(transcriptionEngineHelpers.getTranscriptionLanguageLabel).join(', ') || 'None picked',
-    };
     // Without a microphone the name is only the prompt of the list. Desktop audio alone needs none.
-    const micText = selectedMicId ? String(selectedMicName || '').trim() : '';
-    const isMicMissing = !selectedMicId && modeOption.value !== 'desktop-only';
-    const audioItem = {
-      id: 'audio',
-      label: 'Audio',
-      status: isMicMissing ? 'Not chosen' : 'Ready',
-      detail: isMicMissing ? 'Choose a microphone on the Record page.' : [micText, modeOption.label].filter(Boolean).join(' · '),
-      tone: isMicMissing ? 'warning' : 'ready',
-    };
+    const mic = selectedMicId ? String(selectedMicName || '').trim() : '';
+    let audio = 'No microphone chosen. Choose one on the Record page.';
+    if (defaultCaptureMode === 'desktop-only') audio = 'Desktop audio only';
+    else if (mic) audio = defaultCaptureMode === 'mic-only' ? mic : `${mic} and desktop audio`;
 
-    const hasBackgroundDownloads = Boolean(models.some((row) => ['waiting', 'downloading'].includes(row.state)) || addons.anyAddonBusy);
-    return {
-      items: [languageItem, transcriptionItem, audioItem, diarizationItem, summaryItem],
-      hasBackgroundDownloads,
-      backgroundDownloadsNote: hasBackgroundDownloads
-        ? 'Downloads continue in the background. Check progress in Downloads.'
-        : '',
-      finishButtonLabel: 'Start using AvaNevis',
-    };
+    return { notes, languages: languageNames.join(', '), start: startSentence, audio };
   }
 
   return {

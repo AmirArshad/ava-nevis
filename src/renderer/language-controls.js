@@ -241,7 +241,4 @@ function renderSetupModelChoice(s) {
   // The same reason as on the card in Settings.
   const card = window.aiAddonUiHelpers.describeSummaryModelCard(model, settings.recordingLanguages);
   document.getElementById('onboarding-model-language-note').textContent = [card.reason, ...card.noteDetails, note?.text].filter(Boolean).join(' ');
-  syncWizardDownloadFacts(document.getElementById('onboarding-summary-action-row'), 'onboarding-summary-setup-btn', {
-    key: 'onboarding-summary', name: item?.modelName || 'Summaries & Chat', facts: s.downloadFacts, offered: Boolean(s.showSetupButton),
-  });
 }

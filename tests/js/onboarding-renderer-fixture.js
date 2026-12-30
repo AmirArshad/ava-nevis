@@ -69,6 +69,54 @@ app.whenReady().then(async () => {
     await new Promise((resolve) => { win.webContents.once('did-finish-load', resolve); win.webContents.reload(); });
     await js(`document.getElementById('loading-screen')?.remove()`);
   };
+  /** Narrow, and 125 % text: nothing stands past the right edge of the window. */
+  const widths = async (prefix) => {
+    const found = {};
+    win.webContents.debugger.attach('1.3');
+    for (const [name, width, zoom] of [['narrow', 410, 1], ['text 125%', 1100, 1.25], ['narrow 125%', 410, 1.25]]) {
+      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: Math.round(width / zoom), height: Math.round(860 / zoom), deviceScaleFactor: zoom, mobile: false });
+      await wait(300);
+      found[name] = await js(`(() => {
+        const box = document.querySelector('.onboarding-wizard-content');
+        const edge = Math.min(box.getBoundingClientRect().right, document.documentElement.clientWidth) + 1;
+        const body = document.querySelector('.onboarding-wizard-body');
+        const past = [...box.querySelectorAll('*')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > edge).map((el) => el.id || el.className || el.tagName);
+        return body.scrollWidth > body.clientWidth + 1 ? ['scrolls sideways', ...past.slice(0, 3)] : past.slice(0, 3);
+      })()`);
+      await picture(`${prefix}-${name.replace(/[ %]+/g, '-')}`);
+    }
+    await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+    win.webContents.debugger.detach();
+    return found;
+  };
+  /** Controls of the step that a screen reader could not name. */
+  const unnamed = () => js(`[...document.querySelectorAll('#onboarding-wizard-modal button, #onboarding-wizard-modal input, #onboarding-wizard-modal select, #onboarding-wizard-modal summary')]
+    .filter((el) => el.getClientRects().length && !(el.getAttribute('aria-label') || el.labels?.length || el.textContent.trim())).map((el) => el.outerHTML.slice(0, 80))`);
+  const openSections = (isOpen) => js(`for (const d of document.querySelectorAll('.onboarding-step-panel:not([hidden]) details')) d.open = ${isOpen}`);
+  /** The add-ons step: each box with its name, whether it is ticked and whether it can be. */
+  const addons = () => js(`(() => ({
+    boxes: [...document.querySelectorAll('#onboarding-step-addons input[type="checkbox"]')].map((box) => [box.labels[0].textContent.trim(), box.checked, box.disabled]),
+    text: document.getElementById('onboarding-step-addons').innerText,
+    total: document.getElementById('onboarding-addons-total').hidden ? '' : document.getElementById('onboarding-addons-total-size').textContent,
+  }))()`);
+  const finishText = () => js(`(() => ({
+    note: document.getElementById('onboarding-finish-note').hidden ? '' : document.getElementById('onboarding-finish-note').innerText.trim(),
+    lines: ['onboarding-finish-languages', 'onboarding-finish-start', 'onboarding-finish-audio'].map((id) => document.getElementById(id).textContent),
+  }))()`);
+  const chooseMic = () => js(`(() => { const select = document.getElementById('onboarding-mic-select'); select.value = 'mic-1'; select.dispatchEvent(new Event('change')); })()`);
+  const tick = (id) => js(`document.getElementById('${id}').click()`);
+  const addonCalls = () => js('window.electronAPI.fake.addonCalls()');
+  /** A new set-up at one of the last three steps, with English and what else is named. */
+  const goTo = async (stepId, scenario = {}, codes = []) => {
+    await start(scenario);
+    await opened();
+    await until(`document.querySelector('#onboarding-language-list input[value="en"]')?.checked`);
+    if (codes.length) await choose(codes);
+    await onwards();
+    await click('onboarding-download-without-btn');
+    await wait(250);
+    for (let at = ['settings', 'addons', 'finish'].indexOf(stepId); at > 0; at -= 1) await onwards();
+  };
   const opened = () => until(`!document.getElementById('onboarding-wizard-modal').classList.contains('hidden')`);
   const onwards = async () => { await click('onboarding-wizard-next-btn'); await wait(250); };
   const choose = (codes) => js(`(async () => { for (const code of ${JSON.stringify(codes)}) {
@@ -124,31 +172,14 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('onboarding-language-search').value = ''; document.getElementById('onboarding-language-search').dispatchEvent(new Event('input'))`);
     await onwards();
     result.two.downloads = await step();
-    await js(`for (const d of document.querySelectorAll('#onboarding-step-downloads details')) d.open = true`);
+    await openSections(true);
     await wait(200);
-    result.two.unnamed = await js(`[...document.querySelectorAll('#onboarding-wizard-modal button, #onboarding-wizard-modal input, #onboarding-wizard-modal select, #onboarding-wizard-modal summary')]
-      .filter((el) => el.getClientRects().length && !(el.getAttribute('aria-label') || el.labels?.length || el.textContent.trim())).map((el) => el.outerHTML.slice(0, 80))`);
+    result.two.unnamed = await unnamed();
     await picture('2-downloads-open-sections');
-    await js(`for (const d of document.querySelectorAll('#onboarding-step-downloads details')) d.open = false`);
+    await openSections(false);
     await wait(200);
     await picture('2-downloads-two');
-    // Narrow, and 125 % text: nothing stands past the right edge of the window.
-    result.two.widths = {};
-    win.webContents.debugger.attach('1.3');
-    for (const [name, width, zoom] of [['narrow', 410, 1], ['text 125%', 1100, 1.25], ['narrow 125%', 410, 1.25]]) {
-      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: Math.round(width / zoom), height: Math.round(860 / zoom), deviceScaleFactor: zoom, mobile: false });
-      await wait(300);
-      result.two.widths[name] = await js(`(() => {
-        const box = document.querySelector('.onboarding-wizard-content');
-        const edge = Math.min(box.getBoundingClientRect().right, document.documentElement.clientWidth) + 1;
-        const body = document.querySelector('.onboarding-wizard-body');
-        const past = [...box.querySelectorAll('*')].filter((el) => el.getClientRects().length && el.getBoundingClientRect().right > edge).map((el) => el.id || el.className || el.tagName);
-        return body.scrollWidth > body.clientWidth + 1 ? ['scrolls sideways', ...past.slice(0, 3)] : past.slice(0, 3);
-      })()`);
-      await picture(`2-downloads-${name.replace(/[ %]+/g, '-')}`);
-    }
-    await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
-    win.webContents.debugger.detach();
+    result.two.widths = await widths('2-downloads');
 
     // The NVIDIA card is chosen: the set-up that is asked for is the one of the card.
     await start({ gpu: true });
@@ -287,6 +318,146 @@ app.whenReady().then(async () => {
     await click('onboarding-wizard-skip-btn');
     result.rerun.stored = await settings();
     result.rerun.setups = await setups();
+
+    // ---- Step 2 again: what a second look found. ----
+
+    // Two TinyASR models share a file: it is counted once. A damaged model and one that could not be checked.
+    await start({ broken: ['tinyasr-fa'] });
+    await opened();
+    await until(`document.querySelector('#onboarding-language-list input[value="en"]')?.checked`);
+    await choose(['fa', 'ja']);
+    await untick('en');
+    await onwards();
+    result.shared = await step();
+    result.shared.lines = await js(`[...document.querySelectorAll('#onboarding-download-list .language-status-line')].map((el) => el.textContent)`);
+    result.shared.sizes = await js(`[...document.querySelectorAll('#onboarding-download-list .setup-model-size')].map((el) => el.textContent)`);
+    await picture('2-downloads-needs-repair');
+    await click('onboarding-download-btn');
+    await wait(400);
+    result.shared.setups = (await setups()).map((item) => [item.id, item.operation]);
+    await start({ unknown: ['tinyasr'] });
+    await opened();
+    await until(`document.querySelector('#onboarding-language-list input[value="en"]')?.checked`);
+    await choose(['fa']);
+    await untick('en');
+    await onwards();
+    result.unknown = await step();
+    result.unknown.text = await js(`document.getElementById('onboarding-download-list').innerText`);
+    await picture('2-downloads-could-not-check');
+
+    // A ticked other model keeps its place in the list when the set-up is opened again while it downloads.
+    await start({ hang: ['qwen3-asr-0.6b'] });
+    await opened();
+    await until(`document.querySelector('#onboarding-language-list input[value="en"]')?.checked`);
+    await choose(['fa']);
+    await untick('en');
+    await onwards();
+    await js(`document.querySelector('#onboarding-download-others summary').click()`);
+    await picture('2-downloads-add-another');
+    await js(`document.querySelector('[data-focus-key="extra:qwen3-asr-0.6b"]').click()`);
+    await wait(200);
+    await click('onboarding-download-btn');
+    await wait(500);
+    await click('onboarding-wizard-skip-btn');
+    await click('setup-resume-btn');
+    await wait(300);
+    result.extra = await step();
+    await click('onboarding-download-pause-btn');
+    await wait(400);
+    // "Resume download" asks for what is left again, and the set-up is running again.
+    await click('onboarding-download-btn');
+    await wait(500);
+    result.resumed = { step: await step(), setups: (await setups()).map((item) => item.id) };
+    await picture('2-downloads-resumed');
+
+    // ---- Steps 3 to 5. ----
+
+    await goTo('settings', { gpu: true }, ['fa']);
+    await chooseMic();
+    result.audio = { step: await step(), mic: await tabTo('Microphone'), test: await tabTo('Test mic'), what: await tabTo('What to record'), unnamed: await unnamed() };
+    result.audio.widths = await widths('3-audio');
+    await picture('3-audio');
+    await onwards();
+    result.addons = { step: await step(), first: await addons() };
+    await picture('4-addons');
+    result.addons.tabbed = await tabTo('Speaker Identification');
+    await key('Space');
+    result.addons.tabbedNext = await tabTo('Summaries & Chat');
+    await key('Space');
+    await wait(200);
+    result.addons.chosen = { ...await addons(), buttons: (await step()).buttons };
+    await picture('4-addons-chosen');
+    await openSections(true);
+    await wait(200);
+    result.addons.unnamed = await unnamed();
+    await picture('4-addons-open-sections');
+    result.addons.widths = await widths('4-addons-open');
+    await openSections(false);
+    await click('onboarding-wizard-skip-btn');
+
+    // One press: both are asked for, the set-up goes on, and the last step says that they still come.
+    await goTo('addons', { gpu: true, addons: { diarization: 'hang', summary: 'hang' } }, ['fa']);
+    await tick('onboarding-diarization-pick');
+    await tick('onboarding-summary-pick');
+    await click('onboarding-download-btn');
+    await wait(500);
+    result.both = { step: await step(), calls: await addonCalls(), finish: await finishText() };
+    await picture('5-finish-downloading');
+    await click('onboarding-wizard-back-btn');
+    await wait(300);
+    result.both.back = { ...await addons(), buttons: (await step()).buttons };
+    await picture('4-addons-downloading');
+
+    await goTo('addons', { gpu: true, addons: { diarization: 'fail' } });
+    await tick('onboarding-diarization-pick');
+    await tick('onboarding-summary-pick');
+    await click('onboarding-download-btn');
+    await wait(600);
+    result.addonFailed = { calls: await addonCalls(), finish: await finishText() };
+    await picture('5-finish-add-on-failed');
+    await click('onboarding-wizard-back-btn');
+    await wait(300);
+    result.addonFailed.back = { ...await addons(), buttons: (await step()).buttons };
+    await picture('4-addons-failed');
+
+    await goTo('addons', { noAddons: true });
+    result.unable = { ...await addons(), buttons: (await step()).buttons };
+    await picture('4-addons-unable');
+
+    await goTo('addons', { platform: 'darwin', arch: 'arm64' });
+    result.macAddons = await addons();
+    await picture('4-addons-mac');
+
+    // The last step: all there, and a model missing.
+    await start({});
+    await opened();
+    await until(`document.querySelector('#onboarding-language-list input[value="en"]')?.checked`);
+    await onwards();
+    await click('onboarding-download-btn');
+    await until(`document.getElementById('onboarding-download-btn').hidden`);
+    await onwards();
+    await chooseMic();
+    for (let i = 0; i < 2; i += 1) await onwards();
+    result.ready = { step: await step(), ...await finishText() };
+    await picture('5-finish');
+    result.ready.widths = await widths('5-finish');
+    result.ready.unnamed = await unnamed();
+    await goTo('finish', {}, ['fa']);
+    result.missing = await finishText();
+    await picture('5-finish-missing');
+
+    // At each of the last steps: the app ends there and the next start goes on there; "Set up later" is final.
+    result.cut = [];
+    result.later3 = [];
+    for (const id of ['settings', 'addons', 'finish']) {
+      await goTo(id, { gpu: true });
+      await start({ gpu: true }, { keep: true });
+      await opened();
+      result.cut.push((await step()).id);
+      await click('onboarding-wizard-skip-btn');
+      const stored = await settings();
+      result.later3.push([stored.onboardingCompleted, stored.onboardingOpenStep]);
+    }
   } catch (error) {
     result.errors.push(String(error.stack || error));
   }

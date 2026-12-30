@@ -192,41 +192,16 @@ test('Speaker Identification offers no block once nothing can be downloaded, and
 
 const IDLE = { visible: false, percent: null, indeterminate: false, text: '' };
 
-/** The page with the named wizard elements together in one box, as the markup has them. */
-function openWizard(...ids) {
-  const loaded = loadRendererPage({ globals: { Option: function Option(text, value) { return { textContent: text, value }; } } });
-  loaded.page.renderOnboardingWizard = () => {};
-  const box = loaded.document.createElement('div');
-  box.append(...ids.map((id) => loaded.byId(`onboarding-${id}`)));
-  const blocksOf = (key) => box.children.filter((child) => child.dataset.downloadFacts === key);
-  const totalOf = (key) => blocksOf(key).map((block) => block.querySelector('.download-facts-total').textContent);
-  return { ...loaded, box, blocksOf, totalOf };
-}
-
-test('the wizard keeps one block under each add-on, outside the line that a screen reader announces', () => {
-  const { page, byId, document, box, totalOf } = openWizard('diarization-download-note', 'diarization-setup-btn', 'summary-setup-btn');
-  const status = document.createElement('p');
-  status.append(byId('onboarding-summary-model-facts'));
-  const actionRow = byId('onboarding-summary-action-row');
-  box.append(status, byId('onboarding-model-language-note'), actionRow);
-  const picker = document.createElement('div');
-  picker.append(byId('onboarding-summary-model-picker'));
-
-  page.renderOnboardingAddonsStep({
-    diarization: { isEligible: true, showSetupButton: true, downloadFacts: factsOf(31855000), progress: IDLE },
-    summary: { modelOptions: [], showSetupButton: true, downloadFacts: null, progress: IDLE },
-  });
-  assert.deepEqual(totalOf('onboarding-diarization'), ['Download 31.9 MB (31,855,000 bytes)']);
-  assert.deepEqual(totalOf('onboarding-summary'), ['Download size unavailable']);
-  assert.equal(status.querySelector('.download-facts'), null);
-  assert.equal(box.children[box.children.indexOf(actionRow) - 1].dataset.downloadFacts, 'onboarding-summary');
-
-  page.renderOnboardingAddonsStep({
-    diarization: { showSetupButton: false, downloadFacts: null, progress: IDLE },
-    summary: { modelOptions: [{ modelId: 'm', modelName: 'Model' }], selectedModelId: 'm', showSetupButton: true, downloadFacts: factsOf(5e9), progress: IDLE },
-  });
-  assert.deepEqual(totalOf('onboarding-diarization'), []);
-  assert.deepEqual(totalOf('onboarding-summary'), ['Download 5 GB (5,000,000,000 bytes)']);
+test('the wizard says the source of an add-on in its own disclosure, only while it offers the download', () => {
+  const { page, byId } = loadRendererPage();
+  const shown = (feature) => byId(`onboarding-${feature}-download-facts`).querySelectorAll('.download-facts-source').length
+    || byId(`onboarding-${feature}-download-facts`).children.length;
+  page.renderSetupAddonFacts('diarization', 'Speaker Identification', factsOf(31855000), true);
+  page.renderSetupAddonFacts('summary', 'Summaries & Chat', null, true);
+  assert.ok(shown('diarization') > 0);
+  assert.equal(shown('summary'), 0);
+  page.renderSetupAddonFacts('diarization', 'Speaker Identification', factsOf(31855000), false);
+  assert.equal(shown('diarization'), 0);
 });
 
 // Only a status read says what a download would fetch: the answer of a removal or a check does not.

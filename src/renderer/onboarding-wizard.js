@@ -73,6 +73,7 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null, op
   beginSetupLanguages();
   resetSetupDownloads();
   onboardingSelectedSummaryModelId = '';
+  onboardingAddonPicks = { diarization: false, summary: false };
   onboardingCudaRecheckError = '';
   refreshSetupModelStates();
 
@@ -253,10 +254,20 @@ function maybeOpenOnboardingWizard() {
   return false;
 }
 
+/** Starts the ticked add-ons and goes on. Main runs one after the other; neither waits for this window. */
+function startSetupAddons() {
+  const view = getOnboardingAddonsView(getOnboardingHardwareContext());
+  if (!view) return;
+  const picked = listPickedSetupAddons(view);
+  onboardingAddonPicks = { diarization: false, summary: false };
+  if (picked.includes('diarization')) void startOnboardingDiarizationSetup();
+  if (picked.includes('summary')) void startOnboardingSummarySetup();
+  goToOnboardingStep(onboardingWizardStepIndex + 1);
+}
+
 async function startOnboardingDiarizationSetup() {
-  const btn = document.getElementById('onboarding-diarization-setup-btn');
   if (typeof withAiAddonSetupAction !== 'function') return;
-  await withAiAddonSetupAction('diarization', btn, 'Setting up…', 'Speaker Identification setup', async () => {
+  await withAiAddonSetupAction('diarization', null, 'Setting up…', 'Speaker Identification setup', async () => {
     setAiAddonProgressState('diarization', {
       active: true,
       terminal: false,
@@ -383,7 +394,8 @@ function setupOnboardingWizardControls() {
     closeOnboardingWizard({ finished: true, restoreFocus: true });
   });
   document.getElementById('onboarding-download-btn')?.addEventListener('click', () => {
-    void startSetupDownloads();
+    if (onboardingWizardSteps[onboardingWizardStepIndex]?.id === 'addons') startSetupAddons();
+    else void startSetupDownloads();
   });
   document.getElementById('onboarding-download-pause-btn')?.addEventListener('click', () => {
     void pauseSetupDownloads();
@@ -407,16 +419,20 @@ function setupOnboardingWizardControls() {
     }
   });
 
-  document.getElementById('onboarding-diarization-setup-btn')?.addEventListener('click', () => {
-    void startOnboardingDiarizationSetup();
-  });
+  for (const feature of ['diarization', 'summary']) {
+    const box = document.getElementById(`onboarding-${feature}-pick`);
+    box?.addEventListener('change', () => {
+      onboardingAddonPicks[feature] = box.checked;
+      renderOnboardingWizard();
+    });
+    const summary = document.getElementById(`onboarding-${feature}-details`)?.querySelector?.('summary');
+    const chevron = summary && typeof createDisclosureChevron === 'function' ? createDisclosureChevron() : null;
+    if (chevron) summary.prepend(chevron);
+  }
   document.getElementById('onboarding-diarization-cancel-btn')?.addEventListener('click', () => {
     void cancelOnboardingDiarizationSetup();
   });
 
-  document.getElementById('onboarding-summary-setup-btn')?.addEventListener('click', () => {
-    void startOnboardingSummarySetup();
-  });
   document.getElementById('onboarding-summary-cancel-btn')?.addEventListener('click', () => {
     void cancelOnboardingSummarySetup();
   });

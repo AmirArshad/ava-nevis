@@ -3,7 +3,7 @@
 // Main as the first set-up sees it. The scenario of the run is in sessionStorage, so a reload is a restart of the app
 // with the same settings. A set-up that hangs ends only when it is cancelled.
 
-const { factsOf } = require('./download-facts-fixtures');
+const { factsOf, facts: allFacts, part } = require('./download-facts-fixtures');
 
 const scenario = JSON.parse(sessionStorage.getItem('scenario') || '{}');
 if (!sessionStorage.getItem('started')) localStorage.clear();
@@ -20,9 +20,16 @@ const isStore = scenario.isStore === true;
 const platform = scenario.platform || 'linux';
 const arch = scenario.arch || 'x64';
 
+/** Every TinyASR model fetches the same voice detection with it, so it is 2 of its MB. */
+const modelFacts = (id) => (id.startsWith('tinyasr-')
+  ? allFacts({ totalBytes: sizeOf(id), parts: [part({ bytes: sizeOf(id) - 2 * MB }), part({ kind: 'vad', bytes: 2 * MB })] })
+  : factsOf(sizeOf(id)));
+const broken = new Set(scenario.broken || []);
 const model = (id) => ({
-  id, installed: installed.has(id), ready: installed.has(id), status: installed.has(id) ? 'ready' : 'not-installed',
-  downloadFacts: factsOf(sizeOf(id)), requiredFreeBytes: installed.has(id) ? 0 : sizeOf(id) + 100 * MB,
+  id, installed: installed.has(id) || broken.has(id), ready: installed.has(id) && !broken.has(id),
+  status: broken.has(id) && !installed.has(id) ? 'repair-required' : (installed.has(id) ? 'ready' : 'not-installed'),
+  needsRepair: broken.has(id) && !installed.has(id),
+  downloadFacts: modelFacts(id), requiredFreeBytes: installed.has(id) ? 0 : sizeOf(id) + 100 * MB,
   modelBytes: sizeOf(id), fit: { status: 'fits' },
 });
 const adapter = (adapterId, device) => ({
@@ -42,6 +49,7 @@ function engineStatus({ engine = 'parakeet', adapterId } = {}) {
   }
   if (engine === 'tinyasr') {
     const ids = ['tinyasr-fa', 'tinyasr-zh', 'tinyasr-pl-cs-sk', 'tinyasr-ja'];
+    if ((scenario.unknown || []).includes('tinyasr')) return { ok: false, engine, status: 'unknown', models: [] };
     return { ok: true, engine, status: 'not-installed', supported: true, models: ids.map(model) };
   }
   const id = 'parakeet-tdt-0.6b-v3';
@@ -75,8 +83,46 @@ async function setup(request) {
   return { ...engineStatus(request), ok: true, status: 'ready' };
 }
 
+// ---- The two add-ons. `addons` of the scenario: 'hang' or 'fail' by feature. ----
+
+const addonsDone = new Set(JSON.parse(localStorage.getItem('fake-addons') || '[]'));
+const addonCalls = [];
+const addonHanging = new Map();
+const supported = scenario.noAddons !== true;
+
+function aiStatus() {
+  const availability = supported ? { supported: true } : { supported: false, reason: 'No compatible NVIDIA GPU was found.' };
+  const state = (id) => (addonsDone.has(id) ? { status: 'ready', setupComplete: true } : { status: 'notConfigured', setupComplete: false });
+  return {
+    features: {
+      diarization: { ...state('diarization'), cliPresent: true, availability, storage: { downloadFacts: factsOf(33 * MB) } },
+      summary: { ...state('summary'), availability },
+    },
+    summaryLibrary: {
+      defaultModelId: 'qwen3.5-9b',
+      models: [{
+        modelId: 'qwen3.5-9b', modelName: 'Qwen3.5 9B', tier: 'balanced', recommended: true,
+        installed: addonsDone.has('summary'), ...state('summary'), fit: { status: 'fits' }, downloadFacts: factsOf(5681 * MB),
+      }],
+    },
+  };
+}
+
+async function setupAddon(feature) {
+  addonCalls.push(feature);
+  if (scenario.addons?.[feature] === 'hang') return new Promise((resolve) => { addonHanging.set(feature, resolve); });
+  if (scenario.addons?.[feature] === 'fail') throw new Error('Download failed: could not connect to the download server.');
+  addonsDone.add(feature);
+  localStorage.setItem('fake-addons', JSON.stringify([...addonsDone]));
+  return aiStatus().features[feature];
+}
+
 const api = {
-  fake: { setups: () => setups, installed: () => [...installed] },
+  fake: { setups: () => setups, installed: () => [...installed], addonCalls: () => addonCalls },
+  getAiAddonStatus: async () => aiStatus(),
+  setupDiarization: () => setupAddon('diarization'),
+  setupSummaryModel: () => setupAddon('summary'),
+  onAiAddonProgress: () => () => {},
   getSystemInfo: async () => ({ app: '0', electron: '0', python: '0', systemLanguages: scenario.systemLanguages || ['en-US'] }),
   getPlatform: async () => platform,
   getArch: async () => arch,

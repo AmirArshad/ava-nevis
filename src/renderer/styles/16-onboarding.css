@@ -129,47 +129,11 @@
   color: var(--text-primary);
 }
 
-.onboarding-card-subtitle {
-  margin: 2px 0 0;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-}
-
-.onboarding-addons-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.onboarding-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 7px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  background: var(--surface-3);
-  color: var(--text-secondary);
-}
-
-.onboarding-pill.is-accent {
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-
-.onboarding-sub-note,
-.onboarding-readonly-note {
+.onboarding-sub-note {
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
   color: var(--text-secondary);
-}
-
-.onboarding-readonly-note {
-  padding: 8px 10px;
-  border-radius: var(--r-xs);
-  border: 1px solid var(--hairline);
-  background: var(--surface-1);
 }
 
 .onboarding-note-box {
@@ -180,14 +144,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.onboarding-note-box.onboarding-note-active {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text-primary);
-  font-size: 12.5px;
-  line-height: 1.45;
 }
 
 .onboarding-note-title {
@@ -260,29 +216,6 @@
   display: none;
 }
 
-/* Keeps the selected model, its size and the download button visible while the list scrolls. */
-.onboarding-model-action {
-  position: sticky;
-  /* Reaches over the scroller's own padding, so models never show above the row. */
-  top: -16px;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: -8px -16px 0;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--hairline);
-  background: var(--surface-2);
-}
-
-.onboarding-model-action[hidden] {
-  display: none;
-}
-
-.onboarding-form-card {
-  gap: 14px;
-}
-
 .onboarding-mic-row {
   display: flex;
   align-items: center;
@@ -304,63 +237,6 @@
   border-radius: var(--r-xs);
   background: var(--surface-1);
   border: 1px solid var(--hairline);
-}
-
-.onboarding-settings-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-@media (max-width: 560px) {
-  .onboarding-settings-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.onboarding-finish-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-#onboarding-finish-downloads-note {
-  margin-bottom: 8px;
-}
-
-.onboarding-finish-item {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--hairline);
-  background: var(--surface-2);
-}
-
-.onboarding-finish-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.onboarding-finish-label {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.onboarding-finish-detail {
-  font-size: 12px;
-  color: var(--text-secondary);
-  line-height: 1.4;
-}
-
-.onboarding-finish-action {
-  align-self: flex-start;
-  margin-top: 6px;
 }
 
 .onboarding-wizard-footer {
@@ -511,7 +387,7 @@
 .setup-model-size { margin-inline-start: auto; white-space: nowrap; }
 .setup-model-languages { font-size: 13px; font-weight: 600; line-height: 1.45; }
 .setup-model-reason { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
-#onboarding-download-progress-text { text-align: start; }
+.onboarding-wizard-body .progress-text { text-align: start; }
 
 /* One look for every section that opens: the chevron, then the words, and its content below the words. */
 .setup-details { align-self: stretch; font-size: 13px; }
@@ -600,6 +476,69 @@
 .setup-models .setup-model:first-child { border-top: 0; padding-top: 0; }
 .setup-models .setup-model:last-child { padding-bottom: var(--space-1); }
 
+/* ---- Steps 3 to 5 ---- */
+
+.setup-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  min-width: 0;
+}
+
+.setup-box p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.setup-box .setup-box-title { color: var(--text-primary); font-weight: 600; }
+.onboarding-mic-preflight-status { margin-top: var(--space-2); }
+
+.setup-note {
+  margin: 0;
+  padding: var(--space-3);
+  border-inline-start: 2px solid var(--accent);
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.onboarding-wizard-body .setup-addon-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-primary);
+  font: 400 13px/20px var(--font-sans);
+  letter-spacing: normal;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.setup-addon-pick input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+/* The box and its gap: what an add-on says starts where its name starts. */
+.setup-addon-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  align-self: stretch;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-inline-start: calc(16px + var(--space-2));
+}
+
+.setup-addon-body > p { margin: 0; }
+.setup-addon-body > .onboarding-progress { align-self: stretch; }
+.setup-details-body .language-model-pair { color: var(--text-primary); }
+.setup-details-lines { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); text-align: start; }
+.setup-details-lines > p { margin: 0; }
+/* An add-on is a feature, not a model: its name is set as words. */
+.setup-addon-pick .setup-model-name { font-family: var(--font-sans); }
+.setup-details-lines:empty { display: none; }
+.setup-model-head > [hidden], .setup-addon-body > [hidden], .setup-details-body > [hidden], .setup-note[hidden] { display: none; }
+
 /* ---- Shared ---- */
 
 .onboarding-step-panel .language-status-line { margin: 0; font-size: 13px; line-height: 1.45; }
@@ -619,11 +558,9 @@
   color: var(--text-secondary);
 }
 .language-advice > span { flex: 1 1 200px; margin: 0; color: var(--text-secondary); }
-.language-advice button, #retry-transcription-btn, #onboarding-summary-setup-btn { white-space: normal; max-width: 100%; }
+.language-advice button, #retry-transcription-btn { white-space: normal; max-width: 100%; }
 .summary-library-model-name { overflow-wrap: anywhere; }
 #settings-summary-language { max-width: 280px; }
-#onboarding-summary-action-row { position: static; border-bottom: 0; }
-#onboarding-step-settings .onboarding-settings-grid { grid-template-columns: 1fr; }
 #retry-engine-note { grid-column: 1 / -1; flex-basis: 100%; color: var(--text-secondary); max-width: none; margin: 0; }
 .summary-library-details-body a,
 .download-facts a { color: var(--accent-strong); }
