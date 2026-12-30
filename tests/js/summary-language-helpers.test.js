@@ -106,6 +106,7 @@ const { LANGUAGE_ORDER, sortLanguages } = require('../../src/renderer/transcript
 
 const controls = fs.readFileSync(path.join(__dirname, '../../src/renderer/language-controls.js'), 'utf8');
 const prepareSummaryDialogGlobals = {
+  onRecordingStateChange() {}, // These dialogs do not follow a recording.
   loadSettings: () => ({}),
   window: {
     recordingLanguageHelpers: require('../../src/renderer/recording-language-helpers'),
