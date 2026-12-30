@@ -412,9 +412,11 @@ def decode_wav_chunk(
     duration_sec: Optional[float] = None,
     timeout: float = 180.0,
     cancel_check: Optional[Callable[[], None]] = None,
-    filters: Sequence[str] = (),
 ) -> Path:
-    """Decode an audio file (or time slice) into a 16 kHz mono 16-bit PCM WAV file."""
+    """Decode an audio file (or time slice) into a 16 kHz mono 16-bit PCM WAV file.
+
+    A piece that cannot be read becomes silence, so what follows keeps its time.
+    """
     target = Path(output_wav)
     cmd = [ffmpeg_path, "-hide_banner", "-nostdin", "-v", "error", "-y"]
     if start_sec is not None and start_sec > 0:
@@ -423,7 +425,7 @@ def decode_wav_chunk(
     if duration_sec is not None:
         cmd.extend(["-t", f"{duration_sec:.6f}"])
     cmd.extend([
-        *filters,
+        *KEEP_TIMES,
         "-ac", "1",
         "-ar", str(SAMPLE_RATE),
         "-f", "wav",
@@ -482,13 +484,12 @@ def decode_heard_chunk(
     if not raise_quiet:
         return decode_wav_chunk(audio_path, output_wav, ffmpeg_path=ffmpeg_path, start_sec=start_sec,
                                 duration_sec=duration_sec, cancel_check=cancel_check)
-    # Frames of an eighth of a second count from the start of the recording, 5.5 s are enough on each side. A piece that
-    # cannot be read may lie before the part, so its time has to be kept.
+    # Frames of an eighth of a second count from the start of the recording, 5.5 s are enough on each side.
     first = max(0, math.floor((start_sec - 5.5) * 8)) / 8
     wider = None if duration_sec is None else start_sec + duration_sec + 5.5 - first
     count = None if duration_sec is None else round(duration_sec * SAMPLE_RATE)
     target = decode_wav_chunk(audio_path, output_wav, ffmpeg_path=ffmpeg_path, start_sec=first,
-                              duration_sec=wider, cancel_check=cancel_check, filters=KEEP_TIMES)
+                              duration_sec=wider, cancel_check=cancel_check)
     try:
         _keep_evened_part(target, round((start_sec - first) * SAMPLE_RATE), count)
         return target
