@@ -79,8 +79,17 @@ class MacOSCaptureSpools:
             return False
         desktop_gate = self._get_mute_controller().desktop
         pcm = _float32_to_pcm_bytes(gated)
-        accepted = bool(self._desktop_spool.append(pcm))
+        end = self._desktop_spool_frames + len(gated)
+        # The silence of a long pause comes all at once, faster than a disk may take it. Then it waits as a
+        # length, so that there is room for all the sound that may be right behind it. Nothing holds the
+        # reader up: sound that waited in the helper would get the mute state of a later moment.
+        room = HELPER_SOUND_BYTES + self.sample_rate * self.channels * 4
+        if not self._desktop_spool.has_room(room) and not pcm.strip(b"\0"):
+            accepted = bool(self._desktop_spool.append(b"", frame_position=end))
+        else:
+            accepted = bool(self._desktop_spool.append(pcm))
         if accepted:
+            self._desktop_spool_frames = end
             self._desktop_spool_accepted_any = True
             level_lock = getattr(self, "level_lock", None)
             if level_lock is not None:
@@ -89,17 +98,12 @@ class MacOSCaptureSpools:
                     self.desktop_level = 0.0 if desktop_gate.is_muted() else level
         return accepted
 
-    def _desktop_spool_has_room(self) -> bool:
-        """Whether silence can go on to the disk now, with room for all the sound that may be right behind it."""
-        spool = self._desktop_spool
-        one_second = self.sample_rate * self.channels * 4
-        return spool is None or spool.has_room(HELPER_SOUND_BYTES + one_second)
-
     def _open_capture_spools(self, *, mic_channels: Optional[int] = None) -> None:
         started_ns = time.time_ns()
         started_iso = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime()) + ".000Z"
         self._mic_spool_channels = int(mic_channels) if self.include_mic else None
         self._desktop_spool_accepted_any = False
+        self._desktop_spool_frames = 0
         self._spool_close_fail_reason = None
         self._capture_manifest = CaptureManifestCoordinator.create(
             self.output_path,

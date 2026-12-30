@@ -269,6 +269,9 @@ def test_macos_recorder_mute_gates_desktop_sink_and_levels(tmp_path, capsys):
             written.append(pcm)
             return True
 
+        def has_room(self, _more_bytes: int) -> bool:
+            return True
+
     rec._desktop_spool = FakeSpool()
     rec.mic_level = 0.75
     rec.desktop_level = 0.65

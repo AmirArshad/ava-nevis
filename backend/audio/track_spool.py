@@ -187,8 +187,8 @@ class TrackSpool:
         )
 
     def has_room(self, more_bytes: int) -> bool:
-        """Whether this much more fits now. Nobody has to wait for a track that takes no more audio."""
-        return self._closed or self._failed or self._queued_bytes + more_bytes <= self._queue_limit_bytes
+        """Whether this much more audio fits into the queue now."""
+        return self._queued_bytes + more_bytes <= self._queue_limit_bytes
 
     @property
     def written_frames(self) -> int:
@@ -204,6 +204,7 @@ class TrackSpool:
         return self._fail_reason
 
     def append(self, pcm: bytes, frame_position: Optional[int] = None) -> bool:
+        """Queue audio. A ``frame_position`` behind the end of the track is reached with silence, also without audio."""
         if self._closed or self._failed:
             return False
         if type(pcm) is bytes:
