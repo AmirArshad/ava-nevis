@@ -782,3 +782,12 @@ test('C3 cross-layer contract: real qwen3-asr-setup.getStatus() feeds directly i
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('both engines call the state of a broken install "Needs repair"', () => {
+  const { buildParakeetSettingsView, buildQwen3AsrSettingsView } = requireHelpers();
+  assert.equal(buildParakeetSettingsView({ status: { status: 'repair-required' } }).statusLabel, 'Needs repair');
+  const qwen = buildQwen3AsrSettingsView({
+    status: { engine: 'qwen3-asr', status: 'repair-required', supported: true, models: [{ id: 'qwen3-asr-0.6b', installed: true, status: 'repair-required' }] },
+  });
+  assert.equal(qwen.models[0].statusBadge, 'Needs repair');
+});

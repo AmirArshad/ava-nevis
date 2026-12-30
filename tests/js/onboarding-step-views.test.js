@@ -26,7 +26,7 @@ test('the transcription step names its state, badge and buttons for each engine 
   const table = [
     ['not-installed', {}, 'not-installed', 'Not set up', 'muted', true, false, 'Set up Parakeet v3', 'install', false],
     ['ready', {}, 'ready', 'Ready', 'ready', false, false, 'Set up Parakeet v3', 'install', false],
-    ['corrupt', {}, 'corrupt', 'Repair needed', 'warning', true, false, 'Repair Parakeet v3', 'repair', false],
+    ['corrupt', {}, 'corrupt', 'Needs repair', 'warning', true, false, 'Repair Parakeet v3', 'repair', false],
     ['unknown', {}, 'unknown', 'Not set up', 'muted', false, false, 'Set up Parakeet v3', 'install', false],
     ['not-installed', { operation: 'install' }, 'downloading', undefined, 'active', false, true, 'Set up Parakeet v3', 'install', true],
     ['corrupt', { operation: 'repair', progress: { phase: 'validating' } }, 'validating', undefined, 'active', false, true, 'Set up Parakeet v3', 'install', true],
@@ -39,7 +39,7 @@ test('the transcription step names its state, badge and buttons for each engine 
       const name = `${platform.platform || 'win32'} ${status} ${JSON.stringify(extra)}`;
       assert.equal(view.state, state, name);
       if (badge) assert.equal(view.statusBadge, badge, name);
-      else assert.ok(!['Ready', 'Not set up', 'Repair needed'].includes(view.statusBadge), name);
+      else assert.ok(!['Ready', 'Not set up', 'Needs repair'].includes(view.statusBadge), name);
       assert.equal(view.statusTone, tone, name);
       assert.deepEqual([view.canSetup, view.canCancel], [canSetup, canCancel], name);
       assert.deepEqual([view.setupButtonLabel, view.setupOperation], [label, operation], name);
@@ -56,7 +56,7 @@ test('the transcription step names its state, badge and buttons for each engine 
     [40, false, percent.progress.text]);
   assert.match(percent.consentNote, /^Audio stays on this device/);
   const lost = transcriptionView({ status: 'device-unavailable', adapterId: 'cuda-1' });
-  assert.notEqual(lost.statusBadge, 'Repair needed');
+  assert.notEqual(lost.statusBadge, 'Needs repair');
   assert.equal(transcriptionView({ status: 'ready' }, { setupBlocked: true }).consentNote.startsWith('Wait'), false);
 });
 

@@ -561,7 +561,7 @@
         ? (settingsView ? settingsView.statusLabel : 'Setting up')
         : (rawStatus === 'device-unavailable' && settingsView
           ? settingsView.statusLabel
-          : (isRepair ? 'Repair needed' : 'Not set up')));
+          : (isRepair ? 'Needs repair' : 'Not set up')));
     const setupFields = {
       canSetup: !isReady && !isBusy && rawStatus !== 'unknown' && rawStatus !== 'checking',
       setupDisabled: Boolean(setupBlocked),
@@ -823,7 +823,7 @@
 
     const statusBadge = anyReady && !isBusy
       ? 'Ready'
-      : (isBusy ? 'Setting up' : (isUnsupported ? 'Unavailable' : (isUnknown ? 'Could not check' : (selectedRepair ? 'Repair needed' : 'Not set up'))));
+      : (isBusy ? 'Setting up' : (isUnsupported ? 'Unavailable' : (isUnknown ? 'Could not check' : (selectedRepair ? 'Needs repair' : 'Not set up'))));
 
     return {
       engine: 'qwen3-asr',
@@ -1310,7 +1310,7 @@
         tone: 'warning',
       });
     } else if (needsRepair) {
-      status.status = 'Repair needed'; // The badge of the engine can stand for another model.
+      status.status = 'Needs repair'; // The badge of the engine can stand for another model.
     }
     let action = null;
     // A model that is being set up becomes the engine in use when it is done, so a change now would not last.

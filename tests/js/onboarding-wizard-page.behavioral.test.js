@@ -314,7 +314,7 @@ test('the last step offers no change of the engine while Qwen3-ASR works or its 
   const broken = await openLastStep({
     parakeet: READY, models: [{ ...qwenModel('0.6b', false), installed: true, status: 'repair-required' }, qwenModel('1.7b', true)],
   });
-  assert.match(broken.text(), /^Transcription \(Qwen3-ASR 0\.6B\)Repair Qwen3-ASR.*Use Parakeet v3Repair needed$/);
+  assert.match(broken.text(), /^Transcription \(Qwen3-ASR 0\.6B\)Repair Qwen3-ASR.*Use Parakeet v3Needs repair$/);
   const none = await openLastStep({ parakeet: { status: 'unsupported' } });
   assert.equal(none.button(), null, 'nothing to change to');
 });

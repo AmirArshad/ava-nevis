@@ -868,7 +868,7 @@ test('Finish repeats the states of the earlier steps', () => {
   const labelOf = (options) => finish(options).find(({ id }) => id === 'transcription').label;
   const qwenView = { statusBadge: 'Not set up', selectedShortLabel: '1.7B' };
   assert.equal(labelOf({ qwenView }), 'Transcription');
-  assert.equal(labelOf({ qwenView: { ...qwenView, statusBadge: 'Repair needed' } }), 'Transcription (Qwen3-ASR 1.7B)');
+  assert.equal(labelOf({ qwenView: { ...qwenView, statusBadge: 'Needs repair' } }), 'Transcription (Qwen3-ASR 1.7B)');
   assert.equal(labelOf({
     transcriptionView: transcription({ status: 'ready' }).transcriptionView, qwenView: { ...qwenView, statusBadge: 'Ready', anyReady: true },
   }), 'Transcription (Parakeet v3 & Qwen3-ASR)');
@@ -1349,8 +1349,8 @@ const adapterOf = (status, adapterId) => status.availableAdapters.find((item) =>
 test('a wizard re-run keeps an existing GPU install on its own adapter in every state', () => {
   for (const [status, badge] of [
     ['ready', 'Ready'],
-    ['repair-required', 'Repair needed'],
-    ['corrupt', 'Repair needed'],
+    ['repair-required', 'Needs repair'],
+    ['corrupt', 'Needs repair'],
   ]) {
     const parakeetStatus = realLinuxStatus(LINUX_CUDA_ID, { status, installed: true });
     assert.equal(parakeetStatus.adapterId, LINUX_CUDA_ID);

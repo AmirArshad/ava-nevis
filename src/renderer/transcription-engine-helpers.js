@@ -675,7 +675,7 @@
           statusBadge = 'Ready';
           statusBadgeTone = 'enabled';
         } else if (needsRepair) {
-          statusBadge = 'Repair needed';
+          statusBadge = 'Needs repair';
           statusBadgeTone = 'disabled';
         }
 
@@ -942,7 +942,7 @@
         'waiting-for-validation': 'Waiting for AI work',
         validating: isCpuMode ? 'Testing CPU' : 'Testing GPU',
         ready: 'Ready',
-        'repair-required': 'Repair required',
+        'repair-required': 'Needs repair',
         removing: 'Removing',
       };
       const statusReason = state === 'unsupported' || state === 'repair-required'
