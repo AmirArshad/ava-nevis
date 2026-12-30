@@ -22,6 +22,14 @@
     'qwen3-asr-1.7b': 'More accurate transcripts when this device has enough memory.',
   });
 
+  /** Whether the recording has a transcript. A row of the list comes without its text. */
+  const hasTranscript = (meeting) => Boolean(meeting?.transcriptionStatus === 'completed' || meeting?.transcriptionResult || meeting?.ai?.diarization);
+
+  /** Whether the last try kept the transcript because the file is damaged. Only then main lets a new one miss words. */
+  function isPartlyReadable(meeting, readCode) {
+    return hasTranscript(meeting) && meeting.transcriptionStatus === 'failed' && readCode(meeting.transcriptionError) === 'RECORDING_PARTLY_READABLE';
+  }
+
   const getChoiceContext = (context) => retryHelpers.getChoiceContext(context);
 
   /** The languages of the list in the order of the app. Auto-detect comes first where the rules allow it. */
@@ -59,10 +67,10 @@
    * What a person must know before the start. `canFindSpeakers` is false when no model of this computer adds speaker
    * names, and `isPartlyReadable` true when an earlier try found the file damaged.
    */
-  function listNotes({ meeting, modelId, language, context, canFindSpeakers = true, isPartlyReadable = false }) {
+  function listNotes({ meeting, modelId, language, context, canFindSpeakers = true, isPartlyReadable: missesWords = false }) {
     const engine = models.getModelEngine(modelId);
     const notes = [];
-    if (isPartlyReadable) notes.push('Only a part of this recording can be read, because its file is damaged. The new transcript will miss words that the current one has.');
+    if (missesWords) notes.push('Only a part of this recording can be read, because its file is damaged. The new transcript will miss words that the current one has.');
     if (!canFindSpeakers) {
       notes.push('On a computer without an NVIDIA graphics card, no model adds speaker names.');
     } else if (engine === ENGINE_QWEN3_ASR) {
@@ -74,5 +82,5 @@
     return note ? [...notes, note] : notes;
   }
 
-  return { AUTO, getFirstLanguage, listLanguages, listModels, listNotes };
+  return { AUTO, getFirstLanguage, hasTranscript, isPartlyReadable, listLanguages, listModels, listNotes };
 }));

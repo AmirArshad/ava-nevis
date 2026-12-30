@@ -90,6 +90,14 @@ test('messages and the downloads list work over windows and stand as before with
     assert.deepEqual(result.orders.importOverRecovery, [only('recording-recovery-modal'), only(IMPORT), only('recording-recovery-modal'), none]);
   });
 
+  await t.test('over Retranscribe everything can be reached, and Escape closes one thing at a time', () => {
+    const only = (id) => ({ top: id, pageLocked: true, free: [id] });
+    assert.deepEqual(result.orders.retranscribe, [only('retranscribe-window'), only('question'), only('retranscribe-window'), { top: 'page', pageLocked: false, free: [] }]);
+    assert.deepEqual(has(result.retranscribeStops, 'Dismiss message', 'downloads-popover-close', 'retranscribe-close', 'retranscribe-language'), []);
+    assert.equal(result.retranscribeStops.includes('body'), false, result.retranscribeStops.join(', '));
+    assert.deepEqual(result.retranscribeFocus, ['retranscribe-close', 'downloads-indicator-trigger']);
+  });
+
   await t.test('a long message over setup leaves Next free', () => {
     assert.deepEqual(result.nextIsFree, [true, true, true]);
   });

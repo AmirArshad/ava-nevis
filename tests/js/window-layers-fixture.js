@@ -174,6 +174,24 @@ app.whenReady().then(async () => {
     await js(`closeRecoveryPrompt(); applyRecoveryState({ status: 'idle', candidates: [], failed: [] })`);
     orders.importOverRecovery.push(await usable());
 
+    // Retranscribe, with the message, the list and a question over it.
+    await js(`document.getElementById('downloads-indicator-trigger').focus();
+      openRetranscribeWindow({ id: '7', title: 'Lantern workshop', duration: '18:42', transcriptionStatus: 'completed', language: 'en' }); 0`);
+    await wait(200);
+    orders.retranscribe = [await usable()];
+    await js(`showError(); openDownloadsPopover(); document.getElementById('retranscribe-language').focus()`);
+    result.retranscribeStops = await tabStops(14);
+    await js(`document.getElementById('retranscribe-close').focus()`);
+    await key('Escape');
+    await js(`showQuestionDialog({ title: 'Replace?', message: 'Text', actions: [{ id: 'keep', label: 'Keep' }], cancelId: 'keep' }); 0`);
+    orders.retranscribe.push(await usable());
+    await key('Escape');
+    orders.retranscribe.push(await usable());
+    result.retranscribeFocus = [await js('document.activeElement.id')];
+    await key('Escape');
+    orders.retranscribe.push(await usable());
+    result.retranscribeFocus.push(await js('document.activeElement.id'));
+
     // A long message leaves the button that goes on free.
     await js(`openOnboardingWizard({ mode: 'rerun' }); showAppToast('${'The model could not be downloaded, because the connection ended. '.repeat(3)}', 'error', undefined, { details: 'raw' }); 0`);
     result.nextIsFree = [];

@@ -531,6 +531,7 @@ function applyTranscriptionQueueState(payload) {
   if (typeof syncCudaMigrationActivity === 'function') {
     syncCudaMigrationActivity();
   }
+  if (typeof followRetranscribedRecording === 'function') followRetranscribedRecording();
   return true;
 }
 

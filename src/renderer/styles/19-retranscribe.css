@@ -1,0 +1,164 @@
+/* The Retranscribe window, built by retranscribe-window.js. */
+.retranscribe-window .modal-content {
+  max-width: 660px;
+}
+
+.retranscribe-recording {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.retranscribe-language {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.retranscribe-language > select {
+  flex: 0 1 240px;
+  min-width: 0;
+}
+
+.retranscribe-weak {
+  margin: var(--space-2) 0 0;
+  color: var(--amber);
+  font-size: 12.5px;
+}
+
+.retranscribe-window h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.retranscribe-model {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) 0;
+}
+
+.retranscribe-model + .retranscribe-model {
+  border-top: 1px solid var(--hairline);
+}
+
+.retranscribe-pick {
+  display: flex;
+  flex: 1 1 300px;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-2);
+  border-radius: var(--r-xs);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.retranscribe-pick:has(input:disabled) {
+  cursor: default;
+}
+
+.is-chosen > .retranscribe-pick {
+  background: var(--accent-soft);
+}
+
+.retranscribe-pick > input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.retranscribe-model-words {
+  min-width: 0;
+}
+
+.retranscribe-model-title,
+.retranscribe-reason {
+  display: block;
+}
+
+.retranscribe-model-name {
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+.retranscribe-recommended {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: var(--r-xs);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.retranscribe-mark {
+  flex: none;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.retranscribe-mark.is-installed::before {
+  content: "✓" / "";
+  margin-right: 6px;
+}
+
+.retranscribe-model > .btn {
+  flex: none;
+}
+
+.retranscribe-model-text {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.retranscribe-model-text.is-problem {
+  color: var(--amber);
+}
+
+.retranscribe-model > progress {
+  flex: 1 0 100%;
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
+.retranscribe-notes > p {
+  margin: var(--space-2) 0 0;
+  padding: 10px 12px;
+  border-left: 2px solid var(--amber);
+  border-radius: var(--r-xs);
+  background: var(--surface-2);
+  color: var(--amber);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.retranscribe-refusal {
+  margin: var(--space-3) 0 0;
+  color: var(--crimson);
+  font-size: 13px;
+}
+
+.retranscribe-window #retranscribe-close {
+  margin-right: auto;
+}
+
+.retranscribe-window .btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: default;
+}

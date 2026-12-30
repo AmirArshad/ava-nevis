@@ -564,6 +564,7 @@ let shownRetryEngineKey = '';
 
 /** Draws the engine of every shown Retry again after an engine status or the choice in Settings changed. */
 function refreshRetryEngineUI() {
+  drawRetranscribeWindowSoon();
   refreshCurrentMeetingAudioOnlyUI();
   const {
     preferences, isStoreBuild, parakeetStatus, parakeetOperation, qwenStatus, qwenOperation, qwenOperationModelId, tinyAsrStatus,

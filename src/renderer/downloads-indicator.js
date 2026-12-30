@@ -27,6 +27,7 @@ function setDownloadsIndicatorState(nextState) {
   const previousSetup = getUntrackedParakeetSetup();
   downloadsIndicatorState = nextState;
   renderDownloadsIndicator();
+  if (typeof drawRetranscribeWindowSoon === 'function') drawRetranscribeWindowSoon();
   // Settings, the wizard and the Record banner only have this entry for an untracked setup. When it
   // ends they wait for the status check that follows, so they never show the old status in between.
   const setup = getUntrackedParakeetSetup();
