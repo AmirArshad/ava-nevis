@@ -97,6 +97,7 @@
   "createTranscriptionService.getParakeetStatusForJob",
   "createTranscriptionService.getQwen3AsrStatusImplementation",
   "createTranscriptionService.getTinyAsrStatusImplementation",
+  "createTranscriptionService.languageDetectorDownloader",
   "createTranscriptionService.probeParakeetRuntime",
   "createTranscriptionService.removeQwen3AsrImplementation",
   "createTranscriptionService.removeTinyAsrImplementation",

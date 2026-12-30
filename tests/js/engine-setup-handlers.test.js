@@ -81,6 +81,7 @@ function createHandlers({ store = false, points = {}, overrides = {} } = {}) {
       return found === undefined ? READY_CHECK : found;
     },
     validateParakeetImplementation: async (options) => step('check files', options),
+    languageDetector: { addTo: (status) => status, install: async (options) => step('add the language check', options), removeWhenUnused() { log.push('language check no longer needed?'); } },
     ...overrides,
   });
   const invoke = async (channel, options, event = 'trusted') => {
@@ -123,7 +124,7 @@ test('Qwen3-ASR set-up passes the request on and reports the new status', async 
   const harness = createHandlers({ points: { 'GPU check': (job) => { seen = job.snapshot(); } } });
   const reply = await harness.invoke(SETUP, { engine: QWEN });
   assert.deepEqual(seen, snapshot);
-  assert.deepEqual(harness.log, ['GPU check', 'CPU check', 'set up', 'read status',
+  assert.deepEqual(harness.log, ['GPU check', 'CPU check', 'set up', 'add the language check', 'read status',
     { engine: QWEN, modelId: MODEL_ID, operation: 'install', phase: 'completed', downloadedBytes: 0, totalBytes: 0, percent: 100, status: 'installed' }]);
   assert.deepEqual(reply, { status: 'installed', runtimeId: 'runtime', device: 'cpu', modelId: MODEL_ID, ok: true, named: true });
   assert.equal(harness.calls['GPU check'][0].allowLiveProbe, true);
@@ -169,7 +170,7 @@ test('Qwen3-ASR set-up forwards progress, except the last step', async () => {
   } } });
   await harness.invoke(SETUP, { engine: QWEN });
   const base = { engine: QWEN, modelId: MODEL_ID, operation: 'install', downloadedBytes: 0, totalBytes: 0 };
-  assert.deepEqual(harness.log.slice(3, -2), [
+  assert.deepEqual(harness.log.slice(3, -3), [
     { ...base, phase: 'downloading', percent: 0 },
     { ...base, modelId: 'other', phase: 'extracting', downloadedBytes: 5, totalBytes: 10, percent: 50, speedBytesPerSec: 2, etaSeconds: 2, message: 'Unpacking' },
     { ...base, phase: 'verifying', percent: 72 },
@@ -235,7 +236,7 @@ test('Parakeet set-up passes the request on, reports progress and forgets old pr
   assert.deepEqual(seen, { id: 'parakeet', source: 'parakeet', operation: 'repair', phase: 'downloading', status: 'active', downloadedBytes: 0,
     totalBytes: 0, speedBytesPerSec: null, etaSeconds: null, cancellable: true });
   assert.deepEqual(harness.log, ['forget probes', 'set up', { ...base, phase: 'downloading' },
-    { ...base, phase: 'verifying', downloadedBytes: 5, totalBytes: 10, speedBytesPerSec: 2, etaSeconds: 2 }, wait, wait,
+    { ...base, phase: 'verifying', downloadedBytes: 5, totalBytes: 10, speedBytesPerSec: 2, etaSeconds: 2 }, wait, wait, 'add the language check',
     { ...base, phase: 'completed', status: 'installed' }, 'forget probes']);
   assert.deepEqual(waited, ['waiting']);
   const { target, operation, downloader, cancelSignal, ...rest } = harness.calls['set up'][0];

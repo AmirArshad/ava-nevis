@@ -14,7 +14,7 @@
   const SIZE_UNAVAILABLE_TEXT = 'Download size unavailable';
   const DETAILS_LABEL = 'Download details';
   const NOTICES_LABEL = 'Open third-party notices';
-  const PART_LABELS = Object.freeze({ model: 'Model', vad: 'Voice detection', runtime: 'Runtime' });
+  const PART_LABELS = Object.freeze({ model: 'Model', vad: 'Voice detection', runtime: 'Runtime', language: 'Language check' });
   // Display names for the licence strings of the lock and catalog files. Others are shown as they are.
   const LICENSE_NAMES = Object.freeze({
     'CC-BY-4.0': 'CC BY 4.0',

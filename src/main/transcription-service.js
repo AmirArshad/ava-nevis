@@ -51,6 +51,7 @@ const { createParakeetJob } = require('./transcription/parakeet-job');
 const { createQwen3AsrJob } = require('./transcription/qwen3-asr-job');
 const { createTinyAsrJob } = require('./transcription/tinyasr-job');
 const { getStatus: getTinyAsrStatus, removeTinyAsrModel, setupTinyAsr, verifyTinyAsrForJob } = require('./tinyasr-setup');
+const { createLanguageDetector } = require('./language-detector');
 const { createRequestResolution } = require('./transcription/request-resolution');
 
 const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not available in Microsoft Store builds.';
@@ -164,6 +165,7 @@ function createTranscriptionService(deps) {
     setupTinyAsrImplementation = setupTinyAsr,
     removeTinyAsrImplementation = removeTinyAsrModel,
     verifyTinyAsrImplementation = verifyTinyAsrForJob,
+    languageDetectorDownloader = undefined,
   } = deps;
 
   const {
@@ -188,6 +190,10 @@ function createTranscriptionService(deps) {
   const getTinyAsrResourcesPath = () => (app.isPackaged ? resourcesPath : path.join(__dirname, '..', '..', 'build', 'resources'));
   const getTinyAsrEngineStatus = async ({ includeStorage = true } = {}) => getTinyAsrStatusImplementation({
     userDataDir: app.getPath('userData'), resourcesPath: getTinyAsrResourcesPath(), includeStorage, fsModule: fs,
+  });
+
+  const languageDetector = createLanguageDetector({
+    getUserDataDir: () => app.getPath('userData'), getResourcesPath: getTinyAsrResourcesPath, fsModule: fs, downloader: languageDetectorDownloader,
   });
 
   // Service-scoped so the storage busy gate (hasActiveDownloadsOrSetup) and
@@ -328,7 +334,7 @@ function createTranscriptionService(deps) {
       createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
       getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
       parakeetTargetOptions, setupTinyAsrImplementation, removeTinyAsrImplementation, verifyTinyAsrImplementation,
-      getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck,
+      getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck, languageDetector,
     });
 
     registerJobIpc(ipcMain, {

@@ -12,11 +12,11 @@ const spaceNumbers = (error) => (error?.code === 'INSUFFICIENT_DISK_SPACE'
   ? { requiredBytes: error.requiredBytes, availableBytes: error.availableBytes }
   : {});
 
-function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure, runInGpuSlot, sendEngineProgress }) {
+function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure, runInGpuSlot, sendEngineProgress, addLanguageDetector }) {
   const {
     app, fs, enqueueAiComputeAction, hasPendingAiComputeWork, isQuitCommitted, terminateProcessBestEffort,
     runWallClockComputeAction, parakeetSetupControllers, parakeetSetupSnapshots, setupTinyAsrImplementation,
-    removeTinyAsrImplementation, verifyTinyAsrImplementation, getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck,
+    removeTinyAsrImplementation, verifyTinyAsrImplementation, getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck, languageDetector,
   } = context;
 
   const refuse = (code, message, modelId) => ({ ok: false, engine: ENGINE_TINYASR, ...(modelId ? { modelId } : {}), code, message });
@@ -105,16 +105,19 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
     const { modelId } = opts;
     return refuseBeforeStart(opts, 'setup') || runOperation(
       { modelId, operation: opts.operation === 'repair' ? 'repair' : 'install', word: 'setup', phase: 'downloading' },
-      ({ operationId, cancelSignal, runInSlot }) => setupTinyAsrImplementation({
-        ...describeInstall(),
-        modelId,
-        operationId,
-        cancelSignal,
-        isQuitCommitted,
-        runSmokeValidation: tryProgram,
-        runPromotion: runInSlot,
-        onProgress: ({ phase, ...progress }) => sendEngineProgress(operationId, phase, progress),
-      }),
+      async ({ operationId, cancelSignal, runInSlot }) => {
+        await setupTinyAsrImplementation({
+          ...describeInstall(),
+          modelId,
+          operationId,
+          cancelSignal,
+          isQuitCommitted,
+          runSmokeValidation: tryProgram,
+          runPromotion: runInSlot,
+          onProgress: ({ phase, ...progress }) => sendEngineProgress(operationId, phase, progress),
+        });
+        await addLanguageDetector(operationId, cancelSignal, sendEngineProgress);
+      },
     );
   }
 
@@ -145,6 +148,7 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
         assertAllowed({ aborted: false }, 'removal');
         return removeTinyAsrImplementation({ ...describeInstall(), modelId });
       });
+      languageDetector.removeWhenUnused();
       return { ...await getTinyAsrEngineStatus(), ok: true, removedModels, removedShared };
     } catch (error) {
       return refuse(error.code || 'TINYASR_REMOVE_REFUSED', error.message, modelId);

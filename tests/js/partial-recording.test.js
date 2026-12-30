@@ -25,6 +25,7 @@ function openApp(t) {
   const app = createTinyAsrApp(home, {
     spawnTranscriber: (args) => { if (args.includes('transcribe')) ran.push('tinyasr'); return spawnFakeTranscriber(args); },
     setupTinyAsrImplementation: (options) => setupTinyAsr({ ...options, downloader: createDownloader() }),
+    languageDetectorDownloader: createDownloader(),
     getParakeetStatusForImport: async () => ({ status: 'ready' }),
     getParakeetStatusForJob: async ({ adapterId }) => {
       const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');

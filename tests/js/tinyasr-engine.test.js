@@ -27,6 +27,7 @@ function openApp(t, deps = {}) {
   const app = createTinyAsrApp(home, {
     spawnTranscriber: spawnFakeTranscriber,
     setupTinyAsrImplementation: (options) => setupTinyAsr({ ...options, downloader }),
+    languageDetectorDownloader: downloader,
     ...deps,
   });
   const audio = path.join(home.root, 'talk.wav');

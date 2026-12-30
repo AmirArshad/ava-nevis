@@ -36,6 +36,15 @@ const DETECTOR = Object.freeze({
 /** What the models share, each in a folder of its own: installed with the first model, removed with the last. */
 const SHARED_PARTS = Object.freeze([DETECTOR]);
 
+/**
+ * What tells which language is spoken, for the warning about a wrong language. It comes with a model of any engine, but
+ * no model needs it, so it is no shared part. It has its own copy of the detector of speech: Parakeet and Qwen3-ASR are
+ * also there without a TinyASR model.
+ */
+const LANGUAGE_DETECTOR = Object.freeze({
+  id: 'language-detector', displayName: 'the language check', revision: LOCK.revision, files: Object.freeze([LOCK.languageDetector, LOCK.voiceActivity]),
+});
+
 function getTinyAsrModelSpec(modelId) {
   return MODELS.find((model) => model.id === modelId) || null;
 }
@@ -43,6 +52,7 @@ function getTinyAsrModelSpec(modelId) {
 module.exports = {
   DETECTOR,
   ENGINE_TINYASR,
+  LANGUAGE_DETECTOR,
   SHARED_PARTS,
   TINYASR_LANGUAGES,
   TINYASR_PRECISION,

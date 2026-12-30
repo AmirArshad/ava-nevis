@@ -44,7 +44,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     invalidateParakeetProbeCache, resolveParakeetBundledSitePackages,
     createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
     getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
-    parakeetTargetOptions,
+    parakeetTargetOptions, languageDetector,
   } = context;
 
   function assertParakeetOperationAllowed(cancelSignal, operation) {
@@ -402,13 +402,27 @@ function registerEngineSetupIpc(ipcMain, context) {
     }
   }
 
-  const tinyAsr = createTinyAsrSetupHandlers(context, {
-    busyMessage: SPEECH_ENGINE_BUSY_MESSAGE, describeSetupFailure, runInGpuSlot, sendEngineProgress,
+
+  /**
+   * An answer to the page, for the four handlers below: only from our own page, and with the small files of the language
+   * check in every size.
+   */
+  const answerPage = (answer) => async (event, options = {}) => {
+    assertTrustedRendererSender(event);
+    return languageDetector.addTo(await answer(options && typeof options === 'object' ? options : {}));
+  };
+
+  /** The last step of a set-up or Repair. The model is ready by then, and nothing that happens here changes that. */
+  const addLanguageDetector = (operationId, cancelSignal, sendProgress) => languageDetector.install({
+    operationId, cancelSignal, isQuitCommitted,
+    onProgress: () => sendProgress(operationId, 'downloading', { percent: 99 }),
   });
 
-  ipcMain.handle('get-transcription-engine-status', async (event, options = {}) => {
-    assertTrustedRendererSender(event);
-    const opts = options && typeof options === 'object' ? options : {};
+  const tinyAsr = createTinyAsrSetupHandlers(context, {
+    busyMessage: SPEECH_ENGINE_BUSY_MESSAGE, describeSetupFailure, runInGpuSlot, sendEngineProgress, addLanguageDetector,
+  });
+
+  ipcMain.handle('get-transcription-engine-status', answerPage(async (opts) => {
     if (opts.engine === ENGINE_QWEN3_ASR) {
       return getQwen3AsrEngineStatus(opts);
     }
@@ -426,7 +440,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       invalidateParakeetStatusCache();
     }
     return getParakeetStatus({ ...parakeetTargetOptions(opts), useCache: passive });
-  });
+  }));
 
   async function setupQwen3AsrEngine(opts) {
     if (isStoreDistributionMode()) {
@@ -530,6 +544,7 @@ function registerEngineSetupIpc(ipcMain, context) {
           });
         },
       });
+      await addLanguageDetector(operationId, controller.signal, sendEngineProgress);
       const updatedStatus = await getQwen3AsrEngineStatus({
         modelId: setupResult?.modelId || modelId,
         device: setupResult?.device || device,
@@ -627,6 +642,7 @@ function registerEngineSetupIpc(ipcMain, context) {
           cancelSignal, onWaiting, action, assertAllowed: () => assertParakeetOperationAllowed(cancelSignal, 'setup'),
         }),
       });
+      await addLanguageDetector(operationId, controller.signal, sendParakeetProgress);
       sendParakeetProgress(operationId, 'completed', { status: status?.status || 'ready' });
       return { ...status, operationId };
     } catch (error) {
@@ -652,9 +668,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     }
   }
 
-  ipcMain.handle('setup-transcription-engine', async (event, options = {}) => {
-    assertTrustedRendererSender(event);
-    const opts = options && typeof options === 'object' ? options : {};
+  ipcMain.handle('setup-transcription-engine', answerPage(async (opts) => {
     if (opts.engine === ENGINE_QWEN3_ASR) {
       return await setupQwen3AsrEngine(opts);
     }
@@ -666,7 +680,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       return rejected;
     }
     return await setupParakeetEngine(opts);
-  });
+  }));
 
   ipcMain.handle('cancel-transcription-engine-setup', async (event, options = {}) => {
     assertTrustedRendererSender(event);
@@ -905,9 +919,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     }
   }
 
-  ipcMain.handle('validate-transcription-engine', async (event, options = {}) => {
-    assertTrustedRendererSender(event);
-    const opts = options && typeof options === 'object' ? options : {};
+  ipcMain.handle('validate-transcription-engine', answerPage(async (opts) => {
     if (opts.engine === ENGINE_QWEN3_ASR) {
       return await validateQwen3AsrEngine(opts);
     }
@@ -919,11 +931,9 @@ function registerEngineSetupIpc(ipcMain, context) {
       return rejected;
     }
     return await validateParakeetEngine(opts);
-  });
+  }));
 
-  ipcMain.handle('remove-transcription-engine', async (event, options = {}) => {
-    assertTrustedRendererSender(event);
-    const opts = options && typeof options === 'object' ? options : {};
+  ipcMain.handle('remove-transcription-engine', answerPage(async (opts) => {
     if (opts.engine === ENGINE_TINYASR) {
       return await tinyAsr.remove(opts);
     }
@@ -958,6 +968,7 @@ function registerEngineSetupIpc(ipcMain, context) {
             fsModule: fs,
           });
         });
+        languageDetector.removeWhenUnused();
         const updatedStatus = await getQwen3AsrEngineStatus({ includeStorage: true });
         return {
           ...updatedStatus,
@@ -987,16 +998,18 @@ function registerEngineSetupIpc(ipcMain, context) {
     }
     invalidateParakeetProbeCache();
     try {
-      return await removeParakeet({
+      const removed = await removeParakeet({
         ...parakeetTargetOptions(opts),
         hasPendingWork: () => hasPendingAiComputeWork() || parakeetSetupControllers.size > 0,
       });
+      languageDetector.removeWhenUnused();
+      return removed;
     } catch (error) {
       return { ok: false, code: error.code || 'PARAKEET_SETUP_BUSY', message: error.message };
     } finally {
       invalidateParakeetProbeCache();
     }
-  });
+  }));
 }
 
 module.exports = { registerEngineSetupIpc };

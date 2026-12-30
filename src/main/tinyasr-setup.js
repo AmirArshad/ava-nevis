@@ -15,7 +15,7 @@ const { inspectPackagedTinyAsrCli } = require('../ai-addon/tinyasr-cli-integrity
 const { directorySizeBytes } = require('./parakeet/target');
 const { INSTALL_RECORD, assertSafePathInsideRoot, verifyQwen3AsrModelFiles } = require('./qwen3-asr-runtime');
 const { promoteStagedDirectory, writeJsonAtomic } = require('./qwen3-asr-setup');
-const { DETECTOR, ENGINE_TINYASR, SHARED_PARTS, getTinyAsrModelSpec, listTinyAsrModelSpecs } = require('./tinyasr-catalog');
+const { DETECTOR, ENGINE_TINYASR, LANGUAGE_DETECTOR, SHARED_PARTS, getTinyAsrModelSpec, listTinyAsrModelSpecs } = require('./tinyasr-catalog');
 const { LOCK, unpackModelFile } = require('./tinyasr-model-files');
 
 const LABEL = 'TinyASR';
@@ -136,14 +136,18 @@ const sumBytes = (files, sizeOf) => files.reduce((total, file) => total + sizeOf
  * (scripts/check-pinned-downloads.js). The sizes and hashes are of the files as they are downloaded.
  */
 function downloadPlan(parts = null) {
+  const kindOf = (part) => {
+    if (part === LANGUAGE_DETECTOR) return 'language';
+    return SHARED_PARTS.includes(part) ? 'vad' : 'model';
+  };
   const files = parts
-    ? parts.flatMap((part) => part.files.map((file) => ({ file, kind: SHARED_PARTS.includes(part) ? 'vad' : 'model' })))
-    : [...LOCK.models.map(({ file }) => ({ file, kind: 'model' })), ...[LOCK.voiceActivity, LOCK.languageDetector].filter(Boolean).map((file) => ({ file, kind: 'vad' }))];
+    ? parts.flatMap((part) => part.files.map((file) => ({ file, kind: kindOf(part) })))
+    : [...LOCK.models.map(({ file }) => ({ file, kind: 'model' })), { file: LOCK.voiceActivity, kind: 'vad' }, { file: LOCK.languageDetector, kind: 'language' }];
   return files.map(({ file, kind }) => ({
     kind,
     repository: LOCK.repository,
     revision: LOCK.revision,
-    license: kind === 'vad' ? 'MIT' : 'Apache-2.0',
+    license: file === LOCK.voiceActivity ? 'MIT' : 'Apache-2.0',
     relativePath: file.packed.path,
     urls: modelFileUrls(LOCK.repository, LOCK.revision, file.packed.path),
     sizeBytes: file.packed.sizeBytes,
@@ -268,6 +272,55 @@ function createReport({ onProgress, spec, totalBytes }) {
   };
 }
 
+/** The parts that are not in place with their pinned bytes. Every file that is there is read in full. */
+async function findMissingParts({ userDataDir, parts, cancelSignal, fsModule }) {
+  const missing = [];
+  for (const part of parts) {
+    const dir = getTinyAsrDir(userDataDir, part);
+    const jail = { fsModule, code: 'TINYASR_SETUP_INVALID', expectDirectory: true };
+    if (assertSafePathInsideRoot(userDataDir, dir, jail).exists) {
+      await verifyFolder(userDataDir, part, { fsModule, cancelSignal }).catch(() => { missing.push(part); });
+    } else {
+      missing.push(part);
+    }
+  }
+  // A cancel also makes the checks above fail, which must not look like a damaged install.
+  throwIfCanceled(cancelSignal);
+  return missing;
+}
+
+/** Downloads and checks the parts, each into its own folder below `stageRoot`, with its install record. */
+async function stageParts({ parts, stageRoot, setup, report }) {
+  const { cancelSignal, fsModule } = setup;
+  const downloadDir = path.join(stageRoot, 'downloads');
+  if (parts.length > 0) fsModule.mkdirSync(downloadDir, { recursive: true });
+  const unreachableSources = new Set();
+  for (const part of parts) {
+    const stageDir = path.join(stageRoot, part.id);
+    fsModule.mkdirSync(stageDir, { recursive: true });
+    for (const entry of downloadPlan([part])) {
+      await stageFile({ entry, stageDir, downloadDir, unreachableSources, setup, report });
+    }
+    await writeJsonAtomic(path.join(stageDir, INSTALL_RECORD), {
+      schemaVersion: 1,
+      modelId: part.id,
+      revision: part.revision,
+      files: part.files.map(({ path: name, sizeBytes, sha256 }) => ({ path: name, sizeBytes, sha256 })),
+    }, fsModule, cancelSignal);
+  }
+}
+
+/** The folder where one operation keeps its downloads until they are in place. */
+function resolveStageRoot({ userDataDir, operationId, fsModule }) {
+  const stageRoot = path.join(getTinyAsrStagingRoot(userDataDir), operationId);
+  assertSafePathInsideRoot(userDataDir, stageRoot, { fsModule, code: 'TINYASR_SETUP_INVALID', expectDirectory: true });
+  return stageRoot;
+}
+
+/** What cannot be deleted now is removed at the next start. */
+const removeStageRoot = (stageRoot, fsModule) => fsModule.promises
+  .rm(stageRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {});
+
 /**
  * Sets up or repairs one model: what is missing or damaged is downloaded, checked, unpacked, checked again and tried
  * with the program. Only then does it take its place, in one rename for each folder. `runSmokeValidation` starts the
@@ -283,23 +336,11 @@ async function setupTinyAsr({
   const spec = requireModelSpec(modelId);
   // Without the program a model is of no use, so nothing is downloaded for it.
   const programPath = requireTinyAsrProgram({ resourcesPath, fsModule });
-  const missing = [];
-  for (const part of [spec, ...SHARED_PARTS]) {
-    const dir = getTinyAsrDir(userDataDir, part);
-    const jail = { fsModule, code: 'TINYASR_SETUP_INVALID', expectDirectory: true };
-    if (assertSafePathInsideRoot(userDataDir, dir, jail).exists) {
-      await verifyFolder(userDataDir, part, { fsModule, cancelSignal }).catch(() => { missing.push(part); });
-    } else {
-      missing.push(part);
-    }
-  }
-  // A cancel also makes the checks above fail, which must not look like a damaged install.
-  throwIfCanceled(cancelSignal);
+  const missing = await findMissingParts({ userDataDir, parts: [spec, ...SHARED_PARTS], cancelSignal, fsModule });
 
   const plan = downloadPlan(missing);
   const report = createReport({ onProgress, spec, totalBytes: sumBytes(plan, (entry) => entry.sizeBytes) });
-  const stageRoot = path.join(getTinyAsrStagingRoot(userDataDir), operationId);
-  assertSafePathInsideRoot(userDataDir, stageRoot, { fsModule, code: 'TINYASR_SETUP_INVALID', expectDirectory: true });
+  const stageRoot = resolveStageRoot({ userDataDir, operationId, fsModule });
   if (missing.length > 0) {
     assertEnoughDiskSpace({
       targetPath: userDataDir, requiredBytes: estimateFreeBytes(missing), label: `${spec.displayName} setup`, fsModule,
@@ -311,21 +352,7 @@ async function setupTinyAsr({
   const setup = { downloader, cancelSignal, isQuitCommitted, fsModule };
   let promotions = [];
   try {
-    const downloadDir = path.join(stageRoot, 'downloads');
-    if (missing.length > 0) fsModule.mkdirSync(downloadDir, { recursive: true });
-    const unreachableSources = new Set();
-    for (const part of missing) {
-      fsModule.mkdirSync(stagedDir(part), { recursive: true });
-      for (const entry of downloadPlan([part])) {
-        await stageFile({ entry, stageDir: stagedDir(part), downloadDir, unreachableSources, setup, report });
-      }
-      await writeJsonAtomic(path.join(stagedDir(part), INSTALL_RECORD), {
-        schemaVersion: 1,
-        modelId: part.id,
-        revision: part.revision,
-        files: part.files.map(({ path: name, sizeBytes, sha256 }) => ({ path: name, sizeBytes, sha256 })),
-      }, fsModule, cancelSignal);
-    }
+    await stageParts({ parts: missing, stageRoot, setup, report });
 
     await runPromotion({
       cancelSignal,
@@ -355,8 +382,7 @@ async function setupTinyAsr({
     throwIfCanceled(cancelSignal);
     throw error;
   } finally {
-    // What cannot be deleted now is removed at the next start.
-    await fsModule.promises.rm(stageRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {});
+    await removeStageRoot(stageRoot, fsModule);
   }
 }
 
@@ -388,12 +414,22 @@ function removeTinyAsrModel({ userDataDir, modelId, fsModule = fs }) {
 }
 
 module.exports = {
+  createReport,
   downloadPlan,
+  estimateFreeBytes,
+  findMissingParts,
   getStatus,
   getTinyAsrDir,
   getTinyAsrModelsRoot,
   getTinyAsrStagingRoot,
+  inspectFolder,
+  removeStageRoot,
   removeTinyAsrModel,
+  requireTinyAsrProgram,
+  resolveStageRoot,
   setupTinyAsr,
+  stageParts,
+  sumBytes,
+  verifyFolder,
   verifyTinyAsrForJob,
 };

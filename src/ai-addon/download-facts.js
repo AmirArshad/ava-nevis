@@ -6,8 +6,8 @@
 
 const { getModelMirror } = require('./model-mirrors');
 
-const PART_KINDS = { model: 'model', vad: 'vad', runtime: 'runtime', wheel: 'runtime' };
-const PART_ORDER = ['model', 'vad', 'runtime'];
+const PART_KINDS = { model: 'model', vad: 'vad', runtime: 'runtime', wheel: 'runtime', language: 'language' };
+const PART_ORDER = ['model', 'vad', 'runtime', 'language'];
 
 function leadsTo(pathname, repository, revision) {
   return Boolean(repository) && pathname.includes(`/${repository}/`) && (!revision || pathname.includes(`/${revision}/`));
@@ -77,6 +77,13 @@ function describeDownload(listFiles, options) {
   }
 }
 
+/** `facts` with those of `more`, which is downloaded with it. An unknown size stays unknown. */
+function joinDownloadFacts(facts, more) {
+  if (!facts || !more) return facts || more;
+  const known = facts.totalBytes !== null && more.totalBytes !== null;
+  return { ...facts, totalBytes: known ? facts.totalBytes + more.totalBytes : null, parts: [...facts.parts, ...more.parts] };
+}
+
 /** The speaker models are one pack: a set-up keeps all of its files or downloads them all. */
 function describeSpeakerDownload({ model, packCache }) {
   const { modelPack, revision } = packCache.artifact;
@@ -116,4 +123,4 @@ function describeSummaryDownload({
   return facts && source.rulesUrl ? { ...facts, rulesUrl: source.rulesUrl } : facts;
 }
 
-module.exports = { describeDownload, describeSpeakerDownload, describeSummaryDownload };
+module.exports = { describeDownload, describeSpeakerDownload, describeSummaryDownload, joinDownloadFacts };
