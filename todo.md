@@ -871,6 +871,14 @@ Moved here by the owner on `2026-12-29`. **Started on `2026-12-30`** on the bran
 - [ ] **First-run setup** asks for languages, then shows which models are downloaded and why.
 - [ ] **One window after an update** lists every Repair and every better model with sizes and the total. One button does all; each row can be left out or deleted. Brought forward from `v0.6.5`. Nothing downloads before the press.
 
+**Before the next screens: the findings of a code audit** (asked for by the owner on `2026-12-30`, not started). 20 points from reading the code at `790bc93c`; none was reproduced yet. Each gets a failing test first, or a written reason why it is not changed.
+
+- [ ] **Can lose data:** two recordings that start in the same second get the same file name; a retry with Qwen3-ASR of a damaged recording can replace a good transcript.
+- [ ] **Recording on the Mac:** discarding can wait too long; long silence can fill the memory of the audio helper and hold up the sound.
+- [ ] **Transcription:** times with Qwen3-ASR after an unreadable piece; twice the temporary disk space for long recordings with TinyASR; a cut-off recording of exactly whole seconds is not noticed.
+- [ ] **Window:** messages and the downloads list cannot be pressed while the import window is open; Download can ask twice; the Retry button can show an old state.
+- [ ] **Smaller:** file checks of the Summaries & Chat programs and `speakrs-cli`, cancel during a check, a slow search in mixed scripts, a left temporary file of the update settings, IDs that begin with a dash, a broken Repair table in the release notes, and two spots in the recorder.
+
 **Feedback on v0.5.5**
 
 - [x] **Library** replaces the name History, with the icon of the mobile app. "AvaNevis History" in saved notes stays. Done `2026-12-30`, with a test that reads every visible word. Two sentences inside transcript files keep the old word, because the mobile app and older versions match them. Open: `docs/assets/history-screen.png` in the README needs a new picture.
