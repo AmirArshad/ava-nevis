@@ -5,6 +5,11 @@
 
 const { facts: allFacts, part } = require('./download-facts-fixtures');
 
+// The page looks every 1.5 s whether the window may open. Here it looks every 0.1 s, so that a test which shows that
+// nothing opens does not wait for seconds. The fixture fails when the page's figure is no longer the one replaced here.
+const realSetInterval = window.setInterval.bind(window);
+window.setInterval = (run, ms, ...rest) => realSetInterval(run, ms === 1500 ? 100 : ms, ...rest);
+
 const scenario = JSON.parse(sessionStorage.getItem('scenario') || '{}');
 if (!sessionStorage.getItem('started')) {
   localStorage.clear();

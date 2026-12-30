@@ -73,7 +73,8 @@ app.whenReady().then(async () => {
     await wait(60);
   };
   const state = () => js(`({ disk: window.electronAPI.fake.disk(), settings: JSON.parse(localStorage.getItem('avanevis-settings')) })`);
-  const quiet = () => wait(2200);
+  // Six looks of the page, see the preload.
+  const quiet = () => wait(600);
   const picture = async (name) => {
     if (!pictures) return;
     await wait(250);
@@ -336,6 +337,8 @@ app.whenReady().then(async () => {
   const more = require('./model-update-renderer-cases')({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, picture, widths, withFocus, BIG, SMALL });
   try {
     await win.loadFile(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'));
+    const every = await js('MODEL_UPDATE_QUIET_MS');
+    if (every !== 1500) result.errors.push(`the preload shortens a look every 1500 ms, the page now looks every ${every} ms`);
     const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length);
     if (process.argv.includes('--more')) {
       for (const [name, run] of Object.entries(more)) {
