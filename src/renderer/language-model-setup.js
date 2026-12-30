@@ -4,6 +4,8 @@
 let tinyAsrEngineStatus = null;
 /** Models of TinyASR that this window sets up now, also while they wait: model id -> 'install' or 'repair'. */
 const tinyAsrOperations = new Map();
+/** What failed last for a model, until it is set up or removed again: model id -> `{ operation, failure }`. */
+const modelSetupFailures = new Map();
 
 async function refreshTinyAsrEngineStatus() {
   refreshTinyAsrEngineStatus._epoch = (refreshTinyAsrEngineStatus._epoch || 0) + 1;
@@ -22,6 +24,11 @@ async function refreshTinyAsrEngineStatus() {
 
 const SETUP_BLOCKED_MESSAGE = 'Another model is being set up or removed. Try again when it has finished.';
 
+/** The code of a failure, and the numbers when the space on the device was too small. */
+function readFailureNumbers(error) {
+  return Object.fromEntries(['code', 'requiredBytes', 'availableBytes'].filter((key) => error?.[key]).map((key) => [key, error[key]]));
+}
+
 /** Runs one set-up and answers `{ state: 'done' | 'failed' | 'cancelled', message, details }`. */
 async function setUpLanguageModel({ engine, modelId, operation = 'install' }) {
   if (engine === ENGINE_PARAKEET || engine === ENGINE_QWEN3_ASR) {
@@ -30,8 +37,9 @@ async function setUpLanguageModel({ engine, modelId, operation = 'install' }) {
       ? await setupParakeetEngine(operation, { skipConfirm: true })
       : await setupQwen3AsrModel(modelId, { repair: operation === 'repair' });
     if (state === 'blocked') return { state: 'failed', message: SETUP_BLOCKED_MESSAGE, details: '' };
-    const { message, details } = window.errorMessageHelpers.shownError(isParakeet ? parakeetEngineOperationError : qwenEngineOperationError);
-    return { state, message, details };
+    const error = isParakeet ? parakeetEngineOperationError : qwenEngineOperationError;
+    const { message, details } = window.errorMessageHelpers.shownError(error);
+    return { state, message, details, ...readFailureNumbers(error) };
   }
   ensureParakeetSetupProgressListener();
   let failure = null;
@@ -43,8 +51,8 @@ async function setUpLanguageModel({ engine, modelId, operation = 'install' }) {
   }
   await refreshTinyAsrEngineStatus();
   if (!failure) return { state: 'done', message: '', details: '' };
-  const { isCancelled, message, details } = window.transcriptionErrorHelpers.describeEngineError(failure, { engine, action: operation });
-  return { state: isCancelled ? 'cancelled' : 'failed', message, details };
+  const { isCancelled, code, message, details } = window.transcriptionErrorHelpers.describeEngineError(failure, { engine, action: operation });
+  return { state: isCancelled ? 'cancelled' : 'failed', message, details, ...readFailureNumbers({ ...failure, code }) };
 }
 
 async function cancelLanguageModelSetup({ engine }) {
@@ -112,7 +120,9 @@ function createModelSetupRunner({ setUp, cancel, onChange = () => {} }) {
 const modelSetupRunner = createModelSetupRunner({
   setUp: setUpLanguageModel,
   cancel: cancelLanguageModelSetup,
-  onChange({ engine, modelId, operation }, { state }) {
+  onChange({ engine, modelId, operation }, { state, ...failure }) {
+    if (state === 'failed') modelSetupFailures.set(modelId, { operation, failure });
+    else if (state !== 'cancelled') modelSetupFailures.delete(modelId);
     if (engine === ENGINE_TINYASR) {
       if (state === 'waiting' || state === 'running') tinyAsrOperations.set(modelId, operation);
       else tinyAsrOperations.delete(modelId);
@@ -120,6 +130,48 @@ const modelSetupRunner = createModelSetupRunner({
     updateHomeAiAddonCTA(aiAddonStatusSnapshot);
   },
 });
+
+/** The set-up or removal that runs for a model now, as describeModelRow reads it, or null. */
+function readRunningModelSetup(engine, modelId) {
+  const running = (operation, progress, cancelRequested) => (operation === 'remove'
+    ? { state: 'removing', operation }
+    : { state: 'running', operation, progress: operation === 'validate' ? { phase: 'validating', ...progress } : progress, cancelRequested });
+  if (engine === ENGINE_PARAKEET) {
+    const { operation, progress, cancelRequested } = getParakeetSetupActivity();
+    return operation ? running(operation, progress, cancelRequested) : null;
+  }
+  if (engine === ENGINE_QWEN3_ASR) {
+    return qwenEngineOperation && qwenEngineOperationModelId === modelId
+      ? running(qwenEngineOperation, qwenSetupProgress, qwenSetupCancelRequested)
+      : null;
+  }
+  const entry = downloadsIndicatorState.entries[`tinyasr:${modelId}`];
+  return ['active', 'cancelling'].includes(entry?.status) ? running(entry.operation, entry, entry.status === 'cancelling') : null;
+}
+
+/** What failed for a model and was not tried again. A failed check of the status is no failure of the model. */
+function readModelSetupFailure(engine, modelId, status) {
+  const known = modelSetupFailures.get(modelId);
+  if (known) return known;
+  const error = engine === ENGINE_PARAKEET ? parakeetEngineOperationError
+    : (engine === ENGINE_QWEN3_ASR && qwenEngineOperationErrorModelId === modelId ? qwenEngineOperationError : '');
+  return error && status?.status !== 'unknown' ? { operation: 'install', failure: error } : null;
+}
+
+/** The row of a model as this window knows it now: see languageModelRowHelpers.describeModelRow. */
+function getModelRow(modelId) {
+  const engine = window.languageModelHelpers.getModelEngine(modelId);
+  const status = { [ENGINE_PARAKEET]: parakeetEngineStatus, [ENGINE_QWEN3_ASR]: qwenEngineStatus }[engine] ?? (engine === ENGINE_TINYASR ? tinyAsrEngineStatus : null);
+  const describe = (setup) => window.languageModelRowHelpers.describeModelRow({ modelId, status, setup });
+  const waiting = modelSetupRunner.list().find((item) => item.modelId === modelId);
+  if (waiting?.state === 'waiting') return describe({ state: 'waiting', operation: waiting.operation });
+  const running = readRunningModelSetup(engine, modelId) || (waiting ? { state: 'running', operation: waiting.operation } : null);
+  if (running) return describe(running);
+  const failed = readModelSetupFailure(engine, modelId, status);
+  const view = describe(failed ? { state: 'failed', ...failed } : null);
+  // It was set up another way meanwhile.
+  return failed?.operation === 'install' && view.ready ? describe(null) : view;
+}
 
 /** The question before a download of TinyASR. It names the size and the source. */
 function getTinyAsrConsentMessage(model, operation) {

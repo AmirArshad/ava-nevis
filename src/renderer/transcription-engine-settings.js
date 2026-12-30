@@ -519,8 +519,8 @@ function renderQwen3AsrSettings() {
 
 /** What the page shows about a failed action: `{ message, details }`, or '' when the person cancelled it. */
 function describeEngineFailure(engine, action, error) {
-  const { isCancelled, message, details } = window.transcriptionErrorHelpers.describeEngineError(error, { engine, action });
-  return isCancelled ? '' : { message, details };
+  const { isCancelled, code, message, details } = window.transcriptionErrorHelpers.describeEngineError(error, { engine, action });
+  return isCancelled ? '' : { code, message, details, requiredBytes: error?.requiredBytes, availableBytes: error?.availableBytes };
 }
 
 async function refreshQwen3AsrEngineStatus({ allowWhileBusy = false, includeStorage = true } = {}) {

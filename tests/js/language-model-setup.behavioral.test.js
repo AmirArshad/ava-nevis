@@ -109,3 +109,38 @@ test('a first size of Qwen3-ASR is not written, so that the installed one counts
   await page.setupQwen3AsrModel(LARGE);
   assert.equal(page.loadSettings().qwen3Asr?.modelId, undefined);
 });
+
+const tinyStatus = { ok: true, engine: 'tinyasr', status: 'not-installed', supported: true, models: [{ id: 'tinyasr-fa', installed: false, ready: false, displayName: 'TinyASR Persian' }] };
+
+test('the row of a model follows its set-up: waiting, running, failed with the numbers, and gone after a success', async () => {
+  const waiting = [];
+  const loaded = open({
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => (engine === 'tinyasr' ? tinyStatus : (engine === 'qwen3-asr' ? qwen({}) : PARAKEET_READY)),
+      setupTranscriptionEngine: () => new Promise((resolve) => { waiting.push(resolve); }),
+    },
+  });
+  const { page } = loaded;
+  await page.refreshTinyAsrEngineStatus();
+  await page.refreshQwen3AsrEngineStatus();
+  const row = (id) => page.getModelRow(id);
+  assert.equal(row('tinyasr-fa').state, 'not-installed');
+  const runner = loaded.run('modelSetupRunner');
+  const first = runner.add({ engine: 'tinyasr', modelId: 'tinyasr-fa' });
+  const second = runner.add({ engine: 'qwen3-asr', modelId: LARGE });
+  await settled();
+  assert.deepEqual([row('tinyasr-fa').state, row(LARGE).state], ['downloading', 'waiting']);
+  waiting.shift()({ ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'Not enough free disk space.', requiredBytes: 120000000, availableBytes: 8000000 });
+  await first;
+  assert.deepEqual([row('tinyasr-fa').state, row('tinyasr-fa').text], ['no-space', 'Not enough free space on this device. 120 MB needed · 8 MB free.']);
+  await settled();
+  waiting.shift()({ ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'Not enough free disk space.', requiredBytes: 2000000000, availableBytes: 1000000 });
+  await second;
+  assert.equal(row(LARGE).text, 'Not enough free space on this device. 2 GB needed · 1 MB free.');
+  const again = runner.add({ engine: 'tinyasr', modelId: 'tinyasr-fa' });
+  await settled();
+  assert.equal(row('tinyasr-fa').state, 'downloading');
+  waiting.shift()({ ok: true });
+  await again;
+  assert.equal(row('tinyasr-fa').state, 'not-installed');
+});
