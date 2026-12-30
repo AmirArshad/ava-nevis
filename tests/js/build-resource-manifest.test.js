@@ -455,6 +455,10 @@ test('getChangedResourceDirectories invalidates only affected resource groups an
     ['bin'],
   );
 
+  const tinyAsrChanged = structuredClone(base);
+  tinyAsrChanged.inputs.tinyAsrCli['src/main.rs'] = 'changed';
+  assert.deepEqual(getChangedResourceDirectories(tinyAsrChanged, base).map((dirPath) => path.basename(dirPath)), ['bin']);
+
   const pythonChanged = structuredClone(base);
   pythonChanged.inputs.requirementsMacosBuild = 'changed';
   assert.deepEqual(
@@ -550,6 +554,7 @@ test('macOS bundled Mach-O signing paths match extraResources destinations', () 
   assert.deepEqual(packageJson.build.mac.binaries, [
     'Contents/Resources/bin/audiocapture-helper',
     'Contents/Resources/bin/speakrs-cli',
+    'Contents/Resources/bin/tinyasr-cli',
     'Contents/Resources/ffmpeg/ffmpeg',
   ]);
   assert.equal(packageJson.build.mac.identity, '-');

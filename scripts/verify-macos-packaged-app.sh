@@ -16,6 +16,7 @@ fi
 
 HELPER_PATH="$APP_PATH/Contents/Resources/bin/audiocapture-helper"
 SPEAKRS_CLI_PATH="$APP_PATH/Contents/Resources/bin/speakrs-cli"
+TINYASR_CLI_PATH="$APP_PATH/Contents/Resources/bin/tinyasr-cli"
 SPEAKRS_WAV_BIN="$APP_PATH/Contents/Resources/bin/speakrs-two-speaker-16k.wav"
 SPEAKRS_WAV_BACKEND="$APP_PATH/Contents/Resources/backend/diarization/fixtures/speakrs-two-speaker-16k.wav"
 PYTHON_PATH="$APP_PATH/Contents/Resources/python/bin/python3"
@@ -69,6 +70,10 @@ test -s "$SPEAKRS_CLI_PATH"
 file "$SPEAKRS_CLI_PATH" | grep -q "arm64"
 cli_minimum="$(otool -l "$SPEAKRS_CLI_PATH" | awk '$1 == "minos" { print $2 }')"
 test "$cli_minimum" = "15.0"
+file "$TINYASR_CLI_PATH" | grep -q "arm64"
+tinyasr_minimum="$(otool -l "$TINYASR_CLI_PATH" | awk '$1 == "minos" { print $2 }')"
+test "$tinyasr_minimum" = "15.0"
+node scripts/verify-tinyasr-packaging.js --resources "$APP_PATH/Contents/Resources"
 if [[ ! -f "$SPEAKRS_WAV_BIN" ]]; then
   echo "ERROR: Packaged Speakrs validation fixture WAV is missing at Contents/Resources/bin/speakrs-two-speaker-16k.wav" >&2
   exit 1
@@ -94,6 +99,8 @@ codesign --verify --strict --verbose=2 "$HELPER_PATH"
 codesign -d --entitlements :- "$HELPER_PATH" | grep -q "com.apple.security.inherit"
 codesign --verify --strict --verbose=2 "$SPEAKRS_CLI_PATH"
 codesign -d --entitlements :- "$SPEAKRS_CLI_PATH" | grep -q "com.apple.security.inherit"
+codesign --verify --strict --verbose=2 "$TINYASR_CLI_PATH"
+codesign -d --entitlements :- "$TINYASR_CLI_PATH" | grep -q "com.apple.security.inherit"
 
 if ! helper_output="$(
 python3 - "$HELPER_PATH" 2>&1 <<'PY'
@@ -255,4 +262,4 @@ echo ""
 echo "Bundle sizes:"
 du -sh "$APP_PATH" "$APP_PATH/Contents/Resources/python" "$FFMPEG_PATH" 2>/dev/null || true
 echo ""
-echo "✓ Packaged macOS app verification passed (arm64 ffmpeg, arm64 speakrs-cli, Opus encode, Python runtime imports, speakrs-cli codesigned, no retired Whisper/torch packages)"
+echo "✓ Packaged macOS app verification passed (arm64 ffmpeg, arm64 speakrs-cli, Opus encode, Python runtime imports, speakrs-cli and tinyasr-cli codesigned, no retired Whisper/torch packages)"

@@ -180,6 +180,10 @@ jobs:
       - name: Install Node dependencies
         run: npm ci
 
+      - name: Test tinyasr-cli
+        # Gets the source of TinyASR, checks every file, then builds without a network.
+        run: node build/tinyasr-cli.js test
+
       - name: Install Linux package inspection tools
         if: matrix.os == 'Linux'
         run: |
@@ -305,6 +309,11 @@ jobs:
       - name: Verify packaged Speakrs CLI and fixture
         if: matrix.os != 'Linux'
         run: node scripts/verify-speakrs-packaging.js --packaged
+
+      - name: Verify the packaged TinyASR program
+        # On macOS verify-macos-packaged-app.sh does it.
+        if: matrix.os != 'macOS'
+        run: node scripts/verify-tinyasr-packaging.js --resources dist/${{ matrix.os == 'Windows' && 'win' || 'linux' }}-unpacked/resources
 
       - name: Verify Windows packaged Python trims
         if: matrix.os == 'Windows'

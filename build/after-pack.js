@@ -8,16 +8,17 @@ const {
 const {
   inspectPackagedSpeakrsLayout,
 } = require('../src/ai-addon/speakrs-cli-integrity');
+const { inspectPackagedTinyAsrCli, writeTinyAsrIntegrityManifest } = require('../src/ai-addon/tinyasr-cli-integrity');
 const { assertPackagedParakeetRenderer } = require('./check-packaged-transcription');
 const { findWindowsPythonTrimViolations } = require('./windows-python-trim');
 
 /**
- * Verify the packaged transcription UI on every platform. Refresh the Windows Speakrs integrity manifest after
+ * Verify the packaged transcription UI on every platform. Refresh the Windows integrity manifests after
  * WinPackager's extraResources transformer Authenticode-signs
- * resources/bin/speakrs-cli.exe and before NSIS builds the installer, and fail
+ * speakrs-cli.exe and tinyasr-cli.exe in resources/bin and before NSIS builds the installer, and fail
  * the Windows pack (NSIS and MSIX) when resources/python misses a required
  * runtime path or still carries a path the Windows build-time trims prune.
- * macOS refreshes its Speakrs manifest after codesign inside build/mac-sign.js.
+ * macOS refreshes its manifests after codesign inside build/mac-sign.js.
  *
  * @param {import('app-builder-lib').AfterPackContext} context
  */
@@ -48,6 +49,11 @@ async function afterPack(context) {
     throw new Error(
       `afterPack: packaged win32 Speakrs integrity check failed (${inspection.kind}): ${inspection.reason}`,
     );
+  }
+  writeTinyAsrIntegrityManifest(binDir, 'win32');
+  const tinyAsr = inspectPackagedTinyAsrCli({ platform: 'win32', resourcesPath });
+  if (!tinyAsr.ok) {
+    throw new Error(`afterPack: packaged win32 TinyASR integrity check failed: ${tinyAsr.reason}`);
   }
   const trimViolations = findWindowsPythonTrimViolations(path.join(resourcesPath, 'python'));
   if (trimViolations.length > 0) {

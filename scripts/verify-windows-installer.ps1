@@ -40,6 +40,7 @@ if ($LASTEXITCODE -ne 0) { throw 'latest.yml does not match the installer' }
 
 $unpackedExe = Join-Path (Get-Location) 'dist/win-unpacked/AvaNevis.exe'
 $unpackedSpeakrs = Join-Path (Get-Location) 'dist/win-unpacked/resources/bin/speakrs-cli.exe'
+$unpackedTinyAsr = Join-Path (Get-Location) 'dist/win-unpacked/resources/bin/tinyasr-cli.exe'
 $appUpdateYml = Join-Path (Get-Location) 'dist/win-unpacked/resources/app-update.yml'
 if (-not (Test-Path $appUpdateYml)) { throw "Missing packaged app-update.yml: $appUpdateYml" }
 
@@ -53,6 +54,7 @@ if ($SignaturesOnly -or $requireSigned) {
     Assert-AuthenticodeSigned -FilePath $installer
     Assert-AuthenticodeSigned -FilePath $unpackedExe
     Assert-AuthenticodeSigned -FilePath $unpackedSpeakrs
+    Assert-AuthenticodeSigned -FilePath $unpackedTinyAsr
     $appUpdateContent = Get-Content -Path $appUpdateYml -Raw
     if ($appUpdateContent -notmatch '(?m)^publisherName:') {
         throw "Signed Windows build must record publisherName in $appUpdateYml for electron-updater signature verification"
@@ -80,10 +82,12 @@ try {
     if ($requireSigned) {
         Assert-AuthenticodeSigned -FilePath $exe
         Assert-AuthenticodeSigned -FilePath (Join-Path $installDir 'resources/bin/speakrs-cli.exe')
+        Assert-AuthenticodeSigned -FilePath (Join-Path $installDir 'resources/bin/tinyasr-cli.exe')
     }
     foreach ($relative in @('resources/app.asar', 'resources/python/python.exe', 'resources/python/python314._pth',
                            'resources/python/DLLs/_ctypes.pyd', 'resources/ffmpeg/ffmpeg.exe',
-                           'resources/bin/speakrs-cli.exe', 'resources/bin/speakrs-two-speaker-16k.wav')) {
+                           'resources/bin/speakrs-cli.exe', 'resources/bin/speakrs-two-speaker-16k.wav',
+                           'resources/bin/tinyasr-cli.exe', 'resources/bin/tinyasr-integrity.json')) {
         $file = Get-Item (Join-Path $installDir $relative)
         if ($file.Length -le 0) { throw "Installed resource empty: $relative" }
         $builtHash = (Get-FileHash (Join-Path 'dist/win-unpacked' $relative) -Algorithm SHA256).Hash

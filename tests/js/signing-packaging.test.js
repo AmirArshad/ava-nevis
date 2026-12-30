@@ -35,6 +35,8 @@ const {
 const {
   inspectPackagedSpeakrsLayout,
 } = require('../../src/ai-addon/speakrs-cli-integrity');
+const { inspectPackagedTinyAsrCli } = require('../../src/ai-addon/tinyasr-cli-integrity');
+const { stageTinyAsrFixture } = require('./tinyasr-cli-fixture');
 
 const ROOT = path.join(__dirname, '..', '..');
 const RELEASE_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows', 'build-release.yml'), 'utf8');
@@ -125,7 +127,7 @@ test('afterPack rejects an archive with Whisper first-time setup on every platfo
   assert.equal(await afterPack(packContext('darwin', tempDir, currentResources)), null);
 });
 
-test('afterPack refreshes win32 Speakrs integrity after Authenticode changes binary bytes and enforces Windows Python trims', async () => {
+test('afterPack refreshes win32 Speakrs and TinyASR integrity after Authenticode changes binary bytes and enforces Windows Python trims', async () => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-afterpack-win-'));
   try {
     const resourcesPath = path.join(tempDir, 'resources');
@@ -138,10 +140,13 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
     writeMinimalPeExecutable(cliPath, Buffer.from('raw-cargo-build'));
     fs.writeFileSync(wavPath, Buffer.from('RIFF-fixture'));
     writeSpeakrsPackagedIntegrityManifest(binDir, 'win32');
+    stageTinyAsrFixture(binDir, 'win32');
     writeWindowsPythonTree(path.join(resourcesPath, 'python'));
 
     // Simulate WinPackager Authenticode-signing speakrs-cli.exe while copying extraResources.
     writeMinimalPeExecutable(cliPath, Buffer.from('authenticode-signed-payload'));
+    stageTinyAsrFixture(binDir, 'win32', { payload: 'signed', withPin: false });
+    assert.equal(inspectPackagedTinyAsrCli({ platform: 'win32', resourcesPath }).reason, 'checksum-mismatch');
     const staleCheck = inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath });
     assert.equal(staleCheck.ok, false);
 
@@ -152,6 +157,7 @@ test('afterPack refreshes win32 Speakrs integrity after Authenticode changes bin
 
     const freshCheck = inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath });
     assert.equal(freshCheck.ok, true);
+    assert.equal(inspectPackagedTinyAsrCli({ platform: 'win32', resourcesPath }).ok, true);
 
     // Windows build-time Python trims must hold in the packed output (NSIS and MSIX).
     const pythonDir = path.join(resourcesPath, 'python');

@@ -812,6 +812,21 @@ test('the Windows package is checked after the build and before anything uses it
   }
 });
 
+test('every installer build tests tinyasr-cli first and starts the packaged one at the end', () => {
+  for (const [job, resources] of [
+    [ci.jobs['package-windows'], 'dist/win-unpacked/resources'],
+    [ci.jobs['package-linux'], 'dist/linux-unpacked/resources'],
+    [ci.jobs['package-macos'], null],
+    [release.jobs['build-installer'], "dist/${{ matrix.os == 'Windows' && 'win' || 'linux' }}-unpacked/resources"],
+  ]) {
+    const place = (part) => job.steps.findIndex((step) => step.run?.includes(part));
+    assert.ok(place('npm ci') < place('node build/tinyasr-cli.js test'));
+    if (resources) assert.ok(place('node build/tinyasr-cli.js test') < place(`node scripts/verify-tinyasr-packaging.js --resources ${resources}`));
+  }
+  const mac = fs.readFileSync(path.join(__dirname, '..', '..', 'scripts', 'verify-macos-packaged-app.sh'), 'utf8');
+  assert.match(mac, /^node scripts\/verify-tinyasr-packaging\.js --resources "\$APP_PATH\/Contents\/Resources"$/m);
+});
+
 test('the installers are uploaded beside the checks, after everything that changes them', () => {
   const { steps } = release.jobs['build-installer'];
   const upload = steps.find((step) => step.name === 'Upload installer artifacts');
@@ -828,6 +843,7 @@ test('the installers are uploaded beside the checks, after everything that chang
   // Every check has its place between the two, so that its result counts before the job ends.
   assert.deepEqual(steps.slice(start + 1, wait).map((step) => step.name), [
     'Verify packaged Speakrs CLI and fixture',
+    'Verify the packaged TinyASR program',
     'Verify Windows packaged Python trims',
     "Verify the app's own code in the Windows package",
     'Verify bundled Windows Parakeet base runtime',
@@ -1025,6 +1041,8 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       'scripts/lib/packaged-app-code.js',
       'scripts/verify-packaged-app-code.js',
       'scripts/probe-packaged-backend.py',
+      'scripts/verify-tinyasr-packaging.js',
+      'src/ai-addon/tinyasr-cli-integrity.js',
     ]) {
       assert.deepEqual(runClassifier([sharedFile]), {
         docs_only: 'false',

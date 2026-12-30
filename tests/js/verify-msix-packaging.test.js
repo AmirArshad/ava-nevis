@@ -32,6 +32,7 @@ const {
 } = require('../../build/prepare-resources');
 
 const { STORE_LICENCE_TEXTS } = require('../../build/store-licence-texts');
+const { stageTinyAsrFixture } = require('./tinyasr-cli-fixture');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const VERIFY_SCRIPT = path.join(REPO_ROOT, 'scripts', 'verify-msix-packaging.js');
@@ -79,6 +80,7 @@ function createCleanUnpackedFixture(rootDir) {
   writeMinimalPeExecutable(path.join(binDir, getSpeakrsCliBinaryName('win32')), Buffer.from('speakrs-cli'));
   fs.writeFileSync(path.join(binDir, SPEAKRS_VALIDATE_WAV_NAME), Buffer.from('RIFF-fixture'));
   writeSpeakrsPackagedIntegrityManifest(binDir, 'win32');
+  stageTinyAsrFixture(binDir, 'win32');
 
   // Trimmed Windows standalone Python layout (build/windows-python-trim.js).
   writeWindowsPythonTree(path.join(resourcesDir, 'python'));
@@ -215,6 +217,13 @@ test('verifyUnpackedStoreDir passes on clean fixture and fails closed on tampere
     assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_SPEAKRS_INTEGRITY_FAILED' });
     fs.writeFileSync(cliPath, originalCli);
 
+    // Tampered and missing tinyasr-cli.exe
+    const tinyAsrPath = stageTinyAsrFixture(binDir, 'win32', { payload: 'tampered', withPin: false });
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_TINYASR_INTEGRITY_FAILED' });
+    fs.rmSync(tinyAsrPath);
+    assert.throws(() => verifyUnpackedStoreDir(unpackedDir), { code: 'MSIX_TINYASR_INTEGRITY_FAILED' });
+    stageTinyAsrFixture(binDir, 'win32');
+
     // Leaked cudnn64_9.dll (any site-packages folder; ctranslate2 left with Whisper in H-3)
     const cudnnLeak = path.join(resourcesDir, 'python', 'Lib', 'site-packages', 'ctranslate2', 'cudnn64_9.dll');
     fs.mkdirSync(path.dirname(cudnnLeak), { recursive: true });
@@ -316,6 +325,16 @@ test('verifyMsixArchive validates clean MSIX and rejects tampered Speakrs, leake
     const badSpeakrsMsix = path.join(rootDir, 'bad-speakrs.msix');
     writeMsixFromEntries(badSpeakrsMsix, badSpeakrsEntries);
     assert.throws(() => verifyMsixArchive(badSpeakrsMsix), { code: 'MSIX_SPEAKRS_INTEGRITY_FAILED' });
+
+    // The same for tinyasr-cli.exe
+    const badTinyAsrEntries = new Map(cleanEntries);
+    const badTinyAsrMsix = path.join(rootDir, 'bad-tinyasr.msix');
+    badTinyAsrEntries.set('app/resources/bin/tinyasr-cli.exe', writeMinimalPeExecutable(null, Buffer.from('evil-tinyasr')));
+    writeMsixFromEntries(badTinyAsrMsix, badTinyAsrEntries);
+    assert.throws(() => verifyMsixArchive(badTinyAsrMsix), { code: 'MSIX_TINYASR_INTEGRITY_FAILED' });
+    badTinyAsrEntries.delete('app/resources/bin/tinyasr-cli.exe');
+    writeMsixFromEntries(badTinyAsrMsix, badTinyAsrEntries);
+    assert.throws(() => verifyMsixArchive(badTinyAsrMsix), { code: 'MSIX_TINYASR_INTEGRITY_FAILED' });
 
     // 4. Leaked cudnn64_9.dll inside MSIX fails closed
     const cudnnEntries = new Map(cleanEntries);

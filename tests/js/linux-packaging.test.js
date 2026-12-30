@@ -61,6 +61,7 @@ const RELEASE_WORKFLOW = fs.readFileSync(path.join(ROOT, '.github', 'workflows',
 const { stageLegalBundle } = require('../../build/prepare-resources');
 const { writePackagedAppCode } = require('./fixtures/packaged-app-code');
 const { writeSpeakrsLinuxElfFixture } = require('./speakrs-linux-elf-fixture');
+const { stageTinyAsrFixture } = require('./tinyasr-cli-fixture');
 const {
   STRIPPED_PYTHON_SECTIONS,
   UNSTRIPPED_PYTHON_SECTIONS,
@@ -151,6 +152,7 @@ function makeLinuxResourcesFixture(root) {
   writeMinimalElf(path.join(root, 'bin', 'speakrs-cli'));
   writeFile(path.join(root, 'bin', 'speakrs-two-speaker-16k.wav'), Buffer.from('RIFF-fixture'));
   writeSpeakrsIntegrityManifest(root);
+  stageTinyAsrFixture(path.join(root, 'bin'), 'linux');
   if (process.platform !== 'win32') {
     fs.chmodSync(path.join(path.dirname(root), 'avanevis'), 0o755);
     fs.chmodSync(path.join(root, 'python', 'bin', 'python3'), 0o755);
@@ -554,7 +556,7 @@ test('assertLinuxPackagedLayout rejects duplicate Speakrs fixtures and stale pla
     fs.rmSync(path.join(resourcesRoot, 'opt', 'extra', 'speakrs-two-speaker-16k.wav'));
 
     writeFile(path.join(resourcesRoot, 'bin', 'speakrs-cli.exe'), 'pe');
-    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /stale Windows Speakrs binary|deferred add-on/);
+    assert.throws(() => assertLinuxPackagedLayout(resourcesRoot), /stale Windows program|deferred add-on/);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

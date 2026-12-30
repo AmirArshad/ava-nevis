@@ -11,6 +11,7 @@ const {
 const {
   inspectPackagedSpeakrsLayout,
 } = require('../src/ai-addon/speakrs-cli-integrity');
+const { inspectPackagedTinyAsrCli, writeTinyAsrIntegrityManifest } = require('../src/ai-addon/tinyasr-cli-integrity');
 
 const { isMachOFile } = require('../scripts/verify-parakeet-base-runtime');
 
@@ -197,8 +198,8 @@ async function runWithRetry(fn, { retries = 3, delayMs = 5000 } = {}) {
  * 1. Signs the code files that no nested bundle holds, several at once.
  * 2. Signs the rest, the nested bundles and then the .app via @electron/osx-sign, one by one from the inside out,
  *    without the data files.
- * 3. Refreshes Contents/Resources/bin/speakrs-integrity.json against the signed speakrs-cli.
- * 4. Re-seals only the outer .app bundle so CodeResources covers the updated manifest
+ * 3. Refreshes speakrs-integrity.json and tinyasr-integrity.json in Contents/Resources/bin against the signed programs.
+ * 4. Re-seals only the outer .app bundle so CodeResources covers the updated manifests
  *    before electron-builder invokes notarization.
  *
  * @param {object} opts
@@ -216,6 +217,7 @@ async function sign(opts) {
   await runWithRetry(() => signAsync({ ...opts, ignore: (filePath) => signed.has(filePath) || ignore(filePath) }));
 
   refreshMacOSSpeakrsIntegrity(opts.app);
+  writeTinyAsrIntegrityManifest(path.join(opts.app, 'Contents', 'Resources', 'bin'), 'darwin');
 
   const resealArgs = buildOuterBundleResealArgs(opts);
   await execFileAsync('codesign', resealArgs, { maxBuffer: 1024 * 1024 * 16 });
@@ -231,6 +233,13 @@ async function sign(opts) {
     throw new Error(
       `mac-sign: post-reseal Speakrs integrity check failed (${inspection.kind}): ${inspection.reason}`,
     );
+  }
+  const tinyAsr = inspectPackagedTinyAsrCli({
+    platform: 'darwin',
+    resourcesPath: path.join(opts.app, 'Contents', 'Resources'),
+  });
+  if (!tinyAsr.ok) {
+    throw new Error(`mac-sign: post-reseal TinyASR integrity check failed: ${tinyAsr.reason}`);
   }
 }
 

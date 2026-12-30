@@ -49,6 +49,7 @@ const {
   writeSpeakrsPackagedIntegrityManifest,
 } = require('../../build/prepare-resources');
 const { inspectPackagedSpeakrsLayout } = require('../../src/ai-addon/speakrs-cli-integrity');
+const { stageTinyAsrFixture } = require('./tinyasr-cli-fixture');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 
@@ -610,6 +611,7 @@ test('createMsixAfterPackHook refreshes win32 Speakrs integrity, enforces Store 
     writeMinimalPeExecutable(cliPath, Buffer.from('initial'));
     fs.writeFileSync(wavPath, Buffer.from('RIFF-fixture'));
     writeSpeakrsPackagedIntegrityManifest(binDir, 'win32');
+    stageTinyAsrFixture(binDir, 'win32');
 
     // Simulate Authenticode modifying speakrs-cli.exe before afterPack.
     writeMinimalPeExecutable(cliPath, Buffer.from('signed-msix'));

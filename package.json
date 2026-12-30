@@ -235,6 +235,7 @@
       "binaries": [
         "Contents/Resources/bin/audiocapture-helper",
         "Contents/Resources/bin/speakrs-cli",
+        "Contents/Resources/bin/tinyasr-cli",
         "Contents/Resources/ffmpeg/ffmpeg"
       ],
       "hardenedRuntime": true,
@@ -300,6 +301,7 @@
       "src/**/*",
       "build/parakeet/*.lock.json",
       "build/qwen3-asr/*.lock.json",
+      "build/tinyasr/*.lock.json",
       "THIRD_PARTY_NOTICES.md",
       "legal/**/*",
       "package.json",

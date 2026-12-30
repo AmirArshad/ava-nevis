@@ -80,7 +80,7 @@ jobs:
           exit 0
         fi
 
-        shared_pkg_re='^(build/|native/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|verify-packaged-app-code|probe-packaged-backend|lib/(model-download|packaged-app-code|update-metadata))|src/ai-addon/speakrs-(pack-spec\.js|model-files\.json|cli-integrity\.js)$|src/ai-addon/download-helpers\.js$|src/ai-addon/download-request-failure\.js$|src/ai-addon/model-mirrors\.(js|json)$|src/ai-addon/progress-events\.js$|src/ai-addon-archive-helpers\.js$|src/ai-addon-state\.js$|src/ai-addon/catalog/[^/]+\.js$|src/main/parakeet-runtime\.js$|src/main/transcription-engine-catalog\.js$|src/main/distribution-mode\.js$|src/main-process/(posix-file-mode|path-safety-helpers|python-abi-helpers|linux-cuda-runtime-catalog)\.js$)'
+        shared_pkg_re='^(build/|native/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|verify-tinyasr-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|verify-packaged-app-code|probe-packaged-backend|lib/(model-download|packaged-app-code|update-metadata))|src/ai-addon/speakrs-(pack-spec\.js|model-files\.json|cli-integrity\.js)$|src/ai-addon/tinyasr-cli-integrity\.js$|src/ai-addon/download-helpers\.js$|src/ai-addon/download-request-failure\.js$|src/ai-addon/model-mirrors\.(js|json)$|src/ai-addon/progress-events\.js$|src/ai-addon-archive-helpers\.js$|src/ai-addon-state\.js$|src/ai-addon/catalog/[^/]+\.js$|src/main/parakeet-runtime\.js$|src/main/transcription-engine-catalog\.js$|src/main/distribution-mode\.js$|src/main-process/(posix-file-mode|path-safety-helpers|python-abi-helpers|linux-cuda-runtime-catalog)\.js$)'
         mac_pkg_re='^(swift/|requirements-macos.*\.txt$|scripts/(verify-macos-|check-mac-|notarize-macos-))'
         win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx)|src/main-process/(store-llama-cuda|system-cuda-detector)\.js$)'
         linux_pkg_re='^(requirements-linux.*\.txt$|scripts/(verify-linux-packaging|qualify-onnx-vad))'
@@ -475,6 +475,10 @@ jobs:
     - name: Install Node dependencies
       run: npm ci
 
+    - name: Test tinyasr-cli
+      # Gets the source of TinyASR, checks every file, then builds without a network. The packaging step makes the release build.
+      run: node build/tinyasr-cli.js test
+
     - name: Verify product Speakrs rejects CPU and fast modes
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/aarch64-apple-darwin/release/speakrs-cli
 
@@ -574,6 +578,10 @@ jobs:
     - name: Install dependencies
       run: npm ci
 
+    - name: Test tinyasr-cli
+      # Gets the source of TinyASR, checks every file, then builds without a network. The packaging step makes the release build.
+      run: node build/tinyasr-cli.js test
+
     - name: Verify product Speakrs rejects CPU and fast modes
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-pc-windows-msvc/release/speakrs-cli.exe
 
@@ -652,6 +660,9 @@ jobs:
         }
 
         node scripts/verify-speakrs-packaging.js --packaged
+
+    - name: Verify the packaged TinyASR program
+      run: node scripts/verify-tinyasr-packaging.js --resources dist/win-unpacked/resources
 
     - name: Verify Windows packaged Python trims
       run: node scripts/verify-windows-python-trim.js
@@ -797,6 +808,10 @@ jobs:
         path: .cache/speakrs-cpu-smoke
         key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'src/ai-addon/speakrs-pack-spec.js', 'src/ai-addon/speakrs-model-files.json') }}
 
+    - name: Test tinyasr-cli
+      # Gets the source of TinyASR, checks every file, then builds without a network. The packaging step makes the release build.
+      run: node build/tinyasr-cli.js test
+
     - name: Verify product Speakrs rejects CPU and fast modes
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-unknown-linux-gnu/release/speakrs-cli
 
@@ -821,6 +836,9 @@ jobs:
       run: |
         npm run prepare-build
         npx electron-builder build --linux dir AppImage pacman deb --x64 --publish never
+
+    - name: Verify the packaged TinyASR program
+      run: node scripts/verify-tinyasr-packaging.js --resources dist/linux-unpacked/resources
 
     - name: Verify packaged Linux layout, AppImage runtime, pacman metadata, and deb control
       run: node scripts/verify-linux-packaging.js --unpacked --appimage --pacman --deb

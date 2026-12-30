@@ -38,6 +38,7 @@ const {
   SPEAKRS_PACKAGED_INTEGRITY_MANIFEST_NAME,
   SPEAKRS_VALIDATE_WAV_NAME,
 } = require('../src/ai-addon/speakrs-cli-integrity');
+const { getTinyAsrCliInputs, stageTinyAsrCli } = require('./tinyasr-cli');
 const { trimLinuxPackagedPython } = require('./linux-python-trim');
 const { trimMacOSPackagedPython } = require('./macos-python-trim');
 const { trimWindowsPackagedPython } = require('./windows-python-trim');
@@ -311,6 +312,7 @@ function buildResourceManifest() {
         path.join(__dirname, '..', 'swift', 'AudioCaptureHelper')
       ),
       inheritEntitlements: hashString(readTextOrEmpty(path.join(__dirname, 'entitlements.mac.inherit.plist'))),
+      tinyAsrCli: getTinyAsrCliInputs(),
       speakrsCargoToml: hashString(readTextOrEmpty(path.join(SPEAKRS_CLI_DIR, 'Cargo.toml'))),
       speakrsCargoLock: hashString(readTextOrEmpty(path.join(SPEAKRS_CLI_DIR, 'Cargo.lock'))),
       speakrsToolchain: hashString(readTextOrEmpty(path.join(SPEAKRS_CLI_DIR, 'rust-toolchain.toml'))),
@@ -418,6 +420,7 @@ const BIN_INPUT_KEYS = new Set([
   'swiftInfoPlist',
   'swiftSources',
   'inheritEntitlements',
+  'tinyAsrCli',
   'speakrsCargoToml',
   'speakrsCargoLock',
   'speakrsToolchain',
@@ -1534,13 +1537,7 @@ async function prepareResources() {
   }
 
   if (isSpeakrsPackagingSupported()) {
-    try {
-      buildSpeakrsCli();
-    } catch (error) {
-      console.error('ERROR: speakrs-cli build failed:', error.message);
-      throw error;
-    }
-
+    buildSpeakrsCli();
     stageSpeakrsValidateWav();
     assertStagedSpeakrsCli();
     assertStagedSpeakrsValidateWav();
@@ -1548,6 +1545,8 @@ async function prepareResources() {
     if (IS_MAC) {
       verifyMacOSBinarySignature(path.join(BIN_DIR, getSpeakrsCliBinaryName()));
     }
+    const tinyAsrCli = await stageTinyAsrCli(BIN_DIR, { cargo: resolveCargoExecutable() });
+    if (IS_MAC) verifyMacOSBinarySignature(tinyAsrCli);
   } else {
     throw new Error(`Speakrs packaging is not supported on ${process.platform}`);
   }

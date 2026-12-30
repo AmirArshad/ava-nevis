@@ -30,6 +30,22 @@ test('THIRD_PARTY_NOTICES.md documents key optional models', () => {
   assert.match(contents, /GPL/i);
 });
 
+test('the notices of TinyASR name the source that is built, the models and the licence texts', () => {
+  const notices = fs.readFileSync(path.join(repoRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8');
+  const source = require('../../native/tinyasr-cli/tinyasr-source.json');
+  const lock = require('../../build/tinyasr/tinyasr-models.lock.json');
+  assert.ok(notices.includes(`https://github.com/${source.repository}`) && notices.includes(`\`${source.revision}\``));
+  assert.ok(notices.includes(`https://huggingface.co/${lock.repository}`));
+  for (const [name, words] of [
+    ['TinyASR-LICENSE.txt', /Apache License\s+Version 2\.0/],
+    ['rust-LICENSES.txt', /The Rust Project Developers[\s\S]*UNICODE LICENSE V3/],
+    ['silero-vad-LICENSE.txt', /Silero Team/],
+  ]) {
+    assert.ok(notices.includes(`(legal/tinyasr/${name})`), name);
+    assert.match(fs.readFileSync(path.join(repoRoot, 'legal', 'tinyasr', name), 'utf8'), words);
+  }
+});
+
 test('notices name the official and legacy summary runtime licenses', () => {
   const notices = fs.readFileSync(path.join(repoRoot, 'THIRD_PARTY_NOTICES.md'), 'utf8');
   assert.match(notices, /ggml-org\/llama\.cpp/);

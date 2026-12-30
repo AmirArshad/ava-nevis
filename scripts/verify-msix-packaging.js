@@ -42,6 +42,7 @@ const {
   inspectPackagedSpeakrsLayout,
   readWindowsPeMachine,
 } = require('../src/ai-addon/speakrs-cli-integrity');
+const { TINYASR_INTEGRITY_MANIFEST_NAME, inspectPackagedTinyAsrCli } = require('../src/ai-addon/tinyasr-cli-integrity');
 const {
   SUPPORTED_PYTHON_ABI_TAG,
   extractPythonExtensionAbiTag,
@@ -538,6 +539,8 @@ function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_RO
       `resources/bin/${SPEAKRS_PACKAGED_INTEGRITY_MANIFEST_NAME}`,
       'resources/bin/speakrs-cli.exe',
       `resources/bin/${SPEAKRS_VALIDATE_WAV_NAME}`,
+      'resources/bin/tinyasr-cli.exe',
+      `resources/bin/${TINYASR_INTEGRITY_MANIFEST_NAME}`,
     ],
     { fsModule },
   );
@@ -557,6 +560,7 @@ function verifyUnpackedStoreDir(unpackedDir, { fsModule = fs, repoRoot = REPO_RO
       { speakrsLayout },
     );
   }
+  assertStoreTinyAsr(inspectPackagedTinyAsrCli({ platform: 'win32', resourcesPath: resourcesDir, fsModule }));
 
   const relativeFiles = collectRegularRelativePaths(resolvedDir, { fsModule });
   assertNoForbiddenPipEntries(relativeFiles);
@@ -645,6 +649,28 @@ function verifyMsixDistributionMarkerBuffer(buffer) {
     );
   }
   return parsed;
+}
+
+function assertStoreTinyAsr({ ok, reason }) {
+  if (!ok) throw createError('MSIX_TINYASR_INTEGRITY_FAILED', `Packaged TinyASR integrity check failed (${reason}).`);
+}
+
+function verifyMsixTinyAsrIntegrity(entriesByPath) {
+  const find = (filePath) => {
+    const entry = entriesByPath.get(filePath.replaceAll('\\', '/'));
+    if (!entry) throw Object.assign(new Error(`not in the archive: ${filePath}`), { code: 'ENOENT' });
+    return entry;
+  };
+  const statSync = (filePath) => ({ isFile: () => true, size: find(filePath).getData().length });
+  assertStoreTinyAsr(inspectPackagedTinyAsrCli({
+    platform: 'win32',
+    resourcesPath: 'app/resources',
+    fsModule: {
+      lstatSync: statSync,
+      statSync,
+      readFileSync: (filePath, encoding) => (encoding ? find(filePath).getData().toString(encoding) : find(filePath).getData()),
+    },
+  }));
 }
 
 function verifyMsixSpeakrsIntegrity(entriesByPath) {
@@ -1093,6 +1119,7 @@ function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs,
   verifyMsixDistributionMarkerBuffer(markerEntry.getData());
 
   const speakrs = verifyMsixSpeakrsIntegrity(entriesByPath);
+  verifyMsixTinyAsrIntegrity(entriesByPath);
   verifyMsixEntriesZeroNvidiaAndPip(entriesByPath, { fsModule, repoRoot });
   const pythonFiles = verifyMsixPythonTrimFromZip(entriesByPath);
   const visualAssetsCount = verifyMsixVisualAssetsFromZip(entriesByPath);

@@ -18,6 +18,7 @@ const {
   inspectPackagedSpeakrsLayout,
   SPEAKRS_VALIDATE_WAV_NAME,
 } = require('../src/ai-addon/speakrs-cli-integrity');
+const { inspectPackagedTinyAsrCli } = require('../src/ai-addon/tinyasr-cli-integrity');
 const { findLinuxPythonTrimViolations } = require('../build/linux-python-trim');
 const transcriptionCatalog = require('../src/main/transcription-engine-catalog');
 const {
@@ -449,6 +450,11 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true, 
     );
   }
 
+  const tinyAsr = inspectPackagedTinyAsrCli({ platform: 'linux', resourcesPath: resourcesRoot });
+  if (!tinyAsr.ok) {
+    fail(`Linux package TinyASR program is ${tinyAsr.reason}: ${tinyAsr.cliPath}`);
+  }
+
   const packagedFiles = listFilesRecursive(resourcesRoot);
   const fixtureMatches = packagedFiles
     .filter((filePath) => path.basename(filePath) === SPEAKRS_VALIDATE_WAV_NAME)
@@ -459,9 +465,11 @@ function assertLinuxPackagedLayout(resourcesRoot, { requireRequirements = true, 
     );
   }
 
-  const staleWinCli = path.join(resourcesRoot, 'bin', 'speakrs-cli.exe');
-  if (fs.existsSync(staleWinCli)) {
-    fail(`Linux package contains a stale Windows Speakrs binary: ${staleWinCli}`);
+  for (const name of ['speakrs-cli.exe', 'tinyasr-cli.exe']) {
+    const staleWinCli = path.join(resourcesRoot, 'bin', name);
+    if (fs.existsSync(staleWinCli)) {
+      fail(`Linux package contains a stale Windows program: ${staleWinCli}`);
+    }
   }
 
   for (const filePath of packagedFiles) {

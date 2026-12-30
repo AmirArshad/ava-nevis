@@ -32,6 +32,7 @@ These components are included when you build installers via
 | Python packages in `requirements-*-build.txt` | Recording, transcription, HF downloads | Mostly MIT / BSD / Apache-2.0; some MPL-2.0 and LGPL | Complete list below |
 | macOS `audiocapture-helper` (Swift) | Desktop audio capture | Same as AvaNevis (MIT) unless otherwise noted in `swift/` | |
 | `speakrs-cli` | Token-free speaker-identification engine (optional add-on) | Apache-2.0 | Built from `native/speakrs-cli` (Speakrs 0.8.1) and bundled under `Resources/bin/`. Pinned native model files are explicit setup-time downloads. |
+| `tinyasr-cli` with [TinyASR](https://github.com/dkaraush/tinyasr) | Speech to text for languages the other engines lack or know less well | Apache-2.0; the Rust standard library built into it MIT and others | Built from `native/tinyasr-cli` and the unchanged source of TinyASR at commit `c2e03f26442ab2e4b9e14c3919a85eede2f86d84`, and bundled under `Resources/bin/`. See [legal/tinyasr/TinyASR-LICENSE.txt](legal/tinyasr/TinyASR-LICENSE.txt) and [legal/tinyasr/rust-LICENSES.txt](legal/tinyasr/rust-LICENSES.txt). The models are explicit setup-time downloads |
 
 ### Bundled npm packages
 
@@ -127,6 +128,15 @@ AvaNevis downloads the Parakeet and Silero VAD files from its own unmodified cop
 | Qwen3-ASR (`Qwen/Qwen3-ASR-0.6B`, `Qwen/Qwen3-ASR-1.7B`) | **Apache-2.0** | [Qwen/Qwen3-ASR-0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B), [Qwen/Qwen3-ASR-1.7B](https://huggingface.co/Qwen/Qwen3-ASR-1.7B) |
 | GGUF weights (`qwen3-asr-0.6b-q8_0.gguf`, `qwen3-asr-1.7b-q4_k.gguf`) | **Apache-2.0** | [`cstr/qwen3-asr-0.6b-GGUF`](https://huggingface.co/cstr/qwen3-asr-0.6b-GGUF), [`cstr/qwen3-asr-1.7b-GGUF`](https://huggingface.co/cstr/qwen3-asr-1.7b-GGUF); mirrored under [`avanevis/qwen3-asr-0.6b-gguf`](https://huggingface.co/avanevis/qwen3-asr-0.6b-gguf) and [`avanevis/qwen3-asr-1.7b-gguf`](https://huggingface.co/avanevis/qwen3-asr-1.7b-gguf) |
 | CrispASR GGML runtime (`v0.8.61`, downloaded only on explicit Direct setup) | **MIT** | [CrispStrobe/CrispASR](https://github.com/CrispStrobe/CrispASR/releases/tag/v0.8.61); exact archive URLs and SHA-256 in `build/qwen3-asr/qwen3-asr-models.lock.json` |
+
+### Transcription — TinyASR (optional)
+
+| Item | License | Source |
+|------|---------|--------|
+| TinyASR models, one small file for each language or a few | **Apache-2.0** | [`TelegramMessenger/TinyASR`](https://huggingface.co/TelegramMessenger/TinyASR); sizes and SHA-256 in `build/tinyasr/tinyasr-models.lock.json` |
+| Silero VAD v5 ONNX beside them | MIT; Copyright (c) 2020-present Silero Team | [snakers4/silero-vad](https://github.com/snakers4/silero-vad); see [legal/tinyasr/silero-vad-LICENSE.txt](legal/tinyasr/silero-vad-LICENSE.txt) |
+
+AvaNevis downloads these files unchanged and unpacks them.
 
 ### Optional speaker diarization — Speakrs model packs
 
