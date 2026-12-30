@@ -130,7 +130,8 @@
         ...(getModelEngine(modelId) === ENGINE_PARAKEET ? [describeParakeetFiles(parakeet)] : []),
         used.length
           ? `${listNames(used)} can’t be transcribed until you download ${used.length > 1 ? 'a model for them' : 'a model for it'} again.`
-          : 'None of your languages uses it.',
+          : (choices.listUsedModels(settings, context).some((entry) => entry.modelId === modelId)
+            ? 'Auto-detect won’t work until you download it again.' : 'None of your languages uses it.'),
         'Saved recordings and transcripts stay in Library.',
       ],
     };

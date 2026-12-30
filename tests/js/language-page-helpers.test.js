@@ -55,4 +55,6 @@ test('removing a model says which languages lose it', () => {
   const used = page.describeModelRemoval(settings(['en', 'fr', 'fa']), {}, PARAKEET);
   assert.deepEqual(used.lines, ['Parakeet v3 and its GPU runtime will be removed from this device.', 'English and French can’t be transcribed until you download a model for them again.', 'Saved recordings and transcripts stay in Library.']);
   assert.equal(page.describeModelRemoval(settings(['en']), {}, 'tinyasr-fa').lines[0], 'None of your languages uses it.');
+  const auto = settings(['zh'], { transcriptionLanguage: 'auto', keptAuto: 'parakeet' });
+  assert.equal(page.describeModelRemoval(auto, {}, PARAKEET).lines[1], 'Auto-detect won’t work until you download it again.');
 });
