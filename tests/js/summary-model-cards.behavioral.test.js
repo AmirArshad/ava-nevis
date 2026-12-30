@@ -423,3 +423,42 @@ test('Set up Speaker Identification is gone once it is ready, as in the first se
   };
   assert.deepEqual(['notConfigured', 'ready', 'error', 'ready', 'downloading'].map(shown), [true, false, true, false, true]);
 });
+
+test('after a Repair the card says nothing of the old files, although an older status read was still running', async () => {
+  const old = { ...INSTALLED, runtimeOutdated: true, repairMessage: REPAIR_IT };
+  const statusOf = (model) => ({ features: {}, summaryLibrary: { defaultModelId: 'a', models: [model] } });
+  let release;
+  let reads = 0;
+  const { page, byId } = loadRendererPage({
+    electronAPI: {
+      // The first read started before the Repair and ends only after it.
+      getAiAddonStatus: () => (++reads === 1 ? new Promise((resolve) => { release = () => resolve(statusOf(old)); }) : Promise.resolve(statusOf(INSTALLED))),
+      setupSummaryModel: async () => statusOf(INSTALLED),
+    },
+  });
+  page.confirm = () => true;
+  page.refreshChatEligibility = async () => {};
+  page.hideAiAddonProgressSoon = () => {};
+  page.renderSummaryModelLibrary(statusOf(old).summaryLibrary);
+  const card = () => byId('summary-model-library').querySelector('[data-model-id="a"]');
+  const note = () => card().querySelector('.summary-library-model-repair')?.textContent || '';
+  assert.notEqual(note(), '');
+
+  void page.refreshAiAddonSettings();
+  await settle();
+  card().querySelectorAll('button').find((button) => button.textContent === 'Repair').click();
+  await settle();
+  release();
+  await settle();
+  assert.equal(note(), '');
+
+  // The same from the first set-up.
+  reads = 0;
+  void page.refreshAiAddonSettings();
+  await settle();
+  const setup = page.startOnboardingSummarySetup();
+  await settle();
+  release();
+  await setup;
+  assert.equal(reads, 2, 'the set-up read the status again');
+});

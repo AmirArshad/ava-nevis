@@ -894,10 +894,12 @@ function createSummaryModelActions(model, {
           canceled = true;
           return;
         }
+        // A status read that started before the action may still report the old state.
+        aiAddonStatusRefreshPromise = null;
         await refreshAiAddonSettings();
         await refreshChatEligibility();
       }
-      catch (error) { reportAiAddonFailure('summary', operation, error, model.modelName); await refreshAiAddonSettings(); }
+      catch (error) { reportAiAddonFailure('summary', operation, error, model.modelName); aiAddonStatusRefreshPromise = null; await refreshAiAddonSettings(); }
       finally {
         button.disabled = (button.dataset?.baseDisabled === 'true') || isSetupRunning();
         if (canceled && wasFocused && button.isConnected && typeof button.focus === 'function') {

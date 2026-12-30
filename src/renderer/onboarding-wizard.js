@@ -368,6 +368,8 @@ async function startOnboardingSummarySetup() {
       setAiAddonProgressState('summary', { terminal: true, cancelling: false });
       hideAiAddonProgressSoon('summary', 2500);
     }
+    // A status read that started before the set-up may still report the old state.
+    aiAddonStatusRefreshPromise = null;
     if (typeof refreshAiAddonSettings === 'function') await refreshAiAddonSettings();
     if (typeof refreshChatEligibility === 'function') await refreshChatEligibility();
   } catch (error) {
@@ -389,6 +391,7 @@ async function startOnboardingSummarySetup() {
     });
     // A failure stays until the next try; its timer could otherwise end that try's progress.
     if (wasCancelled) hideAiAddonProgressSoon('summary', 5000);
+    aiAddonStatusRefreshPromise = null;
     if (typeof refreshAiAddonSettings === 'function') await refreshAiAddonSettings();
   }
 }
