@@ -1102,6 +1102,14 @@ button.history-transcript-timestamp:focus-visible {
     visibility 0s linear 0.16s;
 }
 
+/* The buttons that go on are at the bottom right of a window. */
+body:has(> .modal-overlay:not(.hidden)) .app-toast {
+  top: 22px;
+  right: auto;
+  bottom: auto;
+  left: 22px;
+}
+
 .app-toast.is-visible {
   opacity: 1;
   visibility: visible;
