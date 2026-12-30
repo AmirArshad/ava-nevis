@@ -857,9 +857,9 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 ### v0.5.6 — Languages, and what was left from v0.5.5
 
-Moved here by the owner on `2026-12-29`. Nothing is started.
+Moved here by the owner on `2026-12-29`. **Started on `2026-12-30`** on the branch `release/0.5.6`; first the updates, the TinyASR program on all three systems, the mock-ups of the new screens and two trials on the Mac.
 
-**Decided by the owner on `2026-12-30`:** this release is about languages. People choose the languages they record in and the app picks the transcription models. It also holds the security update, the feedback on `v0.5.5` and the small faults below, and comes before private sync (`v0.6.0`). The plan is written; nothing is built. This replaces the decisions of `2026-12-29` where they differ.
+**Decided by the owner on `2026-12-30`:** this release is about languages. People choose the languages they record in and the app picks the transcription models. It also holds the security update, the feedback on `v0.5.5` and the small faults below, and comes before private sync (`v0.6.0`). This replaces the decisions of `2026-12-29` where they differ.
 
 **Languages**
 
