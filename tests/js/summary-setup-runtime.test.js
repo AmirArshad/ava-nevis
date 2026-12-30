@@ -8,6 +8,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { cancel, failWith, outcomeOf, createSummaryFixture } = require('./summary-setup-fixture');
+const { installSummaryRuntime } = require('../../src/ai-addon/summary-runtime-install');
+const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon/progress-events');
 
 const weights = (f) => f.modelFiles.forEach((_file, index) => f.putWeights(index));
 const damagedRuntime = (f) => f.installRuntime(f.runtimeDir, 'damaged');
@@ -583,6 +585,31 @@ test('runtime: an error of the last status check reaches the caller, and is neve
   }
   await new Promise(setImmediate);
   assert.deepEqual(unhandled, []);
+});
+
+test('a cancel ends the check of the downloaded runtime at once and leaves no download', async (t) => {
+  const f = createSummaryFixture(t);
+  const controller = new AbortController();
+  let archivePath;
+  let readToTheEnd = false;
+  const createReadStream = (target, ...rest) => {
+    const stream = fs.createReadStream(target, ...rest);
+    if (target.endsWith('.download')) {
+      archivePath = target;
+      stream.once('data', () => controller.abort());
+      stream.once('end', () => { readToTheEnd = true; });
+    }
+    return stream;
+  };
+  await assert.rejects(installSummaryRuntime({
+    userDataDir: f.userDataDir, platform: f.platform, arch: f.arch, modelId: f.modelId, catalog: f.catalog,
+    fsModule: { ...fs, createReadStream }, cancelSignal: controller.signal,
+    downloader: async ({ destinationPath }) => fs.writeFileSync(destinationPath, 'archive 0'),
+    extractor: async () => assert.fail('a cancelled setup must not unpack'),
+  }), { code: AI_ADDON_CANCEL_CODE });
+  assert.equal(readToTheEnd, false, 'the rest of the file is not read');
+  assert.ok(archivePath);
+  assert.equal(fs.existsSync(archivePath), false);
 });
 
 test('the smoke test gets the cancel signal, on a new install and on a check', async (t) => {

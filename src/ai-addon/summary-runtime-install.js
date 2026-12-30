@@ -186,6 +186,7 @@ async function installSummaryRuntime({
       throw downloadError;
     }
 
+    let actualSha256;
     try {
       emitSafeProgress(emitProgress, {
         feature: 'summary',
@@ -195,7 +196,10 @@ async function installSummaryRuntime({
         percent: mapRuntimePercent(sliceStart + sliceSpan * 0.95),
       });
       throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
-    } catch (cancelError) {
+      actualSha256 = downloadResultVerifiedSha256(runtimeDownloadResult, runtimeArchive.sha256)
+        ? runtimeArchive.sha256
+        : await hashFileSha256(tempPath, fsModule, cancelSignal);
+    } catch (verifyError) {
       if (unlinkSync) {
         try {
           unlinkSync(tempPath);
@@ -203,12 +207,9 @@ async function installSummaryRuntime({
           // Best effort cleanup only.
         }
       }
-      throw cancelError;
+      throw verifyError;
     }
 
-    const actualSha256 = downloadResultVerifiedSha256(runtimeDownloadResult, runtimeArchive.sha256)
-      ? runtimeArchive.sha256
-      : await hashFileSha256(tempPath, fsModule);
     if (actualSha256 !== runtimeArchive.sha256) {
       if (unlinkSync) {
         try {
