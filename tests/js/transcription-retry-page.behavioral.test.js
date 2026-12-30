@@ -120,6 +120,21 @@ test('a click waits for a status that nobody has asked for, and then uses the an
   }
 });
 
+test('after the wait for a status, the button shows the recording as it is by then', async () => {
+  const saved = { transcriptionRequest: { engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cuda' } };
+  const probes = { parakeet: [] };
+  const view = open({ meeting: failed(saved), activeEngine: 'parakeet', parakeet: null, qwen: QWEN_MISSING, probes });
+  view.set({ currentMeetingId: '7' });
+  void view.page.retryMeetingTranscription();
+  await settle();
+  // Its transcript arrives while the status is read. The answer asks for a second press, so only the button is drawn.
+  view.set({ meetings: [failed({ ...saved, transcriptionStatus: 'completed', transcriptionError: undefined })] });
+  probes.parakeet.forEach((probe) => probe.resolve({ status: 'ready', device: 'cpu' }));
+  await settle();
+  assert.match(view.logs.at(-1), /^Not started yet\./);
+  assert.deepEqual([view.button.style.display, view.retryOptions()], ['none', []]);
+});
+
 test('a status that cannot be read leaves the saved engine, and never blocks Retry', async () => {
   const probes = { 'qwen3-asr': [], parakeet: [] };
   const view = open({ parakeet: null, qwen: null, probes });

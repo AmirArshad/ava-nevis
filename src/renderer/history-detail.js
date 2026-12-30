@@ -1067,13 +1067,14 @@ async function retryMeetingTranscription() {
     } finally {
       checkingRetryMeetingIds.delete(meetingId);
     }
-    retry = getMeetingRetry(findMeetingById(meetingId) || meeting);
+    const latest = findMeetingById(meetingId) || meeting;
+    retry = getMeetingRetry(latest);
     // The user may have opened another recording meanwhile. A click never starts one that is out of sight.
     if (String(currentMeetingId) !== meetingId) return;
     // Over a kept transcript the button is short.
     const again = document.getElementById('meeting-transcript').dataset.markdown ? 'Retry' : 'Retry transcription';
     const waits = waitsForSecondPress(meetingId, shown, retry, first ? 'Transcribe' : again);
-    applyHistoryRetryButtonState(retryBtn, meeting);
+    applyHistoryRetryButtonState(retryBtn, latest);
     if (waits) return;
   }
   if (!retry.available) {
