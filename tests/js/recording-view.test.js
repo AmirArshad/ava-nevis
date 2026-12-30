@@ -523,3 +523,28 @@ test('in a wide window the open recording is one column in the middle, and a mis
     }
   }
 });
+
+test('a transcript that may be in another language says so over the text, on Home as in the Library, and is heard once', () => {
+  const line = 'This may not be Persian.';
+  assert.deepEqual(journey('languageDoubtIsShown'), {
+    empty: ['', false, 0], home: [line, true], isAbove: true, names: ['Retranscribe in another language?', 'Dismiss'], heardOnce: [line],
+    library: [line, true], summary: false, other: ['', false, 0], without: ['', false], calls: [],
+  });
+});
+
+test('the line about the language works by keyboard, and once closed it does not come back', () => {
+  assert.deepEqual(journey('languageDoubtByKeyboard'), {
+    first: true, second: true, opened: [['r2', true]],
+    after: { isShown: false, text: '', focus: 'history-transcript-tab-btn', isInside: false },
+    calls: [['r2', { languageDoubt: false, expectedTranscriptionAttemptId: 'attempt-2' }]], again: false, heard: ['This may not be Persian.'],
+  });
+});
+
+test('a line about the language that could not be closed is there again, unless the transcript is another one', () => {
+  assert.deepEqual(journey('languageDoubtNotClosed'), { meanwhile: false, said: 'The notice could not be closed for good. Try again.', newer: false });
+});
+
+test('the line about the language is whole over a transcript from right to left, wide and narrow', () => {
+  const right = { isInside: true, isWhole: true, readsFromLeft: true, above: true };
+  assert.deepEqual(journey('languageDoubtNarrowAndRightToLeft'), { wide: right, narrow: right, direction: 'rtl' });
+});

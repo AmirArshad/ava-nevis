@@ -44,6 +44,7 @@ function setupRecordingView() {
   link.addEventListener('click', showOpenRecordingInHistory);
   document.querySelector('.meeting-title-line').append(link);
 
+  mountLanguageDoubt();
   document.addEventListener('keydown', closeRecordingOnEscape);
   recordingView.panes = { history: document.querySelector('.history-content'), record: pane };
   // The app starts on Home.

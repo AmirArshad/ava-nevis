@@ -58,10 +58,11 @@ const answers = {
   scanRecordings: async () => ({ added: 0 }),
   listMeetings: async () => [...library.values()].map(({ transcript, summary, ...meeting }) => copy({ ...meeting, hasSummary: Boolean(summary) })),
   getMeeting: async (id) => copy(library.get(String(id)) || null),
-  updateMeeting: async (id, { speakerNames, title, tag }) => {
+  updateMeeting: async (id, { speakerNames, title, tag, languageDoubt }) => {
     const meeting = library.get(String(id));
     if (title !== undefined) meeting.title = title;
     if (tag !== undefined) meeting.tag = tag;
+    if (languageDoubt === false) delete meeting.transcriptionResult.languageDoubt;
     if (speakerNames) meeting.ai.diarization.speakerNames = { ...meeting.ai.diarization.speakerNames, ...speakerNames };
     return copy(meeting);
   },

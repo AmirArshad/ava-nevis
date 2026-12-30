@@ -106,6 +106,7 @@ function createEngineFact({ label, value, code, isMissing, isTyped }) {
 
 /** Draws the facts. The engine facts stay as they are when the same recording is only read again. */
 function renderRecordingFacts(meeting) {
+  drawLanguageDoubt(meeting);
   const view = getRecordingFactsView();
   if (!view || !meeting) return;
   const isSame = view.meeting !== null && String(view.meeting.id) === String(meeting.id);

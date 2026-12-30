@@ -12,9 +12,10 @@ const { pathToFileURL } = require('node:url');
 const viewJourneys = require('./recording-view-journeys');
 const pressJourneys = require('./recording-view-press-journeys');
 const accessJourneys = require('./recording-view-access-journeys');
+const languageJourneys = require('./recording-view-language-journeys');
 
-const journeys = { ...viewJourneys, ...pressJourneys, ...accessJourneys };
-const tools = Object.values({ ...viewJourneys.tools, ...pressJourneys.tools, ...accessJourneys.tools });
+const journeys = { ...viewJourneys, ...pressJourneys, ...accessJourneys, ...languageJourneys };
+const tools = Object.values({ ...viewJourneys.tools, ...pressJourneys.tools, ...accessJourneys.tools, ...languageJourneys.tools });
 
 /** All at once, the pages of a computer with few processors wait for each other, and the sound with them. */
 const WINDOWS_AT_ONCE = 6;
