@@ -144,6 +144,47 @@ test('when main refuses the removal of the model, the language stays too and the
   assert.match(view.byId('app-toast').textContent, /not removed/);
 });
 
+const IN_USE = /A recording, transcription, summary or Chat answer is running\. Try again when it has finished\./;
+
+test('while a recording runs, the model that it needs stays, with its language and with the reason', async () => {
+  for (const [state, selection] of [
+    ['recording', { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' }], ['stopping', { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' }],
+    // Not kept yet at the start: then the language on Record counts.
+    ['starting', null],
+  ]) {
+    const view = await open(selection ? {} : { languages: ['fa', 'en'], settings: { transcriptionLanguage: 'fa' } });
+    view.page.loadTranscriptionPreferences();
+    const before = view.chosen();
+    view.set({ recordingState: state, activeRecordingTranscriptionSelection: selection });
+    await view.press('fa', 'remove-language');
+    await view.answer('remove');
+    assert.deepEqual([view.calls, view.chosen()], [[], before], state);
+    assert.match(view.byId('app-toast').textContent, IN_USE);
+    await view.click('remove', 'tinyasr-fa');
+    await view.answer('remove');
+    assert.deepEqual(view.calls, [], '"All models" too');
+    view.set({ recordingState: 'idle', activeRecordingTranscriptionSelection: null });
+    await view.press('fa', 'remove-language');
+    await view.answer('remove');
+    assert.deepEqual(view.calls, [['remove', 'tinyasr-fa']], 'afterwards it goes');
+  }
+});
+
+test('a recording in another language stops no removal, and one in Parakeet v3 keeps Parakeet v3', async () => {
+  const view = await open();
+  view.set({ recordingState: 'recording', activeRecordingTranscriptionSelection: { engine: 'parakeet', language: 'fr' } });
+  await view.click('remove', PARAKEET);
+  await view.answer('remove');
+  assert.deepEqual(view.calls, []);
+  await view.press('fa', 'remove-language');
+  await view.answer('remove');
+  assert.deepEqual([view.calls, view.chosen()], [[['remove', 'tinyasr-fa']], ['en', 'fr']]);
+  // Its model stays, so the language of the recording itself can go.
+  await view.press('fr', 'remove-language');
+  await view.answer('remove');
+  assert.deepEqual(view.chosen(), ['en']);
+});
+
 test('"All models" removes a used model only after naming the languages that lose it', async () => {
   const view = await open();
   await view.click('remove', PARAKEET);

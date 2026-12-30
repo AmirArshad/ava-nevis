@@ -494,8 +494,20 @@ function runModelAction(id, row) {
   }
 }
 
+/** Whether the recording that runs now will need this model for its transcription. Main knows only the jobs that started. */
+function isModelNeededByRecording(modelId) {
+  if (recordingState === 'idle') return false;
+  const selection = activeRecordingTranscriptionSelection || snapshotTranscriptionSelection(getRunningRecordLanguage());
+  // A choice of Parakeet v3 is stored without a model.
+  return (selection.modelId || window.languageModelHelpers.PARAKEET_MODEL_ID) === modelId;
+}
+
 /** Removes a model and says why when it stays. Returns whether it is gone. */
 async function removeModelOrSay(modelId) {
+  if (isModelNeededByRecording(modelId)) {
+    showAppToast(MODEL_IN_USE_MESSAGE, 'error');
+    return false;
+  }
   const { ok, message, details } = await removeLanguageModel(modelId);
   if (!ok) showAppToast(message || 'The model could not be removed. Try again.', 'error', undefined, { details });
   renderLanguagePage();
