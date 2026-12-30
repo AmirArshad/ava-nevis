@@ -577,6 +577,7 @@ app.whenReady().then(async () => {
       await end();
       await wait(600);
       result.on.done = await finishState();
+      result.on.heard = await js(`document.getElementById('onboarding-download-announcer').textContent`);
 
       await download();
       await toEnd();

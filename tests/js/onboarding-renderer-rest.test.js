@@ -64,13 +64,14 @@ test('step 2 is left while it downloads: the last step says what comes, what wai
   assert.match(on.back.progress, /Parakeet v3/);
   assert.deepEqual(on.done, { note: [], problems: [], retry: false }, 'it changes by itself');
 
+  assert.doesNotMatch(on.heard, /Downloading|Waiting/, 'nor does a screen reader find the old state');
+
   const { lost } = result;
   assert.equal(lost.problems.length, 1);
   assert.match(lost.problems[0], /^Parakeet v3: .*connect/);
   assert.equal(lost.retry, true);
   assert.deepEqual(lost.unnamed, []);
-  assert.equal(lost.said.length, 1, 'announced once, also after leaving and coming back');
-  assert.equal(lost.said[0], lost.problems[0]);
+  assert.deepEqual(lost.said.filter((text) => text.includes(lost.problems[0])), [lost.problems[0]], 'announced once, also after leaving and coming back');
   assert.equal(lost.reached, true);
   assert.deepEqual([lost.after.problems, lost.after.retry, lost.after.focus], [[], false, 'Ready to record']);
   assert.equal(lost.after.tried.filter((id) => id === 'parakeet-tdt-0.6b-v3').length, 2);

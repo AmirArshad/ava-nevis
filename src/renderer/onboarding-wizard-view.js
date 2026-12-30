@@ -393,8 +393,11 @@ function renderOnboardingFinishStep(ctx) {
   const settings = getLanguagePreferences();
   const context = getLanguageContext();
 
+  const { models } = describeSetupDownloads();
+  // Else a screen reader finds what the downloads step said last, for example a download that has ended.
+  announceSetupStates(models);
   const view = buildOnboardingFinishStepView({
-    models: describeSetupDownloads().models.map(({ row }) => row),
+    models: models.map(({ row }) => row),
     isPaused: isSetupDownloadPaused(),
     shortage: setupDownloads.shortage,
     addonsView: getOnboardingAddonsView(ctx),
