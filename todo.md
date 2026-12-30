@@ -888,6 +888,7 @@ Moved here by the owner on `2026-12-29`. **Started on `2026-12-30`** on the bran
   - **Security:** also search OSV and read the release notes. `npm audit` did not know the adm-zip fault below.
   - **How:** security fixes first, engines one at a time and compared old against new. Then `node scripts/check-pinned-downloads.js`, `npm run test:all`, new installers and a check on real computers. Say in the release notes if users need a Repair.
 - [ ] **Updates known on `2026-12-29`,** left out of `v0.5.5` because its build was already tested:
+  - **Done on `2026-12-30`** ([record](docs/development/DEPENDENCY_UPDATES_2026-12.md)): adm-zip 0.6.3 (it has the security fixes of 0.7.1), `tar` 8.2.3 (build tools only, not in the app), marked 18.4.5, httpx2 and httpcore2 2.18.4, Rust 1.101.0. Users need no Repair. Still to prove: the builds on Windows and macOS, and one add-on set up from a zip on Windows. Electron waits for the end of this release.
   - **adm-zip 0.6.1 → 0.7.2, first.** 0.7.0 fixes several security faults, one of them CVE-2026-144590 (a damaged zip crashes the app through `extractAllToAsync`, which AvaNevis does not call). It also changes how files are unpacked (permissions, links, refused archives), so test the setup and Repair of every add-on, and the packaging scripts that use it.
   - **Electron 46.0.0-beta.7 → beta.8 or later.** Beta.8 was on GitHub and not on npm.
   - **marked 18.4.4 → 18.4.5, httpx2 and httpcore2 2.18.2 → 2.18.4:** small fixes.
