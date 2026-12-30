@@ -87,6 +87,15 @@ function createFakeChild({ stdout = '', stderrLines = [], exitCode = 0, autoClos
   return child;
 }
 
+/** `tinyasr-cli` counts as not built, also where it was: with it every set-up goes on with the files of the language check. */
+const FS_WITHOUT_TINYASR = {
+  ...fs,
+  lstatSync(target, ...rest) {
+    if (/tinyasr-cli(\.exe)?$/.test(String(target))) throw Object.assign(new Error('not built'), { code: 'ENOENT' });
+    return fs.lstatSync(target, ...rest);
+  },
+};
+
 function createHarness(overrides = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen3-ipc-'));
   const recordingsDir = path.join(root, 'recordings');
@@ -107,11 +116,9 @@ function createHarness(overrides = {}) {
   const spawnedCalls = [];
 
   const service = createTranscriptionService({
-    // A folder without the programs of a build, so that no set-up goes on with the files of the language check.
-    app: { getPath: () => root, isPackaged: true },
-    resourcesPath: path.join(root, 'resources'),
+    app: { getPath: () => root, isPackaged: false },
     path,
-    fs,
+    fs: FS_WITHOUT_TINYASR,
     os,
     pythonConfig: {
       backendPath: path.join(root, 'backend'),
