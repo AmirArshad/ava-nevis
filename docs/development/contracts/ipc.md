@@ -123,7 +123,11 @@ is in `recording.md`, "The chosen devices". On Windows `get-audio-devices` shows
 name and marks it `shares_name: true` when another one has the same `host_api`: such a name finds nothing by itself.
 
 Test mic opens the microphone that the list names, also when the system has another default by then, and reads the names
-again once the browser may show them. When it cannot tell that it is that one, it says so and calls none the default.
+again once the browser may show them. It asks for a found microphone with `exact`,
+because Chromium opens the default for an `ideal` one. A microphone that is missing, shares its name, cannot be opened
+or leaves the list during the test is named in the message, and nothing else is tested. Home and the set-up both use
+`toggleMicPreflight`. Known limit on Linux: when the tested microphone is the default and the default changes during
+the test, PipeWire moves the stream and the page cannot see it.
 
 ### Recording time left, storage and levels
 
