@@ -646,7 +646,12 @@ class MeetingManager:
                         must_exist=True,
                         label='transcript',
                     ) if isinstance(transcript_path, str) and transcript_path else None
-                    transcript_text = self._read_transcript_text(safe_transcript_path) if safe_transcript_path else ""
+                    # One read for the text and for what a new transcript would remove.
+                    replacement_read = meeting_replacement.read_transcript(self, meeting) if with_replacement else None
+                    if replacement_read:
+                        transcript_text = meeting_replacement.text_of(replacement_read[0])
+                    else:
+                        transcript_text = self._read_transcript_text(safe_transcript_path) if safe_transcript_path else ""
                     if transcript_text:
                         hydrated['transcript'] = transcript_text
                     elif meeting.get('transcript'):
@@ -670,7 +675,7 @@ class MeetingManager:
                         hydrated['summaryStale'] = False
                     hydrated.update(self._inspect_meeting_captions(meeting, hydrated.get('transcript', '')))
                     if with_replacement:
-                        hydrated['transcriptReplacement'] = meeting_replacement.describe(self, meeting)
+                        hydrated['transcriptReplacement'] = meeting_replacement.describe(self, meeting, replacement_read)
                     return hydrated
             return None
 

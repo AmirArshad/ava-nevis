@@ -89,8 +89,10 @@ test('only the running recording takes a change, and only one that this computer
 test('a page that is not the app changes nothing', async (t) => {
   const refused = createStartHarness(t, { overrides: { assertTrustedRendererSender: (event) => { if (event.isStranger) throw new Error('Refused.'); } } });
   await refused.record({ transcriptionSelection: FIRST });
-  await assert.rejects(async () => refused.handlers['set-recording-transcription-selection']({ isStranger: true }, { sessionId: 1, transcriptionSelection: JAPANESE }), /Refused/);
+  const refusal = assert.rejects(async () => refused.handlers['set-recording-transcription-selection']({ isStranger: true }, { sessionId: 1, transcriptionSelection: JAPANESE }), /Refused/);
+  await flush();
   assert.deepEqual(sent(refused), []);
+  await refusal;
 });
 
 test('the state that a reloaded page reads names the language of the recording', async (t) => {

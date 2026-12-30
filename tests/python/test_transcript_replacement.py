@@ -179,6 +179,30 @@ def test_a_meeting_is_read_as_before_when_nobody_asks(tmp_path):
     assert 'transcriptReplacement' not in json.dumps(manager._load_meetings_unlocked())
 
 
+@pytest.mark.parametrize('locked', [{1}, {2}, {1, 2}, {1, 2, 3, 4, 5, 6}])
+def test_a_text_that_is_locked_for_a_moment_is_never_readable_and_empty(tmp_path, monkeypatch, locked):
+    """Main takes a text that is readable and empty for "nothing to lose"."""
+    manager, transcript = _library(tmp_path, text='# One\r\n\r\nWords.\r\n')
+    reads = []
+
+    def lock(read):
+        def read_or_fail(path, *args, **kwargs):
+            if path.name == transcript.name:
+                reads.append(path)
+                if len(reads) in locked:
+                    raise PermissionError('locked')
+            return read(path, *args, **kwargs)
+        return read_or_fail
+
+    skip_waits(monkeypatch)
+    monkeypatch.setattr(Path, 'read_bytes', lock(Path.read_bytes))
+    monkeypatch.setattr(Path, 'read_text', lock(Path.read_text))
+    meeting = manager.get_meeting('1', with_replacement=True)
+    readable = meeting['transcriptReplacement']['textReadable']
+    assert readable == (len(locked) < 6)
+    assert meeting['transcript'] == ('# One\n\nWords.\n' if readable else '')
+
+
 def test_a_transcript_that_cannot_be_read_is_not_called_unedited(tmp_path, monkeypatch):
     manager, transcript = _library(tmp_path, **_result(TEXT))
     readable = _describe(manager)

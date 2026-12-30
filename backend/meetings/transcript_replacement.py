@@ -53,7 +53,7 @@ def _is_certainly_missing(manager, path: Path) -> bool:
     return False
 
 
-def _read_transcript(manager, meeting: Dict) -> Tuple[Optional[bytes], str]:
+def read_transcript(manager, meeting: Dict) -> Tuple[Optional[bytes], str]:
     """The bytes of the saved transcript, or None, and ``there``, ``missing``, ``unreadable`` or ``none``.
 
     ``none`` is a recording without a path that the app may use. Main refuses its Retry.
@@ -101,8 +101,16 @@ def _stored_hashes(manager, meeting: Dict) -> Set[str]:
     return {value for value in cleaned if _HASH.fullmatch(value)}
 
 
-def describe(manager, meeting: Dict) -> Dict:
+def text_of(data: Optional[bytes]) -> str:
+    """The text of what ``read_transcript`` gave, as ``read_text`` would return it."""
+    return (data or b'').decode('utf-8', errors='replace').replace('\r\n', '\n').replace('\r', '\n')
+
+
+def describe(manager, meeting: Dict, read: Optional[Tuple[Optional[bytes], str]] = None) -> Dict:
     """What a new transcript would remove. ``stamp`` covers all of it: transcript file, text and names.
+
+    ``read`` is what ``read_transcript`` gave, for a caller that also hands out the text: both must come from one
+    read, or a file that another program lets go in between would be readable and empty.
 
     Text counts as edited only when it matches none of the stored hashes, neither as it is nor with
     LF line ends. Without a stored hash that is not known: then it may be edited, and the user is asked.
@@ -112,7 +120,7 @@ def describe(manager, meeting: Dict) -> Dict:
     ai = meeting.get('ai') if isinstance(meeting.get('ai'), dict) else {}
     diarization = ai.get('diarization') if isinstance(ai.get('diarization'), dict) else {}
     names = {key: name for key, name in normalize_speaker_names(diarization.get('speakerNames')).items() if name}
-    data, state = _read_transcript(manager, meeting)
+    data, state = read or read_transcript(manager, meeting)
     text_hash = state if state in ('missing', 'unreadable') else ''
     edited = may_be_edited = False
     if data is not None:
