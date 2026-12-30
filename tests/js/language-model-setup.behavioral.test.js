@@ -90,3 +90,22 @@ test('a waiting set-up that is cancelled and asked for again runs, and the cance
   assert.deepEqual(plain(runner.list()), []);
 });
 
+test('the size of Qwen3-ASR in use is stored when a second one comes, also while it needs Repair', async () => {
+  for (const [states, target, kept] of [
+    [{ [SMALL]: READY }, LARGE, SMALL],
+    [{ [LARGE]: DAMAGED }, SMALL, LARGE],
+    [{ [SMALL]: DAMAGED }, LARGE, SMALL],
+  ]) {
+    const { page } = open({ qwenStatus: qwen(states) });
+    page.saveRecordingLanguages(['zh']);
+    await page.setupQwen3AsrModel(target);
+    assert.equal(page.loadSettings().qwen3Asr?.modelId, kept, `${target} beside ${kept}`);
+    assert.equal(plain(page.getTranscriptionModel('zh')).modelId, kept);
+  }
+});
+
+test('a first size of Qwen3-ASR is not written, so that the installed one counts', async () => {
+  const { page } = open({ qwenStatus: qwen({}) });
+  await page.setupQwen3AsrModel(LARGE);
+  assert.equal(page.loadSettings().qwen3Asr?.modelId, undefined);
+});

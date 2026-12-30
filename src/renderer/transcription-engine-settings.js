@@ -674,6 +674,17 @@ async function sendQwen3AsrSetupCancellation() {
   }
 }
 
+/**
+ * Without a chosen size the installed 1.7B counts before 0.6B. So the size in use is stored before a second one
+ * comes, or the languages of Qwen3-ASR would move to the new one by themselves.
+ */
+function keepQwenSizeInUse(newModelId) {
+  const settings = getLanguagePreferences();
+  const context = getLanguageContext();
+  if (settings.qwen3Asr?.modelId || !context.installedQwenModels.some((modelId) => modelId !== newModelId)) return;
+  persistTranscriptionEnginePreferences({ qwen3Asr: { modelId: window.languageChoiceHelpers.getQwenModelId(settings, context) } });
+}
+
 /** Answers 'done', 'failed', 'cancelled', or 'blocked' while other work holds the set-up back. */
 async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess = false } = {}) {
   if (isQwenActionBlocked()) return 'blocked';
@@ -683,6 +694,11 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
   if (typeof ensureParakeetSetupProgressListener === 'function') {
     ensureParakeetSetupProgressListener();
   }
+  if (!qwenEngineStatus) {
+    await refreshQwen3AsrEngineStatus();
+    if (isQwenActionBlocked()) return 'blocked';
+  }
+  keepQwenSizeInUse(normalizedModelId);
   qwenEngineSettingsBusy = true;
   qwenSetupOwnedByRenderer = true;
   qwenEngineOperation = repair ? 'repair' : 'install';
