@@ -103,4 +103,10 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
   await t.test('Remove of an add-on is refused while either add-on is being set up', () => {
     assert.deepEqual(result.removeDuringSetup, { summary: [[], true], diarization: [[], true] });
   });
+
+  await t.test('a Parakeet version repaired in Settings is not listed any more', () => {
+    const { later, back, opened } = result.repairedInSettings;
+    assert.deepEqual([later, back], ['A model needs attention. | Review updates', '']);
+    assert.deepEqual(keys(opened), ['parakeet:cuda-1'], 'the window reads the other version again when it opens');
+  });
 });

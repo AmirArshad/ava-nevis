@@ -67,6 +67,7 @@ function isMomentForModelUpdate() {
 function syncModelUpdate() {
   const card = document.getElementById('model-update-card');
   if (!card || !modelUpdateWindow.areStatesRead) return;
+  rememberParakeetVersion();
   const isRunning = isModelUpdateRunning();
   const plan = planModelUpdateNow();
   if (!isRunning && !plan.isChecking && plan.doneRemovals.length) {
@@ -122,6 +123,8 @@ function openModelUpdateWindow(trigger = null) {
     renderModelUpdateWindow();
   });
   syncModelUpdate();
+  // The states can be from the start of the app.
+  if (!isModelUpdateRunning()) void readModelUpdateStates().then(syncModelUpdate);
   title.focus({ preventScroll: true });
 }
 

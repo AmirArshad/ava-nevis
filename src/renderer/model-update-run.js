@@ -20,6 +20,12 @@ function getModelUpdateRow(modelId) {
 
 const describeParakeetFor = (device) => (device === 'cuda' ? 'Parakeet v3 for the NVIDIA card' : 'Parakeet v3 for the processor');
 
+/** Keeps what is known of the version in use, for when another one is chosen: it can be repaired or removed meanwhile. */
+function rememberParakeetVersion() {
+  const { adapterId, status } = parakeetEngineStatus || {};
+  if (adapterId && !['checking', 'unknown'].includes(status)) modelUpdate.otherParakeet?.set(adapterId, parakeetEngineStatus);
+}
+
 /** Versions of Parakeet v3 that are set up beside the chosen one. An NVIDIA version is only offered where it can run. */
 function listOtherParakeetRepairs() {
   return [...(modelUpdate.otherParakeet || new Map()).values()]

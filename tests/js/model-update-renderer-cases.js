@@ -179,5 +179,21 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       }
       return seen;
     },
+    async repairedInSettings() {
+      await start({ gpu: true, settings: { onboardingCompleted: true, activeEngine: 'parakeet', recordingLanguages: ['en'], transcriptionLanguage: 'auto' }, installed: ['cpu'], broken: ['cuda'] });
+      await opened();
+      await press('Later');
+      const later = (await see()).line;
+      await js(`chooseParakeetAdapter('cuda-1', parakeetEngineStatus.availableAdapters)`);
+      await wait(200);
+      await js(`setupParakeetEngine('repair', { skipConfirm: true })`);
+      await js(`chooseParakeetAdapter('cpu-1', parakeetEngineStatus.availableAdapters)`);
+      await wait(200);
+      const back = (await see()).line;
+      // Something outside this page changed the files: the window reads the states again when it opens.
+      await js(`window.electronAPI.fake.disk().broken.push('speakers', 'cuda'); window.electronAPI.fake.disk().installed = ['cpu']; openModelUpdateWindow()`);
+      await wait(300);
+      return { later, back, opened: await look() };
+    },
   };
 };
