@@ -591,6 +591,8 @@ async function getStatus({
       downloadFacts: supported && modelStatus !== 'ready'
         ? describeQwen3AsrDownload({ modelId: modelSpec.id, runtimeSpec, modelValid, runtimeValid })
         : null,
+      // Source, license and size of the model and its program, also once they are installed.
+      modelFacts: describeQwen3AsrDownload({ modelId: modelSpec.id, runtimeSpec, modelValid: false, runtimeValid: false }),
       requiredFreeBytes,
       fit,
     });

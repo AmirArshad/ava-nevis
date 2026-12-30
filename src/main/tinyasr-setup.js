@@ -178,6 +178,8 @@ function describeModel(userDataDir, spec, missingShared, { programReady, fsModul
     downloadBytes: ready ? 0 : sumBytes(downloadPlan(missing), (file) => file.sizeBytes),
     requiredFreeBytes: ready ? 0 : estimateFreeBytes(missing),
     downloadFacts: ready || !programReady ? null : describeDownload(() => downloadPlan(missing)),
+    // Source, license and size of every file of the model, also once it is installed.
+    modelFacts: describeDownload(() => downloadPlan([spec, ...SHARED_PARTS])),
   };
 }
 

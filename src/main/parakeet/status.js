@@ -218,7 +218,9 @@ function withDownloadFacts(status, { lock, bundled, vadExists }) {
       mayKeepFiles: status.status !== 'not-installed' || vadExists,
     });
   const repairFacts = status.status === 'ready' && !bundled ? describeParakeetRuntimeRepair(lock) : null;
-  return { ...status, downloadFacts, repairFacts };
+  // Source, license and size of every file, also once they are installed.
+  const modelFacts = describeParakeetDownload(lock, { allowsRuntimeCodeDownload: !bundled, mayKeepFiles: false });
+  return { ...status, downloadFacts, repairFacts, modelFacts };
 }
 
 // NVIDIA's CUDA 12 wheels carry the major in their distribution name

@@ -30,12 +30,13 @@ function createInstall(t, target, { kind = 'download', device = target.baseDevic
   });
   /** The status without the fields that every answer of this install shares. */
   const answer = (options = {}) => {
-    const { ok, engine, adapterId: adapter, device: shown, executionPrecision, modelId, downloadFacts, repairFacts, ...rest } = status({ _skipMetadata: true, includeStorage: false, ...options });
+    const { ok, engine, adapterId: adapter, device: shown, executionPrecision, modelId, downloadFacts, repairFacts, modelFacts, ...rest } = status({ _skipMetadata: true, includeStorage: false, ...options });
     // A shipped runtime that is broken stops a set-up before it downloads anything.
     const nothingToDownload = rest.status === 'ready' || (kind !== 'download' && !rest.runtimeDir);
     assert.equal(downloadFacts === null, nothingToDownload, JSON.stringify(rest));
     // A repair of a ready install downloads the runtime again, unless it ships inside the app.
     assert.equal(repairFacts?.totalBytes ?? null, rest.status === 'ready' && kind === 'download' ? lock.wheels[0].sizeBytes : null);
+    assert.ok(!kind || modelFacts.totalBytes > 0, 'every answer names the files of the model');
     if (downloadFacts) assert.deepEqual([downloadFacts.totalBytes, downloadFacts.upperBound], [rest.downloadBytes || downloadFacts.totalBytes, rest.status !== 'not-installed']);
     assert.deepEqual([ok, engine, adapter, shown, executionPrecision, modelId],
       [true, 'parakeet', adapterId, device, lock.executionPrecision, 'parakeet-tdt-0.6b-v3']);
