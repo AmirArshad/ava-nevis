@@ -4,6 +4,11 @@ The channel ownership table below is canonical. A channel rename or payload chan
 
 ### Renderer conventions
 
+The page that was called History until v0.5.5 is called **Library** wherever a person reads or hears it
+(`tests/js/visible-words.test.js`). Code, IPC, DOM ids and these contracts still say History. "AvaNevis History" and the
+sentences "Open History to continue with this recording." and "… keep this recording in history." inside saved notes stay
+word for word, because the mobile app and older versions match them.
+
 Plain HTML/CSS/JS — no React or Vue. The scripts share one global scope: one file per feature area (`history-list.js`, `recording-session.js`, `chat-view.js`, `settings-tab.js` and others), then `app.js`, which loads last and holds the shared state, `init` and the listener set-up. State that one file uses is declared in that file. State that two or more files use is in `app.js`, or in the file of its feature when it was declared there. A file must not read a name of a later script while it loads, and a top-level name may exist only once across the scripts (`tests/js/renderer-script-order.test.js`, `scripts/check-free-identifiers.js`). Put new pure logic in `src/renderer/*-helpers.js` with a matching `tests/js/*-helpers.test.js`. IPC only through `window.electronAPI`.
 
 Buttons that lead to set-up open Settings at one target (`src/renderer/navigation.js`): `openSettingsAtSummaryAddon` opens the Summaries & Chat card, `openSettingsAtDiarizationAddon` the Speaker Identification card and `openSettingsAtTranscription` the Transcription section. `openSettingsAtAiAddons` is only for the section as a whole, such as the CUDA upgrade. On the first opening of Settings the cards are drawn late, so the summary and transcription targets jump instead of scrolling smoothly, and set the focus again after `initSettingsTab.promise` unless the user has left Settings or moved the focus.
@@ -142,6 +147,10 @@ the test, PipeWire moves the stream and the page cannot see it.
 - The rules behind all of these are in `recording.md` ("Levels and arriving audio", "Storage").
 
 ### Reading a recording
+
+Title, facts, player, tabs, transcript and summary share one column of at most 701 px in the middle of the pane
+(`--reading-side` in `17-recording-view.css`, by the width of the pane, on Home and in the Library). What stands in place
+of a missing transcript or summary is in the middle of the whole pane; narrow and low windows keep their own places.
 
 `get-meeting` takes an optional second argument `{ textLanguage: true }`. With it main
 reads the recording in Python, and the answer carries `textLanguage`: the main language
