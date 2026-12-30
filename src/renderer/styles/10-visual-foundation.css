@@ -40,6 +40,9 @@ body {
 }
 
 .rail-logo-mark {
+  /* The bright facets of the picture stand left of its middle, so it looks left of the icons. */
+  position: relative;
+  left: 1px;
   width: var(--rail-btn-size);
   height: var(--rail-btn-size);
   border: 0;

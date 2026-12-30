@@ -298,7 +298,7 @@ h5 {
 }
 
 /* Logo sits in a header that matches the top bar height, so the
-   mark's center aligns with the H1. Decorative only — not a control. */
+   mark's center aligns with the H1. A click opens the Library; the keyboard has that button below. */
 .rail-logo {
   width: var(--rail-width);
   height: var(--top-bar-height);
@@ -308,7 +308,7 @@ h5 {
   flex-shrink: 0;
   margin-bottom: var(--space-2);
   border-bottom: 1px solid var(--hairline);
-  pointer-events: none;
+  cursor: pointer;
 }
 
 .rail-logo-mark {

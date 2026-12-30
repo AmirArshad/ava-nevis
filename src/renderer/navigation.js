@@ -305,6 +305,8 @@ function applyKeyboardShortcutDiscovery() {
     'focus-history-search': getKeyboardShortcutDisplay('focus-history-search', { platform }),
   };
   const railRecord = document.querySelector('.rail-btn[data-tab="record"]');
+  const logo = document.querySelector('.rail-logo');
+  if (logo) logo.onclick = () => activateTab('history');
   if (railRecord) {
     railRecord.setAttribute('aria-keyshortcuts', getKeyboardShortcutAria('goto-record', { platform }));
     railRecord.title = `Record page (${displays['goto-record']})`;
