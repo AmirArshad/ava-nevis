@@ -1100,19 +1100,29 @@ async function retryMeetingTranscription() {
       refreshCurrentMeetingAudioOnlyUI();
       return;
     }
-    audioOnlyTranscriptionsInFlight.add(meetingId);
   }
+  await runMeetingTranscription(meeting, retry, { shownAttemptId });
+}
+
+/**
+ * Starts a transcription and follows it to its end, for the open recording and for the Retranscribe window. Gives back
+ * what main answered, or null when nothing was started or it failed. `takesFailure` is told about a failure first, and
+ * says whether it shows it itself. `saveCopy` is what "Save a copy first" does.
+ */
+async function runMeetingTranscription(meeting, retry, {
+  shownAttemptId, takesFailure = () => false, saveCopy = () => openTranscriptExportForMeeting(String(meeting.id)),
+}) {
+  const meetingId = String(meeting.id);
+  if (typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting)) audioOnlyTranscriptionsInFlight.add(meetingId);
   panelTranscriptions.add(meetingId);
   refreshCurrentMeetingAudioOnlyUI();
-  addLog(`Transcribing ${meeting.title}${first ? '' : ' again'}${describeRetryRun(retry)}`);
+  addLog(`Transcribing ${meeting.title}${isFirstTranscription(meeting) ? '' : ' again'}${describeRetryRun(retry)}`);
 
   try {
-    const result = await retryTranscriptionAskingFirst(meetingId, retry, {
-      title: meeting.title, shownAttemptId, saveCopy: () => openTranscriptExportForMeeting(meetingId),
-    });
+    const result = await retryTranscriptionAskingFirst(meetingId, retry, { title: meeting.title, shownAttemptId, saveCopy });
     audioOnlyTranscriptionsInFlight.delete(meetingId);
     panelTranscriptions.delete(meetingId);
-    if (!result) return;
+    if (!result) return null;
     addLog('Transcription completed.');
     if (result && result.diarization) {
       addLog('Transcript saved with speaker labels.');
@@ -1125,14 +1135,16 @@ async function retryMeetingTranscription() {
     await loadMeetingHistory();
     if (isResultDrawn(meetingId)) refreshCurrentMeetingAudioOnlyUI();
     else await showFinishedTranscription(meetingId);
+    return result;
   } catch (error) {
     panelTranscriptions.delete(meetingId);
-    reportFailedTranscription(error, { meetingId, title: meeting.title, runLabel: retry.runLabel });
+    if (!takesFailure(error)) reportFailedTranscription(error, { meetingId, title: meeting.title, runLabel: retry.runLabel });
     if (audioOnlyTranscriptionsInFlight.delete(meetingId)) {
       // The attempt may have replaced the audio-only marker; reload before enabling the button again.
       await loadMeetingHistory();
       await showFinishedTranscription(meetingId, 'failed');
     }
+    return null;
   } finally {
     panelTranscriptions.delete(meetingId);
     if (currentMeetingId !== null) refreshCurrentMeetingAudioOnlyUI();

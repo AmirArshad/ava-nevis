@@ -341,6 +341,9 @@
         ...(retry && (retry.selection || retry.parakeetChoice) ? { transcriptionSelection: retry.selection || retry.parakeetChoice } : {}),
         ...(replacementStamp ? { replacementStamp } : {}),
         ...(typeof shownAttemptId === 'string' ? { shownAttemptId } : {}),
+        // Only the Retranscribe window sets these two.
+        ...(retry?.isNewChoice === true ? { isNewChoice: true } : {}),
+        ...(retry?.isPartAccepted === true ? { isPartAccepted: true } : {}),
       };
     }
 

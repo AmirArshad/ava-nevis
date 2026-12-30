@@ -199,7 +199,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     'updateTranscriptActions',
     'refreshCurrentMeetingAudioOnlyUI',
     'applyHistoryRetryButtonState',
-    'getShownAttemptId', 'retryMeetingTranscription',
+    'getShownAttemptId', 'retryMeetingTranscription', 'runMeetingTranscription',
     'refreshTranscriptionEngineStatus',
   ]) {
     vm.runInContext(extractTopLevelFunctionSource(appSource, name), context);
