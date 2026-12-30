@@ -19,7 +19,7 @@ test('the time left is rounded down, so that it never promises more than there i
 
 test('the head of the card says that the time is about space for a recording', () => {
   assert.deepEqual([30, 60, 7200, 9e9].map(formatSpaceLeft), [
-    'Space for less than a minute of recording', 'Space for about 1 minute of recording', 'Space for about 2 hours of recording', 'Space for more than 24 hours of recording',
+    'Less than a minute of recording time available', 'About 1 minute of recording time available', 'About 2 hours of recording time available', '24+ hours of recording time available',
   ]);
   for (const value of UNKNOWN) assert.equal(formatSpaceLeft(value), '', String(value));
 });

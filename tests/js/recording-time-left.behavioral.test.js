@@ -83,15 +83,15 @@ test('before a start the time left of the button\'s mode and devices stands in t
   assert.deepEqual(page.requests.map(({ options }) => options), [{ captureMode: 'mic-and-desktop', micId: '3', loopbackId: 'alsa_output.usb.monitor' }]);
   assert.equal(page.head(), '');
   await page.answer(before(22000));
-  assert.deepEqual([page.head(), page.alert(), page.delays()], ['Space for about 6 hours of recording', '', [60000]]);
+  assert.deepEqual([page.head(), page.alert(), page.delays()], ['About 6 hours of recording time available', '', [60000]]);
   await page.tick();
-  assert.equal(page.head(), 'Space for about 6 hours of recording', 'it stays until the next answer');
+  assert.equal(page.head(), 'About 6 hours of recording time available', 'it stays until the next answer');
   await page.answer(before(3000));
-  assert.deepEqual([page.head(), page.requests.length, page.delays()], ['Space for about 50 minutes of recording', 2, [60000]]);
+  assert.deepEqual([page.head(), page.requests.length, page.delays()], ['About 50 minutes of recording time available', 2, [60000]]);
   // Nothing is recorded, so nothing can be lost.
   await page.tick();
   await page.answer(before(100, { level: 'critical' }));
-  assert.deepEqual([page.head(), page.alert(), page.byId('record-btn').disabled], ['Space for about 1 minute of recording', '', false]);
+  assert.deepEqual([page.head(), page.alert(), page.byId('record-btn').disabled], ['About 1 minute of recording time available', '', false]);
 });
 
 test('nothing is asked before it is known whether something is being recorded', async () => {
@@ -120,7 +120,7 @@ test('another device empties the place and asks for that device', async () => {
   assert.deepEqual([page.head(), page.requests.length, page.requests[3].options], ['', 4, { captureMode: 'mic-and-desktop', micId: '4', loopbackId: 'monitor' }]);
   await page.answer(before(7200));
   await page.answer(before(14253), 1);
-  assert.deepEqual([page.head(), page.delays()], ['Space for about 2 hours of recording', [60000]]);
+  assert.deepEqual([page.head(), page.delays()], ['About 2 hours of recording time available', [60000]]);
   // A running recording keeps its devices.
   await page.state('recording');
   await page.choose('mic-select', '5');
@@ -139,10 +139,10 @@ test('device lists that are filled by code ask again when another device is chos
   assert.deepEqual([page.head(), page.requests.length, page.requests[1].options], ['', 2, { captureMode: 'mic-and-desktop', micId: '3', loopbackId: '8' }]);
   await page.answer(before(7200));
   await page.answer(before(14253), 0);
-  assert.deepEqual([page.head(), page.delays()], ['Space for about 2 hours of recording', [60000]]);
+  assert.deepEqual([page.head(), page.delays()], ['About 2 hours of recording time available', [60000]]);
   // Refresh Devices with the same result asks nothing and keeps the time.
   await load();
-  assert.deepEqual([page.head(), page.requests.length], ['Space for about 2 hours of recording', 2]);
+  assert.deepEqual([page.head(), page.requests.length], ['About 2 hours of recording time available', 2]);
   // The microphone is gone, and nobody touched the list.
   list([], [device('8')]);
   await load();
@@ -161,23 +161,23 @@ test('another capture mode empties the place and asks for that mode, and other c
   await page.mode('mic-only');
   assert.deepEqual([page.head(), page.requests.length, page.requests[1].options.captureMode], ['', 2, 'mic-only']);
   await page.answer(before(90000));
-  assert.deepEqual([page.head(), page.delays()], ['Space for more than 24 hours of recording', [60000]]);
+  assert.deepEqual([page.head(), page.delays()], ['24+ hours of recording time available', [60000]]);
   await page.mode('desktop-only');
   await page.mode('mic-and-desktop');
   await page.answer(before(60), 3);
   await page.answer(before(7200), 2);
-  assert.equal(page.head(), 'Space for about 1 minute of recording', 'an older reply that comes later is dropped');
+  assert.equal(page.head(), 'About 1 minute of recording time available', 'an older reply that comes later is dropped');
 });
 
 test('while recording it shows the running recording, and the alert comes and goes with the level', async () => {
   const page = await showing('idle', before(7200));
   await page.state('starting');
   await page.state('countdown');
-  assert.deepEqual([page.head(), page.delays(), page.requests.length], ['Space for about 2 hours of recording', [], 1], 'no flicker and no question during the start');
+  assert.deepEqual([page.head(), page.delays(), page.requests.length], ['About 2 hours of recording time available', [], 1], 'no flicker and no question during the start');
   await page.state('recording');
   assert.deepEqual([page.head(), page.requests.length, page.delays()], ['', 2, [30000]], 'the number of the earlier moment is gone');
   await page.answer(during(600, 'warning'));
-  assert.deepEqual([page.head(), page.alert()], ['Space for about 10 minutes of recording', '']);
+  assert.deepEqual([page.head(), page.alert()], ['About 10 minutes of recording time available', '']);
   await page.tick();
   await page.answer(during(299, 'critical'));
   // The alert has the time, so the head of the card does not say it a second time.
@@ -189,7 +189,7 @@ test('while recording it shows the running recording, and the alert comes and go
   // Space was freed.
   await page.tick();
   await page.answer(during(7200));
-  assert.deepEqual([page.head(), page.alert()], ['Space for about 2 hours of recording', '']);
+  assert.deepEqual([page.head(), page.alert()], ['About 2 hours of recording time available', '']);
 });
 
 test('the number in the alert is always the current one, and only its first and last step are announced', async () => {
@@ -345,7 +345,7 @@ test('after a recording that failed because storage is full, only an answer from
     const page = await showing('recording', during(7200));
     // The next question is still open when the recording ends.
     await page.tick();
-    assert.deepEqual([page.head(), page.requests.length], ['Space for about 2 hours of recording', 2], name);
+    assert.deepEqual([page.head(), page.requests.length], ['About 2 hours of recording time available', 2], name);
     await end(page);
     await settle();
     assert.deepEqual([page.stored(), page.head(), page.requests.length], ['idle', '', 3], name);
@@ -353,7 +353,7 @@ test('after a recording that failed because storage is full, only an answer from
     await page.answer(late, 1);
     assert.equal(page.head(), '', `${name}: the answer from before the end`);
     await page.answer(before(30, { level: 'critical' }));
-    assert.equal(page.head(), 'Space for less than a minute of recording', name);
+    assert.equal(page.head(), 'Less than a minute of recording time available', name);
     assert.match(page.alert(), /^Recording not saved\./, `${name}: the notice stays`);
   }
 });
@@ -363,7 +363,7 @@ test('every state before a recording keeps the time from before it, and a discar
   const page = await showing('idle', before(7200));
   for (const state of BEFORE_RECORDING) {
     await page.state(state);
-    assert.deepEqual([page.head(), page.delays(), page.requests.length], ['Space for about 2 hours of recording', [], 1], state);
+    assert.deepEqual([page.head(), page.delays(), page.requests.length], ['About 2 hours of recording time available', [], 1], state);
   }
   await page.state('recording');
   assert.equal(page.head(), '', 'the running recording gets its own number');
@@ -413,7 +413,7 @@ test('there is never a second timer', async () => {
   // The same state again is no new moment: the number stays.
   const same = await showing('idle', before(7200));
   await same.state('idle');
-  assert.deepEqual([same.head(), same.requests.length], ['Space for about 2 hours of recording', 1]);
+  assert.deepEqual([same.head(), same.requests.length], ['About 2 hours of recording time available', 1]);
 });
 
 test('the alert, the loss of a source and the result stand beside each other', async () => {
