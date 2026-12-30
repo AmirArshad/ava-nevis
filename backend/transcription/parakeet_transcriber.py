@@ -26,7 +26,7 @@ from .captions import (
     write_captions_sidecar_atomic,
     write_text_atomic,
 )
-from .formatting import build_transcript_markdown
+from .formatting import build_transcript_markdown, read_recorded_at
 from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, assemble,
                                 build_caption_words, join_shared, join_windows, windows)
 
@@ -420,7 +420,8 @@ class ParakeetTranscriber(BaseTranscriber):
     def transcribe_file(self, audio_path: str, output_path: str | None = None,
                         save_markdown: bool = True, guided_turns: dict | None = None,
                         captions_output_path: str | None = None,
-                        prepared_audio_path: str | None = None):
+                        prepared_audio_path: str | None = None,
+                        recorded_at: str | None = None):
         decode_audio_path = audio_path
         if prepared_audio_path:
             prepared_info = _probe_wav_info(prepared_audio_path)
@@ -559,7 +560,8 @@ class ParakeetTranscriber(BaseTranscriber):
                                                  language_label=_language_label(detected_language),
                                                  duration=duration, segments=segments,
                                                  engine_label=engine_label,
-                                                 include_speakers=diarization is not None)
+                                                 include_speakers=diarization is not None,
+                                                 dated_at=read_recorded_at(recorded_at))
             if not segments:
                 markdown += '\nNo speech transcribed.\n'
             write_text_atomic(output_path, markdown)
@@ -620,6 +622,7 @@ def main(argv=None):
     parser.add_argument('--prepared-audio', default='')
     parser.add_argument('--decode-temp-dir', default='')
     parser.add_argument('--captions-output', default='')
+    parser.add_argument('--recorded-at', default='')
     args = parser.parse_args(argv)
     guided_turns = None
     if args.speaker_turns_json:
@@ -637,6 +640,7 @@ def main(argv=None):
         guided_turns=guided_turns,
         captions_output_path=args.captions_output or None,
         prepared_audio_path=args.prepared_audio or None,
+        recorded_at=args.recorded_at,
     )
     sys.stdout.write(json.dumps(result, allow_nan=False) + '\n')
     return 0

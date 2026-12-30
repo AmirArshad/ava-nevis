@@ -786,6 +786,7 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
         "--temp-root", str(temp_root),
         "--output-markdown", str(out_md),
         "--title", "Clinic Visit",
+        "--recorded-at=2026-07-09T23:30:05.123456",
     ])
     assert rc == 0
     captured = capsys.readouterr()
@@ -795,6 +796,7 @@ def test_bootstrap_validate_and_transcribe_cli(tmp_path, monkeypatch, capsys):
     assert out_json["title"] == "Clinic Visit"
     assert out_md.is_file()
     assert MIXED_FARSI_MEDICAL in out_md.read_text(encoding="utf-8")
+    assert "**Date:** 2026-07-09 23:30:05\n" in out_md.read_text(encoding="utf-8")
     assert list(temp_root.iterdir()) == []
 
 

@@ -2557,6 +2557,7 @@ test('H5: main-owned Parakeet decode temp dir is removed on forced termination a
 
   const meeting = {
     id: 'h5-kill-meeting',
+    date: '2026-07-09T23:30:05.123456',
     audioPath,
     transcriptPath,
     transcriptionStatus: 'pending',
@@ -2583,6 +2584,7 @@ test('H5: main-owned Parakeet decode temp dir is removed on forced termination a
     spawnParakeetPython: (args) => {
       const idx = args.indexOf('--decode-temp-dir');
       assert.ok(idx >= 0, 'expected --decode-temp-dir arg');
+      assert.ok(args.includes('--recorded-at=2026-07-09T23:30:05.123456'));
       observedDecodeDir = args[idx + 1];
       // Simulate child writing a large decoded WAV and then dying abruptly (SIGKILL).
       fs.writeFileSync(path.join(observedDecodeDir, 'decoded_16k_mono.wav'), 'fake-wav-bytes', 'utf8');

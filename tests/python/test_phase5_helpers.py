@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from device_helpers import (
@@ -19,6 +19,7 @@ from summaries.sidecar_io import save_summary_outputs
 from transcription.formatting import (
     build_transcript_markdown,
     format_timestamp,
+    read_recorded_at,
 )
 
 
@@ -41,6 +42,13 @@ class TranscriptionFormattingTests(unittest.TestCase):
         self.assertIn("**Transcribed with:** Diarization-guided Parakeet v3", markdown)
         self.assertIn("**[00:00 - 00:05]** **Speaker 1:**", markdown)
         self.assertIn("Hello", markdown)
+
+    def test_the_date_of_a_recording_is_read_as_local_time(self):
+        self.assertEqual(read_recorded_at("2026-07-09T23:30:05.123456"), datetime(2026, 7, 9, 23, 30, 5, 123456))
+        utc = datetime(2026, 7, 9, 23, 30, 5, tzinfo=timezone.utc)
+        self.assertEqual(read_recorded_at("2026-07-09T23:30:05Z"), utc.astimezone().replace(tzinfo=None))
+        for unknown in ("", None, "yesterday", "2026-13-40T00:00:00", 5, "0001-01-01T00:00:00+14:00"):
+            self.assertIsNone(read_recorded_at(unknown), unknown)
 
 
 class SidecarIoTests(unittest.TestCase):

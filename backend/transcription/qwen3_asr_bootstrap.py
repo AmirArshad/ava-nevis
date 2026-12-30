@@ -123,6 +123,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-markdown", default="", help="Optional output transcript Markdown path.")
     parser.add_argument("--output-captions", default="", help="Optional output captions sidecar JSON path.")
     parser.add_argument("--title", default="", help="Optional recording title metadata.")
+    parser.add_argument("--recorded-at", default="", help="Optional ISO date of the recording, for the Date line.")
     parser.add_argument(
         "--max-chunk-sec",
         type=float,
@@ -225,6 +226,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             save_markdown=bool(args.output_markdown),
             captions_output_path=args.output_captions or None,
             progress_callback=_on_progress,
+            recorded_at=args.recorded_at,
         )
         if args.title:
             result["title"] = args.title

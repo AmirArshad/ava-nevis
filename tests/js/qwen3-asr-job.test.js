@@ -104,7 +104,7 @@ test('a job runs its steps in order and returns the committed meeting', async (t
   const modelDir = getQwen3AsrModelDir(harness.userDataDir, MODEL.id, MODEL.revision);
   const { runtime } = catalog.resolveQwen3AsrRuntimeSpec({ platform: 'linux', arch: 'x64', device: 'cpu', cpuSupportsAvx2: true });
   assert.deepEqual(child, {
-    audioFile: harness.meeting.audioPath, candidatePath: candidateOf(harness), captionsCandidatePath: captionsOf(harness), title: 'Weekly',
+    audioFile: harness.meeting.audioPath, candidatePath: candidateOf(harness), captionsCandidatePath: captionsOf(harness), title: 'Weekly', recordedAt: '',
     request: harness.request, runtimeBin: getQwen3AsrRuntimeExecutablePath(harness.userDataDir, runtime),
     modelPath: path.join(modelDir, ...MODEL.files[0].path.split('/')), device: 'cpu', meetingId: MEETING_ID,
   });

@@ -205,7 +205,7 @@ function createParakeetJob(context) {
   }
 
   async function runParakeetProcess({ audioFile, candidatePath, request, runtimePath, modelPath,
-    vadPath, speakerTurnsPath = null, preparedAudioPath = null, registerProcess, beforeSpawn }) {
+    vadPath, speakerTurnsPath = null, preparedAudioPath = null, recordedAt = '', registerProcess, beforeSpawn }) {
     const spec = getAdapterSpec(request.adapterId);
     const expectedDevice = spec.device;
     const expectedComputeType = spec.executionPrecision || 'float32';
@@ -236,6 +236,7 @@ function createParakeetJob(context) {
     if (speakerTurnsPath) commandArgs.push('--speaker-turns-json', speakerTurnsPath);
     if (preparedAudioPath) commandArgs.push('--prepared-audio', preparedAudioPath);
     if (decodeTemp.dir) commandArgs.push('--decode-temp-dir', decodeTemp.dir);
+    if (recordedAt) commandArgs.push(`--recorded-at=${recordedAt}`);
     try {
       return await new Promise((resolve, reject) => {
         const child = spawnParakeetWithStoreCache(
@@ -445,6 +446,7 @@ function createParakeetJob(context) {
       throw createParakeetError('This transcript is already saved.', 'STALE_TRANSCRIPTION_ATTEMPT');
     }
     parakeetJobState.candidatePath = candidatePath;
+    parakeetJobState.recordedAt = typeof meeting.date === 'string' ? meeting.date : '';
     if (!isSafeRecordingsMarkdownPath({ filePath: parakeetJobState.candidatePath, recordingsDir: getRecordingsDir() })) {
       throw createParakeetError('Invalid candidate transcript path.', 'PARAKEET_INVALID_OUTPUT');
     }
@@ -513,6 +515,7 @@ function createParakeetJob(context) {
           vadPath: admitted.vadPath,
           speakerTurnsPath,
           ...(preparedAudioPath ? { preparedAudioPath } : {}),
+          recordedAt: parakeetJobState.recordedAt,
           registerProcess,
           beforeSpawn: throwIfInterrupted,
         });
@@ -869,6 +872,7 @@ function createParakeetJob(context) {
     const parakeetJobState = {
       replacementStamp,
       candidatePath: null,
+      recordedAt: '',
       captionsCandidatePath: null,
       commitDispatched: false,
       completed: false,

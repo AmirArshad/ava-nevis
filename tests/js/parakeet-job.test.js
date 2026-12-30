@@ -156,6 +156,15 @@ test('an injected speaker pass gets no audio folder, and unusable turns are refu
   }
 });
 
+test('every attempt gets the date that the library has for the recording', async (t) => {
+  for (const [date, expected] of [['2026-07-09T23:30:05.123456', '2026-07-09T23:30:05.123456'], [undefined, ''], [null, ''], [5, '']]) {
+    const harness = createParakeetHarness(t, { speakers: SPEAKER_STATUS, points: { 'guided child': (job) => job.fail('boom') } });
+    harness.meeting.date = date;
+    await harness.runJob();
+    assert.deepEqual([harness.calls['guided child'][0].recordedAt, harness.calls['plain child'][0].recordedAt], [expected, expected], String(date));
+  }
+});
+
 test('a guided child without speakers saves none', async (t) => {
   const harness = createParakeetHarness(t, { speakers: SPEAKER_STATUS, child: { diarization: undefined }, commit: { ai: { diarization: { speakerCount: 3 } } } });
   const { result } = await harness.runJob();

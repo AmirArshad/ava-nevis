@@ -72,6 +72,34 @@ def test_empty_result_has_explicit_markdown(tmp_path):
     assert 'No speech transcribed.' in output.read_text()
 
 
+@pytest.mark.parametrize('adapter_id', ['parakeet-mlx-metal-v1', 'parakeet-onnx-cpu-v1'])
+@pytest.mark.parametrize('recorded_at, dated', [
+    ('2026-07-09T23:30:05.123456', '2026-07-09 23:30:05'), ('', None), ('unknown', None),
+])
+def test_the_date_line_is_the_date_of_the_recording(tmp_path, monkeypatch, capsys, adapter_id, recorded_at, dated):
+    from datetime import datetime
+
+    from backend.transcription import parakeet_transcriber
+    monkeypatch.setattr(ParakeetTranscriber, 'load_model', lambda self: setattr(self, 'adapter', FakeAdapter()))
+    monkeypatch.setattr(ParakeetTranscriber, '_duration', lambda self, _: 1.0)
+    monkeypatch.setattr(ParakeetTranscriber, '_decode', lambda self, *args: b'\0' * 32000)
+    before = datetime.now().replace(microsecond=0)
+    lines = []
+    for attempt in ('first', 'retry'):
+        output = tmp_path / f'{attempt}.md'
+        assert parakeet_transcriber.main([
+            '--file', 'audio.opus', '--output', str(output), '--model-dir', 'unused', '--adapter-id', adapter_id,
+            '--artifact-revision', 'pin', '--runtime-lock-id', 'lock', '--ffmpeg', 'ffmpeg', f'--recorded-at={recorded_at}',
+        ]) == 0
+        lines += [line for line in output.read_text(encoding='utf-8').splitlines() if line.startswith('**Date:**')]
+    capsys.readouterr()
+    if dated:
+        assert lines == [f'**Date:** {dated}'] * 2
+    else:
+        # As before: the time of the transcription.
+        assert before <= datetime.strptime(lines[0], '**Date:** %Y-%m-%d %H:%M:%S') <= datetime.now()
+
+
 def test_guided_turns_retain_speakers_in_the_candidate(tmp_path):
     transcriber = ParakeetTranscriber(model_dir='unused', adapter_id='parakeet-mlx-metal-v1', ffmpeg='ffmpeg')
     transcriber.adapter = FakeAdapter()

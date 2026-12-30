@@ -27,7 +27,7 @@ from .captions import (
     write_captions_sidecar_atomic,
     write_text_atomic,
 )
-from .formatting import build_transcript_markdown
+from .formatting import build_transcript_markdown, read_recorded_at
 from .qwen3_asr_chunking import (
     AudioChunk,
     AudioChunkPlan,
@@ -1002,6 +1002,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         language: Optional[str] = None,
         context_terms: Optional[str] = None,
         progress_callback: Optional[Callable[[int, int, int], None]] = None,
+        recorded_at: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Transcribe ``audio_path`` into standard AvaNevis segments, Markdown, and captions."""
         if not self._loaded:
@@ -1108,6 +1109,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                 segments=all_segments,
                 engine_label=engine_label,
                 include_speakers=False,
+                dated_at=read_recorded_at(recorded_at),
             )
             if not all_segments:
                 markdown += "\nNo speech transcribed.\n"

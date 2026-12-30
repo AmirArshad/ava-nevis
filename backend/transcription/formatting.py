@@ -18,6 +18,16 @@ def format_timestamp(seconds: Any) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
+def read_recorded_at(value: Any) -> Optional[datetime]:
+    """The date the library has for a recording, as local time. None when it has none or it cannot be read."""
+    try:
+        recorded_at = datetime.fromisoformat(value)
+        # The library stores local time without a zone. A date with one is shown there in local time too.
+        return recorded_at.astimezone().replace(tzinfo=None) if recorded_at.tzinfo else recorded_at
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
 def build_transcript_markdown(
     *,
     audio_path: str,

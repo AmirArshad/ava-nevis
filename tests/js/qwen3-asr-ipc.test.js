@@ -756,6 +756,7 @@ async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
   meetingRecord = {
     id: 'meeting-qwen-1',
     title: 'Farsi Sync',
+    date: '2026-07-09T23:30:05.123456',
     audioPath: audioFile,
     transcriptPath: transcriptFile,
     duration: 12.5,
@@ -793,6 +794,7 @@ async function runQueuedQwen(t, outcome, modelId = 'qwen3-asr-0.6b') {
   assert.equal(cli[cli.indexOf('--model-id') + 1], modelId);
   assert.equal(cli[cli.indexOf('--language') + 1], 'fa');
   assert.equal(cli.includes('--context-terms=AvaNevis CrispASR'), true);
+  assert.equal(cli.includes('--recorded-at=2026-07-09T23:30:05.123456'), true);
   const jobTempRoot = cli[cli.indexOf('--temp-root') + 1];
   const resolvedRoot = await fs.promises.realpath(h.root);
   const expectedTempPrefix = path.join(resolvedRoot, 'temp', 'qwen3-asr', 'avanevis-qwen3-asr-');

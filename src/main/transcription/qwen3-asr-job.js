@@ -157,6 +157,7 @@ function createQwen3AsrJob(context) {
     candidatePath,
     captionsCandidatePath,
     title = '',
+    recordedAt = '',
     request,
     runtimeBin,
     modelPath,
@@ -207,6 +208,9 @@ function createQwen3AsrJob(context) {
     }
     if (title) {
       cliArgs.push(`--title=${String(title)}`);
+    }
+    if (recordedAt) {
+      cliArgs.push(`--recorded-at=${recordedAt}`);
     }
     const args = getBackendModuleArgs('transcription.qwen3_asr_bootstrap', cliArgs);
     try {
@@ -377,6 +381,7 @@ function createQwen3AsrJob(context) {
       candidatePath: qwen3AsrJobState.candidatePath,
       captionsCandidatePath: qwen3AsrJobState.captionsCandidatePath,
       title: meeting.title || '',
+      recordedAt: typeof meeting.date === 'string' ? meeting.date : '',
       request: jobRequest,
       runtimeBin,
       modelPath,
