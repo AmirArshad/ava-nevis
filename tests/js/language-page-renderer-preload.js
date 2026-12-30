@@ -21,7 +21,8 @@ const api = {
   removeTranscriptionEngine: async (options) => { removed.push(options.modelId || options.engine); return { ok: true }; },
   getActiveDownloadsState: async () => ({ items: [] }),
   listMeetings: async () => [],
-  getAudioDevices: async () => ({ inputs: [], loopbacks: [] }),
+  // Without a microphone the app asks on macOS for permission, in a dialog that nobody can answer in a hidden window.
+  getAudioDevices: async () => ({ inputs: [{ id: 'mic-1', name: 'Test microphone' }], loopbacks: [] }),
 };
 window.electronAPI = new Proxy(api, {
   get(target, key) {
