@@ -10,6 +10,7 @@ const {
   formatMemoryBytes,
   formatDate,
   formatDayMonthYear,
+  formatDayMonthYearAndTime,
   formatRecordingDay,
   formatElapsedDuration,
   formatRecordingLength,
@@ -189,4 +190,9 @@ test('formatRecordingDay says today, yesterday or the day, with the year only fo
   assert.equal(formatRecordingDay(new Date(2025, 11, 14, 10, 15), now), '14 Dec 2025 · 10:15');
   assert.equal(formatRecordingDay(new Date(2026, 11, 14, 10, 15), new Date(2026, 11, 26)), '14 Dec · 10:15');
   for (const bad of ['', undefined, 'not a date']) assert.equal(formatRecordingDay(bad, now), '');
+});
+
+test('formatDayMonthYearAndTime writes the day first, then the time of day, and nothing for no date', () => {
+  assert.equal(formatDayMonthYearAndTime(new Date(2026, 11, 29, 10, 0).toISOString()), '29 Dec 2026, 10:00');
+  for (const value of [undefined, '', 'not a date']) assert.equal(formatDayMonthYearAndTime(value), '');
 });

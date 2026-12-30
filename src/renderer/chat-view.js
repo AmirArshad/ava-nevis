@@ -898,7 +898,7 @@ function appendChatSources(wrap, msg, notice, openSources) {
         origin.appendChild(speaker);
       }
       if (citation.meetingDate) {
-        origin.appendChild(document.createTextNode(`${citation.speaker ? ' · ' : ''}${formatDate(citation.meetingDate)}`));
+        origin.appendChild(document.createTextNode(`${citation.speaker ? ' · ' : ''}${window.formatters.formatDayMonthYearAndTime(citation.meetingDate)}`));
       }
       if (origin.firstChild) metaSpan.appendChild(origin);
       head.appendChild(metaSpan);

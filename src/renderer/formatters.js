@@ -57,6 +57,11 @@
     return Number.isNaN(date.getTime()) ? '' : formatDayFirst(date, DAY_AND_YEAR);
   }
 
+  /** "29 Dec 2026, 10:00". Empty for a date that cannot be read. */
+  function formatDayMonthYearAndTime(dateString) {
+    return [formatDayMonthYear(dateString), formatRecordingTime(dateString)].filter(Boolean).join(', ');
+  }
+
   /**
    * A stored length is minutes and seconds, and its minutes grow past 59: "62:03" becomes "1:02:03". The library
    * stores 0:00 for a length it could not find out. No recording is that short, so this gives nothing for it.
@@ -269,6 +274,7 @@
     formatMemoryBytes,
     formatDate,
     formatDayMonthYear,
+    formatDayMonthYearAndTime,
     formatElapsedDuration,
     formatEnglishDate,
     formatRecordingDate,

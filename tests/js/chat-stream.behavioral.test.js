@@ -232,7 +232,8 @@ test('the sources drawer lists each citation with its time, tag, speaker and exc
   const chips = all('chat-source-tag-chip');
   assert.deepEqual(chips.map((chip) => [chip.dataset.tag, chip.textContent]), [['lecture', 'Lecture / Study'], [undefined, 'custom']]);
   const head = all('chat-source-item-head')[0];
-  assert.ok(head.textContent.endsWith(`Ana · ${run('formatDate')(citations[0].meetingDate)}`), head.textContent);
+  // The day comes first, as on the page of a recording.
+  assert.match(head.textContent, /Ana · 4 Mar 2026, \d\d:00$/);
   assert.deepEqual(text('chat-source-excerpt'), ['We ship.', '', '', '']);
   calls.length = 0;
   pills[0].click();
