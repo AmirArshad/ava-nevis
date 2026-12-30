@@ -277,7 +277,7 @@
 .modal-actions .btn {
   max-width: 100%;
   min-height: 36px;
-  padding: 7px 14px;
+  padding: 6px 14px 8px;
   line-height: 1.25;
   white-space: normal;
   overflow-wrap: anywhere;

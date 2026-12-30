@@ -179,6 +179,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     'keepTranscriptFocus',
     'paintTranscriptPlace',
     'createTranscriptState',
+    'removeTranscriptState',
     'clearTranscriptPlace',
     'drawMeetingDetails',
     'drawUnreadableMeeting',

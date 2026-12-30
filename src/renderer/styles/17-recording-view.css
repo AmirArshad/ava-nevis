@@ -183,12 +183,14 @@
 
 /* The first tab and the menu stand at the edges that the title and the text have. */
 .history-detail-bar > .history-detail-tabs {
-  gap: 20px;
+  margin-inline-start: calc(-1 * var(--space-1));
+  gap: var(--space-3);
 }
 
 .history-detail-bar .history-detail-tab-btn {
   height: 32px;
-  padding: 0;
+  padding: 0 var(--space-1);
+  border-radius: 0;
   font-weight: 400;
 }
 

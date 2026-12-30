@@ -239,7 +239,6 @@ header.legacy-header { display: none; }
   font-size: 11px;
   font-weight: 500;
   color: var(--text-secondary);
-  padding-left: 2px;
 }
 
 /* ---- Custom select (minimal, monochrome chevron) ---- */

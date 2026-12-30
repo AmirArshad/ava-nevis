@@ -112,13 +112,15 @@ function openModelUpdateWindow(trigger = null) {
   const live = createLanguageElement('p', 'sr-only');
   live.id = 'model-update-live';
   live.setAttribute('role', 'status');
-  const footer = createLanguageElement('div', 'modal-actions');
+  const footer = createLanguageElement('div', 'model-update-buttons');
   footer.id = 'model-update-footer';
   const body = createLanguageElement('div', 'modal-body');
   body.id = 'model-update-body';
   const foot = createLanguageElement('div', 'model-update-total');
   foot.id = 'model-update-total';
-  content.append(header, live, body, foot, footer);
+  const actions = createLanguageElement('div', 'modal-actions');
+  actions.append(foot, footer);
+  content.append(header, live, body, actions);
   overlay.append(content);
   Object.assign(modelUpdateWindow, { overlay, trigger, signature: '', shortage: '', wasShown: true });
   document.body.append(overlay);

@@ -124,10 +124,33 @@
   border-right: 0;
 }
 
+/* Measure outside the card so its own height can change. Its two borders add 2px. */
+#record-tab {
+  container: record-page / inline-size;
+}
+
+@container record-page (max-width: 841px) {
+  .home-activity:not(:has(.has-open-recording)) {
+    flex: 0 1 auto;
+  }
+
+  @media (max-height: 640px) {
+    .home-activity:not(:has(.has-open-recording)) {
+      flex: none;
+      max-height: 200px;
+    }
+  }
+}
+
 /* Too narrow for both: the list fills the page, and an open recording stands in its place. */
 @container home-activity (max-width: 839px) {
   .home-recent {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-recent:not(.has-open-recording),
+  .home-list .activity-list {
+    flex-basis: auto;
   }
 
   .home-list {

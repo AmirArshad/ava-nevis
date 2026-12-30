@@ -153,10 +153,6 @@
   font-size: 13px;
 }
 
-.retranscribe-window #retranscribe-close {
-  margin-right: auto;
-}
-
 .retranscribe-window .btn[aria-disabled="true"] {
   opacity: 0.55;
   cursor: default;
@@ -200,49 +196,23 @@
   margin: 0;
 }
 
-/* No room beside the text: the buttons stand in one line under it. */
-@container home-activity (max-width: 1100px) {
+/* Wrap only the actions that are present, in keyboard order. */
+@container history-detail (max-width: 839px) {
   .transcript-retry.is-kept {
-    grid-template-columns: auto auto minmax(0, 1fr);
+    display: flex;
+    flex-flow: row wrap;
+    justify-content: flex-start;
+    row-gap: var(--space-2);
   }
 
-  .is-kept :is(.transcript-state-title, .placeholder, #retry-engine-note) {
-    grid-column: 1 / -1;
+  .is-kept :is(.transcript-state-title, .placeholder, .error-details-text) {
+    flex: 0 0 100%;
+    min-width: 0;
   }
 
-  .is-kept .error-details-actions {
-    grid-area: 5 / 1;
-  }
-
-  .is-kept > #retry-transcription-btn {
-    grid-area: 5 / 2;
-  }
-
-  .is-kept > #retranscribe-other-btn {
-    grid-area: 5 / 3;
-    justify-self: start;
-  }
-}
-
-@media (max-width: 1000px) {
-  .transcript-retry.is-kept {
-    grid-template-columns: auto auto minmax(0, 1fr);
-  }
-
-  .is-kept :is(.transcript-state-title, .placeholder, #retry-engine-note) {
-    grid-column: 1 / -1;
-  }
-
-  .is-kept .error-details-actions {
-    grid-area: 5 / 1;
-  }
-
-  .is-kept > #retry-transcription-btn {
-    grid-area: 5 / 2;
-  }
-
-  .is-kept > #retranscribe-other-btn {
-    grid-area: 5 / 3;
-    justify-self: start;
+  .is-kept > .btn {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
