@@ -86,6 +86,7 @@
         "releaseType": "release"
       }
     ],
+    "beforePack": "scripts/update-notes.js",
     "afterPack": "build/after-pack.js",
     "win": {
       "target": [

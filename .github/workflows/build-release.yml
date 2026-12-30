@@ -60,6 +60,10 @@ jobs:
             exit 1
           fi
 
+      - name: Check the notes that the app will show
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/update-notes.js
+
       - name: Install Node dependencies
         run: npm ci
 
@@ -177,6 +181,11 @@ jobs:
           # The owner's Mac keeps npm's downloads itself. A copy at GitHub would only cost time.
           cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
 
+      # Only a release stops here. A branch can be built before the notes of its version are written.
+      - name: Check the notes that the app will show
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/update-notes.js
+
       - name: Install Node dependencies
         run: npm ci
 
@@ -290,6 +299,10 @@ jobs:
         if: matrix.os == 'Linux'
         run: ${{ matrix.build-script }}
         timeout-minutes: 75
+
+      - name: Check that the update file carries the notes
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/update-notes.js --built dist
 
       # Beside the checks below, which only read these files. GitHub cannot rename an artifact, so the name says
       # that the files count only when this job has passed. publish-release runs only then.
@@ -603,6 +616,8 @@ jobs:
           EOF
           fi
 
+          # A heading of its own: without it this would belong to the last part of the notes, which the app shows.
+          printf '## Third-party software\n' >> release-notes.md
           cat docs/development/RELEASE_FFMPEG_NOTICE.md >> release-notes.md
 
       - name: Create or update GitHub Release
