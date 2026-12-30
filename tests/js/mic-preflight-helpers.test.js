@@ -109,7 +109,7 @@ test('resolveMicPreflightTarget resolves system default numeric ID 0, strips suf
     { kind: 'audiooutput', deviceId: 'browser-out-1', label: 'Speakers' },
   ];
 
-  // OS numeric default ID "0" with isSystemDefault=true resolves cleanly as DEFAULT, never FALLBACK.
+  // OS numeric default ID "0" with isSystemDefault=true resolves cleanly as DEFAULT.
   const defaultRes = resolveMicPreflightTarget({
     selectedMicId: '0',
     selectedMicLabel: 'MacBook Pro Microphone',
@@ -130,24 +130,24 @@ test('resolveMicPreflightTarget resolves system default numeric ID 0, strips suf
   });
   assert.equal(specificRes.match, MIC_PREFLIGHT_MATCH.LABEL);
   assert.deepEqual(specificRes.constraints, {
-    audio: { deviceId: { ideal: '4c1b7e9a2d5f8a3c' }, ...RAW_DSP_OFF },
+    audio: { deviceId: { exact: '4c1b7e9a2d5f8a3c' }, ...RAW_DSP_OFF },
   });
 
-  // Exact browser deviceId match uses ideal (never exact) + DSP off.
+  // A browser deviceId is asked for with `exact`: Chromium may open the default for an `ideal` one.
   assert.deepEqual(
     buildMicPreflightConstraints({ selectedMicId: '4c1b7e9a2d5f8a3c', browserAudioInputs: chromiumMacInputs }),
-    { audio: { deviceId: { ideal: '4c1b7e9a2d5f8a3c' }, ...RAW_DSP_OFF } },
+    { audio: { deviceId: { exact: '4c1b7e9a2d5f8a3c' }, ...RAW_DSP_OFF } },
   );
 
-  // Unknown Linux PulseAudio ID with no matching label falls back honestly with DSP off.
+  // Unknown Linux PulseAudio ID with no matching label opens nothing.
   const unknownRes = resolveMicPreflightTarget({
     selectedMicId: 'pulse-source:alsa_input.pci-0000_00_1f.3.analog-stereo',
     selectedMicLabel: 'Unknown Virtual Sink',
     isSystemDefault: false,
     browserAudioInputs: chromiumMacInputs,
   });
-  assert.equal(unknownRes.match, MIC_PREFLIGHT_MATCH.FALLBACK);
-  assert.deepEqual(unknownRes.constraints, { audio: { ...RAW_DSP_OFF } });
+  assert.equal(unknownRes.match, MIC_PREFLIGHT_MATCH.MISSING);
+  assert.equal(unknownRes.constraints, null);
 });
 
 test('createMicPreflightController blocks desktop-only and empty selection without calling getUserMedia', async () => {
@@ -357,48 +357,9 @@ test('createMicPreflightController re-enumerates after blank pre-permission labe
   assert.equal(enumCalls, 2);
   assert.equal(gumCalls.length, 2);
   assert.equal(tempTrackStopped, 1, 'temporary stream released before reopening matched device');
-  assert.equal(gumCalls[1].audio.deviceId.ideal, 'id-shure');
+  assert.equal(gumCalls[1].audio.deviceId.exact, 'id-shure');
   assert.equal(controller.getState().deviceMatch, MIC_PREFLIGHT_MATCH.LABEL);
   assert.equal(controller.getState().message, 'Listening · Shure MV7');
-});
-
-test('createMicPreflightController reports honest amber fallback copy when selection cannot be matched', async () => {
-  let scheduled = null;
-  let t = 0;
-  const controller = createMicPreflightController({
-    getUserMedia: async () => ({
-      getAudioTracks: () => [{ label: 'Default - MacBook Pro Microphone (Built-in)' }],
-      getTracks: () => [{ stop() {} }],
-    }),
-    enumerateDevices: async () => [{ kind: 'audioinput', deviceId: 'b1', label: 'MacBook Pro Microphone (Built-in)' }],
-    createAudioContext: () => ({
-      state: 'running',
-      createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
-      createAnalyser: () => ({ fftSize: 16, disconnect() {}, getFloatTimeDomainData: (buf) => buf.fill(0.25) }),
-      close: () => Promise.resolve(),
-    }),
-    setTimer: (fn) => { scheduled = fn; return 1; },
-    clearTimer: () => { scheduled = null; },
-    now: () => t,
-  });
-
-  await controller.start({
-    captureMode: 'mic-only',
-    selectedMicId: 'pulse-source:alsa_input.usb-Shure',
-    selectedMicLabel: 'Shure MV7',
-    isSystemDefault: false,
-  });
-  assert.equal(controller.getState().deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
-  assert.equal(controller.getState().message, 'Using system default · MacBook Pro Microphone');
-
-  t = 320; scheduled();
-  t = 400; scheduled();
-  t = 480; scheduled();
-  const snap = controller.getState();
-  assert.equal(snap.state, MIC_PREFLIGHT_STATES.DETECTED);
-  assert.equal(snap.deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
-  assert.equal(snap.message, 'Sound detected · Default mic');
-  assert.equal(snap.detailMessage, 'Couldn’t verify the selected mic. Testing MacBook Pro Microphone instead.');
 });
 
 test('createMicPreflightController stops late-resolving getUserMedia streams and awaits AudioContext.close()', async () => {
@@ -413,8 +374,7 @@ test('createMicPreflightController stops late-resolving getUserMedia streams and
   });
 
   const startPromise = controller.start({ captureMode: 'mic-only', selectedMicId: '0', isSystemDefault: true });
-  await Promise.resolve();
-  await Promise.resolve();
+  await new Promise((resolve) => { setImmediate(resolve); });
   assert.equal(controller.getState().state, MIC_PREFLIGHT_STATES.REQUESTING);
 
   await controller.stop();
@@ -428,7 +388,7 @@ test('createMicPreflightController stops late-resolving getUserMedia streams and
   assert.equal(audioContextCreated, false);
 });
 
-test('renderMicPreflightState keeps 18px reserved status line, uses scaleX, marks fallback amber, and disables empty mic selection', () => {
+test('renderMicPreflightState keeps 18px reserved status line, uses scaleX, and disables empty mic selection', () => {
   const appSource = readAppSource();
   const start = appSource.indexOf('let micPreflightController = null;');
   const end = appSource.indexOf('function setupMicPreflightControls()', start);
@@ -494,13 +454,6 @@ test('renderMicPreflightState keeps 18px reserved status line, uses scaleX, mark
   assert.equal(btn.textContent, 'Stop test');
   assert.equal(btn.attrs['aria-pressed'], 'true');
   assert.equal(meterFill.style.transform, 'scaleX(0.7000)');
-  assert.equal(statusEl.dataset.fallback, undefined);
-
-  // Fallback detection sets data-fallback="true" so amber styling wins over green detected.
-  ctx.renderMicPreflightState({ state: 'detected', active: true, level: 0.2, meterRatio: 0.85, deviceMatch: 'fallback', testedDeviceName: 'MacBook Pro Microphone', message: 'Sound detected · Default mic', detailMessage: 'Couldn’t verify the selected mic. Testing MacBook Pro Microphone instead.' });
-  assert.equal(statusEl.dataset.state, 'detected');
-  assert.equal(statusEl.dataset.fallback, 'true');
-  assert.equal(btn.textContent, 'Stop test');
 
   // Empty selection disables Test mic with explanatory title.
   micSelectEl.value = '';
@@ -542,7 +495,7 @@ test('stale AudioContext.resume() settlement does not tear down a newer live mic
       return {
         getTracks: () => [{
           kind: 'audio',
-          label: `Mic ${myRun}`,
+          label: 'Built-in Mic',
           readyState: 'live',
           stop() { if (myRun === 1) stream1Stopped += 1; else stream2Stopped += 1; },
         }],
@@ -768,7 +721,7 @@ test('the mic test follows the shown microphone when the system has another defa
   const nowDefault = (label) => ({ kind: 'audioinput', deviceId: 'default', label });
   assert.deepEqual(target([nowDefault('Default - USB Mic'), usb]), ['default', 'default']);
   assert.deepEqual(target([nowDefault('Default - Webcam'), usb]), ['label', 'usb-1']);
-  assert.deepEqual(target([nowDefault('Default - Webcam')]), ['fallback', null], 'another one is not called the default');
+  assert.deepEqual(target([nowDefault('Default - Webcam')]), ['missing', null], 'another one is not called the default');
 });
 
 test('Test mic opens the shown default by its name, or says that it could not', async () => {
@@ -783,10 +736,12 @@ test('Test mic opens the shown default by its name, or says that it could not', 
     ['another default', 'USB Mic', [...CAM_IS_DEFAULT, USB], null, ['usb-1'], 'label'],
     ['another default, named after permission', 'USB Mic', BLANK, [...CAM_IS_DEFAULT, USB], ['default', 'usb-1'], 'label'],
     ['another default with a longer name', 'USB Mic', BLANK, [input('default', 'Default - USB Mic Pro'), input('pro-1', 'USB Mic Pro'), USB], ['default', 'usb-1'], 'label'],
-    ['two with that name', 'USB Mic', [...CAM_IS_DEFAULT, USB, input('usb-2', 'USB Mic')], null, [null], 'fallback'],
-    ['two with that name, named after permission', 'USB Mic', BLANK, [...CAM_IS_DEFAULT, USB, input('usb-2', 'USB Mic')], ['default'], 'fallback'],
-    ['two with that name beside a longer default', 'USB Mic', BLANK, [input('default', 'Default - USB Mic Pro'), USB, input('usb-2', 'USB Mic')], ['default'], 'fallback'],
-    ['only the opened microphone tells', 'USB Mic', BLANK, BLANK, ['default'], 'fallback'],
+    ['two with that name', 'USB Mic', [...CAM_IS_DEFAULT, USB, input('usb-2', 'USB Mic')], null, [], 'several'],
+    ['two with that name, named after permission', 'USB Mic', BLANK, [...CAM_IS_DEFAULT, USB, input('usb-2', 'USB Mic')], ['default'], 'several'],
+    ['two with that name beside a longer default', 'USB Mic', BLANK, [input('default', 'Default - USB Mic Pro'), USB, input('usb-2', 'USB Mic')], ['default'], 'several'],
+    ['only the opened microphone tells', 'USB Mic', BLANK, BLANK, ['default'], 'unopened'],
+    ['it is gone', 'USB Mic', CAM_IS_DEFAULT, null, [], 'missing'],
+    ['it is gone, named after permission', 'USB Mic', BLANK, CAM_IS_DEFAULT, ['default'], 'missing'],
     ['no name at all', '', BLANK, CAM_IS_DEFAULT, ['default'], 'default'],
   ]) {
     const asked = [];
@@ -796,7 +751,7 @@ test('Test mic opens the shown default by its name, or says that it could not', 
     const controller = createMicPreflightController({
       enumerateDevices: async () => { lists += 1; return lists === 1 ? before : known; },
       getUserMedia: async ({ audio }) => {
-        const wanted = audio.deviceId?.ideal ?? null;
+        const wanted = audio.deviceId?.exact ?? audio.deviceId?.ideal ?? null;
         asked.push(wanted);
         const label = known.find(({ deviceId }) => deviceId === (wanted || 'default'))?.label || CAM.label;
         return { getAudioTracks: () => [{ label, getSettings: () => ({ deviceId: wanted || 'default' }) }], getTracks: () => [{ stop() { stopped += 1; } }] };
@@ -809,8 +764,10 @@ test('Test mic opens the shown default by its name, or says that it could not', 
       setTimer: () => 1, clearTimer() {},
     });
     await controller.start({ captureMode: 'mic-only', selectedMicId: '0', selectedMicLabel: name, isSystemDefault: true });
-    assert.deepEqual([asked, controller.getState().deviceMatch, stopped], [opened, match, opened.length - 1], title);
-    if (match === 'fallback') assert.match(controller.getState().detailMessage, /^Couldn’t verify the selected mic\. Testing (Webcam|USB Mic Pro) instead/, title);
+    const { deviceMatch, error, message, active } = controller.getState();
+    // Whatever was opened only to learn the names is closed again.
+    assert.deepEqual([asked, deviceMatch ?? error.problem, stopped], [opened, match, active ? opened.length - 1 : opened.length], title);
+    if (error) assert.match(message, /^(Not found|Several with this name|Couldn’t open) · USB Mic$/, title);
     await controller.stop();
   }
 });
@@ -823,14 +780,16 @@ test('a part of a name that fits several microphones chooses none of them', () =
   const one = target(['USB Audio Front', 'Built-in']);
   assert.deepEqual([one.match, one.matchedDeviceId], [MIC_PREFLIGHT_MATCH.LABEL, 'd0']);
   const two = target(['USB Audio Front', 'USB Audio Rear']);
-  assert.deepEqual([two.match, two.matchedDeviceId], [MIC_PREFLIGHT_MATCH.FALLBACK, null]);
+  assert.deepEqual([two.match, two.matchedDeviceId], [MIC_PREFLIGHT_MATCH.MISSING, null]);
 });
 
-test('a microphone that is not allowed is told as that, and another error as a general one', async () => {
+test('a microphone that is not allowed is told as that, and another error with the name of the microphone', async () => {
   for (const [name, message] of [
     ['NotAllowedError', 'Microphone blocked · Allow access in system settings'],
     ['PermissionDeniedError', 'Microphone blocked · Allow access in system settings'],
-    ['NotReadableError', 'Microphone unavailable · Try again'],
+    ['NotReadableError', 'Couldn’t open · USB Mic'],
+    ['NotFoundError', 'Not found · USB Mic'],
+    ['OverconstrainedError', 'Not found · USB Mic'],
   ]) {
     const controller = createMicPreflightController({
       enumerateDevices: async () => [], createAudioContext: () => ({}), setTimer: () => 1, clearTimer() {},

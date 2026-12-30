@@ -178,20 +178,44 @@
   // - 'device': same browser deviceId as the selection
   // - 'label': unambiguous label match
   // - 'default': the selection itself is the system default
-  // - 'fallback': a specific mic was selected but could not be mapped, so the
-  //   system default microphone is tested instead
+  // - 'missing': the browser does not list it
+  // - 'several': more than one microphone has that name
+  // - 'unlisted': the browser shows no names yet, so nothing can be said
   const MIC_PREFLIGHT_MATCH = Object.freeze({
     DEVICE: 'device',
     LABEL: 'label',
     DEFAULT: 'default',
-    FALLBACK: 'fallback',
+    MISSING: 'missing',
+    SEVERAL: 'several',
+    UNLISTED: 'unlisted',
   });
+
+  /** Why a microphone was not tested: the short line, and the whole sentence. Nothing else is tested in its place. */
+  const MIC_PROBLEMS = Object.freeze({
+    [MIC_PREFLIGHT_MATCH.MISSING]: (mic) => [`Not found · ${mic}`, `${mic} was not found. Connect it or choose another microphone.`],
+    [MIC_PREFLIGHT_MATCH.SEVERAL]: (mic) => [`Several with this name · ${mic}`, `Several microphones are named ${mic}, so the test can’t tell which one you chose.`],
+    unopened: (mic) => [`Couldn’t open · ${mic}`, `${mic} could not be opened. Try again or choose another microphone.`],
+  });
+
+  /** An error about the chosen microphone, which the message names. */
+  function micProblem(problem, cause) {
+    return Object.assign(new Error(`Microphone test: ${problem}.`, { cause }), { problem });
+  }
+
+  /** What a refused `getUserMedia` says about the chosen microphone. A refused permission keeps its own message. */
+  function describeOpenError(error) {
+    const name = String(error?.name || '');
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') return error;
+    const isGone = name === 'OverconstrainedError' || name === 'NotFoundError';
+    return micProblem(isGone ? MIC_PREFLIGHT_MATCH.MISSING : 'unopened', error);
+  }
 
   function buildAudioConstraints(deviceId = null) {
     if (deviceId) {
       return {
         audio: {
-          deviceId: { ideal: deviceId },
+          // Chromium opens the default for an `ideal` one, also when it has the asked one.
+          deviceId: { [isSyntheticBrowserDeviceId(deviceId) ? 'ideal' : 'exact']: deviceId },
           ...RAW_AUDIO_CONSTRAINTS,
         },
       };
@@ -240,6 +264,8 @@
       };
     }
 
+    const withoutTarget = (match) => ({ constraints: null, match, matchedDeviceId: null });
+
     // Exclude synthetic 'default' and 'communications' candidates for specific devices.
     const realInputs = inputs.filter((device) => !isSyntheticBrowserDeviceId(device.deviceId));
 
@@ -252,6 +278,11 @@
         match: MIC_PREFLIGHT_MATCH.DEVICE,
         matchedDeviceId: exactIdMatch.deviceId,
       };
+    }
+
+    if (!inputs.some((device) => normalizeDeviceLabel(device.label))) {
+      // Any microphone will do to ask for the permission, which brings the names.
+      return { constraints: buildAudioConstraints(), match: MIC_PREFLIGHT_MATCH.UNLISTED, matchedDeviceId: null };
     }
 
     const rawNormalizedLabel = normalizeDeviceLabel(selectedMicLabel);
@@ -279,8 +310,10 @@
         };
       }
 
+      if (exactRawMatches.length > 1 || exactStrippedMatches.length > 1) return withoutTarget(MIC_PREFLIGHT_MATCH.SEVERAL);
+
       // A partial label match is only trusted when exactly one real browser input fits.
-      if (exactRawMatches.length === 0 && exactStrippedMatches.length === 0 && strippedLabel) {
+      if (strippedLabel) {
         const partialLabelMatches = realInputs.filter((device) => {
           const candidate = normalizeDeviceLabelForComparison(device.label);
           return candidate && (candidate.includes(strippedLabel) || strippedLabel.includes(candidate));
@@ -295,23 +328,24 @@
       }
     }
 
-    return {
-      constraints: buildAudioConstraints(),
-      match: MIC_PREFLIGHT_MATCH.FALLBACK,
-      matchedDeviceId: null,
-    };
+    return withoutTarget(MIC_PREFLIGHT_MATCH.MISSING);
   }
 
   function buildMicPreflightConstraints(options = {}) {
     return resolveMicPreflightTarget(options).constraints;
   }
 
-  function formatMicPreflightError(error) {
-    const name = String((error && error.name) || '').trim();
-    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-      return PREFLIGHT_MESSAGES.permissionDenied;
+  function formatMicPreflightError(error, micName) {
+    const describe = MIC_PROBLEMS[error?.problem];
+    if (describe && micName) {
+      const [message, detailMessage] = describe(cleanMicDisplayName(micName));
+      return { message, detailMessage };
     }
-    return PREFLIGHT_MESSAGES.error;
+    const name = String((error && error.name) || '').trim();
+    const message = name === 'NotAllowedError' || name === 'PermissionDeniedError'
+      ? PREFLIGHT_MESSAGES.permissionDenied
+      : PREFLIGHT_MESSAGES.error;
+    return { message, detailMessage: message };
   }
 
   function formatMicPreflightFeedback({
@@ -322,7 +356,6 @@
     error = null,
   } = {}) {
     const mic = cleanMicDisplayName(testedDeviceName, 'Default mic');
-    const isFallback = deviceMatch === MIC_PREFLIGHT_MATCH.FALLBACK;
     const isDefault = deviceMatch === MIC_PREFLIGHT_MATCH.DEFAULT;
 
     if (!state || state === MIC_PREFLIGHT_STATES.IDLE) {
@@ -335,16 +368,9 @@
       };
     }
     if (state === MIC_PREFLIGHT_STATES.ERROR) {
-      const msg = formatMicPreflightError(error);
-      return { message: msg, detailMessage: msg };
+      return formatMicPreflightError(error, testedDeviceName);
     }
     if (state === MIC_PREFLIGHT_STATES.DETECTED) {
-      if (isFallback) {
-        return {
-          message: 'Sound detected · Default mic',
-          detailMessage: `Couldn’t verify the selected mic. Testing ${mic} instead.`,
-        };
-      }
       return {
         message: `Sound detected · ${mic}`,
         detailMessage: isDefault ? `System default · ${mic}` : `Sound detected · ${mic}`,
@@ -352,18 +378,10 @@
     }
     if (state === MIC_PREFLIGHT_STATES.SILENT) {
       const base = active ? PREFLIGHT_MESSAGES.silent : PREFLIGHT_MESSAGES.silentFinished;
-      const detail = isFallback
-        ? `Couldn’t verify the selected mic. Testing ${mic} instead. ${base}`
-        : (isDefault ? `System default · ${mic} · ${base}` : `${base} · ${mic}`);
+      const detail = isDefault ? `System default · ${mic} · ${base}` : `${base} · ${mic}`;
       return { message: base, detailMessage: detail };
     }
     // LISTENING
-    if (isFallback) {
-      return {
-        message: `Using system default · ${mic}`,
-        detailMessage: `Couldn’t verify the selected mic. Testing ${mic} instead.`,
-      };
-    }
     return {
       message: `Listening · ${mic}`,
       detailMessage: isDefault ? `System default · ${mic}` : `Listening · ${mic}`,
@@ -409,11 +427,11 @@
   function doesTrackMatchSelection(track, selectedMicLabel, matchedDeviceId = null) {
     if (!track) return true;
     const settings = typeof track.getSettings === 'function' ? track.getSettings() : null;
-    if (matchedDeviceId && settings && settings.deviceId && settings.deviceId === matchedDeviceId) {
-      return true;
+    if (matchedDeviceId && settings && settings.deviceId) {
+      return settings.deviceId === matchedDeviceId;
     }
     const trackLabel = String(track.label || '').trim();
-    if (!trackLabel) return true;
+    if (!trackLabel || !selectedMicLabel) return true;
     const targetNorm = normalizeDeviceLabelForComparison(selectedMicLabel);
     const trackNorm = normalizeDeviceLabelForComparison(trackLabel);
     if (!targetNorm || !trackNorm) return true;
@@ -753,26 +771,32 @@
       return { currentRunId, priorTeardown };
     }
 
-    /** Which microphone really opened, and the name to show for it. */
-    function describeOpenedTrack({
-      stream, isSpecificDevice, currentMatch, currentMatchedDeviceId, selectedMicLabel, browserAudioInputs,
-    }) {
-      const openedTrack = getStreamAudioTrack(stream);
-      // The browser calls it "default" whichever it is, so here only the names tell.
-      if (currentMatch === MIC_PREFLIGHT_MATCH.DEFAULT && selectedMicLabel && !doesTrackMatchSelection(openedTrack, selectedMicLabel)) {
-        currentMatch = MIC_PREFLIGHT_MATCH.FALLBACK;
-      }
-      if (isSpecificDevice && (currentMatch === MIC_PREFLIGHT_MATCH.DEVICE || currentMatch === MIC_PREFLIGHT_MATCH.LABEL)) {
-        if (openedTrack && !doesTrackMatchSelection(openedTrack, selectedMicLabel, currentMatchedDeviceId)) {
-          currentMatch = MIC_PREFLIGHT_MATCH.FALLBACK;
-        }
-      }
+    /** Ends a test that could not begin. */
+    function failStart(err, selectedMicLabel) {
+      const feedback = formatMicPreflightFeedback({
+        state: MIC_PREFLIGHT_STATES.ERROR, error: err, testedDeviceName: selectedMicLabel,
+      });
+      emit({
+        state: MIC_PREFLIGHT_STATES.ERROR,
+        active: false,
+        level: 0,
+        meterRatio: 0,
+        message: feedback.message,
+        detailMessage: feedback.detailMessage,
+        error: err,
+      });
+      return { started: false, reason: 'error', error: err };
+    }
 
-      const fallbackDisplaySource = currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK
-        ? (browserAudioInputs.find((d) => d && d.deviceId === 'default' && d.label)?.label || 'Default mic')
-        : (selectedMicLabel || 'Default mic');
-      const nextTestedDeviceName = cleanMicDisplayName(openedTrack?.label, fallbackDisplaySource);
-      return { openedTrack, openedMatch: currentMatch, nextTestedDeviceName };
+    /** The audio inputs that the browser lists now, or none when it cannot tell. */
+    async function listInputs() {
+      if (typeof enumerateDevices !== 'function') return [];
+      try {
+        const devices = await enumerateDevices();
+        return Array.isArray(devices) ? devices : [];
+      } catch (_err) {
+        return [];
+      }
     }
 
     /** Publish the opened stream and graph as the running test and schedule the first sample. */
@@ -863,34 +887,15 @@
         return { started: false, reason: 'cancelled' };
       }
 
-      let browserAudioInputs = [];
-      if (typeof enumerateDevices === 'function') {
-        try {
-          const devices = await enumerateDevices();
-          if (Array.isArray(devices)) {
-            browserAudioInputs = devices;
-          }
-        } catch (_err) {
-          browserAudioInputs = [];
-        }
-      }
-
+      const selection = { selectedMicId: trimmedSelectedId, selectedMicLabel, isSystemDefault: Boolean(isSystemDefault) };
+      const browserAudioInputs = await listInputs();
       if (currentRunId !== runId) {
         return { started: false, reason: 'cancelled' };
       }
+      const hadNames = browserAudioInputs.some((d) => d && (!d.kind || d.kind === 'audioinput') && String(d.label || '').trim());
 
-      const audioInputsOnly = browserAudioInputs.filter((d) => d && (!d.kind || d.kind === 'audioinput'));
-      const hadBlankLabels = audioInputsOnly.length === 0
-        || audioInputsOnly.every((d) => !String(d.label || '').trim());
-
-      const target = resolveMicPreflightTarget({
-        selectedMicId: trimmedSelectedId,
-        selectedMicLabel,
-        isSystemDefault: Boolean(isSystemDefault),
-        browserAudioInputs,
-      });
-      let currentMatch = target.match;
-      let currentMatchedDeviceId = target.matchedDeviceId || null;
+      let target = resolveMicPreflightTarget({ ...selection, browserAudioInputs });
+      if (!target.constraints) return failStart(micProblem(target.match), selectedMicLabel);
 
       let stream;
       try {
@@ -899,17 +904,7 @@
         if (currentRunId !== runId) {
           return { started: false, reason: 'cancelled' };
         }
-        const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
-        emit({
-          state: MIC_PREFLIGHT_STATES.ERROR,
-          active: false,
-          level: 0,
-          meterRatio: 0,
-          message: feedback.message,
-          detailMessage: feedback.detailMessage,
-          error: err,
-        });
-        return { started: false, reason: 'error', error: err };
+        return failStart(describeOpenError(err), selectedMicLabel);
       }
 
       // If stop() or a newer start() was called while getUserMedia was pending,
@@ -919,76 +914,47 @@
         return { started: false, reason: 'cancelled' };
       }
 
-      // Post-permission re-enumeration for blank pre-permission labels. A default with a name can be another one now.
-      const isSpecificDevice = !isSystemDefault && !isSyntheticBrowserDeviceId(trimmedSelectedId);
-      const isUnverified = isSpecificDevice ? currentMatch === MIC_PREFLIGHT_MATCH.FALLBACK : Boolean(selectedMicLabel);
-      if (isUnverified && hadBlankLabels && typeof enumerateDevices === 'function') {
-        let postInputs = [];
-        try {
-          const enumerated = await enumerateDevices();
-          if (Array.isArray(enumerated)) {
-            postInputs = enumerated;
-          }
-        } catch (_err) {
-          postInputs = [];
-        }
-
+      // The permission has brought the names. A default with a name can be another one now.
+      if (!hadNames && selectedMicLabel) {
+        const namedInputs = await listInputs();
         if (currentRunId !== runId) {
           stopStreamTracks(stream);
           return { started: false, reason: 'cancelled' };
         }
 
-        const retryTarget = resolveMicPreflightTarget({
-          selectedMicId: trimmedSelectedId,
-          selectedMicLabel,
-          isSystemDefault: Boolean(isSystemDefault),
-          browserAudioInputs: postInputs,
-        });
-
-        if (retryTarget.match === MIC_PREFLIGHT_MATCH.DEVICE || retryTarget.match === MIC_PREFLIGHT_MATCH.LABEL) {
-          const initialTrack = getStreamAudioTrack(stream);
-          const alreadyMatches = isSpecificDevice && initialTrack
-            && doesTrackMatchSelection(initialTrack, selectedMicLabel, retryTarget.matchedDeviceId);
-          if (alreadyMatches) {
-            currentMatch = retryTarget.match;
-            currentMatchedDeviceId = retryTarget.matchedDeviceId || null;
-          } else {
-            stopStreamTracks(stream);
-            try {
-              stream = await getUserMedia(retryTarget.constraints);
-            } catch (err) {
-              if (currentRunId !== runId) {
-                return { started: false, reason: 'cancelled' };
-              }
-              const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
-              emit({
-                state: MIC_PREFLIGHT_STATES.ERROR,
-                active: false,
-                level: 0,
-                meterRatio: 0,
-                message: feedback.message,
-                detailMessage: feedback.detailMessage,
-                error: err,
-              });
-              return { started: false, reason: 'error', error: err };
-            }
+        target = resolveMicPreflightTarget({ ...selection, browserAudioInputs: namedInputs });
+        if (target.match === MIC_PREFLIGHT_MATCH.UNLISTED) target = { ...target, constraints: null, match: 'unopened' };
+        if (!target.constraints) {
+          stopStreamTracks(stream);
+          return failStart(micProblem(target.match), selectedMicLabel);
+        }
+        if (!doesTrackMatchSelection(getStreamAudioTrack(stream), selectedMicLabel, target.matchedDeviceId)) {
+          stopStreamTracks(stream);
+          try {
+            stream = await getUserMedia(target.constraints);
+          } catch (err) {
             if (currentRunId !== runId) {
-              stopStreamTracks(stream);
               return { started: false, reason: 'cancelled' };
             }
-            currentMatch = retryTarget.match;
-            currentMatchedDeviceId = retryTarget.matchedDeviceId || null;
+            return failStart(describeOpenError(err), selectedMicLabel);
           }
-          browserAudioInputs = postInputs;
-        } else {
-          currentMatch = retryTarget.match;
+          if (currentRunId !== runId) {
+            stopStreamTracks(stream);
+            return { started: false, reason: 'cancelled' };
+          }
         }
       }
 
-      // Verify opened track against the selected non-default device.
-      const { openedTrack, openedMatch, nextTestedDeviceName } = describeOpenedTrack({
-        stream, isSpecificDevice, currentMatch, currentMatchedDeviceId, selectedMicLabel, browserAudioInputs,
-      });
+      // Another microphone than the chosen one is never tested. The browser calls the default "default" whichever
+      // it is, so there only the names tell.
+      const openedMatch = target.match;
+      const openedTrack = getStreamAudioTrack(stream);
+      const askedId = openedMatch === MIC_PREFLIGHT_MATCH.DEFAULT ? null : target.matchedDeviceId;
+      if (openedMatch === MIC_PREFLIGHT_MATCH.UNLISTED || !doesTrackMatchSelection(openedTrack, selectedMicLabel, askedId)) {
+        stopStreamTracks(stream);
+        return failStart(micProblem('unopened'), selectedMicLabel);
+      }
+      const nextTestedDeviceName = cleanMicDisplayName(openedTrack?.label, selectedMicLabel || 'Default mic');
 
       let localCtx = null;
       let localSource = null;
@@ -1011,17 +977,7 @@
         if (currentRunId !== runId) {
           return { started: false, reason: 'cancelled' };
         }
-        const feedback = formatMicPreflightFeedback({ state: MIC_PREFLIGHT_STATES.ERROR, error: err });
-        emit({
-          state: MIC_PREFLIGHT_STATES.ERROR,
-          active: false,
-          level: 0,
-          meterRatio: 0,
-          message: feedback.message,
-          detailMessage: feedback.detailMessage,
-          error: err,
-        });
-        return { started: false, reason: 'error', error: err };
+        return failStart(err, selectedMicLabel);
       }
 
       if (currentRunId !== runId) {

@@ -27,7 +27,6 @@ function renderMicPreflightState(snapshot) {
 
   const active = isMicPreflightActiveState(micPreflightSnapshot);
   const state = micPreflightSnapshot.state || 'idle';
-  const isFallback = micPreflightSnapshot.deviceMatch === 'fallback';
   if (btn) {
     btn.textContent = active ? 'Stop test' : 'Test mic';
     btn.classList.toggle('is-active', active);
@@ -38,11 +37,6 @@ function renderMicPreflightState(snapshot) {
   const isDesktopOnly = typeof getDefaultCaptureMode === 'function' && getDefaultCaptureMode() === 'desktop-only';
   statusEl.hidden = isDesktopOnly;
   statusEl.dataset.state = state;
-  if (isFallback && state !== 'idle' && state !== 'error' && state !== 'requesting') {
-    statusEl.dataset.fallback = 'true';
-  } else {
-    delete statusEl.dataset.fallback;
-  }
 
   if (meterFill) {
     let ratio = 0;

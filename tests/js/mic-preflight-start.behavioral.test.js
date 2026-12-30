@@ -126,14 +126,14 @@ test('a mic test that cannot open the microphone or the audio graph ends in the 
   }
 });
 
-test('a failing device list does not stop the mic test', async () => {
+test('a failing device list stops only the test of a microphone that is not the default', async () => {
   const fail = async () => { throw new Error('no list'); };
   const first = harness({ enumerate: [fail], streams: [{}] });
   assert.deepEqual(await first.controller.start(DEFAULT_MIC), { started: true });
   const second = harness({ enumerate: [async () => BLANK, fail], streams: [{}] });
-  assert.deepEqual(await second.controller.start(USB_MIC), { started: true });
-  assert.equal(second.controller.getState().deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
-  assert.deepEqual(second.calls, ['open stream1', 'context', 'timer']);
+  // Without the names nobody can say which one opened, so a chosen one that is not the default is not tested.
+  assert.equal((await second.controller.start(USB_MIC)).error.problem, 'unopened');
+  assert.deepEqual(second.calls, ['open stream1', 'stop stream1']);
 });
 
 test('a mic test keeps the first stream when it already is the selected microphone', async () => {
@@ -144,20 +144,17 @@ test('a mic test keeps the first stream when it already is the selected micropho
   assert.equal(controller.getState().testedDeviceName, 'USB Mic');
 });
 
-test('a mic test names the microphone that really opened', async () => {
-  const wrong = harness({ streams: [{ label: 'Webcam Mic' }] });
-  await wrong.controller.start(USB_MIC);
-  assert.equal(wrong.controller.getState().deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
-  assert.equal(wrong.controller.getState().testedDeviceName, 'Webcam Mic');
-  for (const [selection, enumerate, expected] of [
-    [{ ...USB_MIC, selectedMicLabel: 'Desk Mic' }, NAMED, 'Built-in Mic'],
-    [{ ...USB_MIC, selectedMicLabel: 'Desk Mic' }, [], 'Default mic'],
-    [USB_MIC, NAMED, 'USB Mic'],
-  ]) {
-    const { controller } = harness({ enumerate: [async () => enumerate], streams: [{ label: '' }] });
-    await controller.start(selection);
-    assert.equal(controller.getState().testedDeviceName, expected);
+test('a mic test does not listen to another microphone than the asked one', async () => {
+  for (const other of [{ label: 'Webcam Mic' }, { label: 'USB Mic', getSettings: () => ({ deviceId: 'default' }) }]) {
+    const { calls, controller, names } = harness({ streams: [other] });
+    assert.equal((await controller.start(USB_MIC)).started, false);
+    assert.deepEqual([names(), calls], [['requesting', 'error'], ['open stream1', 'stop stream1']]);
+    assert.equal(controller.getState().message, 'Couldn’t open · USB Mic');
+    assert.equal(controller.getState().detailMessage, 'USB Mic could not be opened. Try again or choose another microphone.');
   }
+  const unnamed = harness({ streams: [{ label: '' }] });
+  await unnamed.controller.start(USB_MIC);
+  assert.equal(unnamed.controller.getState().testedDeviceName, 'USB Mic');
 });
 
 test('a microphone that ended before the test began listening reports the disconnect', async () => {
@@ -189,9 +186,9 @@ test('stop() from the state callback ends the test before it samples', async () 
 });
 
 test('a new mic test forgets the previous result and closes the previous one first', async () => {
-  const { calls, controller, states } = harness({ streams: [{ label: 'Webcam Mic' }, {}] });
+  const { calls, controller, states } = harness({ streams: [{ label: 'USB Mic' }, {}] });
   await controller.start(USB_MIC);
-  assert.equal(controller.getState().deviceMatch, MIC_PREFLIGHT_MATCH.FALLBACK);
+  assert.equal(controller.getState().deviceMatch, MIC_PREFLIGHT_MATCH.LABEL);
   calls.length = 0;
   states.length = 0;
   await controller.start(DEFAULT_MIC);
