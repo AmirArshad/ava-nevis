@@ -1,6 +1,6 @@
-# Dependency updates for v0.5.5 (December 2026)
+# Dependency updates for v0.5.5 and v0.5.6 (December 2026)
 
-What moved after v0.5.4, what stayed and why. A line says "proved" only when a run is named here.
+What moved after v0.5.4, what stayed and why. v0.5.6 has its own part [at the end](#v056). A line says "proved" only when a run is named here.
 
 ## Moved
 
@@ -75,3 +75,23 @@ Old against new on an RTX 4070, with 127 seconds of made-up speech. Each engine 
 | Parakeet | Repair of the card's runtime, one transcript on the card; the path of the cuDNN files stays under the limit | No Repair after the update, and a fresh setup; a transcript with the new `mlx`, also a long one that ends just after a window; same text and word times as before | Repair of the card's runtime, one transcript on the card |
 | electron-builder | Installer, signature, update | Signed and notarized DMG, update | AppImage, pacman and deb |
 | Release action 3.1.1 | The release build publishes one complete draft | the same | the same |
+
+## v0.5.6
+
+Versions looked up on `2026-12-30`.
+
+### Moved
+
+| Part | From → to | Why, and what it means for the app |
+|---|---|---|
+| adm-zip | 0.6.1 → 0.6.3 | Security: 0.6.3 is the same code as 0.7.1, CVE-2026-144590 included. 0.7.2 lists no further security fix, so the app stays on the 0.6 line. Unpacked files follow the umask instead of being writable by everyone. Archives with overlapping entries, with one file under two spellings, or with contradicting lists are refused. |
+
+### Checked so far
+
+- adm-zip: `tests/js/archive-install.test.js` unpacks zips written byte by byte. With 0.6.1 its permission test and three of its refusals fail (shared data, two spellings, two entry counts). The two paths outside the folder were refused before as well.
+- adm-zip: every pinned zip was downloaded, checked against its SHA-256 and unpacked once on Linux with the app's own extractor: 96 different files (83 wheels, 11 runtime zips, the FFmpeg zip and the Visual C++ package). None was refused, and all 12,675 unpacked files have the content that Python's `zipfile` reads.
+- adm-zip: the three `.msix` packages inside a public `.msixbundle` (Windows Terminal 1.25.3551.0) open and every file in them reads. They stand in for the Store package, which only Windows builds.
+
+### Still to prove for v0.5.6
+
+- **Windows:** set up one add-on from a zip in the app, and build and verify the Store package with the new adm-zip.

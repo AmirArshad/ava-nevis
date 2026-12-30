@@ -19,7 +19,7 @@ These components are included when you build installers via
 |-----------|------|-------------------|--------|
 | [Electron](https://www.electronjs.org/) | Desktop shell | MIT | |
 | [electron-updater](https://www.electron.build/auto-update) (`6.8.12`) | Differential in-app update checks and downloads | MIT | Bundled inside `app.asar` |
-| [adm-zip](https://github.com/cthackers/adm-zip) (`0.6.1`) | Safe ZIP archive inspection and extraction | MIT | Bundled inside `app.asar` |
+| [adm-zip](https://github.com/cthackers/adm-zip) (`0.6.3`) | Safe ZIP archive inspection and extraction | MIT | Bundled inside `app.asar` |
 | [marked](https://marked.js.org/) (`18.4.4`) | Offline Markdown parsing for Chat responses and release notes | MIT | Bundled inside `app.asar` |
 | [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.2`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
 | [Cascadia Mono](https://github.com/microsoft/cascadia-code) (`v2407.24`) | Monospaced typeface of the app | SIL Open Font License 1.1 | Copyright (c) 2019 - Present, Microsoft Corporation, with Reserved Font Name Cascadia Code. Bundled inside `app.asar`, unchanged: upright SHA-256 `7d4986a68fbbd674c90cdd8cd5d4a28c698640d3472572b006d2978006049799`, italic SHA-256 `c00f68dbd1b860cd5634e7c446d6fe68fd7f64e18ce3eb8ef7e52cd27f27116a`. See [legal/cascadia-mono-LICENSE.txt](legal/cascadia-mono-LICENSE.txt) and [legal/CASCADIA-MONO.json](legal/CASCADIA-MONO.json) |
