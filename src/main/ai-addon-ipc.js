@@ -1103,6 +1103,7 @@ function createAiAddonIpc(deps) {
         includeStorageSizes: Boolean(options?.includeStorageSizes),
         verifyChecksums: Boolean(options?.verifyChecksums),
         verifyChecksumsIfChanged: Boolean(options?.verifyChecksumsIfChanged),
+        reuseSpeakrsCliHashes: true,
         resourcesPath,
         distributionMode,
         cudaStatus,

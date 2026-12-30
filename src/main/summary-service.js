@@ -350,7 +350,7 @@ function createSummaryService(deps) {
         // and verified model and runtime may continue to that gate; anything
         // else fails closed here, before the meeting preflight spawns.
         try {
-          const platformStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions());
+          const platformStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions({ reuseSpeakrsCliHashes: true }));
           const unsupportedSummary = platformStatus && platformStatus.features && platformStatus.features.summary;
           const linuxInstalled = platform === 'linux'
             && unsupportedSummary?.cache?.valid === true
@@ -462,7 +462,7 @@ function createSummaryService(deps) {
         // Skip full GGUF re-hash on every generate; setup/validate already pin checksums.
         // Re-verify only when the artifact mtime/size changed since the last match.
         const statusOptions = getAiAddonRuntimeOptions({
-          verifySelectedSummaryOnly: true,
+          verifySelectedSummaryOnly: true, reuseSpeakrsCliHashes: true,
           verifyChecksums: true,
           verifyChecksumsIfChanged: true,
           ...(modelId ? { summaryModelId: modelId } : {}),
@@ -663,7 +663,7 @@ function createSummaryService(deps) {
         const deviceMemory = await getSummaryDeviceMemory({ live: true });
         if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was cancelled.');
         const admittedStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions({
-          verifySelectedSummaryOnly: true,
+          verifySelectedSummaryOnly: true, reuseSpeakrsCliHashes: true,
           verifyChecksums: true, verifyChecksumsIfChanged: true, summaryModelId: selectedModelId, deviceMemory,
           ...(cudaStatus !== undefined ? { cudaStatus } : {}),
           ...(summaryCudaStatus !== undefined ? { summaryCudaStatus } : {}),

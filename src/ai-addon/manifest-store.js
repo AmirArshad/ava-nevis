@@ -847,7 +847,7 @@ function resolveStatusRecords({
 
 async function checkSpeakersState({
   userDataDir, platform, arch, fsModule, catalog, verifyChecksums, computeAdmission,
-  verifySelectedSummaryOnly, env, resourcesPath, status, manifest,
+  verifySelectedSummaryOnly, reuseSpeakrsCliHashes, env, resourcesPath, status, manifest,
 }) {
   const computeAdmissionEngine = computeAdmission
     ? resolveSpawnDiarizationEngine(status.features.diarization.engine, env)
@@ -872,7 +872,11 @@ async function checkSpeakersState({
     verifyChecksumIfChanged: computeAdmissionEngine === 'speakrs',
   });
   const packagedSpeakrsLayout = env?.AVANEVIS_PACKAGED === '1'
-    ? inspectPackagedSpeakrsLayout({ platform, resourcesPath, fsModule })
+    ? inspectPackagedSpeakrsLayout({
+      platform, resourcesPath, fsModule,
+      // A job that is about to start and a full check always read the program.
+      reuseVerifiedHashes: reuseSpeakrsCliHashes && !computeAdmission && (!verifyChecksums || verifySelectedSummaryOnly),
+    })
     : null;
   const speakrsCliPath = packagedSpeakrsLayout
     ? (packagedSpeakrsLayout.ok ? packagedSpeakrsLayout.cliPath : null)
@@ -1166,7 +1170,7 @@ async function checkAiAddonSetupStatus({
   verifyChecksums = false,
   verifyChecksumsIfChanged = false,
   computeAdmission = false,
-  verifySelectedSummaryOnly = false,
+  verifySelectedSummaryOnly = false, reuseSpeakrsCliHashes = false,
   includeStorageSizes = false,
   env = process.env,
   resourcesPath = process.resourcesPath,
@@ -1181,7 +1185,7 @@ async function checkAiAddonSetupStatus({
     userDataDir, platform, arch, fsModule, catalog, cudaStatus, summaryCudaStatus, summaryModelId, distributionMode,
   });
   const { speakrsPackCache, speakrsRuntimeCache, speakrsCliPath, speakrsCliPresent } = await checkSpeakersState({
-    userDataDir, platform, arch, fsModule, catalog, verifyChecksums, computeAdmission, verifySelectedSummaryOnly, env,
+    userDataDir, platform, arch, fsModule, catalog, verifyChecksums, computeAdmission, verifySelectedSummaryOnly, reuseSpeakrsCliHashes, env,
     resourcesPath, status, manifest,
   });
   const { summaryCache, summaryRuntimeCache } = await checkSelectedSummaryCaches({

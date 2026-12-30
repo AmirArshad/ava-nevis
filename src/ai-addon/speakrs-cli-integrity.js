@@ -103,17 +103,42 @@ function readPackagedSpeakrsIntegrityPins({
   }
 }
 
-function matchesPackagedSpeakrsPin(filePath, pin, fsModule = fs) {
+// What a status request found right, by path. It belongs to this process and is never written to disk.
+const statusHashEvidence = new Map();
+
+function readHashFingerprint(filePath, pin, fsModule) {
+  const stat = fsModule.statSync(filePath);
+  const values = [stat.size, stat.mtimeMs, stat.ctimeMs];
+  return values.every(Number.isFinite) ? [...values, pin.sha256].join(':') : null;
+}
+
+/**
+ * True when the file has the pinned size and SHA-256. The file is always read, unless a status request sets
+ * `reuseVerifiedHashes`: then a file that matched before is not read again while its size and times are the same.
+ */
+function matchesPackagedSpeakrsPin(filePath, pin, fsModule = fs, reuseVerifiedHashes = false) {
   const readFileSync = bindFsMethod(fsModule, 'readFileSync');
   if (!readFileSync || !pin) {
     return false;
   }
+  const key = path.resolve(filePath);
   try {
+    const fingerprint = reuseVerifiedHashes === true ? readHashFingerprint(filePath, pin, fsModule) : null;
+    if (fingerprint && statusHashEvidence.get(key) === fingerprint) {
+      return true;
+    }
     const contents = readFileSync(filePath);
     const buffer = Buffer.isBuffer(contents) ? contents : Buffer.from(contents);
-    return buffer.length === pin.sizeBytes
+    const matches = buffer.length === pin.sizeBytes
       && crypto.createHash('sha256').update(buffer).digest('hex') === pin.sha256;
+    if (!matches) {
+      statusHashEvidence.delete(key);
+    } else if (fingerprint && readHashFingerprint(filePath, pin, fsModule) === fingerprint) {
+      statusHashEvidence.set(key, fingerprint);
+    }
+    return matches;
   } catch (_error) {
+    statusHashEvidence.delete(key);
     return false;
   }
 }
@@ -453,10 +478,12 @@ function inspectSpeakrsValidateWavFile(filePath, {
   return { ok: true, reason: null, filePath };
 }
 
+/** Only a status request may set `reuseVerifiedHashes`. Whoever is about to run or package the program must not. */
 function inspectPackagedSpeakrsLayout({
   platform = process.platform,
   resourcesPath = process.resourcesPath,
   fsModule = fs,
+  reuseVerifiedHashes = false,
 } = {}) {
   const cliPath = getBundledSpeakrsCliPath({ platform, resourcesPath });
   const wavPath = getBundledSpeakrsValidateWavPath({ resourcesPath });
@@ -495,7 +522,7 @@ function inspectPackagedSpeakrsLayout({
       detail: null,
     };
   }
-  if (!matchesPackagedSpeakrsPin(cliPath, pins.cli, fsModule)) {
+  if (!matchesPackagedSpeakrsPin(cliPath, pins.cli, fsModule, reuseVerifiedHashes)) {
     return {
       ok: false,
       kind: 'cli',
@@ -505,7 +532,7 @@ function inspectPackagedSpeakrsLayout({
       detail: null,
     };
   }
-  if (!matchesPackagedSpeakrsPin(wavPath, pins.validationWav, fsModule)) {
+  if (!matchesPackagedSpeakrsPin(wavPath, pins.validationWav, fsModule, reuseVerifiedHashes)) {
     return {
       ok: false,
       kind: 'fixture',

@@ -632,3 +632,159 @@ test('packaged Speakrs status requires the canonical CLI and fixture integrity',
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+/** Real files, and a count of how often each one is read whole. `duringRead` runs right after such a read. */
+function createReadCounter() {
+  const counter = { reads: [], duringRead: null, stat: null };
+  counter.fsModule = Object.create(fs, {
+    readFileSync: { value: (filePath, ...args) => {
+      const contents = fs.readFileSync(filePath, ...args);
+      const name = path.basename(String(filePath));
+      if (/^speakrs-cli|\.wav$/.test(name)) {
+        counter.reads.push(name);
+        if (counter.duringRead) counter.duringRead(filePath);
+      }
+      return contents;
+    } },
+    statSync: { value: (filePath, ...args) => {
+      const stat = fs.statSync(filePath, ...args);
+      if (counter.stat) counter.stat(stat);
+      return stat;
+    } },
+  });
+  counter.take = () => counter.reads.splice(0);
+  return counter;
+}
+
+const BOTH_FILES = ['speakrs-cli.exe', SPEAKRS_VALIDATE_WAV_NAME];
+
+function makeReuseCase(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-hash-reuse-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const layout = makeLayout(root, { cli: 'valid-win32' });
+  const counter = createReadCounter();
+  const options = { platform: 'win32', resourcesPath: layout.resourcesPath, fsModule: counter.fsModule };
+  return {
+    ...layout,
+    root,
+    counter,
+    status: () => inspectPackagedSpeakrsLayout({ ...options, reuseVerifiedHashes: true }).reason,
+    run: () => getPackagedSpeakrsIntegrityError(options)?.reason ?? null,
+  };
+}
+
+/** Changes the last byte, so the size and the program header stay the same, and sets the mtime back. */
+function changeKeepingSizeAndMtime(filePath) {
+  const before = fs.statSync(filePath);
+  const contents = fs.readFileSync(filePath);
+  contents[contents.length - 1] ^= 0xff;
+  fs.writeFileSync(filePath, contents);
+  fs.utimesSync(filePath, before.atime, before.mtime);
+}
+
+test('a status reads the packaged Speakrs files once, the check before a run reads them every time', (t) => {
+  const { counter, status, run } = makeReuseCase(t);
+  assert.equal(run(), null);
+  assert.deepEqual(counter.take(), BOTH_FILES);
+  assert.equal(status(), null);
+  assert.deepEqual(counter.take(), BOTH_FILES, 'a run leaves nothing behind for a status');
+  assert.equal(status(), null);
+  assert.deepEqual(counter.take(), [], 'an unchanged file is not read again for a status');
+  for (let i = 0; i < 2; i += 1) {
+    assert.equal(run(), null);
+    assert.deepEqual(counter.take(), BOTH_FILES, 'a run never uses what a status remembered');
+  }
+});
+
+test('a changed packaged Speakrs file is hashed again for a status and never remembered as good', (t) => {
+  for (const which of ['cliPath', 'wavPath']) {
+    const reuseCase = makeReuseCase(t);
+    const { counter, status, run } = reuseCase;
+    let ctimeMs = 1000;
+    let mtimeMs = 500;
+    counter.stat = (stat) => { stat.ctimeMs = ctimeMs; stat.mtimeMs = mtimeMs; };
+    assert.equal(status(), null);
+    changeKeepingSizeAndMtime(reuseCase[which]);
+    assert.equal(run(), 'checksum-mismatch', 'a run sees the change even when the times say nothing');
+    ctimeMs += 1;
+    for (let i = 0; i < 2; i += 1) {
+      counter.take();
+      assert.equal(status(), 'checksum-mismatch');
+      assert.ok(counter.take().includes(path.basename(reuseCase[which])), 'a wrong hash is read again each time');
+    }
+    changeKeepingSizeAndMtime(reuseCase[which]);
+    mtimeMs += 1;
+    assert.equal(status(), null, 'the right bytes are accepted again');
+    counter.take();
+    assert.equal(status(), null);
+    assert.deepEqual(counter.take(), []);
+  }
+});
+
+test('the real file system reports a same-size rewrite with the mtime set back', { skip: process.platform === 'win32' }, async (t) => {
+  const { cliPath, status } = makeReuseCase(t);
+  assert.equal(status(), null);
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  changeKeepingSizeAndMtime(cliPath);
+  assert.equal(status(), 'checksum-mismatch');
+});
+
+test('a run that finds a wrong Speakrs file takes back what a status remembered', (t) => {
+  const { cliPath, counter, status, run } = makeReuseCase(t);
+  counter.stat = (stat) => { stat.ctimeMs = 1000; stat.mtimeMs = 500; };
+  assert.equal(status(), null);
+  changeKeepingSizeAndMtime(cliPath);
+  assert.equal(run(), 'checksum-mismatch');
+  assert.equal(status(), 'checksum-mismatch', 'the same size and times do not help after a failed run');
+});
+
+test('a Speakrs file that changes while it is hashed, or has no usable times, is not remembered', (t) => {
+  const changing = makeReuseCase(t);
+  let ctimeMs = 1000;
+  changing.counter.stat = (stat) => { stat.ctimeMs = ctimeMs; };
+  changing.counter.duringRead = () => { ctimeMs += 1; };
+  assert.equal(changing.status(), null);
+  changing.counter.duringRead = null;
+  changing.counter.take();
+  assert.equal(changing.status(), null);
+  assert.deepEqual(changing.counter.take(), BOTH_FILES);
+
+  for (const [field, value] of [['mtimeMs', undefined], ['ctimeMs', NaN], ['ctimeMs', Infinity]]) {
+    const { counter, status } = makeReuseCase(t);
+    counter.stat = (stat) => { stat[field] = value; };
+    assert.equal(status(), null);
+    counter.take();
+    assert.equal(status(), null);
+    assert.deepEqual(counter.take(), BOTH_FILES, `${field} ${value}`);
+  }
+});
+
+test('another pin in the packaged list is compared with the file again', (t) => {
+  const { resourcesPath, status } = makeReuseCase(t);
+  assert.equal(status(), null);
+  const listPath = path.join(resourcesPath, 'bin', 'speakrs-integrity.json');
+  const list = JSON.parse(fs.readFileSync(listPath, 'utf8'));
+  list.platforms['win32-x64'].cli.sha256 = 'a'.repeat(64);
+  fs.writeFileSync(listPath, JSON.stringify(list));
+  assert.equal(status(), 'checksum-mismatch');
+});
+
+test('an add-on status reuses the Speakrs hash only when asked, and never for a job or a full check', async (t) => {
+  const { root, resourcesPath, counter } = makeReuseCase(t);
+  const read = async (options) => {
+    counter.take();
+    const status = await checkAiAddonSetupStatus({
+      userDataDir: path.join(root, 'userData'), platform: 'win32', arch: 'x64', fsModule: counter.fsModule,
+      env: { AVANEVIS_PACKAGED: '1' }, resourcesPath, ...options,
+    });
+    assert.equal(status.features.diarization.cliPresent, true);
+    return counter.take();
+  };
+  const reuse = { reuseSpeakrsCliHashes: true };
+  assert.deepEqual(await read(reuse), BOTH_FILES);
+  assert.deepEqual(await read(reuse), []);
+  assert.deepEqual(await read({ ...reuse, verifyChecksums: true, verifySelectedSummaryOnly: true }), [], 'a check of the summary model only');
+  assert.deepEqual(await read(), BOTH_FILES, 'a caller that says nothing gets the full check');
+  assert.deepEqual(await read({ ...reuse, computeAdmission: true }), BOTH_FILES, 'a job is about to start');
+  assert.deepEqual(await read({ ...reuse, verifyChecksums: true }), BOTH_FILES, 'the user asked for a full check');
+});

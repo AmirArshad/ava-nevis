@@ -1117,6 +1117,18 @@ test('validate-summary-model uses installed legacy CUDA 12 runtime major for res
   });
 });
 
+test('only the status channel lets a check reuse the hash of the Speakrs program', async (t) => {
+  const asked = [];
+  const { handlers } = registerHandlers({
+    checkAiAddonSetupStatus: async (options) => { asked.push(options.reuseSpeakrsCliHashes); return { features: { summary: {} } }; },
+  }, createTempUserData(t));
+  await handlers.get('get-ai-addon-status')({ sender: {} }, { reuseSpeakrsCliHashes: false });
+  await handlers.get('get-ai-addon-status')({ sender: {} });
+  assert.deepEqual(asked.splice(0), [true, true], 'the page has no say in it');
+  await assert.rejects(handlers.get('set-default-summary-model')({ sender: {} }, { modelId: 'gemma-4-12b' }));
+  assert.deepEqual(asked, [undefined]);
+});
+
 test('get-active-downloads-state checks trusted sender and returns in-flight AI add-on and extra Parakeet snapshots', async (t) => {
   const userDataDir = createTempUserData(t);
   let trustedChecks = 0;

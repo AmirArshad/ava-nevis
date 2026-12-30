@@ -387,7 +387,7 @@ test('both checks verify the model files, and the last one gets the live memory 
       },
     });
     await h.ask(); // eslint-disable-line no-await-in-loop
-    const files = { verifySelectedSummaryOnly: true, verifyChecksums: true, verifyChecksumsIfChanged: true };
+    const files = { verifySelectedSummaryOnly: true, reuseSpeakrsCliHashes: true, verifyChecksums: true, verifyChecksumsIfChanged: true };
     const { [statusKey]: gpu, ...live } = asked[3];
     assert.deepEqual([asked[0], asked[1], asked[2], live], [
       files, { ...files, summaryModelId: MODEL_ID }, { live: true }, { ...files, summaryModelId: MODEL_ID, deviceMemory: memory },

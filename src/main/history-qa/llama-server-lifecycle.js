@@ -48,7 +48,7 @@ function createLlamaServerLifecycle(context) {
   } = {}) {
     const status = await checkAiAddonSetupStatus(
       getAiAddonRuntimeOptions({
-        verifySelectedSummaryOnly: true,
+        verifySelectedSummaryOnly: true, reuseSpeakrsCliHashes: true,
         verifyChecksums,
         verifyChecksumsIfChanged,
         ...(summaryModelId ? { summaryModelId } : {}),
@@ -205,7 +205,7 @@ function createLlamaServerLifecycle(context) {
       for (const candidate of candidates) {
         const candidateStatus = await checkAiAddonSetupStatus(
           getAiAddonRuntimeOptions({
-            verifySelectedSummaryOnly: true,
+            verifySelectedSummaryOnly: true, reuseSpeakrsCliHashes: true,
             verifyChecksums,
             verifyChecksumsIfChanged,
             summaryModelId: candidate.modelId,
