@@ -1,10 +1,10 @@
 'use strict';
 
-// What an interrupted set-up of Parakeet or Qwen3-ASR leaves in userData.
+// What an interrupted set-up of Parakeet, Qwen3-ASR or TinyASR leaves in userData.
 //
 // Quitting in the middle of a set-up leaves its staging folder. Quitting between the two renames
 // that put a new folder in place leaves the older, working copy under its backup name:
-// `<folder>.previous` (Parakeet) or `<folder>.backup-<operation id>` (Qwen3-ASR).
+// `<folder>.previous` (Parakeet) or `<folder>.backup-<operation id>` (Qwen3-ASR and TinyASR).
 //
 // The path jail is the one of the other start-up clean-ups: no link anywhere below userData, and each
 // folder is checked again right before it is moved or removed. Runs in the GPU resource queue, where
@@ -23,14 +23,15 @@ const { assertSafePathInsideRoot } = require('../qwen3-asr-runtime');
 const MODELS = ['ai-addons', 'models', 'transcription'];
 const RUNTIMES = ['ai-addons', 'runtimes'];
 const PARAKEET_BACKUP = /^(.+)\.previous$/;
-const QWEN3_ASR_BACKUP = /^(.+)\.backup-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
+const OPERATION_BACKUP = /^(.+)\.backup-[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
 const BACKUP_FOLDERS = [
   { segments: [...MODELS, 'parakeet'], pattern: PARAKEET_BACKUP },
   { segments: [...MODELS, 'parakeet', 'vad'], pattern: PARAKEET_BACKUP },
   ...Object.values(ADAPTERS).map((id) => ({ segments: [...RUNTIMES, 'parakeet', id], pattern: PARAKEET_BACKUP })),
-  ...Array.from(QWEN3_ASR_MODELS, (id) => ({ segments: [...MODELS, 'qwen3-asr', id], pattern: QWEN3_ASR_BACKUP })),
-  { segments: [...RUNTIMES, 'qwen3-asr'], pattern: QWEN3_ASR_BACKUP },
+  ...Array.from(QWEN3_ASR_MODELS, (id) => ({ segments: [...MODELS, 'qwen3-asr', id], pattern: OPERATION_BACKUP })),
+  { segments: [...RUNTIMES, 'qwen3-asr'], pattern: OPERATION_BACKUP },
+  { segments: [...MODELS, 'tinyasr'], pattern: OPERATION_BACKUP },
 ];
 
 /** True when every file that the set-up recorded for `dir` is there with its size. */
@@ -104,7 +105,7 @@ async function cleanBackupFolder(report, { segments, pattern }, { userDataDir, a
 }
 
 /**
- * Put back backups whose own folder is missing, and remove stale backups and staging folders of both
+ * Put back backups whose own folder is missing, and remove stale backups and staging folders of the
  * engines. Idempotent. `activeOperationIds` lists (or returns) the set-ups of this process: their staging
  * folders stay, and no backup is touched while there is one. `shouldContinue` is checked before each change.
  */
@@ -122,7 +123,7 @@ async function cleanupEngineSetupLeftovers({
       report.errors.push({ path: path.join(userDataDir, ...folder.segments), message: error.message });
     }
   }
-  for (const engine of ['parakeet', 'qwen3-asr']) {
+  for (const engine of ['parakeet', 'qwen3-asr', 'tinyasr']) {
     if (report.stopped) break;
     const staging = await cleanupStagingLeftovers({ ...options, segments: ['ai-addons', 'staging', engine] });
     for (const list of ['removed', 'refused', 'errors', 'kept']) report[list].push(...staging[list]);

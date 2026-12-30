@@ -14,6 +14,7 @@ const { AI_MODEL_CATALOG } = require('../src/ai-addon-state');
 const catalog = require('../src/main/transcription-engine-catalog');
 const { downloadPlan } = require('../src/main/parakeet-setup');
 const { downloadPlan: qwen3AsrDownloadPlan } = require('../src/main/qwen3-asr-setup');
+const { downloadPlan: tinyAsrDownloadPlan } = require('../src/main/tinyasr-setup');
 
 const ATTEMPTS = 4;
 const CONCURRENCY = 8;
@@ -33,7 +34,7 @@ function collectPinnedFiles() {
       entry.urls.forEach((url) => addFile(files, url, entry));
     }
   }
-  for (const entry of qwen3AsrDownloadPlan()) {
+  for (const entry of [...qwen3AsrDownloadPlan(), ...tinyAsrDownloadPlan()]) {
     entry.urls.forEach((url) => addFile(files, url, entry));
   }
   (function walk(value) {

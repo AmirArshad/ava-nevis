@@ -105,7 +105,7 @@ function createStartupCleanup(context) {
     });
   }
 
-  // Put back a Parakeet or Qwen3-ASR folder that a setup the app quit out of left
+  // Put back a Parakeet, Qwen3-ASR or TinyASR folder that a setup the app quit out of left
   // under its backup name, and remove stale backups and staging trees. Same queue,
   // guards and path jail as the two cleanups above; what a setup that is still in
   // flight in this process owns is kept.

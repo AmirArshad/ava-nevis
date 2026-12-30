@@ -390,27 +390,29 @@ async function collectExtractedFileHashes(extractDir, fsModule = fs, cancelSigna
   return files;
 }
 
-async function promoteStagedDirectory(userDataDir, stageDir, targetDir, operationId, fsModule, cancelSignal) {
+async function promoteStagedDirectory(
+  userDataDir, stageDir, targetDir, operationId, fsModule, cancelSignal, code = 'QWEN3_ASR_SETUP_INVALID',
+) {
   assertSafePathInsideRoot(userDataDir, stageDir, {
     fsModule,
-    code: 'QWEN3_ASR_SETUP_INVALID',
+    code,
     expectDirectory: true,
   });
   assertSafePathInsideRoot(userDataDir, targetDir, {
     fsModule,
-    code: 'QWEN3_ASR_SETUP_INVALID',
+    code,
     expectDirectory: true,
   });
   const backupDir = `${targetDir}.backup-${operationId}`;
   assertSafePathInsideRoot(userDataDir, backupDir, {
     fsModule,
-    code: 'QWEN3_ASR_SETUP_INVALID',
+    code,
     expectDirectory: true,
   });
   fsModule.mkdirSync(path.dirname(targetDir), { recursive: true });
   assertSafePathInsideRoot(userDataDir, path.dirname(targetDir), {
     fsModule,
-    code: 'QWEN3_ASR_SETUP_INVALID',
+    code,
     expectDirectory: true,
   });
   let movedExisting = false;
@@ -1381,8 +1383,10 @@ module.exports = {
   estimateRequiredFreeBytes,
   getStatus,
   measureQwen3AsrStorageBytes,
+  promoteStagedDirectory,
   removeQwen3Asr,
   resolveModelFileUrls,
   setupQwen3Asr,
   validateQwen3Asr,
+  writeJsonAtomic,
 };
