@@ -1074,6 +1074,50 @@ test('a profile that has already been used never gets the first-launch wizard', 
   }
 });
 
+const summaryModel = (modelId, extra = {}) => ({
+  modelId, modelName: modelId.toUpperCase(), installed: true, setupComplete: true, status: 'ready', fit: { status: 'fits' }, ...extra,
+});
+const addonsFor = (models, extra = {}) => buildOnboardingAddonsStepView({
+  platform: 'darwin',
+  arch: 'arm64',
+  aiStatus: {
+    features: { summary: { status: 'ready', setupComplete: true, availability: { supported: true } } },
+    summaryLibrary: { defaultModelId: models[0].modelId, models },
+  },
+  formatBytes: formatTestBytes,
+  ...extra,
+});
+
+test('a Summaries & Chat model that needs repair is not Ready in the first set-up', () => {
+  const outdated = summaryModel('old', { runtimeOutdated: true });
+  const other = summaryModel('other', { installed: false, setupComplete: false, status: 'notConfigured' });
+  const addons = addonsFor([outdated, other], { suggestedSummaryModelId: 'other' });
+  const { summary } = addons;
+  assert.deepEqual(
+    [summary.statusBadge, summary.statusTone, summary.isReady, summary.selectedModelId, summary.showSetupButton, summary.buttonLabel],
+    ['Needs repair', 'warning', false, 'old', true, 'Repair OLD'],
+  );
+  const row = buildOnboardingFinishStepView({ addonsView: addons }).items.find((item) => item.id === 'summary');
+  assert.deepEqual([row.status, row.tone], ['Needs repair', 'warning']);
+  assert.match(row.detail, /Settings > AI Add-ons/);
+
+  // What the person picked stays picked.
+  assert.equal(addonsFor([outdated, other], { selectedSummaryModelId: 'other' }).summary.buttonLabel, 'Download OTHER');
+  // Repair that this device cannot take, and the older runtime of a retired model, keep working.
+  for (const kept of [{ repairAvailable: false }, { retired: true }]) {
+    assert.equal(addonsFor([summaryModel('old', { runtimeOutdated: true, ...kept })]).summary.statusBadge, 'Ready');
+  }
+});
+
+test('with one model that works and one that needs repair the first set-up is Ready, in either order', () => {
+  const outdated = summaryModel('old', { runtimeOutdated: true });
+  const usable = summaryModel('new');
+  for (const models of [[outdated, usable], [usable, outdated]]) {
+    const { summary } = addonsFor(models);
+    assert.deepEqual([summary.statusBadge, summary.isReady, summary.installedModelName], ['Ready', true, 'NEW']);
+  }
+});
+
 test('the add-on step reports blocked storage', () => {
   const addons = buildOnboardingAddonsStepView({
     platform: 'darwin',
@@ -1494,7 +1538,8 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
   const appSource = readAppSource();
   const aiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
   // setup-summary-model resolves with the whole add-on status, whether or not the setup worked.
-  const run = async (setupOutcome, modelStatus) => {
+  const sent = [];
+  const run = async (setupOutcome, modelStatus, extra = {}) => {
     const pinned = [];
     const cleared = [];
     const progress = {};
@@ -1502,6 +1547,7 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
       ...aiHelpers,
       onboardingSelectedSummaryModelId: 'qwen35-9b-q4',
       DEFAULT_SUMMARY_PROFILE: 'standard',
+      ...extra,
       loadSettings: () => ({}),
       aiAddonDownloadState: { summary: progress },
       setAiAddonProgressState: (_feature, patch) => Object.assign(progress, patch),
@@ -1512,7 +1558,7 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
       window: {
         aiAddonErrorHelpers: require('../../src/renderer/ai-addon-error-helpers'),
         electronAPI: {
-          setupSummaryModel: async () => ({
+          setupSummaryModel: async (request) => (sent.push(request), {
             features: { diarization: { status: 'notConfigured' }, summary: { status: modelStatus, modelId: 'qwen35-9b-q4' } },
             summaryLibrary: {
               models: [{
@@ -1543,6 +1589,13 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
   assert.equal(cancelled.progress.error, false);
 
   const ready = await run({ state: 'ready', modelId: 'qwen35-9b-q4', message: '' }, 'ready');
+  assert.deepEqual({ ...sent.at(-1) }, { modelId: 'qwen35-9b-q4' });
+  // A Repair from the first set-up asks for the runtime only, as the model library does.
+  await run({ state: 'ready', modelId: 'qwen35-9b-q4', message: '' }, 'ready', {
+    summaryLibrary: () => ({ models: [{ modelId: 'qwen35-9b-q4' }] }),
+    isSummaryRuntimeOnlyRepair: () => true,
+  });
+  assert.deepEqual({ ...sent.at(-1) }, { modelId: 'qwen35-9b-q4', runtimeOnlyRepair: true });
   assert.deepEqual(ready.pinned, []);
   assert.equal(ready.progress.terminal, true);
   assert.equal(ready.progress.error, false);

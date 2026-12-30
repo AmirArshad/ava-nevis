@@ -358,8 +358,11 @@ async function startOnboardingSummarySetup() {
     message: 'Preparing Summaries & Chat setup…',
   });
   try {
+    const installed = typeof summaryLibrary === 'function' ? summaryLibrary()?.models?.find((model) => model.modelId === modelId) : null;
     requireAiAddonSetupSuccess('summary', await window.electronAPI.setupSummaryModel({
       ...(modelId ? { modelId } : { profile }),
+      // The same request as the Repair of the model library: the model files stay.
+      ...(installed && isSummaryRuntimeOnlyRepair(installed) ? { runtimeOnlyRepair: true } : {}),
     }), modelId);
     if (aiAddonDownloadState.summary.active && !aiAddonDownloadState.summary.terminal) {
       setAiAddonProgressState('summary', { terminal: true, cancelling: false });

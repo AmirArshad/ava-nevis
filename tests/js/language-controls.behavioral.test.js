@@ -288,6 +288,9 @@ test('the set-up shows the facts of the chosen summary model, its fit and its la
   assert.deepEqual(byId('onboarding-summary-model-picker').children.map((item) => [item.textContent, item.disabled]), [
     ['Small', false], ['Large', false], ['Huge · Needs more memory', true], ['Wide · Not enough free disk space', true],
   ]);
+  options[0] = { ...options[0], needsRepair: true };
+  show('Small');
+  assert.equal(byId('onboarding-summary-model-picker').children[0].textContent, 'Small · Needs repair');
   show('Large');
   assert.equal(facts(), 'Balanced · Many languages · Tight fit · 5 GB download');
   assert.equal(byId('onboarding-model-language-note').textContent, '');

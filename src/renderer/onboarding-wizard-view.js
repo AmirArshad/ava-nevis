@@ -614,8 +614,8 @@ function getOnboardingAddonsView(ctx) {
     ...ctx,
     diarizationProgress: typeof aiAddonDownloadState !== 'undefined' ? aiAddonDownloadState.diarization : null,
     summaryProgress: typeof aiAddonDownloadState !== 'undefined' ? aiAddonDownloadState.summary : null,
-    selectedSummaryModelId: onboardingSelectedSummaryModelId
-      || window.recordingLanguageHelpers.suggestSummaryModel(ctx.aiStatus?.summaryLibrary, loadSettings()).modelId,
+    selectedSummaryModelId: onboardingSelectedSummaryModelId,
+    suggestedSummaryModelId: window.recordingLanguageHelpers.suggestSummaryModel(ctx.aiStatus?.summaryLibrary, loadSettings()).modelId,
     formatBytes,
   });
 }

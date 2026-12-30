@@ -875,7 +875,7 @@
   // Step 4: Optional AI Add-ons & Inline Summaries Model Picker
   // ==========================================================================
 
-  function selectOnboardingSummaryModel(modelOptions, { preferredModelId = '', defaultModelId = '' } = {}) {
+  function selectOnboardingSummaryModel(modelOptions, { preferredModelId = '', suggestedModelId = '', defaultModelId = '' } = {}) {
     if (!Array.isArray(modelOptions) || modelOptions.length === 0) {
       return null;
     }
@@ -888,6 +888,13 @@
       const match = enabled.find((m) => m.modelId === preferred);
       if (match) return match;
     }
+    // With nothing that works, the installed model to repair comes before a model to download.
+    if (!enabled.some((m) => m.ready)) {
+      const broken = enabled.find((m) => m.needsRepair && m.modelId === defaultModelId) || enabled.find((m) => m.needsRepair);
+      if (broken) return broken;
+    }
+    const suggested = enabled.find((m) => m.modelId === String(suggestedModelId || '').trim());
+    if (suggested) return suggested;
     const defId = String(defaultModelId || '').trim();
     if (defId) {
       const match = enabled.find((m) => m.modelId === defId);
@@ -907,11 +914,12 @@
     return models
       .filter((model) => model && typeof model === 'object' && model.modelId)
       .map((model) => {
-        const ready = Boolean(model.installed && model.setupComplete && model.status === 'ready');
+        const needsRepair = Boolean(model.installed && historyDetailHelpers.summaryModelNeedsRepair(model));
+        const ready = Boolean(model.installed && model.setupComplete && model.status === 'ready' && !needsRepair);
         const fit = model.fit && typeof model.fit === 'object' ? model.fit : null;
         const memoryBlocked = Boolean(fit && (fit.status === 'needs_more_memory' || fit.blocked === true));
         const storageBlocked = Boolean(model.storageFit && (model.storageFit.blocked === true || model.storageFit.ok === false));
-        const disabled = !ready && (memoryBlocked || storageBlocked);
+        const disabled = !ready && !needsRepair && (memoryBlocked || storageBlocked);
 
         let fitLabel = (fit && fit.label) || '';
         if (!fitLabel && fit && fit.status) {
@@ -938,6 +946,7 @@
           recommended: Boolean(model.recommended),
           installed: Boolean(model.installed),
           ready,
+          needsRepair,
           downloadFacts: model.downloadFacts || null,
           requiredFreeBytes: Number((model.storageFit && model.storageFit.requiredBytes) ?? model.peakFreeBytes) || null,
           fitStatus: (fit && fit.status) || 'unknown',
@@ -1034,7 +1043,7 @@
 
   /** The Summaries & Chat card with its model choice. `device` as in buildSpeakerIdAddonView. */
   function buildSummaryAddonView({
-    summary, summaryLibrary, summaryProgress, selectedSummaryModelId, diarizationBusy, summaryBusy, fmt,
+    summary, summaryLibrary, summaryProgress, selectedSummaryModelId, suggestedSummaryModelId, diarizationBusy, summaryBusy, fmt,
   }, {
     normalizedPlatform, normalizedArch, store, hasNvidiaGpu, gpuInfo, cudaInfo, effectiveSystemCuda, driverVersion,
   }) {
@@ -1059,16 +1068,18 @@
 
     const modelOptions = buildSummaryModelOptions(summaryLibrary);
     const readyModels = modelOptions.filter((m) => m.ready);
-    const summaryReady = Boolean(
-      readyModels.length > 0
-      || (summary && summary.status === 'ready' && summary.setupComplete),
-    );
+    // The models speak for themselves; the add-on status only counts without a library.
+    const featureReady = Boolean(modelOptions.length === 0 && summary && summary.status === 'ready' && summary.setupComplete);
+    const summaryReady = readyModels.length > 0 || (featureReady && summary.runtimeOutdated !== true);
+    const needsRepair = Boolean(summaryEligible && !summaryReady && !summaryBusy
+      && (modelOptions.some((m) => m.needsRepair) || (featureReady && summary.runtimeOutdated === true)));
     const installedModelName = readyModels.length > 0
       ? ((summaryLibrary && summaryLibrary.defaultModelId && readyModels.find((m) => m.modelId === summaryLibrary.defaultModelId)?.modelName) || readyModels[0].modelName)
       : ((summary && summary.modelName) || '');
 
     const selectedModel = selectOnboardingSummaryModel(modelOptions, {
       preferredModelId: selectedSummaryModelId,
+      suggestedModelId: suggestedSummaryModelId,
       defaultModelId: summaryLibrary && summaryLibrary.defaultModelId ? summaryLibrary.defaultModelId : '',
     });
 
@@ -1155,10 +1166,13 @@
       setupDisabled: Boolean(diarizationBusy),
       showCancelButton: summaryBusy,
       cancelDisabled: summaryCancelling,
-      buttonLabel: selectedModel ? `Download ${selectedModel.modelName}` : 'Set up Summaries & Chat',
+      needsRepair,
+      buttonLabel: selectedModel
+        ? `${selectedModel.needsRepair ? 'Repair' : 'Download'} ${selectedModel.modelName}` : 'Set up Summaries & Chat',
       cancelButtonLabel: summaryCancelling ? 'Cancelling…' : 'Cancel',
-      statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (summaryEligible && !memoryInsufficient && !storageInsufficient ? 'Optional' : 'Unavailable')),
-      statusTone: summaryReady ? 'ready' : (summaryBusy ? 'active' : 'muted'),
+      statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (needsRepair ? 'Needs repair'
+        : (summaryEligible && !memoryInsufficient && !storageInsufficient ? 'Optional' : 'Unavailable'))),
+      statusTone: summaryReady ? 'ready' : (summaryBusy ? 'active' : (needsRepair ? 'warning' : 'muted')),
       downloadFacts: selectedModel?.downloadFacts || null,
       downloadNote: summaryDownloadNote,
       requirementText: summaryRequirement,
@@ -1183,6 +1197,7 @@
     diarizationProgress = null,
     summaryProgress = null,
     selectedSummaryModelId = '',
+    suggestedSummaryModelId = '',
     formatBytes = null,
   } = {}) {
     const fmt = resolveFormatBytes(formatBytes);
@@ -1213,7 +1228,7 @@
       anyAddonBusy,
       diarization: buildSpeakerIdAddonView({ diarization, diarizationProgress, diarizationBusy, summaryBusy }, device),
       summary: buildSummaryAddonView({
-        summary, summaryLibrary, summaryProgress, selectedSummaryModelId, diarizationBusy, summaryBusy, fmt,
+        summary, summaryLibrary, summaryProgress, selectedSummaryModelId, suggestedSummaryModelId, diarizationBusy, summaryBusy, fmt,
       }, device),
     };
   }
@@ -1325,6 +1340,7 @@
     if (view.isBusy) return FINISH_ACTIVE_STATUS;
     if (view.isReady) return { status: view.statusBadge, detail: readyDetail, tone: 'ready' };
     if (view.errorText) return { status: 'Setup failed', detail: 'Try again in Settings > AI Add-ons.', tone: 'warning' };
+    if (view.needsRepair) return { status: view.statusBadge, detail: 'Repair Summaries & Chat in Settings > AI Add-ons.', tone: 'warning' };
     if (view.requirementText) return { status: view.statusBadge, detail: view.requirementText, tone: 'muted' };
     return { status: view.statusBadge, detail: 'You can set this up later in Settings > AI Add-ons.', tone: 'muted' };
   }

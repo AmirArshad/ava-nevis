@@ -233,6 +233,7 @@ function renderSetupModelChoice(s) {
       const option = new Option(`${item.modelName}${blocked || ''}`, item.modelId);
       option.disabled = item.disabled;
       option.title = item.disabledReason;
+      if (item.needsRepair) option.textContent += ' · Needs repair';
       return option;
     }));
   }
