@@ -41,7 +41,7 @@
       "upstreamRepository": "TelegramMessenger/TinyASR",
       "upstreamRevision": "0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239",
       "repository": "avanevis/tinyasr",
-      "revision": null,
+      "revision": "91522aa561607ea1a05cf259e853956a98ad33d0",
       "tag": "avanevis-r1"
     }
   ]
