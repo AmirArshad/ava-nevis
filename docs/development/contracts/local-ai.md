@@ -495,6 +495,18 @@ hears, with the detector's own codes, its certainty and the seconds of speech; i
 decides nothing. `build/tinyasr/tinyasr-language-check.json` holds the rule and,
 for each chosen language, which heard ones may raise a warning. A language that
 is missing there never warns.
+- *The check (`language-check.js`, `backend/transcription/language_check.py`).* It runs in the job
+  of each engine, after the commit and the speaker names, when a language was chosen. It makes its
+  own sound from the recording, not raised. A cancel, a failure or a missing file means no doubt;
+  only a deletion and Quit end the job, and the transcript is saved by then. The codes of the app
+  and of the detector differ, so an answer is compared only with the lists of the table.
+- *Its files (`src/main/language-detector.js`).* `tinylid.bin` and `silero_vad.onnx` in
+  `.../tinyasr/language-detector/`. They come as the last step of every set-up and Repair of
+  Parakeet, Qwen3-ASR and TinyASR, count in the sizes, and go with the last of these models. They
+  are not in `SHARED_PARTS`: without them every model stays ready and nothing asks for a Repair.
+- *Measured on `2026-12-30`* with public read speech, 18 languages, all three engines: no false
+  alarm in 90 right recordings, 85 of 108 wrong ones noticed. Czech speech was never noticed, Lao
+  and Burmese once in six. Meetings were not measured.
 
 **TinyASR in the app (`v0.5.6`).** `src/main/tinyasr-catalog.js` maps the app's language
 codes to a model file and the code that file uses; `src/main/tinyasr-setup.js` sets up,
@@ -511,7 +523,8 @@ and `backend/transcription/tinyasr_transcriber.py` run a job.
   again; `tinyasr-cli`; commit; speaker names. Any mismatch is `repair-required`. A model
   found damaged counts as damaged until every part is in place again or the app closes.
   A model the program cannot load although its bytes are right is `TINYASR_PROCESS_FAILED`,
-  because a Repair would change nothing.
+  because a Repair would change nothing. A model whose folder is not there is
+  `TINYASR_NOT_INSTALLED`, which asks for a download and not for a Repair.
 - *Request.* `{ schemaVersion, attemptId, engine: 'tinyasr', modelId, variant,
   artifactRevision, language }`. No device: it runs on the processor and asks nothing about
   a graphics card. There is no Auto-detect. Engine name, model ids and variant
@@ -540,7 +553,9 @@ can take such a length from text.
 Without an older transcript the job goes on. Qwen3-ASR
 decodes by position and hears no more of a damaged file than the check counts as missing,
 so the same check holds for it. A part that begins inside the damage can be lost as a
-whole. `refuseToReplaceWithPart` is the one place for all three engines.
+whole. `refuseToReplaceWithPart` is the one place for all three engines. Its only way past is
+`isPartAccepted`, after the page said that words will be missing. It counts for one job and is
+never saved, so a job that a restart takes up is refused again.
 
 **Qwen3-ASR local runtime and temp cleanup (`v0.5.2`).** Optional Qwen3-ASR
 (`qwen3-asr-0.6b` Q8_0 and `qwen3-asr-1.7b` Q4_K GGUF) is pinned in

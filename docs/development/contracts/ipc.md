@@ -70,7 +70,7 @@ Each service file wires its service and returns the public functions. The larger
 
 | Service in `src/main/` | Channels |
 |---|---|
-| `recorder-service.js` | `run-recording-preflight`, `start-recording`, `stop-recording`, `cancel-recording`, `set-recording-source-mute`, `set-recording-tag`, `get-recording-state`, `get-recording-time-left`, `get-recording-recovery-state`, `recover-recording`, `defer-recording-recovery`, plus `recording-progress`, `recording-init-progress`, `recording-warning`, `recording-failed`, `recording-mute-state-changed`, `recording-recovery-state-changed`, `recording-saved-during-quit`, `audio-levels` events |
+| `recorder-service.js` | `run-recording-preflight`, `start-recording`, `stop-recording`, `cancel-recording`, `set-recording-source-mute`, `set-recording-transcription-selection`, `set-recording-tag`, `get-recording-state`, `get-recording-time-left`, `get-recording-recovery-state`, `recover-recording`, `defer-recording-recovery`, plus `recording-progress`, `recording-init-progress`, `recording-warning`, `recording-failed`, `recording-mute-state-changed`, `recording-recovery-state-changed`, `recording-saved-during-quit`, `audio-levels` events |
 | `transcription-service.js` | `get-transcription-engine-status`, `setup-transcription-engine`, `cancel-transcription-engine-setup`, `validate-transcription-engine`, `remove-transcription-engine`, `diarize-transcript`, `retry-transcription`, `finalize-recording-transcription`, `cancel-pending-transcription`, `resume-pending-transcriptions`, `get-transcription-queue-state`, plus `transcription-engine-setup-progress`, `transcription-progress`, `transcription-queue-state`, `diarization-progress` events |
 | `audio-import-service.js` | `select-import-audio`, `start-import-audio`, `cancel-import-audio`, `import-audio-progress` (event) |
 | `summary-service.js` | `generate-summary`, `cancel-summary-generation`, plus `summary-progress` (event; a `phase: "error"` event can carry `errorCode` and whitelisted `errorDetails`, see [local-ai.md](local-ai.md#runtime-repair-gate-and-summary-failure-codes)) |
@@ -273,8 +273,10 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   else Auto-detect when Parakeet v3 takes every chosen language, else the usual language.
   A language picked on Record is no setting. It counts for the recording that is made or
   comes next, survives a reload of the window and not a restart, and Record shows the start
-  again once that recording is saved or discarded. The import window starts on it too. The
-  request is fixed when the recording starts.
+  again once that recording is saved or discarded. The import window starts on it too. While
+  a recording runs, `set-recording-transcription-selection` `{ sessionId, transcriptionSelection }`
+  changes its request until Stop; it answers `{ success, sessionId, transcriptionSelection }` or a
+  refusal (`RECORDING_NOT_ACTIVE`, `RECORDING_SESSION_MISMATCH`, `RECORDING_LANGUAGE_NOT_SAVED`).
 - **From an earlier version:** `convertEarlierChoices` runs once, after the first fill of
   `recordingLanguages`, as one write. The earlier engine stays for every chosen language it
   knows, and a new recording asks for exactly what it asked for before. "Converted" means
@@ -282,7 +284,24 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   nothing. `v0.5.5` still starts with these settings.
   A later fill by the app (`fillChosenLanguages`) stores only the list and the usual language.
   Nothing is converted while the kind of build is not known.
-- **Without a chosen size** of Qwen3-ASR, an installed 1.7B is used before 0.6B.
+- **Without a chosen size** of Qwen3-ASR, an installed 1.7B is used before 0.6B. The size in use
+  is stored before a second one is set up, so no language moves by itself.
+- **The languages page (Settings > Transcription, `v0.5.6`)** is `language-page.js` with the pure
+  `language-page-helpers.js`; it replaced the engine cards. A line for each chosen language, "All
+  models" below. The state, words, size and actions of a model come from `getModelRow(modelId)`
+  (`language-model-setup.js`) over `languageModelRowHelpers.describeModelRow`, and its reason from
+  `getModelReason`, here and in the Retranscribe window. A language goes only after its model
+  went: when main refuses the removal, both stay. The box "Recording language" is there only where
+  "Make usual" does not set the start (`canChooseStart`): Auto-detect is a choice, or a fixed
+  language is not the usual one. `openSettingsAtTranscription({ engine })` opens the line of a
+  language with that engine, else "All models". `showQuestionDialog` takes an element as `body`.
+- Every model status has `modelFacts` (source, licence, size), also when installed. A set-up without
+  space answers `requiredBytes` and `availableBytes`. `repairFacts` of a ready model is what its
+  Repair would fetch; the page asks with that size first.
+- **The Retranscribe window (`v0.5.6`)** is `retranscribe-window.js`, opened only by
+  `openRetranscribeWindow(meeting)`, with the pure `retranscribe-helpers.js`. The choice counts for
+  one recording and changes no setting. It closes when the queue has the job and stays when main
+  refuses. Closing it leaves a download running.
 - **A Retry without a usable saved request** takes the saved language, then the detected one,
   then the start choice. New subtitle timings use the engine and language that made the text.
 - **Several models** are set up one after the other by `modelSetupRunner`
@@ -302,6 +321,13 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   summary language policy stays sorted by name; it is data, not a display order.
 - `retry-transcription` starts nothing and resolves with `{ success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement: { speakerNameCount, textEdited, textMayBeEdited, textMissing, stamp } }` when a new transcript would remove speaker names or edited text, or text of which nobody can say whether it was edited (`textMayBeEdited`: it has no stored hash), or when the transcript file is missing (`textMissing`). The page asks and sends the stamp back unchanged as `replacementStamp`; it counts only for that state, and the commit checks it again (see `meeting-persistence.md`, "Replacing a transcript"). `TRANSCRIPT_NOT_READABLE` (with `error`) means the saved transcript could not be read. A file that is not found and not certainly gone still rejects with `Meeting transcript file was not found.` Every Retry of the page goes through `retryTranscriptionAskingFirst`.
 - `transcription-queue-state` carries `waitingForUser`: the IDs of waiting recordings that the resume left alone because a new transcript would remove names, edited text or text that may be edited, because the transcript file is missing, or because the saved one could not be read. It lives in memory only.
+- `retry-transcription` also takes `shownAttemptId`, the attempt of the transcript that the page
+  showed (`''` for none): when the recording has another one, nothing starts and the answer is
+  `TRANSCRIPT_IS_NEWER`, unless `replacementStamp` is a yes to the state of now. Every Retry of
+  the page sends it, read before it checks the engines. `isNewChoice: true` (only from the
+  Retranscribe window) uses the engine, model and language of `transcriptionSelection` as they are;
+  without both it throws `TRANSCRIPTION_CHOICE_INCOMPLETE`. `isPartAccepted: true` lets one job
+  replace a transcript of a recording that can be read only in part.
 - `retry-transcription` accepts `transcriptionSelection.allowCpu: true` when the user
   chose another engine and was told that it runs on the processor; only then may a
   recording saved for the graphics card be retried on the processor. When the page
@@ -410,6 +436,13 @@ Repair, and there is no default model. Status returns every model in `models` (`
 `TINYASR_SETUP_BUSY`. A recording, import or Retry sends
 `transcriptionSelection: { engine: 'tinyasr', language }`; main refuses one without a
 language, or with one that no model has.
+
+### The doubt about the language (`v0.5.6`)
+
+`language-doubt.js` shows "This may not be <language>." over a transcript with
+`transcriptionResult.languageDoubt`. Its button opens the Retranscribe window. "Dismiss" sends
+`update-meeting` `languageDoubt: false` with `expectedTranscriptionAttemptId`; the page can only take
+a doubt away. The line never says which language was heard.
 
 ### Speaker labels
 
