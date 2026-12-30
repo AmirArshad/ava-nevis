@@ -28,6 +28,7 @@ from .captions import (
     write_text_atomic,
 )
 from .formatting import build_transcript_markdown, read_recorded_at
+from .evened_engines import EVENED_OUT
 from .qwen3_asr_chunking import (
     AudioChunk,
     AudioChunkPlan,
@@ -38,7 +39,7 @@ from .qwen3_asr_chunking import (
     SAMPLE_RATE,
     cleanup_jailed_temp_dir,
     create_jailed_temp_dir,
-    decode_wav_chunk,
+    decode_heard_chunk,
     iter_audio_chunks,
     plan_audio_chunks,
     run_program,
@@ -960,8 +961,8 @@ class Qwen3AsrTranscriber(BaseTranscriber):
         wav_path = plan.temp_dir / "border.wav"
         output_prefix = plan.temp_dir / "border"
         try:
-            decode_wav_chunk(plan.source_path, wav_path, ffmpeg_path=plan.ffmpeg_path, start_sec=start,
-                             duration_sec=end - start, cancel_check=self._check_cancelled)
+            decode_heard_chunk(plan.source_path, wav_path, ffmpeg_path=plan.ffmpeg_path, raise_quiet=plan.raise_quiet,
+                               start_sec=start, duration_sec=end - start, cancel_check=self._check_cancelled)
             segments, _ = self._run_chunk(
                 AudioChunk(chunk.index, str(wav_path), start, end, end - start),
                 output_prefix=output_prefix, language=language, context_terms=context_terms)
@@ -1033,6 +1034,7 @@ class Qwen3AsrTranscriber(BaseTranscriber):
                 overlap_sec=self.overlap_sec,
                 cancel_check=self._check_cancelled,
             )
+            plan.raise_quiet = EVENED_OUT.get(self.model_id, False)
             total_chunks = len(plan.windows)
             duration = plan.duration_sec
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import wave
 from pathlib import Path
 from types import SimpleNamespace
@@ -128,7 +129,7 @@ def test_short_clip_produces_single_chunk_without_silencedetect(tmp_path, monkey
         assert plan.temp_dir.parent == temp_root.resolve()
         # Only one decode call; silencedetect must NOT have been called.
         assert len(ffmpeg_calls) == 1
-        assert "-af" not in ffmpeg_calls[0]
+        assert "null" not in ffmpeg_calls[0]
         assert "-ss" not in ffmpeg_calls[0]
         created_dir = plan.temp_dir
 
@@ -143,7 +144,7 @@ def test_long_clip_silence_bounded_split_and_cleanup(tmp_path, monkeypatch):
     temp_root = tmp_path / "temp_root"
 
     def fake_run(cmd, **kwargs):
-        if "-af" in cmd:
+        if "null" in cmd:
             return SimpleNamespace(
                 returncode=0,
                 stdout="",
@@ -234,7 +235,7 @@ def test_iter_audio_chunks_decodes_and_unlinks_one_chunk_at_a_time(tmp_path, mon
     temp_root = tmp_path / "temp_root"
 
     def fake_run(cmd, **kwargs):
-        if "-af" in cmd:
+        if "null" in cmd:
             return SimpleNamespace(
                 returncode=0,
                 stdout="",
@@ -336,3 +337,96 @@ def test_plan_chunk_windows_prefers_longer_sentence_pause_over_brief_later_dip()
     ]
     for start, end in windows:
         assert 0 < (end - start) <= HARD_MAX_CHUNK_SEC
+
+
+def _loud_and_quiet_wav(path: Path, seconds: int):
+    """A loud and a quiet voice in turn, 7 seconds each: tones of a quarter of a second, with pauses at the changes."""
+    np = pytest.importorskip("numpy")
+    time = np.arange(seconds * 16000)
+    level = np.where(time // 112000 % 2, 0.01, 0.5) * np.where(time // 4000 % 2, 0.01, 1) * (time % 112000 > 16000)
+    sound = np.round(32767 * level * np.sin(time * 0.2)).astype("<i2")
+    with wave.open(str(path), "wb") as out:
+        out.setparams((1, 2, 16000, 0, "NONE", ""))
+        out.writeframes(sound.tobytes())
+    return sound
+
+
+def _samples(path):
+    with wave.open(str(path), "rb") as source:
+        return source.readframes(source.getnframes())
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+@pytest.mark.parametrize("seconds", [20, 100])
+def test_the_engine_hears_quiet_speech_raised_and_the_recording_stays(tmp_path, seconds):
+    np = pytest.importorskip("numpy")
+    from backend.transcription.evened_sound import evened
+    audio = tmp_path / "recording.wav"
+    sound = _loud_and_quiet_wav(audio, seconds)
+    before = audio.read_bytes()
+    with plan_audio_chunks(audio, ffmpeg_path=shutil.which("ffmpeg"), temp_root=tmp_path / "temp") as plan:
+        plan.raise_quiet = True
+        spans = []
+        for chunk in iter_audio_chunks(plan):
+            first = round(chunk.start_sec * 16000)
+            heard = np.frombuffer(_samples(chunk.path), "<i2")
+            # No sample is added or left out, so the times of the words are those of the recording.
+            assert len(heard) == round(chunk.duration_sec * 16000)
+            expected = evened(lambda a, b: sound[a:b], len(sound), first, first + len(heard))
+            # FFmpeg finds the start of a part within one sample.
+            assert np.abs(heard.astype(int) - expected).max() <= 1 or any(
+                np.array_equal(heard, evened(lambda a, b: sound[a:b], len(sound), first + step, first + step + len(heard)))
+                for step in (-1, 1))
+            assert not np.array_equal(heard, sound[first:first + len(heard)])
+            assert [path.name for path in plan.temp_dir.iterdir()] == [Path(chunk.path).name]
+            spans.append((chunk.start_sec, chunk.end_sec))
+        # Where the recording is cut is decided on the sound as it was recorded.
+        assert spans == plan.windows
+    assert audio.read_bytes() == before
+    assert list((tmp_path / "temp").iterdir()) == []
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+def test_an_engine_that_is_off_hears_the_sound_as_recorded(tmp_path):
+    audio = tmp_path / "recording.wav"
+    sound = _loud_and_quiet_wav(audio, 20)
+    with plan_audio_chunks(audio, ffmpeg_path=shutil.which("ffmpeg"), temp_root=tmp_path / "temp") as plan:
+        assert [_samples(chunk.path) for chunk in iter_audio_chunks(plan)] == [sound.tobytes()]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+def test_sound_that_cannot_be_evened_out_is_heard_as_recorded(tmp_path, monkeypatch, caplog):
+    pytest.importorskip("numpy")
+    from backend.transcription import evened_sound
+    from backend.transcription.qwen3_asr_chunking import decode_wav_chunk
+    audio = tmp_path / "recording.wav"
+    _loud_and_quiet_wav(audio, 100)
+    monkeypatch.setattr(evened_sound, "evened", lambda *_: 1 / 0)
+    with plan_audio_chunks(audio, ffmpeg_path=shutil.which("ffmpeg"), temp_root=tmp_path / "temp") as plan:
+        plan.raise_quiet = True
+        for chunk in iter_audio_chunks(plan):
+            plain = decode_wav_chunk(audio, tmp_path / "plain.wav", ffmpeg_path=plan.ffmpeg_path,
+                                     start_sec=chunk.start_sec, duration_sec=chunk.duration_sec)
+            assert _samples(chunk.path) == _samples(plain)
+    assert "Quiet speech is not raised" in caplog.text
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+def test_a_piece_that_cannot_be_read_before_a_chunk_does_not_move_it(tmp_path):
+    np = pytest.importorskip("numpy")
+    from backend.transcription.qwen3_asr_chunking import decode_heard_chunk
+    wav, flac = tmp_path / "recording.wav", tmp_path / "recording.flac"
+    _loud_and_quiet_wav(wav, 42)
+    chunking.run_program([shutil.which("ffmpeg"), "-v", "error", "-i", str(wav), str(flac)], timeout=60)
+    heard = []
+    for damaged in (False, True):
+        if damaged:
+            data = bytearray(flac.read_bytes())
+            first, last = int(len(data) * 0.42), int(len(data) * 0.45)      # a second or so, close before the chunk
+            data[first:last] = bytes(last - first)
+            flac.write_bytes(data)
+        path = decode_heard_chunk(flac, tmp_path / "chunk.wav", ffmpeg_path=shutil.which("ffmpeg"), raise_quiet=True, start_sec=20.5, duration_sec=20)
+        heard.append(np.frombuffer(_samples(path), "<i2").astype(float))
+    assert [len(sound) for sound in heard] == [320000, 320000]
+    # The loud and quiet turns behind the damage are where they were.
+    assert np.abs(heard[0][160000:] - heard[1][160000:]).max() <= 2

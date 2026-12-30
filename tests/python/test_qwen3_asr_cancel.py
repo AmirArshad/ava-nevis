@@ -28,7 +28,7 @@ LIMIT = 30
 TOOL = """
 import json, os, socket, sys, wave
 name, args = sys.argv[1], sys.argv[2:]
-stage = name if name == "crispasr" else ("silence" if "-af" in args else "decode" if "wav" in args else "probe")
+stage = name if name == "crispasr" else ("silence" if "null" in args else "decode" if "wav" in args else "probe")
 if stage == "decode":
     with wave.open(args[-1], "wb") as out:
         out.setparams((1, 2, 16000, 0, "NONE", ""))
@@ -195,7 +195,7 @@ class _FakeProgram:
         if self.returncode is None:
             if "-of" in self.cmd:
                 Path(self.cmd[self.cmd.index("-of") + 1] + ".json").write_text(json.dumps({"text": "hello"}))
-            elif "-af" not in self.cmd:
+            elif "null" not in self.cmd:
                 _write_wav(Path(self.cmd[-1]), 0.1)
             self._end(0)
         return "", ""

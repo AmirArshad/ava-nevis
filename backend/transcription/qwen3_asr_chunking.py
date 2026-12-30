@@ -7,6 +7,7 @@ hard-split overlap fallback.
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import re
@@ -20,8 +21,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
+from common.audio_decode import KEEP_TIMES
 from common.wav_extent import verify_riff_wav_data_extent
 
+
+_LOGGER = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 DEFAULT_MAX_CHUNK_SEC = 28.0
@@ -443,6 +447,57 @@ def decode_wav_chunk(
     return target
 
 
+def _keep_evened_part(path: Path, offset: int, count: Optional[int]) -> None:
+    """Raise quiet speech in a decoded file and keep `count` samples from `offset` on, or all of them."""
+    import numpy as np
+
+    from .evened_sound import evened
+    with wave.open(str(path), "rb") as source:
+        sound = np.frombuffer(source.readframes(source.getnframes()), dtype="<i2")
+    samples = evened(lambda first, last: sound[first:last], len(sound), offset,
+                     len(sound) if count is None else min(len(sound), offset + count))
+    if not len(samples):
+        raise ValueError("The sound around a chunk does not reach it.")
+    with wave.open(str(path), "wb") as out:
+        out.setparams((1, 2, SAMPLE_RATE, len(samples), "NONE", ""))
+        out.writeframes(samples.astype("<i2").tobytes())
+
+
+def decode_heard_chunk(
+    audio_path: Union[str, Path],
+    output_wav: Union[str, Path],
+    *,
+    ffmpeg_path: str,
+    raise_quiet: bool,
+    start_sec: float = 0.0,
+    duration_sec: Optional[float] = None,
+    cancel_check: Optional[Callable[[], None]] = None,
+) -> Path:
+    """Decode a part of the recording as the engine hears it, with `raise_quiet` with quiet speech raised.
+
+    The sound around the part is decoded with it, so its first and last seconds are raised as in the whole recording.
+    Where the recording is cut is decided on the sound as it was recorded, which `silencedetect` measured. If the sound
+    cannot be evened out, the engine hears it as it was recorded. Without a duration it goes on to the end.
+    """
+    if not raise_quiet:
+        return decode_wav_chunk(audio_path, output_wav, ffmpeg_path=ffmpeg_path, start_sec=start_sec,
+                                duration_sec=duration_sec, cancel_check=cancel_check)
+    # Frames of an eighth of a second count from the start of the recording, 5.5 s are enough on each side. A piece that
+    # cannot be read may lie before the part, so its time has to be kept.
+    first = max(0, math.floor((start_sec - 5.5) * 8)) / 8
+    wider = None if duration_sec is None else start_sec + duration_sec + 5.5 - first
+    count = None if duration_sec is None else round(duration_sec * SAMPLE_RATE)
+    target = decode_wav_chunk(audio_path, output_wav, ffmpeg_path=ffmpeg_path, start_sec=first,
+                              duration_sec=wider, cancel_check=cancel_check, filters=KEEP_TIMES)
+    try:
+        _keep_evened_part(target, round((start_sec - first) * SAMPLE_RATE), count)
+        return target
+    except Exception as exc:
+        _LOGGER.warning("Quiet speech is not raised in %s: %s", target.name, type(exc).__name__)
+    return decode_wav_chunk(audio_path, output_wav, ffmpeg_path=ffmpeg_path, start_sec=start_sec,
+                            duration_sec=duration_sec, cancel_check=cancel_check)
+
+
 class AudioChunkPlan:
     """Planned chunk windows and jailed temp directory for incremental decoding."""
 
@@ -456,6 +511,7 @@ class AudioChunkPlan:
         temp_root: Path,
         duration_sec: float,
         single_full_file: bool = False,
+        raise_quiet: bool = False,
     ) -> None:
         self.source_path = source_path
         self.ffmpeg_path = ffmpeg_path
@@ -464,6 +520,8 @@ class AudioChunkPlan:
         self.temp_root = temp_root
         self.duration_sec = duration_sec
         self.single_full_file = single_full_file
+        # Whether the engine hears quiet speech raised. The cuts never depend on it.
+        self.raise_quiet = raise_quiet
 
     def cleanup(self) -> bool:
         return cleanup_jailed_temp_dir(self.temp_dir, temp_root=self.temp_root)
@@ -585,18 +643,16 @@ def decode_single_chunk(
     """Decode one planned chunk window into ``plan.temp_dir``."""
     chunk_dur = round(max(0.0, end_sec - start_sec), 6)
     wav_path = plan.temp_dir / f"chunk_{index:04d}.wav"
-    if plan.single_full_file and index == 0:
-        decode_wav_chunk(
-            plan.source_path, wav_path, ffmpeg_path=plan.ffmpeg_path, cancel_check=cancel_check)
-    else:
-        decode_wav_chunk(
-            plan.source_path,
-            wav_path,
-            ffmpeg_path=plan.ffmpeg_path,
-            start_sec=start_sec,
-            duration_sec=chunk_dur,
-            cancel_check=cancel_check,
-        )
+    decode_heard_chunk(
+        plan.source_path,
+        wav_path,
+        ffmpeg_path=plan.ffmpeg_path,
+        raise_quiet=plan.raise_quiet,
+        start_sec=start_sec,
+        # A short recording is decoded to its end: its stated duration can be a little too short.
+        duration_sec=None if plan.single_full_file and index == 0 else chunk_dur,
+        cancel_check=cancel_check,
+    )
     return AudioChunk(
         index=index,
         path=str(wav_path),

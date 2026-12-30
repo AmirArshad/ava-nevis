@@ -37,7 +37,7 @@ TOOL = r"""
 import json, os, sys, wave
 name, args = sys.argv[1], sys.argv[2:]
 if name == "ffmpeg":
-    if "-af" not in args:
+    if "null" not in args:
         with wave.open(args[-1], "wb") as out:
             out.setparams((1, 2, 16000, 0, "NONE", ""))
             out.writeframes(bytes(32000))

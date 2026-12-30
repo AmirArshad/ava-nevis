@@ -321,7 +321,6 @@ def test_the_border_is_heard_again_only_when_both_chunks_have_the_same_words_the
             return _write_pcm_wav(Path(target), duration_sec=duration_sec)
 
         monkeypatch.setattr("backend.transcription.qwen3_asr_chunking.decode_wav_chunk", decode)
-        monkeypatch.setattr(transcriber_mod, "decode_wav_chunk", decode)
         spans, texts = [], {0.0: "他说很重要", 27.5: second_text}
 
         def run_chunk(chunk, **kwargs):
@@ -386,7 +385,7 @@ def test_transcribe_file_multi_chunk_end_to_end_with_mocked_crispasr(tmp_path, m
     temp_root = tmp_path / "qwen3_tmp"
 
     def fake_ffmpeg_run(cmd, **kwargs):
-        if "-af" in cmd:
+        if "null" in cmd:
             return SimpleNamespace(
                 returncode=0,
                 stdout="",
@@ -634,7 +633,7 @@ def test_transcribe_file_deletes_chunk_wav_and_json_incrementally_and_supports_m
     temp_root = tmp_path / "inc_tmp"
 
     def fake_ffmpeg_run(cmd, **kwargs):
-        if "-af" in cmd:
+        if "null" in cmd:
             return SimpleNamespace(
                 returncode=0,
                 stdout="",
@@ -688,7 +687,7 @@ def test_transcribe_file_deletes_chunk_wav_and_json_incrementally_and_supports_m
             popen_called = True
 
     def cancel_in_silencedetect(cmd, **kwargs):
-        if "-af" in cmd:
+        if "null" in cmd:
             transcriber.cancel()
             return SimpleNamespace(returncode=0, stdout="", stderr="")
         return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -855,3 +854,23 @@ def test_detected_language_names_from_cli(name, code, tmp_path):
         stderr_text=f"crispasr[qwen3]: detected '{name}' (p=1.000) via model output\n",
     )
     assert detected == code
+
+
+@pytest.mark.parametrize("model_id", ["qwen3-asr-0.6b", "qwen3-asr-1.7b"])
+@pytest.mark.parametrize("on", [True, False])
+def test_the_table_says_for_each_model_whether_it_hears_quiet_speech_raised(tmp_path, monkeypatch, model_id, on):
+    for name in ("qwen3-asr-0.6b", "qwen3-asr-1.7b"):
+        monkeypatch.setitem(transcriber_mod.EVENED_OUT, name, on == (name == model_id))
+    transcriber = Qwen3AsrTranscriber(runtime_bin="runtime", model_path="model", model_id=model_id)
+    transcriber._loaded = True
+    monkeypatch.setattr(chunking, "resolve_ffmpeg_path", lambda path: "ffmpeg")
+    asked = []
+
+    def decode(source, target, *, raise_quiet, **kwargs):
+        asked.append(raise_quiet)
+        return _write_pcm_wav(Path(target), duration_sec=5.0)
+
+    monkeypatch.setattr(chunking, "decode_heard_chunk", decode)
+    monkeypatch.setattr(transcriber, "_run_chunk", lambda chunk, **kwargs: ([], "en"))
+    transcriber.transcribe_file(str(_write_pcm_wav(tmp_path / "short.wav", duration_sec=5.0)), save_markdown=False)
+    assert asked == [on]
