@@ -59,4 +59,10 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     const { settings } = result.startChosenMeanwhile;
     assert.deepEqual([settings.transcriptionLanguage, settings.languageModels, settings.keptAuto], ['fa', {}, undefined]);
   });
+
+  await t.test('a model chosen by hand is not offered to be replaced at the next update', () => {
+    const { stored, next } = result.chosenByHand;
+    assert.deepEqual([stored.languageModels, stored.declinedLanguageModels], [{ zh: BIG }, { zh: SMALL }]);
+    assert.deepEqual([next.open, next.line, next.settings.lastAppVersion], [false, '', '0.5.7']);
+  });
 });

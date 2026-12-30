@@ -84,5 +84,15 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await ended();
       return look();
     },
+    /** Another model chosen on the languages page, then the next update. */
+    async chosenByHand() {
+      await start({ settings: old(SMALL, { recordingLanguages: ['zh'], transcriptionLanguage: 'zh', lastAppVersion: '0.5.6' }), installed: [SMALL, BIG] });
+      await quiet();
+      await chooseModel('zh', BIG);
+      const stored = (await state()).settings;
+      await start({ version: '0.5.7' }, { keep: true });
+      await quiet();
+      return { stored, next: await look() };
+    },
   };
 };

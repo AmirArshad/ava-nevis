@@ -164,8 +164,9 @@ test('another model is stored for its language only, and the recommended one rem
     language: 'fa', used: { engine: 'qwen3-asr', modelId: LARGE }, recommended: { engine: 'tinyasr', modelId: 'tinyasr-fa' },
   }]);
   assert.deepEqual(choices.listUsedModels(other).map(({ modelId, languages, forAuto }) => [modelId, languages, forAuto]), [[PARAKEET, ['en'], false], [LARGE, ['fa'], false]]);
+  assert.deepEqual(other.declinedLanguageModels, { fa: 'tinyasr-fa' }, 'a choice by hand turns the recommended model down');
   const back = store(other, choices.setRecommendedModel(other, 'fa'));
-  assert.deepEqual(back.languageModels, {});
+  assert.deepEqual([back.languageModels, back.declinedLanguageModels], [{}, {}]);
   assert.deepEqual(choices.listBetterModels(back), []);
   for (const [code, modelId, context] of [['fa', PARAKEET], ['de', PARAKEET], ['fa', 'x'], ['fa', LARGE, STORE], ['auto', PARAKEET]]) {
     assert.equal(choices.setLanguageModel(settings, code, modelId, context), null, `${code} ${modelId}`);
@@ -178,6 +179,8 @@ test('a choice before the upgrade has run does not lose what the earlier version
   const settings = earlier({ activeEngine: 'qwen3-asr', qwen3Asr: { modelId: LARGE }, recordingLanguages: ['en', 'fa', 'tr'] });
   const after = store(settings, choices.setLanguageModel(settings, 'tr', 'tinyasr-tr-az'));
   assert.deepEqual([after.languageModels, after.keptAuto, after.recordingLanguages], [{ en: LARGE, fa: LARGE }, undefined, ['en', 'fa', 'tr']]);
+  assert.deepEqual(after.declinedLanguageModels, {}, 'what the earlier version stored turned nothing down');
+  assert.equal('declinedLanguageModels' in convert(settings), false);
 });
 
 test('Qwen3-ASR has the size that was chosen, else an installed 1.7B, else 0.6B', () => {

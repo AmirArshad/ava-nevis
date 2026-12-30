@@ -3,7 +3,8 @@
  * something returns the settings to save together, or null when nothing changes.
  *
  * Settings: `recordingLanguages` ("Your languages"), `usualLanguage`, `languageModels` (language -> model, only where
- * another model than the recommended one was chosen), `keptAuto` (the engine of an Auto-detect from an earlier version)
+ * another model than the recommended one was chosen), `declinedLanguageModels` (language -> the recommended model that a
+ * person turned down, so that no update offers it again), `keptAuto` (the engine of an Auto-detect from an earlier version)
  * and `transcriptionLanguage`, what a recording starts with: a fixed language from an earlier version, a choice in
  * Settings, or what the languages say. A pick on Record is no setting. `activeEngine` is the choice of an earlier
  * version, or of the engine cards. Once `languageModels` or `usualLanguage` exists, it no longer decides anything here.
@@ -262,16 +263,25 @@
     return finishChange(before, { recordingLanguages, languageModels, usualLanguage: code }, context);
   }
 
-  /** The model for one of the chosen languages. The recommended one removes the other choice. Null when it does not fit. */
+  /**
+   * The model for one of the chosen languages, as a person chose it. Another one turns the recommended one down, and the
+   * recommended one removes the other choice. Null when it does not fit.
+   */
   function setLanguageModel(settings, code, modelId, context = {}) {
     const before = convertFirst(settings, context);
     const model = listLanguageModels(code, getBuild(before, context)).find((entry) => entry.modelId === modelId);
     if (!model || !getChosenLanguages(before, context).includes(code)) return null;
     const languageModels = { ...readObject(before.languageModels) };
-    if (model.isRecommended) delete languageModels[code];
-    else languageModels[code] = modelId;
+    const declinedLanguageModels = { ...readObject(before.declinedLanguageModels) };
+    if (model.isRecommended) {
+      delete languageModels[code];
+      delete declinedLanguageModels[code];
+    } else {
+      languageModels[code] = modelId;
+      declinedLanguageModels[code] = getRecommendedModel(code, getBuild(before, context)).modelId;
+    }
     return finishChange(before, {
-      recordingLanguages: before.recordingLanguages, usualLanguage: getUsualLanguage(before, context), languageModels,
+      recordingLanguages: before.recordingLanguages, usualLanguage: getUsualLanguage(before, context), languageModels, declinedLanguageModels,
     }, context);
   }
 
