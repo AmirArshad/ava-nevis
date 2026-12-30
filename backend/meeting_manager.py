@@ -752,6 +752,7 @@ class MeetingManager:
         speaker_names=_UNSET,
         expected_source_transcript_hash=None,
         expected_transcription_attempt_id=None,
+        language_doubt=_UNSET,
     ) -> Optional[Dict]:
         """
         Update editable fields on a meeting (display title and/or canonical tag).
@@ -764,6 +765,8 @@ class MeetingManager:
             meeting_id: Meeting ID to update.
             title: New display title. If None, no change is made.
             tag: New recording tag (canonical slug, alias, None/"" to clear, or _UNSET to skip).
+            language_doubt: True when the transcript of the expected attempt may be in another language, False when the
+                user closed that warning, or _UNSET to skip.
 
         Returns:
             Updated meeting dict, or None if the meeting was not found.
@@ -792,6 +795,17 @@ class MeetingManager:
                     raise ValueError('STALE_SOURCE_TRANSCRIPT')
 
             changed = False
+            if language_doubt is not _UNSET:
+                # It belongs to one transcript and goes with it, because a new one replaces the whole result.
+                result = meeting.get('transcriptionResult')
+                if not isinstance(result, dict) or not result.get('attemptId') or result['attemptId'] != expected_transcription_attempt_id:
+                    raise ValueError('STALE_TRANSCRIPTION_ATTEMPT')
+                if language_doubt and result.get('languageDoubt') is not True:
+                    result['languageDoubt'] = True
+                    changed = True
+                elif not language_doubt and 'languageDoubt' in result:
+                    del result['languageDoubt']
+                    changed = True
             if names_patch is not _UNSET:
                 ai = dict(meeting['ai']) if isinstance(meeting.get('ai'), dict) else {}
                 diarization = dict(ai['diarization']) if isinstance(ai.get('diarization'), dict) else {}

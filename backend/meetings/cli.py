@@ -59,7 +59,8 @@ def _build_parser():
     update_parser.add_argument('--clear-tag', action='store_true', help='Clear recording tag')
     update_parser.add_argument('--speaker-names-json', help='Speaker name patch as JSON')
     update_parser.add_argument('--expected-source-transcript-hash', help='Reject speaker edits for a replaced transcript')
-    update_parser.add_argument('--expected-transcription-attempt-id', help='Reject speaker edits for a replaced transcription attempt')
+    update_parser.add_argument('--expected-transcription-attempt-id', help='Reject speaker edits and a language doubt for a replaced transcription attempt')
+    update_parser.add_argument('--language-doubt', choices=('yes', 'no'), help='Whether the transcript of the expected attempt may be in another language')
 
     update_transcription_parser = subparsers.add_parser('update-transcription', help='Update transcription metadata for a meeting')
     update_transcription_parser.add_argument('id', help='Meeting ID')
@@ -180,7 +181,7 @@ def _run_update(args, manager, _UNSET):
     tag_arg = None if args.clear_tag else (args.tag if args.tag is not None else _UNSET)
     try:
         names_arg = json.loads(args.speaker_names_json) if args.speaker_names_json is not None else _UNSET
-        meeting = manager.update_meeting(args.id, title=args.title, tag=tag_arg, speaker_names=names_arg, expected_source_transcript_hash=args.expected_source_transcript_hash, expected_transcription_attempt_id=args.expected_transcription_attempt_id)
+        meeting = manager.update_meeting(args.id, title=args.title, tag=tag_arg, speaker_names=names_arg, expected_source_transcript_hash=args.expected_source_transcript_hash, expected_transcription_attempt_id=args.expected_transcription_attempt_id, language_doubt=_UNSET if args.language_doubt is None else args.language_doubt == 'yes')
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)

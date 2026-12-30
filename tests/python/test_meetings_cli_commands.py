@@ -67,7 +67,7 @@ COMMIT = (
 ADD = ("add", "--audio", "a.opus", "--transcript", "a.md", "--duration", "1.5")
 UPDATE_DEFAULTS = {
     "title": None, "tag": UNSET, "speaker_names": UNSET, "expected_source_transcript_hash": None,
-    "expected_transcription_attempt_id": None,
+    "expected_transcription_attempt_id": None, "language_doubt": UNSET,
 }
 TRANSCRIPTION_DEFAULTS = {
     "status": None, "error": None, "clear_error": False, "language": None, "model": None, "duration": None,
@@ -91,7 +91,15 @@ CALLS = {
          "--expected-source-transcript-hash", "h", "--expected-transcription-attempt-id", "a1"),
         "update_meeting", ("m1",),
         {"title": "", "tag": "", "speaker_names": {"S": None}, "expected_source_transcript_hash": "h",
-         "expected_transcription_attempt_id": "a1"},
+         "expected_transcription_attempt_id": "a1", "language_doubt": UNSET},
+    ),
+    "a doubt about the language": (
+        ("update", "m1", "--language-doubt=yes", "--expected-transcription-attempt-id=a1"), "update_meeting", ("m1",),
+        {**UPDATE_DEFAULTS, "expected_transcription_attempt_id": "a1", "language_doubt": True},
+    ),
+    "a closed doubt": (
+        ("update", "m1", "--language-doubt=no", "--expected-transcription-attempt-id=a1"), "update_meeting", ("m1",),
+        {**UPDATE_DEFAULTS, "expected_transcription_attempt_id": "a1", "language_doubt": False},
     ),
     "clear wins over a tag": (
         ("update", "m1", "--tag", "interview", "--clear-tag"), "update_meeting", ("m1",),

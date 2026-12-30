@@ -475,7 +475,17 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
 
 
 def normalize_transcription_result(value: object, *, attempt_id: Optional[str] = None) -> Optional[Dict]:
-    """Return bounded execution provenance. Imported unknown output stays unknown."""
+    """Return bounded execution provenance. Imported unknown output stays unknown.
+
+    ``languageDoubt`` says that the transcript may be in another language than the chosen one. Anything but true is none.
+    """
+    result = _normalize_engine_result(value, attempt_id=attempt_id)
+    if result is not None and result["engine"] != "unknown" and value.get("languageDoubt") is True:
+        result["languageDoubt"] = True
+    return result
+
+
+def _normalize_engine_result(value: object, *, attempt_id: Optional[str]) -> Optional[Dict]:
     if value is None:
         return None
     if not isinstance(value, dict):

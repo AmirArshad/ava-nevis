@@ -132,6 +132,14 @@ function registerMeetingIpc(ipcMain, context) {
         args.push(`--expected-transcription-attempt-id=${expectedAttempt}`);
       }
     }
+    // The page only takes the doubt about the language away. Only a job finds one.
+    if (updates.languageDoubt === false) {
+      const attempt = updates.expectedTranscriptionAttemptId;
+      if (typeof attempt !== 'string' || !attempt || attempt.length > 128 || attempt.includes('\0') || Object.hasOwn(updates, 'speakerNames')) {
+        throw new Error('Invalid transcription attempt.');
+      }
+      args.push('--language-doubt=no', `--expected-transcription-attempt-id=${attempt}`);
+    }
     // After `--` even an ID that begins with a dash is no option.
     args.push('--', String(meetingId));
 

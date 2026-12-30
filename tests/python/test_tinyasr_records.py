@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
+
+from backend.meeting_manager import MeetingManager
 
 from meetings.normalization import (
     TranscriptionMetadataError,
@@ -51,3 +55,42 @@ def test_a_request_that_cannot_be_read_is_not_taken_for_none(request_, is_unread
     shown = public_transcription_provenance({"transcriptionRequest": request_, "transcriptionRequestUnreadable": True})
     assert shown.get("transcriptionRequestUnreadable", False) is is_unreadable
     assert ("transcriptionRequest" in shown) is (request_ is REQUEST)
+
+
+@pytest.mark.parametrize("engine", ["tinyasr", "whisper", "unknown"])
+def test_a_doubt_about_the_language_is_true_or_nothing(engine):
+    result = {
+        "tinyasr": RESULT, "unknown": {"schemaVersion": 1, "engine": "unknown"},
+        "whisper": {"schemaVersion": 1, "attemptId": ATTEMPT, "engine": "whisper", "language": "en", "modelSize": "small", "device": "cpu", "computeType": "int8"},
+    }[engine]
+    for value, kept in ((True, engine != "unknown"), (False, False), ("yes", False), (1, False), (None, False), ({}, False)):
+        assert normalize_transcription_result({**result, "languageDoubt": value}).get("languageDoubt", False) is kept
+    assert "languageDoubt" not in normalize_transcription_result(result)
+
+
+def test_only_the_transcript_that_was_checked_gets_or_loses_the_doubt(tmp_path):
+    (tmp_path / "meeting_20261230_120000.wav").write_bytes(b"audio")
+    (tmp_path / "meeting_20261230_120000.md").write_text("# Audio Transcript\n\nHello.\n", encoding="utf-8")
+    library = tmp_path / "meetings.json"
+    row = {
+        "id": "20261230_120000", "title": "Talk", "date": "2026-12-30T12:00:00", "duration": "1:05", "language": "fa", "model": "tinyasr-fa",
+        "audioPath": str(tmp_path / "meeting_20261230_120000.wav"), "transcriptPath": str(tmp_path / "meeting_20261230_120000.md"),
+        "transcriptionStatus": "completed", "transcriptionResult": {**RESULT, "madeUpFact": 1},
+    }
+    library.write_text(json.dumps([row]), encoding="utf-8")
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+
+    def stored():
+        return json.loads(library.read_text(encoding="utf-8"))[0]["transcriptionResult"]
+
+    for attempt in (None, "", "22222222-2222-4222-8222-222222222222"):
+        with pytest.raises(ValueError, match="STALE_TRANSCRIPTION_ATTEMPT"):
+            manager.update_meeting(row["id"], language_doubt=True, expected_transcription_attempt_id=attempt)
+    assert "languageDoubt" not in stored()
+    shown = manager.update_meeting(row["id"], language_doubt=True, expected_transcription_attempt_id=ATTEMPT)
+    assert shown["transcriptionResult"]["languageDoubt"] is True
+    assert stored() == {**RESULT, "madeUpFact": 1, "languageDoubt": True}
+    manager.update_meeting(row["id"], title="Other")
+    assert stored()["languageDoubt"] is True
+    manager.update_meeting(row["id"], language_doubt=False, expected_transcription_attempt_id=ATTEMPT)
+    assert stored() == {**RESULT, "madeUpFact": 1}

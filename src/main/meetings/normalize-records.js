@@ -214,7 +214,14 @@ function normalizeTranscriptionRequest(value) {
   return request;
 }
 
+/** `languageDoubt` says that the transcript may be in another language than the chosen one. Anything but true is none. */
 function normalizeTranscriptionResult(value) {
+  const result = normalizeEngineResult(value);
+  if (result && result.engine !== 'unknown' && value.languageDoubt === true) result.languageDoubt = true;
+  return result;
+}
+
+function normalizeEngineResult(value) {
   if (value === null || value === undefined) {
     return null;
   }
