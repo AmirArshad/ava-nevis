@@ -13,6 +13,8 @@ const { setupTinyAsr } = require('../../src/main/tinyasr-setup');
 const { createLanguageDetector } = require('../../src/main/language-detector');
 const { cleanupEngineSetupLeftovers } = require('../../src/main/transcription/engine-setup-leftovers');
 const { describeDownloadFacts } = require('../../src/renderer/download-facts-helpers');
+const { describeModelRow } = require('../../src/renderer/language-model-row-helpers');
+const { listRemaining, neededBytes } = require('../../src/renderer/onboarding-downloads-helpers');
 const { createTinyAsrApp, spawnFakeTranscriber } = require('./tinyasr-app-harness');
 
 const NAMES = ['tinylid.bin', 'silero_vad.onnx'];
@@ -75,6 +77,24 @@ test('a set-up of any engine brings both files, a second one nothing, and a Repa
     await app.detector.verify();
     assert.deepEqual(fs.readdirSync(app.home.modelsRoot).filter((name) => name.includes('backup')), []);
     assert.deepEqual(fs.readdirSync(path.join(app.home.userDataDir, 'ai-addons', 'staging', 'tinyasr')), []);
+  }
+});
+
+test('the last part of every engine says 99 %, so it does not look like a new download', async (t) => {
+  for (const [engine, more] of ENGINES) {
+    const app = openApp(t, { downloader: createDownloader() });
+    await app.setUp(engine, more);
+    const last = app.events.filter(([channel]) => channel === 'transcription-engine-setup-progress').map(([, event]) => event)
+      .filter(({ phase }) => phase === 'downloading').at(-1);
+    assert.equal(last.percent, 99, engine);
+    if (engine !== 'parakeet') continue;
+    const facts = { totalBytes: 669e6 };
+    const row = describeModelRow({
+      modelId: 'parakeet-tdt-0.6b-v3', status: { status: 'not-installed', downloadFacts: facts, requiredFreeBytes: 1169e6 },
+      setup: { state: 'running', operation: 'install', progress: last },
+    });
+    assert.equal(row.text, 'Downloading Parakeet v3 · 99%');
+    assert.ok(neededBytes(listRemaining([{ row, facts }])) < 520e6, 'the space check counts only what is left');
   }
 });
 

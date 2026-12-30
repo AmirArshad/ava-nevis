@@ -95,12 +95,15 @@ function registerEngineSetupIpc(ipcMain, context) {
   function sendParakeetProgress(operationId, phase, extra = {}) {
     const existing = parakeetSetupSnapshots.get(operationId);
     const isTerminal = phase === 'completed' || phase === 'cancelled' || phase === 'error';
+    // Only the last part says it: its few bytes are not those of the model.
+    const percent = clampProgressPercent(extra.percent);
     const payload = {
       operationId,
       ...(existing?.operation ? { operation: existing.operation } : {}),
       phase,
       downloadedBytes: extra.downloadedBytes || 0,
       totalBytes: extra.totalBytes || 0,
+      ...(percent !== null ? { percent } : {}),
       ...(Number.isFinite(extra.speedBytesPerSec) && extra.speedBytesPerSec >= 0
         ? { speedBytesPerSec: Math.round(extra.speedBytesPerSec) }
         : {}),
@@ -123,6 +126,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         cancellable: !isCancelling,
         downloadedBytes: payload.downloadedBytes,
         totalBytes: payload.totalBytes,
+        ...(percent !== null ? { percent } : {}),
         speedBytesPerSec: payload.speedBytesPerSec ?? null,
         etaSeconds: payload.etaSeconds ?? null,
         updatedAt: Date.now(),
