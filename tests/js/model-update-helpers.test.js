@@ -19,7 +19,7 @@ const view = (states = {}) => (modelId) => ({
   installed: ['installed', 'needs-repair'].includes(states[modelId]), sizeBytes: 40e6, requiredFreeBytes: 60e6, ...(states[modelId] ? { state: states[modelId] } : {}),
 });
 const plan = (settings, states = {}, more = {}) => updates.planModelUpdate({
-  settings, context: direct, getRow: view(states), candidates: Object.keys(states), parts: [], unticked: new Set(), ...more,
+  settings, context: direct, getRow: view(states), candidates: Object.keys(states), parts: [], unticked: new Set(), languageCheck: { status: 'ready' }, ...more,
 });
 
 test('only another version than the one that ran last is an update', () => {
@@ -179,4 +179,65 @@ test('an export of the settings leaves out what is about this device, and keeps 
   });
   assert.deepEqual(['lastAppVersion', 'modelUpdateReview', 'modelUpdateRemovals'].filter((key) => key in snapshot), []);
   assert.deepEqual(snapshot.declinedLanguageModels, { fa: 'tinyasr-fa' });
+});
+
+const { describeDownload, joinDownloadFacts } = require('../../src/ai-addon/download-facts');
+const factsOf = (kind, bytes) => describeDownload(() => [{ kind, sizeBytes: bytes, urls: [`https://huggingface.co/x/${kind}`], repository: 'x', revision: '1', license: 'MIT' }]);
+const CHECK_FACTS = factsOf('language', 5.8e6);
+const english = { onboardingCompleted: true, recordingLanguages: ['en'], transcriptionLanguage: 'en' };
+const needed = (status = 'not-installed') => ({ status, downloadFacts: CHECK_FACTS, requiredFreeBytes: 15e6 });
+const CHECK = 'language-check';
+
+test('the language check has a row of its own when a model is fine and its files are not there', () => {
+  const { rows, removals, unknown } = plan(english, { [PARAKEET]: 'installed' }, { languageCheck: needed() });
+  assert.deepEqual([rows.length, removals, unknown], [1, [], []]);
+  const [row] = rows;
+  assert.deepEqual([row.key, row.name, row.checked, row.canRemove, row.operation, row.countedBytes], [CHECK, 'Language check', true, false, 'install', 5.8e6]);
+  assert.equal(row.reason, 'Can warn you when a recording sounds like another language than the one you chose.');
+  assert.deepEqual(updates.countUpdate(rows), { downloadBytes: 5.8e6, neededBytes: 15e6 });
+  assert.equal(plan(english, { [PARAKEET]: 'installed' }, { languageCheck: needed('repair-required') }).rows[0].operation, 'repair');
+});
+
+test('no row for the language check without a model that is fine, or while its state is good or not known', () => {
+  const listed = (states, languageCheck) => plan(english, states, { languageCheck }).rows.map((row) => row.key);
+  assert.deepEqual(listed({}, needed()), []);
+  assert.deepEqual(listed({ [PARAKEET]: 'needs-repair' }, needed()), [`repair:${PARAKEET}`]);
+  for (const status of ['ready', 'unsupported', 'unknown']) assert.deepEqual(listed({ [PARAKEET]: 'installed' }, { ...needed(status), downloadFacts: null }), [], status);
+  assert.deepEqual(listed({ [PARAKEET]: 'installed' }, null), []);
+  // What is not known keeps the review open, but only for somebody who has a use for it.
+  const unknownOf = (states, languageCheck) => plan(english, states, { languageCheck }).unknown;
+  assert.deepEqual([unknownOf({ [PARAKEET]: 'installed' }, { status: 'unknown' }), unknownOf({ [PARAKEET]: 'installed' }, null), unknownOf({}, null)], [[CHECK], [CHECK], []]);
+  // A version of Parakeet v3 beside a chosen one that is not set up is a model too.
+  assert.deepEqual(plan(english, {}, { languageCheck: needed(), hasOtherModel: true }).rows.map((row) => row.key), [CHECK]);
+});
+
+test('the row of the language check comes and goes with the tick of a row that brings its files, and nothing counts twice', () => {
+  const both = joinDownloadFacts(factsOf('model', 40e6), CHECK_FACTS);
+  const states = { [PARAKEET]: 'installed', [BIG]: 'needs-repair' };
+  const at = (unticked, more = {}) => plan({ ...english, recordingLanguages: ['en'] }, states, {
+    languageCheck: needed(), unticked: new Set(unticked), getFacts: () => both,
+    getRow: (id) => ({ ...view(states)(id), sizeBytes: both.totalBytes, requiredFreeBytes: 60e6 }), ...more,
+  }).rows;
+  const total = (rows) => updates.countUpdate(rows.filter((row) => row.checked)).downloadBytes;
+  assert.deepEqual([at([]).map((row) => row.key), total(at([]))], [[`repair:${BIG}`], 45.8e6]);
+  const alone = at([`repair:${BIG}`]);
+  assert.deepEqual([alone.map((row) => row.key), total(alone), alone.map((row) => row.countedBytes)], [[`repair:${BIG}`, CHECK], 5.8e6, [45.8e6, 5.8e6]]);
+  const none = at([`repair:${BIG}`, CHECK]);
+  assert.deepEqual([none[1].checked, none[1].result, total(none)], [false, 'The download will be offered again.', 0]);
+  assert.equal(updates.declineRows(english, none), null, 'nothing is stored');
+  // Speaker Identification does not bring them, and a better model that is there already brings nothing.
+  const speakers = { key: 'speakers', engine: 'speakers', kind: 'repair', name: 'Speaker Identification', sizeBytes: 1e6 };
+  assert.deepEqual(plan(english, { [PARAKEET]: 'installed' }, { languageCheck: needed(), parts: [speakers] }).rows.map((row) => row.key), ['speakers', CHECK]);
+  const persian = plan(oldPersian(), { [BIG]: 'installed', 'tinyasr-fa': 'installed' }, { languageCheck: needed() });
+  assert.deepEqual(persian.rows.map((row) => row.key), ['better:tinyasr-fa', CHECK]);
+  assert.deepEqual(plan(oldPersian(), { [BIG]: 'installed' }, { languageCheck: needed() }).rows.map((row) => row.key), ['better:tinyasr-fa']);
+});
+
+test('the line on Home says what is wrong with a model only when something is', () => {
+  const line = (rows, removals = []) => updates.describeHomeLine({ rows, removals });
+  const model = { key: 'speakers' };
+  assert.equal(line([{ key: CHECK }]), 'The language check can be downloaded.');
+  assert.equal(line([model, { key: CHECK }]), 'A model needs attention.');
+  assert.equal(line([], [{ key: 'old' }]), 'A model needs attention.');
+  assert.equal(line([model, model]), 'Some models need attention.');
 });

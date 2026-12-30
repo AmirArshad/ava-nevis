@@ -79,13 +79,13 @@ app.whenReady().then(async () => {
     await wait(250);
     fs.writeFileSync(path.join(pictures, `${name}.png`), (await win.webContents.capturePage()).toPNG());
   };
-  const widths = async () => {
+  const widths = async (name = 'review') => {
     const found = {};
     win.webContents.debugger.attach('1.3');
-    for (const [name, width, zoom] of [['narrow', 410, 1], ['text-125', 1100, 1.25], ['narrow-125', 410, 1.25]]) {
+    for (const [size, width, zoom] of [['1280', 1280, 1], ['800', 800, 1], ['narrow', 410, 1], ['text-125', 1100, 1.25], ['narrow-125', 410, 1.25]]) {
       await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: Math.round(width / zoom), height: Math.round(860 / zoom), deviceScaleFactor: zoom, mobile: false });
       await wait(300);
-      found[name] = await js(`(() => {
+      found[size] = await js(`(() => {
         const box = document.querySelector('.model-update-window .modal-content');
         const edge = Math.min(box.getBoundingClientRect().right, document.documentElement.clientWidth) + 1;
         const body = document.getElementById('model-update-body');
@@ -93,7 +93,7 @@ app.whenReady().then(async () => {
         return [...(body.scrollWidth > body.clientWidth + 1 ? ['sideways'] : []), ...(bottom > innerHeight ? ['buttons out of sight'] : []), ...(body.clientHeight < 60 ? ['no room for the list'] : []),
           ...[...box.querySelectorAll('*')].filter((el) => !el.closest('.sr-only') && el.getClientRects().length && el.getBoundingClientRect().right > edge).map((el) => el.className || el.tagName)].slice(0, 4);
       })()`);
-      await picture(`review-${name}`);
+      await picture(`${name}-${size}`);
     }
     await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
     win.webContents.debugger.detach();
@@ -323,13 +323,14 @@ app.whenReady().then(async () => {
       result.starts.nvidia.end = await see();
     },
   };
-  const more = require('./model-update-renderer-cases')({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, BIG, SMALL });
+  const more = require('./model-update-renderer-cases')({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, picture, widths, BIG, SMALL });
   try {
     await win.loadFile(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'));
     const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length);
     if (process.argv.includes('--more')) {
       for (const [name, run] of Object.entries(more)) {
-        if (!only || only === name) result[name] = await run().catch((error) => { result.errors.push(`${name}: ${error.stack || error}`); });
+        // Those of the language check have a test file of their own.
+        if (only ? name.startsWith(only) : !name.startsWith('languageCheck')) result[name] = await run().catch((error) => { result.errors.push(`${name}: ${error.stack || error}`); });
       }
       return;
     }

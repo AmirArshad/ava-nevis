@@ -48,7 +48,7 @@ function describeSetupDownloads() {
     .filter((modelId) => !needed.has(modelId));
   const rows = new Map([...needed, ...others, ...setupDownloads.extras].map((id) => [id, getModelRow(id)]));
   // A download goes on when its language is taken out again, so its model stays in the list until it has ended.
-  const queued = modelSetupRunner.list().map((item) => item.modelId);
+  const queued = modelSetupRunner.list().map((item) => item.modelId).filter(window.languageModelHelpers.getModelName);
   for (const id of queued) if (!rows.has(id)) rows.set(id, getModelRow(id));
   const models = window.onboardingDownloadsHelpers.listSetupModels({
     used, extras: [...[...setupDownloads.extras].filter((id) => others.includes(id)), ...queued], rows, finished: setupDownloads.finished,

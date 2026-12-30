@@ -259,7 +259,7 @@
   }
 
   const ENGINE_CANCEL_CODES = ['AI_ADDON_SETUP_CANCELLED', 'PARAKEET_SETUP_CANCELLED', 'QWEN3_ASR_SETUP_CANCELLED'];
-  const ENGINE_LABELS = { parakeet: 'Parakeet v3', 'qwen3-asr': 'Qwen3-ASR', tinyasr: 'TinyASR' };
+  const ENGINE_LABELS = { parakeet: 'Parakeet v3', 'qwen3-asr': 'Qwen3-ASR', tinyasr: 'TinyASR', 'language-detector': 'The language check' }; // The last by its model ID.
   /** What did not happen. An action that is not listed has no such sentence, for a place that already says it. */
   const ENGINE_LEADS = {
     install: '{engine} was not set up.',
@@ -374,7 +374,7 @@
     });
     const view = platform === 'darwin' ? { ...found, message: getMacSentence(found.message, gpuFault) } : found;
     const orCpu = engine === 'parakeet' && platform !== 'darwin' ? ' You can also choose the CPU option in Settings > Transcription.' : '';
-    const fill = (text) => text.replaceAll('{engine}', ENGINE_LABELS[engine] || 'The transcription engine')
+    const fill = (text) => text.replaceAll('{engine}', ENGINE_LABELS[error?.modelId] || ENGINE_LABELS[engine] || 'The transcription engine')
       .replace('{orCpu}', orCpu).replace('{repairApp}', () => getAppRepairAdvice());
     const lead = ENGINE_LEADS[action];
     const text = lead ? `${lead} ${view.message}` : view.message.replace(/^It(?:s)? /, '{engine} ');

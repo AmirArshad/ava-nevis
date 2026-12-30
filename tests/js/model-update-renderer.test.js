@@ -49,7 +49,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     assert.deepEqual(keys(first), ['better:parakeet-tdt-0.6b-v3', 'better:tinyasr-fa', 'speakers', 'summary-runtime', `old:${BIG}`]);
     assert.ok(first.rows[0].words.includes('Auto-detect ends. New recordings start in English.'));
     assert.match(first.total, /763 MB\s+1\.27 GB free space needed · 50 GB free on this device/);
-    assert.deepEqual([unnamed, boxNames[1], widths], [0, 'TinyASR Persian', { narrow: [], 'text-125': [], 'narrow-125': [] }]);
+    assert.deepEqual([unnamed, boxNames[1], widths], [0, 'TinyASR Persian', { 1280: [], 800: [], narrow: [], 'text-125': [], 'narrow-125': [] }]);
     const words = Object.fromEntries(unticked.rows.map((row) => [row.key, row.words]));
     assert.ok(words['better:tinyasr-fa'].includes('Keep Qwen3-ASR 1.7B for Persian.'));
     assert.ok(words.speakers.includes('Repair will be offered again.'));

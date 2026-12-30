@@ -76,8 +76,7 @@ function syncModelUpdate() {
   const isLeft = hasModelUpdateWork(plan);
   if (!isLeft && !isRunning && !plan.isChecking && !plan.unknown.length && loadSettings().modelUpdateReview) saveSettings({ modelUpdateReview: '' });
   card.hidden = !(isRunning || isLeft) || Boolean(modelUpdateWindow.overlay) || isSetupBeforeModelUpdate();
-  document.getElementById('model-update-card-text').textContent = isRunning ? 'Updating your models…'
-    : (plan.rows.length + plan.removals.length === 1 ? 'A model needs attention.' : 'Some models need attention.');
+  document.getElementById('model-update-card-text').textContent = isRunning ? 'Updating your models…' : window.modelUpdateHelpers.describeHomeLine(plan);
   document.getElementById('model-update-card-btn').textContent = isRunning ? 'Show progress' : 'Review updates';
   renderModelUpdateWindow();
 }

@@ -9,7 +9,7 @@ const scenario = JSON.parse(sessionStorage.getItem('scenario') || '{}');
 if (!sessionStorage.getItem('started')) {
   localStorage.clear();
   localStorage.setItem('avanevis-settings', JSON.stringify(scenario.settings || {}));
-  localStorage.setItem('fake', JSON.stringify({ installed: scenario.installed || [], broken: scenario.broken || [], calls: [] }));
+  localStorage.setItem('fake', JSON.stringify({ installed: scenario.installed || [], broken: scenario.broken || [], calls: [], languageCheck: scenario.languageCheck || 'ready' }));
 }
 sessionStorage.setItem('started', '1');
 
@@ -20,12 +20,19 @@ const call = (name) => { disk.calls.push(name); write(); };
 const has = (list, id) => disk[list].includes(id);
 const drop = (list, id) => { disk[list] = disk[list].filter((item) => item !== id); };
 const live = { queue: scenario.queue || 0, seq: 1, stopAt: scenario.stopAt || '', fail: scenario.fail || [], unknown: scenario.unknown || [], hang: scenario.hang || [], hanging: null, rejects: scenario.rejects || [], write: scenario.write || '' };
+const CHECK = 'language-detector';
 const forever = () => new Promise(() => {});
 const listeners = { setup: [], queue: [] };
 const isStore = scenario.isStore === true;
 const PARAKEET = 'parakeet-tdt-0.6b-v3';
 const sizes = { cpu: 669 * MB, cuda: 4085 * MB, 'qwen3-asr-0.6b': 1009 * MB, 'qwen3-asr-1.7b': 1653 * MB };
 const sizeOf = (id) => sizes[id] || 38 * MB;
+/** The two files of the language check: 5.8 MB, brought by every set-up of a model. */
+const checkPart = () => part({ kind: 'language', bytes: 5.8 * MB });
+const describeCheck = () => {
+  const isNeeded = ['not-installed', 'repair-required'].includes(disk.languageCheck);
+  return { status: disk.languageCheck, downloadFacts: isNeeded ? allFacts({ totalBytes: 5.8 * MB, parts: [checkPart()] }) : null, requiredFreeBytes: isNeeded ? 15 * MB : 0 };
+};
 const factsOf = (id) => allFacts({ totalBytes: sizeOf(id), parts: [part({ bytes: sizeOf(id) })] });
 
 const model = (id) => ({
@@ -44,7 +51,7 @@ async function engineStatus({ engine = 'parakeet', adapterId, device } = {}) {
   }
   if (engine === 'tinyasr') {
     if (live.stopAt === 'checked' && has('installed', 'tinyasr-fa')) return forever();
-    return { ok: true, engine, status: 'not-installed', supported: true, models: ['tinyasr-fa', 'tinyasr-ar', 'tinyasr-zh'].map(model) };
+    return { ok: true, engine, status: 'not-installed', supported: true, models: ['tinyasr-fa', 'tinyasr-ar', 'tinyasr-zh'].map(model), languageCheck: describeCheck() };
   }
   const adapters = [['cpu-1', 'cpu'], ['cuda-1', 'cuda']].map(([id, kind]) => ({ adapterId: id, device: kind, downloadFacts: factsOf(kind) }));
   const stored = JSON.parse(localStorage.getItem('avanevis-settings') || '{}').parakeet?.adapterId;
@@ -71,8 +78,11 @@ async function setup(request) {
     })), 40);
     await new Promise((resolve) => { live.hanging = resolve; });
   }
-  if (live.fail.includes(id)) return { ok: false, code: 'DOWNLOAD_FAILED', message: 'Download failed: could not connect to the download server. Check your connection and try again.' };
-  finish(id);
+  if (live.fail.includes(id)) return { ok: false, modelId: request.modelId, code: 'DOWNLOAD_FAILED', message: 'Download failed: could not connect to the download server. Check your connection and try again.' };
+  disk.languageCheck = 'ready';
+  if (id === CHECK) write();
+  else finish(id);
+  listeners.setup.forEach((listener) => listener({ engine: request.engine, operationId: 'op-1', operation: request.operation, modelId: request.modelId, phase: 'completed', percent: 100 }));
   return { ok: true, status: 'ready' };
 }
 

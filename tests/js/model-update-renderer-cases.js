@@ -2,7 +2,7 @@
 
 // More cases for model-update-renderer-fixture.js (--more): what a model's removal and the stored choice depend on.
 
-module.exports = ({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, BIG, SMALL }) => {
+module.exports = ({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, picture, widths, BIG, SMALL }) => {
   const TINY = 'tinyasr-fa';
   /** The window, the line on Home, the disk and the settings together. */
   const look = async () => {
@@ -234,6 +234,126 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await press(stopped.buttons.at(-1)[0]);
       await ended();
       return { stopped, end: await look() };
+    },
+    /** Every model is fine, and only the files of the language check are not there. */
+    async languageCheckAlone() {
+      const CHECK = 'language-detector';
+      const settings = { onboardingCompleted: true, activeEngine: 'parakeet', recordingLanguages: ['en'], transcriptionLanguage: 'en' };
+      const only = (more = {}) => ({ settings, installed: ['cpu'], languageCheck: 'not-installed', ...more });
+      const again = async (scenario = {}) => { await start(scenario, { keep: true }); await quiet(); return look(); };
+      const seen = {};
+      await start(only());
+      await opened();
+      await until(`document.getElementById('model-update-total').innerText.includes('free on')`);
+      seen.first = await look();
+      seen.details = await js(`(() => { const item = document.querySelector('.model-update-row details'); item.open = true; return item.innerText; })()`);
+      seen.widths = await widths('language-check');
+      await tick('language-check');
+      seen.unticked = await look();
+      await tick('language-check');
+      await press('start');
+      await ended();
+      seen.done = await look();
+      await picture('language-check-done');
+      await press('Done');
+      seen.after = await look();
+      seen.second = await again();
+
+      await start(only());
+      await opened();
+      await press('Later');
+      seen.later = await look();
+      await picture('language-check-home');
+      seen.laterAgain = await again();
+      seen.nextUpdate = await again({ version: '0.5.7' });
+      // A set-up in Settings brings the files too.
+      await press('Later');
+      await js(`setupParakeetEngine('repair', { skipConfirm: true })`);
+      await wait(200);
+      seen.broughtAlong = await look();
+
+      await start(only({ hang: [CHECK] }));
+      await opened();
+      await press('start');
+      await downloading();
+      await until(`document.querySelector('.model-update-progress-text')?.textContent.includes('43%')`);
+      seen.running = await look();
+      await picture('language-check-running');
+      await press('Hide');
+      seen.hidden = await look();
+      seen.setupList = await js(`describeSetupDownloads().models.map((item) => item.modelId)`);
+      seen.cut = await again();
+
+      await start(only({ fail: [CHECK] }));
+      await opened();
+      await press('start');
+      await ended();
+      seen.failed = await look();
+      await picture('language-check-failed');
+      await js(`window.electronAPI.fake.live.fail = []`);
+      await press('Retry Language check');
+      await ended();
+      seen.retried = await look();
+
+      await start(only({ freeBytes: 8e6 }));
+      await opened();
+      await press('start');
+      seen.noSpace = await look();
+      return seen;
+    },
+    /** With that row alone: nothing may be running, open or unknown when the window comes. */
+    async languageCheckMoment() {
+      const settings = { onboardingCompleted: true, activeEngine: 'parakeet', recordingLanguages: ['en'], transcriptionLanguage: 'en' };
+      const only = (more = {}) => ({ settings, installed: ['cpu'], languageCheck: 'not-installed', ...more });
+      const isOpen = () => js(`Boolean(document.querySelector('.model-update-window'))`);
+      const seen = {};
+      // Each: what stands in the way, and how it ends.
+      const ways = {
+        recording: [`setRecordingState('recording')`, `setRecordingState('idle')`],
+        transcription: ['window.electronAPI.fake.setQueue(1)', 'window.electronAPI.fake.setQueue(0)'],
+        summary: [`summaryGenerationMeetingId = 'm1'`, 'summaryGenerationMeetingId = null'],
+        window: [`void showQuestionDialog({ title: 'A question', message: ['?'], cancelId: 'cancel', actions: [{ id: 'cancel', label: 'Cancel' }] })`, `document.querySelector('.question-dialog [data-answer="cancel"]').click()`],
+        setup: [`window.fakeSetup = modelSetupRunner.add({ engine: 'tinyasr', modelId: 'tinyasr-ar', operation: 'install' })`, 'window.electronAPI.fake.release()'],
+      };
+      for (const [name, [begin, end]] of Object.entries(ways)) {
+        await start(only({ hang: ['tinyasr-ar'] }));
+        await js(`${begin}; null`);
+        await quiet();
+        const during = await isOpen();
+        await js(`${end}; null`);
+        await quiet();
+        seen[name] = [during, await isOpen()];
+      }
+      for (const [name, scenario] of Object.entries({
+        'first set-up': only({ settings: { recordingLanguages: ['en'], onboardingOpenStep: 'downloads' } }),
+        'new install': { settings: {}, languageCheck: 'not-installed' },
+        'no model': only({ installed: [] }),
+        'not readable': only({ languageCheck: 'unknown' }),
+        'no program': only({ languageCheck: 'unsupported' }),
+        'status fails': only({ rejects: ['tinyasr'] }),
+        'same version': only({ settings: { ...settings, lastAppVersion: '0.5.6' } }),
+        store: only({ isStore: true }),
+        damaged: only({ languageCheck: 'repair-required' }),
+      })) {
+        await start(scenario);
+        await quiet();
+        const view = await look();
+        seen[name] = [view.open, view.line, view.settings.modelUpdateReview ?? null];
+      }
+      // A recording that starts while the window is open takes it away.
+      await start(only());
+      await opened();
+      await js(`setRecordingState('starting')`);
+      seen.taken = [await isOpen(), (await look()).calls];
+      // The tick of another row brings the files or not.
+      await start(only({ installed: ['cpu'], broken: ['tinyasr-ar'] }));
+      await opened();
+      const withRepair = await look();
+      await tick('repair:tinyasr-ar');
+      seen.other = [withRepair, await look()];
+      await press('Later');
+      seen.other.push((await look()).line);
+      return seen;
     },
     /** The state of a model changes while the question about it stands. */
     async repairedBehindQuestion() {

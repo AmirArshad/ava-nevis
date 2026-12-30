@@ -151,7 +151,8 @@
    */
   function describeModelRow({ modelId, status = null, setup = null }) {
     const model = readModel(modelId, status);
-    const name = models().getModelName(modelId);
+    // The files of the language check are set up like a model, and are none.
+    const name = models().getModelName(modelId) || 'the language check';
     const state = getState(model, setup);
     const percent = state === 'downloading' ? getPercent(setup.progress) : null;
     const sizeBytes = getSizeBytes(model);

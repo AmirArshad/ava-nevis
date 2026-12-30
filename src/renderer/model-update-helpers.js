@@ -132,13 +132,30 @@
     };
   }
 
+  /** The small files that tell which language is spoken. They come with every model, so a ticked row for one brings them. */
+  const LANGUAGE_CHECK = 'language-check';
+  const bringsLanguageCheck = (row) => row.checked && !row.ready && Boolean(row.modelId || row.target);
+
+  /** The row for these files alone, or null. `check` is main's `languageCheck`. */
+  function createLanguageCheckRow(check, rows) {
+    if (!['not-installed', 'repair-required'].includes(check?.status) || rows.some(bringsLanguageCheck)) return null;
+    return {
+      key: LANGUAGE_CHECK, kind: 'missing', engine: models.ENGINE_TINYASR, modelId: 'language-detector', languages: [], name: 'Language check',
+      operation: check.status === 'repair-required' ? 'repair' : 'install',
+      reason: 'Can warn you when a recording sounds like another language than the one you chose.',
+      sizeBytes: check.downloadFacts?.totalBytes || 0, requiredFreeBytes: check.requiredFreeBytes || 0, facts: check.downloadFacts || null, canRemove: false,
+    };
+  }
+
   /**
    * What the window lists. `getRow(modelId)` is describeModelRow's answer, `getFacts` main's download facts, and
    * `candidates` the models of which main gave a state. `parts` are the other repairs (NVIDIA version, Speaker
    * Identification, Summaries & Chat) as rows without a tick. `unticked` holds the keys of rows and removals.
+   * `hasOtherModel` says that a version of Parakeet v3 beside the chosen one is ready. `languageCheck` is main's state of
+   * those files, or null when it could not be read.
    * Answers `{ rows, removals, doneRemovals, isChecking, unknown, after }`; `after` is what the settings are when all ticked rows are done.
    */
-  function planModelUpdate({ settings, context, getRow, getFacts = () => null, candidates, parts, unticked }) {
+  function planModelUpdate({ settings, context, getRow, getFacts = () => null, candidates, parts, unticked, hasOtherModel = false, languageCheck = null }) {
     // A model that cannot run on this computer is no better one. One whose state could not be read has no size to show,
     // and an old one whose state could not be read would be left on the disk. Both keep the review open (`unknown`).
     const offered = listBetter(settings, context);
@@ -184,10 +201,14 @@
     }
     rows.push(...parts);
 
-    const ticked = rows.map((row) => {
+    const tick = (row) => {
       const checked = !unticked.has(row.key);
       return { startNote: '', ...row, checked, result: row.kind === 'better' || checked ? row.result || '' : `${row.kind === 'missing' ? 'The download' : 'Repair'} will be offered again.` };
-    });
+    };
+    const ticked = rows.map(tick);
+    const hasModel = hasOtherModel || known.some(isReady);
+    const languageRow = hasModel ? createLanguageCheckRow(languageCheck, ticked) : null;
+    if (languageRow) ticked.push(tick(languageRow));
     const counted = countEach(ticked);
     const states = [...offered.map((item) => item.modelId), ...known].map((id) => ({ id, state: getRow(id).state }));
     return {
@@ -196,7 +217,10 @@
       // Removed, or chosen again: a later download of the same model must not be offered for removal.
       doneRemovals: readRemovals(settings).filter((id) => ['not-installed', 'unavailable'].includes(getRow(id).state) || isUsed(settings, context, id)),
       isChecking: states.some((item) => item.state === 'checking'),
-      unknown: [...new Set(states.filter((item) => item.state === 'unknown').map((item) => item.id))],
+      unknown: [...new Set([
+        ...states.filter((item) => item.state === 'unknown').map((item) => item.id),
+        ...(hasModel && (languageCheck?.status ?? 'unknown') === 'unknown' ? [LANGUAGE_CHECK] : []),
+      ])],
       after,
     };
   }
@@ -244,6 +268,13 @@
     return { downloadBytes: downloads.sumDownload(list), neededBytes: downloads.neededBytes(list) };
   }
 
+  /** The line on Home. Without the files of the language check nothing is wrong with a model. */
+  function describeHomeLine({ rows, removals }) {
+    const count = rows.filter((row) => row.key !== LANGUAGE_CHECK).length + removals.length;
+    if (count === 0) return 'The language check can be downloaded.';
+    return count === 1 ? 'A model needs attention.' : 'Some models need attention.';
+  }
+
   function describeUpdateButton({ rows, removals, isShort = false }) {
     const ticked = rows.filter((row) => row.checked).length;
     if (rows.length === 0) return { label: 'Remove selected', disabled: !removals.some((item) => item.checked) };
@@ -254,6 +285,6 @@
   }
 
   return {
-    canRemoveOld, changeToBetter, countUpdate, decideUpdateReview, declineRows, describeReady, describeUpdateButton, listNotReady, planModelUpdate, readRemovals,
+    canRemoveOld, changeToBetter, countUpdate, decideUpdateReview, declineRows, describeHomeLine, describeReady, describeUpdateButton, listNotReady, planModelUpdate, readRemovals,
   };
 }));

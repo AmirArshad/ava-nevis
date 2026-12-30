@@ -77,7 +77,8 @@ function planModelUpdateNow() {
   const plan = window.modelUpdateHelpers.planModelUpdate({
     settings: getLanguagePreferences(), context: getLanguageContext(), getRow: getModelUpdateRow, getFacts: facts,
     candidates: [window.languageModelHelpers.PARAKEET_MODEL_ID, ...installed], parts: [...listOtherParakeetRepairs(), ...listAddonRepairs()],
-    unticked: modelUpdate.unticked,
+    unticked: modelUpdate.unticked, languageCheck: tinyAsrEngineStatus?.languageCheck,
+    hasOtherModel: [...(modelUpdate.otherParakeet || new Map()).values()].some((status) => status?.status === 'ready'),
   });
   const areRead = tinyAsrEngineStatus && modelUpdate.otherParakeet && (qwenEngineStatus || cachedDistributionMode?.isStoreBuild);
   return { ...plan, isChecking: plan.isChecking || !areRead || !areAddonStatesKnown() || !cachedDistributionMode };

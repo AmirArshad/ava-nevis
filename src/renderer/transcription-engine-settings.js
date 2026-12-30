@@ -427,6 +427,10 @@ function handleParakeetSetupProgress(event) {
   if (!event) {
     return;
   }
+  // Every set-up also brings the files of the language check, whose state comes with the status of TinyASR.
+  if (event.phase === 'completed' && event.engine !== 'tinyasr' && ['not-installed', 'repair-required'].includes(tinyAsrEngineStatus?.languageCheck?.status)) {
+    void refreshTinyAsrEngineStatus();
+  }
   if (String(event.engine || '').trim().toLowerCase() === 'qwen3-asr') {
     if (typeof handleQwen3AsrSetupProgress === 'function') {
       handleQwen3AsrSetupProgress(event);
