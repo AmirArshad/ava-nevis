@@ -426,50 +426,7 @@ async function recheckOnboardingSystemCuda() {
 }
 
 async function triggerOnboardingMicPreflight() {
-  const mainBtn = document.getElementById('mic-preflight-btn');
-  if (mainBtn && !mainBtn.disabled && typeof mainBtn.click === 'function') {
-    mainBtn.click();
-    return;
-  }
-  if (typeof isMicPreflightActiveState === 'function' && isMicPreflightActiveState(micPreflightSnapshot)) {
-    await stopMicPreflight({ retainResult: true });
-    return;
-  }
-  if (typeof createMicPreflightController !== 'function') return;
-  const modalMic = document.getElementById('onboarding-mic-select');
-  const selectedId = modalMic ? String(modalMic.value || '').trim() : '';
-  if (!selectedId) return;
-  if (!micPreflightController) {
-    micPreflightController = createMicPreflightController({
-      getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
-      enumerateDevices: () => (
-        navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function'
-          ? navigator.mediaDevices.enumerateDevices()
-          : Promise.resolve([])
-      ),
-      createAudioContext: () => {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        return new AudioCtx();
-      },
-      onStateChange: renderMicPreflightState,
-    });
-  }
-  const selectedOption = modalMic.options && modalMic.selectedIndex >= 0 ? modalMic.options[modalMic.selectedIndex] : null;
-  const rawDeviceName = selectedOption?.dataset?.deviceName
-    || (selectedOption ? String(selectedOption.textContent || '').replace(/\s*\(\d+\s*Hz\)\s*$/i, '').trim() : '');
-  const isDefault = Boolean(
-    selectedOption?.dataset?.isDefault === 'true'
-    || (lastDefaultInputId !== null && selectedId === lastDefaultInputId),
-  );
-  await micPreflightController.start({
-    captureMode: getDefaultCaptureMode(),
-    isRecording: recordingState !== 'idle',
-    isRecordingStopping: recordingState === 'stopping',
-    isRecordingCancelling: recordingState === 'cancelling',
-    selectedMicId: selectedId,
-    selectedMicLabel: rawDeviceName,
-    isSystemDefault: isDefault,
-  });
+  await toggleMicPreflight(document.getElementById('onboarding-mic-select'));
 }
 
 function setupOnboardingWizardControls() {

@@ -140,58 +140,61 @@ function updateMicPreflightControlsVisibility() {
   }
 }
 
+function getMicPreflightController() {
+  if (!micPreflightController) {
+    micPreflightController = createMicPreflightController({
+      getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
+      enumerateDevices: () => (
+        navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function'
+          ? navigator.mediaDevices.enumerateDevices()
+          : Promise.resolve([])
+      ),
+      createAudioContext: () => {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        return new AudioCtx();
+      },
+      onStateChange: renderMicPreflightState,
+    });
+  }
+  return micPreflightController;
+}
+
+/** Test mic on Home and in the set-up: stops a running test, or tests the microphone that `select` shows. */
+async function toggleMicPreflight(select) {
+  if (isMicPreflightActiveState(micPreflightSnapshot)) {
+    await stopMicPreflight({ retainResult: true });
+    return;
+  }
+  if (typeof createMicPreflightController !== 'function') return;
+  const selectedId = select ? String(select.value || '').trim() : '';
+  if (!selectedId) {
+    updateMicPreflightControlsVisibility();
+    return;
+  }
+  const selectedOption = select.options && select.selectedIndex >= 0 ? select.options[select.selectedIndex] : null;
+  const rawDeviceName = selectedOption?.dataset?.deviceName
+    || (selectedOption ? String(selectedOption.textContent || '').replace(/\s*\(\d+\s*Hz\)\s*$/i, '').trim() : '');
+  const isDefault = Boolean(
+    selectedOption?.dataset?.isDefault === 'true'
+    || (lastDefaultInputId !== null && selectedId === lastDefaultInputId),
+  );
+  await getMicPreflightController().start({
+    captureMode: getDefaultCaptureMode(),
+    isRecording: recordingState !== 'idle',
+    isRecordingStopping: recordingState === 'stopping',
+    isRecordingCancelling: recordingState === 'cancelling',
+    selectedMicId: selectedId,
+    selectedMicLabel: rawDeviceName,
+    isSystemDefault: isDefault,
+  });
+}
+
 function setupMicPreflightControls() {
   const btn = document.getElementById('mic-preflight-btn');
   if (!btn || btn.dataset.bound === 'true') return;
   btn.dataset.bound = 'true';
 
-  btn.addEventListener('click', async () => {
-    if (isMicPreflightActiveState(micPreflightSnapshot)) {
-      await stopMicPreflight({ retainResult: true });
-      return;
-    }
-    if (typeof createMicPreflightController !== 'function') {
-      return;
-    }
-    const selectedId = micSelect ? String(micSelect.value || '').trim() : '';
-    if (!selectedId) {
-      updateMicPreflightControlsVisibility();
-      return;
-    }
-    if (!micPreflightController) {
-      micPreflightController = createMicPreflightController({
-        getUserMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
-        enumerateDevices: () => (
-          navigator.mediaDevices && typeof navigator.mediaDevices.enumerateDevices === 'function'
-            ? navigator.mediaDevices.enumerateDevices()
-            : Promise.resolve([])
-        ),
-        createAudioContext: () => {
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          return new AudioCtx();
-        },
-        onStateChange: renderMicPreflightState,
-      });
-    }
-    const selectedOption = micSelect && micSelect.options && micSelect.selectedIndex >= 0
-      ? micSelect.options[micSelect.selectedIndex]
-      : null;
-    const rawDeviceName = selectedOption?.dataset?.deviceName
-      || (selectedOption ? String(selectedOption.textContent || '').replace(/\s*\(\d+\s*Hz\)\s*$/i, '').trim() : '');
-    const isDefault = Boolean(
-      selectedOption?.dataset?.isDefault === 'true'
-      || (lastDefaultInputId !== null && selectedId === lastDefaultInputId),
-    );
-    await micPreflightController.start({
-      captureMode: getDefaultCaptureMode(),
-      isRecording: recordingState !== 'idle',
-      isRecordingStopping: recordingState === 'stopping',
-      isRecordingCancelling: recordingState === 'cancelling',
-      selectedMicId: selectedId,
-      selectedMicLabel: rawDeviceName,
-      isSystemDefault: isDefault,
-    });
-  });
+  btn.addEventListener('click', () => toggleMicPreflight(micSelect));
 
   if (typeof registerCleanup === 'function') {
     registerCleanup(() => {
