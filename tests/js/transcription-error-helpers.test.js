@@ -124,6 +124,14 @@ test('damaged files say Repair', () => {
   }
 });
 
+test('a TinyASR model that was never downloaded is not called damaged, and the page names it when it knows it', () => {
+  const missingModel = 'Download TinyASR Persian to transcribe this recording.';
+  for (const error of ['TINYASR_NOT_INSTALLED', 'TinyASR model is not on this device.']) {
+    assert.equal(describeTranscriptionError(error).message, 'Transcription failed. The TinyASR model for this language is not on this device. Download it, then retry the transcription.');
+    assert.equal(describeTranscriptionError(error, { missingModel }).message, `Transcription failed. ${missingModel}`);
+  }
+});
+
 test('an engine from before an app update asks for Repair and is not called damaged', () => {
   for (const [code, engine] of [['PARAKEET_REPAIR_NEEDED', 'Parakeet v3'], ['QWEN3_ASR_REPAIR_NEEDED', 'Qwen3-ASR']]) {
     assert.equal(describeTranscriptionError(code).message, `Transcription failed. AvaNevis was updated, so ${engine} needs a one-time repair. Open Settings > Transcription, select Repair, then retry the transcription.`);

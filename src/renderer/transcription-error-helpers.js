@@ -19,6 +19,7 @@
   /** The sentences of TinyASR: `job` and `setup` by code, `texts` for what main throws without one, `engine` for a set-up. */
   function buildTinyAsrErrorTexts() {
     const job = {
+      TINYASR_NOT_INSTALLED: 'The TinyASR model for this language is not on this device. Download it, then retry the transcription.',
       TINYASR_ARTIFACT_INVALID: `TinyASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
       TINYASR_RUNTIME_INVALID: `TinyASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
       TINYASR_PROGRAM_INVALID: 'A part of AvaNevis is missing or damaged. {repairApp} Then retry the transcription.',
@@ -52,6 +53,7 @@
         [/^TinyASR cannot detect the language, /, job.TINYASR_LANGUAGE_REQUIRED],
         [/^(?:Exact saved|Saved|Unknown) TinyASR /, job.TINYASR_SELECTION_UNAVAILABLE],
         [/^The TinyASR program that ships with AvaNevis /, job.TINYASR_PROGRAM_INVALID],
+        [/^TinyASR model is not on this device\.$/, job.TINYASR_NOT_INSTALLED],
         [/^TinyASR model /, job.TINYASR_ARTIFACT_INVALID],
         [/^TinyASR (?:runtime |validation returned )/, job.TINYASR_RUNTIME_INVALID],
         [/^TinyASR (?:job )?temp directory /, job.TINYASR_PATH_UNSAFE],
@@ -228,7 +230,8 @@
     const said = (platform === 'darwin' && MAC_SENTENCES.get(view.message))
       || (isStoreBuild && STORE_SENTENCES.get(view.message)) || view.message;
     const shown = said.replace(MADE_FOR_ENGINE_RE, '$1, then retry the transcription.');
-    const sentence = (view.message === TINYASR.job.TINYASR_ARTIFACT_INVALID && missingModel) || shown.replace('{engine}', runLabel || 'a current transcription model')
+    const { TINYASR_NOT_INSTALLED, TINYASR_ARTIFACT_INVALID } = TINYASR.job;
+    const sentence = ([TINYASR_NOT_INSTALLED, TINYASR_ARTIFACT_INVALID].includes(view.message) && missingModel) || shown.replace('{engine}', runLabel || 'a current transcription model')
       .replace('{repairApp}', () => getAppRepairAdvice());
     const isOwnText = OWN_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     return {

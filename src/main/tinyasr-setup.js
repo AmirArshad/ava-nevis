@@ -95,6 +95,10 @@ async function verifyFolder(userDataDir, spec, options = {}) {
 async function verifyTinyAsrForJob({ userDataDir, resourcesPath, modelId, cancelSignal = null, fsModule = fs, reuseVerifiedHashes = false }) {
   const spec = requireModelSpec(modelId);
   const programPath = requireTinyAsrProgram({ resourcesPath, fsModule });
+  // Never downloaded or removed since. A model that is there without the detector needs a Repair instead.
+  if (!inspectFolder(userDataDir, spec, fsModule).installed) {
+    throw fail('TINYASR_NOT_INSTALLED', 'TinyASR model is not on this device.');
+  }
   for (const part of [spec, ...SHARED_PARTS]) {
     await verifyFolder(userDataDir, part, { fsModule, cancelSignal, reuseVerifiedHashes });
   }

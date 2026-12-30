@@ -213,6 +213,7 @@ test('a damaged model, detector or program starts nothing, with the real check',
   for (const [damage, code] of [
     [(home) => fs.writeFileSync(home.fileOf('tinyasr-fa', 'fa.tzf'), Buffer.alloc(64)), 'TINYASR_ARTIFACT_INVALID'],
     [(home) => fs.writeFileSync(home.fileOf('silero-vad', 'silero_vad.onnx'), Buffer.alloc(64)), 'TINYASR_ARTIFACT_INVALID'],
+    [(home) => fs.rmSync(path.dirname(home.fileOf('tinyasr-fa', 'fa.tzf')), { recursive: true }), 'TINYASR_NOT_INSTALLED'],
     [(home) => fs.appendFileSync(home.cliPath, 'x'), 'TINYASR_PROGRAM_INVALID'],
   ]) {
     const home = createTinyAsrHome(t);
