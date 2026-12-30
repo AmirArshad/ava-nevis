@@ -19,7 +19,7 @@ const write = () => localStorage.setItem('fake', JSON.stringify(disk));
 const call = (name) => { disk.calls.push(name); write(); };
 const has = (list, id) => disk[list].includes(id);
 const drop = (list, id) => { disk[list] = disk[list].filter((item) => item !== id); };
-const live = { queue: scenario.queue || 0, seq: 1, stopAt: scenario.stopAt || '', fail: scenario.fail || [], unknown: scenario.unknown || [], hang: scenario.hang || [], hanging: null };
+const live = { queue: scenario.queue || 0, seq: 1, stopAt: scenario.stopAt || '', fail: scenario.fail || [], unknown: scenario.unknown || [], hang: scenario.hang || [], hanging: null, rejects: scenario.rejects || [], write: scenario.write || '' };
 const forever = () => new Promise(() => {});
 const listeners = { setup: [], queue: [] };
 const isStore = scenario.isStore === true;
@@ -35,6 +35,7 @@ const model = (id) => ({
 });
 
 async function engineStatus({ engine = 'parakeet', adapterId, device } = {}) {
+  if (live.rejects.includes(engine)) throw new Error('The status could not be read.');
   if (live.unknown.includes(engine)) return { ok: false, engine, status: 'unknown', models: engine === 'parakeet' ? undefined : [] };
   if (engine === 'qwen3-asr') {
     if (isStore) return { ok: true, engine, status: 'unsupported', supported: false, code: 'STORE_RUNTIME_DOWNLOAD_DISABLED', models: [] };
@@ -131,13 +132,37 @@ const api = {
   getArch: async () => 'x64',
   getDistributionMode: async () => ({ distributionMode: isStore ? 'store' : 'direct', isStoreBuild: isStore }),
   checkGPU: async () => (scenario.gpu ? { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9', driverVersion: '590.00' } : { hasGPU: false }),
-  getFreeDiskSpace: async () => ({ success: true, availableBytes: scenario.freeBytes ?? 50e9 }),
-  writeSettingsNow: async () => { call('settings written'); return { ok: true }; },
-  getAiAddonStatus: async () => aiStatus(),
-  setupDiarization: async () => { call('repair speakers'); finish('speakers'); return aiStatus(); },
+  getFreeDiskSpace: async () => {
+    if (live.holdSpace) await new Promise((resolve) => { live.hanging = resolve; });
+    return { success: true, availableBytes: scenario.freeBytes ?? 50e9 };
+  },
+  writeSettingsNow: async () => {
+    if (live.write === 'fails') throw new Error('The settings could not be written.');
+    if (live.write === 'hangs') return forever();
+    call('settings written');
+    return { ok: true };
+  },
+  getAiAddonStatus: async () => {
+    if (live.rejects.includes('ai')) throw new Error('The status could not be read.');
+    return aiStatus();
+  },
+  setupDiarization: async () => {
+    call('repair speakers');
+    if (live.hang.includes('speakers')) await new Promise((resolve) => { live.hanging = resolve; });
+    finish('speakers');
+    return aiStatus();
+  },
   setupSummaryModel: repairSummary,
   removeDiarizationSetup: async () => { drop('broken', 'speakers'); call('remove speakers'); return {}; },
-  removeSummaryModel: async ({ modelId }) => { drop('broken', modelId); drop('installed', modelId); call(`remove ${modelId}`); return {}; },
+  removeSummaryModel: async ({ modelId, replacementModelId }) => {
+    // Main's rule: the main model goes last, or somebody says which one follows it.
+    const others = summaryModels.filter((id) => id !== modelId && (has('broken', id) || has('installed', id)));
+    if (modelId === summaryModels[0] && others.length > 1 && !replacementModelId) throw new Error('Choose a replacement default before removing this model.');
+    drop('broken', modelId);
+    drop('installed', modelId);
+    call(`remove ${modelId}`);
+    return {};
+  },
   getTranscriptionEngineStatus: engineStatus,
   setupTranscriptionEngine: setup,
   removeTranscriptionEngine: removeEngine,

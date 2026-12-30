@@ -323,15 +323,23 @@ app.whenReady().then(async () => {
       result.starts.nvidia.end = await see();
     },
   };
+  const more = require('./model-update-renderer-cases')({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, BIG, SMALL });
   try {
     await win.loadFile(path.join(__dirname, '..', '..', 'src', 'renderer', 'index.html'));
     const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice('--only='.length);
+    if (process.argv.includes('--more')) {
+      for (const [name, run] of Object.entries(more)) {
+        if (!only || only === name) result[name] = await run().catch((error) => { result.errors.push(`${name}: ${error.stack || error}`); });
+      }
+      return;
+    }
     for (const [name, run] of Object.entries(cases)) {
       if (!only || only === name) await run().catch((error) => { result.errors.push(`${name}: ${error.stack || error}`); });
     }
   } catch (error) {
     result.errors.push(String(error.stack || error));
+  } finally {
+    console.log(`MODEL_UPDATE_RESULT ${JSON.stringify(result)}`);
+    app.quit();
   }
-  console.log(`MODEL_UPDATE_RESULT ${JSON.stringify(result)}`);
-  app.quit();
 });

@@ -58,7 +58,22 @@
     return change && { ...change, modelUpdateRemovals: [...new Set([...readRemovals(settings), ...removals.filter((id) => from.includes(id))])] };
   }
 
+  /**
+   * The models in use that are not ready although the old model could still do their work. A model that replaced the old
+   * one can be damaged or gone since then, and until it is ready the old one is the only one that works.
+   */
+  function listNotReady(settings, context, oldModelId, isReady) {
+    const canDetect = models.getModelEngine(oldModelId) !== models.ENGINE_TINYASR;
+    return choices.listUsedModels(settings, context)
+      .filter((used) => used.modelId !== oldModelId && !isReady(used.modelId)
+        && ((used.forAuto && canDetect) || used.languages.some((code) => models.modelKnowsLanguage(oldModelId, code))))
+      .map((used) => used.modelId);
+  }
+
   const isUsed = (settings, context, modelId) => choices.listUsedModels(settings, context).some((used) => used.modelId === modelId);
+
+  /** "TinyASR Persian is ready", "… are not ready". */
+  const describeReady = (modelIds, state = 'ready') => `${new Intl.ListFormat('en').format(modelIds.map(getModelName))} ${modelIds.length > 1 ? 'are' : 'is'} ${state}`;
 
   /** Whether no chosen language and no Auto-detect needs the model. */
   const canRemoveOld = (settings, context, modelId) => !isUsed(settings, context, modelId);
@@ -87,6 +102,22 @@
     if (languages.length) return `Repair transcription for ${listNames(languages)}.`;
     return isUsed(settings, context, modelId)
       ? 'Repair transcription for Auto-detect.' : `Repair ${getModelName(modelId)}. None of your languages uses it.`;
+  }
+
+  /** The old models that this update, or one that was cut off, wants to remove. */
+  function listOldModels(settings, context, getRow, better) {
+    const left = readRemovals(settings).filter((id) => canRemoveOld(settings, context, id));
+    return [...new Set([...better.flatMap((item) => item.from), ...left])].filter((id) => getRow(id).installed);
+  }
+
+  /** A model in use that is gone from the device, while an old model waits for it. */
+  function createMissingRow(row, settings, context, facts) {
+    const languages = pageHelpers.listLanguagesOfModel(settings, context, row.modelId);
+    return {
+      key: `missing:${row.modelId}`, kind: 'missing', engine: row.engine, modelId: row.modelId, languages: [], name: getModelName(row.modelId), operation: 'install',
+      reason: `Needed for ${languages.length ? listNames(languages) : 'Auto-detect'}. It is not on this device.`,
+      sizeBytes: row.sizeBytes, requiredFreeBytes: row.requiredFreeBytes, facts, canRemove: false,
+    };
   }
 
   /**
@@ -129,17 +160,24 @@
         facts: getFacts(modelId), canRemove: true,
       });
     }
+    const isReady = (id) => getRow(id).ready;
+    const oldModels = listOldModels(settings, context, getRow, better);
+    const missing = new Set(oldModels.flatMap((id) => (canRemoveOld(after, context, id) ? listNotReady(after, context, id, isReady) : [])));
+    for (const modelId of missing) {
+      const row = getRow(modelId);
+      if (row.state === 'not-installed' && !listed.has(modelId)) rows.push(createMissingRow(row, after, context, getFacts(modelId)));
+    }
     rows.push(...parts);
 
     const ticked = rows.map((row) => {
       const checked = !unticked.has(row.key);
-      return { startNote: '', ...row, checked, result: row.kind === 'better' || checked ? row.result || '' : 'Repair will be offered again.' };
+      return { startNote: '', ...row, checked, result: row.kind === 'better' || checked ? row.result || '' : `${row.kind === 'missing' ? 'The download' : 'Repair'} will be offered again.` };
     });
     const counted = countEach(ticked);
     const states = [...better.map((item) => item.modelId), ...known].map((id) => ({ id, state: getRow(id).state }));
     return {
       rows: ticked.map((row, index) => ({ ...row, countedBytes: counted[index] })),
-      removals: listRemovals({ settings, after, context, getRow, better, unticked }),
+      removals: listRemovals({ oldModels, after, context, getRow, better, unticked, coming: new Set(ticked.filter((row) => row.checked).map((row) => row.modelId)) }),
       // Removed, or chosen again: a later download of the same model must not be offered for removal.
       doneRemovals: readRemovals(settings).filter((id) => ['not-installed', 'unavailable'].includes(getRow(id).state) || isUsed(settings, context, id)),
       isChecking: states.some((item) => item.state === 'checking'),
@@ -148,22 +186,28 @@
     };
   }
 
-  /** The old models below "Remove after updating". One that something still needs is locked. */
-  function listRemovals({ settings, after, context, getRow, better, unticked }) {
-    const ids = new Set(better.flatMap((item) => item.from));
-    for (const id of readRemovals(settings)) if (canRemoveOld(settings, context, id)) ids.add(id);
-    return [...ids].filter((id) => getRow(id).installed).map((modelId) => {
-      const locked = !canRemoveOld(after, context, modelId);
+  /**
+   * The old models below "Remove after updating". One that something still needs is locked, and so is one whose
+   * replacement is not ready. `coming` are the models that the ticked rows bring.
+   */
+  function listRemovals({ oldModels, after, context, getRow, better, unticked, coming }) {
+    return oldModels.map((modelId) => {
+      const isNeeded = !canRemoveOld(after, context, modelId);
+      const awaited = isNeeded ? [] : listNotReady(after, context, modelId, (id) => getRow(id).ready);
+      const lacking = awaited.filter((id) => !coming.has(id));
+      const locked = isNeeded || lacking.length > 0;
       const row = getRow(modelId);
       const languages = pageHelpers.listLanguagesOfModel(after, context, modelId);
       const by = better.filter((item) => item.from.includes(modelId));
       const takers = new Intl.ListFormat('en').format(by.map((item) => pageHelpers.getShortModelName(item.modelId)));
       const taken = by.length === 1 ? `${takers} is ready and set for ${listNames(by[0].languages)}` : `${takers} are ready and set for their languages`;
-      const free = by.length ? `Only removed after ${taken}.` : 'None of your languages uses it anymore.';
+      const free = by.length ? `Only removed after ${taken}.`
+        : (awaited.length ? `Only removed after ${describeReady(awaited)}.` : 'None of your languages uses it anymore.');
+      const why = isNeeded ? `Still needed for ${languages.length ? listNames(languages) : 'Auto-detect'}.` : `Kept until ${describeReady(lacking)}.`;
       return {
         key: `old:${modelId}`, modelId, name: getModelName(modelId), sizeBytes: row.sizeBytes, sizeText: row.sizeText || '',
         locked, checked: !locked && !unticked.has(`old:${modelId}`),
-        note: locked ? `Still needed for ${languages.length ? listNames(languages) : 'Auto-detect'}.` : free,
+        note: locked ? why : free,
       };
     });
   }
@@ -195,6 +239,6 @@
   }
 
   return {
-    canRemoveOld, changeToBetter, countUpdate, decideUpdateReview, declineRows, describeUpdateButton, planModelUpdate, readRemovals,
+    canRemoveOld, changeToBetter, countUpdate, decideUpdateReview, declineRows, describeReady, describeUpdateButton, listNotReady, planModelUpdate, readRemovals,
   };
 }));

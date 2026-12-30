@@ -1,0 +1,62 @@
+'use strict';
+
+// More cases for model-update-renderer-fixture.js (--more): what a model's removal and the stored choice depend on.
+
+module.exports = ({ js, wait, until, start, opened, title, see, press, tick, state, quiet, key, old, persian, BIG, SMALL }) => {
+  const TINY = 'tinyasr-fa';
+  /** The window, the line on Home, the disk and the settings together. */
+  const look = async () => {
+    const [view, { disk, settings }] = [await see(), await state()];
+    return { ...view, rows: (view.rows || []).map((row) => ({ ...row, words: row.words.join(' | ') })), installed: disk.installed, calls: disk.calls, settings };
+  };
+  const ended = async () => {
+    await until('!isModelUpdateRunning()');
+    await wait(150);
+  };
+  const downloading = () => until(`Boolean(document.querySelector('.model-update-progress-text'))`);
+  const release = () => js('window.electronAPI.fake.release()');
+  /** A run before was cut off after the choice was stored: the old model waits for its removal. */
+  const leftOver = (more = {}) => ({ settings: old(BIG, { languageModels: {}, usualLanguage: 'fa', lastAppVersion: '0.5.5', modelUpdateReview: 'later', modelUpdateRemovals: [BIG] }), installed: [BIG], ...more });
+  const englishAndPersian = (more = {}) => ({ settings: old(BIG, { recordingLanguages: ['en', 'fa'], ...more }), installed: [BIG, 'cpu'], hang: [TINY] });
+  const chooseModel = (code, modelId) => js(`saveLanguageChange(window.languageChoiceHelpers.setLanguageModel(getLanguagePreferences(), '${code}', '${modelId}', getLanguageContext()))`);
+  const pressRow = (label) => js(`[...document.querySelectorAll('.model-update-row button')].find((button) => button.textContent === '${label}').click()`);
+  const answerRemove = () => js(`document.querySelector('.question-dialog [data-answer="remove"]').click()`);
+  return {
+    /** The replacement needs Repair, or is gone, or goes while a later row still runs. */
+    async replacementNotReady() {
+      const seen = {};
+      await start(leftOver({ broken: [TINY], fail: [TINY] }));
+      await opened();
+      seen.broken = { first: await look() };
+      await tick(`repair:${TINY}`);
+      seen.broken.unticked = await look();
+      await tick(`repair:${TINY}`);
+      await press('start');
+      await ended();
+      seen.broken.end = await look();
+
+      await start(leftOver());
+      await opened();
+      seen.gone = { first: await look() };
+      const row = `missing:${TINY}`;
+      if (seen.gone.first.rows.some(({ key: name }) => name === row)) {
+        await tick(row);
+        seen.gone.unticked = await look();
+        await tick(row);
+      }
+      await press('start');
+      await ended();
+      seen.gone.end = await look();
+
+      await start(persian({ broken: ['speakers'], hang: ['speakers'] }));
+      await opened();
+      await press('start');
+      await until(`window.electronAPI.fake.disk().calls.includes('repair speakers')`);
+      await js(`removeLanguageModel('${TINY}')`);
+      await release();
+      await ended();
+      seen.during = await look();
+      return seen;
+    },
+  };
+};

@@ -159,14 +159,27 @@ function runModelUpdateRow(row, oldModels) {
         : { state, message: '', details: '', ...window.errorMessageHelpers.shownError(parakeetEngineOperationError) }));
   }
   clearModelSetupFailure(row.modelId);
-  return modelSetupRunner.add({ engine: row.engine, modelId: row.modelId, operation: 'repair' });
+  return modelSetupRunner.add({ engine: row.engine, modelId: row.modelId, operation: row.operation });
+}
+
+/** Reads the models in use again: one can be damaged or gone since the start of a run, or since an earlier run. */
+async function readUsedModelsAgain() {
+  const used = window.languageChoiceHelpers.listUsedModels(getLanguagePreferences(), getLanguageContext());
+  await Promise.all([
+    refreshTinyAsrEngineStatus(),
+    refreshQwen3AsrEngineStatus({ includeStorage: false }),
+    used.some(({ engine }) => engine === ENGINE_PARAKEET) ? refreshTranscriptionEngineStatus() : null,
+  ]);
 }
 
 /** Removes an old model, when nothing needs it at this moment. Answers why it stays, or ''. */
 async function removeOldModel(modelId) {
   const name = window.languageModelHelpers.getModelName(modelId);
+  await readUsedModelsAgain();
   if (await isModelWorkRunning()) return `${name} was kept. ${MODEL_IN_USE_MESSAGE}`;
   if (!window.modelUpdateHelpers.canRemoveOld(getLanguagePreferences(), getLanguageContext(), modelId)) return `${name} was kept. A language still uses it.`;
+  const missing = window.modelUpdateHelpers.listNotReady(getLanguagePreferences(), getLanguageContext(), modelId, (id) => getModelUpdateRow(id).ready);
+  if (missing.length) return `${name} was kept. ${window.modelUpdateHelpers.describeReady(missing, 'not ready')}.`;
   const { ok, message } = await removeLanguageModel(modelId);
   if (!ok) return message || `${name} was kept. It could not be removed.`;
   saveSettings({ modelUpdateRemovals: window.modelUpdateHelpers.readRemovals(loadSettings()).filter((id) => id !== modelId) });

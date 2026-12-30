@@ -49,6 +49,9 @@ async function startModelUpdateReview() {
   registerCleanup(() => clearInterval(timer));
 }
 
+/** An old model that only waits for another one is no work: nothing in the window could free it. */
+const hasModelUpdateWork = (plan) => plan.rows.length > 0 || plan.removals.some((item) => !item.locked);
+
 /** Nothing runs, nothing is open, nobody types, and every state is known. */
 function isMomentForModelUpdate() {
   if (isSetupBeforeModelUpdate() || isPageLocked() || isWindowOpen() || recoveryPromptOpen || rendererQuitCommitted) return false;
@@ -57,7 +60,7 @@ function isMomentForModelUpdate() {
   if (Object.values(downloadsIndicatorState.entries).some((entry) => ['active', 'cancelling'].includes(entry?.status))) return false;
   if (document.activeElement?.closest('input, textarea, select, [contenteditable]')) return false;
   const plan = planModelUpdateNow();
-  return !plan.isChecking && plan.rows.length + plan.removals.length > 0;
+  return !plan.isChecking && hasModelUpdateWork(plan);
 }
 
 /** The line on Home and the open window follow each change of a state. Nothing left to do ends the review. */
@@ -69,7 +72,7 @@ function syncModelUpdate() {
   if (!isRunning && !plan.isChecking && plan.doneRemovals.length) {
     saveSettings({ modelUpdateRemovals: window.modelUpdateHelpers.readRemovals(loadSettings()).filter((id) => !plan.doneRemovals.includes(id)) });
   }
-  const isLeft = plan.rows.length + plan.removals.length > 0;
+  const isLeft = hasModelUpdateWork(plan);
   if (!isLeft && !isRunning && !plan.isChecking && !plan.unknown.length && loadSettings().modelUpdateReview) saveSettings({ modelUpdateReview: '' });
   card.hidden = !(isRunning || isLeft) || Boolean(modelUpdateWindow.overlay) || isSetupBeforeModelUpdate();
   document.getElementById('model-update-card-text').textContent = isRunning ? 'Updating your models…'

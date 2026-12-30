@@ -1,0 +1,53 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const { createElectronTestLaunch } = require('./electron-test-helpers');
+
+const BIG = 'qwen3-asr-1.7b';
+const SMALL = 'qwen3-asr-0.6b';
+const TINY = 'tinyasr-fa';
+const keys = (view) => view.rows.map((row) => row.key);
+const wordsOf = (view, key) => view.rows.find((row) => row.key === key)?.words || '';
+
+async function launchCases(t) {
+  const launch = createElectronTestLaunch(path.join(__dirname, 'model-update-renderer-fixture.js'), { prefix: 'avanevis-model-update-', extraArgs: ['--more'] });
+  t.after(() => launch.cleanup());
+  const output = await new Promise((resolve) => {
+    const child = spawn(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true });
+    t.signal.addEventListener('abort', () => child.kill(), { once: true });
+    let text = '';
+    child.stdout.on('data', (chunk) => { text += chunk; });
+    child.stderr.on('data', (chunk) => { text += chunk; });
+    child.on('close', () => resolve(text));
+  });
+  const line = output.split(/\r?\n/).find((item) => item.startsWith('MODEL_UPDATE_RESULT '));
+  assert.ok(line, `the run gave no result:\n${output}`);
+  return JSON.parse(line.slice('MODEL_UPDATE_RESULT '.length));
+}
+
+test('what a removal and the stored choice depend on, on the real page', { timeout: 300000 }, async (t) => {
+  const result = await launchCases(t);
+  await t.test('no case broke off', () => assert.deepEqual(result.errors, []));
+
+  await t.test('an old model stays while the one that replaced it is not ready', () => {
+    const { broken, gone, during } = result.replacementNotReady;
+    const kept = 'Qwen3-ASR 1.7B was kept. TinyASR Persian is not ready.';
+    for (const view of [broken.end, during]) {
+      assert.deepEqual([view.installed.includes(BIG), view.settings.modelUpdateRemovals], [true, [BIG]]);
+      assert.ok(view.body.includes(kept), view.body);
+    }
+    assert.match(wordsOf(broken.first, `old:${BIG}`), /Only removed after TinyASR Persian is ready\.$/);
+    for (const view of [broken.unticked, gone.unticked]) {
+      const removal = view.rows.at(-1);
+      assert.deepEqual([removal.checked, removal.disabled], [false, true]);
+      assert.match(removal.words, /Kept until TinyASR Persian is ready\.$/);
+    }
+    assert.deepEqual(keys(gone.first), [`missing:${TINY}`, `old:${BIG}`]);
+    assert.match(gone.first.rows[0].words, /38 MB \| Needed for Persian\. It is not on this device\./);
+    assert.match(gone.unticked.rows[0].words, /The download will be offered again\./);
+    assert.deepEqual([gone.end.installed, gone.end.title], [[TINY], 'Updates complete'], 'the download comes first, then the old model goes');
+  });
+});

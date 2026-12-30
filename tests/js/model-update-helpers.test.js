@@ -112,6 +112,20 @@ test('a removal that was cut off is listed again, as long as nothing uses the mo
   assert.deepEqual(updates.describeUpdateButton({ rows: [], removals: next.removals }), { label: 'Remove selected', disabled: false });
 });
 
+test('an old model is locked while a model in use that it could stand in for is not ready', () => {
+  const settings = { ...oldPersian(), languageModels: {}, modelUpdateRemovals: [BIG] };
+  const removalOf = (states, more = {}, change = {}) => plan({ ...settings, ...change }, { [BIG]: 'installed', ...states }, more).removals.map((item) => [item.locked, item.checked, item.note]);
+  const waits = [[true, false, 'Kept until TinyASR Persian is ready.']];
+  assert.deepEqual(removalOf({ 'tinyasr-fa': 'unknown' }), waits, 'no row can bring it now');
+  assert.deepEqual(removalOf({ 'tinyasr-fa': 'needs-repair' }, { unticked: new Set(['repair:tinyasr-fa']) }), waits);
+  assert.deepEqual(removalOf({ 'tinyasr-fa': 'needs-repair' }), [[false, true, 'Only removed after TinyASR Persian is ready.']]);
+  // Auto-detect of Parakeet v3 needs a model too, and Qwen3-ASR can detect a language.
+  const auto = { recordingLanguages: ['en'], usualLanguage: 'en', transcriptionLanguage: 'auto' };
+  assert.deepEqual(removalOf({ [PARAKEET]: 'unknown' }, {}, auto), [[true, false, 'Kept until Parakeet v3 is ready.']]);
+  assert.deepEqual(removalOf({ [PARAKEET]: 'installed' }, {}, auto), [[false, true, 'None of your languages uses it anymore.']]);
+  assert.deepEqual(updates.listNotReady({ ...settings, ...auto }, direct, 'tinyasr-fa', () => false), [], 'TinyASR Persian cannot help with English');
+});
+
 test('shared software is counted once, and the needed space is more than the download', () => {
   const runtime = { kind: 'runtime', bytes: 200e6, sources: ['a'] };
   const part = (id) => ({ key: id, kind: 'repair', engine: 'summary', id, name: id, reason: '', sizeBytes: 200e6, requiredFreeBytes: 500e6, facts: { parts: [runtime] } });
