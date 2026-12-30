@@ -74,6 +74,14 @@ test('messages and the downloads list work over windows and stand as before with
     assert.deepEqual([result.windowUsable, result.unlocked], [true, true]);
   });
 
+  await t.test('the recovery question waits until Import has closed', () => {
+    assert.deepEqual([result.recoveryOverImport, result.recoveryAfterImport], [false, true]);
+  });
+
+  await t.test('nothing in the list leads to the locked page', () => {
+    assert.equal(result.settingsLink, '0 none');
+  });
+
   await t.test('a press beside setup closes only an open list', () => {
     assert.deepEqual([result.pressBeside.list, result.pressBeside.wizardOpen, result.pressBeside.focusIn], [false, true, 'onboarding-wizard-modal']);
     assert.deepEqual(has(result.wizardStops, 'Dismiss message', 'onboarding-wizard-skip-btn'), []);

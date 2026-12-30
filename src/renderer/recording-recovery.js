@@ -104,8 +104,8 @@ function applyRecoveryPromptView() {
     }
     return;
   }
-  // Behind another question it could not be answered, and it would refuse the start that is being asked about.
-  if (isQuestionDialogOpen() || startQuestionsOpen) {
+  // Behind another question or window it could not be answered, and it would refuse the start that is being asked about.
+  if (isPageLocked() || startQuestionsOpen) {
     recoveryQuestionWaits = true;
     return;
   }
@@ -123,7 +123,7 @@ async function askAboutSavedFileGone() {
   const lost = (recoveryState.savedFileGone || [])
     .filter(({ captureName }) => !told.includes(captureName) && !savedFileGoneAsked.has(captureName));
   if (lost.length === 0 || savedFileGoneQuestionOpen || recordingState !== 'idle' || recoveryActionBusy) return;
-  if (isQuestionDialogOpen() || startQuestionsOpen) {
+  if (isPageLocked() || startQuestionsOpen) {
     recoveryQuestionWaits = true;
     return;
   }

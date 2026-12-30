@@ -3,12 +3,27 @@
  * list carry data-over-windows in the HTML: they stand over windows and are never locked.
  */
 
+let openPageLocks = 0;
+
+/** Whether a window holds the page now. A question that comes by itself waits meanwhile: under the lock nobody could answer it. */
+function isPageLocked() {
+  return openPageLocks > 0;
+}
+
 /** Locks everything behind `windowElement`. Returns the function that unlocks exactly what this call locked. */
 function lockBehindWindow(windowElement) {
   const locked = [...document.body.children]
     .filter((el) => el !== windowElement && !el.inert && !el.hasAttribute('data-over-windows'));
   locked.forEach((el) => { el.inert = true; });
-  return () => { locked.splice(0).forEach((el) => { el.inert = false; }); };
+  openPageLocks += 1;
+  let isOpen = true;
+  return () => {
+    if (!isOpen) return;
+    isOpen = false;
+    openPageLocks -= 1;
+    locked.forEach((el) => { el.inert = false; });
+    askWaitingRecoveryQuestion();
+  };
 }
 
 function getOpenWindows() {

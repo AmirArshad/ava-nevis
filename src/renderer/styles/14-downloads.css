@@ -225,6 +225,11 @@
   border-color: transparent;
 }
 
+/* Over a window it would only change the locked page behind. */
+body:has(> .modal-overlay:not(.hidden)) .downloads-item-link-btn {
+  display: none;
+}
+
 @media (max-width: 640px) {
   /* Anchor the popover to the top bar so it cannot run under the rail beside the Recording pill. */
   .top-bar {

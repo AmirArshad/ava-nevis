@@ -123,6 +123,19 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('import-audio-cancel').click()`);
     result.unlocked = await js(`[...document.body.children].every((el) => !el.inert)`);
 
+    // The question about an interrupted recording comes by itself, and waits until nothing holds the page.
+    await js(`triggerAudioImportFromUi(document.getElementById('import-audio-button'))`);
+    await wait(200);
+    result.settingsLink = await js(`document.querySelector('.downloads-item-link-btn').getClientRects().length + ' ' + getComputedStyle(document.querySelector('.downloads-item-link-btn')).display`);
+    const recoveryShown = () => js(`!document.getElementById('recording-recovery-modal').classList.contains('hidden')`);
+    await js(`applyRecoveryState({ status: 'available', promptEligible: true, failed: [],
+      candidates: [{ captureName: 'recording_2026-05-04T09-59-58.capture', startedAtIso: '2026-05-04T09:59:58.000Z', approxBytes: 900 }], totals: { count: 1, approxBytes: 900 } })`);
+    result.recoveryOverImport = await recoveryShown();
+    await js(`document.getElementById('import-audio-cancel').click()`);
+    await wait(100);
+    result.recoveryAfterImport = await recoveryShown();
+    await js(`document.getElementById('recording-recovery-modal').classList.add('hidden'); recoveryPromptOpen = false; applyRecoveryState({ status: 'idle', candidates: [], failed: [] }); 0`);
+
     // Setup closes by a press beside it. Such a press on an open list closes the list alone.
     await js(`openOnboardingWizard({ mode: 'rerun' }); openDownloadsPopover(); 0`);
     await wait(300);
