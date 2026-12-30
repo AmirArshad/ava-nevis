@@ -104,14 +104,15 @@ def test_track_spool_commits_uncommitted_tail_once_then_blocks_without_polling(t
         c2 = np.full((256, 2), 0.3, dtype=np.float32).tobytes()
         # First chunk triggers initial commit.
         assert spool.append(c1)
-        deadline = time.monotonic() + 1.0
+        # Each save goes to the disk, which can take over a second on a hosted Windows runner.
+        deadline = time.monotonic() + 10.0
         while spool.committed_frames < 256 and time.monotonic() < deadline:
             time.sleep(0.005)
         assert spool.committed_frames == 256
 
         # Second chunk waits for flush_interval_s (60 ms), commits once, then goes idle.
         assert spool.append(c2)
-        deadline = time.monotonic() + 1.0
+        deadline = time.monotonic() + 10.0
         while spool.committed_frames < 512 and time.monotonic() < deadline:
             time.sleep(0.005)
         assert spool.committed_frames == 512

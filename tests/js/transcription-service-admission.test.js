@@ -3428,7 +3428,7 @@ test('a full disk leaves no empty note beside a recording, and the answer says t
 
 test('two waiting languages keep their requests and run one after the other, also after one that failed', async () => {
   const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
-  const build = (engine, language) => resolveTranscriptionRequest({ engine, language }, { platform: 'linux', arch: 'x64' }).request;
+  const build = (engine, language) => resolveTranscriptionRequest({ engine, language }, { platform: process.platform, arch: process.arch }).request;
   const rows = [['fa', 'tinyasr'], ['de', 'parakeet'], ['ja', 'tinyasr']].map(([language, engine]) => ({
     id: language, title: language, audioPath: `/rec/${language}.opus`, transcriptPath: `/rec/${language}.md`, transcriptionStatus: 'pending', language,
     transcriptionRequest: build(engine, language),

@@ -299,6 +299,8 @@ test('the next start removes the sound that a killed TinyASR job left', async (t
   const left = path.join(userDataDir, 'temp', TINY, 'avanevis-tinyasr-1');
   fs.mkdirSync(left, { recursive: true });
   fs.writeFileSync(path.join(left, 'sound.wav'), 'x');
-  assert.deepEqual((await cleanupQwen3AsrTempDirs(userDataDir)).removed, [left]);
+  // The app names a folder by its real path: Windows can shorten the name of a person, and /var is a link on a Mac.
+  const realPath = fs.realpathSync.native(left);
+  assert.deepEqual((await cleanupQwen3AsrTempDirs(userDataDir)).removed, [realPath]);
   assert.equal(fs.existsSync(left), false);
 });

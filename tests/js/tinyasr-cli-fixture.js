@@ -15,13 +15,22 @@ function writeWindowsProgram(filePath, payload) {
   fs.writeFileSync(filePath, Buffer.concat([header, Buffer.from(payload)]));
 }
 
+/** The smallest file with the headers of a program for Apple Silicon. */
+function writeMacProgram(filePath, payload) {
+  const header = Buffer.alloc(32, 0);
+  header.writeUInt32LE(0xfeedfacf, 0);
+  header.writeUInt32LE(0x0100000c, 4);
+  fs.writeFileSync(filePath, Buffer.concat([header, Buffer.from(payload)]));
+}
+
 /** A made-up tinyasr-cli with its integrity file, as the build stages them. */
 function stageTinyAsrFixture(binDir, platform, { payload = 'tinyasr-cli', withPin = true } = {}) {
   fs.mkdirSync(binDir, { recursive: true });
   const cliPath = path.join(binDir, getTinyAsrCliName(platform));
   if (platform === 'win32') writeWindowsProgram(cliPath, payload);
   else {
-    writeSpeakrsLinuxElfFixture(cliPath);
+    if (platform === 'darwin') writeMacProgram(cliPath, payload);
+    else writeSpeakrsLinuxElfFixture(cliPath);
     fs.chmodSync(cliPath, 0o755);
   }
   if (withPin) writeTinyAsrIntegrityManifest(binDir, platform);
