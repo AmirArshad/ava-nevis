@@ -88,12 +88,13 @@ function readPoints(lines) {
   return points;
 }
 
-/** The rows of the table under "Repair": part, system and size of the download. */
-function readRepairs(lines) {
+/** The rows of the table under "Repair": part, system and size of the download. `hasRuler` is false without `|---|`. */
+function readRepairTable(lines) {
   const rows = lines.filter((line) => line.trim().startsWith('|'))
     .map((line) => line.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()));
   const ruler = rows.findIndex((cells) => cells.every((cell) => /^:?-+:?$/.test(cell)));
-  return rows.slice(ruler + 1).map(([part = '', system = '', size = '']) => ({ part, system, size }));
+  const repairs = rows.slice(ruler + 1).map(([part = '', system = '', size = '']) => ({ part, system, size }));
+  return { repairs, hasRuler: rows.length === 0 || ruler !== -1 };
 }
 
 const isSystem = (name, systemName) => name.toLowerCase() === systemName.toLowerCase();
@@ -103,7 +104,7 @@ function readLayout(text) {
   return {
     lines,
     inShort: readSection(lines, /^in short$/i),
-    repairs: readRepairs(readSection(lines, /^repair$/i) || []),
+    ...readRepairTable(readSection(lines, /^repair$/i) || []),
     changes: readSection(lines, /^all changes$/i) || [],
   };
 }
@@ -136,7 +137,7 @@ function readReleaseNotes(text, platform) {
 
 /** Why a release may not be built with these notes. Empty when it may. */
 function findReleaseNotesProblems(text) {
-  const { inShort, repairs } = readLayout(text);
+  const { inShort, repairs, hasRuler } = readLayout(text);
   if (!inShort) return ['There is no "## In short".'];
   const problems = [];
   const count = readPoints(inShort).length;
@@ -144,6 +145,7 @@ function findReleaseNotesProblems(text) {
   for (const systemName of Object.values(SYSTEM_NAMES)) {
     if (!readPoints(keepForSystem(inShort, systemName)).length) problems.push(`"In short" has no point for ${systemName}.`);
   }
+  if (!hasRuler) return [...problems, 'The table under "## Repair" has no line |---|---|---| below its header.'];
   // Such a row would be shown on no system.
   for (const { part, system } of repairs) {
     if (!Object.values(SYSTEM_NAMES).some((name) => isSystem(system, name))) {

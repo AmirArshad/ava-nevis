@@ -119,6 +119,13 @@ test('a release stops without 1 to 8 points for every system, or with a Repair f
   assert.equal(findReleaseNotesProblems('## In short\n\n## All changes\n\n- x\n').length, 3);
   assert.deepEqual(findReleaseNotesProblems(inShort('**Windows:** a', '**macOS:** b')), ['"In short" has no point for Linux.']);
   assert.match(findReleaseNotesProblems(NOTES.replace('| windows |', '| Windows, Linux |')).join(), /"Summaries & Chat" names no single system/);
+  // Without its ruler line GitHub shows no table there, but plain text.
+  const noRuler = NOTES.replace('|---|---|---|\n', '');
+  assert.deepEqual(findReleaseNotesProblems(noRuler), ['The table under "## Repair" has no line |---|---|---| below its header.']);
+  assert.deepEqual(findReleaseNotesProblems(NOTES), []);
+  for (const system of SYSTEMS) {
+    assert.deepEqual(readReleaseNotes(noRuler, system), readReleaseNotes(NOTES, system), 'the app still names each Repair');
+  }
 });
 
 test('several versions show the newest one, with the older ones behind Show all changes', () => {
