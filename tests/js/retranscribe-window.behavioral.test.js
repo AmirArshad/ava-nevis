@@ -397,12 +397,58 @@ test('the open recording offers Retranscribe once it has its transcript, and not
 test('the menu of a finished row offers it, and that of a waiting or running one does not', async () => {
   const w = await open();
   await w.escape();
-  const entry = (row) => w.page.getRowRetranscribeEntry({ meetingId: '7', actions: [], ...row });
+  const entry = (row, meeting = done()) => w.set({ meetings: [meeting] }) || w.page.getRowRetranscribeEntry({ meetingId: '7', actions: [], ...row });
   assert.equal(entry({ status: 'active', actions: ['cancel'] }), null);
-  assert.equal(entry({ status: 'waits_for_user', actions: ['retry'] }), null);
+  assert.equal(entry({ status: 'waits_for_user', actions: ['retry'] }, { id: '7', transcriptionStatus: 'pending', transcriptionRequest: {} }), null);
+  assert.equal(entry({ status: 'failed', actions: ['retry'] }, FAILED_GREEK).label, 'Choose another model');
   const finished = entry({ status: 'completed' });
   assert.equal(finished.label, 'Retranscribe');
   finished.run();
   await settled();
   assert.ok(w.overlay());
+});
+
+const FAILED_GREEK = { id: '7', title: 'Greek', duration: '1:00', transcriptionStatus: 'failed', transcriptionError: 'boom', transcriptionRequest: { engine: 'tinyasr', modelId: 'tinyasr-el', language: 'el' } };
+
+async function openAfterFailure(meeting) {
+  const w = await open(meeting);
+  await w.escape();
+  w.set({ currentMeetingId: '7' });
+  w.byId('recording-menu').append(w.byId('recording-menu-history'));
+  w.page.setupRetranscribeButtons();
+  const retry = w.byId('retry-transcription-btn');
+  w.page.applyHistoryRetryButtonState(retry, meeting);
+  const { failed } = w.run('retranscribeButtons');
+  return { ...w, retry, other: failed };
+}
+
+test('after a failure there is a way to another model beside Retry: Greek can go to Parakeet v3, Persian to Qwen3-ASR', async () => {
+  const persian = { ...FAILED_GREEK, transcriptionRequest: { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' } };
+  for (const [meeting, models] of [[FAILED_GREEK, ['tinyasr-el', V3, SMALL, LARGE]], [persian, ['tinyasr-fa', SMALL, LARGE]]]) {
+    const w = await openAfterFailure(meeting);
+    assert.deepEqual([w.other.hidden, w.other.textContent, w.retry.style.display], [false, 'Choose another model', 'inline-flex']);
+    w.other.click();
+    await settled();
+    assert.deepEqual(w.rows().map((row) => row.model), models);
+    assert.equal(w.part('language').value, meeting.transcriptionRequest.language);
+  }
+});
+
+test('a recording that waits for its first transcription has only Transcribe, unless nobody knows its request', async () => {
+  const waiting = { id: '7', title: 'New', transcriptionStatus: 'pending', language: 'fr' };
+  assert.equal((await openAfterFailure({ ...waiting, transcriptionRequest: { engine: 'parakeet', language: 'fr' } })).other.hidden, true);
+  // Found again without its request: main can refuse it with a message that names the other button.
+  assert.equal((await openAfterFailure(waiting)).other.hidden, false);
+  assert.equal((await openAfterFailure({ ...waiting, transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })).other.hidden, true);
+});
+
+test('over a damaged recording "Transcribe it anyway" stands in place of a Retry that would be refused again', async () => {
+  const w = await openAfterFailure(done({ transcriptionStatus: 'failed', transcriptionError: 'RECORDING_PARTLY_READABLE: Only a part' }));
+  assert.deepEqual([w.other.hidden, w.other.textContent, w.retry.style.display], [false, 'Transcribe it anyway', 'none']);
+  w.other.click();
+  await settled();
+  assert.match(w.notes()[0], /will miss words/);
+  w.part('start').click();
+  await settled();
+  assert.equal(w.state.retries[0].options.isPartAccepted, true);
 });

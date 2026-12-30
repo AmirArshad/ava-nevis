@@ -177,3 +177,73 @@
 #recording-menu > [hidden] {
   display: none;
 }
+
+/* Beside Retry after a failure, and quieter than it. */
+.transcript-retry > #retranscribe-other-btn {
+  border-color: transparent;
+  background: transparent;
+}
+
+.transcript-retry > #retranscribe-other-btn:hover {
+  background: var(--surface-3);
+}
+
+.transcript-retry > #retranscribe-other-btn[hidden] {
+  display: none;
+}
+
+.transcript-retry.is-kept {
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+
+.is-kept > #retranscribe-other-btn {
+  grid-area: 1 / 4 / span 3;
+  margin: 0;
+}
+
+/* No room beside the text: the buttons stand in one line under it. */
+@container home-activity (max-width: 1100px) {
+  .transcript-retry.is-kept {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .is-kept :is(.transcript-state-title, .placeholder, #retry-engine-note) {
+    grid-column: 1 / -1;
+  }
+
+  .is-kept .error-details-actions {
+    grid-area: 5 / 1;
+  }
+
+  .is-kept > #retry-transcription-btn {
+    grid-area: 5 / 2;
+  }
+
+  .is-kept > #retranscribe-other-btn {
+    grid-area: 5 / 3;
+    justify-self: start;
+  }
+}
+
+@media (max-width: 1000px) {
+  .transcript-retry.is-kept {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+
+  .is-kept :is(.transcript-state-title, .placeholder, #retry-engine-note) {
+    grid-column: 1 / -1;
+  }
+
+  .is-kept .error-details-actions {
+    grid-area: 5 / 1;
+  }
+
+  .is-kept > #retry-transcription-btn {
+    grid-area: 5 / 2;
+  }
+
+  .is-kept > #retranscribe-other-btn {
+    grid-area: 5 / 3;
+    justify-self: start;
+  }
+}

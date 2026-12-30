@@ -280,12 +280,12 @@ test('a summary goes on while the person is on another page and stands there aft
   assert.deepEqual(journey('makingASummary'), { running: true, summary: 'The hedge comes first.', summaryOpen: true });
 });
 
-test('where no transcript stands there is one sentence, at most one line under it and one button, in both places alike', () => {
+test('where no transcript stands there is one sentence, at most one line under it, and after a failure a way to another model beside Retry, in both places alike', () => {
   const view = journey('noTranscriptYet');
   assert.deepEqual(view.r3, ['No transcript yet.', 'Uses Parakeet v3.', '[Transcribe]']);
   assert.deepEqual(view.r5, ['This recording has no transcript.']);
   assert.match(view.r6[0], /^Transcription failed/);
-  assert.deepEqual(view.r6.slice(1), ['Uses Parakeet v3.', '[Retry transcription]']);
+  assert.deepEqual(view.r6.slice(1), ['Uses Parakeet v3.', '[Retry transcription]', '[Choose another model]']);
   assert.deepEqual(view.onHome, view.r6);
   assert.deepEqual(view.summary, ['To make a summary, transcribe this recording first.']);
 });
@@ -297,7 +297,7 @@ test('a recording that waits for its text says so with Cancel, and cancels as it
   assert.deepEqual(view.onHome, waiting);
   assert.deepEqual(view.summary, ['You can make a summary after transcription finishes.']);
   assert.deepEqual(view.cancelled, [{ meetingId: 'r3' }]);
-  assert.equal(view.after.at(-1), '[Retry transcription]');
+  assert.deepEqual(view.after.slice(-2), ['[Retry transcription]', '[Choose another model]']);
   assert.equal(view.focus, 'Transcript');
 });
 

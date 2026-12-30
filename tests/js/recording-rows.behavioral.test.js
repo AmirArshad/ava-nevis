@@ -16,7 +16,7 @@ test('a length is short in the list and has its units for a screen reader', () =
 function menuOf(row) {
   const { page, set } = loadRendererPage();
   const asked = [];
-  set({ meetings: [{ id: '7', title: 'Standup' }] });
+  set({ meetings: [{ id: '7', title: 'Standup', transcriptionStatus: row.status === 'failed' ? 'failed' : 'completed' }] });
   page.openRecordingRowMenu = (_, entries) => asked.push(...entries);
   for (const name of ['retryActivityTranscription', 'cancelActivityTranscription', 'deleteMeetingHandler']) page[name] = (id) => asked.push(`${name} ${id}`);
   const item = page.createActivityRow({ key: '7', meetingId: '7', title: 'Standup', chip: '', pacingDetail: '', actions: [], status: 'completed', ...row });
@@ -26,10 +26,10 @@ function menuOf(row) {
 
 test('the touch menu offers what the row offers, with what a retry uses under it', () => {
   const failed = menuOf({ status: 'failed', chip: 'Failed', actions: ['retry'], pacingDetail: 'Uses Parakeet v3.' });
-  assert.deepEqual(failed.map(({ label, note }) => [label, note]), [['Retry', 'Uses Parakeet v3.'], ['Rename', undefined], ['Delete', undefined]]);
+  assert.deepEqual(failed.map(({ label, note }) => [label, note]), [['Retry', 'Uses Parakeet v3.'], ['Choose another model', undefined], ['Rename', undefined], ['Delete', undefined]]);
   failed[0].run();
-  failed[2].run();
-  assert.deepEqual(failed.slice(3), ['retryActivityTranscription 7', 'deleteMeetingHandler 7']);
+  failed[3].run();
+  assert.deepEqual(failed.slice(4), ['retryActivityTranscription 7', 'deleteMeetingHandler 7']);
   const running = menuOf({ status: 'active', chip: 'Transcribing', actions: ['cancel'] });
   assert.deepEqual(running.map(({ label }) => label), ['Cancel']);
 });

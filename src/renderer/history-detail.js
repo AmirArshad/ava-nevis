@@ -1003,7 +1003,8 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   // While a transcription runs, the place of the transcript has its Cancel.
   // A text that is ready and waits to be shown needs no other button.
   const held = retryable && heldTranscriptId === String(meeting.id);
-  const visible = view.visible && !held && !running;
+  const isRefusedAgain = typeof isKeptForDamagedFile === 'function' && retryable && isKeptForDamagedFile(meeting);
+  const visible = view.visible && !held && !running && !isRefusedAgain;
   retryBtn.style.display = visible ? 'inline-flex' : 'none';
   retryBtn.disabled = Boolean(view.disabled || running);
   // Over a kept transcript the box around it says what is tried again.
