@@ -33,9 +33,10 @@
     return `About ${count} ${unit}${count === 1 ? '' : 's'} left`;
   }
 
-  /** The same for the head of the Record card, where nothing else says that it is about storage. */
+  /** The same for the head of the Record card, where nothing else says what the time is about. */
   function formatSpaceLeft(seconds) {
-    return formatTimeLeft(seconds).replace(/^More than 24 /, '24+ ').replace(/ left$/, ' of recording time available');
+    const words = formatTimeLeft(seconds).replace(/ left$/, '').replace('More than 24', 'over 24');
+    return words && `Recording time left: ${words.charAt(0).toLowerCase()}${words.slice(1)}`;
   }
 
   /** The alert for storage that is almost full, in three parts because the time in it changes. Null when the time is not known. */
