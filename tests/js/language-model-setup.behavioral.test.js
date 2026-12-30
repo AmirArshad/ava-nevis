@@ -64,3 +64,29 @@ test('a failed or cancelled Repair is not done, although the old files still wor
   }
 });
 
+test('a waiting set-up that is cancelled and asked for again runs, and the cancel is said at once', async () => {
+  const { page } = open();
+  const running = [];
+  const seen = [];
+  const runner = page.createModelSetupRunner({
+    setUp: ({ modelId, operation }) => new Promise((resolve) => { running.push({ modelId, operation, resolve }); }),
+    cancel: async () => {},
+    onChange: ({ modelId }, { state }) => { seen.push(`${modelId} ${state}`); },
+  });
+  const first = runner.add({ engine: 'tinyasr', modelId: 'a' });
+  const cancelled = runner.add({ engine: 'tinyasr', modelId: 'b' });
+  await settled();
+  await runner.cancel('b');
+  assert.equal(seen.at(-1), 'b cancelled', 'said while another one still runs');
+  assert.deepEqual(plain(await cancelled).state, 'cancelled');
+  assert.deepEqual(plain(runner.list().map(({ modelId }) => modelId)), ['a']);
+  const again = runner.add({ engine: 'tinyasr', modelId: 'b', operation: 'repair' });
+  running[0].resolve({ state: 'done' });
+  await settled();
+  assert.deepEqual(running.map(({ modelId, operation }) => [modelId, operation]), [['a', undefined], ['b', 'repair']]);
+  running[1].resolve({ state: 'done' });
+  assert.equal((await again).state, 'done');
+  assert.equal((await first).state, 'done');
+  assert.deepEqual(plain(runner.list()), []);
+});
+

@@ -61,29 +61,32 @@ async function cancelLanguageModelSetup({ engine }) {
 function createModelSetupRunner({ setUp, cancel, onChange = () => {} }) {
   const items = new Map();
   let tail = Promise.resolve();
+  const CANCELLED = Object.freeze({ state: 'cancelled', message: '', details: '' });
+
+  async function run(entry) {
+    const { item } = entry;
+    // It was taken out of the list while it waited.
+    if (items.get(item.modelId) !== entry) return;
+    entry.state = 'running';
+    onChange(item, { state: 'running' });
+    let result;
+    try {
+      result = await setUp(item);
+    } catch (error) {
+      result = { state: 'failed', message: '', details: window.errorMessageHelpers.rawErrorText(error) };
+    }
+    items.delete(item.modelId);
+    onChange(item, result);
+    entry.settle(result);
+  }
 
   function add(item) {
     const known = items.get(item.modelId);
     if (known) return known.promise;
     const entry = { item, state: 'waiting' };
+    entry.promise = new Promise((resolve) => { entry.settle = resolve; });
     items.set(item.modelId, entry);
-    const run = async () => {
-      let result = { state: 'cancelled', message: '', details: '' };
-      if (entry.state !== 'cancelled') {
-        entry.state = 'running';
-        onChange(item, { state: 'running' });
-        try {
-          result = await setUp(item);
-        } catch (error) {
-          result = { state: 'failed', message: '', details: window.errorMessageHelpers.rawErrorText(error) };
-        }
-      }
-      items.delete(item.modelId);
-      onChange(item, result);
-      return result;
-    };
-    entry.promise = tail.then(run);
-    tail = entry.promise;
+    tail = tail.then(() => run(entry));
     onChange(item, { state: 'waiting' });
     return entry.promise;
   }
@@ -94,8 +97,13 @@ function createModelSetupRunner({ setUp, cancel, onChange = () => {} }) {
     async cancel(modelId) {
       const entry = items.get(modelId);
       if (!entry) return;
-      if (entry.state === 'running') await cancel(entry.item);
-      else entry.state = 'cancelled';
+      if (entry.state === 'running') {
+        await cancel(entry.item);
+        return;
+      }
+      items.delete(modelId);
+      onChange(entry.item, CANCELLED);
+      entry.settle(CANCELLED);
     },
     list: () => [...items.values()].map(({ item, state }) => ({ ...item, state })),
   };
