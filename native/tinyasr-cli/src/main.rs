@@ -118,8 +118,7 @@ fn transcribe(models: &Models, wav: &mut Wav, language: &str) -> Outcome<Vec<Wor
     let mut pass = Transcription::new(models, language, BEAM).map_err(|message| (Failure::Language, message))?;
     let mut heard = Vec::new();
     for start in (0..wav.len).step_by(BLOCK) {
-        let mut samples = wav.read(start..wav.len.min(start + BLOCK)).map_err(|message| (Failure::Audio, message))?;
-        before_listening(&mut samples);
+        let samples = wav.read(start..wav.len.min(start + BLOCK)).map_err(|message| (Failure::Audio, message))?;
         // A second at a time, so that the library never holds much more than it needs.
         for second in samples.chunks(RATE) {
             pass.push(second);
@@ -132,10 +131,6 @@ fn transcribe(models: &Models, wav: &mut Wav, language: &str) -> Outcome<Vec<Wor
     text::tidy(&mut words);
     Ok(words)
 }
-
-/// The one place where the sound may be changed before the model listens, for example to even out quiet speech.
-/// It gets a copy of the next block, one after the other: the recording itself is never written.
-fn before_listening(_samples: &mut [f32]) {}
 
 /// The words with times that are numbers, in order and inside the recording.
 fn checked(heard: Vec<tinyasr::Word>, duration: f64) -> Outcome<Vec<Word>> {
