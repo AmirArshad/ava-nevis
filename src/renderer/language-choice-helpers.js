@@ -37,14 +37,12 @@
     return Boolean(settings) && (settings.languageModels != null || settings.usualLanguage != null);
   }
 
-  /** The size of Qwen3-ASR: the chosen one, else the only installed one, else the small one. */
+  /** The size of Qwen3-ASR: the chosen one, else an installed 1.7B, which stays beside a 0.6B, else 0.6B. */
   function getQwenModelId(settings, { installedQwenModels = [] } = {}) {
     const chosen = String(readObject(settings?.qwen3Asr).modelId || '').trim().toLowerCase();
     const found = QWEN3_ASR_MODELS.find((modelId) => chosen === modelId || modelId === `qwen3-asr-${chosen}`);
     if (found) return found;
-    return installedQwenModels.length === 1 && QWEN3_ASR_MODELS.includes(installedQwenModels[0])
-      ? installedQwenModels[0]
-      : QWEN3_ASR_DEFAULT_MODEL_ID;
+    return QWEN3_ASR_MODELS.findLast((modelId) => installedQwenModels.includes(modelId)) || QWEN3_ASR_DEFAULT_MODEL_ID;
   }
 
   const getBuild = (settings, context = {}) => ({

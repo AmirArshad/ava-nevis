@@ -180,12 +180,13 @@ test('a choice before the upgrade has run does not lose what the earlier version
   assert.deepEqual([after.languageModels, after.keptAuto, after.recordingLanguages], [{ en: LARGE, fa: LARGE }, undefined, ['en', 'fa', 'tr']]);
 });
 
-test('Qwen3-ASR has the size that was chosen, else the only one that is installed, else 0.6B', () => {
+test('Qwen3-ASR has the size that was chosen, else an installed 1.7B, else 0.6B', () => {
   const size = (qwen3Asr, installedQwenModels) => choices.getQwenModelId({ qwen3Asr }, { installedQwenModels });
   assert.equal(size({ modelId: SMALL }, [LARGE]), SMALL);
   assert.equal(size(undefined, [LARGE]), LARGE);
   assert.equal(size({ contextTerms: 'Ava' }, [LARGE]), LARGE);
-  assert.equal(size(undefined, [SMALL, LARGE]), SMALL);
+  assert.equal(size(undefined, [SMALL, LARGE]), LARGE, 'a second download changes nothing');
+  assert.equal(size(undefined, [SMALL]), SMALL);
   assert.equal(size({ modelId: 'x' }), SMALL);
   assert.deepEqual(record({ recordingLanguages: ['zh'], usualLanguage: 'zh' }, { installedQwenModels: [LARGE] }), ['zh', LARGE]);
 });
