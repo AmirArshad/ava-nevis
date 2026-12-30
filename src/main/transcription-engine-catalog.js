@@ -151,6 +151,7 @@ const BASE_ADAPTERS = Object.freeze({
 // CPython 3.13 to the 3.14 build of the same wheels. Saved pending/failed jobs and
 // recovery handoffs normalize onto the active lock while unknown/foreign
 // digests continue to fail closed with PARAKEET_SELECTION_UNAVAILABLE.
+// The one of v0.5.5 differs only in httpx2 and httpcore2 (2.18.2, now 2.18.4), which no transcription uses.
 // Windows/Linux CPU digests moved in v0.5.1 with the int8 model (ONNX_MODEL_REVISION).
 const COMPATIBLE_RUNTIME_LOCK_ALIASES = Object.freeze({
   [ADAPTERS.WINDOWS_CPU]: Object.freeze(['bef26e4c2a92bc5dcbfa6b2710438504bf2287e8ce1cf270b6e8fb6059b10ebc']),
@@ -162,6 +163,7 @@ const COMPATIBLE_RUNTIME_LOCK_ALIASES = Object.freeze({
     'f80912e27d21f83167a1dce222fed0612c61d48cdefe8f15829b0480c86207b7',
     '603f70ed8d522f267efcd6c535dc08593c617ba1cb2df8397d633fe78a46012b',
     '5e9c1506d671a51c33efffbd1876065bbc58c3b0b349c6653e6ed93a01838c95',
+    'd83407bc2d9760c1b2bac6d667c535ba247bc80d4480308525db60d657bb17d5',
   ]),
 });
 

@@ -186,3 +186,33 @@ test('CUDA locks pin the onnxruntime-gpu 1.32.0 CUDA 13 closure with only .so.13
     wheel.extractedFiles.some((file) => file.path === 'nvidia/cu13/bin/x86_64/cudart64_13.dll')
   )));
 });
+
+test('a request that v0.5.5 saved still runs, for every Parakeet adapter and every runtime of Qwen3-ASR', () => {
+  const resolver = require('../../src/main/transcription-engine-resolver');
+  // Read from the lock files of the tag v0.5.5. A release that changes a lock has to decide about its digest here.
+  const DIGESTS = {
+    'parakeet-onnx-win-cpu-v1': ['win32', 'x64', 'fa41e323ca28dc06925c1739efb3e94c2b3833ba344f3f9866a1e61e396d7c69'],
+    'parakeet-onnx-win-cuda-v1': ['win32', 'x64', '8851acd04400cfddbc6c6cf81f35275c9c844330213bdfe85e76645e82248412'],
+    'parakeet-onnx-linux-cpu-v1': ['linux', 'x64', 'fddea9f3f31b66ea312abc1e7afd92be3f420f00e70db70333acd2ec7e782f1f'],
+    'parakeet-onnx-linux-cuda-v1': ['linux', 'x64', '7b9f7b1721ad3d1c759d0a6ca3864546377104b1b94754a6a2aa19beebc65f6d'],
+    [require('../../src/main/transcription-engine-catalog').ADAPTERS.MACOS_METAL]: ['darwin', 'arm64', 'd83407bc2d9760c1b2bac6d667c535ba247bc80d4480308525db60d657bb17d5'],
+  };
+  for (const [adapterId, [platform, arch, runtimeLockId]] of Object.entries(DIGESTS)) {
+    const target = { platform, arch, osRelease: '24.0.0' };
+    const { request } = resolver.resolveTranscriptionRequest({ engine: 'parakeet', language: 'de', adapterId }, target);
+    const stored = resolver.validateStoredRequest({ ...request, runtimeLockId }, target);
+    assert.deepEqual([stored.ok, stored.request?.runtimeLockId], [true, request.runtimeLockId], adapterId);
+    assert.equal(resolver.validateStoredRequest({ ...request, runtimeLockId: 'a'.repeat(64) }, target).ok, false);
+  }
+  for (const [platform, arch, device, cpuSupportsAvx2, runtimeId] of [
+    ['win32', 'x64', 'cpu', true, 'crispasr-win-x64-cpu-avx2-v0.8.61'], ['win32', 'x64', 'cpu', false, 'crispasr-win-x64-cpu-legacy-v0.8.61'],
+    ['win32', 'x64', 'cuda', true, 'crispasr-win-x64-cuda13-v0.8.61'], ['linux', 'x64', 'cpu', true, 'crispasr-linux-x64-cpu-avx2-v0.8.61'],
+    ['linux', 'x64', 'cpu', false, 'crispasr-linux-x64-cpu-legacy-v0.8.61'], ['linux', 'x64', 'cuda', true, 'crispasr-linux-x64-cuda13-v0.8.61'],
+    ['darwin', 'arm64', 'metal', false, 'crispasr-macos-arm64-metal-v0.8.61'],
+  ]) {
+    const target = { platform, arch, cpuSupportsAvx2 };
+    const { request } = resolver.resolveTranscriptionRequest({ engine: 'qwen3-asr', language: 'fa', device }, target);
+    const stored = resolver.validateStoredRequest({ ...request, runtimeId }, target);
+    assert.deepEqual([stored.ok, stored.request?.runtimeId], [true, request.runtimeId], runtimeId);
+  }
+});
