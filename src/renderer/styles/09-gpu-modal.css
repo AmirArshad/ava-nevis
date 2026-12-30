@@ -285,6 +285,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The trim above does nothing in a flex box. These buttons hold only words, so they need none. */
+.modal-actions .btn:not([hidden], .hidden) {
+  display: block;
+}
+
 @media (max-width: 480px) {
   .modal-field-grid {
     grid-template-columns: minmax(0, 1fr);
