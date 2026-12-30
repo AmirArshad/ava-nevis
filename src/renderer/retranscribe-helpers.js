@@ -16,13 +16,17 @@
   // TinyASR gives the time of whole parts only in these languages, not of words.
   const COARSE_SPEAKER_LANGUAGES = Object.freeze(['ja', 'ko', 'th', 'lo', 'my', 'yue', 'zh', 'zh-Hant']);
 
-  /** Whether the recording has a transcript. A row of the list comes without its text. */
-  const hasTranscript = (meeting) => Boolean(meeting?.transcriptionStatus === 'completed' || meeting?.transcriptionResult || meeting?.ai?.diarization);
-
-  /** Whether the last try kept the transcript because the file is damaged. Only then main lets a new one miss words. */
+  /**
+   * Whether the last try kept the transcript because the file is damaged. Only then main lets a new one miss words. Main
+   * writes this code only over a transcript, so an old recording without a saved result counts too.
+   */
   function isPartlyReadable(meeting, readCode) {
-    return hasTranscript(meeting) && meeting.transcriptionStatus === 'failed' && readCode(meeting.transcriptionError) === 'RECORDING_PARTLY_READABLE';
+    return meeting?.transcriptionStatus === 'failed' && readCode(meeting.transcriptionError) === 'RECORDING_PARTLY_READABLE';
   }
+
+  /** Whether the recording has a transcript. A row of the list comes without its text. */
+  const hasTranscript = (meeting, readCode) => Boolean(meeting?.transcriptionStatus === 'completed' || meeting?.transcriptionResult
+    || meeting?.ai?.diarization || isPartlyReadable(meeting, readCode));
 
   const getChoiceContext = (context) => retryHelpers.getChoiceContext(context);
 

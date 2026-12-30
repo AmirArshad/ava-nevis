@@ -453,6 +453,27 @@ test('over a damaged recording "Transcribe it anyway" stands in place of a Retry
   assert.equal(w.state.retries[0].options.isPartAccepted, true);
 });
 
+test('an old recording that has only its transcript, and no saved result, gets the same way on', async () => {
+  const old = done({ transcriptionStatus: 'failed', transcriptionError: 'RECORDING_PARTLY_READABLE: Only a part', transcriptionResult: null });
+  const w = await openAfterFailure(old);
+  assert.deepEqual([w.other.hidden, w.other.textContent, w.retry.style.display], [false, 'Transcribe it anyway', 'none']);
+  w.other.click();
+  await settled();
+  assert.equal(w.part('title').textContent, 'Retranscribe');
+  assert.match(w.notes()[0], /will miss words/);
+  w.part('start').click();
+  await settled();
+  assert.equal(w.state.retries[0].options.isPartAccepted, true);
+
+  const stuck = await open(old);
+  await stuck.choose('fa');
+  stuck.chosen().button.click();
+  await settled();
+  stuck.state.setups[0].resolve({ ok: false, code: 'X', message: 'No network.' });
+  await settled();
+  assert.deepEqual(stuck.footer(), ['Keep current transcript']);
+});
+
 test('main is told the transcript that the page showed, not the one that the list has got since', async () => {
   const newer = done({ transcriptionResult: { engine: 'parakeet', language: 'fr', attemptId: 'second' } });
   const w = await open(newer);

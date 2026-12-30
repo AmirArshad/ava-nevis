@@ -99,7 +99,8 @@ function openRetranscribeWindow(meeting) {
   const recording = findMeetingById(meeting?.id) || meeting;
   if (!recording?.id || retranscribeWindow) return;
   const { hasTranscript, isPartlyReadable, getFirstLanguage } = window.retranscribeHelpers;
-  const hasText = hasTranscript(recording);
+  const { errorCodeOf } = window.errorMessageHelpers;
+  const hasText = hasTranscript(recording, errorCodeOf);
   const word = hasText ? 'Retranscribe' : 'Transcribe';
   const parts = buildRetranscribeWindow(recording, { word, onClose: () => closeRetranscribeWindow() });
   const onKey = (event) => {
@@ -114,7 +115,7 @@ function openRetranscribeWindow(meeting) {
     // The list can have a newer transcript than the page that opened the window.
     shownAttemptId: getShownAttemptId(meeting),
     hasTranscript: hasText,
-    isPartlyReadable: isPartlyReadable(recording, window.errorMessageHelpers.errorCodeOf),
+    isPartlyReadable: isPartlyReadable(recording, errorCodeOf),
     language: getFirstLanguage(recording, getTranscriptionRetryContext()),
     modelId: '', word, starting: false, refusal: '', said: null, listKey: '', rows: new Map(), parts, onKey,
     trigger: document.activeElement,
