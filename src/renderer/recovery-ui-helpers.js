@@ -360,28 +360,6 @@
     return nextState === 'idle' && CAPTURE_BUSY_STATES.has(previousState);
   }
 
-  /**
-   * Pure focus-trap decision for the recovery modal.
-   * @returns {{ preventDefault: boolean, focusIndex: number|null }}
-   */
-  function resolveRecoveryFocusTrapAction(focusableCount, activeIndex, shiftKey) {
-    const count = Number(focusableCount) || 0;
-    if (count <= 0) {
-      return { preventDefault: true, focusIndex: null };
-    }
-    const index = Number.isInteger(activeIndex) ? activeIndex : -1;
-    if (shiftKey) {
-      if (index <= 0) {
-        return { preventDefault: true, focusIndex: count - 1 };
-      }
-      return { preventDefault: false, focusIndex: null };
-    }
-    if (index < 0 || index >= count - 1) {
-      return { preventDefault: true, focusIndex: 0 };
-    }
-    return { preventDefault: false, focusIndex: null };
-  }
-
   const helpers = {
     formatApproxDuration,
     formatStartedAt,
@@ -394,7 +372,6 @@
     getRecoveryBannerView,
     mergeClaimedPromptIntoState,
     shouldRequeryRecoveryAfterCaptureIdle,
-    resolveRecoveryFocusTrapAction,
   };
 
   if (typeof module === 'object' && module.exports) {

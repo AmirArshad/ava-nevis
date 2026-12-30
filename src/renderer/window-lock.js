@@ -3,25 +3,51 @@
  * list carry data-over-windows in the HTML: they stand over windows and are never locked.
  */
 
-let openPageLocks = 0;
+/** The windows that hold the page, the newest last. Only that one can be used, and it lies on top. */
+const pageLockWindows = [];
+const elementsLockedByWindows = new Set();
 
-/** Whether a window holds the page now. A question that comes by itself waits meanwhile: under the lock nobody could answer it. */
+/** Whether a window holds the page now. A question that comes by itself waits meanwhile, so that it interrupts nothing. */
 function isPageLocked() {
-  return openPageLocks > 0;
+  return pageLockWindows.length > 0;
 }
 
-/** Locks everything behind `windowElement`. Returns the function that unlocks exactly what this call locked. */
+function applyPageLock() {
+  const newest = pageLockWindows.at(-1);
+  // 10000 is the place of .modal-overlay. Messages begin at 10010.
+  pageLockWindows.forEach((el, index) => { el.style.zIndex = String(10000 + Math.min(index, 9)); });
+  for (const el of document.body.children) {
+    const isLocked = Boolean(newest) && el !== newest && !el.hasAttribute('data-over-windows');
+    if (isLocked && !el.inert) {
+      el.inert = true;
+      elementsLockedByWindows.add(el);
+    } else if (!isLocked && elementsLockedByWindows.delete(el)) {
+      el.inert = false;
+    }
+  }
+}
+
+/** After a window closed and gave the focus back: what it gave it to can be locked by the window that is left. */
+function focusNewestWindow() {
+  const newest = pageLockWindows.at(-1);
+  if (newest && !newest.contains(document.activeElement) && !document.activeElement?.closest('[data-over-windows]')) focusBackFromAbove(null);
+}
+
+/**
+ * Locks everything behind `windowElement`, another window too, until a newer one opens. Returns its unlock: whatever
+ * the order in which windows close, the newest that is left can be used, and the page once none is.
+ */
 function lockBehindWindow(windowElement) {
-  const locked = [...document.body.children]
-    .filter((el) => el !== windowElement && !el.inert && !el.hasAttribute('data-over-windows'));
-  locked.forEach((el) => { el.inert = true; });
-  openPageLocks += 1;
+  pageLockWindows.push(windowElement);
+  applyPageLock();
   let isOpen = true;
   return () => {
     if (!isOpen) return;
     isOpen = false;
-    openPageLocks -= 1;
-    locked.forEach((el) => { el.inert = false; });
+    pageLockWindows.splice(pageLockWindows.lastIndexOf(windowElement), 1);
+    windowElement.style.zIndex = '';
+    applyPageLock();
+    if (isPageLocked()) queueMicrotask(focusNewestWindow);
     askWaitingRecoveryQuestion();
   };
 }

@@ -20,7 +20,7 @@ function renderOnboardingWizardIfOpen() {
 }
 
 function handleOnboardingWizardKeydown(event) {
-  if (!onboardingWizardOpen || event.key !== 'Escape') return;
+  if (!onboardingWizardOpen || event.key !== 'Escape' || document.getElementById('onboarding-wizard-modal')?.inert) return;
   event.preventDefault();
   event.stopPropagation();
   closeOnboardingWizard({ markComplete: true, restoreFocus: true });

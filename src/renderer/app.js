@@ -87,7 +87,6 @@ const {
   getRecoveryBannerView,
   mergeClaimedPromptIntoState,
   shouldRequeryRecoveryAfterCaptureIdle,
-  resolveRecoveryFocusTrapAction,
 } = window.recoveryUiHelpers;
 const {
   createDownloadsIndicatorState,

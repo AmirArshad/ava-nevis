@@ -32,6 +32,7 @@ let recoveryPromptOffer = null;
 let recoveryBannerOffer = null;
 /** Another question was open when this one was due. */
 let recoveryQuestionWaits = false;
+let unlockBehindRecoveryPrompt = null;
 /** The capture folders whose lost file this window asked about. The settings keep it for the next starts. */
 const savedFileGoneAsked = new Set();
 let savedFileGoneQuestionOpen = false;
@@ -105,7 +106,7 @@ function applyRecoveryPromptView() {
     return;
   }
   // Behind another question or window it could not be answered, and it would refuse the start that is being asked about.
-  if (isPageLocked() || startQuestionsOpen) {
+  if ((isPageLocked() && !recoveryPromptOpen) || startQuestionsOpen) {
     recoveryQuestionWaits = true;
     return;
   }
@@ -181,35 +182,14 @@ function openRecoveryPrompt(view) {
     recoveryModalLaterBtn.textContent = view.secondaryLabel || 'Later';
     recoveryModalLaterBtn.disabled = recoveryActionBusy;
   }
+  unlockBehindRecoveryPrompt = lockBehindWindow(recoveryModalEl);
   recoveryModalEl.classList.remove('hidden');
   const focusables = getRecoveryModalFocusables();
   (focusables[0] || recoveryModalLaterBtn || recoveryModalNowBtn)?.focus();
 }
 
 function getRecoveryModalFocusables() {
-  if (!recoveryModalEl) {
-    return [];
-  }
-  return [
-    recoveryModalLaterBtn,
-    recoveryModalNowBtn,
-  ].filter((el) => el && !el.disabled && el.offsetParent !== null);
-}
-
-function trapRecoveryModalFocus(event) {
-  if (!recoveryPromptOpen || event.key !== 'Tab') {
-    return;
-  }
-  const focusables = getRecoveryModalFocusables();
-  const activeIndex = focusables.indexOf(document.activeElement);
-  const action = resolveRecoveryFocusTrapAction(focusables.length, activeIndex, event.shiftKey);
-  if (!action.preventDefault) {
-    return;
-  }
-  event.preventDefault();
-  if (Number.isInteger(action.focusIndex) && focusables[action.focusIndex]) {
-    focusables[action.focusIndex].focus();
-  }
+  return [recoveryModalLaterBtn, recoveryModalNowBtn].filter((el) => el && !el.disabled && el.offsetParent !== null);
 }
 
 function closeRecoveryPrompt() {
@@ -218,6 +198,8 @@ function closeRecoveryPrompt() {
   }
   recoveryModalEl.classList.add('hidden');
   recoveryPromptOpen = false;
+  unlockBehindRecoveryPrompt?.();
+  unlockBehindRecoveryPrompt = null;
   const restore = recoveryFocusRestoreEl;
   recoveryFocusRestoreEl = null;
   if (restore && typeof restore.focus === 'function') {
@@ -398,15 +380,11 @@ function setupRecordingRecoveryUi() {
     }
   });
   document.addEventListener('keydown', (event) => {
-    if (!recoveryPromptOpen) {
+    if (!recoveryPromptOpen || recoveryModalEl.inert || event.key !== 'Escape') {
       return;
     }
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      void handleDeferRecordingRecoveryAction();
-      return;
-    }
-    trapRecoveryModalFocus(event);
+    event.preventDefault();
+    void handleDeferRecordingRecoveryAction();
   });
   if (window.electronAPI?.onRecordingRecoveryStateChanged) {
     registerCleanup(window.electronAPI.onRecordingRecoveryStateChanged(() => {

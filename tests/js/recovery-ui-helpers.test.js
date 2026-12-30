@@ -8,7 +8,6 @@ const {
   getRecoveryBannerView,
   mergeClaimedPromptIntoState,
   shouldRequeryRecoveryAfterCaptureIdle,
-  resolveRecoveryFocusTrapAction,
 } = require('../../src/renderer/recovery-ui-helpers');
 
 function formatBytes(bytes) {
@@ -228,23 +227,4 @@ test('capture returning idle reclaims a deferred available prompt after refresh'
   assert.equal(shouldRequeryRecoveryAfterCaptureIdle('transcribing', 'idle'), false);
   assert.equal(shouldRequeryRecoveryAfterCaptureIdle('idle', 'idle'), false);
   assert.equal(shouldRequeryRecoveryAfterCaptureIdle('recording', 'stopping'), false);
-});
-
-test('resolveRecoveryFocusTrapAction cycles Tab and Shift+Tab', () => {
-  assert.deepEqual(
-    resolveRecoveryFocusTrapAction(2, 1, false),
-    { preventDefault: true, focusIndex: 0 },
-  );
-  assert.deepEqual(
-    resolveRecoveryFocusTrapAction(2, 0, true),
-    { preventDefault: true, focusIndex: 1 },
-  );
-  assert.deepEqual(
-    resolveRecoveryFocusTrapAction(2, 0, false),
-    { preventDefault: false, focusIndex: null },
-  );
-  assert.deepEqual(
-    resolveRecoveryFocusTrapAction(0, -1, false),
-    { preventDefault: true, focusIndex: null },
-  );
 });

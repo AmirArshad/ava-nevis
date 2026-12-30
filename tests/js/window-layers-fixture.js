@@ -134,7 +134,58 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('import-audio-cancel').click()`);
     await wait(100);
     result.recoveryAfterImport = await recoveryShown();
-    await js(`document.getElementById('recording-recovery-modal').classList.add('hidden'); recoveryPromptOpen = false; applyRecoveryState({ status: 'idle', candidates: [], failed: [] }); 0`);
+    await js(`closeRecoveryPrompt(); applyRecoveryState({ status: 'idle', candidates: [], failed: [] }); 0`);
+
+    // Windows that open over one another, in any order: the newest can be used, then the one that is left.
+    const usable = () => js(`(() => { const top = document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.modal-overlay');
+      return { top: top?.id || (top ? 'question' : 'page'), pageLocked: document.querySelector('.app-pane').closest('body > *').inert,
+        free: [...document.querySelectorAll('.modal-overlay:not(.hidden)')].filter((el) => !el.inert).map((el) => el.id || 'question') }; })()`);
+    const RECOVERY = `{ status: 'available', promptEligible: true, failed: [], candidates: [{ captureName: 'recording_2026-05-04T09-59-58.capture', startedAtIso: '2026-05-04T09:59:58.000Z', approxBytes: 900 }], totals: { count: 1, approxBytes: 900 } }`;
+    const openImport = async () => { await js(`triggerAudioImportFromUi(document.getElementById('import-audio-button'))`); await wait(200); };
+    const orders = result.orders = {};
+    await js(`window.setUpAnswer = promptParakeetBeforeRecording({ status: 'setup-required' }); 0`);
+    await openImport();
+    orders.importOverSetUpQuestion = [await usable()];
+    await js(`document.getElementById('import-audio-cancel').focus()`);
+    await key('Escape');
+    orders.importOverSetUpQuestion.push(await usable());
+    orders.focusStays = await js(`document.getElementById('parakeet-pre-record-modal').contains(document.activeElement)`);
+    await js(`openOnboardingWizard({ mode: 'rerun' }); 0`);
+    await wait(200);
+    orders.setUpOverSetUpQuestion = [await usable()];
+    await key('Escape');
+    orders.setUpOverSetUpQuestion.push(await usable());
+    await js(`document.getElementById('parakeet-pre-record-cancel-btn').click()`);
+    orders.setUpOverSetUpQuestion.push(await usable());
+    // The lower one closes first.
+    await openImport();
+    await js(`showQuestionDialog({ title: 'Gone?', message: 'Text', actions: [{ id: 'later', label: 'Later' }], cancelId: 'later' }); 0`);
+    await js(`document.getElementById('import-audio-cancel').click()`);
+    orders.lowerFirst = [await usable()];
+    await js(`document.querySelector('.question-dialog button').click()`);
+    orders.lowerFirst.push(await usable());
+    // The question of a recovery is open first.
+    await js(`applyRecoveryState(${RECOVERY})`);
+    orders.importOverRecovery = [await usable()];
+    await openImport();
+    orders.importOverRecovery.push(await usable());
+    await js(`document.getElementById('import-audio-cancel').click()`);
+    orders.importOverRecovery.push(await usable());
+    await js(`closeRecoveryPrompt(); applyRecoveryState({ status: 'idle', candidates: [], failed: [] })`);
+    orders.importOverRecovery.push(await usable());
+
+    // A long message leaves the button that goes on free.
+    await js(`openOnboardingWizard({ mode: 'rerun' }); showAppToast('${'The model could not be downloaded, because the connection ended. '.repeat(3)}', 'error', undefined, { details: 'raw' }); 0`);
+    result.nextIsFree = [];
+    for (const [width, height] of [[1100, 800], [900, 640], [560, 640]]) {
+      win.setContentSize(width, height);
+      await wait(300);
+      result.nextIsFree.push(await js(`(() => { const next = document.getElementById('onboarding-wizard-next-btn').getBoundingClientRect(); const message = document.getElementById('app-toast').getBoundingClientRect();
+        return message.height > 0 && (message.right <= next.left || message.left >= next.right || message.bottom <= next.top || message.top >= next.bottom); })()`));
+    }
+    win.setContentSize(1100, 800);
+    await wait(150);
+    await js(`closeOnboardingWizard(); document.querySelector('#app-toast .app-toast-dismiss')?.click(); showError(); 0`);
 
     // Setup closes by a press beside it. Such a press on an open list closes the list alone.
     await js(`openOnboardingWizard({ mode: 'rerun' }); openDownloadsPopover(); 0`);

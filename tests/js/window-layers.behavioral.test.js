@@ -78,6 +78,22 @@ test('messages and the downloads list work over windows and stand as before with
     assert.deepEqual([result.recoveryOverImport, result.recoveryAfterImport], [false, true]);
   });
 
+  await t.test('of windows over one another the newest can be used, then the one that is left', () => {
+    const only = (id) => ({ top: id, pageLocked: true, free: [id] });
+    const none = { top: 'page', pageLocked: false, free: [] };
+    const IMPORT = 'import-audio-modal';
+    const ASKED = 'parakeet-pre-record-modal';
+    assert.deepEqual(result.orders.importOverSetUpQuestion, [only(IMPORT), only(ASKED)]);
+    assert.equal(result.orders.focusStays, true);
+    assert.deepEqual(result.orders.setUpOverSetUpQuestion, [only('onboarding-wizard-modal'), only(ASKED), none]);
+    assert.deepEqual(result.orders.lowerFirst, [only('question'), none]);
+    assert.deepEqual(result.orders.importOverRecovery, [only('recording-recovery-modal'), only(IMPORT), only('recording-recovery-modal'), none]);
+  });
+
+  await t.test('a long message over setup leaves Next free', () => {
+    assert.deepEqual(result.nextIsFree, [true, true, true]);
+  });
+
   await t.test('nothing in the list leads to the locked page', () => {
     assert.equal(result.settingsLink, '0 none');
   });
