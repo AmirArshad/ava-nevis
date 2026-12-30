@@ -32,6 +32,7 @@ from .evened_engines import EVENED_OUT
 from .formatting import build_transcript_markdown, read_recorded_at
 from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, assemble,
                                 build_caption_words, join_shared, join_windows, windows)
+from .readable_audio import count_seconds
 
 
 _LOGGER = logging.getLogger(__name__)
@@ -380,7 +381,11 @@ class ParakeetTranscriber(BaseTranscriber):
                               encoding='utf-8', errors='replace', timeout=60)
         match = re.search(r'Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)', proc.stderr)
         if not match:
-            raise InvalidParakeetOutput('Audio duration is unavailable.')
+            # A damaged Opus file can state none. Its sound is counted as it is decoded below, with the gaps filled.
+            seconds, exit_code, _ = count_seconds(audio_path, self.ffmpeg, KEEP_TIMES)
+            if exit_code != 0 or seconds <= 0:
+                raise InvalidParakeetOutput('Audio duration is unavailable.')
+            return seconds
         duration = int(match[1]) * 3600 + int(match[2]) * 60 + float(match[3])
         if not math.isfinite(duration) or duration < 0:
             raise InvalidParakeetOutput('Audio duration is invalid.')

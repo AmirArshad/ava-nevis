@@ -287,3 +287,13 @@ def test_counting_ends_at_once(tmp_path, monkeypatch, end):
     with pytest.raises(_Cancelled if end == "cancel" else chunking.Qwen3AsrChunkingError):
         chunking._count_duration("talk.opus", ffmpeg_path=FFMPEG, cancel_check=cancel)
     assert time.monotonic() - started < 10 and children[0].poll() is not None
+
+
+@pytest.mark.parametrize(("name", "codec", "damage"), NO_LENGTH.values(), ids=NO_LENGTH)
+def test_parakeet_counts_a_file_that_states_no_length(tmp_path, name, codec, damage):
+    source = _rising(tmp_path / name, *codec)
+    _damage(source, *damage)
+    transcriber = ParakeetTranscriber(model_dir="unused", adapter_id="parakeet-onnx-cpu-v1", ffmpeg=FFMPEG,
+                                      ffprobe="missing-ffprobe", decode_temp_dir=str(tmp_path))
+    seconds, _whole = _hear_whole(source, tmp_path)
+    assert transcriber._duration(str(source)) == pytest.approx(seconds, abs=0.01)
