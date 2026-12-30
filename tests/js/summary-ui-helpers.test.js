@@ -130,6 +130,7 @@ test('over a kept transcript the box has a heading, the reason once, and says th
   assert.deepEqual(place(failed('')), ['The new transcription failed', kept, true]);
   const outOfMemory = place(failed('PARAKEET_OUT_OF_MEMORY'));
   assert.match(outOfMemory[1], /ran out of memory\. .* any earlier transcript was kept\.$/, 'not said twice');
+  assert.match(place(failed('RECORDING_PARTLY_READABLE'))[1], /because a new one would miss words\.$/, 'the damaged file: not said twice either');
   // Who cancelled it made no error, and a job that did not finish is none either.
   assert.deepEqual(place(failed('Cancelled by user')).filter((_, index) => index !== 1), ['The new transcription didn’t finish', false]);
   const interrupted = { transcriptionStatus: 'pending', transcriptionResult: {}, transcript: 'Text' };
