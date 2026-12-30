@@ -425,6 +425,15 @@ test('a saved engine stays for a language that nobody chose, and for one without
   assert.deepEqual(engineOf(tiny, { ...chosen(['en']), ...TINY({ 'tinyasr-el': 'ready' }) }), ['tinyasr', null]);
 });
 
+test('a saved engine that is gone from the device says what it needs, where nothing else can take the recording', () => {
+  const gone = { ...chosen(['fa']), ...TINY({ 'tinyasr-fa': 'ready' }), qwenStatus: { status: 'not-installed', supported: true, models: [{ id: LARGE }] } };
+  for (const language of ['auto', 'ar']) {
+    const say = (context) => describeRetryUse(resolveTranscriptionRetryAvailability(recording({ engine: 'qwen3-asr', modelId: LARGE, language }, { language }), context));
+    assert.equal(say(gone), 'Uses Qwen3-ASR 1.7B. Set it up in Settings > Transcription first.', language);
+    assert.equal(say({ ...gone, qwenStatus: { status: 'ready', supported: true, models: [{ id: LARGE, ready: true, installed: true }] } }), 'Uses Qwen3-ASR 1.7B.', language);
+  }
+});
+
 test('a waiting recording waits for the user when Parakeet has no such language, or when only another engine is installed', () => {
   const waiting = (language, request = null) => recording(request, { transcriptionStatus: 'pending', language });
   assert.equal(waitsForTranscribe(waiting('fa'), chosen(['fa'])), true);

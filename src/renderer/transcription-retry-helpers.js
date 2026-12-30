@@ -400,7 +400,7 @@
     const needs = picked && picked.engine !== ENGINE_TINYASR && ENGINE_NEEDS[picked.state];
     if (!needs) return '';
     if (readyButRefused) return `${needs} ${describeRefusal(readyButRefused).shortReason}`;
-    return isByLanguage && picked.selection && !picked.isSaved ? needs : '';
+    return isByLanguage && (picked.selection || picked.isSaved) ? needs : '';
   }
 
   /** For a language that no engine of this build takes. */
