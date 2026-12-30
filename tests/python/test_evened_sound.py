@@ -1,4 +1,5 @@
 """Quiet speech is raised, everything else stays as it was recorded."""
+import errno
 import subprocess
 import sys
 import wave
@@ -7,7 +8,7 @@ import numpy as np
 import pytest
 
 from backend.transcription import evened_sound
-from backend.transcription.evened_sound import AROUND_SAMPLES, FRAME, MOST, RATE, TARGET, even_out_wav, evened
+from backend.transcription.evened_sound import AROUND_SAMPLES, FRAME, MOST, RATE, TARGET, PartlyEvenedError, even_out_wav, evened
 
 
 def tone(seconds, level):
@@ -127,11 +128,83 @@ def test_a_file_is_evened_out_block_by_block(tmp_path, monkeypatch, block):
     assert list(tmp_path.iterdir()) == [path]
 
 
-def test_a_failure_or_a_cancel_leaves_the_file_as_it_was_and_nothing_beside_it(tmp_path, monkeypatch):
+@pytest.mark.parametrize('block', [FRAME, 5 * RATE])
+def test_every_length_gives_the_same_samples_as_the_whole_at_once(tmp_path, monkeypatch, block):
+    monkeypatch.setattr(evened_sound, 'BLOCK', block)
+    path = tmp_path / 'sound.wav'
+    borders = [0, FRAME, evened_sound.LASTS * FRAME, AROUND_SAMPLES, block, block + AROUND_SAMPLES, 2 * block, 2 * block + AROUND_SAMPLES]
+    for length in sorted({max(0, border + more) for border in borders for more in (-1, 0, 1)}):
+        sound = MIXED[8 * RATE:][:length]
+        assert len(sound) == length
+        write_wav(path, sound)
+        # FFmpeg writes a list of its own before the samples, and it stays.
+        data = path.read_bytes()
+        header = data[:4] + (len(data) + 4).to_bytes(4, 'little') + data[8:36] + b'LIST\x04\0\0\0abcd'
+        path.write_bytes(header + data[36:])
+        even_out_wav(path)
+        assert np.array_equal(read_wav(path), whole(sound)), length
+        assert path.read_bytes()[:48] == header
+
+
+def test_a_long_recording_needs_no_second_file(tmp_path, monkeypatch):
     monkeypatch.setattr(evened_sound, 'BLOCK', 10 * RATE)
     path = tmp_path / 'sound.wav'
     write_wav(path, MIXED)
+    size = path.stat().st_size
+    seen = []
+    even_out_wav(path, lambda: seen.append([(item.name, item.stat().st_size) for item in tmp_path.iterdir()]))
+    assert len(seen) > 3 and all(files == [('sound.wav', size)] for files in seen)
+
+
+def test_a_failure_before_the_first_write_leaves_the_file_as_it_was(tmp_path, monkeypatch):
+    path = tmp_path / 'sound.wav'
+    write_wav(path, MIXED)
     before = path.read_bytes()
+    path.write_bytes(before[:-2])
+    with pytest.raises(ValueError):
+        even_out_wav(path)
+    assert path.read_bytes() == before[:-2]
+    path.write_bytes(before)
+    monkeypatch.setattr(evened_sound, 'evened', lambda *_: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        even_out_wav(path)
+    assert path.read_bytes() == before and list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize('good', [0, 2])
+def test_a_disk_that_is_full_in_the_middle_is_no_failure_that_may_be_passed_over(tmp_path, monkeypatch, good):
+    monkeypatch.setattr(evened_sound, 'BLOCK', 10 * RATE)
+    path = tmp_path / 'sound.wav'
+    write_wav(path, MIXED)
+    written = []
+
+    class FullDisk:
+        def __init__(self, *args):
+            self.file = open(*args)
+
+        def __getattr__(self, name):
+            return getattr(self.file, name)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            self.file.close()
+
+        def write(self, data):
+            if len(written) == good:
+                raise OSError(errno.ENOSPC, 'No space left on device')
+            written.append(self.file.write(data))
+
+    monkeypatch.setattr(evened_sound, 'open', FullDisk, raising=False)
+    with pytest.raises(PartlyEvenedError, match='No space left on device'):
+        even_out_wav(path)
+
+
+def test_a_cancel_ends_it_as_a_cancel(tmp_path, monkeypatch):
+    monkeypatch.setattr(evened_sound, 'BLOCK', 10 * RATE)
+    path = tmp_path / 'sound.wav'
+    write_wav(path, MIXED)
 
     class Cancelled(Exception):
         pass
@@ -145,12 +218,6 @@ def test_a_failure_or_a_cancel_leaves_the_file_as_it_was_and_nothing_beside_it(t
 
     with pytest.raises(Cancelled):
         even_out_wav(path, cancel_check)
-    assert path.read_bytes() == before and list(tmp_path.iterdir()) == [path]
-
-    monkeypatch.setattr(evened_sound, 'evened', lambda *_: 1 / 0)
-    with pytest.raises(ZeroDivisionError):
-        even_out_wav(path)
-    assert path.read_bytes() == before and list(tmp_path.iterdir()) == [path]
 
 
 def test_it_needs_numpy_only():

@@ -69,7 +69,8 @@ def prepare_sound(audio_path: str, temp_dir: str, *, ffmpeg_path: str, cancel_ch
     """The one place where the sound for TinyASR is made: 16 kHz, mono, 16 bit, in the folder of the job.
 
     Quiet speech is raised in this file, a block at a time. The recording itself is only read, and the language detector
-    makes its own sound from it. If the sound cannot be evened out, TinyASR hears it as it was recorded.
+    makes its own sound from it. If the sound cannot be evened out, TinyASR hears it as it was recorded. If that stops in
+    the middle, for example on a full disk, the job ends like one whose sound could not be made.
     """
     try:
         sound = decode_wav_chunk(
@@ -79,10 +80,13 @@ def prepare_sound(audio_path: str, temp_dir: str, *, ffmpeg_path: str, cancel_ch
     if not EVENED_OUT[ENGINE]:
         return sound
     try:
-        from .evened_sound import even_out_wav
+        from .evened_sound import PartlyEvenedError, even_out_wav
 
-        even_out_wav(sound, cancel_check)
-    except TinyAsrCancelledError:
+        try:
+            even_out_wav(sound, cancel_check)
+        except PartlyEvenedError as exc:
+            raise TinyAsrError("TINYASR_AUDIO_INVALID", str(exc)) from exc
+    except (TinyAsrCancelledError, TinyAsrError):
         raise
     except Exception as exc:
         _LOGGER.warning("Quiet speech is not raised: %s", type(exc).__name__)

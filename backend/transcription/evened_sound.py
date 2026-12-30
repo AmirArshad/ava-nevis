@@ -83,25 +83,45 @@ def evened(read: Callable[[int, int], np.ndarray], total: int, start: int, end: 
     return np.clip(np.rint(sound[start - first:end - first] * gains), -32768, 32767).astype(np.int16)
 
 
+class PartlyEvenedError(RuntimeError):
+    """Evening out stopped in the middle of the file. What it holds now is no sound for an engine."""
+
+
 def even_out_wav(path: str | Path, cancel_check: Callable[[], None] | None = None) -> None:
-    """Even out a temporary 16 kHz mono 16-bit WAV file, a block at a time. After an error it is as it was before."""
-    path = Path(path)
-    new = path.with_name(path.name + '.evened')
-    try:
-        with wave.open(str(path), 'rb') as source, wave.open(str(new), 'wb') as out:
-            if (source.getnchannels(), source.getsampwidth(), source.getframerate()) != (1, 2, RATE):
-                raise ValueError('Expected a mono 16 kHz 16-bit WAV file.')
+    """Even out a temporary 16 kHz mono 16-bit WAV file in its place, so that a long recording needs no second file.
 
-            def read(first: int, last: int) -> np.ndarray:
-                source.setpos(first)
-                return np.frombuffer(source.readframes(last - first), dtype='<i2')
+    The sound as it was recorded, which the next block still needs, stays in memory. An error before the first write
+    leaves the file as it was. A later one is a ``PartlyEvenedError``; a cancel leaves a file that is of no use either.
+    """
+    with open(path, 'r+b') as file, wave.open(file, 'rb') as source:
+        if (source.getnchannels(), source.getsampwidth(), source.getframerate()) != (1, 2, RATE):
+            raise ValueError('Expected a mono 16 kHz 16-bit WAV file.')
+        # `wave` stops where the samples begin.
+        begin, total = file.tell(), source.getnframes()
+        if os.fstat(file.fileno()).st_size < begin + 2 * total:
+            raise ValueError('The WAV file is not complete.')
+        held, held_from = np.zeros(0, '<i2'), 0
 
-            total = source.getnframes()
-            out.setparams((1, 2, RATE, total, 'NONE', ''))
-            for start in range(0, total, BLOCK):
-                if cancel_check is not None:
-                    cancel_check()
-                out.writeframesraw(evened(read, total, start, min(total, start + BLOCK)).astype('<i2').tobytes())
-        os.replace(new, path)
-    finally:
-        new.unlink(missing_ok=True)
+        def read(first: int, last: int) -> np.ndarray:
+            # A window never begins or ends before the one of the block before, so nothing that was written is read.
+            nonlocal held, held_from
+            held_to = held_from + len(held)
+            source.setpos(held_to)
+            new = np.frombuffer(source.readframes(last - held_to), dtype='<i2')
+            held, held_from = np.concatenate([held[first - held_from:], new]), first
+            return held
+
+        begun = False
+        for start in range(0, total, BLOCK):
+            if cancel_check is not None:
+                cancel_check()
+            try:
+                samples = evened(read, total, start, min(total, start + BLOCK)).astype('<i2').tobytes()
+                begun = True
+                file.seek(begin + 2 * start)
+                file.write(samples)
+                file.flush()
+            except Exception as exc:
+                if not begun:
+                    raise
+                raise PartlyEvenedError(f'Quiet speech is raised only in a part of the sound: {exc}') from exc

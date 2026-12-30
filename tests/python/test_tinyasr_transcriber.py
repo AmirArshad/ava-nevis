@@ -276,6 +276,18 @@ def test_sound_that_cannot_be_evened_out_is_heard_as_recorded(tmp_path, monkeypa
 
 
 @needs_ffmpeg
+def test_sound_that_is_evened_out_only_in_a_part_is_never_heard(tmp_path, monkeypatch, raised):
+    _loud_and_quiet(tmp_path / "recording.wav")
+    from backend.transcription import evened_sound
+    evened = evened_sound.evened
+    # 150 seconds are 3 blocks, and the second one fails.
+    monkeypatch.setattr(evened_sound, "evened", lambda read, total, start, end: evened(read, total, start, end) if start == 0 else 1 / 0)
+    with pytest.raises(tinyasr.TinyAsrError) as failed:
+        _prepare(tmp_path)
+    assert failed.value.code == "TINYASR_AUDIO_INVALID"
+
+
+@needs_ffmpeg
 def test_a_cancel_while_the_sound_is_evened_out_ends_the_job(tmp_path, monkeypatch, raised):
     _loud_and_quiet(tmp_path / "recording.wav")
     from backend.transcription import evened_sound
