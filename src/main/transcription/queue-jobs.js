@@ -44,10 +44,6 @@ function createQueueJobs(context) {
     return run;
   }
 
-  const runners = new Map([
-    ['parakeet', runParakeetMeetingJob], [ENGINE_QWEN3_ASR, runQwen3AsrMeetingJob], [ENGINE_TINYASR, runTinyAsrMeetingJob],
-  ]);
-
   const transcriptionQueueState = createTranscriptionQueueState();
   // meetingId → in-flight job promise (admission lock; reject duplicate retry/resume).
   const inFlightJobsByMeetingId = new Map();
@@ -280,6 +276,9 @@ function createQueueJobs(context) {
    */
   function admitMeetingTranscriptionJob(options = {}) {
     const request = snapshotTranscriptionRequest(options.request);
+    const runners = new Map([
+      ['parakeet', runParakeetMeetingJob], [ENGINE_QWEN3_ASR, runQwen3AsrMeetingJob], [ENGINE_TINYASR, runTinyAsrMeetingJob],
+    ]);
     const runMeetingJob = request ? runners.get(request.engine) : null;
     if (!runMeetingJob) {
       // Whisper was removed in H-3; only requests for an engine that runs here can be queued.
