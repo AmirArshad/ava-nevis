@@ -45,6 +45,7 @@ test('a recording that History refused during a quit is saved again when the use
   assert.deepEqual(h.log.filter((line) => line.startsWith('stdin')), ['stdin 1: stop'], 'the recorder is asked once');
   assert.deepEqual(h.log.filter((line) => line.startsWith('save')), ['save failed', 'save meeting']);
   assert.equal(h.meetings[0].audioPath, audioPath);
+  assert.deepEqual([h.meetings[0].duration, h.meetings[0].durationMeasured], [12, true]);
   assert.equal(dialogs[0].title, 'Recording Not In Library Yet');
   assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS', 'RECORDING_SAVED_AFTER_QUIT_CANCEL']);
   assert.deepEqual(h.payloads('recording-saved-during-quit').map(({ sessionId }) => sessionId), [1]);

@@ -115,6 +115,7 @@ def _build_parser():
     add_parser.add_argument('--audio', required=True, help='Audio file path')
     add_parser.add_argument('--transcript', required=True, help='Transcript file path')
     add_parser.add_argument('--duration', type=float, required=True, help='Duration in seconds')
+    add_parser.add_argument('--duration-measured', action='store_true', help='The app measured the duration in the finished sound')
     add_parser.add_argument('--language', default='en', help='Language code')
     add_parser.add_argument('--model', default='base', help='Model size')
     add_parser.add_argument('--title', help='Custom title')
@@ -318,6 +319,7 @@ def _run_add(args, manager):
             transcription_device=args.transcription_device,
             transcription_compute_type=args.transcription_compute_type,
             transcription_request=request,
+            duration_measured=args.duration_measured,
         )
     except (meeting_norm.TranscriptionMetadataError, ValueError) as exc:
         print(getattr(exc, 'code', None) or str(exc), file=sys.stderr)

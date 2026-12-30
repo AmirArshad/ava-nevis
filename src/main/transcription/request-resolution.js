@@ -380,6 +380,8 @@ function createRequestResolution(context) {
         audioPath: resolvedAudioPath,
         transcriptPath,
         duration: Number(duration) || 0,
+        // The recorder and the import count it in the finished sound. Python leaves the mark out for 0.
+        durationMeasured: true,
         language: normalizedLanguage,
         model: normalizedModel,
         title: title || undefined,

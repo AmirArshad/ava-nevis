@@ -77,6 +77,7 @@ ADD_DEFAULTS = {
     "audio_path": "a.opus", "transcript_path": "a.md", "duration": 1.5, "language": "en", "model": "base",
     "title": None, "tag": None, "transcription_status": "completed", "transcription_error": None,
     "transcription_device": None, "transcription_compute_type": None, "transcription_request": None,
+    "duration_measured": False,
 }
 
 CALLS = {
@@ -142,11 +143,12 @@ CALLS = {
     "add everything": (
         (*ADD, "--language", "de", "--model", "small", "--title", "T", "--tag", "interview",
          "--transcription-status", "pending", "--transcription-error", "E", "--transcription-device", "cpu",
-         "--transcription-compute-type", "int8", "--request-json", '{"engine": "x"}'),
+         "--transcription-compute-type", "int8", "--request-json", '{"engine": "x"}', "--duration-measured"),
         "add_meeting", (),
         {**ADD_DEFAULTS, "language": "de", "model": "small", "title": "T", "tag": "interview",
          "transcription_status": "pending", "transcription_error": "E", "transcription_device": "cpu",
-         "transcription_compute_type": "int8", "transcription_request": {"engine": "x"}},
+         "transcription_compute_type": "int8", "transcription_request": {"engine": "x"},
+         "duration_measured": True},
     ),
 }
 

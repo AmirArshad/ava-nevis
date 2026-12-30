@@ -108,15 +108,15 @@ for (const [engine, language, job] of ENGINES) {
   });
 }
 
-// Both state only the length that they still have, or none.
-for (const [name, ...codec] of [['talk.opus', '-c:a', 'libopus'], ['talk.wav']]) {
-  test(`a cut-off ${name} is shorter than the library knows, and a whole one is not`, { skip }, async (t) => {
+// Both state only the length that they still have, or none. A length of whole seconds is measured like any other.
+for (const [name, seconds, ...codec] of [['talk.opus', 30.5, '-c:a', 'libopus'], ['talk.wav', 30.5], ['talk.opus', 30, '-c:a', 'libopus'], ['talk.wav', 30]]) {
+  test(`a cut-off ${name} of ${seconds} seconds is shorter than the library knows, and a whole one is not`, { skip }, async (t) => {
     const app = openApp(t);
     await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });
     const audio = path.join(app.home.root, name);
-    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=30.5:a=0.3:r=48000', ...codec, audio]);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', `anoisesrc=d=${seconds}:a=0.3:r=48000`, ...codec, audio]);
     const choice = { engine: 'tinyasr', language: 'lt' };
-    const { meeting } = await app.record(audio, choice, name, 30.5);
+    const { meeting } = await app.record(audio, choice, name, seconds);
     await app.settled(meeting.id);
     await app.retry(meeting.id, choice);
     const before = app.row(meeting.id);
@@ -136,4 +136,10 @@ test('only a length that the app counted itself is compared', () => {
   for (const name of ['recording_2026-12-30T10-11-12.opus', 'talk.wav', 'meeting_notes.opus']) assert.equal(read(61.37, name), null, name);
   // Whole seconds are what the text of a transcript says, also when a lost library was made again.
   for (const seconds of [61, 0, -1.5, null, undefined, '61.37', NaN, Infinity]) assert.equal(read(seconds), null, String(seconds));
+  // The app marks the length that it measured, and only then whole seconds count.
+  const marked = (meeting, name = 'meeting_20261230_101112.opus') => readMeasuredSeconds({ durationMeasured: true, ...meeting }, path.join('recordings', name));
+  assert.deepEqual([marked({ durationSeconds: 61 }), marked({ durationSeconds: 61.37 })], [61, 61.37]);
+  assert.equal(marked({ durationSeconds: 61 }, 'recording_2026-12-30T10-11-12.opus'), null);
+  for (const mark of [false, 'true', 1]) assert.equal(marked({ durationSeconds: 61, durationMeasured: mark }), null, String(mark));
+  for (const seconds of [0, -1, null, undefined, '61', NaN, Infinity]) assert.equal(marked({ durationSeconds: seconds }), null, String(seconds));
 });

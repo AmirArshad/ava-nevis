@@ -61,6 +61,7 @@ function createRecoveredRecordings(context) {
       audioPath,
       transcriptPath,
       duration: recordingInfo.duration || 0,
+      durationMeasured: true,
       language: selection?.language || 'unknown',
       model: selection?.engine === 'parakeet'
         ? (selection.modelId || 'parakeet-tdt-0.6b-v2')

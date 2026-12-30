@@ -250,6 +250,7 @@ class MeetingManager:
         transcription_device: Optional[str] = None,
         transcription_compute_type: Optional[str] = None,
         transcription_request: Optional[Dict] = None,
+        duration_measured: bool = False,
     ) -> Dict:
         """
         Add a new meeting to the history.
@@ -266,6 +267,7 @@ class MeetingManager:
             language: Language code
             model: Transcription model used
             title: Optional custom title
+            duration_measured: The app measured the duration in the finished sound
 
         Returns:
             Meeting object with metadata
@@ -385,6 +387,8 @@ class MeetingManager:
                     "transcriptionStatus": self._normalize_transcription_status(transcription_status),
                     "transcriptionError": self._normalize_transcription_error(transcription_error),
                 }
+                if duration_measured and duration > 0:
+                    meeting["durationMeasured"] = True
                 if normalized_tag is not None:
                     meeting["tag"] = normalized_tag
                 normalized_device = meeting_norm.normalize_transcription_device(transcription_device)
@@ -877,6 +881,7 @@ class MeetingManager:
                 duration_str = meeting_norm.format_duration(duration_value)
                 if meeting.get('durationSeconds') != duration_value:
                     meeting['durationSeconds'] = duration_value
+                    meeting.pop('durationMeasured', None)
                     changed = True
                 if meeting.get('duration') != duration_str:
                     meeting['duration'] = duration_str

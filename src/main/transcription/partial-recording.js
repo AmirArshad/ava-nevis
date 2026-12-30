@@ -19,10 +19,12 @@ const SAVED_BY_APP_RE = /^meeting_\d{8}_\d{6}(?:_\d+)?\.(?:opus|wav)$/i;
 /**
  * The length that the library has for the recording, when the app counted it in the finished sound, else null. The scan
  * keeps the name of a file that it finds, and takes the length from its header or, in whole seconds, from a transcript.
+ * So whole seconds count only with the mark `durationMeasured`, which records of v0.5.5 and older do not have.
  */
 function readMeasuredSeconds(meeting, audioFile) {
   const seconds = meeting?.durationSeconds;
-  const isCounted = Number.isFinite(seconds) && seconds > 0 && !Number.isInteger(seconds);
+  const isCounted = Number.isFinite(seconds) && seconds > 0
+    && (meeting.durationMeasured === true || !Number.isInteger(seconds));
   return isCounted && SAVED_BY_APP_RE.test(path.basename(audioFile)) ? seconds : null;
 }
 

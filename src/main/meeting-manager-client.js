@@ -183,6 +183,9 @@ function createMeetingManagerClient(deps) {
         `--model=${model || 'unknown'}`,
       ]);
 
+      if (meetingData.durationMeasured === true) {
+        args.push('--duration-measured');
+      }
       if (title) {
         args.push(`--title=${title}`);
       }

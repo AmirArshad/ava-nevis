@@ -3426,3 +3426,35 @@ def test_imports_beside_a_backup_from_an_earlier_version_are_kept(two_recordings
     _result, ids = _scan(recordings)
     assert '20261118_120000' in ids
     assert (recordings / 'meeting_20261118_120000.opus').read_bytes() == b'import'
+
+
+def test_a_measured_length_is_marked_until_another_one_takes_its_place(tmp_path):
+    recordings = tmp_path / 'recordings'
+    recordings.mkdir()
+    manager = MeetingManager(recordings_dir=str(recordings))
+
+    def add(name, duration, **more):
+        audio, transcript = recordings / f'{name}.opus', recordings / f'{name}.md'
+        audio.write_bytes(b'audio')
+        transcript.write_text('# Audio Transcript\n\nHello.\n', encoding='utf-8')
+        return manager.add_meeting(str(audio), str(transcript), duration=duration, **more)
+
+    def mark(meeting_id):
+        # Read from the disk, and by a manager that has not written it.
+        stored = next(row for row in MeetingManager(recordings_dir=str(recordings)).list_meetings() if row['id'] == meeting_id)
+        return stored.get('durationMeasured', 'no mark')
+
+    measured = add('one', 120.0, duration_measured=True)
+    assert measured['durationMeasured'] is True and mark(measured['id']) is True
+    assert mark(add('two', 120.0)['id']) == 'no mark'
+    # A recorder that could not finish the sound says 0.
+    assert mark(add('three', 0.0, duration_measured=True)['id']) == 'no mark'
+
+    manager.update_transcription(measured['id'], status='completed', duration=120.0)
+    assert mark(measured['id']) is True
+    manager.delete_meeting(measured['id'])
+    (entry,) = [path for path in (tmp_path / 'recently-deleted').iterdir() if path.is_dir()]
+    manager.restore_recently_deleted(entry.name)
+    assert mark(measured['id']) is True
+    manager.update_transcription(measured['id'], duration=119.0)
+    assert mark(measured['id']) == 'no mark'
