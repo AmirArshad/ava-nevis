@@ -20,13 +20,12 @@ function open({ missing } = {}) {
   const scrolls = [];
   if (byId(SECTION)) byId(SECTION).scrollIntoView = (options) => { scrolls.push([options.block, options.behavior]); };
   const tabs = [];
-  page.setSettingsTranscriptionTab = (engine) => { tabs.push(engine); };
-  // As in index.html: Repair is not shown until the status asks for it.
-  byId('parakeet-repair-btn').hidden = true;
-  const drawQwenRepair = (modelId = SMALL, action = 'repair') => {
+  page.showEngineOnLanguagePage = (engine) => { tabs.push(engine); };
+  /** A button of a model's card, as the languages page draws it when its engine was read. */
+  const drawRepair = (modelId = 'parakeet-tdt-0.6b-v3', action = 'repair') => {
     const button = document.createElement('button');
-    Object.assign(button.dataset, { qwenAction: action, modelId });
-    byId('qwen-model-list').append(button);
+    Object.assign(button.dataset, { action, modelId });
+    byId('languages-lines').append(button);
     return button;
   };
   let end;
@@ -38,7 +37,7 @@ function open({ missing } = {}) {
     end[how](how === 'reject' ? new Error('no status') : undefined);
     await settle();
   };
-  return { ...loaded, scrolls, tabs, finish, drawQwenRepair, focused: () => document.activeElement };
+  return { ...loaded, scrolls, tabs, finish, drawRepair, focused: () => document.activeElement };
 }
 
 test('the first opening jumps to the section and later ones scroll smoothly', async () => {
@@ -54,7 +53,7 @@ test('the first opening jumps to the section and later ones scroll smoothly', as
   assert.deepEqual(view.scrolls, [['start', 'auto'], ['start', 'smooth']]);
 });
 
-test('without a named engine neither a tab nor a set-up button of one engine is picked', async () => {
+test('without a named engine neither a line nor a button of one engine is picked', async () => {
   const view = open();
   view.page.openSettingsAtTranscription();
   assert.deepEqual([view.focused().id, view.focused().focusOptions.preventScroll], [SECTION, true]);
@@ -63,44 +62,43 @@ test('without a named engine neither a tab nor a set-up button of one engine is 
   assert.deepEqual(view.tabs, []);
 });
 
-test('a named engine shows its tab, and its Repair button gets the focus once it is drawn', async () => {
+test('a named engine opens its line, and its Repair button gets the focus once it is drawn', async () => {
   const parakeet = open();
   parakeet.page.openSettingsAtTranscription({ focusRepair: true, engine: 'parakeet' });
   assert.equal(parakeet.focused().id, SECTION);
-  await parakeet.finish(() => { parakeet.byId('parakeet-repair-btn').hidden = false; });
-  assert.equal(parakeet.focused().id, 'parakeet-repair-btn');
+  let repair;
+  await parakeet.finish(() => { repair = parakeet.drawRepair(); });
+  assert.equal(parakeet.focused(), repair);
   assert.deepEqual([...new Set(parakeet.tabs)], ['parakeet']);
 
   const qwen = open();
-  let repair;
   qwen.page.openSettingsAtTranscription({ focusRepair: true, engine: 'qwen3-asr' });
   await qwen.finish(() => {
-    qwen.byId('parakeet-repair-btn').hidden = false;
-    qwen.drawQwenRepair('qwen3-asr-1.7b');
-    qwen.drawQwenRepair(SMALL, 'remove');
-    repair = qwen.drawQwenRepair();
+    qwen.drawRepair();
+    qwen.drawRepair(SMALL, 'remove');
+    repair = qwen.drawRepair(SMALL);
   });
-  assert.equal(qwen.focused(), repair, 'the button of the chosen model');
+  assert.equal(qwen.focused(), repair, 'the button of a model of that engine');
   assert.deepEqual([...new Set(qwen.tabs)], ['qwen3-asr']);
 
   // A named engine that needs no repair, and a Repair button that cannot be used.
   for (const [options, disabled] of [[{ engine: 'parakeet' }, false], [{ engine: 'parakeet', focusRepair: true }, true]]) {
     const view = open();
     view.page.openSettingsAtTranscription(options);
-    await view.finish(() => { Object.assign(view.byId('parakeet-repair-btn'), { hidden: false, disabled }); });
+    await view.finish(() => { view.drawRepair().disabled = disabled; });
     assert.equal(view.focused().id, SECTION);
   }
 });
 
 test('the second focus leaves a user alone who has moved on', async () => {
   const start = () => { const view = open(); view.page.openSettingsAtTranscription({ focusRepair: true, engine: 'parakeet' }); return view; };
-  const showRepair = (view) => () => { view.byId('parakeet-repair-btn').hidden = false; };
+  const showRepair = (view) => () => { view.drawRepair(); };
 
   const moved = start();
   moved.byId('storage-refresh-btn').focus();
   await moved.finish(showRepair(moved));
   assert.equal(moved.focused().id, 'storage-refresh-btn');
-  assert.equal(moved.tabs.length, 1, 'the tab stays as the user left it');
+  assert.equal(moved.tabs.length, 1, 'the line stays as the person left it');
 
   const left = start();
   left.page.activateTab('history');
@@ -110,8 +108,9 @@ test('the second focus leaves a user alone who has moved on', async () => {
 
   // The element that had the focus was drawn again, so the page has none.
   const redrawn = start();
-  await redrawn.finish(() => { showRepair(redrawn)(); redrawn.document.activeElement = redrawn.document.body; });
-  assert.equal(redrawn.focused().id, 'parakeet-repair-btn');
+  let repair;
+  await redrawn.finish(() => { repair = redrawn.drawRepair(); redrawn.document.activeElement = redrawn.document.body; });
+  assert.equal(redrawn.focused(), repair);
 
   const failed = start();
   await failed.finish(showRepair(failed), 'reject');

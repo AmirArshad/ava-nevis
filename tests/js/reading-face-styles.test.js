@@ -54,7 +54,6 @@ const select = (id, classes = ['device-select']) => el('select', { id, classes }
 const gpuInfo = el('div', { id: 'gpu-info', classes: ['gpu-info'] });
 const gpuValue = (id, classes = []) => el('span', { id, classes: ['info-value', ...classes], parent: el('div', { classes: ['info-row'], parent: gpuInfo }) });
 const facts = el('div', { classes: ['recording-model-facts', 'recording-engine-facts'] });
-const engineFacts = el('dl', { classes: ['transcription-engine-facts'] });
 
 const TYPED = {
   'a transcript line': line,
@@ -71,8 +70,10 @@ const TYPED = {
   'the model that transcribed': el('span', { classes: ['recording-engine-name'], parent: el('button', { classes: ['recording-model-btn'] }) }),
   'the model that wrote the summary': el('span', { classes: ['recording-summary-name'], parent: el('button', { classes: ['recording-model-btn'] }) }),
   'a fact behind a model button': el('dd', { parent: el('div', { parent: el('dl', { parent: facts }) }) }),
-  'the custom vocabulary as it was typed': el('textarea', { id: 'qwen-custom-vocabulary', classes: ['transcription-vocabulary'] }),
-  'a value of the engine in Settings': el('dd', { parent: el('div', { classes: ['transcription-engine-fact'], parent: engineFacts }) }),
+  'the custom vocabulary as it was typed': el('textarea', { classes: ['transcription-vocabulary'] }),
+  'the model of a language in Settings': el('span', { classes: ['language-line-model'] }),
+  'the name of a model in Settings': el('span', { classes: ['language-model-name'] }),
+  'the size of a model in Settings': el('span', { classes: ['language-size'] }),
   'the name of the GPU': gpuValue('gpu-value-1', ['success']),
   'a storage size': el('span', { classes: ['info-value'], states: ['[data-storage-category]'] }),
   'the size of Recently Deleted': el('span', { classes: ['info-value'], parent: el('div', { classes: ['info-row', 'recently-deleted-storage'] }) }),
@@ -109,7 +110,7 @@ test('page names, headings, labels, buttons, the lists and summaries keep the sy
     'the page name of Settings': settingsTitle,
     'the page name of Chat, with no chat open': chatPageName,
     'a label in Settings': el('label', { parent: el('div', { classes: ['ai-addon-field'] }) }),
-    'the label of a value in Settings': el('dt', { parent: el('div', { classes: ['transcription-engine-fact'], parent: engineFacts }) }),
+    'the name of a language in Settings': el('span', { classes: ['language-line-name'] }),
     'the label of a model button': el('span', { classes: ['recording-model-kind'], parent: el('button', { classes: ['recording-model-btn'] }) }),
     'a button': el('button', { classes: ['btn', 'btn-small'] }),
     'a speaker name': el('button', { classes: ['history-transcript-speaker'], parent: meta }),

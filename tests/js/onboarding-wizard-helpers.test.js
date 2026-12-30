@@ -1678,7 +1678,7 @@ test('Slice 4: collapsible onboarding Qwen3-ASR step, primary button rule, Finis
   assert.equal(startup.reason, 'qwen3-asr-already-installed');
 });
 
-test('Slice 4: collapsible onboarding markup, Settings switcher, vocabulary cap, and RTL/Bidi transcript rules', () => {
+test('Slice 4: collapsible onboarding markup and RTL/Bidi transcript rules', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
   const css = readStyles();
   const appSource = readAppSource();
@@ -1688,18 +1688,6 @@ test('Slice 4: collapsible onboarding markup, Settings switcher, vocabulary cap,
   assert.match(html, /id="onboarding-qwen-trigger"[^>]*aria-expanded="false"/);
   assert.match(html, /id="onboarding-parakeet-drawer"[^>]*inert/);
   assert.match(html, /id="onboarding-qwen-drawer"[^>]*inert/);
-
-  // Settings 2-tab switcher, persistent active engine badge, and 1000-char vocabulary
-  assert.match(html, /id="transcription-active-engine-badge"/);
-  assert.match(html, /id="settings-parakeet-tab"[^>]*role="tab"|role="tab"[^>]*id="settings-parakeet-tab"/);
-  assert.match(html, /id="settings-qwen-tab"[^>]*role="tab"|role="tab"[^>]*id="settings-qwen-tab"/);
-  assert.match(html, /id="qwen-custom-vocabulary"[^>]*maxlength="1000"[^>]*dir="auto"[^>]*spellcheck="false"/);
-  assert.match(html, /id="qwen-vocabulary-count"[^>]*dir="ltr">0 \/ 1000<\/span>/);
-  const vocabulary = html.match(/<details\b([^>]*\bid="qwen-vocabulary-field"[^>]*)>([\s\S]*?)<\/details>/);
-  assert.ok(vocabulary, 'Vocabulary uses a native keyboard-accessible disclosure');
-  assert.doesNotMatch(vocabulary[1], /\bopen\b/, 'Vocabulary starts collapsed');
-  assert.match(vocabulary[2], /^\s*<summary>Custom vocabulary.*?<\/summary>/);
-  assert.match(vocabulary[2], /<label[^>]*for="qwen-custom-vocabulary"[\s\S]*<textarea id="qwen-custom-vocabulary"/);
 
   // Accordion motion, reduced-motion, and scoped RTL/Bidi CSS
   assert.match(readReducedMotionRules(css), /\.onboarding-engine-drawer/);

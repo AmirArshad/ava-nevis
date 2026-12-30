@@ -634,8 +634,7 @@
   .onboarding-radio-option,
   .onboarding-progress .progress-bar,
   .onboarding-engine-drawer,
-  .onboarding-card.onboarding-engine-card,
-  .transcription-engine-switcher [role="tab"] {
+  .onboarding-card.onboarding-engine-card {
     transition: none;
     animation: none;
   }
@@ -688,7 +687,6 @@
 .language-picker, .language-status, .language-advice, .summary-library-model-name { overflow-wrap: anywhere; }
 .language-advice button, #retry-transcription-btn, #onboarding-summary-setup-btn { white-space: normal; max-width: 100%; }
 .language-picker .language-chips { max-height: 96px; overflow-y: auto; }
-.transcription-shared-defaults .language-picker { margin-block-end: var(--space-3); }
 .language-model-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .language-model-pair > *, .language-model-pair select { min-width: 0; width: 100%; }
 #settings-summary-language { max-width: 280px; }

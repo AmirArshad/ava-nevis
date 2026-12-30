@@ -105,11 +105,6 @@
   margin-inline-start: auto;
 }
 
-.transcription-panel-head > .setting-badge {
-  flex: none;
-  white-space: nowrap;
-}
-
 .setting-badge {
   font-size: 11px;
   padding: 3px 10px;
@@ -674,229 +669,13 @@
   margin: var(--space-1) 0 0;
 }
 
-.transcription-engine-settings {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-#transcription-settings .transcription-engine-settings {
-  margin: 0;
-  padding: 0;
-}
-
-.transcription-engine-card {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--surface-2);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  padding: 14px;
-  width: 100%;
-  transition: border-color 0.15s var(--ease-out), box-shadow 0.15s var(--ease-out);
-}
-
-#parakeet-engine-card,
-#parakeet-engine-card.is-active,
-#qwen-engine-card,
-#qwen-engine-card.is-active {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: 0;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-#transcription-settings .transcription-engine-card[hidden] {
-  display: none;
-}
-
-.transcription-engine-switcher {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
-  padding: 3px;
-  margin-bottom: var(--space-2);
-  background: var(--surface-2);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-}
-
-.transcription-engine-switcher [role="tab"] {
-  min-height: 30px;
-  padding: 5px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--text-secondary);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-  transition: background-color 140ms var(--ease-out), border-color 140ms var(--ease-out), color 140ms var(--ease-out);
-}
-
-.transcription-engine-switcher [role="tab"]:hover:not([aria-selected="true"]) {
-  background: var(--surface-3);
-  color: var(--text-primary);
-}
-
-.transcription-engine-switcher [role="tab"]:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.transcription-engine-switcher [aria-selected="true"] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-
-.transcription-panel-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-}
-
-.transcription-panel-head .setting-description,
-#qwen-engine-description {
-  margin: 0;
-  max-width: none;
-}
-
-.transcription-model-list {
-  container-type: inline-size;
-}
-
-.transcription-model-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-1) var(--space-3);
-  padding-block: var(--space-2);
-}
-
-.transcription-model-row:first-child {
-  padding-block-start: 0;
-}
-
-.transcription-model-row:last-child {
-  padding-block-end: 0;
-}
-
-.transcription-model-heading,
-.transcription-model-meta {
-  grid-column: 1;
-}
-
-.transcription-model-fit-note,
-.transcription-model-row .transcription-engine-operation-error,
-.transcription-model-row .transcription-engine-progress {
-  grid-column: 1 / -1;
-}
-
-.transcription-model-row + .transcription-model-row {
-  border-top: 1px solid var(--hairline);
-}
-
-.transcription-model-heading,
-.transcription-model-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.transcription-model-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.transcription-model-badges {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.transcription-model-meta {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  line-height: 1.45;
-  white-space: pre-line;
-}
-
-.transcription-model-fit-note {
-  margin: 0;
-  font-size: 12px;
-  color: var(--amber);
-  line-height: 1.45;
-}
-
-.transcription-model-actions {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  align-self: center;
-  justify-content: flex-end;
-}
-
-@container (max-width: 560px) {
-  .transcription-model-actions {
-    grid-column: 1 / -1;
-    grid-row: auto;
-    justify-content: flex-start;
-    margin-block-start: var(--space-1);
-  }
-}
-
-.transcription-shared-defaults {
-  container-type: inline-size;
-  margin-top: var(--space-3);
-  padding-top: var(--space-2);
-  border-top: 1px solid var(--hairline-soft);
-}
-
-.transcription-shared-defaults .ai-addon-field {
-  margin: 0;
-  gap: var(--space-1);
-}
-
 @container (min-width: 460px) {
-  .transcription-shared-defaults .ai-addon-field {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 200px;
-    column-gap: var(--space-3);
-  }
 
   #settings-default-language {
     grid-column: 2;
     grid-row: 1 / 3;
     align-self: center;
   }
-}
-
-#qwen-vocabulary-field {
-  margin-block-start: var(--space-2);
-}
-
-#qwen-vocabulary-field summary {
-  cursor: pointer;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  padding-block: var(--space-1);
-}
-
-#qwen-vocabulary-field summary:hover {
-  color: var(--text-primary);
 }
 
 .transcription-vocabulary {
@@ -939,23 +718,6 @@
   white-space: nowrap;
 }
 
-#parakeet-engine-card > * {
-  margin-block: 0;
-}
-
-#parakeet-engine-card > #parakeet-status-text.sr-only {
-  margin: -1px;
-}
-
-#parakeet-engine-row {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin: 0;
-  padding: 0 0 var(--space-3);
-  border-bottom: 1px solid var(--hairline-soft);
-}
-
 #settings-default-language {
   width: 100%;
   max-width: 320px;
@@ -966,47 +728,3 @@
   font-size: 12px;
   line-height: 1.45;
 }
-
-#parakeet-adapter-hint {
-  margin: var(--space-1) 0 0;
-}
-
-#parakeet-engine-card .transcription-engine-actions {
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
-.transcription-engine-fact {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.transcription-engine-fact dt {
-  color: var(--text-tertiary);
-  font-size: 11.5px;
-  font-weight: 400;
-}
-
-.transcription-engine-fact dd {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-.transcription-engine-status,
-.transcription-engine-evidence,
-.transcription-engine-download,
-.transcription-engine-active-warning,
-.transcription-engine-operation-error {
-  margin: 0;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-

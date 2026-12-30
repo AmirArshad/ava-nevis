@@ -132,7 +132,7 @@ test('afterPack refreshes win32 Speakrs and TinyASR integrity after Authenticode
   try {
     const resourcesPath = path.join(tempDir, 'resources');
     const context = packContext('win32', tempDir, resourcesPath);
-    await packRenderer(tempDir, resourcesPath, '<div id="parakeet-engine-card">Parakeet v3</div>');
+    await packRenderer(tempDir, resourcesPath, '<div id="languages-page">Languages</div>');
     const binDir = path.join(resourcesPath, 'bin');
     const cliPath = path.join(binDir, getSpeakrsCliBinaryName('win32'));
     const wavPath = path.join(binDir, SPEAKRS_VALIDATE_WAV_NAME);

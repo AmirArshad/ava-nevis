@@ -468,23 +468,6 @@
       return 'this device';
     }
 
-    function formatActiveTranscriptionEngineLabel(preferences = {}) {
-      const activeEngine = normalizeActiveEngine(preferences && preferences.activeEngine);
-      if (activeEngine === ENGINE_QWEN3_ASR) {
-        const meta = describeQwen3AsrModel(preferences && preferences.qwen3Asr && preferences.qwen3Asr.modelId);
-        return `Using Qwen3-ASR ${meta.shortLabel}`;
-      }
-      return 'Using Parakeet v3';
-    }
-
-    function getQwen3AsrRemoveConfirmMessage(modelId, { isActive = false } = {}) {
-      const meta = describeQwen3AsrModel(modelId);
-      if (isActive) {
-        return `Remove Qwen3-ASR ${meta.shortLabel}? New audio cannot be transcribed with this model until you download it again. Saved recordings and transcripts will stay in Library.`;
-      }
-      return `Remove Qwen3-ASR ${meta.shortLabel} from this device? Saved recordings and transcripts will stay in Library.`;
-    }
-
     function buildQwen3AsrSettingsView({
       status = null,
       activeEngine = ENGINE_PARAKEET,
@@ -1218,8 +1201,6 @@
       getParakeetReplacementConsentMessage,
       describeQwen3AsrModel,
       describeQwenDeviceShort,
-      formatActiveTranscriptionEngineLabel,
-      getQwen3AsrRemoveConfirmMessage,
       buildQwen3AsrSettingsView,
     };
   }

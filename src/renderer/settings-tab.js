@@ -144,23 +144,6 @@ function syncTranscriptionLanguageControls() {
   if (importLangSelect) {
     populateTranscriptionLanguageSelect(importLangSelect, importLangSelect.value || language);
   }
-  const vocabField = hasDoc ? document.getElementById('qwen-vocabulary-field') : null;
-  if (vocabField) {
-    vocabField.hidden = model.engine !== ENGINE_QWEN3_ASR
-      && !window.languageChoiceHelpers.listUsedModels(getLanguagePreferences(), getLanguageContext()).some(({ engine }) => engine === ENGINE_QWEN3_ASR);
-  }
-  const vocabInput = hasDoc ? document.getElementById('qwen-custom-vocabulary') : null;
-  const vocabCount = hasDoc ? document.getElementById('qwen-vocabulary-count') : null;
-  const vocabValue = typeof transcriptionEnginePreferences?.qwen3Asr?.contextTerms === 'string'
-    ? transcriptionEnginePreferences.qwen3Asr.contextTerms
-    : '';
-  const maxChars = typeof QWEN3_ASR_MAX_CONTEXT_CHARS === 'number' ? QWEN3_ASR_MAX_CONTEXT_CHARS : 1000;
-  if (vocabInput && document.activeElement !== vocabInput) {
-    vocabInput.value = vocabValue;
-  }
-  if (vocabCount) {
-    vocabCount.textContent = `${Array.from(vocabInput ? vocabInput.value : vocabValue).length} / ${maxChars}`;
-  }
 }
 
 // Load the saved transcription preferences once at startup, migrating them
@@ -254,7 +237,9 @@ async function initSettingsTabOnce() {
   await Promise.all([
     refreshTranscriptionEngineStatus(),
     refreshQwen3AsrEngineStatus(),
+    refreshTinyAsrEngineStatus(),
   ]);
+  renderLanguagePage();
 
   setupAiAddonSettingsListeners();
   await refreshAiAddonSettings();

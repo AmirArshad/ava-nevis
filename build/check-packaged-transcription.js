@@ -56,7 +56,7 @@ function assertPackagedParakeetRenderer(resourcesDir, { checkRetiredArtifacts = 
   } finally {
     uncache(archive);
   }
-  if (!/\bid=["']parakeet-engine-card["']/i.test(renderer)
+  if (!/\bid=["']languages-page["']/i.test(renderer)
       || /\bid=["'](?:ftue-modal|whisper-engine-card|whisper-retry-modal)["']|Whisper transcription model/i.test(renderer)) {
     throw new Error('The packaged app does not have the Parakeet-only setup UI. Rebuild it from this checkout.');
   }

@@ -1,0 +1,148 @@
+/**
+ * The words and the lists of the languages page in Settings > Transcription. No page access, and no rule about which
+ * model takes a language: those are languageModelHelpers and languageChoiceHelpers.
+ */
+(function initLanguagePageHelpers(root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory(require('./language-model-helpers'), require('./language-choice-helpers'));
+    return;
+  }
+  root.languagePageHelpers = factory(root.languageModelHelpers, root.languageChoiceHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildLanguagePageHelpers(models, choices) {
+  'use strict';
+
+  const { ENGINE_PARAKEET, ENGINE_QWEN3_ASR, ENGINE_TINYASR, getLanguageName, getModelEngine, getModelName } = models;
+
+  const listNames = (codes) => new Intl.ListFormat('en').format(codes.map(getLanguageName));
+
+  /** The one reason on the card of a model. */
+  function describeReason(modelId) {
+    const engine = getModelEngine(modelId);
+    if (engine === ENGINE_PARAKEET) return 'Detects the language automatically for 25 European languages.';
+    if (engine === ENGINE_QWEN3_ASR) {
+      return modelId.endsWith('1.7b')
+        ? 'More accurate transcripts when this device has enough memory.'
+        : 'Smaller download and uses less memory than Qwen3-ASR 1.7B.';
+    }
+    return 'Small download that uses little storage and needs no graphics card.';
+  }
+
+  /** The files a model shares with the others of its engine, for its details. */
+  function describeSharedFiles(modelId) {
+    const engine = getModelEngine(modelId);
+    if (engine === ENGINE_QWEN3_ASR) return 'Both Qwen3-ASR models use the same program.';
+    return engine === ENGINE_TINYASR ? 'All TinyASR models use the same voice detection files.' : '';
+  }
+
+  /** The name on a closed line: every TinyASR model is "TinyASR" there, its languages are the line itself. */
+  const getShortModelName = (modelId) => (getModelEngine(modelId) === ENGINE_TINYASR ? 'TinyASR' : getModelName(modelId));
+
+  /** What a new recording really does, in one sentence. */
+  function describeStart(settings, context) {
+    const chosen = choices.getChosenLanguages(settings, context);
+    if (chosen.length === 0) return 'Add a language to get started.';
+    const start = choices.resolveTranscriptionModel(settings, settings.transcriptionLanguage, context);
+    if (start.language !== 'auto') return `New recordings start in ${getLanguageName(start.language)}.`;
+    if (!choices.getKeptAutoEngine(settings, context)) return 'Auto-detect is on.';
+    const name = getModelName(start.modelId);
+    const unknown = chosen.filter((code) => !models.engineKnowsLanguage(start.engine, code));
+    return unknown.length
+      ? `Auto-detect is on with ${name}, which doesn’t transcribe ${listNames(unknown)}.`
+      : `Auto-detect is on with ${name}.`;
+  }
+
+  /** The chosen languages, in the one order, each with its model. */
+  function listLanguageLines(settings, context) {
+    const chosen = choices.getChosenLanguages(settings, context);
+    const usual = choices.getUsualLanguage(settings, context);
+    return chosen.map((code) => {
+      const { modelId, engine } = choices.getLanguageModel(settings, code, context);
+      const build = { isStoreBuild: context.isStoreBuild === true, qwenModelId: choices.getQwenModelId(settings, context) };
+      return {
+        code,
+        name: getLanguageName(code),
+        isUsual: code === usual,
+        isWeak: models.isWeakLanguage(code),
+        modelId,
+        engine,
+        shortName: getShortModelName(modelId),
+        canRemove: chosen.length > 1,
+        others: models.listLanguageModels(code, build),
+      };
+    });
+  }
+
+  /** Every model of this build once, in the order of the languages that it takes. */
+  function listAllModels(context) {
+    const build = { isStoreBuild: context.isStoreBuild === true };
+    const byName = models.listOfferedLanguages(build).sort((left, right) => getLanguageName(left).localeCompare(getLanguageName(right), 'en'));
+    return [...new Set(byName.flatMap((code) => models.listLanguageModels(code, build).map(({ modelId }) => modelId)))];
+  }
+
+  /** The chosen languages whose model this is. */
+  function listLanguagesOfModel(settings, context, modelId) {
+    return choices.getChosenLanguages(settings, context)
+      .filter((code) => choices.getLanguageModel(settings, code, context).modelId === modelId);
+  }
+
+  /** The languages a model knows, among those this build offers. */
+  const listKnownLanguages = (modelId, context) => models.listOfferedLanguages(context).filter((code) => models.modelKnowsLanguage(modelId, code));
+
+  /**
+   * The question before a language goes: `{ title, lines, modelId, offersModel }`. `offersModel` says that nothing else
+   * needs its model; `isInstalled` says whether that model is on the device. Null when the language cannot be removed.
+   */
+  function describeLanguageRemoval(settings, context, code, isInstalled) {
+    const chosen = choices.getChosenLanguages(settings, context);
+    if (chosen.length < 2 || !chosen.includes(code)) return null;
+    const change = choices.setChosenLanguages(settings, chosen.filter((item) => item !== code), context);
+    const next = { ...settings, ...change };
+    const { modelId } = choices.getLanguageModel(settings, code, context);
+    const name = getModelName(modelId);
+    const isNeeded = choices.listUsedModels(next, context).some((used) => used.modelId === modelId);
+    const lines = [];
+    if (choices.getUsualLanguage(settings, context) === code) {
+      lines.push(`${getLanguageName(choices.getUsualLanguage(next, context))} will become your usual language.`);
+    }
+    if (isNeeded && listLanguagesOfModel(next, context, modelId).length > 0) lines.push(`Other languages still use ${name}. It will stay on this device.`);
+    else if (isNeeded) lines.push(`Auto-detect still uses ${name}. It will stay on this device.`);
+    return { title: `Remove ${getLanguageName(code)}?`, lines, change, modelId, offersModel: !isNeeded && isInstalled };
+  }
+
+  /** What a removal of Parakeet v3 deletes, by how it was set up: `{ isStoreBuild, device }`. */
+  function describeParakeetFiles({ isStoreBuild = false, device = '' }) {
+    if (isStoreBuild) return 'The downloaded Parakeet v3 model is deleted from this device.';
+    return device === 'cpu'
+      ? 'The Parakeet v3 model and its CPU runtime files are deleted from this device.'
+      : 'Parakeet v3 and its GPU runtime are deleted from this device.';
+  }
+
+  /** The question before a model is removed from the device. `parakeet` is what describeParakeetFiles reads. */
+  function describeModelRemoval(settings, context, modelId, parakeet = {}) {
+    const name = getModelName(modelId);
+    const used = listLanguagesOfModel(settings, context, modelId);
+    return {
+      title: `Remove ${name} from this device?`,
+      lines: [
+        ...(getModelEngine(modelId) === ENGINE_PARAKEET ? [describeParakeetFiles(parakeet)] : []),
+        used.length
+          ? `${listNames(used)} can’t be transcribed until you download ${used.length > 1 ? 'a model for them' : 'a model for it'} again.`
+          : 'None of your languages uses it.',
+        'Saved recordings and transcripts stay in Library.',
+      ],
+    };
+  }
+
+  return {
+    describeLanguageRemoval,
+    describeModelRemoval,
+    describeReason,
+    describeSharedFiles,
+    describeStart,
+    getShortModelName,
+    listAllModels,
+    listKnownLanguages,
+    listLanguageLines,
+    listLanguagesOfModel,
+  };
+}));

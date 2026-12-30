@@ -283,13 +283,11 @@ test('a setup that was running before a reload is shown, can be cancelled and re
     await app.context.hydrateActiveDownloadsIndicator();
     assert.deepEqual(app.banner(), SETTING_UP);
     assert.deepEqual((await app.start()).prompt, STILL_SETTING_UP);
-    // "View progress" leads to a Settings card that shows the same setup.
-    assert.equal(app.element('parakeet-status-badge').textContent, 'Downloading');
-    assert.equal(app.element('parakeet-cancel-btn').hidden, false);
-    assert.equal(app.element('parakeet-setup-btn').hidden, true);
+    // "View progress" leads to the card of Parakeet in Settings, which reads the same setup.
+    assert.equal(app.context.getParakeetSetupActivity().progress.phase, 'downloading');
     await app.context.cancelParakeetSetup();
     assert.deepEqual(app.main.cancelled, ['op-1']);
-    assert.equal(app.element('parakeet-cancel-btn').textContent, 'Cancelling…');
+    assert.equal(app.context.getParakeetSetupActivity().cancelRequested, true);
 
     await app.finish({ status: 'ready', device: 'cpu' }, { operation: 'install', phase: 'completed' });
     assert.equal(app.banner(), null, 'the result is read without opening Settings');

@@ -137,20 +137,16 @@ function openSettingsAtSummaryAddon() {
   }, () => {});
 }
 
-/** The button that repairs the engine, when it can be used. */
+/** The button on the languages page that repairs a model of the engine, when it can be used. */
 function getTranscriptionRepairButton(engine) {
-  const buttons = engine === ENGINE_QWEN3_ASR
-    ? [...(document.getElementById('qwen-model-list')?.querySelectorAll('button') || [])].filter((button) => (
-      button.dataset.qwenAction === 'repair'
-      && button.dataset.modelId === normalizeQwenModelId(transcriptionEnginePreferences.qwen3Asr?.modelId)
-    ))
-    : [document.getElementById('parakeet-repair-btn')];
-  return buttons.find((button) => button && !button.hidden && !button.disabled) || null;
+  const buttons = queryLanguagePage('button');
+  return buttons.find((button) => button.dataset.action === 'repair' && !button.disabled
+    && window.languageModelHelpers.getModelEngine(button.dataset.modelId) === (engine || ENGINE_PARAKEET)) || null;
 }
 
 /**
- * Settings > Transcription. `engine` shows the tab of an engine that a message named; without it the user
- * chooses, so neither a tab nor a button of one engine is picked.
+ * Settings > Transcription. `engine` opens the line of a language whose model is of the engine that a message
+ * named; without it the person chooses, so nothing is opened or picked.
  */
 function openSettingsAtTranscription({ focusRepair = false, engine = '' } = {}) {
   const firstOpening = !initSettingsTab.promise;
@@ -162,7 +158,7 @@ function openSettingsAtTranscription({ focusRepair = false, engine = '' } = {}) 
   // The first opening jumps, as in openSettingsAtSummaryAddon.
   section.scrollIntoView({ block: 'start', behavior: firstOpening ? 'auto' : getPreferredScrollBehavior() });
   const focusTarget = () => {
-    if (engine) setSettingsTranscriptionTab(engine);
+    if (engine) showEngineOnLanguagePage(engine);
     const target = (focusRepair && getTranscriptionRepairButton(engine)) || section;
     target.focus({ preventScroll: true });
     return target;

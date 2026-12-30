@@ -120,13 +120,8 @@ function navigateToDownloadSettings(target, downloadIdOrEntry = null) {
         || String(entry.id || '').startsWith('qwen3-asr')
       ),
     );
-    if (typeof setSettingsTranscriptionTab === 'function') {
-      if (isQwenEntry) {
-        setSettingsTranscriptionTab('qwen3-asr');
-      } else if (entry && (entry.source === 'parakeet' || entry.id === 'parakeet')) {
-        setSettingsTranscriptionTab('parakeet');
-      }
-    }
+    const engine = isQwenEntry ? ENGINE_QWEN3_ASR : (entry?.source === 'tinyasr' ? ENGINE_TINYASR : ENGINE_PARAKEET);
+    if (entry) showEngineOnLanguagePage(engine, entry.modelId);
     const section = document.getElementById('transcription-settings');
     if (section && typeof section.scrollIntoView === 'function') {
       section.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });

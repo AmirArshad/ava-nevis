@@ -657,7 +657,6 @@
   color: var(--text-secondary);
 }
 
-.transcription-engine-clarity,
 .ai-addon-clarity {
   margin: var(--space-2) 0 0;
   font-size: 12px;
@@ -735,4 +734,3 @@
 .placeholder.error {
   color: var(--crimson);
 }
-

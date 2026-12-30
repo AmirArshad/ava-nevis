@@ -577,7 +577,6 @@ test('engine switching preserves per-engine language preferences and Qwen3-ASR s
   const {
     updateTranscriptionEnginePreferences,
     snapshotTranscriptionSelection,
-    formatActiveTranscriptionEngineLabel,
     resolveTranscriptionResumeAvailability,
   } = requireHelpers();
 
@@ -594,7 +593,6 @@ test('engine switching preserves per-engine language preferences and Qwen3-ASR s
   });
   assert.equal(prefs.activeEngine, 'qwen3-asr');
   assert.equal(prefs.transcriptionLanguage, 'fa');
-  assert.equal(formatActiveTranscriptionEngineLabel(prefs), 'Using Qwen3-ASR 1.7B');
 
   assert.deepEqual(snapshotTranscriptionSelection(prefs), {
     engine: 'qwen3-asr',
@@ -609,7 +607,6 @@ test('engine switching preserves per-engine language preferences and Qwen3-ASR s
   assert.equal(prefs.transcriptionLanguage, 'de');
   assert.equal(prefs.qwen3Asr.contextTerms, 'metformin, فشار خون، دیابت\u200C');
   assert.deepEqual(snapshotTranscriptionSelection(prefs), { engine: 'parakeet', language: 'de' });
-  assert.equal(formatActiveTranscriptionEngineLabel(prefs), 'Using Parakeet v3');
 
   // Switch back to Qwen3-ASR: restores Persian ('fa')
   prefs = updateTranscriptionEnginePreferences(prefs, { activeEngine: 'qwen3-asr' });
@@ -626,8 +623,8 @@ test('engine switching preserves per-engine language preferences and Qwen3-ASR s
   );
 });
 
-test('buildQwen3AsrSettingsView maps hardware-fit badges, model actions, progress, and active removal copy', () => {
-  const { buildQwen3AsrSettingsView, getQwen3AsrRemoveConfirmMessage } = requireHelpers();
+test('buildQwen3AsrSettingsView maps hardware-fit badges, model actions, and progress', () => {
+  const { buildQwen3AsrSettingsView } = requireHelpers();
   const status = {
     engine: 'qwen3-asr',
     status: 'ready',
@@ -678,10 +675,6 @@ test('buildQwen3AsrSettingsView maps hardware-fit badges, model actions, progres
   assert.equal(blockedView.models[1].fitBadge, 'Needs more memory');
   assert.deepEqual(blockedView.models[1].actions, []);
 
-  assert.match(
-    getQwen3AsrRemoveConfirmMessage('qwen3-asr-0.6b', { isActive: true }),
-    /Remove Qwen3-ASR 0\.6B\? New audio cannot be transcribed with this model until you download it again\./,
-  );
 });
 
 test('unsupported Qwen models only allow removal when installed and idle', () => {

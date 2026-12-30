@@ -446,8 +446,10 @@ select,
 .recording-engine-name,
 .recording-summary-name,
 .recording-model-facts dd,
-.transcription-engine-fact dd,
-#qwen-custom-vocabulary,
+.language-line-model,
+.language-model-name,
+.language-size,
+.transcription-vocabulary,
 .transcription-vocabulary-count,
 #gpu-value-1:not(.warning),
 #gpu-value-2:not(.warning),
@@ -481,7 +483,7 @@ select,
 #meeting-transcript.markdown-body > :is(ul, ol) li > div:dir(rtl),
 select:dir(rtl),
 .recording-model-facts dd:dir(rtl),
-#qwen-custom-vocabulary:dir(rtl) {
+.transcription-vocabulary:dir(rtl) {
   font-family: var(--font-reading-rtl);
 }
 
@@ -661,7 +663,6 @@ select:dir(rtl),
     flex: none;
     overflow: visible;
   }
-
 }
 
 @media (max-width: 640px) {
@@ -682,11 +683,6 @@ select:dir(rtl),
 
   .diarization-setup-prompt-controls {
     justify-content: flex-start;
-  }
-
-  #parakeet-engine-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
   }
 
   .top-bar {
@@ -1225,4 +1221,3 @@ body:has(> .modal-overlay:not(.hidden)) .app-toast {
   background: rgba(22, 41, 34, 0.96);
   color: #aee2c8;
 }
-

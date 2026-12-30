@@ -1,0 +1,251 @@
+/* Settings > Transcription: the chosen languages, their models and "All models". */
+
+#languages-page .setting-header {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#languages-page > .ai-addon-field {
+  max-width: 420px;
+  margin-top: 16px;
+}
+
+.language-line {
+  border-top: 1px solid var(--hairline);
+  padding: 4px 0;
+}
+
+.language-line-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 4px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.language-line-head:hover {
+  background: var(--surface-2);
+}
+
+.language-line-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.language-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.language-line-model {
+  margin-left: auto;
+  font-size: 0.85rem;
+}
+
+.language-line-head[aria-expanded="true"] .summary-library-chevron {
+  transform: rotate(90deg);
+}
+
+.language-line > .language-status-line {
+  margin: 0 4px 6px;
+}
+
+.language-card {
+  margin: 0 0 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+}
+
+.language-card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.language-card-body > p {
+  margin: 0;
+}
+
+.language-card-body > .progress-bar-container,
+.language-card-body > .inline-gpu-guidance,
+.language-details {
+  align-self: stretch;
+}
+
+.language-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 0.85rem;
+}
+
+.language-model-name {
+  overflow-wrap: anywhere;
+}
+
+.language-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+}
+
+.language-mark svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.language-mark.is-using {
+  color: var(--accent);
+}
+
+.language-mark.is-warning {
+  color: var(--amber);
+}
+
+.language-mark.is-finished {
+  color: var(--emerald);
+}
+
+.language-reason,
+.language-used,
+.language-fact,
+.language-status-line {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+
+.language-status-line.is-warning {
+  color: var(--amber);
+}
+
+.language-status-line.is-error {
+  color: var(--crimson);
+}
+
+.language-details > summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-size: 0.875rem;
+}
+
+.language-details > :not(summary) {
+  margin: 6px 0 0;
+}
+
+.language-adapter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.language-choice {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 5px 2px;
+  cursor: pointer;
+}
+
+.language-choice > input {
+  margin-top: 3px;
+}
+
+.language-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.language-actions .btn-quiet {
+  background: none;
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.language-all {
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+
+.language-all > summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+
+.language-card.is-listed {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 14px 0;
+  border: 0;
+  border-bottom: 1px solid var(--hairline-soft);
+  border-radius: 0;
+}
+
+.language-card.is-listed > .language-card-body {
+  flex: 1 1 320px;
+}
+
+.language-card-side {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-left: auto;
+}
+
+.language-card-side > .language-size {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.language-card-side > .language-actions {
+  margin-top: 0;
+}
+
+.question-dialog .language-choice small {
+  flex-basis: 100%;
+  padding-left: 24px;
+}
+
+.language-weak {
+  color: var(--amber);
+}
+
+.language-add > input[type="search"] {
+  width: 100%;
+}
+
+.language-add-list {
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+  margin-top: 8px;
+}

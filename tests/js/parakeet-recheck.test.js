@@ -10,6 +10,7 @@ const path = require('node:path');
 const { buildParakeetSettingsView } = require('../../src/renderer/transcription-engine-helpers');
 const { getStatus, invalidateStatusCache, validateParakeet } = require('../../src/main/parakeet-setup');
 const { DIRECT, LINUX, install, makeLock, placesOf, tempRoot } = require('./parakeet-install-fixture');
+const { languagePage } = require('./language-page-fixture');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
 function installedOnGpu(t) {
@@ -58,10 +59,11 @@ function openSettings(status) {
     getTranscriptionEngineStatus: async () => { calls.push('status'); return status; },
     validateTranscriptionEngine: async () => { calls.push('validate'); return { ok: true, status: 'ready' }; },
   } });
-  loaded.page.setupTranscriptionEngineSettings();
+  loaded.page.loadTranscriptionPreferences();
   loaded.set({ parakeetEngineStatus: status });
   calls.length = 0;
-  return { calls, recheck: async () => { loaded.byId('parakeet-recheck-btn').click(); for (let i = 0; i < 5; i += 1) await settle(); } };
+  const view = languagePage(loaded);
+  return { calls, recheck: () => view.click('recheck', 'parakeet-tdt-0.6b-v3') };
 }
 
 test('Recheck tests an installed engine whose GPU counts as unavailable', async () => {

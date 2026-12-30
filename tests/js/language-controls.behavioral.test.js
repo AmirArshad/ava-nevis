@@ -57,19 +57,15 @@ test('the first step suggests a system language, preserves changes during a late
   }
 });
 
-test('Settings saves picks with the usual language, and puts them before the other options', () => {
+test('a change of the languages keeps the usual one, and puts them before the other options', () => {
   const loaded = loadRendererPage();
   const { page, set, byId } = loaded;
-  const { check, host } = picker(loaded, 'settings-language-picker');
-  host.hidden = true;
   set({ transcriptionEnginePreferences: page.transcriptionEngineHelpers.normalizeTranscriptionEnginePreferences({}) });
   page.renderTranscriptionEngineSettings = () => {};
   page.setupLanguageSettings();
-  const toggle = byId('settings-languages-toggle');
-  toggle.onclick();
-  check('fa');
+  page.saveRecordingLanguages(['fa']);
   assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage, byId('settings-default-language').value], ['fa', 'fa', 'fa']);
-  check('it');
+  page.saveRecordingLanguages(['fa', 'it']);
   assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage], ['fa', 'fa'], 'the usual one stays');
   assert.deepEqual(plain(page.loadSettings().recordingLanguages), ['it', 'fa']);
   const groups = byId('settings-summary-language').children;
@@ -77,9 +73,6 @@ test('Settings saves picks with the usual language, and puts them before the oth
   assert.equal(groups[1].label, 'Your languages');
   assert.deepEqual(groups[1].children.map(item => item.value), ['it', 'fa']);
   assert.equal(byId('settings-default-language').children[0].children[0].textContent, 'Italian');
-  byId('settings-languages-done').onclick();
-  assert.equal(byId('settings-picked-languages').textContent, 'Italian, Persian');
-  assert.equal(toggle.getAttribute('aria-expanded'), 'false');
 });
 
 test('Prepare summary offers a different model for one summary, leaving settings alone', async () => {
@@ -113,10 +106,9 @@ test('Prepare summary offers a different model for one summary, leaving settings
   assert.equal(await next, null);
 });
 
-test('the summary language is saved from Settings and from the set-up, and an unticked language is gone', () => {
+test('the summary language is saved from Settings, and a removed language is gone', () => {
   const loaded = loadRendererPage();
   const { page, set, byId } = loaded;
-  const { list, check } = picker(loaded, 'settings-language-picker');
   set({ transcriptionEnginePreferences: page.transcriptionEngineHelpers.normalizeTranscriptionEnginePreferences({}) });
   page.renderTranscriptionEngineSettings = () => {};
   page.setupLanguageSettings();
@@ -125,29 +117,9 @@ test('the summary language is saved from Settings and from the set-up, and an un
   inSettings.onchange({ target: inSettings });
   assert.equal(page.loadSettings().summaryLanguage, 'fa');
 
-  byId('settings-languages-toggle').onclick();
-  check('it');
-  check('fa');
-  const box = list.querySelectorAll('input').find((item) => item.value === 'it');
-  box.checked = false;
-  box.fire('change');
+  page.saveRecordingLanguages(['it', 'fa']);
+  page.saveRecordingLanguages(['fa']);
   assert.deepEqual(plain(page.loadSettings().recordingLanguages), ['fa']);
-
-  let draws = 0;
-  page.renderOnboardingWizard = () => { draws += 1; };
-  page.summaryLibrary = () => ({ defaultModelId: null, models: [] });
-  const field = page.document.createElement('div');
-  field.append(byId('onboarding-summary-model-picker'));
-  const model = byId('onboarding-summary-model-picker');
-  page.renderSetupModelChoice({ modelOptions: [], selectedModelId: '', showModelPicker: true, showSetupButton: true, isBusy: false });
-  const inSetup = byId('onboarding-summary-language');
-  assert.equal(inSetup.value, 'fa', 'it starts with the saved one');
-  inSetup.value = 'it';
-  inSetup.onchange();
-  assert.deepEqual([page.loadSettings().summaryLanguage, inSettings.value, draws], ['it', 'it', 1]);
-  model.value = 'Large';
-  model.onchange();
-  assert.deepEqual([loaded.run('onboardingSelectedSummaryModelId'), draws], ['Large', 2]);
 });
 
 test('the set-up that is opened again keeps the saved languages, whatever the computer speaks', async () => {
@@ -239,25 +211,15 @@ test('leaving the set-up on its first step saves the languages only after a chan
   }
 });
 
-test('removing the last picked language in Settings starts Record with Auto-detect, and Escape closes the picker', () => {
+test('with no language left Record starts with Auto-detect again', () => {
   const loaded = loadRendererPage();
-  const { page, set, byId } = loaded;
-  const { host, check } = picker(loaded, 'settings-language-picker');
+  const { page, set } = loaded;
   set({ transcriptionEnginePreferences: page.transcriptionEngineHelpers.normalizeTranscriptionEnginePreferences({}) });
   page.renderTranscriptionEngineSettings = () => {};
-  page.setupLanguageSettings();
-  const toggle = byId('settings-languages-toggle');
-  toggle.onclick();
-  assert.equal(byId('settings-languages-closed').hidden, true);
-  check('it');
+  page.saveRecordingLanguages(['it']);
   assert.equal(page.loadSettings().usualLanguage, 'it');
-  host.querySelectorAll('button').find((item) => item.getAttribute('aria-label') === 'Remove Italian').onclick();
-  assert.deepEqual(plain(page.loadSettings().recordingLanguages), []);
+  page.saveRecordingLanguages([]);
   assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage], [undefined, 'auto']);
-  assert.equal(host.fire('keydown', { key: 'Escape' }).stopped, true);
-  assert.deepEqual([host.hidden, byId('settings-languages-closed').hidden, toggle.getAttribute('aria-expanded')], [true, false, 'false']);
-  assert.equal(page.document.activeElement, toggle);
-  assert.equal(byId('settings-picked-languages').textContent, 'No languages picked.');
 });
 
 test('the set-up shows the facts of the chosen summary model, its fit and its language note', () => {

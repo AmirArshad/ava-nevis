@@ -6,6 +6,8 @@ let tinyAsrEngineStatus = null;
 const tinyAsrOperations = new Map();
 /** What failed last for a model, until it is set up or removed again: model id -> `{ operation, failure }`. */
 const modelSetupFailures = new Map();
+/** Models of TinyASR that are being removed now. */
+const tinyAsrRemovals = new Set();
 
 async function refreshTinyAsrEngineStatus() {
   refreshTinyAsrEngineStatus._epoch = (refreshTinyAsrEngineStatus._epoch || 0) + 1;
@@ -128,8 +130,52 @@ const modelSetupRunner = createModelSetupRunner({
       else tinyAsrOperations.delete(modelId);
     }
     updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+    renderLanguagePage();
   },
 });
+
+/** Stops the set-up of a model, also one that this window did not start. */
+async function cancelModelSetup(modelId) {
+  if (modelSetupRunner.list().some((item) => item.modelId === modelId)) await modelSetupRunner.cancel(modelId);
+  else await cancelLanguageModelSetup({ engine: window.languageModelHelpers.getModelEngine(modelId) });
+}
+
+/** Forgets what failed for a model, so that its row shows its state again. */
+function clearModelSetupFailure(modelId) {
+  modelSetupFailures.delete(modelId);
+  const engine = window.languageModelHelpers.getModelEngine(modelId);
+  if (engine === ENGINE_PARAKEET) parakeetEngineOperationError = '';
+  else if (engine === ENGINE_QWEN3_ASR && qwenEngineOperationErrorModelId === modelId) qwenEngineOperationError = '';
+}
+
+async function removeTinyAsrModel(modelId) {
+  tinyAsrRemovals.add(modelId);
+  renderLanguagePage();
+  let failure = null;
+  try {
+    const result = await window.electronAPI.removeTranscriptionEngine({ engine: ENGINE_TINYASR, modelId });
+    if (result?.ok === false) failure = result;
+  } catch (error) {
+    failure = error;
+  }
+  tinyAsrRemovals.delete(modelId);
+  await refreshTinyAsrEngineStatus();
+  if (!failure) return { ok: true, message: '', details: '' };
+  const { message, details } = window.transcriptionErrorHelpers.describeEngineError(failure, { engine: ENGINE_TINYASR, action: 'remove' });
+  return { ok: false, message, details };
+}
+
+/** Removes a model from this device: `{ ok, message, details }`. Main refuses while a job uses it. */
+async function removeLanguageModel(modelId) {
+  const engine = window.languageModelHelpers.getModelEngine(modelId);
+  let result;
+  if (engine === ENGINE_PARAKEET) result = await removeParakeetEngine();
+  else if (engine === ENGINE_QWEN3_ASR) result = await removeQwen3AsrModel(modelId);
+  else result = await removeTinyAsrModel(modelId);
+  if (result === 'blocked') return { ok: false, message: SETUP_BLOCKED_MESSAGE, details: '' };
+  if (result.ok) modelSetupFailures.delete(modelId);
+  return result;
+}
 
 /** The set-up or removal that runs for a model now, as describeModelRow reads it, or null. */
 function readRunningModelSetup(engine, modelId) {
@@ -140,6 +186,7 @@ function readRunningModelSetup(engine, modelId) {
     const { operation, progress, cancelRequested } = getParakeetSetupActivity();
     return operation ? running(operation, progress, cancelRequested) : null;
   }
+  if (engine === ENGINE_TINYASR && tinyAsrRemovals.has(modelId)) return running('remove');
   if (engine === ENGINE_QWEN3_ASR) {
     return qwenEngineOperation && qwenEngineOperationModelId === modelId
       ? running(qwenEngineOperation, qwenSetupProgress, qwenSetupCancelRequested)
@@ -169,12 +216,17 @@ function getModelRow(modelId) {
   if (running) return describe(running);
   const failed = readModelSetupFailure(engine, modelId, status);
   const view = describe(failed ? { state: 'failed', ...failed } : null);
+  // A check that did not answer has its own text in Details.
+  if (view.state === 'unknown') {
+    const error = engine === ENGINE_QWEN3_ASR ? qwenEngineOperationError : parakeetEngineOperationError;
+    return { ...view, details: window.errorMessageHelpers.shownError(error).details };
+  }
   // It was set up another way meanwhile.
   return failed?.operation === 'install' && view.ready ? describe(null) : view;
 }
 
-/** The question before a download of TinyASR. It names the size and the source. */
-function getTinyAsrConsentMessage(model, operation) {
+/** The question before a download of a model of TinyASR or Qwen3-ASR. It names the size and the source. */
+function getModelConsentMessage(model, operation) {
   const view = window.downloadFactsHelpers.describeDownloadFacts(model.downloadFacts);
   const isRepair = operation === 'repair';
   return [
@@ -218,7 +270,7 @@ async function offerTinyAsrModel(modelId, { language = '' } = {}) {
     return false;
   }
   const operation = model.needsRepair ? 'repair' : 'install';
-  if (tinyAsrOperations.has(modelId) || !confirm(getTinyAsrConsentMessage(model, operation))) return false;
+  if (tinyAsrOperations.has(modelId) || !confirm(getModelConsentMessage(model, operation))) return false;
   const { state, message, details } = await modelSetupRunner.add({ engine: ENGINE_TINYASR, modelId, operation });
   if (state === 'done') {
     const news = `${model.displayName} is ready.${language ? ` You can now transcribe ${language}.` : ''}`;

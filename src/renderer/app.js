@@ -61,8 +61,6 @@ const {
   getAcceptedParakeetDownload,
   getParakeetReplacementConsentMessage,
   describeQwen3AsrModel,
-  formatActiveTranscriptionEngineLabel,
-  getQwen3AsrRemoveConfirmMessage,
   buildQwen3AsrSettingsView,
 } = window.transcriptionEngineHelpers;
 const {

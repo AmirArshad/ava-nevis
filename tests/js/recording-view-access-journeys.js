@@ -324,7 +324,7 @@ async function contrastOfGreyText() {
   look('open chat', '.chat-thread-item.is-active .chat-thread-item-scope');
   await goTo('settings');
   look('settings', '#summary-setup-clarity');
-  look('engine', '.transcription-engine-evidence p');
+  look('engine', '#languages-sentence');
   look('badge', '#onboarding-cuda-badge');
   await goTo('record');
   await touchScreen();

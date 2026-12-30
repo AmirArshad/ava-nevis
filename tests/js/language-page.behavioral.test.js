@@ -1,0 +1,227 @@
+'use strict';
+
+// Settings > Transcription on the real page scripts, with a made-up main: what a person sees and does there.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { facts, part, source } = require('./download-facts-fixtures');
+const { loadRendererPage, plain } = require('./renderer-page-helpers');
+const { languagePage } = require('./language-page-fixture');
+
+const PARAKEET = 'parakeet-tdt-0.6b-v3';
+const SMALL = 'qwen3-asr-0.6b';
+const LARGE = 'qwen3-asr-1.7b';
+
+const modelFacts = facts({ totalBytes: 38000000, parts: [part({ kind: 'model', bytes: 36000000, licenses: ['Apache-2.0'], sources: [source()] })] });
+const tinyModel = (id, ready) => ({ id, installed: ready, ready, modelBytes: 38000000, modelFacts, downloadFacts: ready ? null : modelFacts });
+const tinyStatus = (installed) => ({
+  ok: true, engine: 'tinyasr', status: 'ready', supported: true,
+  models: ['tinyasr-fa', 'tinyasr-he', 'tinyasr-ar'].map((id) => tinyModel(id, installed.includes(id))),
+});
+const qwenStatus = (supported = true) => ({
+  ok: true, engine: 'qwen3-asr', status: supported ? 'ready' : 'unsupported', supported,
+  models: [SMALL, LARGE].map((id) => ({ id, installed: id === SMALL, ready: id === SMALL, modelBytes: 1e9, downloadFacts: id === LARGE ? modelFacts : null })),
+});
+const PARAKEET_READY = { ok: true, status: 'ready', installed: true, device: 'cpu', adapterId: 'cpu-1', storageBytes: 669000000 };
+
+/** The page with `languages` chosen (the first is the usual one) and the status of every engine read. */
+async function open({ languages = ['en', 'fr', 'fa'], tiny = ['tinyasr-fa'], parakeet = PARAKEET_READY, store = false, electronAPI = {}, settings = {} } = {}) {
+  const calls = [];
+  const loaded = loadRendererPage({
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => ({ parakeet, 'qwen3-asr': qwenStatus(!store), tinyasr: tinyStatus(tiny) })[engine],
+      removeTranscriptionEngine: async (request) => { calls.push(['remove', request.modelId || request.engine]); return { ok: true }; },
+      setupTranscriptionEngine: async (request) => { calls.push(['setup', request.modelId || request.engine]); return { ok: true, status: 'ready' }; },
+      getActiveDownloadsState: async () => ({ items: [] }),
+      getSystemInfo: async () => ({}),
+      ...electronAPI,
+    },
+  });
+  const { page, run, byId, document, set } = loaded;
+  set({ cachedDistributionMode: { isStoreBuild: store } });
+  page.loadTranscriptionPreferences();
+  page.saveSettings({ recordingLanguages: languages, usualLanguage: languages[0], languageModels: {}, ...settings });
+  page.setupTranscriptionEngineSettings();
+  await page.refreshTranscriptionEngineStatus();
+  await page.refreshQwen3AsrEngineStatus();
+  await page.refreshTinyAsrEngineStatus();
+  page.renderLanguagePage();
+  const view = languagePage(loaded);
+  const lines = () => byId('languages-lines').children;
+  const line = (code) => lines().find((element) => element.dataset.code === code);
+  const press = async (code, action) => {
+    view.showLine(code);
+    const button = line(code).querySelectorAll('button').find((node) => node.dataset.action === action);
+    assert.ok(button, `${action} on ${code}`);
+    button.click();
+    await view.settled();
+  };
+  const actions = (code) => { view.showLine(code); return line(code).querySelectorAll('button').filter((node) => node.dataset.action).map((node) => node.textContent); };
+  const sentence = () => byId('languages-sentence').textContent;
+  const chosen = () => plain(page.loadSettings().recordingLanguages);
+  return { ...loaded, ...view, calls, lines, line, press, actions, sentence, chosen };
+}
+
+test('one line per language with its model, the usual one marked, and a weak one said', async () => {
+  const view = await open({ languages: ['en', 'he'] });
+  assert.deepEqual(view.lines().map((element) => element.querySelector('button').textContent), ['EnglishUsualParakeet v3', 'HebrewTinyASR']);
+  assert.match(view.line('he').textContent, /Expect more mistakes in this language\./);
+  assert.equal(view.sentence(), 'New recordings start in English.');
+});
+
+test('with no language the page says so and has no line', async () => {
+  const view = await open({ languages: [] });
+  assert.equal(view.sentence(), 'Add a language to get started.');
+  assert.equal(view.lines().length, 0);
+});
+
+test('an open line says state, model, size, reason and Details, and offers what can be done', async () => {
+  const view = await open();
+  assert.deepEqual(view.actions('fa'), ['Make usual', 'Repair', 'Remove']);
+  const text = view.line('fa').textContent;
+  assert.match(text, /In useTinyASR Persian38 MB/);
+  assert.match(text, /Small download that uses little storage and needs no graphics card\./);
+  assert.match(text, /From huggingface\.co[\s\S]*Apache 2\.0/);
+  assert.equal(view.line('fa').querySelector('button').getAttribute('aria-expanded'), 'true');
+});
+
+test('Make usual moves the mark; the only language has no Remove', async () => {
+  const view = await open();
+  await view.press('fa', 'usual');
+  assert.equal(view.page.loadSettings().usualLanguage, 'fa');
+  assert.match(view.line('fa').textContent, /Usual/);
+  assert.equal(view.sentence(), 'New recordings start in Persian.');
+  const single = await open({ languages: ['en'] });
+  assert.deepEqual(single.actions('en'), ['Check setup', 'Repair']);
+});
+
+test('another model is chosen in the open line, with the recommended one marked', async () => {
+  const view = await open({ languages: ['cs'], tiny: [] });
+  view.showLine('cs');
+  const radios = view.line('cs').querySelectorAll('input').filter((input) => input.type === 'radio');
+  assert.ok(radios.length > 1);
+  assert.match(view.line('cs').textContent, /TinyASR Czech, Polish, and Slovak · Recommended/);
+  const other = radios.find((input) => !input.checked);
+  other.fire('change');
+  assert.equal(plain(view.page.loadSettings().languageModels).cs, other.value);
+  assert.equal(view.line('cs').querySelector('button').textContent.includes('TinyASR'), false);
+});
+
+test('removing a language with a model of its own offers to remove the model, ticked', async () => {
+  for (const [tick, removed] of [[true, [['remove', 'tinyasr-fa']]], [false, []]]) {
+    const view = await open();
+    await view.press('fa', 'remove-language');
+    const box = view.dialog().querySelectorAll('input')[0];
+    assert.equal(box.checked, true);
+    box.checked = tick;
+    box.fire('change');
+    const text = await view.answer('remove');
+    assert.match(text, /Remove Persian\?/);
+    assert.match(text, /Also remove TinyASR Persian from this device · 38 MB/);
+    assert.deepEqual(view.calls, removed);
+    assert.deepEqual(view.chosen(), ['en', 'fr']);
+    assert.equal(view.document.activeElement.dataset.focusKey, 'line:fr', 'the focus is on the line before it');
+  }
+});
+
+test('a shared model stays and the question says so; removing the usual one makes the next one usual', async () => {
+  const view = await open({ languages: ['en', 'fr'] });
+  await view.press('en', 'remove-language');
+  const text = await view.answer('remove');
+  assert.match(text, /French will become your usual language\./);
+  assert.match(text, /Other languages still use Parakeet v3\. It will stay on this device\./);
+  assert.deepEqual([view.calls, view.chosen(), view.page.loadSettings().usualLanguage], [[], ['fr'], 'fr']);
+  assert.deepEqual(view.actions('fr').includes('Remove'), false);
+});
+
+test('when main refuses the removal of the model, the language stays too and the page says why', async () => {
+  const view = await open({
+    electronAPI: { removeTranscriptionEngine: async () => ({ ok: false, code: 'TINYASR_SETUP_BUSY', message: 'Wait for active transcription or setup work to finish before removing TinyASR.' }) },
+  });
+  await view.press('fa', 'remove-language');
+  await view.answer('remove');
+  assert.deepEqual(view.chosen(), ['en', 'fr', 'fa']);
+  assert.match(view.byId('app-toast').textContent, /not removed/);
+});
+
+test('"All models" removes a used model only after naming the languages that lose it', async () => {
+  const view = await open();
+  await view.click('remove', PARAKEET);
+  const text = await view.answer('remove');
+  assert.match(text, /The Parakeet v3 model and its CPU runtime files are deleted from this device\./);
+  assert.match(text, /English and French can’t be transcribed until you download a model for them again\./);
+  assert.deepEqual(view.calls, [['remove', 'parakeet']]);
+  assert.deepEqual(view.chosen(), ['en', 'fr', 'fa']);
+});
+
+test('a Store build has no Qwen3-ASR and says that a removal of Parakeet deletes the model', async () => {
+  const view = await open({ store: true, parakeet: { ...PARAKEET_READY, bundledRuntime: true } });
+  view.showAll();
+  assert.ok(!view.byId('languages-all-list').children.some((card) => card.dataset.modelId === SMALL));
+  await view.click('remove', PARAKEET);
+  assert.match(await view.answer('cancel'), /The downloaded Parakeet v3 model is deleted from this device\./);
+});
+
+test('a Mac has no choice between processor and NVIDIA card', async () => {
+  const view = await open({ parakeet: { ...PARAKEET_READY, device: 'metal', adapterId: 'mlx', availableAdapters: [{ adapterId: 'mlx', device: 'metal' }] } });
+  view.showLine('en');
+  assert.equal(view.line('en').querySelectorAll('select').length, 0);
+  assert.match(view.line('en').textContent, /Runs on: Apple Silicon GPU \(Metal\)/);
+});
+
+test('a missing model says "Download needed", and its download is asked with size and source', async () => {
+  const view = await open({ tiny: [] });
+  view.showLine('fa');
+  assert.match(view.line('fa').textContent, /Download needed/);
+  await view.press('fa', 'download');
+  assert.deepEqual(view.calls, []);
+  const question = await view.answer('yes');
+  assert.match(question, /Download TinyASR Persian to this device\?/);
+  assert.match(question, /38 MB[\s\S]*huggingface\.co/);
+  assert.deepEqual(view.calls, [['setup', 'tinyasr-fa']]);
+});
+
+test('a download without space shows the numbers, and "Skip for now" puts the card back', async () => {
+  const view = await open({
+    tiny: [],
+    electronAPI: { setupTranscriptionEngine: async () => ({ ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'x', requiredBytes: 46000000, availableBytes: 8000000 }) },
+  });
+  await view.press('fa', 'download');
+  await view.answer('yes');
+  assert.match(view.line('fa').textContent, /Not enough free space on this device\. 46 MB needed · 8 MB free\./);
+  assert.deepEqual(view.actions('fa'), ['Make usual', 'Try again', 'Skip for now', 'Remove']);
+  assert.match(view.byId('languages-announcer').textContent, /TinyASR Persian: Not enough space\./);
+  await view.press('fa', 'skip');
+  assert.deepEqual(view.actions('fa'), ['Make usual', 'Download', 'Remove']);
+});
+
+test('adding a language: the search finds it, a weak one says so, and its line opens', async () => {
+  const view = await open({ languages: ['en'] });
+  view.byId('languages-add').click();
+  await view.settled();
+  const search = view.dialog().querySelectorAll('input').find((input) => input.type === 'search');
+  search.value = 'farsi';
+  search.fire('input');
+  const radios = () => view.dialog().querySelectorAll('input').filter((input) => input.type === 'radio');
+  assert.deepEqual(radios().map((input) => input.value), ['fa']);
+  assert.match(view.dialog().textContent, /Model: TinyASR Persian/);
+  search.value = 'hebrew';
+  search.fire('input');
+  assert.match(view.dialog().textContent, /Expect more mistakes in this language\./);
+  search.value = 'farsi';
+  search.fire('input');
+  await view.answer('add');
+  assert.deepEqual(view.chosen(), ['en', 'fa']);
+  assert.equal(view.line('fa').querySelector('button').getAttribute('aria-expanded'), 'true');
+  assert.equal(view.document.activeElement.dataset.focusKey, 'line:fa');
+});
+
+test('the vocabulary of Qwen3-ASR is typed in the details of its model and saved', async () => {
+  const view = await open({ languages: ['zh'] });
+  view.showLine('zh');
+  const input = view.line('zh').querySelectorAll('textarea')[0];
+  input.value = 'HbA1c';
+  input.fire('input');
+  assert.equal(view.page.loadSettings().qwen3Asr.contextTerms, 'HbA1c');
+  assert.equal(view.line('zh').querySelectorAll('textarea')[0], input, 'the field is not drawn again while typing');
+});

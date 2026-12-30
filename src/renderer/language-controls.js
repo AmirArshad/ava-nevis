@@ -177,11 +177,6 @@ function syncLanguageSettings() {
   if (typeof summaryLibrary === 'function' && summaryLibrary()) renderSummaryModelLibrary(summaryLibrary());
   const output = document.getElementById('settings-summary-language');
   if (output) fillSummaryLanguages(output, settings, null, null, settings.summaryLanguage);
-  const summary = document.getElementById('settings-picked-languages');
-  if (summary) {
-    const { getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
-    summary.textContent = window.languageChoiceHelpers.getChosenLanguages(settings, getLanguageContext()).map(label).join(', ') || 'No languages picked.';
-  }
 }
 
 function renderRecordingPicker(host, initial, onChange, wizard) {
@@ -254,28 +249,7 @@ function renderRecordingPicker(host, initial, onChange, wizard) {
 }
 
 function setupLanguageSettings() {
-  const toggle = document.getElementById('settings-languages-toggle');
-  const host = document.getElementById('settings-language-picker');
-  if (!toggle || !host) return;
-  const { PARAKEET_SUPPORTED_LANGUAGES, getTranscriptionLanguageLabel } = window.transcriptionEngineHelpers;
-  const { sortLanguages } = window.languageModelHelpers;
-  const names = sortLanguages(PARAKEET_SUPPORTED_LANGUAGES).map(getTranscriptionLanguageLabel);
-  document.getElementById('parakeet-language-names').textContent = new Intl.ListFormat('en').format(names);
   syncLanguageSettings();
-  const setOpen = open => {
-    host.hidden = !open;
-    document.getElementById('settings-languages-closed').hidden = open;
-    toggle.setAttribute('aria-expanded', String(open));
-    if (open) {
-      renderRecordingPicker(host, window.languageChoiceHelpers.getChosenLanguages(loadSettings(), getLanguageContext()), saveRecordingLanguages, false);
-      host.querySelector('input').focus();
-    } else toggle.focus();
-  };
-  toggle.onclick = () => setOpen(true);
-  document.getElementById('settings-languages-done').onclick = () => setOpen(false);
-  host.addEventListener('keydown', event => {
-    if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); }
-  });
   const summaryLanguage = document.getElementById('settings-summary-language');
   if (summaryLanguage) summaryLanguage.onchange = event => saveSettings({ summaryLanguage: event.target.value });
 }

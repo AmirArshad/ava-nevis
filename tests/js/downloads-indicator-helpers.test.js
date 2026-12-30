@@ -809,6 +809,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
     },
   };
 
+  context.setupLanguagePage = () => {};
   vm.createContext(context);
   vm.runInContext([
     extractBalanced('function handleParakeetSetupProgress('),
@@ -1301,6 +1302,7 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
   const callOrder = [];
   const cancelCalls = [];
   let onboardingFullRenderCalls = 0;
+  let pageRenders = 0;
 
   const context = {
     ...downloadsHelpers,
@@ -1369,9 +1371,15 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
     },
     openSettingsAtAiAddons() {},
     openSettingsAtDiarizationAddon() {},
-    setSettingsTranscriptionTab(tab) {
-      callOrder.push(`setSettingsTranscriptionTab:${tab}`);
+    showEngineOnLanguagePage(engine, modelId) {
+      callOrder.push(`showEngineOnLanguagePage:${engine}:${modelId}`);
     },
+    renderLanguagePage() {
+      pageRenders += 1;
+    },
+    ENGINE_PARAKEET: 'parakeet',
+    ENGINE_QWEN3_ASR: 'qwen3-asr',
+    ENGINE_TINYASR: 'tinyasr',
     transcriptionEnginePreferences: { activeEngine: 'parakeet', transcriptionLanguage: 'auto' },
     getPreferredScrollBehavior: () => {
       callOrder.push('scrollIntoView');
@@ -1419,11 +1427,7 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
 
   vm.createContext(context);
   vm.runInContext([
-    extractBalanced('function getQwen3AsrSettingsView() {'),
-    extractBalanced('function getQwenModelActionsSignature('),
-    extractBalanced('function updateQwen3AsrModelProgressInPlace('),
     extractBalanced('function updateOnboardingQwenProgressInPlace() {'),
-    extractBalanced('function renderQwen3AsrSettings() {'),
     extractBalanced('function updateQwenDownloadsIndicator('),
     extractBalanced('function handleQwen3AsrSetupProgress('),
     extractBalanced('async function sendQwen3AsrSetupCancellation() {'),
@@ -1459,22 +1463,18 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
   assert.equal(listEl.children.length, 1);
   assert.equal(listEl.children[0].querySelector('.downloads-item-label').textContent, 'Qwen3-ASR 1.7B');
 
-  // L2: Clicking "View in Settings" selects Qwen tab BEFORE scrolling
+  // L2: Clicking "View in Settings" opens the model's place BEFORE scrolling
   const settingsBtn = listEl.children[0].querySelector('[data-download-action="settings"]');
   listEl.dispatch('click', { target: settingsBtn });
   assert.deepEqual(callOrder, [
     'activateTab:settings',
-    'setSettingsTranscriptionTab:qwen3-asr',
+    'showEngineOnLanguagePage:qwen3-asr:qwen3-asr-1.7b',
     'scrollIntoView',
   ]);
   assert.equal(transcriptionSection.scrollCalls.length, 1);
 
-  // M6: Initial structural render creates rows; subsequent downloading ticks update IN PLACE without replaceChildren
-  context.renderQwen3AsrSettings();
-  assert.equal(qwenModelList.replaceChildrenCount, 1);
-  const initialRow = qwenModelList.children.find((row) => row.dataset.modelId === 'qwen3-asr-1.7b');
-  assert.ok(initialRow);
-
+  // M6: every step of the download is drawn by the languages page, which moves only the bar.
+  const rendersBefore = pageRenders;
   context.handleQwen3AsrSetupProgress({
     engine: 'qwen3-asr',
     modelId: 'qwen3-asr-1.7b',
@@ -1484,11 +1484,8 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
     totalBytes: 1600 * 1024 * 1024,
     percent: 50,
   });
-  assert.equal(qwenModelList.replaceChildrenCount, 1, 'downloading tick must not call replaceChildren');
-  assert.equal(qwenModelList.children.find((row) => row.dataset.modelId === 'qwen3-asr-1.7b'), initialRow);
-  assert.equal(initialRow.querySelector('.progress-bar').style.width, '50%');
-  assert.equal(initialRow.querySelector('.progress-bar-container').getAttribute('aria-valuenow'), '50');
-  assert.match(initialRow.querySelector('.progress-text').textContent, /50%/);
+  assert.equal(pageRenders, rendersBefore + 1);
+  assert.equal(context.qwenSetupProgress.percent, 50);
   assert.equal(onboardingFullRenderCalls, 0, 'closed onboarding modal must not re-render on progress ticks');
 
   // M6: When onboarding is open on transcription step, progress updates in place without full renderOnboardingWizard()
@@ -1509,15 +1506,6 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
   assert.equal(onboardingQwenBar.style.width, '75%');
   assert.equal(onboardingQwenTrack.getAttribute('aria-valuenow'), '75');
   assert.equal(onboardingQwenText.textContent, 'Downloading 75%');
-
-  // M6: Structural phase transition (downloading -> verifying) triggers structural re-render
-  context.handleQwen3AsrSetupProgress({
-    engine: 'qwen3-asr',
-    modelId: 'qwen3-asr-1.7b',
-    operationId: 'qwen-reloaded-77',
-    phase: 'verifying',
-  });
-  assert.equal(qwenModelList.replaceChildrenCount, 2, 'phase transition must re-render structurally');
 
   // M5: Cancel from popover passes { engine: 'qwen3-asr', operationId }
   const cancelBtn = listEl.children[0].querySelector('.downloads-item-actions > button:last-child');

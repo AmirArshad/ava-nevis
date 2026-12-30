@@ -65,73 +65,6 @@
   opacity: 0.58;
 }
 
-.transcription-engine-active-warning {
-  width: 100%;
-  padding: 8px 10px;
-  color: var(--amber);
-  background: var(--amber-soft);
-  border: 1px solid rgba(210, 168, 92, 0.28);
-  border-radius: var(--r-xs);
-}
-
-.transcription-engine-operation-error {
-  width: 100%;
-  color: var(--crimson);
-}
-
-.transcription-engine-download {
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.transcription-engine-evidence {
-  font-size: 11px;
-}
-
-.transcription-engine-evidence summary {
-  width: fit-content;
-  color: var(--text-tertiary);
-  cursor: pointer;
-}
-
-.transcription-engine-evidence p {
-  max-width: 75ch;
-  margin: 6px 0 0;
-  color: var(--text-tertiary);
-  line-height: 1.45;
-}
-
-.transcription-engine-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-}
-
-.transcription-engine-actions [hidden] {
-  display: none !important;
-}
-
-.transcription-engine-progress {
-  width: 100%;
-  margin: 0;
-}
-
-.transcription-engine-status[hidden],
-.transcription-engine-actions[hidden],
-.transcription-engine-progress[hidden],
-.transcription-engine-download[hidden],
-.transcription-engine-active-warning[hidden],
-.transcription-engine-operation-error[hidden] {
-  display: none !important;
-}
-
-.transcription-engine-progress .progress-bar-container {
-  margin: 0;
-}
-
-.transcription-engine-progress .progress-bar.is-indeterminate,
 .onboarding-progress .progress-bar.is-indeterminate {
   width: 28%;
   animation: transcription-progress-indeterminate 1.25s var(--ease-in-out) infinite;
@@ -140,10 +73,6 @@
 @keyframes transcription-progress-indeterminate {
   from { transform: translateX(-110%); }
   to { transform: translateX(390%); }
-}
-
-.transcription-engine-progress .progress-text {
-  margin: 7px 0 0;
 }
 
 .modal-inline-error {
@@ -560,7 +489,6 @@
     padding-left: 18px;
     padding-right: 18px;
   }
-
 }
 
 .progress-bar-container {
@@ -644,4 +572,3 @@
 @keyframes spin-centered {
   to { transform: translate(-50%, -50%) rotate(360deg); }
 }
-

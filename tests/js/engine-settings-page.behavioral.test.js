@@ -7,6 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { facts, part, runtimePart, source } = require('./download-facts-fixtures');
 const { loadRendererPage, plain } = require('./renderer-page-helpers');
+const { languagePage } = require('./language-page-fixture');
 
 const settled = async () => { for (let i = 0; i < 30; i += 1) await new Promise((resolve) => { setImmediate(resolve); }); };
 
@@ -39,40 +40,44 @@ function openEngineSettings({ answer = true, parakeet = { ok: true, status: 'rea
       validateTranscriptionEngine: record('validate', { ok: true, status: 'ready' }),
       removeTranscriptionEngine: record('remove', { ok: true }),
       cancelTranscriptionEngineSetup: record('cancel', { canceled: true }),
+      getSystemInfo: async () => ({}),
       getActiveDownloadsState: async () => ({ items: [] }),
       ...electronAPI,
     },
   });
   loaded.page.setupTranscriptionEngineSettings();
-  const clickQwen = (action, modelId) => {
-    const list = loaded.byId('qwen-model-list');
-    const button = list.querySelectorAll('button').find((node) => node.dataset.qwenAction === action && node.dataset.modelId === modelId);
-    assert.ok(button, `${action} ${modelId}`);
-    list.fire('click', { target: button });
-  };
+  loaded.page.loadTranscriptionPreferences();
+  const view = languagePage(loaded);
   const entries = () => Object.values(plain(loaded.run('downloadsIndicatorState.entries')));
-  return { ...loaded, calls, questions, clickQwen, entries };
+  return { ...loaded, ...view, calls, questions, entries };
 }
+
+const PARAKEET = 'parakeet-tdt-0.6b-v3';
+const SMALL = 'qwen3-asr-0.6b';
+const LARGE = 'qwen3-asr-1.7b';
 
 /* Engine buttons */
 
 test('each Parakeet button asks main for its own work', async () => {
-  const { page, byId, calls } = openEngineSettings();
+  const { page, click, answer, calls } = openEngineSettings();
   await page.refreshTranscriptionEngineStatus();
-  for (const [button, name, operation] of [
-    ['parakeet-setup-btn', 'setup', 'install'],
-    ['parakeet-repair-btn', 'setup', 'repair'],
-    ['parakeet-validate-btn', 'validate', undefined],
-    ['parakeet-remove-btn', 'remove', undefined],
+  for (const [action, name, operation, question] of [
+    ['repair', 'setup', 'repair', 'yes'],
+    ['check', 'validate', undefined, ''],
+    ['remove', 'remove', undefined, 'remove'],
   ]) {
     calls.length = 0;
-    byId(button).click();
-    await settled();
-    assert.equal(calls.length, 1, button);
-    assert.equal(calls[0][0], name, button);
-    assert.equal(calls[0][1].engine, 'parakeet', button);
-    assert.equal(calls[0][1].operation, operation, button);
+    await click(action, PARAKEET);
+    if (question) await answer(question);
+    assert.equal(calls.length, 1, action);
+    assert.deepEqual([calls[0][0], calls[0][1].engine, calls[0][1].operation], [name, 'parakeet', operation], action);
   }
+  const fresh = openEngineSettings({ parakeet: { ok: true, status: 'not-installed', device: 'cpu' } });
+  await fresh.page.refreshTranscriptionEngineStatus();
+  await fresh.click('download', PARAKEET);
+  assert.deepEqual(fresh.calls, [], 'the download is asked first');
+  await fresh.answer('yes');
+  assert.deepEqual([fresh.calls[0][0], fresh.calls[0][1].operation], ['setup', 'install']);
 });
 
 test('Repair of a ready Parakeet with a downloaded runtime says what it downloads, and only a yes starts it', async () => {
@@ -84,12 +89,12 @@ test('Repair of a ready Parakeet with a downloaded runtime says what it download
       sources: [source({ host: 'files.example.org', repository: null, revision: null })],
     })],
   });
-  const repair = async (parakeet, answer, options = {}) => {
-    const page = openEngineSettings({ parakeet, answer, ...options });
+  const repair = async (parakeet, yes, options = {}) => {
+    const page = openEngineSettings({ parakeet, ...options });
     await page.page.refreshTranscriptionEngineStatus();
     page.calls.length = 0;
-    page.byId('parakeet-repair-btn').click();
-    await settled();
+    await page.click('repair', PARAKEET);
+    if (page.dialog()) page.questions.push(await page.answer(yes ? 'yes' : 'cancel'));
     return page;
   };
   const refused = await repair({ ...ready, repairFacts }, false);
@@ -106,6 +111,7 @@ test('Repair of a ready Parakeet with a downloaded runtime says what it download
   assert.deepEqual(unknown.calls, []);
   for (const silent of [{ ...ready, repairFacts: null, bundledRuntime: true }, { ...ready, status: 'repair-required', downloadFacts: repairFacts }]) {
     const page = await repair(silent, false);
+    // A Repair that the card already described downloads nothing that was not said.
     assert.deepEqual([page.questions.length, page.calls.length], [0, 1], silent.status);
   }
 });
@@ -145,8 +151,7 @@ async function openRepair({ answers = [], parakeet = BUNDLED_READY }) {
     },
   });
   await loaded.page.refreshTranscriptionEngineStatus();
-  loaded.byId('parakeet-repair-btn').click();
-  await settled();
+  await loaded.click('repair', PARAKEET);
   return { ...loaded, attempts, cancelled, questions };
 }
 
@@ -187,14 +192,14 @@ test('a repair sends the download that its card showed', async () => {
 
 test('after a yes the page follows the second run, and both Cancel buttons stop that one', async () => {
   for (const where of ['Settings', 'the downloads list']) {
-    const { page, run, byId, attempts, cancelled, entries } = await openRepair({ answers: [true] });
+    const { page, run, click, attempts, cancelled, entries } = await openRepair({ answers: [true] });
     attempts[0].emit({ phase: 'checking-device' });
     assert.equal(run('parakeetSetupOperationId'), 'op-1');
     await attempts[0].ask(REPLACED);
     assert.equal(run('parakeetSetupProgress'), null);
     attempts[1].emit({ phase: 'downloading', downloadedBytes: 5, totalBytes: 10 });
     assert.deepEqual([run('parakeetSetupOperationId'), run('parakeetSetupProgress.downloadedBytes'), entries()[0].operationId], ['op-2', 5, 'op-2'], where);
-    if (where === 'Settings') byId('parakeet-cancel-btn').click();
+    if (where === 'Settings') await click('cancel', PARAKEET);
     else void page.cancelDownloadFromIndicator('parakeet');
     await settled();
     assert.deepEqual(cancelled, ['op-2'], where);
@@ -204,11 +209,10 @@ test('after a yes the page follows the second run, and both Cancel buttons stop 
 });
 
 test('Cancel before the second run has sent anything reaches it with its first event', async () => {
-  const { byId, attempts, cancelled } = await openRepair({ answers: [true] });
+  const { click, attempts, cancelled } = await openRepair({ answers: [true] });
   attempts[0].emit({ phase: 'checking-device' });
   await attempts[0].ask(REPLACED);
-  byId('parakeet-cancel-btn').click();
-  await settled();
+  await click('cancel', PARAKEET);
   assert.deepEqual(cancelled, []);
   attempts[1].emit({ phase: 'checking-device' });
   await settled();
@@ -217,24 +221,24 @@ test('Cancel before the second run has sent anything reaches it with its first e
 });
 
 test('a repair that was cancelled does not ask any more', async () => {
-  const { byId, run, attempts, questions } = await openRepair({ answers: [true] });
+  const { click, run, attempts, questions } = await openRepair({ answers: [true] });
   attempts[0].emit({ phase: 'checking-device' });
-  byId('parakeet-cancel-btn').click();
+  await click('cancel', PARAKEET);
   await attempts[0].ask(REPLACED);
   assert.deepEqual([questions, attempts.length, run('parakeetEngineOperationError')], [[], 1, '']);
 });
 
 test('events of another Parakeet run change neither the progress nor the run that Cancel stops', async () => {
   const setup = deferred();
-  const { page, run, byId, calls } = openEngineSettings({ electronAPI: { setupTranscriptionEngine: () => setup.promise } });
+  const { page, run, click, answer, calls } = openEngineSettings({ electronAPI: { setupTranscriptionEngine: () => setup.promise } });
   await page.refreshTranscriptionEngineStatus();
-  byId('parakeet-repair-btn').click();
-  await settled();
+  await page.refreshQwen3AsrEngineStatus();
+  await click('repair', PARAKEET);
+  await answer('yes');
   page.handleParakeetSetupProgress({ operationId: 'mine', operation: 'repair', phase: 'downloading', percent: 40 });
   page.handleParakeetSetupProgress({ operationId: 'other', operation: 'repair', phase: 'downloading', percent: 7 });
   assert.equal(run('parakeetSetupProgress.percent'), 40);
-  byId('parakeet-cancel-btn').click();
-  await settled();
+  await click('cancel', PARAKEET);
   assert.equal(calls.at(-1)[0], 'cancel');
   assert.equal(calls.at(-1)[1].operationId, 'mine');
   setup.resolve({ ok: false, code: 'PARAKEET_SETUP_CANCELLED' });
@@ -243,32 +247,37 @@ test('events of another Parakeet run change neither the progress nor the run tha
 
 test('another graphics card is saved and its status is read', async () => {
   const asked = [];
-  const { byId, run } = openEngineSettings({
-    electronAPI: { getTranscriptionEngineStatus: async (request) => { asked.push(plain(request)); return { ok: true, status: 'not-installed' }; } },
+  const card = {
+    ok: true, status: 'not-installed', adapterId: 'gpu-1', device: 'cuda',
+    availableAdapters: [{ adapterId: 'gpu-1', device: 'cuda' }, { adapterId: 'cpu-1', device: 'cpu' }],
+  };
+  const { page, byId, run, showAll } = openEngineSettings({
+    electronAPI: { getTranscriptionEngineStatus: async (request) => { asked.push(plain(request)); return card; } },
   });
-  const select = byId('parakeet-adapter-select');
-  select.value = 'gpu-2';
-  select.selectedOptions = [{ dataset: { device: 'cuda' } }];
+  await page.refreshTranscriptionEngineStatus();
+  showAll();
+  asked.length = 0;
+  const select = byId('languages-all-list').querySelectorAll('select')[0];
+  assert.deepEqual([select.value, select.children.map((option) => option.textContent)], ['gpu-1', ['NVIDIA GPU (CUDA)', 'CPU (int8)']]);
+  select.value = 'cpu-1';
   select.fire('change');
   await settled();
-  assert.deepEqual(asked, [{ engine: 'parakeet', adapterId: 'gpu-2', device: 'cuda' }]);
-  assert.equal(run('transcriptionEnginePreferences.parakeet.adapterId'), 'gpu-2');
+  assert.deepEqual(asked, [{ engine: 'parakeet', adapterId: 'cpu-1', device: 'cpu' }]);
+  assert.equal(run('transcriptionEnginePreferences.parakeet.adapterId'), 'cpu-1');
 });
 
 test('Qwen3-ASR: Remove asks first, Download sends the chosen model', async () => {
-  for (const answer of [false, true]) {
-    const { page, calls, questions, clickQwen } = openEngineSettings({ answer });
+  for (const yes of [false, true]) {
+    const { page, calls, click, answer } = openEngineSettings();
     await page.refreshQwen3AsrEngineStatus();
-    clickQwen('remove', 'qwen3-asr-0.6b');
-    await settled();
-    assert.equal(questions.length, 1);
-    assert.deepEqual(calls, answer ? [['remove', { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b' }]] : []);
+    await click('remove', SMALL);
+    await answer(yes ? 'remove' : 'cancel');
+    assert.deepEqual(calls, yes ? [['remove', { engine: 'qwen3-asr', modelId: SMALL }]] : []);
   }
-  const { page, calls, clickQwen } = openEngineSettings();
+  const { page, calls, click } = openEngineSettings();
   await page.refreshQwen3AsrEngineStatus();
-  clickQwen('download', 'qwen3-asr-1.7b');
-  await settled();
-  assert.deepEqual(calls, [['setup', { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' }]]);
+  await click('download', LARGE);
+  assert.deepEqual(calls, [['setup', { engine: 'qwen3-asr', modelId: LARGE }]]);
 });
 
 /* Qwen3-ASR status */
@@ -291,20 +300,24 @@ test('an old Qwen3-ASR status does not replace a newer one', async () => {
 
 test('a Qwen3-ASR status that could not be read offers a new check, and a good check clears the error', async () => {
   let broken = true;
-  const { page, clickQwen } = openEngineSettings({
-    electronAPI: { getTranscriptionEngineStatus: async () => { if (broken) throw new Error('no answer'); return QWEN_READY; } },
+  const { page, click, find, textOf } = openEngineSettings({
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => {
+        if (engine === 'qwen3-asr' && broken) throw new Error('no answer');
+        return engine === 'qwen3-asr' ? QWEN_READY : { ok: true, status: 'ready' };
+      },
+    },
   });
   await page.refreshQwen3AsrEngineStatus();
-  const failed = page.getQwen3AsrSettingsView().models;
-  for (const model of failed) assert.deepEqual(plain(model.actions).map(({ id, label }) => [id, label]), [['recheck', 'Re-check']], model.id);
-  assert.ok(failed.some((model) => /^AvaNevis could not check Qwen3-ASR\./.test(model.errorText) && model.errorDetails === 'no answer'));
-
+  for (const id of [SMALL, LARGE]) {
+    assert.ok(find('recheck', id), id);
+    assert.equal(find('download', id), undefined, id);
+    assert.match(textOf(id), /AvaNevis could not check Qwen3-ASR/, id);
+  }
   broken = false;
-  clickQwen('recheck', 'qwen3-asr-1.7b');
-  await settled();
-  const good = page.getQwen3AsrSettingsView().models;
-  assert.equal(good.some((model) => model.errorText), false);
-  assert.deepEqual(plain(good).map((model) => model.actions[0].id), ['use', 'download']);
+  await click('recheck', LARGE);
+  assert.ok(find('repair', SMALL) && find('download', LARGE));
+  assert.equal(find('recheck', SMALL), undefined);
 });
 
 test('a Qwen3-ASR download that runs when the page opens is one row, does not hold back the first status, and leaves when it ends', async () => {
@@ -337,18 +350,18 @@ test('removing a Qwen3-ASR model also removes its failed download from the list,
   assert.deepEqual(entries(), []);
 });
 
-test('Parakeet progress leaves the Qwen3-ASR buttons in place, so the keyboard stays on them', async () => {
-  const { page, run, byId } = openEngineSettings();
+test('progress of a download moves only its bar, so the keyboard stays on the other buttons', async () => {
+  const { page, run, byId, find } = openEngineSettings();
   await page.refreshQwen3AsrEngineStatus();
-  const first = () => byId('qwen-model-list').querySelectorAll('button')[0];
-  const before = first();
-  run("parakeetEngineSettingsBusy = true; parakeetEngineOperation = 'install'");
-  page.handleParakeetSetupProgress({ operationId: 'p', phase: 'downloading', downloadedBytes: 1, totalBytes: 10 });
-  assert.equal(first() === before, true);
-  // A real change is still drawn.
-  run('qwenEngineStatus = { ...qwenEngineStatus, models: [] }');
-  page.renderQwen3AsrSettings();
-  assert.equal(first() === before, false);
+  run("parakeetEngineSettingsBusy = true; parakeetEngineOperation = 'install'; parakeetSetupProgress = { phase: 'downloading', percent: 10 }");
+  const before = find('repair', SMALL);
+  const bar = () => byId('languages-all-list').querySelectorAll('div').find((node) => node.className === 'progress-bar');
+  const moved = bar();
+  run("parakeetSetupProgress = { phase: 'downloading', percent: 70 }");
+  page.renderLanguagePage();
+  assert.equal(find('repair', SMALL), before);
+  assert.equal(bar(), moved);
+  assert.equal(moved.style.width, '70%');
 });
 
 /* Status reads that overlap */

@@ -161,7 +161,7 @@
       state,
       mark: MARKS[state],
       text: describeText(state, model.engine === models().ENGINE_TINYASR ? 'TinyASR' : name, model, setup, percent),
-      details: state === 'failed' || state === 'no-space' || state === 'unavailable' ? details : '',
+      details: ['failed', 'no-space', 'unavailable'].includes(state) ? details : '',
       note: model.note || '',
       sizeBytes,
       sizeText: downloadFacts().formatDownloadSize(sizeBytes) || '',

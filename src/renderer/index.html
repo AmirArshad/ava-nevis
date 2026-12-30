@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="styles/16-onboarding.css" />
     <link rel="stylesheet" href="styles/17-recording-view.css" />
     <link rel="stylesheet" href="styles/18-recording-rows.css" />
+    <link rel="stylesheet" href="styles/19-languages.css" />
     <script src="recording-state-helpers.js" defer></script>
     <script src="source-loss-helpers.js" defer></script>
     <script src="transcription-activity-helpers.js" defer></script>
@@ -65,6 +66,7 @@
     <script src="keyboard-shortcut-helpers.js" defer></script>
     <script src="language-model-helpers.js" defer></script>
     <script src="language-choice-helpers.js" defer></script>
+    <script src="language-page-helpers.js" defer></script>
     <script src="transcription-engine-helpers.js" defer></script>
     <script src="transcription-retry-helpers.js" defer></script>
     <script src="retranscribe-helpers.js" defer></script>
@@ -139,6 +141,7 @@
     <script src="onboarding-wizard.js" defer></script>
     <script src="language-controls.js" defer></script>
     <script src="language-model-setup.js" defer></script>
+    <script src="language-page.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -1862,106 +1865,15 @@
               </nav>
 
               <div class="settings-content">
-                <!-- Transcription: Parakeet v3 and Qwen3-ASR local engine management -->
+                <!-- Transcription: the chosen languages and the models that take them (language-page.js) -->
                 <div class="settings-group" id="transcription-settings" tabindex="-1">
-                  <div class="setting-header">
-                    <h3>Transcription</h3>
-                    <span class="setting-badge enabled" id="transcription-active-engine-badge">Using Parakeet v3</span>
-                  </div>
-                  <p class="setting-description" id="transcription-section-description">
-                    For new recordings and imported audio.
-                  </p>
-
-                  <div class="transcription-engine-switcher" role="tablist" aria-label="Transcription engines">
-                    <button type="button" role="tab" id="settings-parakeet-tab"
-                            aria-controls="parakeet-engine-card" aria-selected="true" tabindex="0">
-                      Parakeet v3
-                    </button>
-                    <button type="button" role="tab" id="settings-qwen-tab"
-                            aria-controls="qwen-engine-card" aria-selected="false" tabindex="-1">
-                      Qwen3-ASR
-                    </button>
-                  </div>
-
-                  <div class="transcription-engine-settings">
-                    <div class="transcription-engine-card is-active" id="parakeet-engine-card"
-                         role="tabpanel" aria-labelledby="settings-parakeet-tab">
-                      <div class="transcription-panel-head">
-                        <p class="setting-description" id="parakeet-engine-description">
-                          25 European languages, detected automatically. Runs on this device.
-                        </p>
-                        <span class="setting-badge" id="parakeet-status-badge">Checking…</span>
-                      </div>
-                      <dl class="transcription-engine-facts" id="parakeet-engine-row">
-                        <div class="transcription-engine-fact">
-                          <dt>Model</dt>
-                          <dd>Parakeet v3</dd>
-                        </div>
-                        <div class="transcription-engine-fact">
-                          <dt>Runs on</dt>
-                          <dd id="parakeet-runs-on">Checking…</dd>
-                        </div>
-                        <div class="transcription-engine-fact">
-                          <dt>Storage used</dt>
-                          <dd id="parakeet-storage-used">Checking…</dd>
-                        </div>
-                      </dl>
-                      <div class="ai-addon-field" id="parakeet-adapter-row" hidden>
-                        <label for="parakeet-adapter-select">Run Parakeet v3 on</label>
-                        <select id="parakeet-adapter-select" class="device-select" aria-label="Parakeet v3 runtime mode" aria-describedby="parakeet-adapter-hint"></select>
-                        <p class="setting-description" id="parakeet-adapter-hint" hidden></p>
-                      </div>
-                      <p class="transcription-engine-status" id="parakeet-status-text" role="status" aria-live="polite">Checking Parakeet v3…</p>
-                      <p class="transcription-engine-active-warning" id="parakeet-active-warning" role="status" hidden>
-                        New recordings can't be transcribed until Parakeet v3 is ready. Saved recordings stay in Library.
-                      </p>
-                      <p class="transcription-engine-operation-error" id="parakeet-operation-error" role="alert" hidden></p>
-                      <div class="transcription-engine-progress" id="parakeet-progress" hidden>
-                        <div class="progress-bar-container" id="parakeet-progress-track" role="progressbar" aria-label="Parakeet v3 setup progress" aria-valuemin="0" aria-valuemax="100">
-                          <div class="progress-bar" id="parakeet-progress-bar"></div>
-                        </div>
-                        <p class="progress-text" id="parakeet-progress-text">Starting…</p>
-                      </div>
-                      <p class="transcription-engine-download" id="parakeet-download-size" hidden></p>
-                      <p class="transcription-engine-legacy-notice setting-description" id="parakeet-legacy-v2-notice" role="status" hidden></p>
-                      <p class="transcription-engine-clarity setting-description" id="parakeet-setup-clarity" hidden></p>
-                      <div id="parakeet-gpu-guidance" class="inline-gpu-guidance" hidden></div>
-                      <div class="transcription-engine-actions">
-                        <button type="button" id="parakeet-use-btn" class="btn btn-primary btn-small" hidden>Use Parakeet v3</button>
-                        <button type="button" id="parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Download model</button>
-                        <button type="button" id="parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
-                        <button type="button" id="parakeet-recheck-btn" class="btn btn-secondary btn-small" hidden>Re-check</button>
-                        <button type="button" id="parakeet-validate-btn" class="btn btn-secondary btn-small" hidden>Check setup</button>
-                        <button type="button" id="parakeet-repair-btn" class="btn btn-secondary btn-small" hidden>Repair</button>
-                        <button type="button" id="parakeet-remove-btn" class="btn btn-danger btn-small" hidden>Remove</button>
-                      </div>
-                      <details class="transcription-engine-evidence">
-                        <summary>About Parakeet v3</summary>
-                        <p>Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU on Windows and Linux, and on Apple Silicon Macs. Languages: <span id="parakeet-language-names"></span>. Existing transcripts in other languages stay readable, searchable and exportable.</p>
-                      </details>
+                  <div id="languages-page">
+                    <div class="setting-header">
+                      <h3>Languages</h3>
+                      <button type="button" class="btn btn-primary btn-small" id="languages-add">Add language</button>
                     </div>
-
-                    <div class="transcription-engine-card" id="qwen-engine-card"
-                         role="tabpanel" aria-labelledby="settings-qwen-tab" hidden>
-                      <p class="setting-description" id="qwen-engine-description">
-                        30 languages, including Persian, Arabic, Chinese and Japanese. Runs on this device.
-                      </p>
-                      <p class="transcription-engine-operation-error" id="qwen-engine-unsupported" role="status" hidden></p>
-                      <div id="qwen-model-list" class="transcription-model-list"></div>
-                    </div>
-                  </div>
-
-                  <div class="transcription-shared-defaults">
-                    <h4>Your languages</h4>
-                    <p class="setting-description">Shown first in every language list. Pick one to start Record with it, or several to start with Auto-detect.</p>
-                    <div class="language-status" id="settings-languages-closed"><span class="setting-description" id="settings-picked-languages"></span><button type="button" class="btn btn-secondary btn-small" id="settings-languages-toggle" aria-expanded="false" aria-controls="settings-language-picker">Choose languages</button></div>
-                    <div id="settings-language-picker" class="language-picker" hidden>
-                      <div class="language-chips"></div>
-                      <div class="language-search"><input type="search" aria-label="Search your languages" placeholder="Search languages…" /><button type="button" class="btn btn-small language-clear" hidden>Clear search</button></div>
-                      <div class="language-list" role="group" aria-label="Languages you record in"></div>
-                      <p class="setting-description language-empty" role="status"></p>
-                      <div class="language-status setting-description"><span class="language-count" role="status"></span><button type="button" class="btn btn-secondary btn-small" id="settings-languages-done">Done</button></div>
-                    </div>
+                    <p class="setting-description" id="languages-sentence"></p>
+                    <div id="languages-lines"></div>
                     <div class="ai-addon-field">
                       <label for="settings-default-language">Recording language</label>
                       <select id="settings-default-language" class="device-select" aria-describedby="settings-default-language-hint">
@@ -1969,27 +1881,12 @@
                       </select>
                       <p class="setting-description" id="settings-default-language-hint">New recordings start with this choice. Parakeet v3 detects the language automatically.</p>
                     </div>
-
-                    <details id="qwen-vocabulary-field" hidden>
-                      <summary>Custom vocabulary (optional)</summary>
-                      <label class="sr-only" for="qwen-custom-vocabulary">Custom vocabulary</label>
-                      <textarea id="qwen-custom-vocabulary"
-                                class="transcription-vocabulary"
-                                rows="3"
-                                maxlength="1000"
-                                dir="auto"
-                                spellcheck="false"
-                                autocomplete="off"
-                                aria-describedby="qwen-vocabulary-hint qwen-vocabulary-count"
-                                placeholder="metformin, HbA1c, فشار خون"></textarea>
-                      <div class="transcription-vocabulary-footer">
-                        <p id="qwen-vocabulary-hint" class="setting-description">
-                          Separate names or technical terms with commas or new lines. Saved only on this device.
-                        </p>
-                        <span id="qwen-vocabulary-count" class="transcription-vocabulary-count" dir="ltr">0 / 1000</span>
-                      </div>
+                    <details id="languages-all" class="language-all">
+                      <summary>All models</summary>
+                      <div id="languages-all-list"></div>
                     </details>
                   </div>
+                  <p class="sr-only" id="languages-announcer" role="status"></p>
                 </div>
 
                 <!-- Recording & Export Defaults -->

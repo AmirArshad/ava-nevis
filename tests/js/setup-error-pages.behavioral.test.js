@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 
 const { sanitizeUpdaterError } = require('../../src/main/updater-service');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
+const { languagePage } = require('./language-page-fixture');
 
 const PATH = '/home/some.user/.config/avanevis';
 const NOT_INSTALLED = { ok: true, status: 'not-installed', supported: true, installed: false, device: 'cpu', adapterId: 'cpu-1' };
@@ -26,35 +27,47 @@ function readErrors(root) {
   return { shown: read(root), details };
 }
 
+const PARAKEET = 'parakeet-tdt-0.6b-v3';
+
 function openEngines(electronAPI = {}) {
   const loaded = loadRendererPage({
     globals: { confirm: () => true },
     electronAPI: {
       getTranscriptionEngineStatus: async (request) => (request?.engine === 'qwen3-asr' ? QWEN : READY),
       getActiveDownloadsState: async () => ({ items: [] }),
+      getSystemInfo: async () => ({}),
       ...electronAPI,
     },
   });
+  loaded.page.loadTranscriptionPreferences();
   // On the real page the sentence stands in a card. Details go under it, into the same card.
   const cards = {};
-  for (const id of ['parakeet-operation-error', 'onboarding-parakeet-error', 'onboarding-qwen-error']) {
+  for (const id of ['onboarding-parakeet-error', 'onboarding-qwen-error']) {
     cards[id] = loaded.document.createElement('div');
     cards[id].append(loaded.byId(id));
   }
-  return { ...loaded, card: (id) => readErrors(cards[id]), downloads: () => readErrors(loaded.byId('downloads-popover-list')) };
+  const view = languagePage(loaded);
+  const modelCard = (modelId) => {
+    view.showAll();
+    return readErrors(loaded.byId('languages-all-list').children.find((card) => card.dataset.modelId === modelId));
+  };
+  return { ...loaded, ...view, modelCard, card: (id) => readErrors(cards[id]), downloads: () => readErrors(loaded.byId('downloads-popover-list')), toast: () => readErrors(loaded.byId('app-toast')) };
 }
 
 test('a failed Parakeet set-up is said in plain words in Settings and in Downloads, with the text of main in Details', async () => {
   const raw = `EACCES: permission denied, open '${PATH}/parakeet/model.safetensors'`;
-  const { page, card, downloads } = openEngines({
+  const { page, click, answer, modelCard, downloads } = openEngines({
     getTranscriptionEngineStatus: async (request) => (request?.engine === 'qwen3-asr' ? QWEN : NOT_INSTALLED),
     setupTranscriptionEngine: async () => ({ ok: false, code: 'PARAKEET_ARTIFACT_INVALID', message: raw }),
   });
-  await page.setupParakeetEngine('install', { skipConfirm: true });
-  await settle();
+  await page.refreshTranscriptionEngineStatus();
+  await click('download', PARAKEET);
+  await answer('yes');
   const sentence = 'Parakeet v3 was not set up. A file that is needed could not be opened or saved. Close other programs that may use it, then try again.';
   const kept = "EACCES: permission denied, open '~/.config/avanevis/parakeet/model.safetensors'";
-  assert.deepEqual(card('parakeet-operation-error'), { shown: sentence, details: [kept] });
+  const shown = modelCard(PARAKEET);
+  assert.ok(shown.shown.includes(sentence), shown.shown);
+  assert.deepEqual(shown.details, [kept]);
 
   // Main sends the same failure as an event, from which Downloads has its row.
   page.handleParakeetSetupProgress({ engine: 'parakeet', operationId: 'op-1', operation: 'install', phase: 'error', message: raw });
@@ -68,42 +81,43 @@ test('a failed Check setup and a failed removal of Parakeet say so, and a cancel
     validate: { ok: false, code: 'PARAKEET_OUT_OF_MEMORY', message: 'CUDA out of memory. Tried to allocate 2 GiB.' },
     remove: { ok: false, code: 'PARAKEET_SETUP_BUSY', message: 'Wait for active transcription or setup work to finish before removing Parakeet.' },
   };
-  const { page, card } = openEngines({
+  const { page, click, answer, find, toast, byId } = openEngines({
     validateTranscriptionEngine: async () => outcomes.validate,
     removeTranscriptionEngine: async () => outcomes.remove,
   });
   await page.refreshTranscriptionEngineStatus();
-  await page.validateParakeetEngine();
-  assert.deepEqual(card('parakeet-operation-error'), {
-    shown: 'The check of Parakeet v3 did not succeed. This device ran out of memory. Close other programs, then try again.',
-    details: ['CUDA out of memory. Tried to allocate 2 GiB.'],
-  });
-  await page.removeParakeetEngine();
-  assert.match(card('parakeet-operation-error').shown, /^Parakeet v3 was not removed\. It is in use or being set up\./);
+  await click('check', PARAKEET);
+  assert.match(toast().shown, /The check of Parakeet v3 did not succeed\. This device ran out of memory\. Close other programs, then try again\./);
+  assert.deepEqual(toast().details, ['CUDA out of memory. Tried to allocate 2 GiB.']);
+  assert.ok(find('repair', PARAKEET), 'the card is as before');
+  await click('remove', PARAKEET);
+  await answer('remove');
+  assert.match(toast().shown, /Parakeet v3 was not removed\. It is in use or being set up\./);
+  assert.ok(find('remove', PARAKEET), 'it is still there');
 
   outcomes.validate = { ok: false, code: 'PARAKEET_SETUP_CANCELLED', message: 'Parakeet setup was cancelled.' };
-  await page.validateParakeetEngine();
-  assert.deepEqual(card('parakeet-operation-error'), { shown: '', details: [] });
+  byId('app-toast').replaceChildren();
+  await click('check', PARAKEET);
+  assert.equal(toast().shown, '');
 });
 
-test('a failed Qwen3-ASR repair and removal are said in the row of the model', async () => {
+test('a failed Qwen3-ASR repair and removal are said in the card of the model and in a message', async () => {
   const lines = 'Traceback (most recent call last):\n  File "/home/some.user/x.py", line 3\nRuntimeError: bad magic';
-  const { page, byId, downloads } = openEngines({
+  const { page, click, answer, modelCard, downloads, toast } = openEngines({
     setupTranscriptionEngine: async () => { throw new Error(`Error invoking remote method 'setup-transcription-engine': Error: ${lines}`); },
     removeTranscriptionEngine: async () => ({ ok: false, code: 'QWEN3_ASR_REMOVE_REFUSED', message: `Refused to remove ${PATH}/qwen` }),
   });
   await page.refreshQwen3AsrEngineStatus();
-  await page.setupQwen3AsrModel('qwen3-asr-0.6b', { repair: true });
-  await settle();
-  for (const place of [readErrors(byId('qwen-model-list')), downloads()]) {
+  await click('repair', 'qwen3-asr-0.6b');
+  for (const place of [modelCard('qwen3-asr-0.6b'), downloads()]) {
     assert.match(place.shown, /Qwen3-ASR was not repaired\. Try again\. If it still fails, restart AvaNevis\./);
     assert.doesNotMatch(place.shown, /Traceback|remote method|some\.user|RuntimeError/);
     assert.deepEqual(place.details, [lines.replace('/home/some.user', '~')]);
   }
-  await page.removeQwen3AsrModel('qwen3-asr-0.6b');
-  const row = readErrors(byId('qwen-model-list'));
-  assert.match(row.shown, /Qwen3-ASR was not removed\. Close other programs that may use its files, then try again\./);
-  assert.deepEqual(row.details, ['Refused to remove ~/.config/avanevis/qwen']);
+  await click('remove', 'qwen3-asr-0.6b');
+  await answer('remove');
+  assert.match(toast().shown, /Qwen3-ASR was not removed\. Close other programs that may use its files, then try again\./);
+  assert.deepEqual(toast().details, ['Refused to remove ~/.config/avanevis/qwen']);
 });
 
 test('the first-run setup shows a failed engine set-up the same way, and Details stay open while the page redraws', async () => {
