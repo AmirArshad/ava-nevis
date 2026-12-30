@@ -227,14 +227,6 @@ header.legacy-header { display: none; }
   background: var(--amber);
 }
 
-#mic-preflight-status[data-fallback="true"] {
-  color: var(--amber);
-}
-
-#mic-preflight-status[data-fallback="true"] .mic-preflight-meter-fill {
-  background: var(--amber);
-}
-
 #mic-preflight-status[data-state="error"] {
   color: var(--crimson);
 }
