@@ -15,6 +15,8 @@ const IMPORT_SETUP_GUIDANCE = Object.freeze({
 function getImportSetupGuidance(engineStatus) {
   const status = engineStatus.status === 'corrupt' ? 'repair-required' : engineStatus.status;
   if (Object.prototype.hasOwnProperty.call(IMPORT_SETUP_GUIDANCE, status)) return IMPORT_SETUP_GUIDANCE[status](engineStatus);
+  const { getChosenNvidiaVersion, NVIDIA_NOT_READY_MESSAGE } = window.transcriptionEngineHelpers;
+  if (engineStatus.engine === ENGINE_PARAKEET && getChosenNvidiaVersion(transcriptionEnginePreferences)) return NVIDIA_NOT_READY_MESSAGE;
   return engineStatus.readyEngineLabel
     ? `${engineStatus.engineLabel} isn’t set up. Close this window to set it up or switch to ${engineStatus.readyEngineLabel} in Settings > Transcription, then import again.`
     : 'Set up transcription in Settings > Transcription first. Close this window to set it up, then import again.';

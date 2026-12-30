@@ -112,6 +112,28 @@ test('the import dialog says what is missing before an import can start', async 
   assert.equal(fallback.part('submit').disabled, false, 'without a chosen model the smaller one counts');
 });
 
+test('with NVIDIA chosen and not set up, the import dialog says what main says', async () => {
+  const said = 'Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there.';
+  const guidance = async (parakeet, status, { engine = 'parakeet', ...values } = {}) => {
+    const { part } = await open({ engine, status, values: {
+      transcriptionEnginePreferences: { activeEngine: engine, transcriptionLanguage: 'auto', qwen3Asr: { modelId: SMALL }, ...(parakeet ? { parakeet } : {}) }, ...values,
+    } });
+    return [part('guidance').textContent, part('submit').disabled];
+  };
+  const missing = { status: 'not-installed', device: 'cuda' };
+  for (const parakeet of [{ device: 'cuda' }, { adapterId: 'parakeet-onnx-win-cuda-v1' }]) {
+    assert.deepEqual(await guidance(parakeet, missing), [said, true]);
+    assert.deepEqual(await guidance(parakeet, missing, { qwenEngineStatus: { models: [{ id: LARGE, ready: true }] } }), [said, true], 'also while another engine is ready');
+    // These say more than the general sentence, so they stay.
+    assert.match((await guidance(parakeet, { ...missing, status: 'repair-required' }))[0], /^Parakeet v3 needs repair\./);
+    assert.match((await guidance(parakeet, { status: 'unknown' }))[0], /^Couldn’t check Parakeet v3\./);
+    assert.deepEqual(await guidance(parakeet, null), ['Checking transcription setup…', true]);
+    assert.deepEqual(await guidance(parakeet, { status: 'ready', device: 'cuda' }), ['', false]);
+  }
+  for (const parakeet of [null, { device: 'cpu', adapterId: 'parakeet-onnx-win-cpu-v1' }]) assert.deepEqual(await guidance(parakeet, missing), [MISSING, true]);
+  assert.deepEqual(await guidance({ device: 'cuda' }, {}, { engine: 'qwen3-asr' }), [MISSING, true], 'another engine is chosen');
+});
+
 test('the import dialog asks for the state of the active engine, also straight after a start', async () => {
   const asks = async (engine, answer, values) => {
     const asked = [];

@@ -19,6 +19,7 @@ const {
   validateStoredRequest,
 } = require('../transcription-engine-resolver');
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
+const { NVIDIA_NOT_READY_MESSAGE } = require('../../renderer/transcription-engine-helpers');
 const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');
 const { writeTranscriptNote } = require('../transcript-note');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
@@ -158,7 +159,7 @@ function createRequestResolution(context) {
     if (status.status !== 'ready') {
       // A request for the graphics card never moves to the processor: the person chooses that.
       const message = (status.device || request.device) === 'cuda'
-        ? 'Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there.'
+        ? NVIDIA_NOT_READY_MESSAGE
         : 'Set up Parakeet v3 in Settings > Transcription first.';
       throw createSetupRefusal(message, setupCode);
     }

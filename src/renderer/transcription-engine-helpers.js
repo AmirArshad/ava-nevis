@@ -33,6 +33,8 @@
     // must match PARAKEET_SUPPORTED_LANGUAGES in
     // src/main/transcription-engine-catalog.js (tests/js pins them together).
     const AUTO_DETECT_LANGUAGE = 'auto';
+    // Main refuses with this sentence too: a request for the graphics card never moves to the processor.
+    const NVIDIA_NOT_READY_MESSAGE = 'Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there.';
     const PARAKEET_LANGUAGE_NAMES = Object.freeze({
       bg: 'Bulgarian',
       hr: 'Croatian',
@@ -1266,6 +1268,7 @@
 
     return {
       ENGINE_PARAKEET,
+      NVIDIA_NOT_READY_MESSAGE,
       ENGINE_QWEN3_ASR,
       ENGINE_NAMES,
       AUTO_DETECT_LANGUAGE,
