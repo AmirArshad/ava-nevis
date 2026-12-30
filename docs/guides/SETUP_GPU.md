@@ -26,6 +26,8 @@ After updating from v0.5.0 to v0.5.1, Parakeet needs **Repair** once on Windows 
 
 After updating a direct version to v0.5.5, Parakeet on an NVIDIA card, Qwen3-ASR, and Summaries & Chat each need **Repair** once if you had set them up, because their runtimes are newer. Your models, recordings, transcripts and summaries are kept. Parakeet on the CPU or on Apple Silicon needs nothing, because its runtime comes with the app. The Microsoft Store version brings all its runtimes with the app.
 
+Updating from v0.5.5 to v0.5.6 needs no Repair. From v0.5.6 the window **Update your models** opens after an update when a part needs a Repair, and one button repairs all of them.
+
 In **Settings → Transcription**, use **Repair** if the installed Parakeet setup is damaged, or **Remove** to reclaim its downloaded files. If a GPU job fails, open the recording on Home or in Library to check the error. An explicit GPU request fails closed. To use CPU on Windows or Linux, select the CPU adapter for new work and use its model setup if prompted.
 
 On Apple Silicon, Parakeet uses Metal, Speakrs uses CoreML, and Summaries & Chat uses the Metal build of `llama.cpp`. Get each model through the feature's setup.

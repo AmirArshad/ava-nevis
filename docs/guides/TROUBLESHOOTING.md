@@ -266,7 +266,7 @@ This is expected on Windows and Linux, on CPU or GPU, because v0.5.1 uses a newe
 
 ### Local AI features need repair after updating to v0.5.5
 
-This is expected in the direct versions for Parakeet on an NVIDIA card, for Qwen3-ASR, and for Summaries & Chat. Select **Repair** once for each one you use, in **Settings**. Parakeet on the CPU or on Apple Silicon needs nothing, because its runtime comes with the app. Models, recordings and existing results are kept. See [GPU setup](SETUP_GPU.md#repair-or-switch-adapters).
+This is expected in the direct versions for Parakeet on an NVIDIA card, for Qwen3-ASR, and for Summaries & Chat. Select **Repair** once for each one you use, in **Settings**, or from v0.5.6 all of them together in the window **Update your models**. Parakeet on the CPU or on Apple Silicon needs nothing, because its runtime comes with the app. Models, recordings and existing results are kept. See [GPU setup](SETUP_GPU.md#repair-or-switch-adapters).
 
 ### Model download fails
 
@@ -297,11 +297,7 @@ Open **Settings → Transcription** and check the error. Confirm you have the av
 
 **Cause:** On x64 processors without the VNNI instruction set, Parakeet v3 on the processor could calculate wrongly without an error. Macs and transcription on an NVIDIA graphics card are not affected. `v0.5.4` tests the processor before each transcription and calculates exactly where that is needed, which is slower there. This was checked in an emulation, not yet on such a computer.
 
-**What to do:** Update to `v0.5.4` or later. The old transcript stays as it is, because a finished recording cannot be transcribed a second time. Import its audio as a new recording:
-
-1. Open **Settings → Storage & Data → Open data folder**, then the `recordings` folder. A recording is usually a file named `meeting_<date>_<time>.opus`. Copy the file to a folder you can find again, such as Downloads.
-2. Open **Library** and select **Import**. Choose the copy, then select **Import and transcribe**.
-3. The new recording appears at the top of Library with today's date, named after the file. The date, title, tags, speaker names and summary of the old recording are not copied. Keep the old recording if you need its date or its original audio.
+**What to do:** Update to `v0.5.6` or later, open the recording in **Library** and select **Retranscribe**. The old transcript stays until the new one is ready.
 
 ---
 

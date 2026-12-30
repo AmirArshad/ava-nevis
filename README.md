@@ -19,7 +19,8 @@ A transcript should be easy to make and useful long after the call ends. AvaNevi
 ## What you can do
 
 - **Record long sessions** — Audio is written to disk as you record. Interrupted sessions can be recovered after relaunch.
-- **Transcribe on your device** — Choose between **Parakeet v3** (automatic detection across 25 European languages) and optional **Qwen3-ASR** (`0.6B` fast/lightweight or `1.7B` high-accuracy, 52 languages and dialects including Persian/Farsi, with optional local custom vocabulary and bidirectional RTL/LTR transcript display).
+- **Transcribe on your device in 70 languages** — Choose the languages you record in, and AvaNevis picks the model for each one: **Parakeet v3** for English and 15 other European languages, **TinyASR** for Persian, Arabic, Hindi, Japanese, Korean, Turkish and many more, and **Qwen3-ASR** for Chinese, Cantonese and Filipino. You can choose another model for each language. Text that runs from right to left is shown that way.
+- **Transcribe a recording again** — Make a new transcript in another language or with another model. The old one stays until the new one is ready.
 - **Find the moment you need** — Tag recordings, search transcripts without an AI add-on, and click a timestamp to jump to the audio.
 - **Export in open formats** — Save transcripts as Markdown, plain text, or JSON, or export SRT and VTT subtitles.
 - **Add local AI when you want it** — Identify and rename speakers, generate summaries in the language of the recording or one you choose, and ask Chat questions about recordings with verified citations that link back to the transcript.
@@ -40,9 +41,9 @@ The direct Windows, macOS and Linux versions keep your recordings when you unins
 
 ![AvaNevis recording screen](docs/assets/record-screen.png)
 
-1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. First-launch setup asks which languages you record in and suggests **Parakeet v3**, **Qwen3-ASR** (`0.6B` or `1.7B`) or both. Then you check your microphone and add optional features. You can skip it and run it again from **Settings → About**.
+1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. First-launch setup asks which languages you record in, shows what it will download and how large it is, and lets you check your microphone and add optional features. You can put it off and run it again from **Settings → About**.
 2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio or video** from Library or the navigation rail.
-3. Transcribe locally. Manage engines and models in **Settings → Transcription** (you can also record audio only and transcribe it later). Parakeet v3 uses the bundled CPU runtime on Windows and Linux with optional NVIDIA GPU setup and Metal on Apple Silicon; Qwen3-ASR runs GGML/GGUF models via CrispASR on CPU (including legacy non-AVX2 CPUs), NVIDIA CUDA 13, or Apple Silicon Metal. Search, review, and export the resulting transcript from Library.
+3. Transcribe locally. Manage your languages and their models in **Settings → Transcription** (you can also record audio only and transcribe it later). Parakeet v3 uses the bundled CPU runtime on Windows and Linux with optional NVIDIA GPU setup, and Metal on Apple Silicon. TinyASR runs on the processor everywhere. Qwen3-ASR runs on the processor, NVIDIA CUDA 13 or Apple Silicon Metal; the Microsoft Store version does not have it. Search, review, and export the resulting transcript from Library.
 
 Optional speaker identification (Speakrs) and **Summaries & Chat** are installed only when you start their setup. They require compatible hardware and additional model downloads. Speakrs runs locally without a token on Windows (CUDA), macOS (Apple Silicon CoreML), and Linux (CUDA on the NVIDIA driver; no CUDA runtime install). On Linux, Speakrs and Summaries & Chat each check for a compatible NVIDIA GPU and driver. See the [GPU setup guide](docs/guides/SETUP_GPU.md) for the feature requirements.
 

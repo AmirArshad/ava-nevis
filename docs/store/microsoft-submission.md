@@ -41,11 +41,11 @@ Record or import audio and video, and transcribe it locally. Optional NVIDIA GPU
 
 **Long description**
 
-Record microphone or desktop audio, or import a file, and transcribe it on your Windows 10 or 11 x64 PC. AvaNevis imports WAV, MP3, Opus and M4A audio, and the first audio track of MP4, MOV, M4V, MKV, WebM and AVI videos. Parakeet v3 supports CPU transcription with automatic detection across 25 European languages. Optional GPU features require a compatible NVIDIA GPU and driver. Speakrs uses the driver directly. Summaries & Chat requires a matching CUDA 13 Toolkit. Parakeet GPU also requires cuDNN 9 for CUDA 13. Check per-feature readiness in Settings.
+Record microphone or desktop audio, or import a file, and transcribe it on your Windows 10 or 11 x64 PC. AvaNevis imports WAV, MP3, Opus and M4A audio, and the first audio track of MP4, MOV, M4V, MKV, WebM and AVI videos. Choose the languages you record in, and AvaNevis picks the model for each one. Parakeet v3 and TinyASR transcribe on the CPU, in 69 languages together. Parakeet v3 also detects the language by itself, across 25 European languages. Optional GPU features require a compatible NVIDIA GPU and driver. Speakrs uses the driver directly. Summaries & Chat requires a matching CUDA 13 Toolkit. Parakeet GPU also requires cuDNN 9 for CUDA 13. Check per-feature readiness in Settings.
 
 Transcription requires an initial model download and enough available storage and memory.
 
-Keep recordings and transcripts together in History, search them, and copy or save transcripts. A recording you delete stays in Recently Deleted for 30 days, where you can restore it or delete it permanently. Optional speaker identification, summaries and Chat add more ways to work with recordings. AI models are downloaded when set up; processing takes place on your device.
+Keep recordings and transcripts together in Library, search them, and copy or save transcripts. A recording you delete stays in Recently Deleted for 30 days, where you can restore it or delete it permanently. Optional speaker identification, summaries and Chat add more ways to work with recordings. AI models are downloaded when set up; processing takes place on your device.
 
 Uninstalling AvaNevis deletes your recordings and transcripts. To keep them, export them first in Settings > Storage & Data.
 
@@ -59,14 +59,14 @@ Preview the listing with the verified package attached. Choose the publishing ho
 
 The Store package is designed to bundle its executable runtimes. Certification notes should describe the observed network and file activity on the final package, including the model file types and what starts each download. Disclose the user-installed NVIDIA driver and, where required by the feature, CUDA Toolkit and cuDNN 9. Check the code-loading and external dependency disclosures against Microsoft's policies. [Microsoft Store Policies 10.2.2 and 10.2.4](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies)
 
-Startup downloads no model files until the user agrees. First-launch setup (`v0.5.1`) offers the model download with its size shown, and **Skip setup** downloads nothing. The same setup is in **Settings → Transcription → Download model**. Verify that setup downloads only model data and that all executable runtimes it uses are bundled in the exact `v0.5.1` MSIX.
+Startup downloads no model files until the user agrees. First-launch setup (`v0.5.6`) asks for the languages, then offers the model downloads with their sizes shown, and **Set up later** downloads nothing. The same downloads are in **Settings → Transcription**. Verify that setup downloads only model data and that all executable runtimes it uses are bundled in the exact `v0.5.1` MSIX.
 
 **Candidate reviewer walkthrough (confirm each screen on the exact package):**
 
 1. On a clean Windows 10/11 x64 machine or VM with no NVIDIA GPU, install and launch the submitted MSIX. Have internet access, adequate storage, and a short, clear speech audio file available.
-2. Confirm first-launch setup opens without a model download. On **Set up local transcription**, check the size shown, select **Set up Parakeet** and wait for it to finish. Continue through the remaining steps without setting up add-ons, then select **Start using AvaNevis**. In a separate fresh profile, select **Skip setup** and confirm no download starts, then open **Settings → Transcription → Download model** and dismiss the confirmation. Record the prompts, size and timing.
-3. Open **Import audio or video…** in the navigation rail, or **Import** in History, and select the sample file. Leave the language at **Auto-detect**. Leave the optional recording tag unset.
-4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged. To remove the sample, delete it in History, then choose **Delete now** in **Recently Deleted**.
+2. Confirm first-launch setup opens without a model download. Choose English, check the sizes shown on the next step, start the download and wait for it to finish. Continue through the remaining steps without setting up add-ons, then select **Finish**. In a separate fresh profile, select **Set up later** and confirm no download starts, then open **Settings → Transcription**, select **Download** for a language and dismiss the question. Record the prompts, size and timing.
+3. Open **Import audio or video…** in the navigation rail, or **Import** in Library, and select the sample file. Leave the language at **Auto-detect**. Leave the optional recording tag unset.
+4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged. To remove the sample, delete it in Library, then choose **Delete now** in **Recently Deleted**.
 5. Confirm CPU execution and that no GPU setup is needed; record the actual screens and results. If this flow fails or differs, fix the package or update these instructions before providing them to reviewers.
 
 ## Evidence still required
