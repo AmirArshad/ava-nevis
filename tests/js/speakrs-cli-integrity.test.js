@@ -749,7 +749,7 @@ test('a Speakrs file that changes while it is hashed, or has no usable times, is
   assert.equal(changing.status(), null);
   assert.deepEqual(changing.counter.take(), BOTH_FILES);
 
-  for (const [field, value] of [['mtimeMs', undefined], ['ctimeMs', NaN], ['ctimeMs', Infinity]]) {
+  for (const [field, value] of [['mtimeMs', undefined], ['ctimeMs', NaN], ['ctimeMs', Infinity], ['ctimeMs', 0]]) {
     const { counter, status } = makeReuseCase(t);
     counter.stat = (stat) => { stat[field] = value; };
     assert.equal(status(), null);
@@ -757,6 +757,16 @@ test('a Speakrs file that changes while it is hashed, or has no usable times, is
     assert.equal(status(), null);
     assert.deepEqual(counter.take(), BOTH_FILES, `${field} ${value}`);
   }
+});
+
+test('another Speakrs file with the same size and times at the same path is hashed', (t) => {
+  const { cliPath, counter, status } = makeReuseCase(t);
+  counter.stat = (stat) => { stat.ctimeMs = 1000; stat.mtimeMs = 500; };
+  assert.equal(status(), null);
+  fs.copyFileSync(cliPath, `${cliPath}.other`);
+  changeKeepingSizeAndMtime(`${cliPath}.other`);
+  fs.renameSync(`${cliPath}.other`, cliPath);
+  assert.equal(status(), 'checksum-mismatch');
 });
 
 test('another pin in the packaged list is compared with the file again', (t) => {

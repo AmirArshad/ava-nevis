@@ -109,7 +109,10 @@ const statusHashEvidence = new Map();
 function readHashFingerprint(filePath, pin, fsModule) {
   const stat = fsModule.statSync(filePath);
   const values = [stat.size, stat.mtimeMs, stat.ctimeMs];
-  return values.every(Number.isFinite) ? [...values, pin.sha256].join(':') : null;
+  // `dev` and `ino` tell two files apart that have the same times, as when a linked folder is changed.
+  // A drive that keeps no change time gives 0, which proves nothing.
+  return values.every(Number.isFinite) && stat.ctimeMs > 0
+    ? [...values, stat.dev, stat.ino, pin.sha256].join(':') : null;
 }
 
 /**
