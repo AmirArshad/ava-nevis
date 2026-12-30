@@ -238,6 +238,18 @@ function describePartRemoval(row) {
   });
 }
 
+/**
+ * Removes these summary models. Main asks for a replacement when the main model goes and several others are left, so it
+ * goes last, and one that stays is named: a usable one, or else one that is installed.
+ */
+async function removeSummaryModels(modelIds) {
+  const { defaultModelId, models } = summaryLibrary();
+  const isStaying = (model) => !modelIds.includes(model.modelId);
+  const next = usableSummaryModels().find(isStaying) || models.find((model) => isStaying(model) && model.setupComplete && !model.removalPending);
+  const inOrder = [...modelIds.filter((id) => id !== defaultModelId), ...modelIds.filter((id) => id === defaultModelId)];
+  for (const modelId of inOrder) await window.electronAPI.removeSummaryModel({ modelId, replacementModelId: next?.modelId || null });
+}
+
 /** Removes the part of a row: `{ ok, message, details }`. */
 async function removeModelUpdatePart(row) {
   if (row.target) {
@@ -248,10 +260,7 @@ async function removeModelUpdatePart(row) {
   const feature = row.engine === 'speakers' ? 'diarization' : 'summary';
   try {
     if (feature === 'diarization') await window.electronAPI.removeDiarizationSetup();
-    else for (const modelId of row.modelIds) {
-      const other = usableSummaryModels().find((model) => !row.modelIds.includes(model.modelId));
-      await window.electronAPI.removeSummaryModel({ modelId, replacementModelId: other?.modelId || null });
-    }
+    else await removeSummaryModels(row.modelIds);
     return { ok: true };
   } catch (error) {
     return { ok: false, ...describeAiAddonFailure(feature, 'remove', error, row.name) };

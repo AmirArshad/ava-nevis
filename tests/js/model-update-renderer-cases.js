@@ -156,5 +156,14 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       }
       return seen;
     },
+    async removeSummaries() {
+      await start({ settings: old(BIG, { languageModels: {}, usualLanguage: 'fa' }), installed: [TINY], broken: ['qwen3.5-9b', 'gemma-4-12b', 'qwen3.5-4b'] });
+      await opened();
+      await pressRow('Remove');
+      await wait();
+      await answerRemove();
+      await wait(400);
+      return look();
+    },
   };
 };

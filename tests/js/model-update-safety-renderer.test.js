@@ -94,4 +94,9 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
       assert.deepEqual(keys(next), [`better:${TINY}`, `old:${BIG}`], 'the review stays open');
     }
   });
+
+  await t.test('Remove takes all outdated summary models, the main one last', () => {
+    const { calls, title } = result.removeSummaries;
+    assert.deepEqual([calls, title], [['remove gemma-4-12b', 'remove qwen3.5-4b', 'remove qwen3.5-9b'], 'Everything is up to date']);
+  });
 });
