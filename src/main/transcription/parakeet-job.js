@@ -42,6 +42,7 @@ const {
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
 const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-speech');
+const { createLanguageCheck } = require('./language-check');
 const { createPartialRecordingCheck } = require('./partial-recording');
 const { createSpeakerState, createSpeakerStep } = require('./speaker-step');
 
@@ -67,6 +68,7 @@ function createParakeetJob(context) {
     canFindSpeakers, describeSpeakerFailure, findSpeakers, resolveSpeakerStatus, saveSpeakerOutcome,
   } = createSpeakerStep(context);
   const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
+  const { checkLanguage } = createLanguageCheck(context);
 
   function resolveParakeetBundledSitePackages(adapterId) {
     if (!isCpuParakeetAdapter(adapterId)) {
@@ -675,10 +677,11 @@ function createParakeetJob(context) {
     // Sidecar persistence can outlive cancellation or deletion even though
     // the transcript commit succeeded. Recheck before publishing Ready.
     throwIfJobBlocked(meetingId, epoch);
+    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile });
     return {
       ...childResult,
       output_file: parakeetJobState.candidatePath,
-      meeting: speakerState.updatedMeeting || committed,
+      meeting: doubted || speakerState.updatedMeeting || committed,
       diarization: speakerState.guidedDiarizationResult,
       diarizationStatus: speakerState.guidedDiarizationStatus,
       diarizationError,

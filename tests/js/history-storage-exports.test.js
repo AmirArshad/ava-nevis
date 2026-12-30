@@ -55,6 +55,7 @@ const SERVICES = [
       'excludeIncompleteTranscription',
       'commitTranscriptionAttempt',
       'failTranscriptionAttempt',
+      'saveLanguageDoubt',
       'boundedTranscriptionRecord',
       'boundedTranscriptionResult',
       'waitForLibraryCommands',

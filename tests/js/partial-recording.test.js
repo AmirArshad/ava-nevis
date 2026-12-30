@@ -3,7 +3,7 @@
 // A Retry of a recording whose file is damaged, with each of the three engines: the real service, library, FFmpeg and
 // check. Only the engines are stand-ins. The made-up TinyASR models come first.
 
-const { createDownloader, createTinyAsrHome } = require('./tinyasr-install-fixture');
+const { openThreeEngineApp } = require('./three-engine-app');
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
@@ -11,49 +11,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
-const { setupTinyAsr } = require('../../src/main/tinyasr-setup');
 const { describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
 const { readMeasuredSeconds } = require('../../src/main/transcription/partial-recording');
-const { createTinyAsrApp, skip: withoutPython, spawnFakeTranscriber } = require('./tinyasr-app-harness');
+const { skip: withoutPython } = require('./tinyasr-app-harness');
 
 const skip = withoutPython || (spawnSync('ffmpeg', ['-version']).error ? 'needs ffmpeg' : false);
 const KEPT = 'Transcription failed. Only a part of this recording can be read, because its file is damaged. The transcript it already has was kept, because a new one would miss words.';
 
 function openApp(t) {
-  const home = createTinyAsrHome(t);
-  const ran = [];
-  const app = createTinyAsrApp(home, {
-    spawnTranscriber: (args) => { if (args.includes('transcribe')) ran.push('tinyasr'); return spawnFakeTranscriber(args); },
-    setupTinyAsrImplementation: (options) => setupTinyAsr({ ...options, downloader: createDownloader() }),
-    languageDetectorDownloader: createDownloader(),
-    getParakeetStatusForImport: async () => ({ status: 'ready' }),
-    getParakeetStatusForJob: async ({ adapterId }) => {
-      const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
-      const { runtimeLockId, artifactRevision } = getAdapterSpec(adapterId);
-      return { status: 'ready', runtimeDir: 'runtime', runtimeLockId, artifactRevision };
-    },
-    resolveDefaultParakeetAdapterId: () => null,
-    probeParakeetRuntime: async (_dir, { expectedDevice }) => ({ deviceAvailable: true, device: expectedDevice }),
-    runParakeetProcessForJob: async ({ candidatePath, request }) => {
-      ran.push('parakeet');
-      fs.writeFileSync(candidatePath, '# Audio Transcript\n\n## Transcript\n\nNew text.\n');
-      const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
-      return { text: 'New text.', segments: [], duration: 1, engine: 'parakeet', language: 'en', device: getAdapterSpec(request.adapterId).device, computeType: 'int8' };
-    },
-    getQwen3AsrStatusImplementation: async ({ modelId }) => ({ status: 'ready', models: [{ id: modelId, status: 'ready' }] }),
-    detectQwen3AsrCuda13: async () => false,
-    detectCpuAvx2SupportImplementation: async () => true,
-    verifyQwen3AsrModelFilesImplementation: async () => { ran.push('qwen3-asr files'); },
-    verifyQwen3AsrRuntimeFilesImplementation: async () => ({ executablePath: 'crispasr' }),
-    runQwen3AsrProcessForJob: async ({ candidatePath, device }) => {
-      ran.push('qwen3-asr');
-      fs.writeFileSync(candidatePath, '# Audio Transcript\n\n## Transcript\n\nNew text.\n');
-      return { text: 'New text.', segments: [], duration: 1, engine: 'qwen3-asr', language: 'zh', device };
-    },
-  });
-  const audio = path.join(home.root, 'talk.flac');
+  const app = openThreeEngineApp(t);
+  const audio = path.join(app.home.root, 'talk.flac');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=30:a=0.3:r=16000', audio]);
-  return { ...app, home, audio, ran };
+  return { ...app, audio };
 }
 
 /** Zeros from the middle to the end. The header still says how long the recording was. */

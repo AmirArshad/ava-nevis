@@ -2,7 +2,7 @@
 
 // The real transcription service, its handlers and queues, the real library client and the real meeting_manager.py, on
 // a library in a temp folder. `userDataDir` has the models and `resourcesPath` the program. A test may run another
-// child in place of `transcription.tinyasr_transcriber` (`spawnTranscriber`).
+// child in place of `transcription.tinyasr_transcriber` (`spawnTranscriber`) and of `transcription.language_check`.
 
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -32,18 +32,19 @@ else {
 }`;
 const spawnFakeTranscriber = (args) => spawn(process.execPath, ['-e', FAKE_TRANSCRIBER, '--', ...args]);
 
-function createTinyAsrApp({ userDataDir, resourcesPath }, { ffmpegPath = 'ffmpeg', spawnTranscriber = null, ...deps } = {}) {
+function createTinyAsrApp({ userDataDir, resourcesPath }, { ffmpegPath = 'ffmpeg', spawnTranscriber = null, spawnLanguageCheck = null, ...deps } = {}) {
   const recordingsDir = path.join(userDataDir, 'recordings');
   fs.mkdirSync(recordingsDir, { recursive: true });
   const app = { getPath: () => userDataDir, isPackaged: true };
   const events = [];
   const children = [];
   const spawnTrackedPython = (args, { modelJob: _modelJob, ...options } = {}) => {
-    const child = args.includes('transcription.tinyasr_transcriber') && spawnTranscriber
-      ? spawnTranscriber(args.slice(2))
+    const spawnFake = { 'transcription.tinyasr_transcriber': spawnTranscriber, 'transcription.language_check': spawnLanguageCheck }[args[1]];
+    const child = spawnFake
+      ? spawnFake(args.slice(2))
       : spawn(pythonExe, args, { detached: process.platform !== 'win32', ...options });
     // As src/main/python-runtime.js starts them, so a cancel reaches the programs that Python runs.
-    child.avanevisProcessGroup = process.platform !== 'win32' && !(args.includes('transcription.tinyasr_transcriber') && spawnTranscriber);
+    child.avanevisProcessGroup = process.platform !== 'win32' && !spawnFake;
     if (args[1] !== 'meeting_manager') children.push({ module: args[1], child, args });
     return child;
   };

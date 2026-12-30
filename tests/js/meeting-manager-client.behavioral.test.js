@@ -895,6 +895,7 @@ test('an ID that begins with a dash reaches the real Python as an ID, never as a
     fail: (id) => client.failTranscriptionAttempt(id, attemptId, '--broken'),
     commit: (id) => client.commitTranscriptionAttempt(id, { attemptId, candidatePath, result: request, replacementStamp: '-stamp' }),
     exclude: (id) => client.excludeIncompleteTranscription(id),
+    doubt: (id) => client.saveLanguageDoubt(id, attemptId),
   };
   const outcomeOf = (run) => run.then(() => 'done', (error) => error.message);
 

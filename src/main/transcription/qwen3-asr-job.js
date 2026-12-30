@@ -26,6 +26,7 @@ const {
   resolveQwen3AsrDeviceAdmission,
 } = require('../qwen3-asr-runtime');
 const { createAttemptState, createAttemptSteps } = require('./attempt-steps');
+const { createLanguageCheck } = require('./language-check');
 const { createPartialRecordingCheck } = require('./partial-recording');
 
 // The Python job puts this code first when CrispASR did not use the graphics card it was asked to use.
@@ -53,6 +54,7 @@ function createQwen3AsrJob(context) {
       : null),
   });
   const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
+  const { checkLanguage } = createLanguageCheck(context);
 
   function resolveQwen3AsrModelFilePath(modelDir, modelSpec) {
     if (!modelDir || !modelSpec || !Array.isArray(modelSpec.files) || modelSpec.files.length === 0) {
@@ -255,10 +257,11 @@ function createQwen3AsrJob(context) {
     throwIfJobBlocked(meetingId, epoch);
     const committed = await commitAttempt({ meetingId, epoch, jobRequest, audioFile, childResult, attemptState });
     throwIfJobBlocked(meetingId, epoch);
+    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile });
     return {
       ...childResult,
       output_file: attemptState.candidatePath,
-      meeting: committed,
+      meeting: doubted || committed,
     };
   }
 

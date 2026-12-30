@@ -90,6 +90,7 @@ function createJobHarness(t, { request, points = {}, commit = {} }) {
     ...queue,
     activeParakeetTempDirs: temp.activeParakeetTempDirs,
     activeQwen3AsrTempDirs: temp.activeQwen3AsrTempDirs,
+    activeEngineTempDirs: temp.activeQwen3AsrTempDirs,
     getParakeetTempRootInfo: temp.getParakeetTempRootInfo,
     resolveJailedParakeetUserDataTempRoot: temp.resolveJailedParakeetUserDataTempRoot,
     resolveValidatedPreparedAudioPath: probeCache.resolveValidatedPreparedAudioPath,
@@ -139,6 +140,8 @@ function createJobHarness(t, { request, points = {}, commit = {} }) {
       await step('commit', payload);
       return committedMeeting;
     },
+    // language-check.test.js has the job with the check of the spoken language.
+    languageDetector: { isInstalled: () => false },
     failTranscriptionAttempt: async (meetingId, attemptId, message) => {
       assert.deepEqual([meetingId, attemptId], [MEETING_ID, request.attemptId]);
       log.push(`save failure: ${message}`);

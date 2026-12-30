@@ -1144,6 +1144,16 @@ function createMeetingManagerClient(deps) {
     });
   }
 
+  /** Notes that the transcript of this attempt may be in another language than the chosen one. */
+  function saveLanguageDoubt(meetingId, attemptId, registerProcess = null) {
+    return runMeetingManagerCommand([
+      'update', '--language-doubt=yes', `--expected-transcription-attempt-id=${attemptId}`, '--', String(meetingId),
+    ], registerProcess).then((result) => {
+      notifyMeetingsMutated({ action: 'update', meeting: result });
+      return result;
+    });
+  }
+
   return {
     addMeetingToHistory,
     updateMeetingAiMetadata,
@@ -1151,6 +1161,7 @@ function createMeetingManagerClient(deps) {
     excludeIncompleteTranscription,
     commitTranscriptionAttempt,
     failTranscriptionAttempt,
+    saveLanguageDoubt,
     boundedTranscriptionRecord,
     boundedTranscriptionResult,
     waitForLibraryCommands,

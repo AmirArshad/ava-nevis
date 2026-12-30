@@ -17,6 +17,7 @@ const { getLanguageName } = require('../../renderer/language-model-helpers');
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const { ENGINE_TINYASR, TINYASR_PRECISION, findTinyAsrLanguage, getTinyAsrModelSpec } = require('../tinyasr-catalog');
 const { createAttemptState, createAttemptSteps } = require('./attempt-steps');
+const { createLanguageCheck } = require('./language-check');
 const { createPartialRecordingCheck } = require('./partial-recording');
 const { createSpeakerState, createSpeakerStep } = require('./speaker-step');
 
@@ -50,6 +51,7 @@ function createTinyAsrJob(context) {
     canFindSpeakers, describeSpeakerFailure, findSpeakers, resolveSpeakerStatus, saveSpeakerOutcome,
   } = createSpeakerStep(context);
   const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
+  const { checkLanguage } = createLanguageCheck(context);
 
   function buildChildArgs(mode, { programPath, modelPath, detectorPath, modelId, code, jobTempDir }, more = []) {
     return getBackendModuleArgs('transcription.tinyasr_transcriber', [
@@ -191,10 +193,11 @@ function createTinyAsrJob(context) {
     const diarizationError = await saveSpeakerOutcome({ meetingId, epoch, committed, audioFile, childResult, speakerState });
     // The speakers can take longer than a cancel or a deletion of the saved recording.
     throwIfJobBlocked(meetingId, epoch);
+    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile });
     return {
       ...childResult,
       output_file: attemptState.candidatePath,
-      meeting: speakerState.updatedMeeting || committed,
+      meeting: doubted || speakerState.updatedMeeting || committed,
       diarizationError,
     };
   }

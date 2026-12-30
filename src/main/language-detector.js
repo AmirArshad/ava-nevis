@@ -40,6 +40,7 @@ function hasTranscriptionModel(userDataDir, fsModule) {
 }
 
 function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, downloader = downloadFile }) {
+  /** Whether the files are there with their sizes, and were not found damaged. */
   const isInstalled = () => inspectFolder(getUserDataDir(), LANGUAGE_DETECTOR, fsModule).valid;
 
   /** Throws when the program or one of the files is not the pinned one. Resolves with their paths. */
@@ -149,7 +150,7 @@ function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, do
     };
   }
 
-  return { addTo, install, removeWhenUnused, verify };
+  return { addTo, install, isInstalled, removeWhenUnused, verify };
 }
 
 module.exports = { createLanguageDetector };
