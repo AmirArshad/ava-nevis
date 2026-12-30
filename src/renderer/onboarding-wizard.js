@@ -120,10 +120,12 @@ function closeOnboardingWizard({ finished = false, restoreFocus = true } = {}) {
     void stopMicPreflight({ retainResult: false });
   }
 
-  const keepStep = !finished && onboardingWizardMode === 'first-launch';
+  // "Run setup again" that is left in between changes nothing about a first setup that was put off.
+  const putOff = finished ? '' : window.onboardingWizardHelpers.getOpenOnboardingStep(loadSettings());
+  const openStep = !finished && onboardingWizardMode === 'first-launch' ? step : putOff;
   saveSettings({
     ...buildOnboardingCompletionPatch(ONBOARDING_VERSION),
-    ...(keepStep ? { onboardingOpenStep: step } : { onboardingDownloadStarted: false }),
+    ...(openStep ? { onboardingOpenStep: openStep } : { onboardingDownloadStarted: false }),
   });
   syncSetupResumeCard();
 

@@ -77,6 +77,18 @@ test('"Run setup again" leaves no step behind', async () => {
   assert.equal('onboardingOpenStep' in page.loadSettings(), false);
 });
 
+test('"Run setup again" that is left without Finish keeps a first setup that was put off', () => {
+  for (const button of ['skip', 'finish']) {
+    const { page, byId, run } = openPage();
+    page.saveSettings({ onboardingCompleted: true, onboardingOpenStep: 'downloads', onboardingDownloadStarted: true });
+    page.openOnboardingWizard({ mode: 'rerun' });
+    page.goToOnboardingStep(button === 'finish' ? run('onboardingWizardSteps.length') - 1 : 2);
+    byId(`onboarding-wizard-${button}-btn`).click();
+    const { onboardingOpenStep, onboardingDownloadStarted } = page.loadSettings();
+    assert.deepEqual([onboardingOpenStep, onboardingDownloadStarted], button === 'skip' ? ['downloads', true] : ['', false], button);
+  }
+});
+
 const RUNNING = { active: true, terminal: false, cancelling: false, percent: 40, message: 'Downloading…' };
 
 test('going through all steps and closing starts no download and cancels none', async () => {
