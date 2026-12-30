@@ -145,7 +145,7 @@ def replay(monkeypatch, device, seconds, mic=(), desktop=(), holds=(), opens_at=
         patch.setattr(time, "monotonic", monotonic)
         patch.setattr(time, "sleep", sleep)
         patch.setattr(sys, "stdin", SimpleNamespace(__iter__=None))
-        patch.setattr(module, "read_stdin_commands", lambda *_args: stop.wait(60))
+        patch.setattr(module, "read_stdin_commands", lambda *_args, **_options: stop.wait(60))
         if platform == "macos":
             patch.setattr(module, "SWIFT_CAPTURE_AVAILABLE", True)
             patch.setattr(module, "sd", SimpleNamespace(query_devices=lambda: []))
