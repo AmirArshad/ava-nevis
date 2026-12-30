@@ -26,6 +26,7 @@ const {
   resolveQwen3AsrDeviceAdmission,
 } = require('../qwen3-asr-runtime');
 const { createAttemptState, createAttemptSteps } = require('./attempt-steps');
+const { createPartialRecordingCheck } = require('./partial-recording');
 
 // The Python job puts this code first when CrispASR did not use the graphics card it was asked to use.
 const GPU_NOT_USED_RE = /^ERROR: QWEN3_ASR_GPU_UNAVAILABLE\b/m;
@@ -51,6 +52,7 @@ function createQwen3AsrJob(context) {
       ? createQwen3AsrError(GPU_NOT_USED_MESSAGE, 'QWEN3_ASR_GPU_UNAVAILABLE')
       : null),
   });
+  const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
 
   function resolveQwen3AsrModelFilePath(modelDir, modelSpec) {
     if (!modelDir || !modelSpec || !Array.isArray(modelSpec.files) || modelSpec.files.length === 0) {
@@ -146,7 +148,7 @@ function createQwen3AsrJob(context) {
         throw signal.reason || new Error('Qwen3-ASR transcription deadline expired.');
       }
     };
-    throwIfInterrupted();
+    await refuseToReplaceWithPart({ meeting, audioFile, registerProcess, throwIfInterrupted });
     const userDataDir = app.getPath('userData');
     const modelSpec = getQwen3AsrModelSpec(jobRequest.modelId);
     if (!modelSpec || modelSpec.revision !== jobRequest.artifactRevision) {

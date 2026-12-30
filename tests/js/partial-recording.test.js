@@ -1,11 +1,12 @@
 'use strict';
 
-// A Retry of a recording whose file is damaged, with Parakeet and with TinyASR: the real service, library, FFmpeg and
+// A Retry of a recording whose file is damaged, with each of the three engines: the real service, library, FFmpeg and
 // check. Only the engines are stand-ins. The made-up TinyASR models come first.
 
 const { createDownloader, createTinyAsrHome } = require('./tinyasr-install-fixture');
 const assert = require('node:assert/strict');
 const { execFileSync, spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -38,6 +39,16 @@ function openApp(t) {
       const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
       return { text: 'New text.', segments: [], duration: 1, engine: 'parakeet', language: 'en', device: getAdapterSpec(request.adapterId).device, computeType: 'int8' };
     },
+    getQwen3AsrStatusImplementation: async ({ modelId }) => ({ status: 'ready', models: [{ id: modelId, status: 'ready' }] }),
+    detectQwen3AsrCuda13: async () => false,
+    detectCpuAvx2SupportImplementation: async () => true,
+    verifyQwen3AsrModelFilesImplementation: async () => { ran.push('qwen3-asr files'); },
+    verifyQwen3AsrRuntimeFilesImplementation: async () => ({ executablePath: 'crispasr' }),
+    runQwen3AsrProcessForJob: async ({ candidatePath, device }) => {
+      ran.push('qwen3-asr');
+      fs.writeFileSync(candidatePath, '# Audio Transcript\n\n## Transcript\n\nNew text.\n');
+      return { text: 'New text.', segments: [], duration: 1, engine: 'qwen3-asr', language: 'zh', device };
+    },
   });
   const audio = path.join(home.root, 'talk.flac');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=30:a=0.3:r=16000', audio]);
@@ -50,14 +61,17 @@ function damage(file) {
   fs.writeFileSync(file, bytes.fill(0, Math.floor(bytes.length / 2)));
 }
 
-for (const [engine, language] of [['tinyasr', 'lt'], ['parakeet', 'en']]) {
+// What a whole job with the engine leaves in `ran`. The files of Qwen3-ASR are only checked behind the guard.
+const ENGINES = [['tinyasr', 'lt', ['tinyasr']], ['parakeet', 'en', ['parakeet']], ['qwen3-asr', 'zh', ['qwen3-asr files', 'qwen3-asr']]];
+
+for (const [engine, language, job] of ENGINES) {
   test(`${engine}: a transcript is not replaced by one of a part of the recording`, { skip }, async (t) => {
     const app = openApp(t);
     await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });
     const { meeting } = await app.record(app.audio, { engine, language });
     assert.equal((await app.settled(meeting.id)).status, 'ready', app.row(meeting.id).transcriptionError);
     await app.retry(meeting.id, { engine, language });
-    assert.deepEqual(app.ran, [engine, engine], 'a whole recording is transcribed again');
+    assert.deepEqual(app.ran, [...job, ...job], 'a whole recording is transcribed again');
 
     const before = app.row(meeting.id);
     const text = fs.readFileSync(before.transcriptPath, 'utf8');
@@ -70,7 +84,18 @@ for (const [engine, language] of [['tinyasr', 'lt'], ['parakeet', 'en']]) {
     assert.deepEqual([after.transcriptPath, after.captionsPath, after.transcriptionResult], [before.transcriptPath, before.captionsPath, before.transcriptionResult]);
     assert.equal(fs.readFileSync(before.transcriptPath, 'utf8'), text);
     assert.deepEqual([after.transcriptionStatus, describeTranscriptionError(after.transcriptionError).message], ['failed', KEPT]);
-    assert.deepEqual(app.ran, [engine, engine], 'the engine ran');
+    assert.deepEqual(app.ran, [...job, ...job], 'the engine ran');
+
+    // The same request, saved by a Retry that the end of the app cut short.
+    await app.client.stageTranscriptionRequest(meeting.id, { ...after.transcriptionRequest, attemptId: crypto.randomUUID() });
+    assert.equal(app.row(meeting.id).transcriptionStatus, 'pending');
+    assert.deepEqual((await app.service.resumePendingTranscriptions()).meetingIds, [meeting.id]);
+    assert.equal((await app.settled(meeting.id)).status, 'failed');
+    const resumed = app.row(meeting.id);
+    assert.deepEqual([resumed.transcriptPath, resumed.transcriptionStatus, describeTranscriptionError(resumed.transcriptionError).message],
+      [before.transcriptPath, 'failed', KEPT]);
+    assert.equal(fs.readFileSync(before.transcriptPath, 'utf8'), text);
+    assert.deepEqual(app.ran, [...job, ...job], 'the engine ran after a restart');
   });
 
   test(`${engine}: without an older transcript the words of a part are saved`, { skip }, async (t) => {
@@ -79,7 +104,7 @@ for (const [engine, language] of [['tinyasr', 'lt'], ['parakeet', 'en']]) {
     damage(app.audio);
     const { meeting } = await app.record(app.audio, { engine, language });
     assert.equal((await app.settled(meeting.id)).status, 'ready');
-    assert.deepEqual(app.ran, [engine]);
+    assert.deepEqual(app.ran, job);
   });
 }
 

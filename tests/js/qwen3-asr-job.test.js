@@ -221,6 +221,37 @@ test('cancel, delete and Quit at any step before the commit stop the job there',
   assert.equal((await stale.runJob({ epoch: 7 })).error.code, 'TRANSCRIPTION_CANCELLED');
 });
 
+test('a job that would replace a transcript measures the recording first, and a cancel ends that', async (t) => {
+  for (const [name, answer, act, code, row] of [
+    ['damaged', { stdout: '{"isPartlyReadable":true}' }, () => {}, 'RECORDING_PARTLY_READABLE', 'failed/failed'],
+    ['cancelled', { code: 1, stderr: 'killed' }, (job) => job.cancel(), 'TRANSCRIPTION_CANCELLED', 'failed/cancelled'],
+  ]) {
+    const spawned = [];
+    const registered = [];
+    const harness = createQwenHarness(t, { overrides: {
+      runWallClockComputeAction: ({ action }) => action((child) => registered.push(child), { signal: { aborted: false } }),
+      getBackendModuleArgs: (module) => [module],
+      spawnTrackedPython: ([module]) => {
+        const child = harness.fakeChild(answer);
+        spawned.push([module, child]);
+        act(harness.control);
+        return child;
+      },
+      collectPythonProcessOutput: (child) => {
+        const out = { stdout: '', stderr: '' };
+        for (const stream of Object.keys(out)) child[stream].on('data', (data) => { out[stream] += data; });
+        return { getStdout: () => out.stdout, getStderr: () => out.stderr };
+      },
+    } });
+    harness.meeting.transcript = TRANSCRIPT;
+    const ended = await harness.runJob();
+    assert.deepEqual([ended.error.code, ended.row, ended.files], [code, row, []], name);
+    assert.deepEqual(spawned.map(([module]) => module), ['transcription.readable_audio'], name);
+    assert.deepEqual(registered, [spawned[0][1]], `${name}: a cancel can stop the measurement`);
+    assert.ok(!harness.log.includes('GPU check') && !harness.log.includes('verify model'), name);
+  }
+});
+
 test('a deadline ends the job with its reason', async (t) => {
   for (const [reason, message] of [[new Error('timed out'), 'timed out'], [undefined, 'Qwen3-ASR transcription deadline expired.']]) {
     for (const [point, steps] of [['run Transcription, 60 min', []], ['verify runtime', []], ['child', [READ]]]) {
