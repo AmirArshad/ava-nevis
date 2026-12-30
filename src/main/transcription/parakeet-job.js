@@ -4,8 +4,6 @@
 
 const {
   isSafeRecordingsMarkdownPath,
-  parseAiBackendProgressLine,
-  redactSensitiveText,
   AI_COMPUTE_TIMEOUT_MS,
   USER_CANCELLED_TRANSCRIPTION_ERROR,
   QUEUE_JOB_STATUSES,
@@ -43,27 +41,30 @@ const {
 } = require('../parakeet-runtime');
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
-const { runDiarizationOnlyProcess } = require('../../main-process/transcription-runtime-helpers');
 const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-speech');
+const { createSpeakerState, createSpeakerStep } = require('./speaker-step');
 
 function createParakeetJob(context) {
   const {
-    app, path, fs, os, pythonConfig, spawnTrackedPython, getBackendModuleArgs, enqueueAiComputeAction,
+    app, path, fs, os, pythonConfig, getBackendModuleArgs, enqueueAiComputeAction,
     collectPythonProcessOutput, sendToRenderer, getRecordingsDir, assertSafeExistingRecordingAudioPath,
-    terminateProcessBestEffort, summarizeDiarizationError, sanitizeTranscriptionError,
+    terminateProcessBestEffort, sanitizeTranscriptionError,
     commitTranscriptionAttempt, failTranscriptionAttempt, spawnParakeetPython,
-    runParakeetDiarizationProcessForJob, getParakeetStatusForJob, getGuidedDiarizationStatusForJob,
+    runParakeetDiarizationProcessForJob, getParakeetStatusForJob,
     probeParakeetRuntime, runParakeetProcessForJob, isQuitCommitted, runWallClockComputeAction, resourcesPath,
     distributionMode, getParakeetSystemCudaDirs, requiresStoreParakeetCuda, spawnParakeetWithStoreCache,
-    buildDiarizationChildEnv, buildManagedDiarizationGuidedTranscriptionArgs, getParakeetTempRootInfo,
+    getParakeetTempRootInfo,
     activeParakeetTempDirs, resolveJailedParakeetUserDataTempRoot, getParakeetRuntimeDirStamp,
     invalidateParakeetProbeCache, verifiedParakeetProbeCache, buildCudaProbeFingerprint,
-    buildParakeetProbeCacheKey, recordVerifiedParakeetProbe, resolveValidatedPreparedAudioPath,
+    buildParakeetProbeCacheKey, recordVerifiedParakeetProbe,
     transcriptionQueueState, inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch,
-    throwIfJobBlocked, lookupMeetingById, runMeetingManagerAction, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
-    writeAttemptCaptionsSidecar, persistDiarizationFailureArtifacts, cleanupAttemptCaptionsSidecar,
+    throwIfJobBlocked, lookupMeetingById, runMeetingManagerAction,
+    writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar,
     transcriptionTargetOptions,
   } = context;
+  const {
+    canFindSpeakers, describeSpeakerFailure, findSpeakers, resolveSpeakerStatus, saveSpeakerOutcome,
+  } = createSpeakerStep(context);
 
   function resolveParakeetBundledSitePackages(adapterId) {
     if (!isCpuParakeetAdapter(adapterId)) {
@@ -407,32 +408,6 @@ function createParakeetJob(context) {
     };
   }
 
-  function runParakeetDiarizationOnlyProcess({ audioFile, diarizationStatus, preparedAudioDir = null, registerProcess }) {
-    const args = buildManagedDiarizationGuidedTranscriptionArgs({
-      audioPath: audioFile,
-      modelRef: diarizationStatus.modelRef,
-      requiredDevice: diarizationStatus.requiredDevice,
-      engine: diarizationStatus.engine,
-      preparedAudioDir,
-    });
-    return runDiarizationOnlyProcess({
-      spawnProcess: (command, options) => spawnTrackedPython(command, { ...options, modelJob: true }),
-      args,
-      cwd: pythonConfig.backendPath,
-      env: buildDiarizationChildEnv({
-        engine: diarizationStatus.engine,
-        requiredDevice: diarizationStatus.requiredDevice,
-      }),
-      registerProcess,
-      summarizeError: summarizeDiarizationError,
-      onProgressLine: (line) => {
-        const progressEvent = parseAiBackendProgressLine(line, 'diarization');
-        if (progressEvent) sendToRenderer('diarization-progress', progressEvent);
-        else if (line.trim()) sendToRenderer('transcription-progress', `${redactSensitiveText(line)}\n`);
-      },
-    });
-  }
-
   function prepareParakeetCandidate({ meeting, jobRequest, parakeetJobState }) {
     const stored = validateStoredRequest(meeting?.transcriptionRequest, transcriptionTargetOptions());
     const exactRequest = stored.ok
@@ -452,26 +427,6 @@ function createParakeetJob(context) {
       throw createParakeetError('Invalid candidate transcript path.', 'PARAKEET_INVALID_OUTPUT');
     }
     return audioFile;
-  }
-
-  async function resolveParakeetGuidance({ meetingId, epoch, parakeetJobState }) {
-    try {
-      parakeetJobState.guidedDiarizationStatus = await runWallClockComputeAction({
-        timeoutMs: AI_COMPUTE_TIMEOUT_MS.meetingPreflight,
-        label: 'Speaker Identification admission', meetingId,
-        terminateProcess: terminateProcessBestEffort,
-        action: (registerProcess) => (getGuidedDiarizationStatusForJob
-          ? getGuidedDiarizationStatusForJob({ registerProcess })
-          : resolveGuidedDiarizationStatus({ registerProcess })),
-      });
-      throwIfJobBlocked(meetingId, epoch);
-      if (parakeetJobState.guidedDiarizationStatus && parakeetJobState.guidedDiarizationStatus.error) {
-        parakeetJobState.guidanceError = new Error(parakeetJobState.guidedDiarizationStatus.error);
-      }
-    } catch (error) {
-      throwIfJobBlocked(meetingId, epoch);
-      parakeetJobState.guidanceError = error;
-    }
   }
 
   async function runParakeetAttempt(
@@ -539,61 +494,29 @@ function createParakeetJob(context) {
 
   async function runGuidedParakeetPass({
     meetingId, epoch, audioFile, guidedAudioDir, canSkipDirectProbe, registerProcess, signal, throwIfInterrupted,
-    runAttempt, parakeetJobState,
+    runAttempt, speakerState,
   }) {
-    let preparedAudioPath = null;
+    const { turns, preparedAudioPath } = await findSpeakers({
+      meetingId, epoch, audioFile, preparedAudioDir: guidedAudioDir, registerProcess, signal, throwIfInterrupted, speakerState,
+    });
+    if (!turns) return { done: false, result: null, preparedAudioPath };
     try {
-      throwIfInterrupted();
-      const diarization = await (runParakeetDiarizationProcessForJob
-        ? runParakeetDiarizationProcessForJob({
-          audioFile, diarizationStatus: parakeetJobState.guidedDiarizationStatus, registerProcess,
-        })
-        : runParakeetDiarizationOnlyProcess({
-          audioFile,
-          diarizationStatus: parakeetJobState.guidedDiarizationStatus,
-          preparedAudioDir: guidedAudioDir,
-          registerProcess,
-        }));
-      throwIfInterrupted();
-      preparedAudioPath = resolveValidatedPreparedAudioPath(
-        diarization && diarization.preparedAudioPath,
-        guidedAudioDir,
-      );
-      if (diarization?.hasUsableWindows === false && diarization.speakerSegments?.length === 0) {
-        // The speaker program worked and nobody speaks. That is a result, not a failure.
-        parakeetJobState.noSpeakersResult = diarization;
-        return { done: false, result: null, preparedAudioPath };
-      }
-      if (!diarization || diarization.hasUsableWindows !== true
-          || !Array.isArray(diarization.speakerSegments)) {
-        throw createParakeetError(
-          'Speaker Identification produced no usable transcription windows.',
-          'PARAKEET_GUIDED_NO_WINDOWS',
-        );
-      }
-
-      try {
-        const guidedResult = await runAttempt(diarization, {
-          preparedAudioPath,
-          skipStandaloneProbe: canSkipDirectProbe,
-        });
-        parakeetJobState.guidedDiarizationResult = guidedResult.diarization || null;
-        return { done: true, result: guidedResult, preparedAudioPath };
-      } catch (error) {
-        if (signal?.aborted || error.parakeetStage === 'admission') throw error;
-        throwIfJobBlocked(meetingId, epoch);
-        parakeetJobState.guidanceError = error;
-      }
+      const guidedResult = await runAttempt(turns, {
+        preparedAudioPath,
+        skipStandaloneProbe: canSkipDirectProbe,
+      });
+      speakerState.guidedDiarizationResult = guidedResult.diarization || null;
+      return { done: true, result: guidedResult, preparedAudioPath };
     } catch (error) {
       if (signal?.aborted || error.parakeetStage === 'admission') throw error;
       throwIfJobBlocked(meetingId, epoch);
-      parakeetJobState.guidanceError = error;
+      speakerState.guidanceError = error;
     }
     return { done: false, result: null, preparedAudioPath };
   }
 
   async function runParakeetCompute(
-    { meetingId, epoch, jobRequest, audioFile, canRunGuided, parakeetJobState },
+    { meetingId, epoch, jobRequest, audioFile, canRunGuided, parakeetJobState, speakerState },
     registerProcess,
     { signal } = {},
   ) {
@@ -643,16 +566,14 @@ function createParakeetJob(context) {
       }
       const { done, result, preparedAudioPath } = await runGuidedParakeetPass({
         meetingId, epoch, audioFile, guidedAudioDir, canSkipDirectProbe, registerProcess, signal, throwIfInterrupted,
-        runAttempt, parakeetJobState,
+        runAttempt, speakerState,
       });
       if (done) return result;
 
-      if (parakeetJobState.noSpeakersResult) {
+      if (speakerState.noSpeakersResult) {
         sendToRenderer('transcription-progress', 'No speakers were found. Transcribing the full recording.\n');
       } else {
-        const safeReason = summarizeDiarizationError(parakeetJobState.guidanceError && parakeetJobState.guidanceError.message)
-          || sanitizeTranscriptionError(parakeetJobState.guidanceError && parakeetJobState.guidanceError.message)
-          || 'Speaker-guided transcription failed.';
+        const safeReason = describeSpeakerFailure({ speakerState }) || 'Speaker-guided transcription failed.';
         sendToRenderer(
           'transcription-progress',
           `Speaker-guided transcription failed; retrying with Parakeet on the full recording. ${safeReason}\n`,
@@ -710,58 +631,7 @@ function createParakeetJob(context) {
     return committed;
   }
 
-  /** What is saved when nobody speaks: the shape of the guided child's result, with the text and without speakers. */
-  function buildNoSpeakersResult({ turns, audioFile, childResult }) {
-    return {
-      status: 'completed',
-      model: String(turns.modelRef || ''),
-      completedAt: new Date().toISOString(),
-      audioPath: audioFile,
-      speakerCount: 0,
-      annotationSource: String(turns.annotationSource || ''),
-      device: String(turns.device || ''),
-      speakerSegments: [],
-      segments: childResult.segments,
-    };
-  }
-
-  async function saveParakeetSpeakers({ meetingId, epoch, committed, diarizationResult, parakeetJobState }) {
-    let diarizationError = null;
-    try {
-      throwIfJobBlocked(meetingId, epoch);
-      const persisted = await persistGuidedDiarizationArtifacts(
-        committed,
-        parakeetJobState.guidedDiarizationStatus,
-        diarizationResult,
-      );
-      parakeetJobState.updatedMeeting = persisted && persisted.meeting || committed;
-    } catch (error) {
-      if (error?.code === 'TRANSCRIPTION_DELETED') throw error;
-      diarizationError = summarizeDiarizationError(error.message)
-        || sanitizeTranscriptionError(error.message);
-    }
-    return diarizationError;
-  }
-
-  async function saveParakeetSpeakerFailure({ meetingId, epoch, committed, parakeetJobState }) {
-    let diarizationError = summarizeDiarizationError(parakeetJobState.guidanceError.message)
-      || sanitizeTranscriptionError(parakeetJobState.guidanceError.message);
-    try {
-      throwIfJobBlocked(meetingId, epoch);
-      parakeetJobState.updatedMeeting = await persistDiarizationFailureArtifacts(
-        meetingId,
-        parakeetJobState.guidedDiarizationStatus,
-        diarizationError,
-      ) || committed;
-    } catch (error) {
-      if (error?.code === 'TRANSCRIPTION_DELETED') throw error;
-      diarizationError = summarizeDiarizationError(error.message)
-        || sanitizeTranscriptionError(error.message);
-    }
-    return diarizationError;
-  }
-
-  async function runQueuedParakeetJob({ meetingId, jobRequest, epoch, parakeetJobState }) {
+  async function runQueuedParakeetJob({ meetingId, jobRequest, epoch, parakeetJobState, speakerState }) {
     throwIfJobBlocked(meetingId, epoch);
     setActiveQueueMeeting(transcriptionQueueState, meetingId);
     upsertQueueJob(transcriptionQueueState, {
@@ -771,9 +641,9 @@ function createParakeetJob(context) {
     const meeting = await lookupMeetingById(meetingId);
     throwIfJobBlocked(meetingId, epoch);
     const audioFile = prepareParakeetCandidate({ meeting, jobRequest, parakeetJobState });
-    await resolveParakeetGuidance({ meetingId, epoch, parakeetJobState });
+    await resolveSpeakerStatus({ meetingId, epoch, speakerState });
 
-    const canRunGuided = Boolean(parakeetJobState.guidedDiarizationStatus && !parakeetJobState.guidedDiarizationStatus.error);
+    const canRunGuided = canFindSpeakers({ speakerState });
     if (canRunGuided) {
       upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.identifying_speakers });
     } else {
@@ -789,7 +659,7 @@ function createParakeetJob(context) {
       meetingId,
       terminateProcess: terminateProcessBestEffort,
       action: (registerProcess, options) => runParakeetCompute(
-        { meetingId, epoch, jobRequest, audioFile, canRunGuided, parakeetJobState },
+        { meetingId, epoch, jobRequest, audioFile, canRunGuided, parakeetJobState, speakerState },
         registerProcess,
         options,
       ),
@@ -798,30 +668,22 @@ function createParakeetJob(context) {
     throwIfJobBlocked(meetingId, epoch);
     const committed = await commitParakeetAttempt({ meetingId, epoch, jobRequest, audioFile, childResult, parakeetJobState });
 
-    let diarizationError = null;
-    const diarizationResult = parakeetJobState.noSpeakersResult
-      ? buildNoSpeakersResult({ turns: parakeetJobState.noSpeakersResult, audioFile, childResult })
-      : parakeetJobState.guidedDiarizationResult;
-    if (diarizationResult) {
-      diarizationError = await saveParakeetSpeakers({ meetingId, epoch, committed, diarizationResult, parakeetJobState });
-    } else if (parakeetJobState.guidanceError) {
-      diarizationError = await saveParakeetSpeakerFailure({ meetingId, epoch, committed, parakeetJobState });
-    }
+    const diarizationError = await saveSpeakerOutcome({ meetingId, epoch, committed, audioFile, childResult, speakerState });
     // Sidecar persistence can outlive cancellation or deletion even though
     // the transcript commit succeeded. Recheck before publishing Ready.
     throwIfJobBlocked(meetingId, epoch);
     return {
       ...childResult,
       output_file: parakeetJobState.candidatePath,
-      meeting: parakeetJobState.updatedMeeting || committed,
-      diarization: parakeetJobState.guidedDiarizationResult,
-      diarizationStatus: parakeetJobState.guidedDiarizationStatus,
+      meeting: speakerState.updatedMeeting || committed,
+      diarization: speakerState.guidedDiarizationResult,
+      diarizationStatus: speakerState.guidedDiarizationStatus,
       diarizationError,
     };
   }
 
   /** Clean up after a failed job, save why and update its row. Returns the error to throw. */
-  async function settleFailedParakeetJob({ error, meetingId, jobRequest, epoch, attemptToken, parakeetJobState }) {
+  async function settleFailedParakeetJob({ error, meetingId, jobRequest, epoch, attemptToken, parakeetJobState, speakerState }) {
     // Once the commit was sent, Python may have saved this transcript and deleted the old one,
     // even if its reply was lost. Then only a recorded failure proves that nothing was saved.
     if (!parakeetJobState.commitDispatched) {
@@ -875,7 +737,7 @@ function createParakeetJob(context) {
         if (!isQuitCommitted()) {
           upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.ready,
             phase: QUEUE_JOB_PHASES.completed, noSpeech: false,
-            speakerCount: parakeetJobState.updatedMeeting?.ai?.diarization?.speakerCount || 0 });
+            speakerCount: speakerState.updatedMeeting?.ai?.diarization?.speakerCount || 0 });
         } else {
           removeQueueJob(transcriptionQueueState, meetingId);
         }
@@ -905,26 +767,22 @@ function createParakeetJob(context) {
       captionsCandidatePath: null,
       commitDispatched: false,
       completed: false,
-      guidedDiarizationStatus: null,
-      guidedDiarizationResult: null,
-      noSpeakersResult: null,
-      guidanceError: null,
-      updatedMeeting: null,
     };
+    const speakerState = createSpeakerState();
     try {
       const result = await enqueueAiComputeAction(() => (
-        runQueuedParakeetJob({ meetingId, jobRequest, epoch, parakeetJobState })
+        runQueuedParakeetJob({ meetingId, jobRequest, epoch, parakeetJobState, speakerState })
       ));
       setActiveQueueMeeting(transcriptionQueueState, null);
       // Speakers without text, or a speaker step that failed, leave open whether somebody spoke.
-      const speechInDoubt = result.diarization || result.diarizationError || parakeetJobState.guidanceError;
+      const speechInDoubt = result.diarization || result.diarizationError || speakerState.guidanceError;
       upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.ready,
         phase: QUEUE_JOB_PHASES.completed, speakerCount: result.meeting?.ai?.diarization?.speakerCount || 0,
         noSpeech: !speechInDoubt && isTranscriptWithoutSpeech(result.transcriptContent) });
       publishTranscriptionQueueState();
       return result;
     } catch (error) {
-      throw await settleFailedParakeetJob({ error, meetingId, jobRequest, epoch, attemptToken, parakeetJobState });
+      throw await settleFailedParakeetJob({ error, meetingId, jobRequest, epoch, attemptToken, parakeetJobState, speakerState });
     }
   }
 
