@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  describeButtons, describeShortage, listSetupModels, neededBytes, sumDownload,
+  countDownloads, describeButtons, describeShortage, listSetupModels, neededBytes, sumDownload,
 } = require('../../src/renderer/onboarding-downloads-helpers');
 
 const row = (state, extra = {}) => ({ state, name: 'TinyASR Persian', ready: state === 'installed', ...extra });
@@ -42,4 +42,12 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
   ]) {
     assert.deepEqual(buttons(models, extra), { ...off, download: label, without: true }, label);
   }
+});
+
+test('a file that two models share is counted once, and a model that is not downloaded here not at all', () => {
+  const vad = { kind: 'vad', bytes: 2, sources: [{ repository: 'maker/shared' }] };
+  const facts = { parts: [{ kind: 'model', bytes: 36, sources: [] }, vad] };
+  const list = ['not-installed', 'failed', 'unknown', 'unavailable'].map((state) => ({ row: row(state, { sizeBytes: 38 }), facts }));
+  assert.deepEqual(countDownloads(list), [38, 36, 0, 0]);
+  assert.equal(sumDownload(list), 74);
 });

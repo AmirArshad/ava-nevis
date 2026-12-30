@@ -26,8 +26,32 @@
 
   const listWanted = (models) => models.filter(({ row }) => WANTED.includes(row.state));
 
+  /** Parts of a download that several models can bring. A model's own files are never the same as another's. */
+  const SHARED_KINDS = Object.freeze(['vad', 'runtime', 'language']);
+  /** Models that are not downloaded here add nothing to the total. */
+  const UNCOUNTED = Object.freeze(['unknown', 'unavailable']);
+
+  /**
+   * The bytes that each model of the list adds to the download, in its order. A file that a model above brings is not
+   * counted again. `facts` of a model is main's `downloadFacts`.
+   */
+  function countDownloads(models) {
+    const seen = new Set();
+    return models.map(({ row, facts }) => {
+      if (row.ready || UNCOUNTED.includes(row.state) || !row.sizeBytes) return 0;
+      let bytes = row.sizeBytes;
+      for (const part of facts?.parts || []) {
+        if (!SHARED_KINDS.includes(part.kind) || !part.bytes) continue;
+        const key = JSON.stringify([part.kind, part.bytes, part.sources]);
+        if (seen.has(key)) bytes -= part.bytes;
+        else seen.add(key);
+      }
+      return Math.max(0, bytes);
+    });
+  }
+
   /** The bytes of all that is still to download, or 0 when no size is known. */
-  const sumDownload = (models) => models.reduce((total, { row }) => total + (row.ready ? 0 : row.sizeBytes || 0), 0);
+  const sumDownload = (models) => countDownloads(models).reduce((total, bytes) => total + bytes, 0);
 
   /**
    * The free space that downloading all of them needs. They come one after the other, so it is every download together
@@ -67,6 +91,7 @@
     FAILED,
     listSetupModels,
     listWanted,
+    countDownloads,
     sumDownload,
     neededBytes,
     describeShortage,

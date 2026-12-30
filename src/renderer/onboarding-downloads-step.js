@@ -16,7 +16,9 @@ const setupDownloads = {
 
 /** A new run of the set-up: what was ticked, finished or short before belongs to the one before. */
 function resetSetupDownloads() {
-  setupDownloads.extras.clear();
+  // A ticked model that is still downloading stays in the list.
+  const running = new Set(modelSetupRunner.list().map((item) => item.modelId));
+  for (const modelId of setupDownloads.extras) if (!running.has(modelId)) setupDownloads.extras.delete(modelId);
   setupDownloads.finished.clear();
   setupDownloads.open.clear();
   setupDownloads.states.clear();
@@ -102,17 +104,22 @@ function createRunsOnDisclosure(runsOn, row) {
   return createSetupDisclosure(`runs-on:${row.modelId}`, `Runs on: ${runsOn.device === 'cpu' ? 'processor' : 'NVIDIA card'}`, row.name, [select]);
 }
 
-/** "Details": the technical text of a failure first, then the source and the licence of the download. */
-function createSetupDetails(row) {
+/** What main says about the download of a model, or null. */
+function getSetupModelFacts(row) {
   const status = { [ENGINE_PARAKEET]: parakeetEngineStatus, [ENGINE_QWEN3_ASR]: qwenEngineStatus }[row.engine]
     ?? (row.engine === ENGINE_TINYASR ? tinyAsrEngineStatus : null);
   const own = row.engine === ENGINE_PARAKEET ? status : status?.models?.find((model) => model.id === row.modelId);
-  const facts = own?.downloadFacts || own?.modelFacts || null;
+  return own?.downloadFacts || own?.modelFacts || null;
+}
+
+/** "Details": the technical text of a failure first, then the source and the licence of the download. */
+function createSetupDetails(row) {
+  const facts = getSetupModelFacts(row);
   const lines = [createErrorDetails(row.details), ...buildDownloadDetailNodes(facts, { name: row.name })].filter(Boolean);
   return lines.length ? createSetupDisclosure(`details:${row.modelId}`, 'Details', row.name, lines) : null;
 }
 
-function createSetupModel({ modelId, row, languages }, runsOn) {
+function createSetupModel({ modelId, row, languages, sizeText }, runsOn) {
   const item = createLanguageElement('li', 'setup-model');
   item.dataset.modelId = modelId;
   item.dataset.focusKey = `model:${modelId}`;
@@ -123,7 +130,7 @@ function createSetupModel({ modelId, row, languages }, runsOn) {
   const head = createLanguageElement('div', 'setup-model-head');
   const badge = createLanguageElement('span', `language-mark is-${mark.tone}`);
   badge.append(createMarkIcon(mark.icon), createLanguageElement('span', '', mark.text));
-  head.append(createLanguageElement('span', 'setup-model-name', row.name), badge, createLanguageElement('span', 'setup-model-size', row.sizeText));
+  head.append(createLanguageElement('span', 'setup-model-name', row.name), badge, createLanguageElement('span', 'setup-model-size', sizeText));
   item.append(head);
   if (languages.length) {
     const names = languages.map((code) => window.languageModelHelpers.getLanguageName(code));
@@ -133,7 +140,10 @@ function createSetupModel({ modelId, row, languages }, runsOn) {
   // The running download has its line under the total.
   if (row.text && !['checking', 'waiting', 'downloading'].includes(row.state)) {
     const tone = row.state === 'failed' ? 'error' : 'warning';
-    item.append(createLanguageElement('p', `language-status-line is-${tone}`, row.text));
+    // This page has no "Repair" button: the download below does it.
+    const text = row.state === 'needs-repair'
+      ? `${window.languagePageHelpers.getShortModelName(modelId)} files are missing or damaged. The download repairs them.` : row.text;
+    item.append(createLanguageElement('p', `language-status-line is-${tone}`, text));
   }
   if (row.note) item.append(createLanguageElement('p', 'language-status-line is-warning', row.note));
   if (runsOn && row.engine === ENGINE_PARAKEET && !row.installed) item.append(createRunsOnDisclosure(runsOn, row));
@@ -204,7 +214,13 @@ function renderSetupCardCheck(ctx, used) {
 function renderSetupDownloads(ctx) {
   const helpers = window.onboardingDownloadsHelpers;
   const view = describeSetupDownloads();
-  const { models, optional, used } = view;
+  const { optional, used } = view;
+  const listed = view.models.map((model) => ({ ...model, facts: getSetupModelFacts(model.row) }));
+  // A file that two models share is downloaded once, so only the first of them shows its bytes.
+  const counted = helpers.countDownloads(listed);
+  const models = listed.map((model, index) => ({
+    ...model, sizeText: (counted[index] && window.downloadFactsHelpers.formatDownloadSize(counted[index])) || model.row.sizeText,
+  }));
   const running = models.find(({ row }) => row.state === 'downloading') || null;
   const isBusy = models.some(({ row }) => helpers.RUNNING.includes(row.state));
   if (isBusy) setupDownloads.shortage = '';
@@ -213,7 +229,7 @@ function renderSetupDownloads(ctx) {
 
   const list = document.getElementById('onboarding-download-list');
   const signature = JSON.stringify([
-    models.map(({ row, languages }) => [row.modelId, row.state, row.sizeText, row.note, row.details, row.installed, languages,
+    models.map(({ row, languages, sizeText }) => [row.modelId, row.state, sizeText, row.note, row.details, row.installed, languages,
       row.state === 'downloading' ? '' : row.text]),
     runsOn, isBusy, optional.map((row) => [row.modelId, row.sizeText, setupDownloads.extras.has(row.modelId)]),
     [parakeetEngineStatus?.downloadFacts, qwenEngineStatus?.status, tinyAsrEngineStatus?.status],
@@ -257,7 +273,8 @@ async function startSetupDownloads() {
   if (setupDownloads.isStarting) return;
   setupDownloads.isStarting = true;
   try {
-    const wanted = window.onboardingDownloadsHelpers.listWanted(describeSetupDownloads().models);
+    const wanted = window.onboardingDownloadsHelpers.listWanted(describeSetupDownloads().models)
+      .map((model) => ({ ...model, facts: getSetupModelFacts(model.row) }));
     setupDownloads.shortage = await readSetupShortage(wanted);
     if (setupDownloads.shortage || !onboardingWizardOpen) return;
     setupDownloads.isPaused = false;

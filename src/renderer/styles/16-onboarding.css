@@ -557,6 +557,17 @@
 .setup-details-body a { color: var(--accent-strong); }
 
 #onboarding-download-others { border-top: 1px solid var(--hairline); padding-top: var(--space-3); }
+/* "Add another model" is an action of its own, not a line of the model above: it looks like a button. */
+#onboarding-download-others .setup-details > summary {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+#onboarding-download-others .setup-details > summary:hover { border-color: var(--accent); }
+#onboarding-download-others .setup-details-body { padding-inline-start: var(--space-3); }
 #onboarding-download-others[hidden], #onboarding-cuda-box[hidden], #onboarding-download-total[hidden] { display: none; }
 .setup-models + #onboarding-download-none { margin: 0; }
 
