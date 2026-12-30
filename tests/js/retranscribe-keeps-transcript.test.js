@@ -5,9 +5,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
+const path = require('node:path');
 
 const { openLibrary, skip, until } = require('./transcription-library-harness');
+const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
+const { openThreeEngineApp } = require('./three-engine-app');
 
 const EDITED = '# Weekly\n\n## Transcript\n\n**Speaker 1:** Hello, as I wrote it.\n';
 const CHOICE = { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', language: 'zh', device: 'cpu' };
@@ -75,4 +79,41 @@ test('Retranscribe keeps the old transcript when the app is closed meanwhile', {
   await assert.rejects(retranscribe(h));
   assert.equal(h.row().transcriptionStatus, 'pending');
   assertKept(h, before);
+});
+
+test('a yes to lost names counts for the state that was shown: the new transcript is saved, and a name changed meanwhile keeps the old one', { skip }, async (t) => {
+  for (const changes of [false, true]) {
+    let onRun = () => {};
+    const app = openThreeEngineApp(t, {
+      runParakeetProcessForJob: async ({ candidatePath, request }) => {
+        onRun();
+        fs.writeFileSync(candidatePath, '# Audio Transcript\n\n## Transcript\n\n**Speaker 1:** New text.\n');
+        return { text: 'New text.', segments: [], duration: 1, engine: 'parakeet', language: 'en', device: getAdapterSpec(request.adapterId).device, computeType: 'int8' };
+      },
+    });
+    const audio = path.join(app.home.root, 'talk.flac');
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=3:a=0.3:r=16000', audio]);
+    const choice = { engine: 'parakeet', language: 'en' };
+    const { meeting: { id } } = await app.record(audio, choice);
+    await app.settled(id);
+    const library = path.join(app.recordingsDir, 'meetings.json');
+    const name = (speaker) => {
+      const [row] = JSON.parse(fs.readFileSync(library, 'utf8'));
+      row.ai = { ...row.ai, diarization: { ...row.ai?.diarization, status: 'completed', speakerCount: 1, speakerNames: { 'Speaker 1': speaker } } };
+      fs.writeFileSync(library, JSON.stringify([row]));
+    };
+    name('Mina');
+    const old = app.row(id);
+    const ask = (more) => app.invoke('retry-transcription', { meetingId: id, transcriptionSelection: choice, isNewChoice: true, ...more });
+    const question = await ask({});
+    assert.equal(question.code, 'REPLACEMENT_NOT_CONFIRMED');
+    if (changes) onRun = () => name('Omid');
+    const answer = ask({ replacementStamp: question.replacement.stamp });
+    if (changes) await assert.rejects(answer, /changed during transcription/);
+    else await answer;
+    const now = app.row(id);
+    assert.equal(now.transcriptPath === old.transcriptPath, changes);
+    assert.equal(fs.existsSync(old.transcriptPath), changes);
+    if (changes) assert.equal(now.ai.diarization.speakerNames['Speaker 1'], 'Omid');
+  }
 });

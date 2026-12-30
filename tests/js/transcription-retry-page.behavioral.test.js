@@ -284,7 +284,7 @@ test('the export window transcribes again with the saved engine, and names anoth
   const meeting = failed({ transcriptionStatus: 'completed', transcriptionError: undefined, transcript: 'text', audioPath: 'a.wav', captionsStatus: 'missing', transcriptionRequest: { engine: 'parakeet', language: 'en' } });
   const start = (options) => {
     const view = open({ meeting, ...options });
-    view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting });
+    view.page.openTranscriptExportDialog({ suggestedName: 'a', content: 'text', meeting: options.meeting || meeting });
     void view.page.retranscribeMeetingForCaptions('7');
     return view;
   };
@@ -298,6 +298,8 @@ test('the export window transcribes again with the saved engine, and names anoth
   await settle();
   assert.deepEqual(other.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
   assert.match(other.byId('transcript-export-notice-text').textContent, /Retranscribe: Uses Qwen3-ASR 0\.6B in English\./);
+  const finished = { ...meeting, transcriptionResult: { engine: 'parakeet', language: 'en', attemptId: 'first' } };
+  assert.equal(start({ meeting: finished, parakeet: { status: 'ready' } }).retries[0].shownAttemptId, 'first', 'main can tell that a newer one came');
   const refused = start({ meeting: { ...meeting, language: 'xx' } });
   assert.equal(refused.retries.length, 1);
 });

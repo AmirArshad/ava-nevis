@@ -111,7 +111,8 @@ function openRetranscribeWindow(meeting) {
   };
   retranscribeWindow = {
     meetingId: String(recording.id),
-    shownAttemptId: getShownAttemptId(recording),
+    // The list can have a newer transcript than the page that opened the window.
+    shownAttemptId: getShownAttemptId(meeting),
     hasTranscript: hasText,
     isPartlyReadable: isPartlyReadable(recording, window.errorMessageHelpers.errorCodeOf),
     language: getFirstLanguage(recording, getTranscriptionRetryContext()),

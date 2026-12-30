@@ -452,3 +452,20 @@ test('over a damaged recording "Transcribe it anyway" stands in place of a Retry
   await settled();
   assert.equal(w.state.retries[0].options.isPartAccepted, true);
 });
+
+test('main is told the transcript that the page showed, not the one that the list has got since', async () => {
+  const newer = done({ transcriptionResult: { engine: 'parakeet', language: 'fr', attemptId: 'second' } });
+  const w = await open(newer);
+  await w.escape();
+  w.page.openRetranscribeWindow(done());
+  await settled();
+  w.part('start').click();
+  await settled();
+  assert.equal(w.state.retries.at(-1).options.shownAttemptId, 'first', 'opened from a text that was there before');
+
+  const opened = await open(done());
+  opened.set({ meetings: [newer] });
+  opened.part('start').click();
+  await settled();
+  assert.equal(opened.state.retries.at(-1).options.shownAttemptId, 'first', 'it came while the window was open');
+});
