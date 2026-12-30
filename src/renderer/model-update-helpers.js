@@ -54,8 +54,10 @@
    * Auto-detect that is not allowed any more. `removals` are the old models that go afterwards.
    */
   function changeToBetter(settings, { modelId, uses, from }, context, removals = []) {
+    // Turned down since the press: the person chose the old model again by hand.
+    const declined = readObject(settings?.declinedLanguageModels);
     const open = choices.listBetterModels(settings, context)
-      .filter((item) => item.recommended.modelId === modelId && uses[item.language] === item.used.modelId);
+      .filter((item) => declined[item.language] !== modelId && item.recommended.modelId === modelId && uses[item.language] === item.used.modelId);
     let change = null;
     for (const { language } of open) {
       change = { ...change, ...choices.setLanguageModel({ ...settings, ...change }, language, modelId, context) };

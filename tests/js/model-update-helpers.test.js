@@ -113,6 +113,14 @@ test('a language that a person moved during the update stays, also to a model th
   assert.equal(updates.canRemoveOld({ ...moved, ...change }, direct, BIG), false);
 });
 
+test('a language whose old model was chosen again by hand during the update stays with it', () => {
+  const settings = oldPersian();
+  const [row] = plan(settings, { [BIG]: 'installed' }).rows;
+  const away = { ...settings, ...choices.setLanguageModel(settings, 'fa', 'tinyasr-fa', direct) };
+  const back = { ...away, ...choices.setLanguageModel(away, 'fa', BIG, direct) };
+  assert.equal(updates.changeToBetter(back, row, direct, [BIG]), null);
+});
+
 test('a removal that was cut off is listed again, as long as nothing uses the model', () => {
   const settings = { ...oldPersian(), languageModels: {}, modelUpdateRemovals: [BIG] };
   const next = plan(settings, { [BIG]: 'installed', 'tinyasr-fa': 'installed' });
