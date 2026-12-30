@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
+const { getSourceDownloads } = require('../../build/tinyasr-cli');
 const { BUILD_DOWNLOAD_HOSTS, downloadFile, downloadHttps, isBuildDownloadUrl } = require('../../build/build-download');
 const { BUILD_DOWNLOADS, hashString } = require('../../build/download-manifest');
 const catalog = require('../../src/main/transcription-engine-catalog');
@@ -34,6 +35,7 @@ test('every pinned build download is on an allowed host, and every allowed host 
   for (const [platform, arch] of [['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'x64']]) {
     catalog.loadLock(catalog.getBaseAdapterId({ platform, arch })).wheels.forEach(({ url }) => urls.push(url));
   }
+  getSourceDownloads().forEach(({ url }) => urls.push(url));
   for (const url of urls) assert.equal(isBuildDownloadUrl(url), true, url);
 
   // Everything else on the list is where GitHub sends its release files.
@@ -48,7 +50,7 @@ test('every pinned build download is on an allowed host, and every allowed host 
 test('only HTTPS on the exact host is allowed, without a port or credentials', () => {
   for (const url of [
     'http://github.com/a', 'https://github.com:8443/a', 'https://user@github.com/a', 'https://github.com./a',
-    'https://github.com.example.org/a', 'https://sub.ffmpeg.org/a', 'https://raw.githubusercontent.com/a', 'ftp://ffmpeg.org/a',
+    'https://github.com.example.org/a', 'https://sub.ffmpeg.org/a', 'https://gist.githubusercontent.com/a', 'ftp://ffmpeg.org/a',
   ]) {
     assert.equal(isBuildDownloadUrl(url), false, url);
   }

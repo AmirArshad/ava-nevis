@@ -15,7 +15,7 @@ const CONNECT_TIMEOUT_MS = 30000;
 const IDLE_TIMEOUT_MS = 60000;
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 
-// The hosts of download-manifest.js and of the Parakeet wheel locks, and the hosts GitHub names for
+// The hosts of download-manifest.js, of the Parakeet wheel locks and of the source of TinyASR, and the hosts GitHub names for
 // release files (https://api.github.com/meta, domains.actions_inbound). No wildcards: a new pin on a
 // new host needs its entry here, and tests/js/build-download.test.js fails until it has one.
 const BUILD_DOWNLOAD_HOSTS = Object.freeze([
@@ -25,6 +25,7 @@ const BUILD_DOWNLOAD_HOSTS = Object.freeze([
   'github.com',
   'github-releases.githubusercontent.com',
   'objects.githubusercontent.com',
+  'raw.githubusercontent.com',
   'release-assets.githubusercontent.com',
 ]);
 

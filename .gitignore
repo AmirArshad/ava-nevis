@@ -31,8 +31,9 @@ build/resources/
 swift/**/.build/
 swift/**/Package.resolved
 
-# Rust / speakrs-cli
+# Rust programs, and the source of TinyASR that build/tinyasr-cli.js fetches
 native/**/target/
+native/tinyasr-cli/vendor/
 
 # IDEs
 .vscode/

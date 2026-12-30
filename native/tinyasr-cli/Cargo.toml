@@ -1,0 +1,18 @@
+[package]
+name = "tinyasr-cli"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+description = "AvaNevis TinyASR CLI: local-only speech to text on the processor, one JSON object on stdout"
+
+# The library is not in Git: build/tinyasr-cli.js puts it into vendor/ and checks every file against
+# tinyasr-source.json. It uses no other package, so a build needs no network.
+[dependencies]
+tinyasr = { path = "vendor/tinyasr" }
+
+# Unwinding stays on, so an error inside the library becomes an exit code.
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

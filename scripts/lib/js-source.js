@@ -15,7 +15,7 @@ const ECMA_VERSION = 2025;
 const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
 /** Folders that never hold source, wherever they sit. */
-const SKIPPED_DIRS = new Set(['node_modules', '__pycache__', '.build', 'target', '.git']);
+const SKIPPED_DIRS = new Set(['node_modules', '__pycache__', '.build', 'target', 'vendor', '.git']);
 
 /** Every file under `dir` with one of `extensions`, as sorted `/` paths relative to `root`, without the `skipped` folders. */
 function collectFiles(root, dir, extensions, skipped = []) {
