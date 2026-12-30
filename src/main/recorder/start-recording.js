@@ -215,10 +215,9 @@ function createStartRecording(context) {
   function spawnRecorder({ startAttempt, request }) {
     const { captureMode, audioOnly, resolvedTranscriptionRequest, deviceArgs, countdownMs } = request;
 
-    // Generate unique filename with timestamp
-    const timestamp = new Date().toISOString()
-      .replace(/:/g, '-')  // Replace : with - for Windows compatibility
-      .replace(/\..+/, ''); // Remove milliseconds
+    // The milliseconds stay in the name, so that two recordings of one second have names of their own.
+    // The colons and the dot become dashes: Windows takes no colon, and a stem has no dot.
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const filename = `recording_${timestamp}.wav`;
 
     // Note: the platform recorder will compress and save as .opus, not .wav

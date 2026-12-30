@@ -13,7 +13,7 @@ function twoDigits(value) {
 
 /** The name History gives a recording: recorder file names hold UTC, `meeting_` names local time. */
 function recordingLabel(stem) {
-  const utc = /^recording_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})$/.exec(stem);
+  const utc = /^recording_(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})(?:-\d{3}Z)?$/.exec(stem);
   if (utc) {
     const date = new Date(`${utc[1]}T${utc[2]}:${utc[3]}:${utc[4]}Z`);
     if (Number.isFinite(date.getTime())) {

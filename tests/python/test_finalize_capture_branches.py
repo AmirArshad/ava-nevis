@@ -69,6 +69,7 @@ class Capture:
         self.wav = tmp_path / "meeting.wav"
         self.trace = []
         self.undecodable = set()
+        self.output.unlink(missing_ok=True)  # Of the capture before, when a test makes several.
         self.coordinator = CaptureManifestCoordinator.create(
             self.output, started_at_ns=1, started_at_iso="2026-07-13T12:00:00.000Z"
         )

@@ -458,6 +458,11 @@ class CaptureManifestCoordinator:
         transcription_selection: Optional[Dict[str, Any]],
         audio_only: bool,
     ) -> "CaptureManifestCoordinator":
+        # Lazy import avoids a circular import at module load time.
+        from .whole_copy import require_free_name
+
+        # A save and a recovery take a file with this name for their own, and may write over it.
+        require_free_name(output)
         session_dir = capture_session_dir_for_output(output)
         session_dir.mkdir(exist_ok=False)
 

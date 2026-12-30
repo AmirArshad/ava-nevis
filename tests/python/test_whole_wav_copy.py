@@ -35,9 +35,10 @@ def names(folder):
     return sorted(path.name for path in folder.iterdir() if path.name != CAPTURE_CREATION_LOCK)
 
 
-def stop(platform, tmp_path, encoder, seconds=2):
+def stop(platform, tmp_path, encoder, seconds=2, before_stop=lambda: None):
     recorder = RecorderProcess(platform, tmp_path / f"{STEM}.wav", encoder=encoder)
     recorder.wait_committed(seconds)
+    before_stop()
     recorder.send("stop")
     result = recorder.finish()[-1]
     return recorder, result, result.get("audioPath") or result.get("outputPath")
@@ -77,8 +78,9 @@ def test_a_stop_without_an_encoder_still_saves_the_whole_wav(tmp_path, platform)
 @needs_ffmpeg
 @pytest.mark.parametrize("platform", PLATFORMS)
 def test_a_file_that_was_there_before_a_stop_without_room_stays_as_it_is(tmp_path, platform):
-    (tmp_path / f"{STEM}.wav").write_bytes(OLD)
-    recorder, result, _path = stop(platform, tmp_path, "disk full", seconds=0.5)
+    # It came during the recording: a recording does not start under the name of a file that is there.
+    recorder, result, _path = stop(platform, tmp_path, "disk full", seconds=0.5,
+                                   before_stop=lambda: (tmp_path / f"{STEM}.wav").write_bytes(OLD))
     assert result["success"] is False
     assert names(tmp_path) == [f"{STEM}.capture", f"{STEM}.wav"]
     assert (tmp_path / f"{STEM}.wav").read_bytes() == OLD

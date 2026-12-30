@@ -162,6 +162,7 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   capture('empty', { state: 'error', ...track(0) }, 0);
   capture('not-committed', { state: 'error', ...track(0) });
   capture('recording_2026-01-07T10-45-55', null);
+  capture('recording_2026-01-07T10-45-55-789Z', null);
   capture('orphan', null);
   capture('orphan-without-bytes', null, 0);
   lib.write('orphan-in-folder.capture/more/mic.pcm', 'audio');
@@ -193,9 +194,9 @@ test('raw captures, leftovers of a delete and internal records stay out, and eac
   assert.match(kept.message, /^2 recordings were saved without all of their desktop audio/);
   assert.match(left.message, /^6 recordings are not in the ZIP/);
   const lost = warning(result, 'AUDIO_WITHOUT_INDEX');
-  assert.deepEqual(lost.names.length, 3);
+  assert.deepEqual(lost.names.length, 4);
   assert.deepEqual(lost.names.filter((name) => !name.startsWith('Recording 2026-01-07')), ['orphan', 'orphan-in-folder']);
-  assert.match(lost.message, /^3 folders contain audio without a recording index/);
+  assert.match(lost.message, /^4 folders contain audio without a recording index/);
   assert.deepEqual(json('manifest.json').warnings, result.warnings);
 });
 

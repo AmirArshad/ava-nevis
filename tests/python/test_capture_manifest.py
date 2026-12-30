@@ -231,6 +231,20 @@ class CaptureManifestTests(unittest.TestCase):
             finally:
                 CaptureManifestCoordinator._write_atomic_unlocked = original  # type: ignore[method-assign]
 
+    def test_a_capture_never_gets_the_name_of_a_finished_recording(self):
+        """A clock that was set back can give a name again. A save or a recovery would write over that file."""
+        for suffix in (".opus", ".wav"):
+            with self.subTest(suffix=suffix), tempfile.TemporaryDirectory() as temp_dir:
+                finished = Path(temp_dir) / f"recording_2026-12-30T12-34-56-789Z{suffix}"
+                finished.write_bytes(b"finished")
+                start = {"started_at_ns": 1, "started_at_iso": "2026-12-30T12:34:56.000Z"}
+                with self.assertRaises(FileExistsError):
+                    CaptureManifestCoordinator.create(finished.with_suffix(".wav"), **start)
+                self.assertEqual(finished.read_bytes(), b"finished")
+                self.assertFalse(finished.with_suffix(".capture").exists())
+                # The next try has another name.
+                CaptureManifestCoordinator.create(finished.with_name("recording_2026-12-30T12-34-57-012Z.wav"), **start).close()
+
     def test_discard_capture_session_removes_directory_after_close(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             recordings_dir = Path(temp_dir)

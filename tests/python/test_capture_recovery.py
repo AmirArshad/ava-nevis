@@ -1042,3 +1042,26 @@ def test_legacy_recovery_without_selection_preserves_duration_on_scan(tmp_path):
     assert len(meetings) == 1
     assert meetings[0]['durationSeconds'] == pytest.approx(7.0, abs=1 / 48000)
     assert meetings[0]['duration'] == '0:07'
+
+
+def test_captures_of_one_second_with_old_and_new_names_become_recordings_of_their_own(tmp_path):
+    from backend.meeting_manager import MeetingManager
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("ffmpeg is required for real recovery promotion")
+    seconds = {"recording_2026-12-30T12-34-56": 1, "recording_2026-12-30T12-34-56-120Z": 2, "recording_2026-12-30T12-34-56-890Z": 3}
+    for stem, length in seconds.items():
+        _build_interrupted_session(
+            tmp_path, stem=stem, started_at_iso="2026-12-30T12:34:56.000Z",
+            mic_frames=48000 * length, desktop_frames=None,
+        )
+    assert len(list_interrupted_captures(tmp_path)) == 3
+    for stem in seconds:
+        audio = Path(recover_capture(tmp_path, tmp_path / f"{stem}{CAPTURE_DIR_SUFFIX}", ffmpeg_path=ffmpeg)["audioPath"])
+        assert audio.stem == stem
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    assert manager.scan_and_sync_recordings()["added"] == 3
+    rows = manager.list_meetings()
+    assert {Path(row["audioPath"]).stem: round(row["durationSeconds"]) for row in rows} == seconds
+    assert len({row["id"] for row in rows}) == 3

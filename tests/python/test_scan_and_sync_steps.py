@@ -413,6 +413,31 @@ def test_new_files_with_one_id_are_all_added_with_their_own_files(scan):
     assert (scan.folder / f"{NAME}.opus").exists() and (scan.folder / f"{NAME}_1.opus").exists()
 
 
+def test_recordings_of_one_second_with_old_and_new_names_are_recordings_of_their_own(scan):
+    names = ["recording_2026-07-13T12-00-00", "recording_2026-07-13T12-00-00-120Z", "recording_2026-07-13T12-00-00-890Z"]
+    for name in names:
+        scan.audio(name)
+        scan.transcript(name, TRANSCRIPT.replace("Hello", name))
+    assert scan.run() == (3, 3, 0)
+    records = scan.records()
+    assert sorted(record["id"] for record in records) == [ID, f"{ID}_1", f"{ID}_2"]
+    assert sorted(Path(record["audioPath"]).stem for record in records) == names
+    assert len({(record["date"], record["title"]) for record in records}) == 1
+    for record in records:
+        assert Path(record["transcriptPath"]).stem == Path(record["audioPath"]).stem
+    assert scan.run() == (3, 0, 3)
+
+    # The old name is how the new ones begin. A delete and a restore still move only their own files.
+    by_name = {Path(record["audioPath"]).stem: record["id"] for record in records}
+    for name in names:
+        deleted = scan.manager.delete_recording(by_name[name])
+        assert sorted(path.stem for path in scan.folder.glob("recording_*.opus")) == [other for other in names if other != name]
+        assert sorted(path.stem for path in scan.folder.glob("recording_*.md")) == [other for other in names if other != name]
+        scan.manager.restore_recently_deleted(deleted["token"])
+        assert sorted(path.stem for path in scan.folder.glob("recording_*.opus")) == names
+    assert scan.run() == (3, 0, 3)
+
+
 def test_files_without_a_date_scanned_in_one_second_are_all_added(scan, monkeypatch):
     fixed = datetime(2026, 7, 13, 12, 0, 0)
 

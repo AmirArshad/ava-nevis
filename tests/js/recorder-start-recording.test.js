@@ -331,12 +331,28 @@ test('the state is ready for the recorder when it is spawned', async (t) => {
   assert.deepEqual(h.log.slice(-1), ['stdin listener, process null']);
   const { args, options } = h.spawned[0];
   const output = args[args.indexOf('--output') + 1];
-  assert.equal(output, path.join(h.recordingsDir, 'recording_2023-11-14T22-13-20.wav'));
+  assert.equal(output, path.join(h.recordingsDir, 'recording_2023-11-14T22-13-20-000Z.wav'));
   assert.deepEqual(args.slice(0, 10), [
     '-m', 'audio.linux_recorder', '--mic', '0', '--loopback', '1', '--capture-mode', 'mic-and-desktop', '--output', output,
   ]);
   assert.deepEqual(options, { cwd: h.userData, env: { AVANEVIS_FFMPEG: 'ffmpeg' } });
   assert.doesNotThrow(() => h.procs[0].stdin.emit('error', new Error('EPIPE')));
+});
+
+test('a second recording in the same second gets files of its own', async (t) => {
+  const h = createStartHarness(t);
+  const started = [];
+  for (let index = 0; index < 2; index += 1) {
+    h.start();
+    const { args } = h.spawned[index];
+    started.push([args[args.indexOf('--output') + 1], h.rawState.activeCaptureDir]);
+    h.procs[index].emit('close', 1);
+    // eslint-disable-next-line no-await-in-loop
+    await flush();
+    t.mock.timers.tick(789);
+  }
+  assert.deepEqual(started, ['000Z', '789Z'].map((end) => ['wav', 'capture'].map(
+    (type) => path.join(h.recordingsDir, `recording_2023-11-14T22-13-20-${end}.${type}`))));
 });
 
 test('the recorder of Windows and macOS gets the names of the devices that it records', async (t) => {
