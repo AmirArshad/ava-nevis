@@ -92,6 +92,7 @@ test('notices, SBOM, lock and Settings agree that bundled soxr is LGPL-2.1-or-la
   assert.match(notices, new RegExp(`^\\| \\[soxr\\][^\\n]*\`${sbomVersion.replace(/\./g, '\\.')}\`[^\\n]*\\| \\*\\*LGPL-2\\.1-or-later\\*\\*`, 'm'));
   assert.doesNotMatch(notices, /^\|[^\n]*\bsoxr\b[^\n]*\| BSD \|$/m);
   assert.match(about, /soxr \(LGPL-2\.1-or-later\)/);
+  assert.match(about, /TinyASR \(Apache-2\.0/);
   // ai-dock and NCCL are legacy Linux Qwen3.5 runtimes only; new installs use official llama.cpp.
   assert.doesNotMatch(about, /Linux CUDA also uses/);
   assert.match(about, /Linux Qwen3\.5 installs from older versions also use the <a[^>]*>ai-dock Linux build<\/a ?> \(MIT build scripts\) and NVIDIA NCCL[^.]*until Repair\./);
