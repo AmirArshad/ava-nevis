@@ -1110,14 +1110,20 @@ test('H5 + M4: cleanupQwen3AsrTempDirs sweeps stale job dirs safely and leading-
   const unrelatedDir = path.join(qwenTempRoot, 'keep-other-dir');
   fs.mkdirSync(staleJobDir, { recursive: true });
   fs.writeFileSync(path.join(staleJobDir, 'decoded.wav'), 'audio');
+  // Of TinyASR, killed while its sound was evened out.
+  const staleTinyAsrDir = path.join(tmpUserData, 'temp', 'tinyasr', 'avanevis-tinyasr-stale-123');
+  fs.mkdirSync(staleTinyAsrDir, { recursive: true });
+  fs.writeFileSync(path.join(staleTinyAsrDir, 'sound.wav'), 'audio');
+  fs.writeFileSync(path.join(staleTinyAsrDir, 'sound.wav.evened'), 'audio');
   fs.mkdirSync(unrelatedDir, { recursive: true });
   const symlinkJobDir = path.join(qwenTempRoot, 'avanevis-qwen3-asr-symlink');
   fs.symlinkSync(outsideDir, symlinkJobDir, process.platform === 'win32' ? 'junction' : 'dir');
   fs.writeFileSync(path.join(outsideDir, 'precious.txt'), 'do-not-delete');
 
   const cleaned = await cleanupQwen3AsrTempDirs(tmpUserData);
-  assert.equal(cleaned.removed.length, 1);
+  assert.equal(cleaned.removed.length, 2);
   assert.equal(fs.existsSync(staleJobDir), false);
+  assert.equal(fs.existsSync(staleTinyAsrDir), false);
   assert.equal(fs.existsSync(unrelatedDir), true);
   assert.equal(fs.existsSync(path.join(outsideDir, 'precious.txt')), true);
 

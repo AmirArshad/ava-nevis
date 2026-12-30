@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from diarization.audio_prep import prepare_diarization_audio
+from transcription import evened_sound
 from transcription.parakeet_transcriber import ParakeetTranscriber
 from transcription.tinyasr_transcriber import prepare_sound
 
@@ -52,8 +53,15 @@ def _parakeet(source: Path, folder: Path) -> array:
         transcriber.close()
 
 
+def _tinyasr(source: Path, folder: Path) -> array:
+    # Raising quiet speech comes after the decoding and has its own tests.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(evened_sound, "even_out_wav", lambda *_: None)
+        return _read(prepare_sound(str(source), str(folder), ffmpeg_path=FFMPEG, cancel_check=lambda: None))
+
+
 DECODERS = {
-    "TinyASR": lambda source, folder: _read(prepare_sound(str(source), str(folder), ffmpeg_path=FFMPEG, cancel_check=lambda: None)),
+    "TinyASR": _tinyasr,
     "Parakeet": _parakeet,
     "speaker program": lambda source, folder: _read(prepare_diarization_audio(str(source), str(folder), ffmpeg_path=FFMPEG)),
 }

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import re
 import signal
 import sys
@@ -27,10 +28,13 @@ from .captions import (
     write_captions_sidecar_atomic,
     write_text_atomic,
 )
+from .evened_engines import EVENED_OUT
 from .formatting import build_transcript_markdown, read_recorded_at
 from .parakeet_segments import InvalidParakeetOutput, assemble, build_caption_words
 from .qwen3_asr_bootstrap import configure_utf8_stdio, emit_progress
 from .qwen3_asr_chunking import SAMPLE_RATE, Qwen3AsrChunkingError, decode_wav_chunk, run_program
+
+_LOGGER = logging.getLogger(__name__)
 
 ENGINE = "tinyasr"
 ENGINE_LABEL = "TinyASR"
@@ -65,14 +69,26 @@ CancelCheck = Callable[[], None]
 def prepare_sound(audio_path: str, temp_dir: str, *, ffmpeg_path: str, cancel_check: CancelCheck) -> Path:
     """The one place where the sound for TinyASR is made: 16 kHz, mono, 16 bit, in the folder of the job.
 
-    The recording itself is only read, and the sound stays as it was recorded: the program evens out quiet speech itself.
+    Quiet speech is raised in this file, a block at a time. The recording itself is only read, and the language detector
+    makes its own sound from it. If the sound cannot be evened out, TinyASR hears it as it was recorded.
     """
     try:
-        return decode_wav_chunk(
+        sound = decode_wav_chunk(
             audio_path, Path(temp_dir) / "sound.wav", ffmpeg_path=ffmpeg_path, timeout=LONGEST_RUN_SEC, cancel_check=cancel_check,
             filters=KEEP_TIMES)
     except Qwen3AsrChunkingError as exc:
         raise TinyAsrError("TINYASR_AUDIO_INVALID", str(exc)) from exc
+    if not EVENED_OUT[ENGINE]:
+        return sound
+    try:
+        from .evened_sound import even_out_wav
+
+        even_out_wav(sound, cancel_check)
+    except TinyAsrCancelledError:
+        raise
+    except Exception as exc:
+        _LOGGER.warning("Quiet speech is not raised: %s", type(exc).__name__)
+    return sound
 
 
 def run_tinyasr(

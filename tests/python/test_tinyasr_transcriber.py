@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -207,3 +208,85 @@ def test_a_cancel_stops_the_program_at_once_and_leaves_no_transcript(tmp_path, s
 def test_nothing_of_onnxruntime_is_loaded():
     code = "import sys; import transcription.tinyasr_transcriber; print([m for m in sys.modules if m.split('.')[0] in ('onnxruntime', 'numpy', 'torch')])"
     assert subprocess.run([sys.executable, "-c", code], cwd=BACKEND, capture_output=True, text=True, check=True).stdout.strip() == "[]"
+
+
+def _loud_and_quiet(path: Path):
+    """A loud and a quiet voice in turn, 7 seconds each: tones of a quarter of a second with pauses between them."""
+    import wave
+    np = pytest.importorskip("numpy")
+    time_ = np.arange(150 * 16000)
+    level = np.where(time_ // 112000 % 2, 0.01, 0.5) * np.where(time_ // 4000 % 2, 0.01, 1)
+    sound = np.round(32767 * level * np.sin(time_ * 0.2)).astype("<i2")
+    with wave.open(str(path), "wb") as out:
+        out.setparams((1, 2, 16000, 0, "NONE", ""))
+        out.writeframes(sound.tobytes())
+    return sound
+
+
+@pytest.fixture
+def raised(monkeypatch):
+    """As if TinyASR were on, whatever the table says."""
+    monkeypatch.setitem(tinyasr.EVENED_OUT, "tinyasr", True)
+
+
+def _prepare(tmp_path, cancel_check=lambda: None):
+    (tmp_path / "temp").mkdir()
+    return tinyasr.prepare_sound(
+        str(tmp_path / "recording.wav"), str(tmp_path / "temp"), ffmpeg_path=shutil.which("ffmpeg"), cancel_check=cancel_check)
+
+
+def _samples(path):
+    import wave
+    with wave.open(str(path), "rb") as source:
+        return source.readframes(source.getnframes())
+
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs FFmpeg")
+
+
+@needs_ffmpeg
+def test_the_program_hears_quiet_speech_raised_and_the_recording_stays(tmp_path, raised):
+    recording = _loud_and_quiet(tmp_path / "recording.wav")
+    from backend.transcription.evened_sound import evened
+    before = (tmp_path / "recording.wav").read_bytes()
+    sound = _prepare(tmp_path)
+    # The whole recording, sample by sample, so the times of the words are those of the recording.
+    expected = evened(lambda first, last: recording[first:last], len(recording), 0, len(recording))
+    assert _samples(sound) == expected.astype("<i2").tobytes() != recording.tobytes()
+    assert (tmp_path / "recording.wav").read_bytes() == before
+    assert list((tmp_path / "temp").iterdir()) == [sound]
+
+
+@needs_ffmpeg
+def test_switched_off_the_program_hears_the_sound_as_recorded(tmp_path, monkeypatch):
+    recording = _loud_and_quiet(tmp_path / "recording.wav")
+    monkeypatch.setitem(tinyasr.EVENED_OUT, "tinyasr", False)
+    assert _samples(_prepare(tmp_path)) == recording.tobytes()
+
+
+@needs_ffmpeg
+def test_sound_that_cannot_be_evened_out_is_heard_as_recorded(tmp_path, monkeypatch, caplog, raised):
+    recording = _loud_and_quiet(tmp_path / "recording.wav")
+    from backend.transcription import evened_sound
+    monkeypatch.setattr(evened_sound, "evened", lambda *_: 1 / 0)
+    sound = _prepare(tmp_path)
+    assert _samples(sound) == recording.tobytes()
+    assert list((tmp_path / "temp").iterdir()) == [sound]
+    assert "Quiet speech is not raised" in caplog.text
+
+
+@needs_ffmpeg
+def test_a_cancel_while_the_sound_is_evened_out_ends_the_job(tmp_path, monkeypatch, raised):
+    _loud_and_quiet(tmp_path / "recording.wav")
+    from backend.transcription import evened_sound
+    begun = []
+    evened = evened_sound.evened
+    monkeypatch.setattr(evened_sound, "evened", lambda *args: begun.append(1) or evened(*args))
+
+    def cancel_check():
+        if begun:
+            raise tinyasr.TinyAsrCancelledError("cancelled")
+
+    with pytest.raises(tinyasr.TinyAsrCancelledError):
+        _prepare(tmp_path, cancel_check)
+    assert [path.name for path in (tmp_path / "temp").iterdir()] == ["sound.wav"]     # main removes the folder
