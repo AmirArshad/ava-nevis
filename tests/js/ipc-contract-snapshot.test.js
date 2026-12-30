@@ -53,6 +53,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'get-audio-devices',
   'get-chat-thread',
   'get-distribution-mode',
+  'get-free-disk-space',
   'get-history-qa-eligibility',
   'get-history-qa-model-state',
   'get-library-attention',

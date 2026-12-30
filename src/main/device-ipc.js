@@ -604,6 +604,12 @@ function createDeviceIpc(deps) {
   }
 
   function registerIpc(ipcMain) {
+    // For the first set-up, which adds up all it wants to download before it starts.
+    ipcMain.handle('get-free-disk-space', async (event) => {
+      assertTrustedRendererSender(event);
+      return checkDiskSpace();
+    });
+
     ipcMain.handle('get-audio-devices', async (event, options) => {
       assertTrustedRendererSender(event);
       const forceRefresh = Boolean(options && options.refresh === true);

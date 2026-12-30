@@ -133,6 +133,7 @@ function createAnswers(scenario) {
     }),
     'get-system-info': () => ({ app: '0.0.0', electron: '0.0.0', python: '3.14.0', systemLanguages: ['en-US'] }),
     'warm-up-audio-system': () => ({ success: true }),
+    'get-free-disk-space': () => ({ success: true, availableBytes: 50e9 }),
     'get-audio-devices': () => ({
       inputs: [{ id: 'mic-1', name: 'Test Microphone', channels: 1, sample_rate: 48000 }],
       loopbacks: [{ id: 'desk-1', name: 'Test Speakers', channels: 2, sample_rate: 48000 }],
