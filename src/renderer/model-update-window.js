@@ -124,7 +124,7 @@ function openModelUpdateWindow(trigger = null) {
   });
   syncModelUpdate();
   // The states can be from the start of the app.
-  if (!isModelUpdateRunning()) void readModelUpdateStates().then(syncModelUpdate);
+  if (!isModelUpdateRunning()) void readModelUpdateStates({ isFresh: true }).then(syncModelUpdate);
   title.focus({ preventScroll: true });
 }
 
@@ -290,6 +290,7 @@ async function askModelUpdateRemoval(row) {
   if (answer !== 'remove') return;
   // The answer can come much later than the question.
   let result = { ok: false, message: MODEL_IN_USE_MESSAGE };
+  await readModelUpdateStates({ isFresh: true });
   const isStillListed = planModelUpdateNow().rows.some((item) => item.key === row.key);
   if (isStillListed && !isModelUpdateRunning() && !(await isModelWorkRunning())) result = await removeModelUpdatePart(row);
   if (!result.ok && isStillListed) showAppToast(result.message || `${row.name} could not be removed. Try again.`, 'error', undefined, { details: result.details });

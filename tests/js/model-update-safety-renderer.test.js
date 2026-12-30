@@ -107,7 +107,7 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
   await t.test('a Parakeet version repaired in Settings is not listed any more', () => {
     const { later, back, opened } = result.repairedInSettings;
     assert.deepEqual([later, back], ['A model needs attention. | Review updates', '']);
-    assert.deepEqual(keys(opened), ['parakeet:cuda-1'], 'the window reads the other version again when it opens');
+    assert.deepEqual(keys(opened), ['parakeet:cuda-1', 'speakers'], 'the window reads the states again when it opens');
   });
 
   await t.test('a press counts only for the window and the ticks it was made with', () => {
@@ -121,5 +121,11 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     assert.match(stopped.total, /Summaries & Chat was not started\. Retry them to finish\.$/);
     assert.match(wordsOf(stopped, 'summary-runtime'), /Not started/);
     assert.deepEqual([end.title, end.calls.filter((name) => name === 'repair speakers').length], ['Updates complete', 1]);
+  });
+
+  await t.test('Remove names the languages that lose their model, and reads the state again after the answer', () => {
+    const { question, speakers, calls, installed } = result.repairedBehindQuestion;
+    assert.match(question, /Persian can’t be transcribed until you download a model for it again\./);
+    assert.deepEqual([speakers, calls, installed], [[], [], [TINY]]);
   });
 });

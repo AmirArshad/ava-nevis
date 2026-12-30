@@ -83,13 +83,16 @@ function planModelUpdateNow() {
   return { ...plan, isChecking: plan.isChecking || !areRead || !areAddonStatesKnown() || !cachedDistributionMode };
 }
 
-/** Reads every state that the window lists. Nothing is downloaded or changed. */
-async function readModelUpdateStates() {
+/**
+ * Reads the states that the window lists. Nothing is downloaded or changed. `isFresh` also reads the add-ons and the
+ * Parakeet version in use again, which other parts of the page keep up to date.
+ */
+async function readModelUpdateStates({ isFresh = false } = {}) {
   await Promise.all([
     refreshTinyAsrEngineStatus(),
     parakeetEngineStatus ? null : refreshTranscriptionEngineStatus(),
     refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null }),
-    aiAddonStatusSnapshot ? null : refreshHomeAiAddonPrompt(),
+    aiAddonStatusSnapshot && !isFresh ? null : refreshHomeAiAddonPrompt(),
   ]);
   const others = (parakeetEngineStatus?.availableAdapters || []).filter(({ adapterId }) => adapterId !== parakeetEngineStatus.adapterId);
   const read = await Promise.all(others.map(async ({ adapterId, device }) => {

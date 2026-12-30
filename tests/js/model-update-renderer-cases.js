@@ -235,5 +235,26 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await ended();
       return { stopped, end: await look() };
     },
+    /** The state of a model changes while the question about it stands. */
+    async repairedBehindQuestion() {
+      await start({ settings: old(BIG, { languageModels: {}, usualLanguage: 'fa' }), installed: [TINY], broken: ['speakers'] });
+      await opened();
+      await pressRow('Remove');
+      await wait();
+      await js(`(() => { const disk = window.electronAPI.fake.disk(); disk.broken = []; disk.installed.push('speakers'); })()`);
+      await answerRemove();
+      await wait(400);
+      const speakers = (await state()).disk.calls;
+
+      await start({ settings: old(BIG, { languageModels: {}, usualLanguage: 'fa' }), installed: [], broken: [TINY] });
+      await opened();
+      await pressRow('Remove');
+      await wait();
+      const question = await js(`document.querySelector('.question-dialog').innerText`);
+      await js(`(() => { const disk = window.electronAPI.fake.disk(); disk.broken = []; disk.installed = ['${TINY}']; })()`);
+      await answerRemove();
+      await wait(400);
+      return { question, speakers, ...(await look()) };
+    },
   };
 };
