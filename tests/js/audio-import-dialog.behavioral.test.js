@@ -516,3 +516,40 @@ test('an invalid recording tag keeps the fields visible so the user can pick ano
   await press('retry');
   assert.equal(calls[1][1].tag, replacement);
 });
+
+test('an import uses the model of its language, and offers the TinyASR model that is missing in the window', async () => {
+  const model = (ready) => ({ status: ready ? 'ready' : 'not-installed', supported: true, models: [{ id: 'tinyasr-fa', displayName: 'TinyASR Persian', ready, downloadFacts: { totalBytes: 40e6, parts: [] } }] });
+  let installed = false;
+  const setups = [];
+  const view = await open({
+    language: 'auto', start: [{ success: true, meeting: { id: 5 } }],
+    values: { tinyAsrEngineStatus: model(false) },
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => (engine === 'tinyasr' ? model(installed) : { status: 'ready', engine }),
+      setupTranscriptionEngine: (options) => new Promise((resolve) => { setups.push({ options: plain(options), resolve }); }),
+    },
+  });
+  view.page.confirm = () => true;
+  view.page.saveSettings({ recordingLanguages: ['en', 'fa'], usualLanguage: 'fa', languageModels: {} });
+  await view.press('another');
+  const { part } = view;
+  assert.deepEqual([part('language').value, part('language-shown').textContent], ['fa', 'Language: Persian']);
+  assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden, part('download').textContent],
+    ['TinyASR Persian isn’t set up. Download it here to transcribe Persian.', true, false, 'Download TinyASR Persian']);
+
+  part('language').value = 'en';
+  part('language').fire('change');
+  assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden], ['', false, true]);
+  part('language').value = 'fa';
+  part('language').fire('change');
+  await view.press('download');
+  assert.deepEqual(setups[0].options, { engine: 'tinyasr', modelId: 'tinyasr-fa', operation: 'install' });
+  assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden], ['TinyASR Persian is being set up. You can import once it has finished.', true, true]);
+  installed = true;
+  setups[0].resolve({ ok: true });
+  await settle();
+  assert.deepEqual([part('guidance').textContent, part('submit').disabled], ['', false]);
+  await view.submit();
+  assert.deepEqual(view.calls.find(([name]) => name === 'start')[1], { language: 'fa', transcriptionSelection: { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' } });
+  assert.equal(view.page.loadSettings().transcriptionLanguage, undefined, 'the choice is for this import');
+});

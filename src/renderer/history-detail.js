@@ -636,6 +636,7 @@ function getAudioOnlyTexts(meeting, retry) {
     engineLabel: retry.engineLabel,
     runLabel: retry.runLabel,
     // A ready engine that cannot take this recording is no advice.
+    missingModel: retry.engine === ENGINE_TINYASR && retry.state === 'setup' ? describeRetryUse(retry) : '',
     readyEngineLabel: retry.setupNote ? '' : getParakeetRecordStatus()?.readyEngineLabel,
   };
 }

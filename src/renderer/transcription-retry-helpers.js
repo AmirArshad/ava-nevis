@@ -425,7 +425,8 @@
       setupNote: describeSetupNote(picked, readyButRefused, hasLanguageChoices(context.preferences)),
       selection: picked ? picked.selection : null,
       parakeetChoice: picked?.parakeetChoice || null,
-      needsCheck: (candidates.length > 1 || !picked) && uncheckedEngines.length > 0,
+      // A TinyASR model that is missing is offered in place, so its status is read before a press starts anything.
+      needsCheck: (candidates.length > 1 || !picked || first.engine === ENGINE_TINYASR) && uncheckedEngines.length > 0,
       uncheckedEngines,
     };
   }

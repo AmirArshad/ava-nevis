@@ -3425,3 +3425,31 @@ test('a full disk leaves no empty note beside a recording, and the answer says t
   assert.deepEqual([result.success, result.code], [false, 'ENOSPC']);
   assert.deepEqual([realFs.readdirSync(folder), saved], [['recording.opus'], []]);
 });
+
+test('two waiting languages keep their requests and run one after the other, also after one that failed', async () => {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const build = (engine, language) => resolveTranscriptionRequest({ engine, language }, { platform: 'linux', arch: 'x64' }).request;
+  const rows = [['fa', 'tinyasr'], ['de', 'parakeet'], ['ja', 'tinyasr']].map(([language, engine]) => ({
+    id: language, title: language, audioPath: `/rec/${language}.opus`, transcriptPath: `/rec/${language}.md`, transcriptionStatus: 'pending', language,
+    transcriptionRequest: build(engine, language),
+  }));
+  const failures = [];
+  const harness = createServiceHarness({
+    listMeetings: async () => rows,
+    stageTranscriptionRequest: async () => { throw new Error('a saved request must not be replaced'); },
+    runWallClockComputeAction: async ({ label, meetingId, action }) => (String(label).startsWith('Meeting lookup')
+      ? rows.find(({ id }) => id === meetingId) : action((child) => child, {})),
+    checkAiAddonSetupStatus: async () => null,
+    failTranscriptionAttempt: async (id, _attempt, failure) => { failures.push([id, failure]); return rows.find((row) => row.id === id); },
+  });
+  const resumed = await harness.service.resumePendingTranscriptions();
+  assert.deepEqual(resumed.meetingIds, ['fa', 'de', 'ja']);
+  assert.deepEqual(harness.getQueueState().jobs.map(({ meetingId, status }) => [meetingId, status]), [['fa', 'queued'], ['de', 'queued'], ['ja', 'queued']]);
+  await harness.computeQueue.runNext().catch(() => {});
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+  const states = Object.fromEntries(harness.getQueueState().jobs.map(({ meetingId, status }) => [meetingId, status]));
+  assert.deepEqual(states, { fa: 'failed', de: 'queued', ja: 'queued' }, 'the next one starts only when the queue gives it its turn');
+  assert.equal(failures[0]?.[0], 'fa');
+  harness.computeQueue.rejectAll(new Error('test teardown'));
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+});

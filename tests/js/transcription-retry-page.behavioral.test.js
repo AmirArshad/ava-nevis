@@ -954,3 +954,15 @@ test('an error in the export window is brought into view, because the window scr
   page.showTranscriptExportError('');
   assert.deepEqual([seen, byId('transcript-export-error').hidden], [['nearest'], true]);
 });
+
+test('a transcription that failed because its TinyASR model is not there says which one to download', async () => {
+  const request = { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' };
+  const meeting = failed({ language: 'fa', transcriptionError: 'TinyASR model files are missing or damaged.', transcriptionRequest: request });
+  const missing = open({ meeting, activeEngine: 'parakeet' });
+  await missing.page.selectMeeting('7');
+  assert.match(missing.pane(), /^Transcription failed\. Download TinyASR Persian to transcribe this recording\./);
+  // The model is there, so its files are what was wrong.
+  const damaged = open({ meeting, activeEngine: 'parakeet', tiny: TINY_READY });
+  await damaged.page.selectMeeting('7');
+  assert.match(damaged.pane(), /TinyASR files are missing or damaged/);
+});

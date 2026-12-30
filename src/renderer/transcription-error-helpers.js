@@ -212,12 +212,13 @@
 
   /**
    * `error` is what was stored or thrown. `lead` says what failed and stands before the sentence. `runLabel`
-   * names the engine that the next transcription would use, `platform` the system it runs on. Returns
+   * names the engine that the next transcription would use, `platform` the system it runs on. `missingModel` says what the
+   * next one needs first, in place of the advice to repair a TinyASR model that is not there at all. Returns
    * `{ code, known, message, details }` as describeError does, and `endedByPerson` when the person cancelled the
    * transcription or deleted the recording.
    */
   function describeTranscriptionError(error, {
-    lead = 'Transcription failed.', runLabel = '',
+    lead = 'Transcription failed.', runLabel = '', missingModel = '',
     platform = getHostFamily(), isStoreBuild = isStoreVersion(),
   } = {}) {
     const view = describeError(error, {
@@ -228,7 +229,7 @@
     const said = (platform === 'darwin' && MAC_SENTENCES.get(view.message))
       || (isStoreBuild && STORE_SENTENCES.get(view.message)) || view.message;
     const shown = said.replace(MADE_FOR_ENGINE_RE, '$1, then retry the transcription.');
-    const sentence = shown.replace('{engine}', runLabel || 'a current transcription model')
+    const sentence = (view.message === TINYASR.job.TINYASR_ARTIFACT_INVALID && missingModel) || shown.replace('{engine}', runLabel || 'a current transcription model')
       .replace('{repairApp}', () => getAppRepairAdvice());
     const isOwnText = OWN_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     return {

@@ -170,7 +170,9 @@
    * Details view, and empty for a recording that did not fail or whose sentence already says it all.
    * `line` says what a recording that was never transcribed needs, under the sentence.
    */
-  function getMeetingTranscriptionStatusView(meeting, { audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel } = {}) {
+  function getMeetingTranscriptionStatusView(meeting, {
+    audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, missingModel,
+  } = {}) {
     const say = (message) => ({ message, details: '' });
     if (!meeting) {
       return say('');
@@ -184,7 +186,7 @@
       if (!stored || stored === 'Transcription failed.') {
         return say('Transcription failed for this recording.');
       }
-      const { message, details, endedByPerson } = getTranscriptionErrorHelpers().describeTranscriptionError(stored, { runLabel });
+      const { message, details, endedByPerson } = getTranscriptionErrorHelpers().describeTranscriptionError(stored, { runLabel, missingModel });
       return { message, details, endedByPerson };
     }
     if (meeting.transcriptionStatus === 'pending') {
