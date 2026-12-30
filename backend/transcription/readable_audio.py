@@ -78,9 +78,15 @@ def measure(audio_path: str, ffmpeg_path: str, saved_seconds: Optional[float] = 
     """Decode the whole file once and count what comes out, without filling a gap.
 
     ``saved_seconds`` is the length that the app counted when it saved the recording. An Ogg or WAV file that was cut off
-    states only what it still has, or nothing. A whole Ogg file always states its length, because its last page has it.
+    states only what it still has, or nothing. A whole Ogg file states its length, because its last page has it. Two joined
+    ones, or one with foreign bytes after its end, state none and count as damaged here; the app writes no such file.
+
+    Raises OSError when the file could not be opened, for example while another program holds it. It is then neither whole
+    nor damaged.
     """
-    readable, _, report = count_seconds(audio_path, ffmpeg_path)
+    readable, code, report = count_seconds(audio_path, ffmpeg_path)
+    if code != 0 and readable == 0 and "Invalid data found" not in report:
+        raise OSError("The recording could not be opened.")
     stated = read_stated_seconds(report)
     whole = max(stated or 0.0, saved_seconds or 0.0)
     missing = max(0.0, whole - readable)

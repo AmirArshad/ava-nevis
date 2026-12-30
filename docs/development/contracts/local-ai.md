@@ -555,7 +555,11 @@ sound that can be read (`readable_audio.py`). When more than 2 seconds and more 
 are missing, the job ends with `RECORDING_PARTLY_READABLE` and the old transcript stays.
 A length that is not stated, only guessed from the bit rate, or that belongs to a file with
 a picture never counts as damage, except that an Ogg file (Opus) without a stated and without a
-saved length does: a whole one states it at its end. A cut-off Ogg Opus or WAV file states only what is left, so the length saved in the library
+saved length does: a whole one states it at its end. (Two joined Ogg files, or one with foreign
+bytes behind its end, state none and count as damaged too; the app writes no such file. An Ogg file
+that was cut off between two pages states only what is left, so without a saved length it passes.) A file
+that cannot be opened, for example while another program holds it, is neither: the job fails and the
+old transcript stays. A cut-off Ogg Opus or WAV file states only what is left, so the length saved in the library
 counts too when it is larger, but only for files with the app's own name (`meeting_<id>`)
 and a whole number only when the record has `durationMeasured: true`, because the scan
 can take such a length from text.

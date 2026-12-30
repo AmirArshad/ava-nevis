@@ -69,3 +69,18 @@ def test_an_opus_file_that_states_no_length_is_damaged_unless_its_saved_length_i
     assert found["statedSeconds"] is None and found["isPartlyReadable"], found
     assert measure(str(whole), FFMPEG, 30.0)["isPartlyReadable"]
     assert not measure(str(whole), FFMPEG, found["readableSeconds"])["isPartlyReadable"]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("saved", [None, 30.0])
+def test_a_file_that_cannot_be_opened_is_neither_whole_nor_damaged(tmp_path, saved):
+    # A lock can end before the engine reads the file, so nobody may take it for whole.
+    with pytest.raises(OSError):
+        measure(str(tmp_path / "gone.opus"), FFMPEG, saved)
+
+
+@needs_ffmpeg
+def test_a_file_without_anything_to_read_is_damaged_when_its_length_was_saved(tmp_path):
+    path = tmp_path / "zeros.opus"
+    path.write_bytes(bytes(100_000))
+    assert measure(str(path), FFMPEG, 30.0)["isPartlyReadable"]
