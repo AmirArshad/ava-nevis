@@ -134,6 +134,20 @@ test('with NVIDIA chosen and not set up, the import dialog says what main says',
   assert.deepEqual(await guidance({ device: 'cuda' }, {}, { engine: 'qwen3-asr' }), [MISSING, true], 'another engine is chosen');
 });
 
+test('the import dialog says that Parakeet runs on the processor until NVIDIA is repaired, and still imports', async () => {
+  const line = 'Runs on the processor until you repair Parakeet for NVIDIA in Settings > Transcription.';
+  const status = { status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
+  const guidance = ({ part }) => [part('guidance').textContent, part('submit').disabled];
+  assert.deepEqual(guidance(await open({ status })), [line, false]);
+  const otherLanguage = await open({ status, language: 'zh' });
+  otherLanguage.part('language').value = 'zh';
+  otherLanguage.part('language').fire('change');
+  assert.deepEqual(guidance(otherLanguage), ['Choose Auto-detect or a language Parakeet v3 can transcribe.', true]);
+  assert.deepEqual(guidance(await open({ status: { ...status, nvidiaNeedsRepair: undefined } })), ['', false]);
+  assert.deepEqual(guidance(await open({ status, values: { transcriptionEnginePreferences: { activeEngine: 'parakeet', transcriptionLanguage: 'auto', parakeet: { device: 'cpu' } } } })), ['', false]);
+  assert.deepEqual(guidance(await open({ engine: 'qwen3-asr', status: { models: [{ id: SMALL, ready: true }] }, values: { parakeetEngineStatus: status } })), ['', false]);
+});
+
 test('the import dialog asks for the state of the active engine, also straight after a start', async () => {
   const asks = async (engine, answer, values) => {
     const asked = [];

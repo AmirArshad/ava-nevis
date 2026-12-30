@@ -334,6 +334,55 @@ test('default adapter for new work is the base adapter unless the GPU runtime is
   }
 });
 
+/** Files of the pinned sizes, which is all that a passive status reads. */
+function seedPinnedFiles(dir, files) {
+  for (const file of files) {
+    const target = path.join(dir, file.path);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.closeSync(fs.openSync(target, 'w'));
+    fs.truncateSync(target, file.sizeBytes);
+  }
+}
+
+test('the status of a ready processor version says when the NVIDIA version needs repair, and only then', (t) => {
+  const { modelDir, vadDir } = require('../../src/main/parakeet/target');
+  const SYSTEMS = [
+    ['linux', DIRECT, catalog.ADAPTERS.LINUX_CPU, catalog.ADAPTERS.LINUX_CUDA],
+    ['win32', DIRECT, catalog.ADAPTERS.WINDOWS_CPU, catalog.ADAPTERS.WINDOWS_CUDA],
+    ['win32', { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false }, catalog.ADAPTERS.WINDOWS_CPU, catalog.ADAPTERS.WINDOWS_CUDA],
+  ];
+  for (const [platform, distributionMode, cpuId, cudaId] of SYSTEMS) {
+    const label = `${platform} ${distributionMode.distributionMode}`;
+    const root = tempDir('avanevis-nvidia-repair-');
+    const resourcesPath = tempDir('avanevis-nvidia-repair-resources-');
+    t.after(() => { for (const dir of [root, resourcesPath]) fs.rmSync(dir, { recursive: true, force: true }); });
+    const cpu = catalog.getAdapterSpec(cpuId);
+    const cuda = catalog.getAdapterSpec(cudaId);
+    const read = (options = {}) => getStatus({ userDataDir: root, platform, arch: 'x64', distributionMode, resourcesPath, packaged: true, ...options });
+    const flag = (options) => { const status = read(options); return [status.status, status.device, status.nvidiaNeedsRepair]; };
+
+    const shipped = resolveBundledRuntime({ distributionMode, adapterId: cpuId, lockDigest: cpu.lock.lockDigest, resourcesPath, packaged: true }).dir;
+    fs.mkdirSync(shipped, { recursive: true });
+    fs.writeFileSync(path.join(shipped, 'runtime.py'), 'x');
+    assert.deepEqual(flag().slice(2), [undefined], `${label}: nothing is set up`);
+    seedPinnedFiles(modelDir(root, cpu.artifactRevision, cpu.executionPrecision), cpu.lock.model.files);
+    seedPinnedFiles(vadDir(root, cpu.lock.vad.revision), cpu.lock.vad.files);
+    fs.mkdirSync(path.dirname(storeDeviceRecordPath(root, cpuId)), { recursive: true });
+    fs.writeFileSync(storeDeviceRecordPath(root, cpuId), JSON.stringify({ deviceAvailable: true, device: 'cpu' }));
+    assert.deepEqual(flag(), ['ready', 'cpu', undefined], `${label}: NVIDIA was never set up`);
+
+    // A set-up with a damaged model file.
+    const model = modelDir(root, cuda.artifactRevision, cuda.executionPrecision);
+    seedPinnedFiles(model, [{ path: cuda.lock.model.files[0].path, sizeBytes: 1 }]);
+    assert.equal(read({ adapterId: cudaId }).status, 'repair-required', label);
+    // The page asks for the adapter that it was told about, so both ways of asking count.
+    for (const options of [{}, { adapterId: cpuId }, { adapterId: cpuId, device: 'cpu', includeStorage: false }]) assert.deepEqual(flag(options), ['ready', 'cpu', true], label);
+    assert.equal(flag({ adapterId: cudaId })[2], undefined, `${label}: NVIDIA itself is asked about`);
+    // Not every file system keeps empty files of this size for free.
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('Parakeet storage counts models and downloaded runtimes but never follows symlinks (H-2)', () => {
   const root = tempDir('avanevis-h2-userdata-');
   const outside = tempDir('avanevis-h2-outside-');

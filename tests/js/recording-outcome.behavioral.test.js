@@ -120,6 +120,21 @@ test('each saved recording says what happens to its transcript', async () => {
   }
 });
 
+test('Record says that Parakeet runs on the processor until NVIDIA is repaired', () => {
+  const { page, set } = open({ state: 'idle' });
+  const status = { status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
+  const shown = (values) => { set(values); page.updateHomeAiAddonCTA(null); return page.ensureRecordCardLines().nextStop.textContent; };
+  const none = { activeEngine: 'parakeet', transcriptionLanguage: 'auto' };
+  const line = 'Runs on the processor until you repair Parakeet for NVIDIA in Settings > Transcription.';
+  assert.equal(shown({ parakeetEngineStatus: status, transcriptionEnginePreferences: none }), line);
+  assert.equal(shown({ parakeetEngineStatus: null }), '', 'the status is checked');
+  assert.equal(shown({ parakeetEngineStatus: { status: 'unknown' } }), '');
+  assert.equal(shown({ parakeetEngineStatus: { ...status, nvidiaNeedsRepair: undefined } }), '');
+  assert.equal(shown({ parakeetEngineStatus: status, transcriptionEnginePreferences: { ...none, parakeet: { device: 'cpu' } } }), '');
+  assert.equal(shown({ transcriptionEnginePreferences: { ...none, activeEngine: 'qwen3-asr' }, qwenEngineStatus: { status: 'ready', models: [{ id: 'qwen3-asr-0.6b', ready: true }] } }), '');
+  assert.equal(shown({ transcriptionEnginePreferences: none }), line, 'and it comes back');
+});
+
 test('the length stands in its own element, so that it gets the face of the timer', async () => {
   const page = open();
   await page.stop();

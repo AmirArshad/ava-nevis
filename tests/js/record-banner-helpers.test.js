@@ -463,6 +463,26 @@ test('Speaker Identification active progress and broken installs stay visible an
   assert.equal(brokenSummaryBanner?.isError, true);
 });
 
+test('the processor line shows only while Parakeet stands in for an NVIDIA version that needs repair', () => {
+  const { describeProcessorStandIn } = require('../../src/renderer/record-banner-helpers');
+  const line = 'Runs on the processor until you repair Parakeet for NVIDIA in Settings > Transcription.';
+  const status = { engine: 'parakeet', status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
+  for (const preferences of [{}, { activeEngine: 'parakeet' }, { parakeet: null }]) assert.equal(describeProcessorStandIn(status, preferences), line);
+  for (const [name, change, preferences] of [
+    ['the processor is chosen', {}, { parakeet: { device: 'cpu' } }],
+    ['the processor is chosen by its adapter', {}, { parakeet: { adapterId: 'parakeet-onnx-win-cpu-v1' } }],
+    ['NVIDIA is chosen', {}, { parakeet: { device: 'cuda' } }],
+    ['NVIDIA was never set up, or a Store edition has none', { nvidiaNeedsRepair: undefined }],
+    ['only a certain answer counts', { nvidiaNeedsRepair: 'unknown' }],
+    ['NVIDIA is what runs', { device: 'cuda' }],
+    ['macOS', { device: 'metal', nvidiaNeedsRepair: undefined }],
+    ['another engine is chosen', { engine: 'qwen3-asr' }],
+    ...['unknown', 'checking', '', undefined, 'not-installed', 'repair-required', 'downloading'].map((value) => [`status ${value}`, { status: value }]),
+  ]) assert.equal(describeProcessorStandIn({ ...status, ...change }, preferences || {}), '', name);
+  for (const nothing of [null, undefined, {}]) assert.equal(describeProcessorStandIn(nothing, {}), '');
+  assert.equal(describeProcessorStandIn(status, null), '', 'the settings are not read yet');
+});
+
 test('diarization dismissal storage helpers persist cleanly and tolerate throwing storage', () => {
   const storage = createMemoryStorage();
   assert.equal(readDiarizationSetupPromptDismissed(storage), false);

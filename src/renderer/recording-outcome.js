@@ -270,7 +270,7 @@ function canSetUpChosenEngine(status) {
 }
 
 /**
- * Warns when the next recording gets no transcript. Runs after every recording state, and after every engine status and choice in Settings.
+ * Warns when the next recording gets no transcript, or when the processor stands in for a broken NVIDIA version. Runs after every recording state, and after every engine status and choice in Settings.
  * It is left out while the setup banner above says the same.
  */
 function renderNextStopHint() {
@@ -278,7 +278,9 @@ function renderNextStopHint() {
   const status = isReady ? getParakeetRecordStatus() : null;
   const canSetUp = canSetUpChosenEngine(status);
   const banner = canSetUp && selectRecordSetupBanner({ parakeetStatus: status, platform: getRendererPlatform(), arch: homePromptContext?.arch });
-  setRecordCardLine('nextStop', banner?.saysNextStop ? '' : window.recordingOutcomeHelpers.describeNextStop(status, { canSetUp }));
+  const hint = window.recordingOutcomeHelpers.describeNextStop(status, { canSetUp })
+    || window.recordBannerHelpers.describeProcessorStandIn(status, transcriptionEnginePreferences);
+  setRecordCardLine('nextStop', banner?.saysNextStop ? '' : hint);
 }
 
 onRecordingStateChange((state, previousState) => {

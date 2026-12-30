@@ -421,6 +421,17 @@
     return !isParakeetReady(parakeetStatus);
   }
 
+  /**
+   * Said while nothing is chosen in Settings and Parakeet runs on the processor in place of an NVIDIA version
+   * that needs repair. Main says `nvidiaNeedsRepair` only when it is sure.
+   */
+  function describeProcessorStandIn(engineStatus, preferences) {
+    const isStandIn = isParakeetReady(engineStatus) && engineStatus.engine === 'parakeet'
+      && engineStatus.device === 'cpu' && engineStatus.nvidiaNeedsRepair === true;
+    const isChosen = !preferences || preferences.parakeet?.adapterId || preferences.parakeet?.device;
+    return isStandIn && !isChosen ? 'Runs on the processor until you repair Parakeet for NVIDIA in Settings > Transcription.' : '';
+  }
+
   // Start waits this long for an unknown Parakeet status, then records without it.
   const PRE_RECORD_STATUS_TIMEOUT_MS = 3000;
 
@@ -517,6 +528,7 @@
     readPreRecordParakeetStatus,
     resolveParakeetRecordStatus,
     shouldShowPreRecordParakeetPrompt,
+    describeProcessorStandIn,
     buildPreRecordParakeetPrompt,
   };
 }));

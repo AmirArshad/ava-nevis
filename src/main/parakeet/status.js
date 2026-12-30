@@ -536,6 +536,21 @@ function resolveDownloadedStatus({
   });
 }
 
+/**
+ * Whether the processor version runs although an NVIDIA version is set up that needs Repair. Only a certain
+ * answer counts: a version that was never set up, or that cannot be read, says nothing.
+ */
+function hasNvidiaVersionToRepair(status, options) {
+  if (status.status !== 'ready' || status.device !== 'cpu') return false;
+  const nvidia = catalog.resolveAdaptersForTarget(options).find((candidate) => candidate.device === 'cuda');
+  if (!nvidia) return false;
+  try {
+    return getStatus({ ...options, adapterId: nvidia.adapterId, includeStorage: false, _skipMetadata: true }).status === 'repair-required';
+  } catch (_error) {
+    return false;
+  }
+}
+
 function getStatus({
   userDataDir,
   platform = process.platform,
@@ -582,7 +597,11 @@ function getStatus({
       return structuredClone(fsCache.get(cacheKey));
     }
   }
-  const cacheAndReturn = (result) => {
+  const cacheAndReturn = (found) => {
+    // Left out for adapter selection and for the check of a job, which only read the status of one adapter.
+    const result = !_skipMetadata && !_skipRuntimeTreeCheck && !lock && hasNvidiaVersionToRepair(found, {
+      userDataDir, platform, arch, osRelease, fsModule, expectedPythonVersion, distributionMode, resourcesPath, packaged, systemCuda,
+    }) ? { ...found, nvidiaNeedsRepair: true } : found;
     if (cacheKey !== null) {
       let fsCache = statusCacheByFs.get(fsModule);
       if (!fsCache) {

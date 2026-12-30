@@ -31,7 +31,9 @@ function getImportGuidance(languageValue) {
   }
   const engineStatus = getParakeetRecordStatus();
   if (engineStatus.status !== 'ready') return { text: getImportSetupGuidance(engineStatus), blocked: true };
-  if (isSupportedTranscriptionLanguage(languageValue, activeEngine)) return { text: '', blocked: false };
+  if (isSupportedTranscriptionLanguage(languageValue, activeEngine)) {
+    return { text: window.recordBannerHelpers.describeProcessorStandIn(engineStatus, transcriptionEnginePreferences), blocked: false };
+  }
   return {
     text: getLanguageSelectionHint(activeEngine),
     blocked: true,
