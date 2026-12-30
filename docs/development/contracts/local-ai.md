@@ -480,6 +480,11 @@ there is no certainty for a word. Models are pinned in
 `build/tinyasr/tinyasr-models.lock.json` and come as gzip: check, unpack, check
 again (`src/main/tinyasr-model-files.js`), because a damaged model can still
 load and then writes wrong text.
+`tinyasr-cli detect <wav> <tinylid.bin> <silero_vad.onnx>` names the languages it
+hears, with the detector's own codes, its certainty and the seconds of speech; it
+decides nothing. `build/tinyasr/tinyasr-language-check.json` holds the rule and,
+for each chosen language, which heard ones may raise a warning. A language that
+is missing there never warns.
 
 **Qwen3-ASR local runtime and temp cleanup (`v0.5.2`).** Optional Qwen3-ASR
 (`qwen3-asr-0.6b` Q8_0 and `qwen3-asr-1.7b` Q4_K GGUF) is pinned in
