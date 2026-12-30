@@ -131,6 +131,7 @@ const modelSetupRunner = createModelSetupRunner({
     }
     updateHomeAiAddonCTA(aiAddonStatusSnapshot);
     renderLanguagePage();
+    if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
   },
 });
 

@@ -458,7 +458,7 @@ test('an engine set-up whose cancel fails can be cancelled again, and its succes
       } });
       page.showAppToast = (message) => { toasts.push(message); };
       const progress = (percent) => page.handleParakeetSetupProgress({ engine, operationId: 'op-1', operation: 'install', modelId: item.modelId, phase: 'downloading', percent });
-      const running = isQwen ? page.setupQwen3AsrModel('qwen3-asr-0.6b', { activateOnSuccess: true }) : page.setupParakeetEngine('install', { skipConfirm: true });
+      const running = isQwen ? page.setupQwen3AsrModel('qwen3-asr-0.6b') : page.setupParakeetEngine('install', { skipConfirm: true });
       await settled();
       progress(10);
       const cancel = async () => {
@@ -476,7 +476,6 @@ test('an engine set-up whose cancel fails can be cancelled again, and its succes
       assert.match(toasts[0], /could not be cancelled and goes on/);
       setup.resolve({ ok: true, status: 'ready' });
       await running;
-      if (isQwen) assert.equal(run('transcriptionEnginePreferences.activeEngine'), 'qwen3-asr', from);
       assert.equal(run(isQwen ? 'qwenEngineOperationError' : 'parakeetEngineOperationError'), '');
     }
   }

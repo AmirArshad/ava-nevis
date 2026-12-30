@@ -97,7 +97,7 @@ test('the size of Qwen3-ASR in use is stored when a second one comes, also while
     [{ [SMALL]: DAMAGED }, LARGE, SMALL],
   ]) {
     const { page } = open({ qwenStatus: qwen(states) });
-    page.saveRecordingLanguages(['zh']);
+    page.saveLanguageChange(page.languageChoiceHelpers.setChosenLanguages(page.getLanguagePreferences(), ['zh'], page.getLanguageContext()));
     await page.setupQwen3AsrModel(target);
     assert.equal(page.loadSettings().qwen3Asr?.modelId, kept, `${target} beside ${kept}`);
     assert.equal(plain(page.getTranscriptionModel('zh')).modelId, kept);

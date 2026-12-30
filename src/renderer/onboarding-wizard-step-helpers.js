@@ -10,7 +10,6 @@
       require('./app-repair-helpers'),
       require('./formatters'),
       require('./error-message-helpers'),
-      require('./transcription-error-helpers'),
       require('./ai-addon-error-helpers'),
     );
     return;
@@ -25,7 +24,6 @@
     root.appRepairHelpers,
     root.formatters,
     root.errorMessageHelpers,
-    root.transcriptionErrorHelpers,
     root.aiAddonErrorHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildOnboardingWizardStepHelpers(
@@ -37,7 +35,6 @@
   appRepairHelpers,
   formatters,
   errorMessageHelpers,
-  transcriptionErrorHelpers,
   aiAddonErrorHelpers,
 ) {
   'use strict';
@@ -69,12 +66,6 @@
   function errorFields(error) {
     const { message, details } = errorMessageHelpers.shownError(error);
     return { errorText: message, errorDetails: details };
-  }
-
-  /** Why an engine cannot run on this computer, or '' when main gives no reason that a person can use. */
-  function describeUnsupported(engine, status) {
-    const view = transcriptionErrorHelpers.describeEngineError(status, { engine, action: '' });
-    return view.known ? view.message : '';
   }
 
   /** Why an add-on cannot run on this computer. A reason that nobody knows becomes what the add-on needs. */
@@ -232,7 +223,7 @@
         driverVersion,
         badgeText: storeVm ? storeVm.badgeText : (isReady ? 'GPU ready' : 'Setup needed'),
         badgeTone: isReady ? 'ready' : 'warning',
-        summary: 'GPU features in the Microsoft Store version use the NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 for CUDA 13 installed on this device. You can record now and set up CPU transcription in the next step.',
+        summary: 'GPU features in the Microsoft Store version use the NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 for CUDA 13 installed on this device. You can record now and set up CPU transcription here.',
         components: storeVm && Array.isArray(storeVm.components) ? storeVm.components : [],
         guidanceTitle: (storeVm && storeVm.guidance && storeVm.guidance.title) || (isReady ? 'NVIDIA GPU and CUDA 13 ready' : 'Optional GPU setup'),
         guidanceBody: (storeVm && storeVm.guidance && storeVm.guidance.body)
@@ -260,7 +251,7 @@
         driverVersion,
         badgeText: 'CPU only',
         badgeTone: 'muted',
-        summary: `${gpuName} is older than Turing (compute capability below 7.5). You can record now and set up CPU transcription in the next step.`,
+        summary: `${gpuName} is older than Turing (compute capability below 7.5). You can record now and set up CPU transcription here.`,
         components: [
           { id: 'gpu', label: 'Detected GPU', value: gpuName, tone: 'muted' },
           ...(driverVersion ? [{ id: 'driver', label: 'NVIDIA Driver', value: driverVersion, tone: 'muted' }] : []),
@@ -342,7 +333,7 @@
       driverVersion,
       badgeText: driverTooOld ? 'Driver update needed' : (hasLegacyCuda12 ? 'CUDA 12 detected' : 'Check GPU'),
       badgeTone: 'warning',
-      summary: 'GPU transcription and Summaries & Chat require CUDA 13. You can record now and set up CPU transcription in the next step.',
+      summary: 'GPU transcription and Summaries & Chat require CUDA 13. You can record now and set up CPU transcription here.',
       components,
       guidanceTitle,
       guidanceBody,
@@ -359,7 +350,7 @@
   }
 
   // ==========================================================================
-  // Step 2: Transcription (Parakeet v3) View
+  // Whether Parakeet v3 can run on the NVIDIA card
   // ==========================================================================
 
   function isParakeetCudaEligible({
@@ -402,469 +393,6 @@
       systemCuda: effectiveSystemCuda,
     });
     return Boolean(guidance && !guidance.missingComponent);
-  }
-
-  /** The step on a device that has no transcription engine. */
-  function buildUnsupportedTranscriptionStepView({ sourceStatus, normalizedPlatform, error }) {
-    const msg = normalizedPlatform === 'darwin'
-      ? 'Parakeet v3 needs an Apple Silicon Mac. This Mac can record audio, but can’t transcribe it.'
-      : (describeUnsupported('parakeet', sourceStatus) || 'Parakeet v3 can’t run on this device. You can still record audio.');
-    return {
-      state: 'unsupported',
-      isUnsupported: true,
-      isReady: false,
-      isBusy: false,
-      canSetup: false,
-      canCancel: false,
-      showVariantPicker: false,
-      variants: [],
-      selectedAdapterId: '',
-      selectedDevice: '',
-      variantTitle: '',
-      variantDetail: '',
-      downloadBytes: null,
-      downloadSummary: '',
-      consentNote: '',
-      gpuNote: '',
-      unsupportedMessage: msg,
-      statusBadge: 'Unavailable',
-      statusTone: 'muted',
-      setupButtonLabel: '',
-      setupOperation: 'install',
-      cancelButtonLabel: 'Cancel',
-      ...errorFields(error),
-      progress: { visible: false, percent: null, indeterminate: false, text: '' },
-    };
-  }
-
-  /** The CPU and GPU choices. The caller offers them only when both adapters can be installed. */
-  function buildTranscriptionVariantOptions({
-    cpuAdapter, cudaAdapter, cpuBytes, cudaBytes, chosenCuda, describeVariant, fmt,
-  }) {
-    return [
-      {
-        adapterId: cpuAdapter.adapterId,
-        device: 'cpu',
-        label: 'Processor (CPU)',
-        badge: 'Recommended',
-        downloadBytes: cpuBytes,
-        detail: describeVariant('cpu'),
-        selected: !chosenCuda,
-      },
-      {
-        adapterId: cudaAdapter.adapterId,
-        device: 'cuda',
-        label: 'Graphics card (NVIDIA CUDA 13)',
-        badge: 'Optional',
-        downloadBytes: cudaBytes,
-        detail: describeVariant('cuda'),
-        selected: chosenCuda,
-      },
-    ];
-  }
-
-  /** Why this PC has an NVIDIA GPU but cannot use it for transcription, or an empty string. */
-  function describeUnavailableTranscriptionGpu({
-    gpuInfo, systemCuda, cudaEligible, store, normalizedPlatform, hasInstall,
-  }) {
-    let gpuNote = '';
-    const hasGpu = hasDetectedNvidiaGpu({ gpuInfo, systemCuda });
-    if (hasGpu && !cudaEligible) {
-      if (store) {
-        gpuNote = `Graphics-card transcription needs NVIDIA graphics software (CUDA 13 and cuDNN 9) on this device. You can still transcribe on your processor.`;
-      } else {
-        const computeCap = resolveComputeCapability({ gpuInfo, systemCuda });
-        if (computeCap !== null && computeCap < 7.5) {
-          gpuNote = `Graphics-card transcription needs a newer NVIDIA graphics card (Turing or newer). You can still transcribe on your processor.`;
-        } else {
-          const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
-          gpuNote = `Graphics-card transcription needs NVIDIA driver ${minDriver} or newer. You can still transcribe on your processor.`;
-        }
-      }
-    }
-    return gpuNote;
-  }
-
-  function buildOnboardingTranscriptionStepView({
-    parakeetStatus = null,
-    platform = '',
-    arch = '',
-    isStoreBuild = false,
-    gpuInfo = null,
-    cudaInfo = null,
-    systemCuda = null,
-    aiStatus = null,
-    selectedAdapterId = '',
-    savedAdapterId = '',
-    setupBlocked = false,
-    operation = null,
-    progress = null,
-    error = '',
-    cancelRequested = false,
-    formatBytes = null,
-  } = {}) {
-    const fmt = resolveFormatBytes(formatBytes);
-    const normalizedPlatform = String(platform || '').trim().toLowerCase();
-    const normalizedArch = String(arch || '').trim().toLowerCase();
-    const store = Boolean(isStoreBuild);
-    const sourceStatus = parakeetStatus && typeof parakeetStatus === 'object' ? parakeetStatus : {};
-    const rawStatus = String(sourceStatus.status || 'unknown').trim().toLowerCase();
-    const phase = String((progress && progress.phase) || '').trim().toLowerCase();
-
-    const isBusy = Boolean(
-      operation === 'install'
-      || operation === 'repair'
-      || operation === 'validate'
-      || ACTIVE_PARAKEET_STATES.has(phase)
-      || ACTIVE_PARAKEET_STATES.has(rawStatus),
-    );
-    const isUnsupported = Boolean(
-      rawStatus === 'unsupported'
-      || (normalizedPlatform === 'darwin' && normalizedArch && normalizedArch !== 'arm64'),
-    );
-    const isReady = rawStatus === 'ready' && !isBusy;
-    const needsRepair = ['repair-required', 'corrupt', 'device-unavailable'].includes(rawStatus);
-    const isRepair = needsRepair && !isBusy;
-    // An existing install keeps its own adapter here. Changing the device belongs to Settings.
-    const hasInstall = rawStatus === 'ready' || needsRepair;
-
-    const settingsView = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.buildParakeetSettingsView === 'function'
-      ? transcriptionEngineHelpers.buildParakeetSettingsView({
-        status: sourceStatus,
-        operation,
-        progress,
-        error,
-        formatBytes: fmt,
-        isStoreBuild: store,
-        platform: normalizedPlatform,
-        arch: normalizedArch,
-        gpuInfo,
-        cudaInfo,
-        systemCuda,
-      })
-      : null;
-
-    if (isUnsupported) {
-      return buildUnsupportedTranscriptionStepView({ sourceStatus, normalizedPlatform, error });
-    }
-
-    const positiveBytes = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : null);
-    // The size of the download stands in its own block; this line keeps the disk space setup needs.
-    const freeSpaceNote = (adapter) => {
-      const requiredBytes = positiveBytes(adapter && adapter.requiredFreeBytes)
-        ?? (adapter && adapter.adapterId === sourceStatus.adapterId ? positiveBytes(sourceStatus.requiredFreeBytes) : null);
-      return requiredBytes ? `Needs about ${formatters.formatBytesRoundedUp(requiredBytes)} of free disk space.` : '';
-    };
-    const statusBadge = isReady
-      ? 'Ready'
-      : (isBusy
-        ? (settingsView ? settingsView.statusLabel : 'Setting up')
-        : (rawStatus === 'device-unavailable' && settingsView
-          ? settingsView.statusLabel
-          : (isRepair ? 'Needs repair' : 'Not set up')));
-    const setupFields = {
-      canSetup: !isReady && !isBusy && rawStatus !== 'unknown' && rawStatus !== 'checking',
-      setupDisabled: Boolean(setupBlocked),
-      statusBadge,
-    };
-    const blockedNote = setupBlocked && !isBusy && !isReady ? 'Wait for the NVIDIA graphics (CUDA 13) upgrade to finish first.' : '';
-
-    // The download starts only from this button, so the note names it.
-    const localNote = 'Audio stays on this device.';
-    const consentNote = blockedNote || (isBusy ? localNote
-      : isRepair ? 'Select Repair Parakeet v3 to download fresh files. Audio stays on this device.' : 'Select Set up Parakeet v3 to start the download. Audio stays on this device.');
-    const describeVariant = (device) => {
-      if (device === 'cuda') {
-        return store
-          ? 'Downloads only Parakeet v3. Uses the NVIDIA graphics software (CUDA 13) already on this device.'
-          : 'Downloads Parakeet v3 and NVIDIA graphics software (CUDA 13) to run transcription on your graphics card.';
-      }
-      return 'Downloads only Parakeet v3. Runs on your processor with no graphics card needed.';
-    };
-
-    const availableAdapters = Array.isArray(sourceStatus.availableAdapters) ? sourceStatus.availableAdapters : [];
-    const cpuAdapter = availableAdapters.find((a) => a && a.device === 'cpu') || null;
-    const cudaAdapter = availableAdapters.find((a) => a && a.device === 'cuda') || null;
-    const metalAdapter = availableAdapters.find((a) => a && (a.device === 'metal' || a.device === 'mps')) || null;
-
-    // macOS Apple Silicon (MLX Metal)
-    if (normalizedPlatform === 'darwin') {
-      const dlBytes = positiveBytes(metalAdapter && metalAdapter.downloadBytes) ?? positiveBytes(sourceStatus.downloadBytes);
-      return {
-        state: isBusy ? (phase || 'downloading') : rawStatus,
-        isUnsupported: false,
-        isReady,
-        isBusy,
-        ...setupFields,
-        canCancel: isBusy && !cancelRequested,
-        showVariantPicker: false,
-        variants: [],
-        selectedAdapterId: (metalAdapter && metalAdapter.adapterId) || sourceStatus.adapterId || '',
-        selectedDevice: 'metal',
-        variantTitle: 'Apple Silicon Mac',
-        variantDetail: 'Downloads only Parakeet v3. Built to run on Apple Silicon.',
-        downloadBytes: dlBytes,
-        downloadFacts: sourceStatus.downloadFacts || metalAdapter?.downloadFacts || null,
-        downloadSummary: freeSpaceNote(metalAdapter || sourceStatus),
-        consentNote,
-        gpuNote: '',
-        unsupportedMessage: '',
-        statusTone: isReady ? 'ready' : (isBusy ? 'active' : (isRepair ? 'warning' : 'muted')),
-        setupButtonLabel: isRepair ? 'Repair Parakeet v3' : 'Set up Parakeet v3',
-        setupOperation: isRepair ? 'repair' : 'install',
-        cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
-        ...errorFields(error),
-        progress: {
-          visible: isBusy,
-          percent: settingsView ? settingsView.progressPercent : null,
-          indeterminate: isBusy && (settingsView ? settingsView.progressPercent == null : true),
-          text: settingsView ? settingsView.progressText : 'Downloading Parakeet v3…',
-        },
-      };
-    }
-
-    // Windows / Linux: CPU int8 default; CUDA 13 only via explicit opt-in when GPU gate passes
-    const cudaEligible = isParakeetCudaEligible({
-      platform: normalizedPlatform,
-      arch: normalizedArch,
-      isStoreBuild: store,
-      gpuInfo,
-      cudaInfo,
-      systemCuda,
-      aiStatus,
-    });
-
-    const bytesFor = (adapter) => positiveBytes(adapter && adapter.downloadBytes)
-      ?? (adapter && adapter.device === sourceStatus.device ? positiveBytes(sourceStatus.downloadBytes) : null);
-    const cpuBytes = bytesFor(cpuAdapter || { device: 'cpu' });
-    const cudaBytes = bytesFor(cudaAdapter || { device: 'cuda' });
-
-    const canOfferCudaOptIn = Boolean(cudaEligible && cpuAdapter && cudaAdapter);
-    const statusAdapter = sourceStatus.adapterId || sourceStatus.device
-      ? (availableAdapters.find((a) => a && (sourceStatus.adapterId ? a.adapterId === sourceStatus.adapterId : a.device === sourceStatus.device))
-        || { adapterId: sourceStatus.adapterId || '', device: sourceStatus.device || 'cpu' })
-      : null;
-    // New installs: what the user picked here, else the device saved earlier, else CPU.
-    const requestedAdapterId = String(selectedAdapterId || savedAdapterId || '').trim();
-    const requestedCuda = canOfferCudaOptIn && requestedAdapterId === cudaAdapter.adapterId;
-    const effectiveAdapter = (hasInstall && statusAdapter)
-      || (requestedCuda ? cudaAdapter : (cpuAdapter || statusAdapter));
-    const effectiveDevice = (effectiveAdapter && effectiveAdapter.device) || 'cpu';
-    const chosenCuda = effectiveDevice === 'cuda';
-    const effectiveAdapterId = (effectiveAdapter && effectiveAdapter.adapterId) || '';
-    const effectiveBytes = chosenCuda ? cudaBytes : cpuBytes;
-
-    const variants = canOfferCudaOptIn
-      ? buildTranscriptionVariantOptions({
-        cpuAdapter, cudaAdapter, cpuBytes, cudaBytes, chosenCuda, describeVariant, fmt,
-      })
-      : [];
-
-    const gpuNote = describeUnavailableTranscriptionGpu({
-      gpuInfo, systemCuda, cudaEligible, store, normalizedPlatform, hasInstall,
-    });
-
-    const showVariantPicker = canOfferCudaOptIn && !hasInstall;
-    let variantTitle = effectiveDevice === 'cuda' ? 'Graphics card (NVIDIA CUDA 13)' : 'Processor (CPU)';
-    if (showVariantPicker) variantTitle = 'Where Parakeet v3 runs';
-    const variantDetail = describeVariant(effectiveDevice);
-
-    // The status speaks for its own device, also of a repair; another device has its adapter's facts.
-    const statusSpeaks = !effectiveAdapter || effectiveAdapter.device === sourceStatus.device;
-    const downloadFacts = (statusSpeaks && sourceStatus.downloadFacts) || effectiveAdapter?.downloadFacts || null;
-
-    return {
-      state: isBusy ? (phase || 'downloading') : rawStatus,
-      isUnsupported: false,
-      isReady,
-      isBusy,
-      ...setupFields,
-      canCancel: isBusy && !cancelRequested,
-      showVariantPicker,
-      variants,
-      selectedAdapterId: effectiveAdapterId,
-      selectedDevice: effectiveDevice,
-      variantTitle,
-      variantDetail,
-      downloadBytes: effectiveBytes,
-      downloadFacts,
-      downloadSummary: freeSpaceNote(effectiveAdapter),
-      consentNote,
-      gpuNote,
-      unsupportedMessage: '',
-      statusTone: isReady ? 'ready' : (isBusy ? 'active' : (isRepair ? 'warning' : 'muted')),
-      setupButtonLabel: isRepair ? 'Repair Parakeet v3' : 'Set up Parakeet v3',
-      setupOperation: isRepair ? 'repair' : 'install',
-      cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
-      ...errorFields(error),
-      progress: {
-        visible: isBusy,
-        percent: settingsView ? settingsView.progressPercent : null,
-        indeterminate: isBusy && (settingsView ? settingsView.progressPercent == null : true),
-        text: settingsView ? settingsView.progressText : 'Downloading Parakeet v3…',
-      },
-    };
-  }
-
-  // ==========================================================================
-  // Step 2b: Transcription (Qwen3-ASR) View
-  // ==========================================================================
-
-  function buildOnboardingQwenStepView({
-    qwenStatus = null,
-    selectedModelId = '',
-    savedModelId = '',
-    operation = null,
-    operationModelId = '',
-    progress = null,
-    error = '',
-    cancelRequested = false,
-    setupBlocked = false,
-    formatBytes = null,
-  } = {}) {
-    const fmt = resolveFormatBytes(formatBytes);
-    const settingsView = transcriptionEngineHelpers && typeof transcriptionEngineHelpers.buildQwen3AsrSettingsView === 'function'
-      ? transcriptionEngineHelpers.buildQwen3AsrSettingsView({
-        status: qwenStatus,
-        activeEngine: 'qwen3-asr',
-        activeModelId: savedModelId || selectedModelId || '',
-        operation,
-        operationModelId,
-        progress,
-        error,
-        cancelRequested,
-        actionBlocked: setupBlocked,
-        formatBytes: fmt,
-      })
-      : null;
-
-    const models = settingsView ? settingsView.models : [];
-    const isUnsupported = settingsView ? !settingsView.supported : false;
-    const isChecking = settingsView ? settingsView.checking : true;
-    // The status could not be read. Then only another check is offered, as in Settings.
-    const isUnknown = String(qwenStatus?.status || '').toLowerCase() === 'unknown';
-    const isBusy = Boolean(
-      operation === 'install'
-      || operation === 'repair'
-      || operation === 'validate'
-      || models.some((m) => m.isBusy),
-    );
-    const anyReady = models.some((m) => m.ready);
-
-    const pickModel = () => {
-      if (isBusy && operationModelId) {
-        const activeOpModel = models.find((m) => m.id === operationModelId);
-        if (activeOpModel) return activeOpModel;
-      }
-      if (selectedModelId) {
-        const chosen = models.find((m) => m.id === selectedModelId);
-        if (chosen && !chosen.hardBlocked) return chosen;
-      }
-      if (savedModelId) {
-        const saved = models.find((m) => m.id === savedModelId);
-        if (saved && !saved.hardBlocked) return saved;
-      }
-      const recommended = models.find((m) => m.isRecommended && !m.hardBlocked);
-      if (recommended) return recommended;
-      const readyModel = models.find((m) => m.ready);
-      if (readyModel) return readyModel;
-      const firstAllowed = models.find((m) => !m.hardBlocked);
-      return firstAllowed || models[0] || null;
-    };
-
-    const chosenModel = pickModel();
-    const effectiveModelId = chosenModel ? chosenModel.id : 'qwen3-asr-0.6b';
-    const effectiveShortLabel = chosenModel ? chosenModel.shortLabel : '0.6B';
-    const selectedReady = Boolean(chosenModel && chosenModel.ready && !isBusy);
-    const selectedRepair = Boolean(chosenModel && chosenModel.needsRepair && !isBusy);
-    const selectedBlocked = Boolean(chosenModel && chosenModel.hardBlocked);
-
-    const variants = models.map((model) => ({
-      modelId: model.id,
-      shortLabel: model.shortLabel,
-      title: model.title,
-      description: model.description,
-      sizeLabel: model.sizeLabel,
-      detail: [model.sizeLabel, model.description].filter(Boolean).join(' · '),
-      fitStatus: model.fitStatus,
-      fitBadge: model.fitBadge,
-      fitBadgeTone: model.fitBadgeTone,
-      fitNote: model.fitNote,
-      hardBlocked: model.hardBlocked,
-      ready: model.ready,
-      installed: model.installed,
-      selected: model.id === effectiveModelId,
-      disabled: Boolean(isUnsupported || model.hardBlocked || isBusy || setupBlocked),
-    }));
-
-    const deviceLabel = settingsView ? settingsView.deviceLabel : 'processor (CPU)';
-    const requiredFreeNote = chosenModel && chosenModel.requiredFreeBytes
-      ? ` · Needs ${formatters.formatBytesRoundedUp(chosenModel.requiredFreeBytes)} free`
-      : '';
-    const downloadSummary = isUnsupported || isUnknown
-      ? ''
-      : (selectedReady
-        ? 'Ready to transcribe on this device.'
-        : `Runs on ${deviceLabel}${requiredFreeNote}`);
-
-    const fitNote = isUnsupported
-      ? (settingsView.unsupportedMessage || 'Qwen3-ASR can’t run on this device.')
-      : (chosenModel && chosenModel.fitNote ? chosenModel.fitNote : '');
-
-    const canSetup = Boolean(!isUnsupported && !isChecking && !selectedReady && !isBusy && !selectedBlocked);
-    const activeProgress = chosenModel && chosenModel.progress && chosenModel.progress.visible
-      ? chosenModel.progress
-      : (models.find((m) => m.progress && m.progress.visible)?.progress || {
-        visible: isBusy,
-        percent: null,
-        indeterminate: isBusy,
-        text: `Downloading Qwen3-ASR ${effectiveShortLabel}…`,
-      });
-
-    const statusBadge = anyReady && !isBusy
-      ? 'Ready'
-      : (isBusy ? 'Setting up' : (isUnsupported ? 'Unavailable' : (isUnknown ? 'Could not check' : (selectedRepair ? 'Needs repair' : 'Not set up'))));
-
-    return {
-      engine: 'qwen3-asr',
-      isUnsupported,
-      unsupportedMessage: isUnsupported ? (settingsView.unsupportedMessage || 'Qwen3-ASR can’t run on this device.') : '',
-      isChecking,
-      isReady: selectedReady,
-      anyReady,
-      isBusy,
-      canSetup,
-      setupDisabled: Boolean(setupBlocked || isChecking || selectedBlocked),
-      canCancel: isBusy && !cancelRequested,
-      selectedModelId: effectiveModelId,
-      selectedShortLabel: effectiveShortLabel,
-      variants,
-      fitNote,
-      downloadFacts: (!isUnknown && chosenModel?.downloadFacts) || null,
-      downloadSummary,
-      statusBadge,
-      statusTone: anyReady && !isBusy ? 'ready' : (isBusy ? 'active' : (selectedRepair ? 'warning' : 'muted')),
-      setupButtonLabel: isUnknown ? 'Re-check' : (selectedRepair ? 'Repair Qwen3-ASR' : 'Set up Qwen3-ASR'),
-      setupOperation: isUnknown ? 'recheck' : (selectedRepair ? 'repair' : 'install'),
-      cancelButtonLabel: cancelRequested ? 'Cancelling…' : 'Cancel',
-      ...errorFields(error),
-      progress: activeProgress,
-    };
-  }
-
-  /**
-   * The badge of an engine card. A state such as Ready or Setting up comes first, and then "Recommended"
-   * moves into the card. "Not set up" is only said when the picked languages need both engines.
-   */
-  function buildOnboardingEngineBadge(view, { isRecommended = false, needsBoth = false } = {}) {
-    const hasState = view.statusBadge !== 'Not set up';
-    const text = hasState ? view.statusBadge : (isRecommended ? 'Recommended' : (needsBoth ? view.statusBadge : ''));
-    return {
-      text,
-      tone: hasState ? view.statusTone : (isRecommended ? 'accent' : 'muted'),
-      isPill: !hasState,
-      showsRecommendationInCard: hasState && isRecommended,
-    };
   }
 
   // ==========================================================================
@@ -1243,97 +771,17 @@
     tone: 'active',
   });
 
-  function buildFinishTranscriptionStatus(view, engineName = 'Parakeet v3') {
-    if (view.isBusy) return FINISH_ACTIVE_STATUS;
-    if (view.isReady) {
-      return { status: view.statusBadge, detail: 'New recordings are transcribed on this device.', tone: 'ready' };
+  /** The transcription row of the last step: the models that the languages need, and whether they are there. */
+  function buildFinishTranscriptionItem(models) {
+    const label = models.length ? `Transcription (${models.map((row) => row.name).join(', ')})` : 'Transcription';
+    if (models.some((row) => ['waiting', 'downloading'].includes(row.state))) return { label, ...FINISH_ACTIVE_STATUS };
+    if (models.length && models.every((row) => row.ready)) {
+      return { label, status: 'Ready', detail: 'New recordings are transcribed on this device.', tone: 'ready' };
     }
-    if (view.isUnsupported) {
-      return { status: view.statusBadge, detail: view.unsupportedMessage, tone: 'muted' };
-    }
-    if (view.setupOperation === 'repair') {
-      return {
-        status: view.statusBadge,
-        detail: view.state === 'device-unavailable'
-          ? `Check the device or repair ${engineName} in Settings > Transcription. You can still record audio.`
-          : `Repair ${engineName} in Settings > Transcription. You can still record audio.`,
-        tone: 'warning',
-      };
-    }
-    if (view.errorText && view.setupOperation !== 'recheck') {
-      return { status: 'Setup failed', detail: `Try setting up ${engineName} again in Settings > Transcription. You can still record audio.`, tone: 'warning' };
-    }
-    if (!view.canSetup || view.setupOperation === 'recheck') {
-      return { status: 'Not checked', detail: `Check ${engineName} in Settings > Transcription. You can still record audio.`, tone: 'muted' };
-    }
-    return { status: view.statusBadge, detail: `You can record now and set up ${engineName} later in Settings > Transcription.`, tone: 'muted' };
-  }
-
-  /**
-   * The transcription row of the last step: the engine in use, never the engine whose card was opened. Until
-   * something was set up it names none, because Parakeet is then in use only by default.
-   */
-  function buildFinishTranscriptionItem(parakeet, qwen, activeQwen) {
-    if (activeQwen?.view) {
-      const { modelId, view } = activeQwen;
-      const shortLabel = view.variants?.find((item) => item.modelId === modelId)?.shortLabel || view.selectedShortLabel || '0.6B';
-      // Only a model that can run comes here. The badge and the set-up of the view can belong to another size.
-      const ready = { isReady: true, statusBadge: view.isReady ? view.statusBadge : 'Ready' };
-      return { label: `Transcription (Qwen3-ASR ${shortLabel})`, ...buildFinishTranscriptionStatus(ready, 'Qwen3-ASR') };
-    }
-    // Set up, being set up, or broken: anything but untouched.
-    const isStarted = (view) => Boolean(view && !view.isUnsupported && view.setupOperation !== 'recheck' && (view.statusBadge !== 'Not set up' || view.errorText));
-    if (parakeet.isReady && qwen?.anyReady) {
-      return { label: 'Transcription (Parakeet v3 & Qwen3-ASR)', ...buildFinishTranscriptionStatus(parakeet) };
-    }
-    const isParakeet = isStarted(parakeet) || Boolean(qwen?.anyReady);
-    if (!isParakeet && isStarted(qwen)) {
-      return { label: `Transcription (Qwen3-ASR ${qwen.selectedShortLabel || '0.6B'})`, ...buildFinishTranscriptionStatus(qwen, 'Qwen3-ASR') };
-    }
-    const status = buildFinishTranscriptionStatus(parakeet);
-    if (isParakeet) return { label: 'Transcription (Parakeet v3)', ...status };
     return {
-      label: 'Transcription',
-      ...(parakeet.isUnsupported && (!qwen || qwen.isUnsupported)
-        ? status
-        : { status: 'Not set up', detail: 'You can record now and set up transcription later in Settings > Transcription.', tone: 'muted' }),
+      label, status: 'Not downloaded', tone: 'muted',
+      detail: 'You can record audio now. Download your models in Settings to transcribe.',
     };
-  }
-
-  /**
-   * The transcription row while Qwen3-ASR is the engine in use and its model cannot run. It names that model,
-   * whatever card is open and whatever else is ready, and offers Parakeet. Null when the usual row is true.
-   */
-  function buildFinishUnusableQwenItem(parakeet, qwen, modelId) {
-    const model = qwen.variants.find((item) => item.modelId === modelId);
-    if (model ? model.ready : qwen.isReady) return null;
-    const label = `Transcription (Qwen3-ASR ${model?.shortLabel || qwen.selectedShortLabel})`;
-    const status = { ...buildFinishTranscriptionStatus({ ...qwen, isReady: false }, 'Qwen3-ASR') };
-    if (!qwen.isUnsupported && (qwen.isChecking || qwen.setupOperation === 'recheck')) return { label, ...status };
-    // `qwen` describes another model while that one is being set up, and when this computer cannot run this one.
-    const isOther = qwen.selectedModelId !== modelId;
-    if (qwen.isBusy && !isOther) return { label, ...FINISH_ACTIVE_STATUS };
-    const isBlocked = Boolean(model?.hardBlocked);
-    const needsRepair = !isBlocked && (isOther ? Boolean(model?.installed) : qwen.setupOperation === 'repair');
-    if (needsRepair && isOther) {
-      Object.assign(status, { detail: 'Repair Qwen3-ASR in Settings > Transcription. You can still record audio.', tone: 'warning' });
-    }
-    if (!qwen.isUnsupported && !needsRepair && (isBlocked || isOther || !qwen.errorText)) {
-      Object.assign(status, {
-        status: 'Not set up',
-        detail: (isBlocked && model.fitNote) || 'Set up this model in Settings > Transcription to transcribe new recordings.',
-        tone: 'warning',
-      });
-    } else if (needsRepair) {
-      status.status = 'Needs repair'; // The badge of the engine can stand for another model.
-    }
-    let action = null;
-    // A model that is being set up becomes the engine in use when it is done, so a change now would not last.
-    if (!qwen.isBusy && !parakeet.setupDisabled) {
-      if (parakeet.isReady) action = { id: 'use-parakeet', label: 'Use Parakeet v3' };
-      else if (parakeet.canSetup) action = { id: 'use-parakeet', label: 'Set up Parakeet v3' };
-    }
-    return { label, ...status, ...(action ? { action } : {}) };
   }
 
   function buildFinishAddonStatus(view, readyDetail) {
@@ -1347,22 +795,15 @@
 
   // Takes the views of the earlier steps, so a setup state cannot read differently here.
   function buildOnboardingFinishStepView({
-    transcriptionView = null,
-    qwenView = null,
-    activeQwen = null, // Set while Qwen3-ASR is the engine in use: its model, and the view of that model.
+    models = [], // The rows of the models that the chosen languages need.
     addonsView = null,
     selectedMicId = '',
     selectedMicName = '',
     defaultCaptureMode = 'mic-and-desktop',
     recordingLanguages = [],
   } = {}) {
-    const transcription = transcriptionView || buildOnboardingTranscriptionStepView();
     const addons = addonsView || buildOnboardingAddonsStepView();
-    const transcriptionItem = {
-      id: 'transcription',
-      ...((activeQwen?.view && buildFinishUnusableQwenItem(transcription, activeQwen.view, activeQwen.modelId))
-        || buildFinishTranscriptionItem(transcription, qwenView, activeQwen)),
-    };
+    const transcriptionItem = { id: 'transcription', ...buildFinishTranscriptionItem(models) };
     const diarizationItem = {
       id: 'diarization',
       label: 'Speaker Identification',
@@ -1395,7 +836,7 @@
       tone: isMicMissing ? 'warning' : 'ready',
     };
 
-    const hasBackgroundDownloads = Boolean(transcription.isBusy || (qwenView && qwenView.isBusy) || addons.anyAddonBusy);
+    const hasBackgroundDownloads = Boolean(models.some((row) => ['waiting', 'downloading'].includes(row.state)) || addons.anyAddonBusy);
     return {
       items: [languageItem, transcriptionItem, audioItem, diarizationItem, summaryItem],
       hasBackgroundDownloads,
@@ -1413,13 +854,11 @@
     getLinuxSummaryGpuBlocker,
     hasDetectedNvidiaGpu,
     isLinuxDriverBelow,
+    isParakeetCudaEligible,
     isSummaryDeviceCheckPending,
     resolveComputeCapability,
     resolveDriverVersion,
     buildOnboardingCudaStepView,
-    buildOnboardingTranscriptionStepView,
-    buildOnboardingQwenStepView,
-    buildOnboardingEngineBadge,
     buildOnboardingAddonsStepView,
     buildOnboardingFinishStepView,
     selectOnboardingSummaryModel,

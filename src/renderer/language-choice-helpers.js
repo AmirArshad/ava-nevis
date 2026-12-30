@@ -279,29 +279,6 @@
     setLanguageModel(settings, code, getRecommendedModel(code, getBuild(settings, context))?.modelId, context)
   );
 
-  /**
-   * "Use" on an engine card: that engine for every chosen language it knows. Auto-detect stays Auto-detect, on that
-   * engine, and a fixed start stays. That language, and `recordLanguage` picked on Record, join the chosen ones when the
-   * engine has them, because it is said to be in use for them. `settings` already has the new size of Qwen3-ASR. Null while there is no
-   * language and nothing was converted: then `activeEngine` decides, as in earlier versions.
-   */
-  function setEngineForLanguages(settings, engine, { recordLanguage = '', ...context } = {}) {
-    const before = convertFirst(settings, context);
-    if (!hasLanguageChoices(before)) return null;
-    const language = resolveLanguageChoice(before, before.transcriptionLanguage, context);
-    const joining = [language, normalizeLanguageCode(recordLanguage)].filter((code) => engineKnowsLanguage(engine, code));
-    const next = { ...before, recordingLanguages: [...getChosenLanguages(before, context), ...joining] };
-    const chosen = getChosenLanguages(next, context);
-    return {
-      ...(chosen.length > 0 ? {
-        recordingLanguages: [...chosen, ...listStoredOnly(before, context)], usualLanguage: getUsualLanguage(next, context),
-      } : {}),
-      languageModels: withEngine(before.languageModels, engine, chosen, before, context),
-      keptAuto: language === AUTO_DETECT ? engine : undefined,
-      transcriptionLanguage: language,
-    };
-  }
-
   return {
     allowsAutoDetect,
     convertEarlierChoices,
@@ -318,7 +295,6 @@
     resolveLanguageChoice,
     resolveTranscriptionModel,
     setChosenLanguages,
-    setEngineForLanguages,
     setLanguageModel,
     setRecommendedModel,
     setUsualLanguage,

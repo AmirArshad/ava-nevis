@@ -1,29 +1,27 @@
 // The onboarding wizard: opening, closing, moving between steps and set-up actions.
 
-// Re-rendering replaces radio rows and swaps Set up for Cancel. Keep focus on the
-// same radio. Otherwise use the step title, not the new button: a held Enter on
-// Set up must not press Cancel.
-function restoreOnboardingFocus(modal, focusedEl) {
+// Re-rendering replaces rows and swaps Set up for Cancel. Keep focus on the same control. Otherwise use
+// the step title, not the new button: a held Enter on Download all must not press Pause.
+function restoreOnboardingFocus(modal, focusedEl, focusKey = '') {
   if (!focusedEl) return;
   const focusables = getOnboardingModalFocusableElements(modal);
   if (focusables.includes(focusedEl) || (focusedEl.isConnected && focusedEl.tabIndex < 0)) return;
-  const target = (focusedEl.type === 'radio'
-    && focusables.find((el) => el.type === 'radio' && el.name === focusedEl.name && el.value === focusedEl.value))
+  const target = (focusKey && focusables.find((el) => el.dataset?.focusKey === focusKey))
     || document.getElementById('onboarding-wizard-step-title');
   target?.focus({ preventScroll: true });
 }
 
+/** Something changed that the setup, or its "Resume setup" card, shows. */
 function renderOnboardingWizardIfOpen() {
-  if (onboardingWizardOpen) {
-    renderOnboardingWizard();
-  }
+  if (onboardingWizardOpen) renderOnboardingWizard();
+  else syncSetupResumeCard();
 }
 
 function handleOnboardingWizardKeydown(event) {
   if (!onboardingWizardOpen || event.key !== 'Escape' || document.getElementById('onboarding-wizard-modal')?.inert) return;
   event.preventDefault();
   event.stopPropagation();
-  closeOnboardingWizard({ markComplete: true, restoreFocus: true });
+  closeOnboardingWizard({ restoreFocus: true });
 }
 
 function handleOnboardingWizardBackdropClick(event) {
@@ -38,24 +36,24 @@ function goToOnboardingStep(nextIndex) {
   const prevStep = onboardingWizardSteps[onboardingWizardStepIndex];
   const clamped = Math.max(0, Math.min(onboardingWizardSteps.length - 1, nextIndex));
   if (clamped === onboardingWizardStepIndex) return;
-  if (prevStep && prevStep.id === 'settings' && typeof stopMicPreflight === 'function') {
+  if (prevStep?.id === 'settings' && typeof stopMicPreflight === 'function') {
     void stopMicPreflight({ retainResult: false });
   }
-  if (prevStep?.id === 'languages' && setupLanguageDraft) {
-    saveRecordingLanguages(setupLanguageDraft.codes);
+  // Left forward, the languages are stored; going back changes nothing.
+  if (prevStep?.id === 'languages' && clamped > onboardingWizardStepIndex) {
+    storeSetupLanguages();
     onboardingSelectedSummaryModelId = '';
+    resetSetupDownloads();
   }
   onboardingWizardStepIndex = clamped;
   saveOpenOnboardingStep();
+  if (onboardingWizardSteps[clamped].id === 'downloads') refreshSetupModelStates();
   renderOnboardingWizard();
   announceOnboardingStep(onboardingWizardSteps, onboardingWizardStepIndex);
-  const titleEl = document.getElementById('onboarding-wizard-step-title');
-  if (titleEl && typeof titleEl.focus === 'function') {
-    titleEl.focus();
-  }
+  document.getElementById('onboarding-wizard-step-title')?.focus?.();
 }
 
-/** Keeps the step of a first setup, so that the next start can go on there. Closing setup removes it. */
+/** Keeps the step of a first setup, so that the next start or "Resume setup" goes on there. Finish removes it. */
 function saveOpenOnboardingStep() {
   if (onboardingWizardMode !== 'first-launch') return;
   saveSettings({ onboardingOpenStep: onboardingWizardSteps[onboardingWizardStepIndex].id });
@@ -66,24 +64,17 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null, op
   if (!modal) return false;
   if (typeof computeOnboardingSteps !== 'function') return false;
 
-  const ctx = getOnboardingHardwareContext();
   onboardingWizardMode = mode === 'rerun' ? 'rerun' : 'first-launch';
-  onboardingWizardSteps = computeOnboardingSteps({ ...ctx, mode: onboardingWizardMode, openStep });
-  onboardingWizardStepIndex = openStep ? findOnboardingResumeIndex(onboardingWizardSteps, openStep) : 0;
+  onboardingWizardSteps = computeOnboardingSteps();
+  // A download that runs was left there: open where it is.
+  const startStep = openStep || (modelSetupRunner.list().length ? 'downloads' : '');
+  onboardingWizardStepIndex = startStep ? findOnboardingResumeIndex(onboardingWizardSteps, startStep) : 0;
   saveOpenOnboardingStep();
   beginSetupLanguages();
-  onboardingSelectedParakeetAdapterId = '';
-  onboardingSelectedEngineId = onboardingWizardMode === 'rerun'
-    ? (transcriptionEnginePreferences?.activeEngine || 'parakeet')
-    // Before setup was cut off, only a finished set-up of Qwen3-ASR can have made it the engine in use.
-    : (openStep && transcriptionEnginePreferences?.activeEngine === 'qwen3-asr' ? 'qwen3-asr' : '');
-  onboardingExpandedEngineId = null;
-  onboardingSelectedQwenModelId = transcriptionEnginePreferences?.qwen3Asr?.modelId || '';
+  resetSetupDownloads();
   onboardingSelectedSummaryModelId = '';
   onboardingCudaRecheckError = '';
-  if (qwenEngineStatus === null && typeof refreshQwen3AsrEngineStatus === 'function') {
-    void refreshQwen3AsrEngineStatus({ includeStorage: false });
-  }
+  refreshSetupModelStates();
 
   if (!onboardingWizardOpen) {
     onboardingWizardTriggerEl = triggerElement || document.activeElement || null;
@@ -105,13 +96,15 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null, op
   return true;
 }
 
-function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}) {
+/** Closes the setup. `finished` is Finish; else it was put off, and a first setup keeps its step. */
+function closeOnboardingWizard({ finished = false, restoreFocus = true } = {}) {
   const modal = document.getElementById('onboarding-wizard-modal');
   if (!onboardingWizardOpen) return;
 
   // Without a change on the first step the list stays as it was: for a new user that is "never filled",
   // so the next start fills in the language of the computer.
-  if (markComplete && onboardingWizardStepIndex === 0 && setupLanguageDraft?.edited) saveRecordingLanguages(setupLanguageDraft.codes);
+  const step = onboardingWizardSteps[onboardingWizardStepIndex]?.id;
+  if (step === 'languages' && setupLanguageDraft?.isEdited) storeSetupLanguages();
   setupLanguageDraft = null;
   onboardingWizardOpen = false;
   document.removeEventListener('keydown', handleOnboardingWizardKeydown);
@@ -126,12 +119,12 @@ function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}
     void stopMicPreflight({ retainResult: false });
   }
 
-  if (markComplete && typeof saveSettings === 'function') {
-    const patch = typeof buildOnboardingCompletionPatch === 'function'
-      ? buildOnboardingCompletionPatch(ONBOARDING_VERSION)
-      : { onboardingCompleted: true, onboardingVersion: ONBOARDING_VERSION };
-    saveSettings(patch);
-  }
+  const keepStep = !finished && onboardingWizardMode === 'first-launch';
+  saveSettings({
+    ...buildOnboardingCompletionPatch(ONBOARDING_VERSION),
+    ...(keepStep ? { onboardingOpenStep: step } : { onboardingDownloadStarted: false }),
+  });
+  syncSetupResumeCard();
 
   const trigger = onboardingWizardTriggerEl;
   onboardingWizardTriggerEl = null;
@@ -140,11 +133,29 @@ function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}
   }
 }
 
+/** "Resume setup" on Record: for a first setup that was put off, while a chosen language misses its model. */
+function syncSetupResumeCard() {
+  const card = document.getElementById('setup-resume-card');
+  if (!card || !transcriptionEnginePreferences || !window.languageChoiceHelpers) return;
+  const settings = loadSettings();
+  const openStep = settings.onboardingCompleted === true ? window.onboardingWizardHelpers.getOpenOnboardingStep(settings) : '';
+  const isMissing = () => window.languageChoiceHelpers.listUsedModels(getLanguagePreferences(), getLanguageContext())
+    .some(({ modelId }) => !getModelRow(modelId).ready);
+  card.hidden = !(openStep && !onboardingWizardOpen && (openStep === 'languages' || isMissing()));
+}
+
+function resumeOnboardingSetup(triggerElement) {
+  const openStep = window.onboardingWizardHelpers.getOpenOnboardingStep(loadSettings());
+  openOnboardingWizard({ mode: 'first-launch', openStep: openStep || 'downloads', triggerElement });
+}
+
 // The first status reply reports Summaries & Chat as unsupported while the CUDA
 // probe is still running. The steps are fixed when the wizard opens, so wait for
 // the probe (syncSummaryRuntimeCheckingPoll refreshes the snapshot) first.
 async function openOnboardingWizardAfterDeviceCheck({ attempts = 60, delayMs = 200 } = {}) {
   const startupSettings = typeof loadSettings === 'function' ? loadSettings() : {};
+  // A setup that was put off: its card needs to know whether a model is still missing.
+  if (startupSettings.onboardingCompleted && startupSettings.onboardingOpenStep) void refreshTinyAsrEngineStatus().then(syncSetupResumeCard);
   const recordingCount = typeof meetings !== 'undefined' && Array.isArray(meetings) ? meetings.length : 0;
   if (
     (startupSettings && startupSettings.onboardingCompleted === true)
@@ -240,64 +251,6 @@ function maybeOpenOnboardingWizard() {
     return openOnboardingWizard({ mode: 'first-launch', openStep: decision.openStep });
   }
   return false;
-}
-
-/** Makes Parakeet the engine in use when it is ready. Otherwise its card opens, and nothing is stored or downloaded. */
-function switchOnboardingToParakeet() {
-  if (isParakeetActionBlocked()) return;
-  onboardingSelectedEngineId = 'parakeet';
-  if (parakeetEngineStatus?.status !== 'ready') {
-    onboardingExpandedEngineId = 'parakeet';
-    goToOnboardingStep(onboardingWizardSteps.findIndex((step) => step.id === 'transcription'));
-    return;
-  }
-  useTranscriptionEngine(ENGINE_PARAKEET);
-  renderOnboardingWizard();
-  // The button is gone, so the changed row takes the focus and is read out.
-  const row = document.querySelector('#onboarding-finish-summary-list [data-finish-item="transcription"]');
-  if (row) {
-    row.tabIndex = -1;
-    row.focus();
-  }
-}
-
-async function startOnboardingParakeetSetup() {
-  if (isParakeetActionBlocked()) return;
-  const setupBtn = document.getElementById('onboarding-parakeet-setup-btn');
-  const operation = setupBtn?.dataset?.operation === 'repair' ? 'repair' : 'install';
-
-  const shownFacts = onboardingParakeetShownFacts;
-
-  const adapterId = setupBtn?.dataset?.adapterId || '';
-  const device = setupBtn?.dataset?.device || '';
-  if (adapterId && typeof persistTranscriptionEnginePreferences === 'function') {
-    persistTranscriptionEnginePreferences({
-      parakeet: { adapterId, ...(device ? { device } : {}) },
-    });
-  }
-
-  if (typeof ensureParakeetSetupProgressListener === 'function') {
-    ensureParakeetSetupProgressListener();
-  }
-  await setupParakeetEngine(operation, { skipConfirm: true, shownFacts });
-  // Another engine in use stays. Parakeet is the one that the set-up starts with.
-  if (operation === 'install' && parakeetEngineStatus?.status === 'ready' && transcriptionEnginePreferences.activeEngine === ENGINE_PARAKEET) {
-    useTranscriptionEngine(ENGINE_PARAKEET);
-  }
-}
-
-async function startOnboardingQwenSetup() {
-  if (isQwenActionBlocked()) return;
-  const setupBtn = document.getElementById('onboarding-qwen-setup-btn');
-  if (setupBtn?.dataset?.operation === 'recheck') {
-    await refreshQwen3AsrEngineStatus();
-    return;
-  }
-  const repair = setupBtn?.dataset?.operation === 'repair';
-  const modelId = setupBtn?.dataset?.modelId || onboardingSelectedQwenModelId || 'qwen3-asr-0.6b';
-  onboardingSelectedEngineId = 'qwen3-asr';
-  onboardingExpandedEngineId = 'qwen3-asr';
-  await setupQwen3AsrModel(modelId, { repair, activateOnSuccess: true });
 }
 
 async function startOnboardingDiarizationSetup() {
@@ -416,11 +369,9 @@ function setupOnboardingWizardControls() {
   if (onboardingWizardListenersBound) return;
   onboardingWizardListenersBound = true;
 
-  document.getElementById('onboarding-wizard-close-btn')?.addEventListener('click', () => {
-    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
-  });
+  setupOnboardingLanguageControls();
   document.getElementById('onboarding-wizard-skip-btn')?.addEventListener('click', () => {
-    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
+    closeOnboardingWizard({ restoreFocus: true });
   });
   document.getElementById('onboarding-wizard-back-btn')?.addEventListener('click', () => {
     goToOnboardingStep(onboardingWizardStepIndex - 1);
@@ -429,56 +380,31 @@ function setupOnboardingWizardControls() {
     goToOnboardingStep(onboardingWizardStepIndex + 1);
   });
   document.getElementById('onboarding-wizard-finish-btn')?.addEventListener('click', () => {
-    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
+    closeOnboardingWizard({ finished: true, restoreFocus: true });
+  });
+  document.getElementById('onboarding-download-btn')?.addEventListener('click', () => {
+    void startSetupDownloads();
+  });
+  document.getElementById('onboarding-download-pause-btn')?.addEventListener('click', () => {
+    void pauseSetupDownloads();
+  });
+  document.getElementById('onboarding-download-without-btn')?.addEventListener('click', () => {
+    goToOnboardingStep(onboardingWizardStepIndex + 1);
+  });
+  document.getElementById('setup-resume-btn')?.addEventListener('click', (event) => {
+    resumeOnboardingSetup(event.currentTarget);
   });
 
   document.getElementById('onboarding-cuda-recheck-btn')?.addEventListener('click', () => {
     void recheckOnboardingSystemCuda();
   });
   document.getElementById('onboarding-cuda-open-settings-btn')?.addEventListener('click', () => {
-    closeOnboardingWizard({ markComplete: true, restoreFocus: false });
+    closeOnboardingWizard({ restoreFocus: false });
     if (typeof openSettingsAtAiAddons === 'function') {
       openSettingsAtAiAddons();
     } else if (typeof activateTab === 'function') {
       activateTab('settings');
     }
-  });
-
-  const onboardingParakeetTrigger = document.getElementById('onboarding-parakeet-trigger');
-  const onboardingQwenTrigger = document.getElementById('onboarding-qwen-trigger');
-  onboardingParakeetTrigger?.addEventListener('click', () => {
-    toggleOnboardingEngineCard('parakeet');
-  });
-  onboardingQwenTrigger?.addEventListener('click', () => {
-    toggleOnboardingEngineCard('qwen3-asr');
-  });
-  const handleEngineTriggerKeydown = (event) => {
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-      event.preventDefault();
-      const target = event.currentTarget === onboardingParakeetTrigger ? onboardingQwenTrigger : onboardingParakeetTrigger;
-      target?.focus();
-    } else if (event.key === 'Home') {
-      event.preventDefault();
-      onboardingParakeetTrigger?.focus();
-    } else if (event.key === 'End') {
-      event.preventDefault();
-      onboardingQwenTrigger?.focus();
-    }
-  };
-  onboardingParakeetTrigger?.addEventListener('keydown', handleEngineTriggerKeydown);
-  onboardingQwenTrigger?.addEventListener('keydown', handleEngineTriggerKeydown);
-
-  document.getElementById('onboarding-parakeet-setup-btn')?.addEventListener('click', () => {
-    void startOnboardingParakeetSetup();
-  });
-  document.getElementById('onboarding-parakeet-cancel-btn')?.addEventListener('click', () => {
-    void cancelParakeetSetup();
-  });
-  document.getElementById('onboarding-qwen-setup-btn')?.addEventListener('click', () => {
-    void startOnboardingQwenSetup();
-  });
-  document.getElementById('onboarding-qwen-cancel-btn')?.addEventListener('click', () => {
-    void cancelQwen3AsrSetup();
   });
 
   document.getElementById('onboarding-diarization-setup-btn')?.addEventListener('click', () => {

@@ -10,12 +10,6 @@ let onboardingWizardSteps = [];
 let onboardingWizardStepIndex = 0;
 let onboardingWizardTriggerEl = null;
 let unlockBehindOnboardingWizard = null;
-let onboardingSelectedParakeetAdapterId = '';
-/** The Parakeet download that the wizard shows now. */
-let onboardingParakeetShownFacts = null;
-let onboardingSelectedEngineId = '';
-let onboardingExpandedEngineId = null;
-let onboardingSelectedQwenModelId = '';
 let onboardingSelectedSummaryModelId = '';
 let onboardingCudaRechecking = false;
 let onboardingCudaRecheckError = '';
@@ -217,385 +211,6 @@ function renderOnboardingCudaStep(ctx) {
   }
 }
 
-function getOnboardingTranscriptionView(ctx) {
-  if (typeof buildOnboardingTranscriptionStepView !== 'function') return null;
-  return buildOnboardingTranscriptionStepView({
-    ...ctx,
-    selectedAdapterId: onboardingSelectedParakeetAdapterId,
-    savedAdapterId: transcriptionEnginePreferences?.parakeet?.adapterId || '',
-    setupBlocked: cudaMigrationUiState.busy,
-    ...getParakeetSetupActivity(),
-    error: typeof parakeetEngineOperationError !== 'undefined' ? parakeetEngineOperationError : '',
-    formatBytes,
-  });
-}
-
-function getOnboardingQwenView(ctx, selectedModelId = onboardingSelectedQwenModelId) {
-  if (typeof buildOnboardingQwenStepView !== 'function') return null;
-  return buildOnboardingQwenStepView({
-    qwenStatus: ctx?.qwenStatus ?? (typeof qwenEngineStatus !== 'undefined' ? qwenEngineStatus : null),
-    selectedModelId,
-    savedModelId: transcriptionEnginePreferences?.qwen3Asr?.modelId || '',
-    operation: typeof qwenEngineOperation !== 'undefined' ? qwenEngineOperation : null,
-    operationModelId: typeof qwenEngineOperationModelId !== 'undefined' ? qwenEngineOperationModelId : '',
-    progress: typeof qwenSetupProgress !== 'undefined' ? qwenSetupProgress : null,
-    error: typeof qwenEngineOperationError !== 'undefined' ? qwenEngineOperationError : '',
-    cancelRequested: Boolean(typeof qwenSetupCancelRequested !== 'undefined' && qwenSetupCancelRequested),
-    setupBlocked: Boolean(typeof cudaMigrationUiState !== 'undefined' && cudaMigrationUiState && cudaMigrationUiState.busy),
-    formatBytes,
-  });
-}
-
-/** The view of the Qwen3-ASR model in use, without the error of a set-up of another model. */
-function getActiveOnboardingQwenView(ctx, modelId) {
-  const view = getOnboardingQwenView(ctx, modelId);
-  return view && qwenEngineOperationErrorModelId && qwenEngineOperationErrorModelId !== modelId ? { ...view, errorText: '', errorDetails: '' } : view;
-}
-
-function setOnboardingEngineDrawerState(card, trigger, drawer, { selected, expanded, disabled }) {
-  if (!card || !trigger || !drawer) return;
-  if (!expanded && typeof document !== 'undefined' && drawer.contains && drawer.contains(document.activeElement)) {
-    trigger.focus?.({ preventScroll: true });
-  }
-  card.classList.toggle('is-selected', Boolean(selected));
-  card.classList.toggle('is-expanded', Boolean(expanded));
-  trigger.setAttribute('aria-pressed', selected ? 'true' : 'false');
-  trigger.setAttribute('aria-expanded', expanded ? 'true' : 'false');
-  trigger.disabled = Boolean(disabled);
-  drawer.inert = !expanded;
-  if (expanded) {
-    drawer.removeAttribute?.('inert');
-  } else {
-    drawer.setAttribute?.('inert', '');
-  }
-}
-
-function toggleOnboardingEngineCard(engineId) {
-  const normalized = engineId === 'qwen3-asr' ? 'qwen3-asr' : 'parakeet';
-  const parakeetBusy = Boolean(getParakeetSetupActivity()?.operation);
-  const qwenBusy = Boolean(typeof qwenEngineOperation !== 'undefined' && qwenEngineOperation);
-  if (parakeetBusy || qwenBusy) return;
-
-  if (onboardingExpandedEngineId === normalized) {
-    onboardingExpandedEngineId = null;
-  } else {
-    onboardingSelectedEngineId = normalized;
-    onboardingExpandedEngineId = normalized;
-    if (normalized === 'qwen3-asr' && qwenEngineStatus === null && typeof refreshQwen3AsrEngineStatus === 'function') {
-      void refreshQwen3AsrEngineStatus();
-    }
-  }
-  renderOnboardingWizard();
-}
-
-/** Which engine card is selected and open. `renderSetupCoverage` draws the badges. A running setup selects its own engine. */
-function renderOnboardingEngineCards(view, effectiveQwen) {
-  const anyEngineBusy = Boolean(view.isBusy || (effectiveQwen && effectiveQwen.isBusy));
-  if (typeof onboardingSelectedEngineId !== 'undefined' && typeof onboardingExpandedEngineId !== 'undefined') {
-    if (view.isBusy) {
-      onboardingSelectedEngineId = 'parakeet';
-      onboardingExpandedEngineId = 'parakeet';
-    } else if (effectiveQwen && effectiveQwen.isBusy) {
-      onboardingSelectedEngineId = 'qwen3-asr';
-      onboardingExpandedEngineId = 'qwen3-asr';
-    }
-  }
-
-  const hasQuerySelector = typeof document !== 'undefined' && typeof document.querySelector === 'function';
-  if (hasQuerySelector && typeof setOnboardingEngineDrawerState === 'function') {
-    const parakeetCard = document.querySelector('#onboarding-step-transcription .onboarding-engine-card[data-engine="parakeet-v3"]');
-    const parakeetTrigger = document.getElementById('onboarding-parakeet-trigger');
-    const parakeetDrawer = document.getElementById('onboarding-parakeet-drawer');
-    const qwenCard = document.querySelector('#onboarding-step-transcription .onboarding-engine-card[data-engine="qwen3-asr"]');
-    const qwenTrigger = document.getElementById('onboarding-qwen-trigger');
-    const qwenDrawer = document.getElementById('onboarding-qwen-drawer');
-    const selectedEngine = typeof onboardingSelectedEngineId !== 'undefined' ? onboardingSelectedEngineId : '';
-    const expandedEngine = typeof onboardingExpandedEngineId !== 'undefined' ? onboardingExpandedEngineId : null;
-
-    setOnboardingEngineDrawerState(parakeetCard, parakeetTrigger, parakeetDrawer, {
-      selected: selectedEngine === 'parakeet',
-      expanded: expandedEngine === 'parakeet',
-      disabled: anyEngineBusy,
-    });
-    setOnboardingEngineDrawerState(qwenCard, qwenTrigger, qwenDrawer, {
-      selected: selectedEngine === 'qwen3-asr',
-      expanded: expandedEngine === 'qwen3-asr',
-      disabled: anyEngineBusy,
-    });
-  }
-}
-
-/** The CPU and GPU choice of Parakeet. Its rows are only built anew when they say something else, so the focus stays. */
-function renderOnboardingParakeetVariants(variantsEl, view) {
-  const variants = view.showVariantPicker ? view.variants : [];
-  const key = JSON.stringify(variants.map(({ adapterId, device, label, badge, detail }) => [adapterId, device, label, badge, detail]));
-  if (variantsEl.dataset.variants !== key) {
-    variantsEl.dataset.variants = key;
-    variantsEl.replaceChildren(...variants.map(createOnboardingParakeetVariant));
-  }
-  variantsEl.hidden = variants.length === 0;
-  variants.forEach((variant, index) => {
-    const label = variantsEl.children[index];
-    label.classList.toggle('is-selected', Boolean(variant.selected));
-    label.classList.toggle('is-disabled', Boolean(view.isBusy));
-    const radio = label.firstElementChild;
-    radio.checked = Boolean(variant.selected);
-    radio.disabled = Boolean(view.isBusy || view.setupDisabled);
-  });
-}
-
-function createOnboardingParakeetVariant(variant) {
-  const label = document.createElement('label');
-  label.className = 'onboarding-radio-option';
-  const radio = document.createElement('input');
-  radio.type = 'radio';
-  radio.name = 'onboarding-parakeet-variant';
-  radio.value = variant.adapterId;
-  radio.addEventListener('change', () => {
-    if (!radio.checked) return;
-    onboardingSelectedParakeetAdapterId = variant.adapterId;
-    renderOnboardingWizard();
-  });
-
-  const copy = document.createElement('div');
-  copy.className = 'onboarding-radio-copy';
-  const head = document.createElement('div');
-  head.className = 'onboarding-radio-head';
-  const title = document.createElement('span');
-  title.className = 'onboarding-radio-title';
-  title.textContent = variant.label;
-  const meta = document.createElement('span');
-  meta.className = 'onboarding-radio-meta';
-  const badge = document.createElement('span');
-  badge.className = `onboarding-pill${variant.device === 'cpu' ? ' is-accent' : ''}`;
-  badge.textContent = variant.badge;
-  meta.append(badge);
-  head.append(title, meta);
-
-  const detail = document.createElement('span');
-  detail.className = 'onboarding-radio-detail';
-  detail.textContent = variant.detail;
-  copy.append(head, detail);
-  label.append(radio, copy);
-  return label;
-}
-
-function renderOnboardingParakeetDrawer(view) {
-  const parakeetReadyNote = document.getElementById('onboarding-parakeet-ready-note');
-  if (parakeetReadyNote) {
-    parakeetReadyNote.hidden = !view.isReady;
-  }
-
-  const variantTitleEl = document.getElementById('onboarding-parakeet-variant-title');
-  if (variantTitleEl) {
-    variantTitleEl.textContent = view.variantTitle || '';
-    variantTitleEl.hidden = view.isReady || !view.variantTitle;
-  }
-
-  const variantDetailEl = document.getElementById('onboarding-parakeet-variant-detail');
-  if (variantDetailEl) {
-    variantDetailEl.textContent = view.variantDetail || '';
-    variantDetailEl.hidden = view.isReady || !view.variantDetail || view.showVariantPicker;
-  }
-
-  const variantsEl = document.getElementById('onboarding-parakeet-variants');
-  if (variantsEl) {
-    renderOnboardingParakeetVariants(variantsEl, view);
-  }
-
-  const unsupportedEl = document.getElementById('onboarding-parakeet-unsupported');
-  if (unsupportedEl) {
-    unsupportedEl.textContent = view.unsupportedMessage || '';
-    unsupportedEl.hidden = !view.isUnsupported;
-  }
-
-  const downloadSummaryEl = document.getElementById('onboarding-parakeet-download-summary');
-  onboardingParakeetShownFacts = view.canSetup ? view.downloadFacts : null;
-  syncWizardDownloadFacts(downloadSummaryEl, 'onboarding-parakeet-setup-btn', {
-    key: 'onboarding-parakeet', name: 'Parakeet v3', facts: view.downloadFacts, offered: Boolean(view.canSetup),
-  });
-  if (downloadSummaryEl) {
-    downloadSummaryEl.textContent = view.downloadSummary || '';
-    downloadSummaryEl.hidden = view.isUnsupported || view.isReady || !view.downloadSummary;
-  }
-
-  const gpuNoteEl = document.getElementById('onboarding-parakeet-gpu-note');
-  if (gpuNoteEl) {
-    gpuNoteEl.textContent = view.gpuNote || '';
-    gpuNoteEl.hidden = !view.gpuNote;
-  }
-
-  const consentEl = document.getElementById('onboarding-parakeet-consent-note');
-  if (consentEl) {
-    consentEl.textContent = view.consentNote || '';
-    consentEl.hidden = view.isUnsupported || view.isReady || !view.consentNote;
-  }
-
-  const errorEl = document.getElementById('onboarding-parakeet-error');
-  if (errorEl) {
-    errorEl.textContent = view.errorText || '';
-    errorEl.hidden = !view.errorText;
-    setErrorDetailsAfter(errorEl, view.errorDetails);
-  }
-
-  const progressWrap = document.getElementById('onboarding-parakeet-progress');
-  const progressTrack = document.getElementById('onboarding-parakeet-progress-track');
-  const progressBar = document.getElementById('onboarding-parakeet-progress-bar');
-  const progressText = document.getElementById('onboarding-parakeet-progress-text');
-  if (progressWrap) progressWrap.hidden = !view.progress.visible;
-  if (progressBar) {
-    progressBar.classList.toggle('is-indeterminate', Boolean(view.progress.indeterminate));
-    progressBar.style.width = view.progress.percent == null ? '28%' : `${view.progress.percent}%`;
-  }
-  if (progressTrack) {
-    if (view.progress.percent == null) progressTrack.removeAttribute('aria-valuenow');
-    else progressTrack.setAttribute('aria-valuenow', String(view.progress.percent));
-  }
-  if (progressText) progressText.textContent = view.progress.text || '';
-
-  const setupBtn = document.getElementById('onboarding-parakeet-setup-btn');
-  if (setupBtn) {
-    setupBtn.hidden = !view.canSetup;
-    setupBtn.disabled = Boolean(view.isBusy || view.setupDisabled);
-    setupBtn.textContent = view.setupButtonLabel || 'Set up Parakeet v3';
-    setupBtn.dataset.operation = view.setupOperation || 'install';
-    // Setup runs on exactly the adapter whose size and device are shown next to this button.
-    setupBtn.dataset.adapterId = view.selectedAdapterId || '';
-    setupBtn.dataset.device = view.selectedDevice || '';
-  }
-
-  const cancelBtn = document.getElementById('onboarding-parakeet-cancel-btn');
-  if (cancelBtn) {
-    cancelBtn.hidden = !view.isBusy;
-    cancelBtn.disabled = !view.canCancel;
-    cancelBtn.textContent = view.cancelButtonLabel || 'Cancel';
-  }
-}
-
-/** The Qwen model choice. Kept as it is while no model changed, so a focused radio keeps the focus. */
-function renderOnboardingQwenVariants(qwenVariantsEl, effectiveQwen) {
-  const signature = effectiveQwen.variants
-    .map((v) => `${v.modelId}:${v.selected ? 1 : 0}:${v.disabled ? 1 : 0}:${v.fitBadge}:${v.detail}`)
-    .join('|');
-  if (qwenVariantsEl.dataset.variantsSignature !== signature) {
-    const frag = document.createDocumentFragment();
-    for (const variant of effectiveQwen.variants) {
-      const label = document.createElement('label');
-      label.className = `onboarding-radio-option${variant.selected ? ' is-selected' : ''}${variant.disabled ? ' is-disabled' : ''}`;
-      const radio = document.createElement('input');
-      radio.type = 'radio';
-      radio.name = 'onboarding-qwen-variant';
-      radio.value = variant.modelId;
-      radio.checked = Boolean(variant.selected);
-      radio.disabled = Boolean(variant.disabled);
-      radio.addEventListener('change', () => {
-        if (!radio.checked) return;
-        onboardingSelectedQwenModelId = variant.modelId;
-        renderOnboardingWizard();
-      });
-
-      const copy = document.createElement('span');
-      copy.className = 'onboarding-radio-copy';
-      const head = document.createElement('span');
-      head.className = 'onboarding-radio-head';
-      const title = document.createElement('span');
-      title.className = 'onboarding-radio-title';
-      title.textContent = variant.title;
-      head.appendChild(title);
-      if (variant.fitBadge) {
-        const pill = document.createElement('span');
-        pill.className = `onboarding-pill${variant.fitBadgeTone === 'accent' ? ' is-accent' : (variant.fitBadgeTone === 'warn' ? ' is-warn' : '')}`;
-        pill.textContent = variant.fitBadge;
-        head.appendChild(pill);
-      }
-      const detail = document.createElement('span');
-      detail.className = 'onboarding-radio-detail';
-      detail.textContent = variant.detail;
-      copy.append(head, detail);
-      label.append(radio, copy);
-      frag.appendChild(label);
-    }
-    qwenVariantsEl.replaceChildren(frag);
-    qwenVariantsEl.dataset.variantsSignature = signature;
-  }
-}
-
-function renderOnboardingQwenDrawer(effectiveQwen) {
-  const qwenVariantsEl = document.getElementById('onboarding-qwen-variants');
-  if (qwenVariantsEl) {
-    renderOnboardingQwenVariants(qwenVariantsEl, effectiveQwen);
-  }
-
-  const qwenFitNoteEl = document.getElementById('onboarding-qwen-fit-note');
-  if (qwenFitNoteEl) {
-    qwenFitNoteEl.textContent = effectiveQwen.fitNote || '';
-    qwenFitNoteEl.hidden = !effectiveQwen.fitNote;
-  }
-
-  const qwenDownloadEl = document.getElementById('onboarding-qwen-download-summary');
-  syncWizardDownloadFacts(qwenDownloadEl, 'onboarding-qwen-setup-btn', {
-    key: 'onboarding-qwen', name: `Qwen3-ASR ${effectiveQwen.selectedShortLabel || ''}`.trim(), facts: effectiveQwen.downloadFacts,
-    offered: effectiveQwen.canSetup && effectiveQwen.setupOperation !== 'recheck',
-  });
-  if (qwenDownloadEl) {
-    qwenDownloadEl.textContent = effectiveQwen.downloadSummary || '';
-    qwenDownloadEl.hidden = !effectiveQwen.downloadSummary;
-  }
-
-  const qwenErrorEl = document.getElementById('onboarding-qwen-error');
-  if (qwenErrorEl) {
-    qwenErrorEl.textContent = effectiveQwen.errorText || '';
-    qwenErrorEl.hidden = !effectiveQwen.errorText;
-    setErrorDetailsAfter(qwenErrorEl, effectiveQwen.errorDetails);
-  }
-
-  const qwenProgWrap = document.getElementById('onboarding-qwen-progress');
-  const qwenProgTrack = document.getElementById('onboarding-qwen-progress-track');
-  const qwenProgBar = document.getElementById('onboarding-qwen-progress-bar');
-  const qwenProgText = document.getElementById('onboarding-qwen-progress-text');
-  if (qwenProgWrap) qwenProgWrap.hidden = !effectiveQwen.progress.visible;
-  if (qwenProgBar) {
-    qwenProgBar.classList.toggle('is-indeterminate', Boolean(effectiveQwen.progress.indeterminate));
-    qwenProgBar.style.width = effectiveQwen.progress.percent == null ? '28%' : `${effectiveQwen.progress.percent}%`;
-  }
-  if (qwenProgTrack) {
-    if (effectiveQwen.progress.percent == null) qwenProgTrack.removeAttribute('aria-valuenow');
-    else qwenProgTrack.setAttribute('aria-valuenow', String(effectiveQwen.progress.percent));
-  }
-  if (qwenProgText) qwenProgText.textContent = effectiveQwen.progress.text || '';
-
-  const qwenSetupBtn = document.getElementById('onboarding-qwen-setup-btn');
-  if (qwenSetupBtn) {
-    qwenSetupBtn.hidden = !effectiveQwen.canSetup;
-    qwenSetupBtn.disabled = Boolean(effectiveQwen.isBusy || effectiveQwen.setupDisabled);
-    qwenSetupBtn.textContent = effectiveQwen.setupButtonLabel || 'Set up Qwen3-ASR';
-    qwenSetupBtn.dataset.operation = effectiveQwen.setupOperation || 'install';
-    qwenSetupBtn.dataset.modelId = effectiveQwen.selectedModelId || 'qwen3-asr-0.6b';
-  }
-
-  const qwenCancelBtn = document.getElementById('onboarding-qwen-cancel-btn');
-  if (qwenCancelBtn) {
-    qwenCancelBtn.hidden = !effectiveQwen.isBusy;
-    qwenCancelBtn.disabled = !effectiveQwen.canCancel;
-    qwenCancelBtn.textContent = effectiveQwen.cancelButtonLabel || 'Cancel';
-  }
-}
-
-function renderOnboardingTranscriptionStep(view, qwenView = null) {
-  if (!view) return;
-  const effectiveQwen = qwenView
-    || (typeof getOnboardingQwenView === 'function' && typeof getOnboardingHardwareContext === 'function'
-      ? getOnboardingQwenView(getOnboardingHardwareContext())
-      : null);
-  renderOnboardingEngineCards(view, effectiveQwen);
-  renderOnboardingParakeetDrawer(view);
-
-  // ---- Qwen3-ASR drawer ----
-  if (!effectiveQwen) return;
-  onboardingSelectedQwenModelId = effectiveQwen.selectedModelId || onboardingSelectedQwenModelId;
-  renderOnboardingQwenDrawer(effectiveQwen);
-}
-
 function renderOnboardingSettingsStep() {
   syncOnboardingAudioDevices();
   const prefs = typeof normalizeSettingsPreferences === 'function'
@@ -740,14 +355,9 @@ function renderOnboardingFinishStep(ctx) {
     ? normalizeSettingsPreferences(loadSettings())
     : { defaultCaptureMode: 'mic-and-desktop' };
 
-  const activeQwenModelId = transcriptionEnginePreferences?.activeEngine === 'qwen3-asr'
-    ? (transcriptionEnginePreferences.qwen3Asr?.modelId || 'qwen3-asr-0.6b')
-    : '';
-
+  const used = window.languageChoiceHelpers.listUsedModels(getLanguagePreferences(), getLanguageContext());
   const view = buildOnboardingFinishStepView({
-    transcriptionView: getOnboardingTranscriptionView(ctx),
-    activeQwen: activeQwenModelId ? { modelId: activeQwenModelId, view: getActiveOnboardingQwenView(ctx, activeQwenModelId) } : null,
-    qwenView: getOnboardingQwenView(ctx),
+    models: used.map(({ modelId }) => getModelRow(modelId)),
     addonsView: getOnboardingAddonsView(ctx),
     selectedMicId: String(mainMic?.value || ''),
     selectedMicName,
@@ -782,15 +392,6 @@ function renderOnboardingFinishStep(ctx) {
       detail.textContent = item.detail;
       copy.appendChild(label);
       copy.appendChild(detail);
-      if (item.action) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'btn btn-secondary btn-small onboarding-finish-action';
-        button.textContent = item.action.label;
-        button.addEventListener('click', switchOnboardingToParakeet);
-        copy.appendChild(button);
-      }
-
       row.appendChild(copy);
       if (item.status) {
         const badge = document.createElement('span');
@@ -836,6 +437,7 @@ function renderOnboardingWizard() {
   const activeStep = onboardingWizardSteps[idx];
   const ctx = getOnboardingHardwareContext();
   const focusedEl = modal.contains(document.activeElement) ? document.activeElement : null;
+  const focusKey = focusedEl?.dataset?.focusKey || '';
 
   renderOnboardingStepper(buildOnboardingStepperView(onboardingWizardSteps, idx));
 
@@ -854,34 +456,36 @@ function renderOnboardingWizard() {
   }
 
   // Render active step content
-  const transcriptionView = activeStep.id === 'transcription' ? getOnboardingTranscriptionView(ctx) : null;
-  const qwenView = activeStep.id === 'transcription' ? getOnboardingQwenView(ctx) : null;
-  if (activeStep.id === 'cuda') renderOnboardingCudaStep(ctx);
-  else if (activeStep.id === 'transcription') {
-    renderOnboardingTranscriptionStep(transcriptionView, qwenView);
-    renderSetupCoverage(ctx, transcriptionView, qwenView);
-  } else if (activeStep.id === 'settings') renderOnboardingSettingsStep();
+  let buttons = null;
+  if (activeStep.id === 'languages') renderSetupLanguages();
+  else if (activeStep.id === 'downloads') buttons = renderSetupDownloads(ctx);
+  else if (activeStep.id === 'settings') renderOnboardingSettingsStep();
   else if (activeStep.id === 'addons') renderOnboardingAddonsStep(getOnboardingAddonsView(ctx));
   else if (activeStep.id === 'finish') renderOnboardingFinishStep(ctx);
 
-  // Footer navigation controls
-  const isFirst = idx === 0;
+  renderOnboardingFooter(activeStep.id, idx, buttons);
+  restoreOnboardingFocus(modal, focusedEl, focusKey);
+  syncSetupResumeCard();
+}
+
+/** The buttons below the step. `buttons` is what the downloads step offers, or null on the other steps. */
+function renderOnboardingFooter(stepId, idx, buttons) {
   const isLast = idx === onboardingWizardSteps.length - 1;
-  const skipBtn = document.getElementById('onboarding-wizard-skip-btn');
-  const backBtn = document.getElementById('onboarding-wizard-back-btn');
-  const nextBtn = document.getElementById('onboarding-wizard-next-btn');
-  const finishBtn = document.getElementById('onboarding-wizard-finish-btn');
-  if (skipBtn) skipBtn.hidden = isLast;
-  if (backBtn) backBtn.hidden = isFirst;
-  if (nextBtn) {
-    const setupIsPrimary = isOnboardingSetupPrimary(activeStep.id, transcriptionView, {
-      expandedEngineId: onboardingExpandedEngineId,
-      qwenView,
-    });
-    nextBtn.hidden = isLast;
-    nextBtn.classList.toggle('btn-primary', !setupIsPrimary);
-    nextBtn.classList.toggle('btn-secondary', setupIsPrimary);
-  }
-  if (finishBtn) finishBtn.hidden = !isLast;
-  restoreOnboardingFocus(modal, focusedEl);
+  const show = (id, isShown, label) => {
+    const button = document.getElementById(id);
+    if (!button) return;
+    button.hidden = !isShown;
+    if (label) button.textContent = label;
+  };
+  // A running download is stopped with Pause, or left alone with "Set up later".
+  show('onboarding-wizard-back-btn', idx > 0 && !buttons?.pause);
+  show('onboarding-download-without-btn', Boolean(buttons?.without));
+  show('onboarding-download-pause-btn', Boolean(buttons?.pause));
+  show('onboarding-download-btn', Boolean(buttons?.download), buttons?.download);
+  show('onboarding-wizard-next-btn', !isLast && (!buttons || buttons.onward));
+  show('onboarding-wizard-finish-btn', isLast);
+  const download = document.getElementById('onboarding-download-btn');
+  if (download) download.disabled = buttons?.download === 'Checking…';
+  const next = document.getElementById('onboarding-wizard-next-btn');
+  if (next) next.disabled = stepId === 'languages' && !setupLanguageDraft?.codes.length;
 }

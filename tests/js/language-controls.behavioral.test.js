@@ -2,60 +2,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
+const { loadRendererPage, plain } = require('./renderer-page-helpers');
 const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
 
-function picker({ page, byId }, id) {
-  const host = byId(id);
-  const search = page.document.createElement('input');
-  search.type = 'search';
-  host.append(search);
-  for (const part of ['chips', 'list', 'clear', 'empty', 'count', 'start']) {
-    const child = page.document.createElement('div');
-    child.className = 'language-' + part;
-    host.append(child);
-  }
-  const list = host.querySelector('.language-list');
-  const filter = value => { search.value = value; search.oninput(); };
-  const check = code => {
-    const box = list.querySelectorAll('input').find(item => item.value === code);
-    box.checked = true;
-    box.fire('change');
-  };
-  return { host, search, list, filter, check };
+/** The languages as the first set-up stores them. */
+function pickLanguages(page, codes) {
+  page.saveLanguageChange(page.languageChoiceHelpers.setChosenLanguages(page.getLanguagePreferences(), codes, page.getLanguageContext()));
 }
-
-test('the first step suggests a system language, preserves changes during a late check and removes a filtered choice', async () => {
-  for (const edited of [true, false]) {
-    const loaded = loadRendererPage({ electronAPI: { getSystemInfo: async () => ({ systemLanguages: ['it-IT'] }) } });
-    const { page, set, run } = loaded;
-    const { host, search, list, filter, check } = picker(loaded, 'onboarding-language-picker');
-    set({ onboardingWizardOpen: true, onboardingWizardSteps: [{}], onboardingWizardStepIndex: 0 });
-    page.renderOnboardingWizard = () => {};
-    page.beginSetupLanguages();
-    if (edited) check('en');
-    await settle();
-    assert.deepEqual(plain(run('setupLanguageDraft.codes')), [edited ? 'en' : 'it']);
-    const start = host.querySelector('.language-start');
-    assert.equal(start.textContent, 'Record will start with Auto-detect.');
-    host.querySelectorAll('button').find((item) => /^Remove /.test(item.getAttribute('aria-label') || '')).onclick();
-    assert.equal(start.textContent, '', 'without a pick Record keeps its own language');
-    check(edited ? 'en' : 'it');
-    filter('Farsi');
-    assert.equal(list.textContent, 'Persian');
-    check('fa');
-    assert.equal(host.querySelector('.language-start').textContent, `Record will start with ${edited ? 'English' : 'Italian'}.`, 'the usual language, because Parakeet does not take Persian');
-    filter('zzzzz');
-    assert.equal(list.hidden, true);
-    assert.match(host.querySelector('.language-empty').textContent, /zzzzz/);
-    const remove = host.querySelectorAll('button').find(item => item.getAttribute('aria-label') === 'Remove Persian');
-    remove.onclick();
-    assert.equal(page.document.activeElement, search);
-    host.querySelector('.language-clear').onclick();
-    assert.equal(list.hidden, false);
-    assert.equal(list.querySelectorAll('input').find(box => box.value === 'fa').checked, false);
-  }
-});
 
 test('a change of the languages keeps the usual one, and puts them before the other options', () => {
   const loaded = loadRendererPage();
@@ -63,9 +16,9 @@ test('a change of the languages keeps the usual one, and puts them before the ot
   set({ transcriptionEnginePreferences: page.transcriptionEngineHelpers.normalizeTranscriptionEnginePreferences({}) });
   page.renderTranscriptionEngineSettings = () => {};
   page.setupLanguageSettings();
-  page.saveRecordingLanguages(['fa']);
+  pickLanguages(page, ['fa']);
   assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage, byId('settings-default-language').value], ['fa', 'fa', 'fa']);
-  page.saveRecordingLanguages(['fa', 'it']);
+  pickLanguages(page, ['fa', 'it']);
   assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage], ['fa', 'fa'], 'the usual one stays');
   assert.deepEqual(plain(page.loadSettings().recordingLanguages), ['it', 'fa']);
   const groups = byId('settings-summary-language').children;
@@ -117,24 +70,9 @@ test('the summary language is saved from Settings, and a removed language is gon
   inSettings.onchange({ target: inSettings });
   assert.equal(page.loadSettings().summaryLanguage, 'fa');
 
-  page.saveRecordingLanguages(['it', 'fa']);
-  page.saveRecordingLanguages(['fa']);
+  pickLanguages(page, ['it', 'fa']);
+  pickLanguages(page, ['fa']);
   assert.deepEqual(plain(page.loadSettings().recordingLanguages), ['fa']);
-});
-
-test('the set-up that is opened again keeps the saved languages, whatever the computer speaks', async () => {
-  for (const saved of [['fa', 'en'], []]) {
-    const loaded = loadRendererPage({ electronAPI: { getSystemInfo: async () => ({ systemLanguages: ['it-IT'] }) } });
-    const { page, set, run } = loaded;
-    const { list } = picker(loaded, 'onboarding-language-picker');
-    page.saveSettings({ recordingLanguages: saved });
-    set({ onboardingWizardOpen: true, onboardingWizardSteps: [{}], onboardingWizardStepIndex: 0 });
-    page.renderOnboardingWizard = () => {};
-    page.beginSetupLanguages();
-    await settle();
-    assert.deepEqual(plain(run('setupLanguageDraft.codes')).sort(), [...saved].sort());
-    assert.deepEqual(list.querySelectorAll('input').filter((box) => box.checked).map((box) => box.value).sort(), [...saved].sort());
-  }
 });
 
 test('typing Farsi selects Persian without changing the visible names or order', () => {
@@ -149,76 +87,14 @@ test('typing Farsi selects Persian without changing the visible names or order',
   assert.equal(select.querySelector('option[value="fa"]').textContent, 'Persian');
 });
 
-test('setup pairs the coverage labels with the right engines and hides an unsupported option', () => {
-  const { page, byId } = loadRendererPage();
-  const engines = ['parakeet', 'qwen'].map(id => {
-    const card = page.document.createElement('div');
-    card.className = 'onboarding-engine-card';
-    const trigger = byId('onboarding-' + id + '-trigger');
-    card.append(trigger);
-    for (const part of ['coverage', 'recommendation']) {
-      const text = page.document.createElement('span');
-      text.className = 'language-' + part;
-      trigger.append(text);
-    }
-    const badge = byId('onboarding-' + id + '-badge');
-    badge.hidden = true;
-    return { card, badge, trigger };
-  });
-  const untouched = { statusBadge: 'Not set up', statusTone: 'muted' };
-  const show = (recordingLanguages, status = 'not-installed', parakeetView = untouched) => {
-    page.saveSettings({ recordingLanguages });
-    page.renderSetupCoverage({ parakeetStatus: { status: 'not-installed' }, qwenStatus: { status } }, parakeetView, untouched);
-  };
-  const [parakeet, qwen] = engines;
-  show([]);
-  assert.equal(parakeet.badge.hidden, true);
-  show(['en', 'it']);
-  assert.equal(parakeet.badge.textContent, 'Recommended');
-  assert.equal(parakeet.badge.className, 'onboarding-pill is-accent');
-  assert.equal(qwen.badge.hidden, true);
-  const inCard = parakeet.trigger.querySelector('.language-recommendation');
-  assert.equal(inCard.hidden, true);
-  show(['en', 'it'], 'not-installed', { statusBadge: 'Ready', statusTone: 'ready' });
-  assert.equal(parakeet.badge.textContent, 'Ready');
-  assert.match(parakeet.badge.className, /setting-badge/);
-  assert.equal(inCard.hidden, false, 'a state takes the badge, so the recommendation moves into the card');
-  show(['fa']);
-  assert.equal(qwen.badge.textContent, 'Recommended');
-  assert.match(parakeet.trigger.textContent, /Can’t transcribe Persian/);
-  show(['bg', 'fa']);
-  assert.equal(qwen.badge.textContent, 'Not set up');
-  assert.match(byId('onboarding-wizard-step-desc').textContent, /You can set up both and switch in Settings/);
-  show(['bg', 'fa'], 'unsupported');
-  assert.equal(qwen.card.hidden, true);
-  assert.match(byId('onboarding-wizard-step-desc').textContent, /Persian needs Qwen3-ASR, which can’t run on this device/);
-});
-
-test('leaving the set-up on its first step saves the languages only after a change', async () => {
-  for (const edited of [true, false]) {
-    const loaded = loadRendererPage({ electronAPI: { getSystemInfo: async () => ({ systemLanguages: ['it-IT'] }) } });
-    const { page, set } = loaded;
-    const { check } = picker(loaded, 'onboarding-language-picker');
-    set({ onboardingWizardOpen: true, onboardingWizardSteps: [{ id: 'languages' }], onboardingWizardStepIndex: 0 });
-    page.renderOnboardingWizard = () => {};
-    page.beginSetupLanguages();
-    await settle();
-    if (edited) check('fa');
-    page.closeOnboardingWizard();
-    const saved = page.loadSettings();
-    assert.equal(saved.onboardingCompleted, true);
-    assert.deepEqual(plain(saved.recordingLanguages), edited ? ['it', 'fa'] : undefined);
-  }
-});
-
 test('with no language left Record starts with Auto-detect again', () => {
   const loaded = loadRendererPage();
   const { page, set } = loaded;
   set({ transcriptionEnginePreferences: page.transcriptionEngineHelpers.normalizeTranscriptionEnginePreferences({}) });
   page.renderTranscriptionEngineSettings = () => {};
-  page.saveRecordingLanguages(['it']);
+  pickLanguages(page, ['it']);
   assert.equal(page.loadSettings().usualLanguage, 'it');
-  page.saveRecordingLanguages([]);
+  pickLanguages(page, []);
   assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage], [undefined, 'auto']);
 });
 

@@ -84,6 +84,7 @@
     <script src="sponsors-link-helpers.js" defer></script>
     <script src="downloads-indicator-helpers.js" defer></script>
     <script src="cuda-migration-helpers.js" defer></script>
+    <script src="onboarding-downloads-helpers.js" defer></script>
     <script src="onboarding-wizard-step-helpers.js" defer></script>
     <script src="onboarding-wizard-helpers.js" defer></script>
     <script src="settings-network-notes-helpers.js" defer></script>
@@ -141,6 +142,8 @@
     <script src="mic-preflight.js" defer></script>
     <script src="storage-settings.js" defer></script>
     <script src="settings-network-notes.js" defer></script>
+    <script src="onboarding-languages-step.js" defer></script>
+    <script src="onboarding-downloads-step.js" defer></script>
     <script src="onboarding-wizard-view.js" defer></script>
     <script src="onboarding-wizard.js" defer></script>
     <script src="language-controls.js" defer></script>
@@ -372,30 +375,41 @@
               <span id="onboarding-wizard-count" aria-hidden="true"></span>
               <ol id="onboarding-wizard-stepper" class="onboarding-stepper" aria-label="Setup steps"></ol>
             </div>
-            <button type="button" id="onboarding-wizard-close-btn" class="btn-icon-only onboarding-close-btn" aria-label="Skip setup" title="Skip setup (Esc)">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="18" y1="6" x2="6" y2="18"/>
-                <line x1="6" y1="6" x2="18" y2="18"/>
-              </svg>
-            </button>
+            <button type="button" id="onboarding-wizard-skip-btn" class="btn btn-small btn-quiet onboarding-later-btn" title="Set up later (Esc)">Set up later</button>
           </div>
-          <h2 id="onboarding-wizard-step-title" tabindex="-1">Which languages do you record in?</h2>
+          <h2 id="onboarding-wizard-step-title" tabindex="-1">Languages</h2>
           <p id="onboarding-wizard-step-desc" class="setting-description onboarding-step-desc"></p>
         </div>
 
         <div class="modal-body onboarding-wizard-body">
           <section id="onboarding-step-languages" class="onboarding-step-panel" data-onboarding-step="languages" hidden>
-            <div id="onboarding-language-picker" class="language-picker">
-              <div class="language-chips"></div>
-              <div class="language-search"><input type="search" aria-label="Search languages" placeholder="Search languages…" /><button type="button" class="btn btn-small language-clear" hidden>Clear search</button></div>
-              <div class="language-list" role="group" aria-label="Languages you record in"></div>
-              <p class="setting-description language-empty" role="status"></p>
-              <div class="language-status setting-description" role="status"><span class="language-count"></span><span class="language-start"></span></div>
+            <input type="search" id="onboarding-language-search" class="setup-search" aria-label="Search languages" placeholder="Search languages" />
+            <div id="onboarding-language-list" class="setup-language-list" role="group" aria-label="Languages you record"></div>
+            <p id="onboarding-language-empty" class="setting-description" role="status"></p>
+            <div class="setup-language-summary">
+              <span id="onboarding-language-count" class="setting-description" role="status"></span>
+              <span id="onboarding-usual-field" class="setup-usual" hidden>
+                <label for="onboarding-usual-language">Usual language</label>
+                <select id="onboarding-usual-language" class="device-select"></select>
+              </span>
             </div>
           </section>
-          <!-- Step: CUDA / GPU Check (conditional) -->
-          <section id="onboarding-step-cuda" class="onboarding-step-panel" data-onboarding-step="cuda" hidden>
-            <div class="onboarding-card">
+
+          <section id="onboarding-step-downloads" class="onboarding-step-panel" data-onboarding-step="downloads" hidden>
+            <p id="onboarding-download-announcer" class="sr-only" role="status" aria-live="polite"></p>
+            <ul id="onboarding-download-list" class="setup-models"></ul>
+            <p id="onboarding-download-none" class="setting-description" hidden>All selected models are installed.</p>
+            <div id="onboarding-download-others" hidden></div>
+            <div id="onboarding-download-total" class="setup-total"><span>Total download</span><span id="onboarding-download-total-size" class="setup-model-size"></span></div>
+            <div id="onboarding-download-progress" class="onboarding-progress" hidden>
+              <p id="onboarding-download-progress-text" class="progress-text"></p>
+              <div id="onboarding-download-progress-track" class="progress-bar-container" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100">
+                <div id="onboarding-download-progress-bar" class="progress-bar"></div>
+              </div>
+            </div>
+            <p id="onboarding-download-shortage" class="language-status-line is-warning" role="alert" hidden></p>
+            <p id="onboarding-download-paused" class="setting-description" role="status" hidden>Download paused. Your choices are saved.</p>
+            <div id="onboarding-cuda-box" class="onboarding-card" hidden>
               <div class="onboarding-card-header">
                 <h3>NVIDIA GPU &amp; CUDA 13</h3>
                 <span id="onboarding-cuda-badge" class="setting-badge">Checking</span>
@@ -411,92 +425,6 @@
               <div class="onboarding-card-actions">
                 <button type="button" id="onboarding-cuda-recheck-btn" class="btn btn-secondary btn-small" hidden>Re-check system CUDA</button>
                 <button type="button" id="onboarding-cuda-open-settings-btn" class="btn btn-secondary btn-small" hidden>Open AI Add-ons</button>
-              </div>
-            </div>
-          </section>
-
-          <!-- Step: Transcription (Parakeet v3 or Qwen3-ASR) -->
-          <section id="onboarding-step-transcription" class="onboarding-step-panel" data-onboarding-step="transcription" hidden>
-            <div class="onboarding-engine-list" role="group" aria-label="Transcription options">
-              <div class="onboarding-card onboarding-engine-card" data-engine="parakeet-v3">
-                <h3 class="onboarding-engine-heading">
-                  <button type="button" id="onboarding-parakeet-trigger" class="onboarding-engine-trigger"
-                          aria-expanded="false" aria-controls="onboarding-parakeet-drawer" aria-pressed="false">
-                    <span class="onboarding-engine-indicator" aria-hidden="true"></span>
-                    <span class="onboarding-engine-copy">
-                      <span class="onboarding-engine-title">Parakeet v3</span>
-                      <span class="onboarding-engine-subtitle">25 European languages · Finds the spoken language itself</span>
-                      <span><span class="language-coverage"></span> <span class="language-recommendation onboarding-pill is-accent" hidden>Recommended</span></span>
-                    </span>
-                    <span id="onboarding-parakeet-badge" class="setting-badge enabled" hidden>Ready</span>
-                  </button>
-                </h3>
-                <div id="onboarding-parakeet-drawer" class="onboarding-engine-drawer"
-                     role="region" aria-labelledby="onboarding-parakeet-trigger" inert>
-                  <div class="onboarding-engine-clip">
-                    <div class="onboarding-engine-details">
-                      <p id="onboarding-parakeet-variant-title" class="onboarding-card-subtitle"></p>
-                      <p id="onboarding-parakeet-variant-detail" class="setting-description"></p>
-                      <div id="onboarding-parakeet-variants" class="onboarding-radio-list" role="radiogroup" aria-label="Where Parakeet v3 runs" hidden></div>
-                      <p id="onboarding-parakeet-ready-note" class="setting-description" hidden>Ready to transcribe on this device.</p>
-                      <p id="onboarding-parakeet-unsupported" class="setting-description onboarding-readonly-note" hidden></p>
-                      <p id="onboarding-parakeet-download-summary" class="onboarding-size-line" hidden></p>
-                      <p id="onboarding-parakeet-gpu-note" class="setting-description onboarding-sub-note" hidden></p>
-                      <p id="onboarding-parakeet-consent-note" class="setting-description onboarding-consent-note" hidden></p>
-                      <p id="onboarding-parakeet-error" class="modal-inline-error" role="alert" hidden></p>
-                      <div id="onboarding-parakeet-progress" class="onboarding-progress" hidden>
-                        <div id="onboarding-parakeet-progress-track" class="progress-bar-container" role="progressbar" aria-label="Parakeet v3 setup progress" aria-valuemin="0" aria-valuemax="100">
-                          <div id="onboarding-parakeet-progress-bar" class="progress-bar"></div>
-                        </div>
-                        <p id="onboarding-parakeet-progress-text" class="progress-text" role="status" aria-live="polite">Downloading Parakeet v3…</p>
-                      </div>
-                      <div class="onboarding-card-actions">
-                        <button type="button" id="onboarding-parakeet-setup-btn" class="btn btn-primary btn-small" hidden>Set up Parakeet v3</button>
-                        <button type="button" id="onboarding-parakeet-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div class="onboarding-card onboarding-engine-card" data-engine="qwen3-asr">
-                <h3 class="onboarding-engine-heading">
-                  <button type="button" id="onboarding-qwen-trigger" class="onboarding-engine-trigger"
-                          aria-expanded="false" aria-controls="onboarding-qwen-drawer" aria-pressed="false">
-                    <span class="onboarding-engine-indicator" aria-hidden="true"></span>
-                    <span class="onboarding-engine-copy">
-                      <span class="onboarding-engine-title">Qwen3-ASR</span>
-                      <span class="onboarding-engine-subtitle">30 languages · Persian, Arabic, Chinese, Japanese and more</span>
-                      <span><span class="language-coverage"></span> <span class="language-recommendation onboarding-pill is-accent" hidden>Recommended</span></span>
-                    </span>
-                    <span id="onboarding-qwen-badge" class="setting-badge enabled" hidden>Ready</span>
-                  </button>
-                </h3>
-                <div id="onboarding-qwen-drawer" class="onboarding-engine-drawer"
-                     role="region" aria-labelledby="onboarding-qwen-trigger" inert>
-                  <div class="onboarding-engine-clip">
-                    <div class="onboarding-engine-details">
-                      <fieldset class="onboarding-model-fieldset">
-                        <legend>Choose a size</legend>
-                        <div id="onboarding-qwen-variants" class="onboarding-radio-list"></div>
-                      </fieldset>
-                      <p id="onboarding-qwen-fit-note" class="setting-description onboarding-sub-note" hidden></p>
-                      <p id="onboarding-qwen-download-summary" class="onboarding-size-line"></p>
-                      <p class="setting-description">Audio stays on this device.</p>
-                      <p id="onboarding-qwen-error" class="modal-inline-error" role="alert" hidden></p>
-                      <div id="onboarding-qwen-progress" class="onboarding-progress" hidden>
-                        <div id="onboarding-qwen-progress-track" class="progress-bar-container" role="progressbar" aria-label="Qwen3-ASR setup progress" aria-valuemin="0" aria-valuemax="100">
-                          <div id="onboarding-qwen-progress-bar" class="progress-bar"></div>
-                        </div>
-                        <p id="onboarding-qwen-progress-text" class="progress-text" role="status" aria-live="polite">Downloading Qwen3-ASR…</p>
-                      </div>
-                      <div class="onboarding-card-actions">
-                        <button type="button" id="onboarding-qwen-setup-btn" class="btn btn-primary btn-small">Set up Qwen3-ASR</button>
-                        <button type="button" id="onboarding-qwen-cancel-btn" class="btn btn-secondary btn-small" hidden>Cancel</button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
               </div>
             </div>
           </section>
@@ -602,10 +530,12 @@
         </div>
 
         <div class="modal-actions onboarding-wizard-footer">
-          <button type="button" id="onboarding-wizard-skip-btn" class="btn btn-secondary onboarding-skip-btn">Skip setup</button>
+          <button type="button" id="onboarding-wizard-back-btn" class="btn btn-quiet">Back</button>
           <div class="onboarding-wizard-nav-actions">
-            <button type="button" id="onboarding-wizard-back-btn" class="btn btn-secondary" hidden>Back</button>
-            <button type="button" id="onboarding-wizard-next-btn" class="btn btn-primary">Next</button>
+            <button type="button" id="onboarding-download-without-btn" class="btn btn-quiet" hidden>Continue without downloading</button>
+            <button type="button" id="onboarding-download-pause-btn" class="btn btn-quiet" hidden>Pause</button>
+            <button type="button" id="onboarding-download-btn" class="btn btn-primary" hidden>Download all</button>
+            <button type="button" id="onboarding-wizard-next-btn" class="btn btn-primary">Continue</button>
             <button type="button" id="onboarding-wizard-finish-btn" class="btn btn-primary" hidden>Start using AvaNevis</button>
           </div>
         </div>
@@ -1026,6 +956,11 @@
         <div class="tab-content">
           <!-- Record Tab -->
           <div class="tab-pane active" id="record-tab">
+            <div id="setup-resume-card" class="setup-resume" hidden>
+              <p>Your setup choices are saved.</p>
+              <button type="button" id="setup-resume-btn" class="btn btn-primary btn-small">Resume setup</button>
+            </div>
+
             <section
               id="parakeet-setup-banner"
               class="diarization-setup-prompt parakeet-setup-banner"

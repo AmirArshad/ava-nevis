@@ -691,13 +691,12 @@ test('unsupported Qwen models only allow removal when installed and idle', () =>
   assert.equal(buildQwen3AsrSettingsView({ status, operation: 'remove', operationModelId: 'qwen3-asr-0.6b' }).models[0].actions[0].disabled, true);
 });
 
-test('C3 cross-layer contract: real qwen3-asr-setup.getStatus() feeds directly into buildQwen3AsrSettingsView and buildOnboardingQwenStepView', async () => {
+test('C3 cross-layer contract: real qwen3-asr-setup.getStatus() feeds directly into buildQwen3AsrSettingsView', async () => {
   const fs = require('node:fs');
   const os = require('node:os');
   const path = require('node:path');
   const { getStatus } = require('../../src/main/qwen3-asr-setup');
   const { buildQwen3AsrSettingsView } = requireHelpers();
-  const { buildOnboardingQwenStepView } = require('../../src/renderer/onboarding-wizard-helpers');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-qwen-c3-'));
   try {
@@ -727,15 +726,6 @@ test('C3 cross-layer contract: real qwen3-asr-setup.getStatus() feeds directly i
       assert.ok(model.actions.length > 0, `${model.id} on 16GB AVX2 host must expose download action`);
     }
 
-    const onboardingView = buildOnboardingQwenStepView({ qwenStatus: status });
-    assert.equal(Array.isArray(onboardingView.variants), true);
-    assert.equal(onboardingView.variants.length, 2);
-    for (const variant of onboardingView.variants) {
-      assert.ok(['fits', 'tight', 'needs_more_memory'].includes(variant.fitStatus), `${variant.modelId} onboarding fitStatus must be valid`);
-      assert.ok(variant.sizeLabel && !variant.sizeLabel.startsWith('~'), `${variant.modelId} onboarding sizeLabel must come from the facts`);
-      assert.ok(variant.detail.startsWith(`${variant.sizeLabel} · `), variant.detail);
-    }
-    assert.equal(onboardingView.canSetup, true);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

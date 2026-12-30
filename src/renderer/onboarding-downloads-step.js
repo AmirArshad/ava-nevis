@@ -1,0 +1,292 @@
+// Step 2 of the first set-up: what will be downloaded and why, and one press that downloads it all, one model after
+// the other. It reads stored settings only. Which models, what they need and the buttons: onboardingDownloadsHelpers.
+
+/** What this step keeps beside the settings. `extras` are the other models a person ticked, for this run of the app. */
+const setupDownloads = {
+  extras: new Set(),
+  /** Models that this step downloaded: they stay in the list with their mark. */
+  finished: new Set(),
+  isPaused: false,
+  /** The sentence about too little space, after a press that found it. */
+  shortage: '',
+  /** The disclosures a person opened, so that a redraw leaves them open. */
+  open: new Set(),
+  states: new Map(),
+};
+
+/** A new run of the set-up: what was ticked, finished or short before belongs to the one before. */
+function resetSetupDownloads() {
+  setupDownloads.extras.clear();
+  setupDownloads.finished.clear();
+  setupDownloads.open.clear();
+  setupDownloads.states.clear();
+  setupDownloads.isPaused = false;
+  setupDownloads.shortage = '';
+}
+
+/** Reads the state of the engines that are not read yet. TinyASR tells nobody by itself. */
+function refreshSetupModelStates() {
+  void refreshTinyAsrEngineStatus().then(() => renderOnboardingWizardIfOpen());
+  if (parakeetEngineStatus === null) void refreshTranscriptionEngineStatus();
+  if (qwenEngineStatus === null) void refreshQwen3AsrEngineStatus({ includeStorage: false });
+}
+
+/** The models of the list, what each language needs and the others a person can add. */
+function describeSetupDownloads() {
+  const settings = getLanguagePreferences();
+  const context = getLanguageContext();
+  const used = window.languageChoiceHelpers.listUsedModels(settings, context);
+  const needed = new Set(used.map((entry) => entry.modelId));
+  const build = { isStoreBuild: context.isStoreBuild === true };
+  const others = [...new Set(window.languageChoiceHelpers.getChosenLanguages(settings, context)
+    .flatMap((code) => window.languageModelHelpers.listLanguageModels(code, build).map((model) => model.modelId)))]
+    .filter((modelId) => !needed.has(modelId));
+  const rows = new Map([...needed, ...others, ...setupDownloads.extras].map((id) => [id, getModelRow(id)]));
+  const models = window.onboardingDownloadsHelpers.listSetupModels({
+    used, extras: [...setupDownloads.extras].filter((id) => others.includes(id)), rows, finished: setupDownloads.finished,
+  });
+  const optional = others.map((id) => rows.get(id)).filter((row) => !row.installed && !row.ready && row.state === 'not-installed');
+  return { used, models, optional };
+}
+
+/** A download was started here once. After a restart that says that the rest waits. */
+function isSetupDownloadPaused() {
+  return setupDownloads.isPaused || loadSettings().onboardingDownloadStarted === true;
+}
+
+// ---- Where Parakeet v3 runs ----
+
+/** The choice of processor or NVIDIA card, or null where this computer has no choice. A chosen NVIDIA card stays. */
+function describeSetupRunsOn(ctx) {
+  const adapters = listParakeetAdapters();
+  if (!adapters) return null;
+  const chosen = adapters.options.find((item) => item.adapterId === adapters.chosenId) || adapters.options[0];
+  const canUse = window.onboardingWizardHelpers.isParakeetCudaEligible(ctx);
+  return canUse || chosen.device === 'cuda' ? { ...adapters, chosenId: chosen.adapterId, device: chosen.device } : null;
+}
+
+// ---- Drawing ----
+
+function createSetupDisclosure(key, label, name, children) {
+  const details = createLanguageElement('details', 'setup-details');
+  details.open = setupDownloads.open.has(key);
+  details.addEventListener('toggle', () => {
+    if (details.open) setupDownloads.open.add(key);
+    else setupDownloads.open.delete(key);
+  });
+  const summary = createLanguageElement('summary');
+  summary.dataset.focusKey = key;
+  summary.setAttribute('aria-label', name ? `${label}, ${name}` : label);
+  summary.append(createDisclosureChevron() || '', createLanguageElement('span', '', label));
+  const body = createLanguageElement('div', 'setup-details-body');
+  body.append(...children);
+  details.append(summary, body);
+  return details;
+}
+
+function createRunsOnDisclosure(runsOn, row) {
+  const select = createLanguageElement('select', 'device-select');
+  select.dataset.focusKey = `runs-on-select:${row.modelId}`;
+  select.setAttribute('aria-label', `Run ${row.name} on`);
+  for (const item of runsOn.options) {
+    const option = createLanguageElement('option', '', item.device === 'cpu' ? 'Processor' : 'NVIDIA card');
+    option.value = item.adapterId;
+    select.append(option);
+  }
+  select.value = runsOn.chosenId;
+  select.disabled = row.state === 'waiting' || row.state === 'downloading';
+  select.addEventListener('change', () => {
+    setupDownloads.shortage = '';
+    chooseParakeetAdapter(select.value, runsOn.options);
+  });
+  return createSetupDisclosure(`runs-on:${row.modelId}`, `Runs on: ${runsOn.device === 'cpu' ? 'processor' : 'NVIDIA card'}`, row.name, [select]);
+}
+
+/** "Details": the technical text of a failure first, then the source and the licence of the download. */
+function createSetupDetails(row) {
+  const status = { [ENGINE_PARAKEET]: parakeetEngineStatus, [ENGINE_QWEN3_ASR]: qwenEngineStatus }[row.engine]
+    ?? (row.engine === ENGINE_TINYASR ? tinyAsrEngineStatus : null);
+  const own = row.engine === ENGINE_PARAKEET ? status : status?.models?.find((model) => model.id === row.modelId);
+  const facts = own?.downloadFacts || own?.modelFacts || null;
+  const lines = [createErrorDetails(row.details), ...buildDownloadDetailNodes(facts, { name: row.name })].filter(Boolean);
+  return lines.length ? createSetupDisclosure(`details:${row.modelId}`, 'Details', row.name, lines) : null;
+}
+
+function createSetupModel({ modelId, row, languages }, runsOn) {
+  const item = createLanguageElement('li', 'setup-model');
+  item.dataset.modelId = modelId;
+  item.dataset.focusKey = `model:${modelId}`;
+  item.tabIndex = -1;
+  const mark = describeModelMark(row, true);
+  item.setAttribute('aria-label', `${row.name}, ${mark.text}`);
+
+  const head = createLanguageElement('div', 'setup-model-head');
+  const badge = createLanguageElement('span', `language-mark is-${mark.tone}`);
+  badge.append(createMarkIcon(mark.icon), createLanguageElement('span', '', mark.text));
+  head.append(createLanguageElement('span', 'setup-model-name', row.name), badge, createLanguageElement('span', 'setup-model-size', row.sizeText));
+  item.append(head);
+  if (languages.length) {
+    const names = languages.map((code) => window.languageModelHelpers.getLanguageName(code));
+    item.append(createLanguageElement('p', 'setup-model-languages', names.join(', ')));
+  }
+  item.append(createLanguageElement('p', 'setup-model-reason', window.languageModelHelpers.getModelReason(modelId)));
+  // The running download has its line under the total.
+  if (row.text && !['checking', 'waiting', 'downloading'].includes(row.state)) {
+    const tone = row.state === 'failed' ? 'error' : 'warning';
+    item.append(createLanguageElement('p', `language-status-line is-${tone}`, row.text));
+  }
+  if (row.note) item.append(createLanguageElement('p', 'language-status-line is-warning', row.note));
+  if (runsOn && row.engine === ENGINE_PARAKEET && !row.installed) item.append(createRunsOnDisclosure(runsOn, row));
+  const details = createSetupDetails(row);
+  if (details) item.append(details);
+  if (row.state === 'unknown') {
+    const again = createLanguageButton('Re-check', 'btn btn-small btn-secondary', `recheck:${modelId}`, () => void recheckModel(row.engine));
+    again.setAttribute('aria-label', `Re-check, ${row.name}`);
+    item.append(again);
+  }
+  return item;
+}
+
+function createSetupOtherModels(optional) {
+  const choices = optional.map((row) => {
+    const label = createLanguageElement('label', 'language-choice');
+    const box = createLanguageElement('input');
+    box.type = 'checkbox';
+    box.checked = setupDownloads.extras.has(row.modelId);
+    box.dataset.focusKey = `extra:${row.modelId}`;
+    box.addEventListener('change', () => {
+      if (box.checked) setupDownloads.extras.add(row.modelId);
+      else setupDownloads.extras.delete(row.modelId);
+      setupDownloads.shortage = '';
+      renderOnboardingWizard();
+    });
+    label.append(box, createLanguageElement('span', '', [row.name, row.sizeText].filter(Boolean).join(' · ')));
+    return label;
+  });
+  return createSetupDisclosure('others', 'Add another model', '', choices);
+}
+
+/** The line and the bar of the running download. Only they change with each step of it. */
+function renderSetupProgress(row) {
+  const wrap = document.getElementById('onboarding-download-progress');
+  wrap.hidden = !row;
+  if (!row) return;
+  document.getElementById('onboarding-download-progress-text').textContent = row.text;
+  const track = document.getElementById('onboarding-download-progress-track');
+  const bar = document.getElementById('onboarding-download-progress-bar');
+  bar.classList.toggle('is-indeterminate', row.percent === null);
+  bar.style.width = row.percent === null ? '28%' : `${row.percent}%`;
+  if (row.percent === null) track.removeAttribute('aria-valuenow');
+  else track.setAttribute('aria-valuenow', String(row.percent));
+}
+
+/** Says each change of a model's state once, not each percent. */
+function announceSetupStates(models) {
+  const news = [];
+  for (const { row } of models) {
+    const known = setupDownloads.states.get(row.modelId);
+    if (known && known !== row.state && row.state !== 'checking') news.push(`${row.name}: ${describeModelMark(row, true).text}.`);
+    setupDownloads.states.set(row.modelId, row.state);
+  }
+  const output = document.getElementById('onboarding-download-announcer');
+  if (news.length && output) output.textContent = news.join(' ');
+}
+
+/** The check of the NVIDIA card, only when a chosen language has a model that can use it. */
+function renderSetupCardCheck(ctx, used) {
+  const box = document.getElementById('onboarding-cuda-box');
+  const needsCard = used.some(({ engine }) => engine === ENGINE_PARAKEET || engine === ENGINE_QWEN3_ASR);
+  box.hidden = !(needsCard && window.onboardingWizardHelpers.shouldShowOnboardingCudaStep(ctx));
+  if (!box.hidden) renderOnboardingCudaStep(ctx);
+}
+
+/** Draws the step and answers what the buttons below it offer. */
+function renderSetupDownloads(ctx) {
+  const helpers = window.onboardingDownloadsHelpers;
+  const view = describeSetupDownloads();
+  const { models, optional, used } = view;
+  const running = models.find(({ row }) => row.state === 'downloading') || null;
+  const isBusy = models.some(({ row }) => helpers.RUNNING.includes(row.state));
+  if (isBusy) setupDownloads.shortage = '';
+  const runsOn = describeSetupRunsOn(ctx);
+  announceSetupStates(models);
+
+  const list = document.getElementById('onboarding-download-list');
+  const signature = JSON.stringify([
+    models.map(({ row, languages }) => [row.modelId, row.state, row.sizeText, row.note, row.details, row.installed, languages,
+      row.state === 'downloading' ? '' : row.text]),
+    runsOn, isBusy, optional.map((row) => [row.modelId, row.sizeText, setupDownloads.extras.has(row.modelId)]),
+    [parakeetEngineStatus?.downloadFacts, qwenEngineStatus?.status, tinyAsrEngineStatus?.status],
+  ]);
+  if (list.dataset.signature !== signature) {
+    list.dataset.signature = signature;
+    list.replaceChildren(...models.map((model) => createSetupModel(model, runsOn)));
+    const others = document.getElementById('onboarding-download-others');
+    others.replaceChildren(...(!isBusy && optional.length ? [createSetupOtherModels(optional)] : []));
+    others.hidden = others.children.length === 0;
+  }
+  list.hidden = models.length === 0;
+  document.getElementById('onboarding-download-none').hidden = models.length > 0;
+
+  const total = helpers.sumDownload(models);
+  document.getElementById('onboarding-download-total').hidden = total === 0;
+  document.getElementById('onboarding-download-total-size').textContent = window.downloadFactsHelpers.formatDownloadSize(total) || '';
+  renderSetupProgress(running?.row || null);
+  renderSetupCardCheck(ctx, used);
+
+  const wanted = helpers.listWanted(models);
+  if (wanted.length === 0) setupDownloads.shortage = '';
+  const buttons = helpers.describeButtons({ models, shortage: setupDownloads.shortage, isPaused: isSetupDownloadPaused() });
+  const shortage = document.getElementById('onboarding-download-shortage');
+  shortage.textContent = setupDownloads.shortage;
+  shortage.hidden = !setupDownloads.shortage;
+  document.getElementById('onboarding-download-paused').hidden = buttons.download !== 'Resume download';
+  return buttons;
+}
+
+// ---- What a person does ----
+
+/** Why all of them together do not fit, or ''. A free space that cannot be read stops nothing. */
+async function readSetupShortage(models) {
+  const space = await window.electronAPI.getFreeDiskSpace().catch(() => null);
+  return window.onboardingDownloadsHelpers.describeShortage(window.onboardingDownloadsHelpers.neededBytes(models), space?.availableBytes);
+}
+
+/** Downloads everything in the list that is missing. A failure does not stop the others. */
+async function startSetupDownloads() {
+  if (setupDownloads.isStarting) return;
+  setupDownloads.isStarting = true;
+  try {
+    const wanted = window.onboardingDownloadsHelpers.listWanted(describeSetupDownloads().models);
+    setupDownloads.shortage = await readSetupShortage(wanted);
+    if (setupDownloads.shortage || !onboardingWizardOpen) return;
+    setupDownloads.isPaused = false;
+    // The shown choice is the one that is used, so that an NVIDIA card is never replaced by the processor in silence.
+    const runsOn = describeSetupRunsOn(getOnboardingHardwareContext());
+    if (runsOn && wanted.some(({ row }) => row.engine === ENGINE_PARAKEET)) {
+      persistTranscriptionEnginePreferences({ parakeet: { adapterId: runsOn.chosenId, device: runsOn.device } });
+    }
+    if (onboardingWizardMode === 'first-launch') saveSettings({ onboardingDownloadStarted: true });
+    ensureParakeetSetupProgressListener();
+    for (const { row } of wanted) {
+      const operation = row.state === 'needs-repair' ? 'repair' : 'install';
+      clearModelSetupFailure(row.modelId);
+      void modelSetupRunner.add({ engine: row.engine, modelId: row.modelId, operation }).then(({ state }) => {
+        if (state === 'done') setupDownloads.finished.add(row.modelId);
+        renderOnboardingWizardIfOpen();
+      });
+    }
+  } finally {
+    setupDownloads.isStarting = false;
+    renderOnboardingWizardIfOpen();
+  }
+}
+
+/** Stops the downloads. What is downloaded stays; the stopped one starts again from the beginning. */
+async function pauseSetupDownloads() {
+  setupDownloads.isPaused = true;
+  const running = describeSetupDownloads().models.filter(({ row }) => window.onboardingDownloadsHelpers.RUNNING.includes(row.state));
+  // The waiting ones first, so that none of them starts when the running one stops.
+  for (const { row } of [...running].reverse()) await cancelModelSetup(row.modelId);
+  renderOnboardingWizardIfOpen();
+}

@@ -190,15 +190,3 @@ test('Qwen3-ASR has the size that was chosen, else an installed 1.7B, else 0.6B'
   assert.equal(size({ modelId: 'x' }), SMALL);
   assert.deepEqual(record({ recordingLanguages: ['zh'], usualLanguage: 'zh' }, { installedQwenModels: [LARGE] }), ['zh', LARGE]);
 });
-
-test('"Use" on an engine card sets that engine for the languages it knows, and Auto-detect stays Auto-detect', () => {
-  const settings = { recordingLanguages: ['en', 'bg', 'fa'], usualLanguage: 'fa', languageModels: {}, transcriptionLanguage: 'en', qwen3Asr: { modelId: LARGE } };
-  const qwen = store(settings, choices.setEngineForLanguages(settings, 'qwen3-asr'));
-  assert.deepEqual([qwen.languageModels, qwen.keptAuto, record(qwen)], [{ en: LARGE, fa: LARGE }, undefined, ['en', LARGE]]);
-  const parakeet = store(qwen, choices.setEngineForLanguages(qwen, 'parakeet'));
-  assert.deepEqual([parakeet.languageModels, record(parakeet)], [{ bg: PARAKEET, fa: LARGE }, ['en', 'parakeet']], 'Parakeet has no Persian, so that stays');
-
-  const auto = { ...settings, recordingLanguages: ['en'], usualLanguage: 'en', transcriptionLanguage: 'auto' };
-  assert.deepEqual(record(store(auto, choices.setEngineForLanguages(auto, 'qwen3-asr'))), ['auto', LARGE]);
-  assert.equal(choices.setEngineForLanguages(earlier(), 'qwen3-asr'), null, 'without a language the engine itself is the choice');
-});

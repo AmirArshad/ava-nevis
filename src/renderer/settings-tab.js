@@ -62,19 +62,6 @@ function saveLanguageChange(change, { isByPerson = true } = {}) {
   updateHomeAiAddonCTA(aiAddonStatusSnapshot);
 }
 
-/** "Use" on an engine card: this engine for every chosen language that it knows. */
-function useTranscriptionEngine(engine, modelId = '') {
-  const settings = getLanguagePreferences();
-  const updates = { activeEngine: engine, ...(modelId ? { qwen3Asr: { ...settings.qwen3Asr, modelId } } : {}) };
-  const change = setEngineForLanguages({ ...settings, ...updates, activeEngine: settings.activeEngine }, engine, {
-    ...getLanguageContext(), recordLanguage: getNextRecordLanguage(),
-  });
-  // One write, so that an app that stops here has either all of the choice or none of it.
-  if (change) saveSettings({ ...change, ...updates });
-  persistTranscriptionEnginePreferences({ ...updates, ...(change ? { transcriptionLanguage: change.transcriptionLanguage } : {}) });
-  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
-}
-
 function getLanguageSelectionHint(engine) {
   return `Choose Auto-detect or a language ${engine === 'qwen3-asr' ? 'Qwen3-ASR' : 'Parakeet v3'} can transcribe.`;
 }

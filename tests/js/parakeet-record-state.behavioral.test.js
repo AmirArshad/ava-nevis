@@ -181,7 +181,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     'handleParakeetSetupProgress', 'confirmParakeetDownload', 'requestParakeetSetup', 'forgetParakeetSetupRun', 'setupParakeetEngine', 'cancelParakeetSetup', 'validateParakeetEngine',
     'removeParakeetEngine', 'isParakeetActionBlocked', 'setDownloadsIndicatorState',
     'handleDownloadsIndicatorParakeetProgress', 'clearResolvedDownloadFailures', 'cancelDownloadFromIndicator',
-    'hydrateActiveDownloadsIndicator', 'startOnboardingParakeetSetup',
+    'hydrateActiveDownloadsIndicator',
   ]) {
     const source = extractTopLevelFunctionSource(appSource, name);
     if (source) vm.runInContext(source, context);
@@ -226,11 +226,6 @@ const STILL_SETTING_UP = { title: 'Parakeet v3 is still setting up', button: 'Vi
 const SETUP_ENTRY_POINTS = [
   ['Settings', 'install', NOT_INSTALLED, SET_UP, (app) => app.context.setupParakeetEngine('install')],
   ['Settings', 'repair', { status: 'repair-required', device: 'cpu' }, REPAIR, (app) => app.context.setupParakeetEngine('repair')],
-  ['the wizard', 'install', NOT_INSTALLED, SET_UP, (app) => app.context.startOnboardingParakeetSetup()],
-  ['the wizard', 'repair', { status: 'repair-required', device: 'cpu' }, REPAIR, (app) => {
-    app.element('onboarding-parakeet-setup-btn').dataset.operation = 'repair';
-    return app.context.startOnboardingParakeetSetup();
-  }],
 ];
 
 for (const [source, operation, status, idleBanner, begin] of SETUP_ENTRY_POINTS) {

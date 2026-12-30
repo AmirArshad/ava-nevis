@@ -24,13 +24,11 @@
     getLinuxSummaryGpuBlocker,
     hasDetectedNvidiaGpu,
     isLinuxDriverBelow,
+    isParakeetCudaEligible,
     isSummaryDeviceCheckPending,
     resolveComputeCapability,
     resolveDriverVersion,
     buildOnboardingCudaStepView,
-    buildOnboardingTranscriptionStepView,
-    buildOnboardingQwenStepView,
-    buildOnboardingEngineBadge,
     buildOnboardingAddonsStepView,
     buildOnboardingFinishStepView,
     selectOnboardingSummaryModel,
@@ -40,48 +38,44 @@
 
   const ONBOARDING_STEP_IDS = Object.freeze([
     'languages',
-    'cuda',
-    'transcription',
+    'downloads',
     'settings',
     'addons',
     'finish',
   ]);
 
+  // Steps of an earlier version that a setup was left open at.
+  const EARLIER_STEP_IDS = Object.freeze({ cuda: 'downloads', transcription: 'downloads' });
+
   const STEP_CATALOG = Object.freeze({
     languages: Object.freeze({
       id: 'languages',
       shortLabel: 'Languages',
-      title: 'Which languages do you record in?',
-      description: 'Pick every language you expect to record. You can change this in Settings.',
+      title: 'Languages',
+      description: 'Choose the languages you record. You can change them later in Settings.',
     }),
-    cuda: Object.freeze({
-      id: 'cuda',
-      shortLabel: 'GPU & CUDA',
-      title: 'Check NVIDIA GPU & CUDA setup',
-      description: 'Needed only for optional GPU features.',
-    }),
-    transcription: Object.freeze({
-      id: 'transcription',
-      shortLabel: 'Transcription',
-      title: 'Set up transcription',
-      description: 'Audio is turned into text on this device. Nothing downloads until you select Set up.',
+    downloads: Object.freeze({
+      id: 'downloads',
+      shortLabel: 'Downloads',
+      title: 'What we’ll download and why',
+      description: 'Audio stays on this device. Shared files download once.',
     }),
     settings: Object.freeze({
       id: 'settings',
       shortLabel: 'Audio',
-      title: 'Check your audio',
+      title: 'Audio',
       description: '',
     }),
     addons: Object.freeze({
       id: 'addons',
       shortLabel: 'Add-ons',
-      title: 'Optional add-ons',
+      title: 'Add-ons',
       description: 'Both run on this device. Nothing downloads unless you start it.',
     }),
     finish: Object.freeze({
       id: 'finish',
       shortLabel: 'Finish',
-      title: 'You’re ready to record',
+      title: 'Ready to record',
       description: 'Recordings stay on this device. You can change these choices or run setup again in Settings.',
     }),
   });
@@ -103,7 +97,8 @@
 
   /** The step at which the first setup was left open when the app ended, or ''. */
   function getOpenOnboardingStep(settings) {
-    const id = settings && settings.onboardingOpenStep;
+    const stored = settings && settings.onboardingOpenStep;
+    const id = Object.hasOwn(EARLIER_STEP_IDS, stored) ? EARLIER_STEP_IDS[stored] : stored;
     return ONBOARDING_STEP_IDS.includes(id) ? id : '';
   }
 
@@ -334,56 +329,13 @@
     return Boolean(getLinuxSummaryGpuBlocker(aiStatus));
   }
 
-  function computeOnboardingSteps({
-    mode = 'first-launch',
-    platform = '',
-    arch = '',
-    isStoreBuild = false,
-    hasNvidiaGpu = false,
-    gpuInfo = null,
-    cudaInfo = null,
-    systemCuda = null,
-    parakeetStatus = null,
-    parakeetCudaStatus = null,
-    qwenStatus = null,
-    aiStatus = null,
-    openStep = '',
-  } = {}) {
-    const ids = ['languages'];
-
-    if (shouldShowOnboardingCudaStep({
-      platform,
-      arch,
-      isStoreBuild,
-      hasNvidiaGpu,
-      gpuInfo,
-      cudaInfo,
-      systemCuda,
-      parakeetStatus,
-      parakeetCudaStatus,
-      aiStatus,
-    })) {
-      ids.push('cuda');
-    }
-
-    const parakeetReady = Boolean(parakeetStatus && parakeetStatus.status === 'ready');
-    const qwenReady = Boolean(
-      qwenStatus
-      && (qwenStatus.ready === true || (Array.isArray(qwenStatus.models) && qwenStatus.models.some((m) => m && m.ready === true))),
-    );
-    // A setup that goes on keeps the step, so it can be opened again and the numbers stay.
-    if (openStep || !(mode === 'first-launch' && (parakeetReady || qwenReady))) {
-      ids.push('transcription');
-    }
-
-    ids.push('settings', 'addons', 'finish');
-
-    const totalSteps = ids.length;
-    return ids.map((id, index) => ({
+  /** The five steps of the setup, the same for every computer. */
+  function computeOnboardingSteps() {
+    return ONBOARDING_STEP_IDS.map((id, index) => ({
       ...STEP_CATALOG[id],
       index,
       stepNumber: index + 1,
-      totalSteps,
+      totalSteps: ONBOARDING_STEP_IDS.length,
     }));
   }
 
@@ -406,22 +358,6 @@
         isDone: stepIndex < index,
       })),
     };
-  }
-
-  // One filled button per step: Set up while an expanded engine drawer can run setup, otherwise Next.
-  // Add-ons are optional, so their setup buttons never outrank Next.
-  function isOnboardingSetupPrimary(stepId, transcriptionView, extra = null) {
-    if (stepId !== 'transcription' || !transcriptionView) return false;
-    if (extra && Object.prototype.hasOwnProperty.call(extra, 'expandedEngineId')) {
-      const expanded = extra.expandedEngineId;
-      if (!expanded) return false;
-      if (expanded === 'qwen3-asr') {
-        const qwenView = extra.qwenView || null;
-        return Boolean(qwenView && qwenView.canSetup && !qwenView.setupDisabled);
-      }
-      return Boolean(transcriptionView.canSetup && !transcriptionView.setupDisabled);
-    }
-    return Boolean(transcriptionView.canSetup && !transcriptionView.setupDisabled);
   }
 
   // ==========================================================================
@@ -460,14 +396,12 @@
     buildOnboardingCompletionPatch,
     findOnboardingResumeIndex,
     shouldShowOnboardingCudaStep,
+    getOpenOnboardingStep,
+    isParakeetCudaEligible,
     computeOnboardingSteps,
     buildOnboardingStepAnnouncement,
     buildOnboardingStepperView,
-    isOnboardingSetupPrimary,
     buildOnboardingCudaStepView,
-    buildOnboardingTranscriptionStepView,
-    buildOnboardingQwenStepView,
-    buildOnboardingEngineBadge,
     buildOnboardingAddonsStepView,
     buildOnboardingFinishStepView,
     selectOnboardingSummaryModel,

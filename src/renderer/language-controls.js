@@ -93,11 +93,6 @@ function getRunningRecordLanguage() {
   return recordLanguagePick?.isUsed ? recordLanguagePick.language : transcriptionEnginePreferences.transcriptionLanguage;
 }
 
-/** The pick that the next recording takes, or ''. */
-function getNextRecordLanguage() {
-  return recordLanguagePick && !recordLanguagePick.isUsed ? recordLanguagePick.language : '';
-}
-
 function showRecordLanguage() {
   syncTranscriptionLanguageControls();
   updateHomeAiAddonCTA(aiAddonStatusSnapshot);
@@ -175,10 +170,6 @@ onRecordingStateChange((state, previousState) => {
   }
 });
 
-function saveRecordingLanguages(next) {
-  saveLanguageChange(setChosenLanguages(getLanguagePreferences(), next, getLanguageContext()));
-}
-
 function syncLanguageSettings() {
   const settings = normalizeSettingsPreferences(loadSettings());
   // A card says more about a model that is good for one of your languages.
@@ -187,133 +178,10 @@ function syncLanguageSettings() {
   if (output) fillSummaryLanguages(output, settings, null, null, settings.summaryLanguage);
 }
 
-function renderRecordingPicker(host, initial, onChange, wizard) {
-  const { buildRecordingLanguageGroups } = window.recordingLanguageHelpers;
-  const { getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
-  const { getLanguageSearchNames, sortLanguages } = window.languageModelHelpers;
-  const selected = new Set(initial);
-  const search = host.querySelector('input[type="search"]');
-  const list = host.querySelector('.language-list');
-  const clear = host.querySelector('.language-clear');
-  const count = host.querySelector('.language-count');
-  const chips = host.querySelector('.language-chips');
-  const options = buildRecordingLanguageGroups(initial, getLanguageContext()).flatMap(group => group.options);
-  const rows = options.map(({ value, label: name }) => {
-    const row = document.createElement('label');
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.value = value;
-    box.checked = selected.has(value);
-    box.addEventListener('change', () => {
-      if (box.checked) selected.add(value);
-      else selected.delete(value);
-      refresh(true);
-    });
-    row.append(box, name);
-    return row;
-  });
-  function refresh(changed) {
-    const codes = sortLanguages([...selected]);
-    count.textContent = !codes.length ? 'No languages picked yet.'
-      : codes.length === 1 ? `1 language picked: ${label(codes[0])}` : `${codes.length} languages picked`;
-    if (wizard) {
-      // Without a pick Record keeps its language, which is not always Auto-detect when the set-up runs again.
-      const change = setChosenLanguages(getLanguagePreferences(), codes, getLanguageContext());
-      const start = change ? change.transcriptionLanguage : getTranscriptionModel(transcriptionEnginePreferences.transcriptionLanguage).language;
-      host.querySelector('.language-start').textContent = codes.length ? `Record will start with ${label(start)}.` : '';
-    }
-    chips.replaceChildren(...codes.map(code => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'btn btn-small btn-secondary';
-      button.textContent = label(code) + ' ×';
-      button.setAttribute('aria-label', 'Remove ' + label(code));
-      button.onclick = () => {
-        selected.delete(code);
-        rows[options.findIndex(o => o.value === code)].firstChild.checked = false;
-        refresh(true);
-        search.focus();
-      };
-      return button;
-    }));
-    if (changed) onChange(codes);
-  }
-  function filter() {
-    const query = search.value.trim().toLowerCase();
-    const matches = rows.filter((_, i) => {
-      const { value, label: name } = options[i];
-      return [name, ...getLanguageSearchNames(value)].some(text => text.toLowerCase().includes(query));
-    });
-    clear.hidden = !search.value;
-    list.replaceChildren(...matches);
-    host.querySelector('.language-empty').textContent = matches.length ? '' : `No language matches “${search.value}”. Check the spelling or clear the search.`;
-    list.hidden = !matches.length;
-  }
-  search.oninput = filter;
-  clear.onclick = () => { search.value = ''; filter(); search.focus(); };
-  search.value = '';
-  filter();
-  refresh(false);
-}
-
 function setupLanguageSettings() {
   syncLanguageSettings();
   const summaryLanguage = document.getElementById('settings-summary-language');
   if (summaryLanguage) summaryLanguage.onchange = event => saveSettings({ summaryLanguage: event.target.value });
-}
-
-let setupLanguageDraft = null;
-
-function beginSetupLanguages() {
-  const host = document.getElementById('onboarding-language-picker');
-  if (!host) return;
-  const settings = normalizeSettingsPreferences(loadSettings());
-  const draft = { codes: window.languageChoiceHelpers.getChosenLanguages(settings, getLanguageContext()), edited: false };
-  setupLanguageDraft = draft;
-  const draw = () => renderRecordingPicker(host, draft.codes, codes => {
-    draft.codes = codes;
-    draft.edited = true;
-  }, true);
-  draw();
-  if (settings.recordingLanguages) return;
-  window.electronAPI.getSystemInfo().catch(() => null).then(info => {
-    if (draft !== setupLanguageDraft || draft.edited || !onboardingWizardOpen
-      || onboardingWizardStepIndex !== 0 || host.querySelector('input').value || host.querySelector('.language-list').contains(document.activeElement)) return;
-    const code = window.recordingLanguageHelpers.getComputerRecordingLanguage({
-      systemLanguages: info?.systemLanguages, pageLocale: navigator.language,
-    });
-    if (!code) return;
-    draft.codes = [code];
-    onboardingWizardSteps[0].description = `Pick every language you expect to record. We started with ${getTranscriptionLanguageLabel(code)} from your computer.`;
-    draw();
-    renderOnboardingWizard();
-  });
-}
-
-function renderSetupCoverage(ctx, parakeetView, qwenView) {
-  const { recordingLanguages } = normalizeSettingsPreferences(loadSettings());
-  const view = window.recordingLanguageHelpers.suggestTranscriptionEngine({ ...ctx, recordingLanguages });
-  const description = document.getElementById('onboarding-wizard-step-desc');
-  if (view.messages.length) description.textContent = view.messages.map(item => item.text).join(' ');
-  else if (view.engines.every(item => item.availability.startsWith('not-'))) {
-    description.textContent = 'Transcription can’t run on this device. You can still record audio and save it in Library.';
-  }
-  for (const item of view.engines) {
-    const [id, engineView] = item.engine === 'parakeet' ? ['parakeet', parakeetView] : ['qwen', qwenView];
-    const trigger = document.getElementById(`onboarding-${id}-trigger`);
-    trigger.closest('.onboarding-engine-card').hidden = item.availability.startsWith('not-');
-    trigger.querySelector('.language-coverage').textContent = item.message?.text || '';
-    const state = window.onboardingWizardHelpers.buildOnboardingEngineBadge(engineView, {
-      isRecommended: Boolean(item.message && item.coversAll && view.suggestedEngine === item.engine),
-      needsBoth: view.messages.some(message => message.key === 'setUpBoth'),
-    });
-    trigger.querySelector('.language-recommendation').hidden = !state.showsRecommendationInCard;
-    const badge = document.getElementById(`onboarding-${id}-badge`);
-    badge.hidden = !state.text;
-    badge.className = state.isPill ? 'onboarding-pill' : 'setting-badge';
-    badge.classList.toggle('is-accent', state.tone === 'accent');
-    setOnboardingBadge(badge, state.text, state.tone);
-  }
 }
 
 function renderSetupModelChoice(s) {

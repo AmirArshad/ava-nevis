@@ -51,50 +51,6 @@ function getQwen3AsrSettingsView() {
   });
 }
 
-function updateOnboardingQwenProgressInPlace() {
-  if (typeof onboardingWizardOpen === 'undefined' || !onboardingWizardOpen) {
-    return true;
-  }
-  const activeStep = Array.isArray(onboardingWizardSteps)
-    ? onboardingWizardSteps[onboardingWizardStepIndex]
-    : null;
-  if (!activeStep || activeStep.id !== 'transcription') {
-    return false;
-  }
-  if (typeof getOnboardingQwenView !== 'function' || typeof getOnboardingHardwareContext !== 'function') {
-    return false;
-  }
-  const effectiveQwen = getOnboardingQwenView(getOnboardingHardwareContext());
-  if (!effectiveQwen) return false;
-
-  const qwenProgWrap = document.getElementById('onboarding-qwen-progress');
-  const qwenProgTrack = document.getElementById('onboarding-qwen-progress-track');
-  const qwenProgBar = document.getElementById('onboarding-qwen-progress-bar');
-  const qwenProgText = document.getElementById('onboarding-qwen-progress-text');
-  const qwenCancelBtn = document.getElementById('onboarding-qwen-cancel-btn');
-
-  if (!qwenProgWrap || !qwenCancelBtn) return false;
-  if (Boolean(!qwenProgWrap.hidden) !== Boolean(effectiveQwen.progress && effectiveQwen.progress.visible)
-      || Boolean(!qwenCancelBtn.hidden) !== Boolean(effectiveQwen.isBusy)) {
-    return false;
-  }
-
-  if (qwenProgBar) {
-    qwenProgBar.classList.toggle('is-indeterminate', Boolean(effectiveQwen.progress.indeterminate));
-    qwenProgBar.style.width = effectiveQwen.progress.percent == null ? '28%' : `${effectiveQwen.progress.percent}%`;
-  }
-  if (qwenProgTrack) {
-    if (effectiveQwen.progress.percent == null) qwenProgTrack.removeAttribute?.('aria-valuenow');
-    else qwenProgTrack.setAttribute('aria-valuenow', String(effectiveQwen.progress.percent));
-  }
-  if (qwenProgText) {
-    qwenProgText.textContent = effectiveQwen.progress.text || '';
-  }
-  qwenCancelBtn.disabled = !effectiveQwen.canCancel;
-  qwenCancelBtn.textContent = effectiveQwen.cancelButtonLabel || 'Cancel';
-  return true;
-}
-
 /** What the page shows about a failed action: `{ message, details }`, or '' when the person cancelled it. */
 function describeEngineFailure(engine, action, error) {
   const { isCancelled, code, message, details } = window.transcriptionErrorHelpers.describeEngineError(error, { engine, action });
@@ -199,9 +155,7 @@ function handleQwen3AsrSetupProgress(event) {
         qwenEngineOperationErrorModelId = finishedModelId;
       }
       renderLanguagePage();
-      if (typeof onboardingWizardOpen !== 'undefined' && onboardingWizardOpen && typeof renderOnboardingWizard === 'function') {
-        renderOnboardingWizard();
-      }
+      if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
       void refreshQwen3AsrEngineStatus();
     }
     return;
@@ -221,11 +175,7 @@ function handleQwen3AsrSetupProgress(event) {
   };
   if (qwenSetupCancelRequested) void sendQwen3AsrSetupCancellation();
   renderLanguagePage();
-  if (typeof onboardingWizardOpen !== 'undefined' && onboardingWizardOpen) {
-    if (!updateOnboardingQwenProgressInPlace() && typeof renderOnboardingWizard === 'function') {
-      renderOnboardingWizard();
-    }
-  }
+  if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
 }
 
 async function sendQwen3AsrSetupCancellation() {
@@ -261,7 +211,7 @@ function keepQwenSizeInUse(newModelId) {
 }
 
 /** Answers 'done', 'failed', 'cancelled', or 'blocked' while other work holds the set-up back. */
-async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess = false } = {}) {
+async function setupQwen3AsrModel(modelId, { repair = false } = {}) {
   if (isQwenActionBlocked()) return 'blocked';
   const normalizedModelId = typeof normalizeQwenModelId === 'function'
     ? normalizeQwenModelId(modelId)
@@ -305,9 +255,6 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'completed' });
       const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
       addLog(`Qwen3-ASR ${meta.shortLabel} is ready on this device.`);
-      if (activateOnSuccess) {
-        useTranscriptionEngine(ENGINE_QWEN3_ASR, normalizedModelId);
-      }
     } else {
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'cancelled' });
     }
@@ -350,11 +297,7 @@ async function cancelQwen3AsrSetup() {
   if (!qwenEngineSettingsBusy) return;
   qwenSetupCancelRequested = true;
   renderLanguagePage();
-  if (typeof onboardingWizardOpen !== 'undefined' && onboardingWizardOpen) {
-    if (!updateOnboardingQwenProgressInPlace() && typeof renderOnboardingWizard === 'function') {
-      renderOnboardingWizard();
-    }
-  }
+  if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
   await sendQwen3AsrSetupCancellation();
 }
 
@@ -493,6 +436,7 @@ function handleParakeetSetupProgress(event) {
   if (event.engine === 'tinyasr') {
     setDownloadsIndicatorState(window.downloadsIndicatorHelpers.applyTinyAsrProgress(downloadsIndicatorState, event));
     if (typeof renderLanguagePage === 'function') renderLanguagePage();
+    if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
     // A set-up that this window started reads the status itself.
     if (event.phase === 'completed' && !tinyAsrOperations.has(event.modelId)) void refreshTinyAsrEngineStatus();
     return;

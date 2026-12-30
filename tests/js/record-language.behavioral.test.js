@@ -82,6 +82,11 @@ async function open({ settings = {}, parakeet = { status: 'ready' }, qwen = { st
 }
 const CHOSEN = { recordingLanguages: ['en', 'fa'], usualLanguage: 'fa', languageModels: {} };
 
+/** The languages as the first set-up stores them. */
+function pickLanguages(page, codes) {
+  page.saveLanguageChange(page.languageChoiceHelpers.setChosenLanguages(page.getLanguagePreferences(), codes, page.getLanguageContext()));
+}
+
 test('a recording starts in the usual language with its model, and another language counts for one recording only', async () => {
   const view = await open({ settings: CHOSEN, tinyAsr: tiny({ 'tinyasr-fa': true }) });
   assert.equal(view.select.value, 'fa');
@@ -175,28 +180,11 @@ test('an upgrade goes on as before, and the first change of the languages ends i
   assert.deepEqual(plain(view.page.loadSettings()), plain(stored), 'a second start changes nothing');
 
   view.end();
-  view.page.saveRecordingLanguages(['en', 'fa', 'ja']);
+  pickLanguages(view.page, ['en', 'fa', 'ja']);
   assert.deepEqual([view.select.value, view.page.loadSettings().keptAuto, view.offered().includes('auto')], ['en', undefined, false]);
   assert.equal(plain(view.page.snapshotTranscriptionSelection()).modelId, SMALL, 'English keeps the model it had');
   view.choose('ja');
   assert.equal(view.banner()[0], 'TinyASR Japanese isn’t set up');
-});
-
-test('"Use" on an engine card counts for the chosen languages, and a first start has no earlier engine', async () => {
-  const view = await open({ settings: { ...CHOSEN, transcriptionLanguage: 'fa' } });
-  const writes = [];
-  const { saveSettings } = view.page;
-  view.page.saveSettings = (change) => { writes.push(plain(change)); saveSettings(change); };
-  view.page.useTranscriptionEngine('qwen3-asr', SMALL);
-  assert.deepEqual([writes[0].activeEngine, writes[0].qwen3Asr, writes[0].transcriptionLanguage], ['qwen3-asr', { modelId: SMALL }, 'fa'], 'the first write has all of it');
-  assert.deepEqual(plain(view.page.loadSettings().languageModels), { en: SMALL, fa: SMALL });
-  assert.deepEqual(plain(view.page.snapshotTranscriptionSelection()), { engine: 'qwen3-asr', modelId: SMALL, language: 'fa' });
-
-  const { page } = loadRendererPage();
-  page.loadTranscriptionPreferences();
-  page.saveSettings({ onboardingCompleted: true });
-  page.saveRecordingLanguages(['cs']);
-  assert.equal(plain(page.snapshotTranscriptionSelection()).modelId, 'tinyasr-pl-cs-sk');
 });
 
 test('models are set up one after the other: a failure or a cancel does not stop the rest', async () => {
@@ -391,7 +379,7 @@ test('a fixed language of an earlier version is the start until the languages ch
   view.end();
   assert.equal(view.select.value, 'de');
   view.choose('it');
-  view.page.saveRecordingLanguages(['de', 'en', 'fr']);
+  pickLanguages(view.page, ['de', 'en', 'fr']);
   assert.equal(view.select.value, 'auto', 'the change ends the fixed language and a pick that was not used');
 
   view.page.setupRecordingAndExportSettings();
@@ -451,22 +439,4 @@ test('nothing is converted before the kind of build is known, and a pick on Reco
   failed.page.electronAPI.getDistributionMode = async () => { throw new Error('no answer'); };
   await failed.page.fillRecordingLanguagesOnce();
   assert.equal(failed.page.loadSettings().usualLanguage, undefined, 'the next start tries again');
-});
-
-test('"Use" counts for the language on Record too, also when it was not one of the chosen ones', async () => {
-  for (const [languages, start, pick, expected] of [
-    [[], 'de', '', ['de']], [['en'], 'de', '', ['en', 'de']], [[], undefined, 'de', ['de']], [['en'], undefined, 'de', ['en', 'de']],
-  ]) {
-    const name = JSON.stringify([languages, start, pick]);
-    const view = await open({ settings: { languageModels: {}, recordingLanguages: languages, usualLanguage: languages[0], transcriptionLanguage: start } });
-    if (pick) view.choose(pick);
-    view.page.useTranscriptionEngine('qwen3-asr', SMALL);
-    assert.deepEqual(plain(view.page.snapshotTranscriptionSelection()), { engine: 'qwen3-asr', modelId: SMALL, language: 'de' }, name);
-    assert.deepEqual([plain(view.page.loadSettings().recordingLanguages), view.page.loadSettings().usualLanguage], [expected, expected[0]], name);
-  }
-  // Parakeet has no Persian, so nothing says that it is used for it.
-  const view = await open({ settings: { languageModels: {}, recordingLanguages: ['en'], usualLanguage: 'en' } });
-  view.choose('fa');
-  view.page.useTranscriptionEngine('parakeet');
-  assert.deepEqual([plain(view.page.loadSettings().recordingLanguages), plain(view.page.snapshotTranscriptionSelection()).engine], [['en'], 'tinyasr']);
 });

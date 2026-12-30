@@ -1860,7 +1860,7 @@ test('renderer behavioral: Parakeet actions elsewhere stay blocked from the firs
   await run;
   assert.equal(context.isParakeetActionBlocked(), false);
   assert.deepEqual(renders, [true, false], 'Settings is redrawn when the block starts and ends');
-  for (const name of ['setupParakeetEngine', 'validateParakeetEngine', 'removeParakeetEngine', 'startOnboardingParakeetSetup']) {
+  for (const name of ['setupParakeetEngine', 'validateParakeetEngine', 'removeParakeetEngine']) {
     assert.match(appSource, new RegExp(`async function ${name}\\([^\\n]*\\{\\n  if \\(isParakeetActionBlocked\\(\\)\\) return( 'blocked')?;`));
   }
 });

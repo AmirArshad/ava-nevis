@@ -1,6 +1,5 @@
 /**
- * The lists of languages on the page, what the engine cards say about "Your languages" (the setting
- * `recordingLanguages`), the summary model for them, and the first fill for people who used the app before the setting
+ * The lists of languages on the page for "Your languages" (the setting `recordingLanguages`), the summary model for them, and the first fill for people who used the app before the setting
  * existed. Which model takes a language is in language-model-helpers.js. No page access.
  */
 (function initRecordingLanguageHelpers(root, factory) {
@@ -19,139 +18,28 @@
   'use strict';
 
   const {
-    ENGINE_PARAKEET,
-    ENGINE_QWEN3_ASR,
-    PARAKEET_SUPPORTED_LANGUAGES,
-    QWEN3_ASR_SUPPORTED_LANGUAGES,
-    buildQwen3AsrSettingsView,
     getTranscriptionLanguageLabel,
   } = engineHelpers;
   const { listOfferedLanguages, normalizeLanguageCode, sortLanguages } = languageModels;
   const { SAME_AS_RECORDING, buildMessage, getWeakLanguageNote } = summaryHelpers;
 
   const AUTO_DETECT = 'auto';
+  const lower = (value) => String(value == null ? '' : value).trim().toLowerCase();
 
   // Every sentence and heading of this file. Names go in the braces; nothing else is put together.
   const RECORDING_LANGUAGE_TEXTS = Object.freeze({
     yourLanguages: 'Your languages',
     otherLanguages: 'Other languages',
     allLanguages: 'All languages',
-    coversAll: 'Transcribes every language you picked.',
-    coversSome: 'Transcribes {covered}. Can’t transcribe {missing}.',
-    coversNone: 'Can’t transcribe {missing}.',
-    needsEngineOne: '{languages} needs {engine}.',
-    needsEngineSeveral: '{languages} need {engine}.',
-    setUpBoth: 'You can set up both and switch in Settings.',
-    needsTinyAsrOne: '{languages} needs TinyASR. You can download it from Record.',
-    needsTinyAsrSeveral: '{languages} need TinyASR. You can download it from Record.',
-    notInThisBuildOne: '{languages} needs {engine}, which isn’t in this version of AvaNevis.',
-    notInThisBuildSeveral: '{languages} need {engine}, which isn’t in this version of AvaNevis.',
-    notOnThisComputerOne: '{languages} needs {engine}, which can’t run on this device.',
-    notOnThisComputerSeveral: '{languages} need {engine}, which can’t run on this device.',
   });
 
-  // Parakeet comes first: it is suggested when both engines cover the same languages.
-  const ENGINES = Object.freeze([
-    { engine: ENGINE_PARAKEET, name: 'Parakeet v3', languages: PARAKEET_SUPPORTED_LANGUAGES },
-    { engine: ENGINE_QWEN3_ASR, name: 'Qwen3-ASR', languages: QWEN3_ASR_SUPPORTED_LANGUAGES },
-  ]);
   // Every language that the app offers, in the one order of every language list, which the functions below keep.
   const RECORDING_LANGUAGES = Object.freeze(listOfferedLanguages());
-
-  const lower = (value) => String(value == null ? '' : value).trim().toLowerCase();
-  const message = (key, values) => buildMessage(RECORDING_LANGUAGE_TEXTS, key, values);
-  const listFormat = new Intl.ListFormat('en', { type: 'conjunction' });
-  const nameLanguages = (codes) => listFormat.format(codes.map(getTranscriptionLanguageLabel));
 
   /** The languages of a list that the app can transcribe, each once, in the one order of every list. */
   function cleanRecordingLanguages(languages) {
     const codes = Array.isArray(languages) ? languages.map(normalizeLanguageCode) : [];
     return RECORDING_LANGUAGES.filter((code) => codes.includes(code));
-  }
-
-  // --- Engines --------------------------------------------------------------------------------------------
-
-  /** For each engine, which of the picked languages it covers, with the text for its card. */
-  function getEngineCoverage(recordingLanguages) {
-    const picked = cleanRecordingLanguages(recordingLanguages);
-    return ENGINES.map(({ engine, name, languages }) => {
-      const covered = picked.filter((code) => languages.includes(code));
-      const missing = picked.filter((code) => !languages.includes(code));
-      const key = missing.length === 0 ? 'coversAll' : (covered.length > 0 ? 'coversSome' : 'coversNone');
-      return {
-        engine,
-        name,
-        covered,
-        missing,
-        coversAll: missing.length === 0,
-        message: picked.length > 0
-          ? message(key, { covered: nameLanguages(covered), missing: nameLanguages(missing) })
-          : null,
-      };
-    });
-  }
-
-  /** Whether an engine can be set up here: 'available', 'checking', 'not-in-build' or 'not-on-computer'. */
-  function getEngineAvailability(engine, status) {
-    const state = lower(status && status.status);
-    if (!status || state === 'checking' || state === 'unknown') return 'checking';
-    if (status.supported === false || state === 'unsupported') {
-      return status.code === 'STORE_RUNTIME_DOWNLOAD_DISABLED' ? 'not-in-build' : 'not-on-computer';
-    }
-    if (engine === ENGINE_QWEN3_ASR) {
-      const { models } = buildQwen3AsrSettingsView({ status });
-      if (models.every((model) => model.hardBlocked && !model.ready)) return 'not-on-computer';
-    }
-    return 'available';
-  }
-
-  /**
-   * The engine to suggest, and what to say when no single engine will do. An engine that cannot run here
-   * is never suggested. While its status is still being read and the answer depends on it, `isChecking`
-   * is true and nothing is suggested.
-   */
-  function suggestTranscriptionEngine({ recordingLanguages, parakeetStatus, qwenStatus } = {}) {
-    const statuses = { [ENGINE_PARAKEET]: parakeetStatus, [ENGINE_QWEN3_ASR]: qwenStatus };
-    const engines = getEngineCoverage(recordingLanguages)
-      .map((entry) => ({ ...entry, availability: getEngineAvailability(entry.engine, statuses[entry.engine]) }));
-    const [parakeet] = engines;
-    const isSettled = parakeet.availability === 'available' && parakeet.coversAll;
-    if (!isSettled && engines.some(({ availability }) => availability === 'checking')) {
-      return { suggestedEngine: null, isChecking: true, engines, messages: [] };
-    }
-
-    const available = engines.filter(({ availability }) => availability === 'available');
-    const hasPicked = engines.some(({ covered, missing }) => covered.length + missing.length > 0);
-    const best = available.reduce((found, entry) => (
-      !found || entry.covered.length > found.covered.length ? entry : found
-    ), null);
-    const suggested = best && (best.covered.length > 0 || !hasPicked) ? best : null;
-    return {
-      suggestedEngine: suggested ? suggested.engine : null,
-      isChecking: false,
-      engines,
-      messages: suggested && suggested.coversAll ? [] : describeEngineNeeds(engines),
-    };
-  }
-
-  function describeEngineNeeds(engines) {
-    // What only one engine covers is what the other one misses. What both miss has no card here.
-    const neither = engines[0].missing.filter((code) => engines[1].missing.includes(code));
-    const needs = engines.map((entry, index) => ({ ...entry, only: engines[1 - index].missing.filter((code) => !neither.includes(code)) }))
-      .filter(({ only }) => only.length > 0);
-    const isAvailable = ({ availability }) => availability === 'available';
-    const canSetUpBoth = needs.length === 2 && needs.every(isAvailable);
-    // What cannot be transcribed here comes first, then what the other engine is for.
-    const messages = [...needs.filter((entry) => !isAvailable(entry)), ...needs.filter(isAvailable)]
-      .map(({ name, only, availability }) => {
-        const key = { available: 'needsEngine', 'not-in-build': 'notInThisBuild', 'not-on-computer': 'notOnThisComputer' }[availability];
-        return message(`${key}${only.length === 1 ? 'One' : 'Several'}`, { languages: nameLanguages(only), engine: name });
-      });
-    if (canSetUpBoth) messages.push(message('setUpBoth'));
-    if (neither.length > 0) {
-      messages.push(message(neither.length === 1 ? 'needsTinyAsrOne' : 'needsTinyAsrSeveral', { languages: nameLanguages(neither) }));
-    }
-    return messages;
   }
 
   // --- Lists ----------------------------------------------------------------------------------------------
@@ -312,8 +200,6 @@
   return {
     RECORDING_LANGUAGES,
     RECORDING_LANGUAGE_TEXTS,
-    getEngineCoverage,
-    suggestTranscriptionEngine,
     buildTranscriptionLanguageGroups,
     buildRecordingLanguageGroups,
     buildSummaryLanguageGroups,

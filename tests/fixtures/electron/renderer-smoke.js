@@ -142,14 +142,18 @@ async function runScenario(win, scenario) {
     for (let index = 0; index < 8; index += 1) {
       const state = await step(`wizard step ${index + 1}`, `
         const panel = await smoke.until('a wizard step', () => [...document.querySelectorAll('.onboarding-step-panel')].find((item) => !item.hidden));
-        for (const button of panel.querySelectorAll('.onboarding-engine-trigger, #onboarding-parakeet-trigger, #onboarding-qwen-trigger')) button.click();
+        for (const details of panel.querySelectorAll('details')) details.open = true;
+        // A list without a ticked language cannot be left.
         const next = smoke.find('#onboarding-wizard-next-btn');
-        return { id: panel.dataset.onboardingStep, text: panel.innerText.trim().length, more: !next.hidden && !next.disabled };
+        if (panel.dataset.onboardingStep === 'languages' && next.disabled) panel.querySelector('input[type="checkbox"]').click();
+        const without = smoke.find('#onboarding-download-without-btn');
+        const onward = without.hidden ? next : without;
+        return { id: panel.dataset.onboardingStep, text: panel.innerText.trim().length, more: !onward.hidden && !onward.disabled, onward: '#' + onward.id };
       `);
       if (!state.text) problem(`the ${state.id} step is empty`);
       steps.push(state.id);
       if (!state.more) break;
-      await step(`after ${state.id}`, "smoke.click('#onboarding-wizard-next-btn');");
+      await step(`after ${state.id}`, `smoke.click('${state.onward}');`);
     }
     seen.wizardSteps.push(...steps);
     await step('wizard finish', `

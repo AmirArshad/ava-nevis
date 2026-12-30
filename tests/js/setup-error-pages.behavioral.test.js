@@ -120,24 +120,6 @@ test('a failed Qwen3-ASR repair and removal are said in the card of the model an
   assert.deepEqual(toast().details, ['Refused to remove ~/.config/avanevis/qwen']);
 });
 
-test('the first-run setup shows a failed engine set-up the same way, and Details stay open while the page redraws', async () => {
-  const { page, run, set, card, byId } = openEngines();
-  set({ parakeetEngineStatus: NOT_INSTALLED, qwenEngineStatus: QWEN });
-  run("parakeetEngineOperationError = describeEngineFailure('parakeet', 'install', { code: 'PARAKEET_RUNTIME_INVALID', message: 'worker exited with code 3221225781' })");
-  const draw = () => page.renderOnboardingParakeetDrawer(page.getOnboardingTranscriptionView({ platform: 'linux', arch: 'x64', parakeetStatus: NOT_INSTALLED }));
-  draw();
-  const read = card('onboarding-parakeet-error');
-  assert.match(read.shown, /^Parakeet v3 was not set up\. /);
-  assert.doesNotMatch(read.shown, /3221225781/);
-  assert.deepEqual(read.details, ['worker exited with code 3221225781']);
-  const text = byId('onboarding-parakeet-error').parentElement.querySelector('.error-details-text');
-  draw();
-  assert.equal(byId('onboarding-parakeet-error').parentElement.querySelector('.error-details-text'), text, 'the same view, so an open one stays open');
-  run("parakeetEngineOperationError = ''");
-  draw();
-  assert.deepEqual(card('onboarding-parakeet-error'), { shown: '', details: [] });
-});
-
 const ADDONS_READY = {
   features: {
     diarization: { engine: 'speakrs', status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'cuda' } },

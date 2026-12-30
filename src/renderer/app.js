@@ -78,7 +78,7 @@ const {
 } = window.transcriptionRetryHelpers;
 const { needsFirstRecordingLanguages, buildFirstRecordingLanguages, getComputerRecordingLanguage } = window.recordingLanguageHelpers;
 const {
-  convertEarlierChoices, fillChosenLanguages, hasLanguageChoices, resolveTranscriptionModel, setChosenLanguages, setEngineForLanguages,
+  convertEarlierChoices, fillChosenLanguages, hasLanguageChoices, resolveTranscriptionModel, setChosenLanguages,
 } = window.languageChoiceHelpers;
 const {
   getRecoveryPromptView,

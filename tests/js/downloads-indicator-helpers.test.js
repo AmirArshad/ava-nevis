@@ -1427,7 +1427,6 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
 
   vm.createContext(context);
   vm.runInContext([
-    extractBalanced('function updateOnboardingQwenProgressInPlace() {'),
     extractBalanced('function updateQwenDownloadsIndicator('),
     extractBalanced('function handleQwen3AsrSetupProgress('),
     extractBalanced('async function sendQwen3AsrSetupCancellation() {'),
@@ -1502,11 +1501,6 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
     percent: 75,
     message: 'Downloading 75%',
   });
-  assert.equal(onboardingFullRenderCalls, 0, 'open onboarding transcription step updates Qwen progress in place');
-  assert.equal(onboardingQwenBar.style.width, '75%');
-  assert.equal(onboardingQwenTrack.getAttribute('aria-valuenow'), '75');
-  assert.equal(onboardingQwenText.textContent, 'Downloading 75%');
-
   // M5: Cancel from popover passes { engine: 'qwen3-asr', operationId }
   const cancelBtn = listEl.children[0].querySelector('.downloads-item-actions > button:last-child');
   listEl.dispatch('click', { target: cancelBtn });
