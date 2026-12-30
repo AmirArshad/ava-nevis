@@ -253,3 +253,7 @@
 .language-add .language-used {
   margin: 10px 0 0;
 }
+
+#languages-start[hidden] {
+  display: none;
+}

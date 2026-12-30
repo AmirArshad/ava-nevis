@@ -239,3 +239,40 @@ test('a progress event of a TinyASR download moves the card by itself, and Cance
   await view.press('fa', 'cancel');
   assert.deepEqual(cancelled, ['tinyasr']);
 });
+
+test('the box for the start language is there only where Auto-detect is a choice, and hiding it changes nothing', async () => {
+  const view = await open({ languages: ['en', 'fr'] });
+  view.page.setupRecordingAndExportSettings();
+  const box = view.byId('settings-default-language');
+  const isShown = () => !view.byId('languages-start').hidden;
+  assert.deepEqual([isShown(), view.sentence()], [true, 'Auto-detect is on.']);
+  box.value = 'fr';
+  box.fire('change');
+  assert.deepEqual([isShown(), view.sentence()], [true, 'New recordings start in French.']);
+  view.page.addLanguage('fa');
+  assert.deepEqual([isShown(), view.sentence()], [false, 'New recordings start in English.'], 'the usual language, and "Make usual" sets another');
+  await view.press('fa', 'remove-language');
+  await view.answer('remove');
+  assert.deepEqual([isShown(), view.sentence()], [true, 'Auto-detect is on.']);
+});
+
+test('a start that "Make usual" cannot set keeps its box: a kept Auto-detect, and a fixed language that is not the usual one', async () => {
+  const openAgain = async (options) => {
+    const view = await open(options);
+    view.page.loadTranscriptionPreferences();
+    view.page.renderLanguagePage();
+    return view;
+  };
+  const kept = await openAgain({ languages: ['en', 'fa'], settings: { keptAuto: 'parakeet', transcriptionLanguage: 'auto' } });
+  assert.equal(kept.byId('languages-start').hidden, false);
+  assert.match(kept.sentence(), /^Auto-detect is on with Parakeet v3, which doesn’t transcribe Persian\.$/);
+  const fixed = await openAgain({ languages: ['en', 'fr', 'fa'], settings: { transcriptionLanguage: 'fr' } });
+  assert.equal(fixed.byId('languages-start').hidden, false);
+  assert.equal(fixed.sentence(), 'New recordings start in French.');
+  assert.equal(fixed.page.loadSettings().transcriptionLanguage, 'fr');
+  const earlier = await openAgain({ languages: ['fr', 'fa'], settings: { transcriptionLanguage: 'fr' } });
+  assert.deepEqual([earlier.byId('languages-start').hidden, earlier.sentence(), earlier.page.loadSettings().transcriptionLanguage],
+    [true, 'New recordings start in French.', 'fr'], 'hidden, and the language that was fixed stays');
+  const none = await open({ languages: [] });
+  assert.equal(none.byId('languages-start').hidden, true);
+});

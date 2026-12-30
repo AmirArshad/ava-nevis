@@ -51,6 +51,16 @@
       : `Auto-detect is on with ${name}.`;
   }
 
+  /**
+   * Whether the page asks what a new recording starts with. "Make usual" says it, except where Auto-detect is a choice
+   * (every language is Parakeet's, or Auto-detect was kept from before) and where a fixed language is not the usual one.
+   */
+  function canChooseStart(settings, context) {
+    if (choices.getChosenLanguages(settings, context).length === 0) return false;
+    return choices.allowsAutoDetect(settings, context)
+      || choices.resolveTranscriptionModel(settings, settings.transcriptionLanguage, context).language !== choices.getUsualLanguage(settings, context);
+  }
+
   /** The chosen languages, in the one order, each with its model. */
   function listLanguageLines(settings, context) {
     const chosen = choices.getChosenLanguages(settings, context);
@@ -134,6 +144,7 @@
   }
 
   return {
+    canChooseStart,
     describeLanguageRemoval,
     describeModelRemoval,
     describeReason,

@@ -353,6 +353,7 @@ function describeLanguagePage() {
   const lines = helpers.listLanguageLines(settings, context);
   return {
     sentence: helpers.describeStart(settings, context),
+    canChooseStart: helpers.canChooseStart(settings, context),
     lines: lines.map((line) => ({
       line,
       card: line.code === languagePageState.open ? describeModelCard(line.modelId, { code: line.code, line, settings, context }) : null,
@@ -405,6 +406,7 @@ function renderLanguagePage() {
   languagePageState.signature = signature;
   const focused = document.activeElement?.dataset?.focusKey || '';
   document.getElementById('languages-sentence').textContent = view.sentence;
+  document.getElementById('languages-start').hidden = !view.canChooseStart;
   document.getElementById('languages-lines').replaceChildren(...view.lines.map(({ line, card }) => createLanguageLine(line, card)));
   document.getElementById('languages-all-list').replaceChildren(...view.all.map(createModelCard));
   if (focused) restoreLanguageFocus(focused);
