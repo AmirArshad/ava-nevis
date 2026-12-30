@@ -38,7 +38,7 @@ test('the language check alone in "Update your models"', { timeout: 300000, conc
       const seen = await launchCase(st, 'languageCheckAlone');
       const { first, details, unticked } = seen;
       assert.deepEqual([keys(first), first.title, labels(first)], [[CHECK], 'Update your models', ['Later', 'Update']]);
-      assert.equal(first.rows[0].words, 'Language check | 5.8 MB | Can warn you when a recording sounds like another language than the one you chose. | Details');
+      assert.equal(first.rows[0].words, 'Language check | 5.8 MB | Can warn you when a recording does not sound like the language you chose. | Details');
       assert.match(first.total, /5\.8 MB\s+15 MB free space needed · 50 GB free on this device/);
       assert.match(details, /Language check: 5,800,000 bytes, 1 file/);
       assert.deepEqual(seen.widths, { 1280: [], 800: [], narrow: [], 'text-125': [], 'narrow-125': [] });

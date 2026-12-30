@@ -193,7 +193,7 @@ test('the language check has a row of its own when a model is fine and its files
   assert.deepEqual([rows.length, removals, unknown], [1, [], []]);
   const [row] = rows;
   assert.deepEqual([row.key, row.name, row.checked, row.canRemove, row.operation, row.countedBytes], [CHECK, 'Language check', true, false, 'install', 5.8e6]);
-  assert.equal(row.reason, 'Can warn you when a recording sounds like another language than the one you chose.');
+  assert.equal(row.reason, 'Can warn you when a recording does not sound like the language you chose.');
   assert.deepEqual(updates.countUpdate(rows), { downloadBytes: 5.8e6, neededBytes: 15e6 });
   assert.equal(plan(english, { [PARAKEET]: 'installed' }, { languageCheck: needed('repair-required') }).rows[0].operation, 'repair');
 });

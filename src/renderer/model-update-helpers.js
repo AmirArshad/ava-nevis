@@ -142,7 +142,7 @@
     return {
       key: LANGUAGE_CHECK, kind: 'missing', engine: models.ENGINE_TINYASR, modelId: 'language-detector', languages: [], name: 'Language check',
       operation: check.status === 'repair-required' ? 'repair' : 'install',
-      reason: 'Can warn you when a recording sounds like another language than the one you chose.',
+      reason: 'Can warn you when a recording does not sound like the language you chose.',
       sizeBytes: check.downloadFacts?.totalBytes || 0, requiredFreeBytes: check.requiredFreeBytes || 0, facts: check.downloadFacts || null, canRemove: false,
     };
   }
