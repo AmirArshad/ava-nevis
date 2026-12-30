@@ -45,7 +45,7 @@
     "adm-zip": "0.6.3",
     "dompurify": "3.5.2",
     "electron-updater": "6.8.12",
-    "marked": "18.4.4"
+    "marked": "18.4.5"
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",

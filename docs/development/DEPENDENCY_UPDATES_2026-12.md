@@ -86,6 +86,7 @@ Versions looked up on `2026-12-30`.
 |---|---|---|
 | adm-zip | 0.6.1 → 0.6.3 | Security: 0.6.3 is the same code as 0.7.1, CVE-2026-144590 included. 0.7.2 lists no further security fix, so the app stays on the 0.6 line. Unpacked files follow the umask instead of being writable by everyone. Archives with overlapping entries, with one file under two spellings, or with contradicting lists are refused. |
 | tar | 8.0.4 → 8.2.3 | Security: CVE-2026-162092, CVE-2026-162048 (both high), CVE-2026-162009 and eight lesser ones reported against 8.0.4. Build tools only: electron-builder and node-gyp unpack their own tools with it, and the app does not contain it. 8.1.12 would still have CVE-2026-161970. |
+| marked | 18.4.4 → 18.4.5 | Fixes for rare Markdown and for slow input. Chat and release notes use it. |
 
 ### Checked so far
 
@@ -93,6 +94,7 @@ Versions looked up on `2026-12-30`.
 - adm-zip: every pinned zip was downloaded, checked against its SHA-256 and unpacked once on Linux with the app's own extractor: 96 different files (83 wheels, 11 runtime zips, the FFmpeg zip and the Visual C++ package). None was refused, and all 12,675 unpacked files have the content that Python's `zipfile` reads.
 - adm-zip: the three `.msix` packages inside a public `.msixbundle` (Windows Terminal 1.25.3551.0) open and every file in them reads. They stand in for the Store package, which only Windows builds.
 - tar: `npm ls tar --omit=dev` is empty, and tar is neither in the `app.asar` of an installed v0.5.5 nor in one built with 8.2.3. That build made an AppImage with an empty tool cache, so tar 8.2.3 unpacked electron-builder's AppImage tools. `npm audit` reports 0.
+- marked: three texts with nested lists, tables, quotes, code, links and Persian give the same HTML as with 18.4.4. The Chat tests pass, the hostile input in a real Electron window among them.
 
 ### Still to prove for v0.5.6
 
