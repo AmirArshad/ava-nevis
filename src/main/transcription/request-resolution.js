@@ -14,10 +14,12 @@ const {
 } = require('../../main-process-helpers');
 const crypto = require('crypto');
 const {
+  isSupportedParakeetLanguage,
   resolveParakeetReplacementRequest,
   resolveTranscriptionRequest,
   validateStoredRequest,
 } = require('../transcription-engine-resolver');
+const { getLanguageName, normalizeLanguageCode } = require('../../renderer/language-model-helpers');
 const { normalizeTagStrict } = require('../../renderer/tag-helpers');
 const { NVIDIA_NOT_READY_MESSAGE } = require('../../renderer/transcription-engine-helpers');
 const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');
@@ -511,21 +513,34 @@ function createRequestResolution(context) {
   }
 
   /**
-   * Whether Qwen3-ASR is the only engine on this device, so that a new Parakeet v3 request could only fail.
-   * It reads the status only. When a status cannot be read, the resume goes on as if Parakeet v3 were there.
+   * Whether a new Parakeet v3 request could only fail while another engine is installed. It reads the status only.
+   * When a status cannot be read, the resume goes on as if Parakeet v3 were there.
    */
-  async function isOnlyQwen3AsrInstalled(parakeetRequest) {
+  async function isOnlyOtherEngineInstalled(parakeetRequest) {
+    const isInstalled = (status) => Boolean(status?.supported) && ['ready', 'repair-required'].includes(status.status);
     try {
       const parakeet = await getParakeetStatusForImport({
         ...parakeetTargetOptions({ adapterId: parakeetRequest.adapterId }),
         includeStorage: false,
       });
       if (parakeet?.status !== 'not-installed' && parakeet?.status !== 'unsupported') return false;
-      const qwen = await getQwen3AsrEngineStatus({ includeStorage: false, verifyChecksums: false });
-      return qwen.supported && ['ready', 'repair-required'].includes(qwen.status);
+      return isInstalled(await getTinyAsrEngineStatus({ includeStorage: false }))
+        || isInstalled(await getQwen3AsrEngineStatus({ includeStorage: false, verifyChecksums: false }));
     } catch (_error) {
       return false;
     }
+  }
+
+  /**
+   * The request for a waiting recording that has none, or null when the person has to say what transcribes it: only the
+   * page knows the choices of languages. Parakeet v3 takes it as before when it has the language. A code that no
+   * engine has is refused.
+   */
+  async function createResumeRequest(meeting) {
+    const language = normalizeLanguageCode(getChosenLanguage(meeting, meeting.transcriptionRequest));
+    if (!isSupportedParakeetLanguage(language) && getLanguageName(language)) return null;
+    const request = { ...resolveReplacementParakeetRequest(language) };
+    return await isOnlyOtherEngineInstalled(request) ? null : request;
   }
 
   async function resumePendingTranscriptions(_options = {}) {
@@ -597,9 +612,8 @@ function createRequestResolution(context) {
           }
 
           // Resume uses a persisted Parakeet, Qwen3-ASR or TinyASR request exactly, and after a failed save
-          // the one that was kept. A pending Whisper request or an older row without one gets a
-          // durable Parakeet request (H-1); a language Parakeet cannot transcribe is refused. With only
-          // Qwen3-ASR installed the row stays as it is until the user transcribes it.
+          // the one that was kept. A pending Whisper request or an older row without one gets a durable
+          // Parakeet request (H-1), or stays as it is until the user transcribes it.
           const storedEngine = meeting.transcriptionRequest
             ? String(meeting.transcriptionRequest.engine || '').trim().toLowerCase()
             : '';
@@ -610,12 +624,8 @@ function createRequestResolution(context) {
           let request = chosenRequest ? { ...chosenRequest } : null;
           let needsStage = !storedRequest;
           if (!request) {
-            request = {
-              ...resolveReplacementParakeetRequest(getChosenLanguage(meeting, meeting.transcriptionRequest)),
-            };
-            if (await isOnlyQwen3AsrInstalled(request)) {
-              return { waitsForUser: true };
-            }
+            request = await createResumeRequest(meeting);
+            if (!request) return { waitsForUser: true };
           }
           if (!request.attemptId) {
             request.attemptId = crypto.randomUUID();
@@ -648,7 +658,7 @@ function createRequestResolution(context) {
           skipped.push({
             meetingId,
             code: 'TRANSCRIPTION_WAITS_FOR_USER',
-            error: admission.error || 'Open it in Library and transcribe it with the engine chosen in Settings.',
+            error: admission.error || 'Open it in Library to transcribe it.',
           });
           continue;
         }

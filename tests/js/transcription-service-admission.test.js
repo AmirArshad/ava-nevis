@@ -1508,7 +1508,7 @@ test('direct bundled Parakeet child env places NUMBA_CACHE_DIR under userData, n
   assert.equal(seenNumbaCacheDir.includes('/opt/AvaNevis'), false);
 });
 
-test('H-1: resume replaces legacy Whisper rows with Parakeet v3 and skips unsupported languages', async () => {
+test('H-1: resume replaces legacy Whisper rows with Parakeet v3, and leaves a language Parakeet has not to the user', async () => {
   const meetings = [
     { id: 'legacy-fa-tiny', transcriptionStatus: 'pending', language: 'fa', model: 'tiny', title: 'A' },
     { id: 'legacy-padded', transcriptionStatus: 'pending', language: ' FA ', model: ' TINY ', title: 'B' },
@@ -1526,8 +1526,8 @@ test('H-1: resume replaces legacy Whisper rows with Parakeet v3 and skips unsupp
     }),
   });
   const result = await harness.service.resumePendingTranscriptions();
-  // H-1: pending rows without a Parakeet request resume as Parakeet v3; rows in
-  // a language Parakeet cannot transcribe are skipped with a plain code.
+  // H-1: pending rows without a Parakeet request resume as Parakeet v3. Which model takes another
+  // language is a choice that only the page knows, and a code that no engine has is refused.
   assert.deepEqual([...result.meetingIds].sort(), [
     'legacy-large',
     'legacy-large-v3',
@@ -1539,7 +1539,7 @@ test('H-1: resume replaces legacy Whisper rows with Parakeet v3 and skips unsupp
     'unknown-row',
   ]);
   for (const entry of result.skipped) {
-    assert.equal(entry.code, 'PARAKEET_UNSUPPORTED_LANGUAGE');
+    assert.equal(entry.code, entry.meetingId === 'unknown-row' ? 'PARAKEET_UNSUPPORTED_LANGUAGE' : 'TRANSCRIPTION_WAITS_FOR_USER');
   }
   for (const job of harness.getQueueState().jobs) {
     assert.ok(job.meetingId.startsWith('legacy-large'));

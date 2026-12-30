@@ -129,6 +129,7 @@ function createTranscriptionService(deps) {
     runParakeetDiarizationProcessForJob = null,
     getParakeetStatusForJob = getParakeetComputeStatus,
     getParakeetStatusForImport = getParakeetStatus,
+    getTinyAsrStatusImplementation = getTinyAsrStatus,
     getGuidedDiarizationStatusForJob = null,
     probeParakeetRuntime = null,
     runParakeetProcessForJob = null,
@@ -185,7 +186,7 @@ function createTranscriptionService(deps) {
 
   /** The folder of the program that ships with the app. In development it is the one that the build makes. */
   const getTinyAsrResourcesPath = () => (app.isPackaged ? resourcesPath : path.join(__dirname, '..', '..', 'build', 'resources'));
-  const getTinyAsrEngineStatus = async ({ includeStorage = true } = {}) => getTinyAsrStatus({
+  const getTinyAsrEngineStatus = async ({ includeStorage = true } = {}) => getTinyAsrStatusImplementation({
     userDataDir: app.getPath('userData'), resourcesPath: getTinyAsrResourcesPath(), includeStorage, fsModule: fs,
   });
 

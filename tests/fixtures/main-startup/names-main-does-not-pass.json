@@ -96,6 +96,7 @@
   "createTranscriptionService.getParakeetStatusForImport",
   "createTranscriptionService.getParakeetStatusForJob",
   "createTranscriptionService.getQwen3AsrStatusImplementation",
+  "createTranscriptionService.getTinyAsrStatusImplementation",
   "createTranscriptionService.probeParakeetRuntime",
   "createTranscriptionService.removeQwen3AsrImplementation",
   "createTranscriptionService.removeTinyAsrImplementation",
