@@ -77,8 +77,8 @@ const CHOSEN_ENGINE_REFUSALS = new Set([
 /** Only main knows a request that was kept after a failed save, so its refusal names the engine that takes the recording. */
 function nameKeptEngine(error, keptRequest) {
   if (keptRequest && CHOSEN_ENGINE_REFUSALS.has(error.code)) {
-    const label = { [ENGINE_TINYASR]: 'TinyASR', [ENGINE_QWEN3_ASR]: `Qwen3-ASR ${keptRequest.modelId.replace('qwen3-asr-', '').toUpperCase()}` }[keptRequest.engine]
-      || 'Parakeet v3';
+    let label = keptRequest.engine === ENGINE_TINYASR ? 'TinyASR' : 'Parakeet v3';
+    if (keptRequest.engine === ENGINE_QWEN3_ASR) label = `Qwen3-ASR ${keptRequest.modelId.replace('qwen3-asr-', '').toUpperCase()}`;
     error.message += ` This recording was made for ${label}. To use it, choose ${label} in Settings > Transcription, then retry.`;
   }
   throw error;
@@ -495,7 +495,11 @@ function registerJobIpc(ipcMain, context) {
       let requireReadyEngine = Boolean(explicitSelection);
       // The renderer cannot see a kept request, so naming its engine does not replace it. Another Qwen3-ASR
       // model does, with the vocabulary and the device that were chosen for the recording.
-      if (keptRequest && explicitSelection?.engine === keptRequest.engine) {
+      if (keptRequest?.engine === ENGINE_TINYASR && explicitSelection?.engine === ENGINE_TINYASR) {
+        // Another language is another request. The same one, or none, is the request that was kept.
+        const { language } = explicitSelection;
+        if (!language || language === keptRequest.language) explicitSelection = null;
+      } else if (keptRequest && explicitSelection?.engine === keptRequest.engine) {
         const { modelId } = explicitSelection;
         explicitSelection = keptRequest.engine === ENGINE_QWEN3_ASR && modelId && modelId !== keptRequest.modelId
           ? { engine: ENGINE_QWEN3_ASR, modelId, device: keptRequest.device, contextTerms: keptRequest.contextTerms }

@@ -146,6 +146,22 @@ test('a Retry with TinyASR takes the language it is given, else the one that was
   assert.equal(app.row(meeting.id).language, 'lt');
 });
 
+test('after a save that failed, a Retry uses the request that was kept, or the language that is named now', { skip }, async (t) => {
+  for (const [selection, language] of [[{ engine: TINY }, 'lt'], [undefined, 'lt'], [{ engine: TINY, language: 'lv' }, 'lv']]) {
+    const kept = resolveTranscriptionRequest({ engine: TINY, language: 'lt' }).request;
+    const app = openApp(t);
+    await app.setUp('tinyasr-lt-lv');
+    const { meeting } = await app.record(app.audio, { engine: TINY, language: 'lt' });
+    await app.settled(meeting.id);
+    // The library has the recording, but nothing about its request. A new service knows no save of it.
+    const { transcriptionRequest: _request, transcriptionResult: _result, ...row } = app.row(meeting.id);
+    fs.writeFileSync(path.join(app.recordingsDir, 'meetings.json'), JSON.stringify([{ ...row, transcriptionStatus: 'failed', language: 'en' }]));
+    const again = createTinyAsrApp(app.home, { spawnTranscriber: spawnFakeTranscriber, consumeCapturedTranscriptionRequest: () => kept });
+    await again.retry(meeting.id, selection);
+    assert.equal(again.row(meeting.id).transcriptionResult.language, language, JSON.stringify(selection));
+  }
+});
+
 test('a Retry without the model changes nothing and says what to do', { skip }, async (t) => {
   const app = openApp(t);
   await app.setUp('tinyasr-fa');
