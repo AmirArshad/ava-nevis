@@ -278,6 +278,11 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   knows, and a new recording asks for exactly what it asked for before. "Converted" means
   that `languageModels` or `usualLanguage` exists; from then on `activeEngine` decides
   nothing. `v0.5.5` still starts with these settings.
+  A later fill by the app (`fillChosenLanguages`) stores only the list and the usual language.
+  Nothing is converted while the kind of build is not known.
+- **Without a chosen size** of Qwen3-ASR, an installed 1.7B is used before 0.6B.
+- **A Retry without a usable saved request** takes the saved language, then the detected one,
+  then the start choice. New subtitle timings use the engine and language that made the text.
 - **Several models** are set up one after the other by `modelSetupRunner`
   (`language-model-setup.js`), because main runs one set-up at a time. One failure or cancel
   does not stop the rest. Its caller has shown the sizes before.
