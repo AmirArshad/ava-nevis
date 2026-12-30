@@ -5,6 +5,8 @@
 
 const { LOCK, createDownloader, createTinyAsrHome } = require('./tinyasr-install-fixture');
 const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { PassThrough } = require('node:stream');
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
@@ -13,6 +15,7 @@ const { resolveTranscriptionRequest, validateStoredRequest } = require('../../sr
 const { setupTinyAsr } = require('../../src/main/tinyasr-setup');
 const { buildRecordingFacts } = require('../../src/renderer/recording-facts-helpers');
 const { describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
+const { cleanupQwen3AsrTempDirs } = require('../../src/main/transcription/qwen3-asr-temp');
 const { createTinyAsrApp, skip, spawnFakeTranscriber } = require('./tinyasr-app-harness');
 
 const TINY = 'tinyasr';
@@ -98,6 +101,64 @@ test('a running set-up is in the list of downloads, keeps others out, and ends w
   assert.deepEqual(seen.list, [{ id: 'tinyasr:tinyasr-fa', label: 'TinyASR Persian', source: TINY, operation: 'repair', cancellable: true }]);
   assert.deepEqual([seen.second.code, seen.removal.code], ['TINYASR_SETUP_BUSY', 'TINYASR_SETUP_BUSY']);
   assert.equal(app.events.at(-1)[1].phase, 'cancelled');
+});
+
+test('neither a test of a model nor its removal runs beside a transcription', { skip }, async (t) => {
+  let finish;
+  const app = openApp(t, {
+    // Stays until the test lets it go.
+    spawnTranscriber: (args) => {
+      if (args.includes('validate')) return spawnFakeTranscriber(args);
+      const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough(), kill() {} });
+      finish = () => child.emit('close', 1);
+      return child;
+    },
+  });
+  await app.setUp('tinyasr-fa');
+  const { meeting } = await app.record(app.audio, { engine: TINY, language: 'fa' });
+  while (!finish) await new Promise((done) => { setTimeout(done, 5); });
+  const tests = () => app.children.filter(({ args }) => args.includes('validate')).length;
+  const before = tests();
+  const check = app.invoke('validate-transcription-engine', { engine: TINY, modelId: 'tinyasr-fa' });
+  const removal = await app.invoke('remove-transcription-engine', { engine: TINY, modelId: 'tinyasr-fa' });
+  await new Promise((done) => { setTimeout(done, 200); });
+  assert.deepEqual([tests(), removal.code, fs.existsSync(app.home.fileOf('tinyasr-fa', 'fa.tzf'))], [before, 'TINYASR_SETUP_BUSY', true]);
+  finish();
+  await app.settled(meeting.id);
+  assert.equal((await check).ok, true);
+  assert.equal(tests(), before + 1);
+});
+
+test('a removal is refused while a transcription runs', { skip }, async (t) => {
+  const app = openApp(t, { hasPendingAiComputeWork: () => true });
+  await app.setUp('tinyasr-fa');
+  assert.equal((await app.invoke('remove-transcription-engine', { engine: TINY, modelId: 'tinyasr-fa' })).code, 'TINYASR_SETUP_BUSY');
+  assert.ok(fs.existsSync(app.home.fileOf('tinyasr-fa', 'fa.tzf')));
+});
+
+test('a cancel and the time limit both end the test program of a set-up', { skip }, async (t) => {
+  for (const way of ['cancel', 'time limit']) {
+    let killed = 0;
+    const app = openApp(t, {
+      spawnTranscriber: () => Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() }),
+      terminateProcessBestEffort: async (child) => { child.emit('close', null); killed += 1; },
+      ...(way === 'cancel' ? {} : {
+        runWallClockComputeAction: async ({ action, terminateProcess }) => {
+          let child;
+          const result = action((started) => { child = started; });
+          while (!app.children.some(({ args }) => args.includes('validate'))) await new Promise((done) => { setTimeout(done, 5); });
+          await terminateProcess(child);
+          return result;
+        },
+      }),
+    });
+    const setUp = app.setUp('tinyasr-fa');
+    if (way === 'cancel') {
+      while (!app.children.some(({ args }) => args.includes('validate'))) await new Promise((done) => { setTimeout(done, 5); });
+      await app.invoke('cancel-transcription-engine-setup', { engine: TINY });
+    }
+    assert.deepEqual([(await setUp).ok, killed], [false, 1], way);
+  }
 });
 
 test('the Microsoft Store version may set up a model, because it is data', { skip }, async (t) => {
@@ -231,4 +292,13 @@ test('a stored request of a model that this version does not have stays readable
   const shown = await app.client.getMeeting(meeting.id);
   assert.deepEqual([shown.transcriptionResult.modelId, shown.transcriptionResult.variant], ['tinyasr-xx', 'xx, beam 4']);
   await assert.rejects(app.retry(meeting.id), { code: 'TINYASR_UNSUPPORTED_LANGUAGE' });
+});
+
+test('the next start removes the sound that a killed TinyASR job left', async (t) => {
+  const { userDataDir } = createTinyAsrHome(t);
+  const left = path.join(userDataDir, 'temp', TINY, 'avanevis-tinyasr-1');
+  fs.mkdirSync(left, { recursive: true });
+  fs.writeFileSync(path.join(left, 'sound.wav'), 'x');
+  assert.deepEqual((await cleanupQwen3AsrTempDirs(userDataDir)).removed, [left]);
+  assert.equal(fs.existsSync(left), false);
 });

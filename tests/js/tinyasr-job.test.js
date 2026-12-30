@@ -188,6 +188,19 @@ test('the reason of the program is stored as its code, and the old transcript st
   assert.deepEqual([other.error.code, other.files], ['TINYASR_INVALID_OUTPUT', []]);
 });
 
+test('a transcript without its header is refused, and nothing is saved', async (t) => {
+  const harness = createHarness(t, { child: { markdown: 'half a file' } });
+  const ended = await harness.runJob();
+  assert.deepEqual([ended.error?.code, ended.files], ['TINYASR_INVALID_OUTPUT', []]);
+  assert.ok(!harness.log.includes('commit'));
+});
+
+test('a deletion while the speakers of the saved transcript are written ends as a deletion', async (t) => {
+  const harness = createHarness(t, { speakers: SPEAKER_STATUS, points: { 'save speakers': (control) => { control.remove(); } } });
+  const ended = await harness.runJob();
+  assert.deepEqual([ended.error?.code, ended.row], ['TRANSCRIPTION_DELETED', 'removed']);
+});
+
 test('a request that changed since it was queued does not run', async (t) => {
   const harness = createHarness(t);
   harness.meeting.transcriptionRequest = { ...harness.request, language: 'ar', modelId: 'tinyasr-ar', variant: 'ar, beam 1' };

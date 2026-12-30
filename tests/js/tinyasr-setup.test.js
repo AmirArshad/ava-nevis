@@ -137,12 +137,52 @@ test('a missing or changed program refuses the job and the set-up, which downloa
   assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-fa' }).removedShared, ['silero-vad']);
 });
 
-test('a model that the program cannot load is not put in place, and a Repair keeps the older one', async (t) => {
+test('a model that the program cannot load is not put in place', async (t) => {
   const home = createTinyAsrHome(t);
   const refuse = async () => { throw Object.assign(new Error('It did not load.'), { code: 'TINYASR_RUNTIME_INVALID' }); };
   await assert.rejects(setUp(home, 'tinyasr-fa', { runSmokeValidation: refuse }), { code: 'TINYASR_RUNTIME_INVALID' });
   assert.equal(statusOf(home).status, 'not-installed');
   noLeftovers(home);
+});
+
+test('a Repair whose test fails keeps the older files, and one that works leaves no copy of them', async (t) => {
+  const home = createTinyAsrHome(t);
+  await setUp(home, 'tinyasr-fa');
+  fs.writeFileSync(home.fileOf('tinyasr-fa', 'fa.tzf'), 'older');
+  await assert.rejects(setUp(home, 'tinyasr-fa', { runSmokeValidation: async () => { throw new Error('no'); } }), /no/);
+  assert.equal(fs.readFileSync(home.fileOf('tinyasr-fa', 'fa.tzf'), 'utf8'), 'older');
+  await setUp(home, 'tinyasr-fa');
+  assert.deepEqual(fs.readdirSync(home.modelsRoot).sort(), ['silero-vad', 'tinyasr-fa']);
+  await verify(home, 'tinyasr-fa');
+});
+
+test('the test of a second model uses the detector that is installed', async (t) => {
+  const home = createTinyAsrHome(t);
+  await setUp(home, 'tinyasr-fa');
+  let tried;
+  await setUp(home, 'tinyasr-ja', { runSmokeValidation: async (options) => { tried = options; assert.ok(fs.existsSync(options.modelPath)); } });
+  assert.equal(tried.detectorPath, home.fileOf('silero-vad', 'silero_vad.onnx'));
+});
+
+test('the model of another version of the app keeps the detector', async (t) => {
+  const home = createTinyAsrHome(t);
+  await setUp(home, 'tinyasr-fa');
+  fs.mkdirSync(path.join(home.modelsRoot, 'tinyasr-later'));
+  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-fa' }).removedShared, []);
+  assert.ok(fs.existsSync(home.fileOf('silero-vad', 'silero_vad.onnx')));
+});
+
+test('what goes wrong after the files are in place does not take them away', async (t) => {
+  const home = createTinyAsrHome(t);
+  await assert.rejects(setUp(home, 'tinyasr-fa', { runPromotion: async ({ action }) => { await action(); throw new Error('later'); } }), /later/);
+  await verify(home, 'tinyasr-fa');
+});
+
+test('a Quit during the test puts nothing in place', async (t) => {
+  const home = createTinyAsrHome(t);
+  let quits = false;
+  await assert.rejects(setUp(home, 'tinyasr-fa', { isQuitCommitted: () => quits, runSmokeValidation: async () => { quits = true; } }), { code: 'QUIT_IN_PROGRESS' });
+  assert.equal(fs.existsSync(home.modelsRoot), false);
 });
 
 test('a set-up that fails while it moves its folders brings the older ones back', async (t) => {
