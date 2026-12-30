@@ -106,7 +106,7 @@ const AI_MODEL_CATALOG = deepFreeze({
       {
         id: DEFAULT_SUMMARY_MODEL_ID,
         label: 'Qwen3.5 9B',
-        description: 'Balanced choice for everyday summaries and questions.',
+        description: 'The standard choice. Knows many languages and fits a graphics card with 8 GB.',
         languageSupport: 'many',
         makerUrl: 'https://huggingface.co/Qwen/Qwen3.5-9B',
         tier: 'balanced',
@@ -165,7 +165,17 @@ const AI_MODEL_CATALOG = deepFreeze({
         }),
         profiles: SUMMARY_PROFILES.map((profile) => profile.id),
       },
-      gemmaSummaryModel('gemma-4-12b', 'Gemma 4 12B', 'Good for pulling together themes and decisions from longer recordings.', { gpu: 12, unified: 16, minRuntimeBytes: 8409792512 }, { tier: 'balanced', runtimeCatalog: 'gemma', makerUrl: 'https://huggingface.co/google/gemma-4-12B-it' }),
+      gemmaSummaryModel('gemma-4-12b', 'Gemma 4 12B', 'Good for pulling together themes and decisions from longer recordings.', { gpu: 12, unified: 16, minRuntimeBytes: 8409792512 }, {
+        tier: 'balanced',
+        runtimeCatalog: 'gemma',
+        makerUrl: 'https://huggingface.co/google/gemma-4-12B-it',
+        languageNotes: [{
+          language: 'fa',
+          text: 'Good for Persian.',
+          details: 'Tested with the smaller Gemma 4 E4B, not with this model.',
+          source: 'AvaNevis’s own test of Gemma 4 E4B on Persian, 2026-12-29',
+        }],
+      }),
       {
         id: 'bonsai-2.5-27b-q2-0',
         label: 'Bonsai 2.5 27B',

@@ -647,6 +647,21 @@
   border-color: rgba(101, 173, 138, 0.35);
 }
 
+.summary-library-badge.is-installed {
+  gap: 5px;
+  padding-inline: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.summary-library-badge.is-installed svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--sky);
+}
+
 .summary-library-badge.is-default {
   color: var(--accent-strong);
   border-color: rgba(184, 168, 201, 0.42);
@@ -677,6 +692,14 @@
   margin: 3px 0 0;
 }
 
+.summary-library-model-reason {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+
+.summary-library-details-body .download-facts-source,
+.summary-library-details-body .download-facts-rules,
 .summary-library-model-desc {
   font-size: 12px;
   line-height: 1.45;

@@ -8,6 +8,10 @@
 //   english   the maker says it works best in English
 //   unstated  the maker says nothing about other languages
 // It is a label for the user. It never blocks a model or a language.
+//
+// `languageNotes` says that a model is good for one language: `language` (code),
+// `text` for the card, `details` for its Details and `source`, what the text
+// rests on. A note without a source is never shown.
 
 const DEFAULT_SUMMARY_PROFILE = 'balanced';
 
@@ -326,9 +330,10 @@ const INKLING2_INFERENCE_SAMPLING = deepFreeze({
   generalPresencePenalty: 0.0,
 });
 
-function gemmaSummaryModel(id, label, description, memoryGuidance, { tier = 'balanced', runtimeCatalog = 'gemma', makerUrl } = {}) {
+function gemmaSummaryModel(id, label, description, memoryGuidance, { tier = 'balanced', runtimeCatalog = 'gemma', makerUrl, languageNotes } = {}) {
   return {
     id, label, description, memoryGuidance,
+    ...(languageNotes ? { languageNotes } : {}),
     languageSupport: 'many',
     makerUrl,
     tier,

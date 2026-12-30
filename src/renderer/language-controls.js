@@ -62,6 +62,8 @@ function saveRecordingLanguages(next) {
 
 function syncLanguageSettings() {
   const settings = normalizeSettingsPreferences(loadSettings());
+  // A card says more about a model that is good for one of your languages.
+  if (typeof summaryLibrary === 'function' && summaryLibrary()) renderSummaryModelLibrary(summaryLibrary());
   const output = document.getElementById('settings-summary-language');
   if (output) fillSummaryLanguages(output, settings, null, null, settings.summaryLanguage);
   const summary = document.getElementById('settings-picked-languages');
@@ -272,7 +274,9 @@ function renderSetupModelChoice(s) {
   const isRecommended = suggestion.modelId ? suggestion.modelId === item?.modelId : item?.recommended;
   document.getElementById('onboarding-summary-recommended').hidden = !isRecommended;
   document.getElementById('onboarding-summary-model-facts').textContent = facts;
-  document.getElementById('onboarding-model-language-note').textContent = note?.text || '';
+  // The same reason as on the card in Settings.
+  const card = window.aiAddonUiHelpers.describeSummaryModelCard(model, settings.recordingLanguages);
+  document.getElementById('onboarding-model-language-note').textContent = [card.reason, ...card.noteDetails, note?.text].filter(Boolean).join(' ');
   syncWizardDownloadFacts(document.getElementById('onboarding-summary-action-row'), 'onboarding-summary-setup-btn', {
     key: 'onboarding-summary', name: item?.modelName || 'Summaries & Chat', facts: s.downloadFacts, offered: Boolean(s.showSetupButton),
   });

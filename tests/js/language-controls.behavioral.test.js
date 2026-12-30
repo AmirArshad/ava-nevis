@@ -377,3 +377,22 @@ test('a speaker sample has no quotation marks and follows the direction of its o
   const sample = row.querySelector('.speaker-excerpt');
   assert.deepEqual([sample.textContent, sample.getAttribute('dir')], ['امروز تصمیم می‌گیریم', 'auto']);
 });
+
+test('the set-up gives the reason of the card for your languages', () => {
+  const { page, byId } = loadRendererPage();
+  page.Option = function Option(text, value) {
+    return Object.assign(page.document.createElement('option'), { textContent: text, value });
+  };
+  const model = { modelId: 'G', modelName: 'G', description: 'General.', languageNotes: [{ language: 'fa', text: 'Good for Persian.', details: 'Tested with a smaller model.', source: 'A test.' }] };
+  page.summaryLibrary = () => ({ defaultModelId: null, models: [model] });
+  const field = page.document.createElement('div');
+  field.append(byId('onboarding-summary-model-picker'));
+  const note = () => {
+    page.renderSetupModelChoice({ modelOptions: [{ modelId: 'G', modelName: 'G', disabled: false }], selectedModelId: 'G', showModelPicker: true, showSetupButton: true, isBusy: false });
+    return byId('onboarding-model-language-note').textContent;
+  };
+  page.saveSettings({ recordingLanguages: ['fa'] });
+  assert.equal(note(), 'Good for Persian. Tested with a smaller model.');
+  page.saveSettings({ recordingLanguages: ['en'] });
+  assert.equal(note(), 'General.');
+});

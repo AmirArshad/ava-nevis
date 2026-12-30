@@ -293,7 +293,7 @@
      "modelId": "qwen3.5-9b-q4-k-m",
      "modelName": "Qwen3.5 9B",
      "tier": "balanced",
-     "description": "Balanced choice for everyday summaries and questions.",
+     "description": "The standard choice. Knows many languages and fits a graphics card with 8 GB.",
      "languagePolicy": {
       "version": "summary-language-v6",
       "modelId": "qwen3.5-9b-q4-k-m",

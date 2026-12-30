@@ -252,6 +252,22 @@
     return guidance;
   }
 
+  /**
+   * What a card says about a model, in Settings and in the set-up. A note about a language counts only with
+   * its source and when the person chose that language; it then is the reason, and the description moves
+   * into Details with what stands behind the note.
+   */
+  function describeSummaryModelCard(model, recordingLanguages) {
+    const chosen = new Set(recordingLanguages || []);
+    const notes = (model?.languageNotes || []).filter((note) => note?.text && note.source && chosen.has(note.language));
+    const description = model?.description || '';
+    return {
+      reason: notes.map((note) => note.text).join(' ') || description,
+      description: notes.length ? description : '',
+      noteDetails: notes.map((note) => note.details).filter(Boolean),
+    };
+  }
+
   // A retired model stays with people who have it. Its card names the
   // replacement as text only: whether that model fits is the card's own check.
   function getRetiredSummaryModelNotice(model) {
@@ -282,6 +298,7 @@
 
   return {
     buildAiAddonGpuGuidance,
+    describeSummaryModelCard,
     formatEtaDuration,
     formatTransferSpeed,
     formatTransferStats,

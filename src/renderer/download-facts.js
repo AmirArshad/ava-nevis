@@ -188,7 +188,7 @@ function syncSummaryDownloadFacts(row, actions, model, { after, downloading }) {
   if (!button || downloading) return [];
   const facts = model.downloadFacts || null;
   const rowChildren = Array.from(row.children);
-  syncDownloadFacts(row, {
+  const block = syncDownloadFacts(row, {
     key: `summary-${model.modelId}`,
     name: model.modelName,
     facts,
@@ -196,7 +196,8 @@ function syncSummaryDownloadFacts(row, actions, model, { after, downloading }) {
     before: rowChildren[rowChildren.indexOf(after) + 1],
     disclosure: false,
   });
-  return buildDownloadDetailNodes(facts, { name: model.modelName });
+  // On a card the host and the license stand only inside Details, so these lines move there.
+  return [...block.querySelectorAll('.download-facts-source'), ...block.querySelectorAll('.download-facts-rules'), ...buildDownloadDetailNodes(facts, { name: model.modelName })];
 }
 
 /** The block of a wizard step: before `before`, which stands in the same box, and tied to the step's button. */

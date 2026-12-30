@@ -198,18 +198,19 @@ function formatSummaryModelStateBadge(model, { activeModel, progress, removalInc
   if (installed) {
     // The Store edition runs the runtime inside the app and offers no Repair for it.
     if (model.status === 'ready' && summaryModelNeedsRepair(model) && !isStoreSummaryModel(model)) return { text: 'Needs repair', tone: 'warning' };
-    if (model.status === 'ready') return { text: 'Ready', tone: 'ready' };
+    // Installed says where the model is, not that it runs.
+    if (model.status === 'ready') return { text: 'Installed', tone: 'installed' };
     if (model.status === 'error') return { text: 'Needs attention', tone: 'error' };
     if (model.status === 'validating') return { text: 'Checking setup', tone: 'working' };
     if (model.status === 'downloading') return { text: 'Downloading', tone: 'working' };
     if (model.status === 'unsupported') return { text: 'Unavailable', tone: 'muted' };
-    return { text: 'Installed', tone: '' };
+    return { text: 'Installed', tone: 'installed' };
   }
   if (model.status === 'error') return { text: 'Download failed', tone: 'error' };
   const fitStatus = model.fit?.status;
   const fitTone = {
-    fits: 'ready',
-    likely_fits: 'ready',
+    fits: '',
+    likely_fits: '',
     tight: 'warning',
     needs_more_memory: 'error',
     runtime_needed: 'error',
@@ -298,18 +299,11 @@ function updateSummaryModelLibraryProgressInPlace(library) {
     const installed = summaryModelHasFiles(model);
     const removalIncomplete = Boolean(model.removalPending || /removal is incomplete/i.test(model.error || ''));
     const activeModel = Boolean(progress.active && progress.modelId === model.modelId);
-    const isDefault = model.modelId === library.defaultModelId;
-    const isLoadedInMemory = chatState.modelState.modelId === model.modelId && chatState.modelState.status === 'loaded';
     const stateBadgeInfo = typeof formatSummaryModelStateBadge === 'function'
       ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
       : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
     const stateBadge = card.querySelector('.summary-library-state-badge');
-    if (stateBadge) {
-      const suppressReady = !activeModel && installed && !removalIncomplete && stateBadgeInfo.text === 'Ready' && (isDefault || isLoadedInMemory);
-      stateBadge.hidden = suppressReady;
-      stateBadge.textContent = stateBadgeInfo.text;
-      stateBadge.className = `summary-library-badge summary-library-state-badge${stateBadgeInfo.tone ? ` is-${stateBadgeInfo.tone}` : ''}`;
-    }
+    if (stateBadge) paintSummaryStateBadge(stateBadge, stateBadgeInfo);
     const actions = card.querySelector('.ai-addon-actions');
     let progressBox = card.querySelector('.summary-library-card-progress');
     if (activeModel) {
@@ -642,8 +636,33 @@ function formatCompactMemoryBytes(bytes) {
   return window.formatters.formatMemoryBytes(bytes).replace(/\.0(?=\s[A-Z]+$)/, '');
 }
 
+/** The drive of the "Installed" mark. The word beside it says the same, so it is hidden from a screen reader. */
+function createDriveIcon() {
+  if (typeof document.createElementNS !== 'function') return null;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  const drive = document.createElementNS(ns, 'path');
+  drive.setAttribute('d', 'M2 14 5 5h14l3 9M4 13h16a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM17 16h1');
+  svg.appendChild(drive);
+  return svg;
+}
+
+function paintSummaryStateBadge(badge, { text, tone }) {
+  badge.className = `summary-library-badge summary-library-state-badge${tone ? ` is-${tone}` : ''}`;
+  badge.textContent = text;
+  const icon = tone === 'installed' ? createDriveIcon() : null;
+  if (icon) badge.prepend(icon);
+}
+
 /** The name, the tier and the badges of a card. */
-function createSummaryModelHeader(model, { installed, isRestricted, isDefault, isLoadedInMemory, activeModel, removalIncomplete, stateBadgeInfo, retiredNotice }) {
+function createSummaryModelHeader(model, { isRestricted, isDefault, isLoadedInMemory, stateBadgeInfo, retiredNotice }) {
   const tierOrder = ['compact', 'balanced', 'high-capability'];
   const tierLabels = {
     compact: 'Compact',
@@ -677,7 +696,7 @@ function createSummaryModelHeader(model, { installed, isRestricted, isDefault, i
   }
   if (isLoadedInMemory) {
     const loadedBadge = document.createElement('span');
-    loadedBadge.className = 'summary-library-badge is-ready';
+    loadedBadge.className = 'summary-library-badge';
     loadedBadge.textContent = 'In memory';
     badges.appendChild(loadedBadge);
   }
@@ -687,12 +706,9 @@ function createSummaryModelHeader(model, { installed, isRestricted, isDefault, i
     retiredBadge.textContent = retiredNotice.badge;
     badges.appendChild(retiredBadge);
   }
-  const suppressReady = !activeModel && installed && !removalIncomplete && stateBadgeInfo.text === 'Ready' && (isDefault || isLoadedInMemory);
   if (!isRestricted) {
     const stateBadge = document.createElement('span');
-    stateBadge.className = `summary-library-badge summary-library-state-badge${stateBadgeInfo.tone ? ` is-${stateBadgeInfo.tone}` : ''}`;
-    stateBadge.textContent = stateBadgeInfo.text;
-    stateBadge.hidden = suppressReady;
+    paintSummaryStateBadge(stateBadge, stateBadgeInfo);
     badges.appendChild(stateBadge);
   }
   if (badges.children.length > 0) {
@@ -1100,10 +1116,11 @@ function createSummaryModelActions(model, {
   return actions;
 }
 
-function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, downloadDetails, disclosureState }) {
+function appendSummaryModelDetails(card, model, { isRestricted, cardFacts, capabilitiesText, deviceDetailsEl, downloadDetails, disclosureState }) {
   // The line of a model that needs more memory has no room for the language label.
-  const descParts = [model.description, isRestricted && capabilitiesText].filter(Boolean);
-  const hasDetailsContent = Boolean(descParts.length || deviceDetailsEl || downloadDetails.length);
+  const descParts = [cardFacts.description, ...cardFacts.noteDetails, isRestricted && capabilitiesText].filter(Boolean);
+  const hasMakerLink = Boolean(capabilitiesText && model.makerUrl);
+  const hasDetailsContent = Boolean(descParts.length || hasMakerLink || deviceDetailsEl || downloadDetails.length);
   if (hasDetailsContent && (!isRestricted || deviceDetailsEl)) {
     const details = document.createElement('details');
     details.className = 'summary-library-details';
@@ -1123,13 +1140,13 @@ function appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText
     details.appendChild(summary);
     const detailsBody = document.createElement('div');
     detailsBody.className = 'summary-library-details-body';
-    if (descParts.length) {
+    for (const part of descParts) {
       const descP = document.createElement('p');
       descP.className = 'setting-description summary-library-model-desc';
-      descP.textContent = descParts.join(' · ');
+      descP.textContent = part;
       detailsBody.appendChild(descP);
     }
-    if (capabilitiesText && model.makerUrl) {
+    if (hasMakerLink) {
       const source = document.createElement('p');
       source.className = 'setting-description';
       source.textContent = 'Language info is from the model’s maker. ';
@@ -1178,8 +1195,17 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
 
   const retiredNotice = getRetiredSummaryModelNotice(model);
   mainWrap.appendChild(createSummaryModelHeader(model, {
-    installed, isRestricted, isDefault, isLoadedInMemory, activeModel, removalIncomplete, stateBadgeInfo, retiredNotice,
+    isRestricted, isDefault, isLoadedInMemory, stateBadgeInfo, retiredNotice,
   }));
+
+  const chosen = typeof loadSettings === 'function' ? loadSettings().recordingLanguages : [];
+  const cardFacts = window.aiAddonUiHelpers.describeSummaryModelCard(model, chosen);
+  if (cardFacts.reason) {
+    const reason = document.createElement('p');
+    reason.className = 'setting-description summary-library-model-reason';
+    reason.textContent = cardFacts.reason;
+    mainWrap.appendChild(reason);
+  }
 
   const capabilitiesText = window.summaryLanguageHelpers.describeSummaryModelLanguages(model)?.text;
   const storageLine = createSummaryModelStorageLine(model, { installed, isRestricted, removalIncomplete, capabilitiesText });
@@ -1221,7 +1247,7 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
     card.appendChild(actions);
   }
 
-  appendSummaryModelDetails(card, model, { isRestricted, capabilitiesText, deviceDetailsEl, downloadDetails, disclosureState });
+  appendSummaryModelDetails(card, model, { isRestricted, cardFacts, capabilitiesText, deviceDetailsEl, downloadDetails, disclosureState });
 
   parentEl.appendChild(card);
 }

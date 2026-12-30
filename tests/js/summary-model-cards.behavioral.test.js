@@ -60,57 +60,57 @@ test('each model state shows its badges, texts and buttons', () => {
   const policy = { languages: ['en'], names: { en: 'English' } };
   const table = [
     ['the default model', { ...INSTALLED, tier: 'compact', languageSupport: 'english', languagePolicy: policy, fit: { status: 'fits', workingMemoryBytes: 8 * GB, memoryType: 'graphics memory' } }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'],
+      { card: 'is-default', badges: ['Main|is-default', 'Installed|is-installed'],
         texts: ['storage: 4.29 GB on disk · 8 GB graphics memory recommended · Best in English'],
         buttons: ['Check setup|secondary', 'Remove model|danger remove-btn'] }],
     ['another model, in memory', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'loaded', modelId: 'z' } },
-      { card: '', badges: ['In memory|is-ready', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk'],
+      { card: '', badges: ['In memory|', 'Installed|is-installed'], texts: ['storage: 4.29 GB on disk'],
         buttons: ['Use as main model|secondary', 'Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
     ['another model, not in memory', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'idle', modelId: 'z' } },
-      { card: '', badges: ['Ready|is-ready'], texts: ['storage: 4.29 GB on disk'],
+      { card: '', badges: ['Installed|is-installed'], texts: ['storage: 4.29 GB on disk'],
         buttons: ['Use as main model|secondary', 'Check setup|secondary', 'Remove model|danger remove-btn'] }],
     ['a model that could not be freed', INSTALLED, { chat: { status: 'release_error', modelId: 'a' } },
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk'],
+      { card: 'is-default', badges: ['Main|is-default', 'Installed|is-installed'], texts: ['storage: 4.29 GB on disk'],
         buttons: ['Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
     ['another model that could not be freed', { ...INSTALLED, modelId: 'z' }, { chat: { status: 'release_error', modelId: 'z' } },
-      { card: '', badges: ['Ready|is-ready'], texts: ['storage: 4.29 GB on disk'],
+      { card: '', badges: ['Installed|is-installed'], texts: ['storage: 4.29 GB on disk'],
         buttons: ['Use as main model|secondary', 'Check setup|secondary', 'Free memory|secondary', 'Remove model|danger remove-btn'] }],
     ['an incomplete removal', { ...INSTALLED, removalPending: true, residualBytes: GB, error: 'Removal is incomplete.', retired: true, languageSupport: 'english', languagePolicy: policy }, {},
       { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Removal incomplete|is-error'],
         texts: ['storage: 1.07 GB left after removal'], buttons: ['Retry removal|danger remove-btn'] }],
     ['a failed setup of an installed model', { ...INSTALLED, setupComplete: false, status: 'error', error: 'Broken.', downloadFacts: factsOf(4e9, { upperBound: true }) }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.29 GB on disk', 'download-facts-total: Download up to 4 GB (4,000,000,000 bytes)', 'download-facts-source: huggingface.co · Apache 2.0', 'error: Alpha does not work at the moment. Try again. If it still fails, restart AvaNevis.', 'download-facts-part: Model: 4,000,000,000 bytes, 1 file', `download-facts-line: From AvaNevis's copy · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`, `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`, 'download-facts-line: License: Apache 2.0'],
+      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.29 GB on disk', 'download-facts-total: Download up to 4 GB (4,000,000,000 bytes)', 'error: Alpha does not work at the moment. Try again. If it still fails, restart AvaNevis.', 'download-facts-source: huggingface.co · Apache 2.0', 'download-facts-part: Model: 4,000,000,000 bytes, 1 file', `download-facts-line: From AvaNevis's copy · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`, `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`, 'download-facts-line: License: Apache 2.0'],
         buttons: ['Details|secondary error-details-toggle', 'Copy|secondary error-details-copy', 'Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['an old runtime that cannot be repaired here', { ...INSTALLED, runtimeOutdated: true, repairAvailable: false, repairMessage: REPAIR_IT, repairBlockedReason: 'Old driver.' }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them. Repair unavailable: Old driver.'],
+      { card: 'is-default', badges: ['Main|is-default', 'Installed|is-installed'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them. Repair unavailable: Old driver.'],
         buttons: ['Check setup|secondary', 'Repair|secondary|off', 'Remove model|danger remove-btn'] }],
     ['an old runtime whose repair needs the memory of the loaded model', { ...INSTALLED, runtimeOutdated: true, repairMessage: REPAIR_IT, repairFit: { ...LOADED_ONLY, reason: 'Busy.' } }, { chat: LOADED },
       { card: 'is-default', badges: ['Main|is-default', 'Needs repair|is-warning'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them.'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['an old runtime in the Store edition', { ...INSTALLED, runtimeBundled: true, runtimeOutdated: true, repairMessage: REPAIR_IT }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk'],
+      { card: 'is-default', badges: ['Main|is-default', 'Installed|is-installed'], texts: ['storage: 4.29 GB on disk'],
         buttons: ['Check setup|secondary', 'Remove model|danger remove-btn'] }],
     ['a retired model with an old runtime', { ...INSTALLED, retired: true, replacedByModelName: 'Beta', modelWeightsValid: true, runtimeOutdated: true, repairMessage: REPAIR_IT }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'replacement: Suggested replacement: Beta'],
+      { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Installed|is-installed'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'replacement: Suggested replacement: Beta'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['a retired model without files', { ...AVAILABLE, retired: true }, {},
-      { card: 'is-available-row', badges: ['No longer recommended|', 'Fits|is-ready'], texts: ['storage: '], buttons: ['Remove model|danger remove-btn'] }],
+      { card: 'is-available-row', badges: ['No longer recommended|', 'Fits|'], texts: ['storage: '], buttons: ['Remove model|danger remove-btn'] }],
     ['a download of unknown size', { ...AVAILABLE, downloadBytes: null, downloadFacts: null, estimatedInstalledBytes: 6 * GB }, {},
-      { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: 6.44 GB installed', 'download-facts-total: Download size unavailable'], buttons: ['Download|primary'] }],
+      { card: 'is-available-row', badges: ['Fits|'], texts: ['storage: 6.44 GB installed', 'download-facts-total: Download size unavailable'], buttons: ['Download|primary'] }],
     ['a failed download', { ...AVAILABLE, status: 'error', error: 'No network.', estimatedInstalledBytes: 5e9 }, {},
-      { card: '', badges: ['Download failed|is-error'], texts: ['storage: ', ...SIZE, 'error: Beta was not set up. Try again. If it still fails, restart AvaNevis.', ...DETAILS], buttons: ['Details|secondary error-details-toggle', 'Copy|secondary error-details-copy', 'Retry download|primary'] }],
+      { card: '', badges: ['Download failed|is-error'], texts: ['storage: ', SIZE[0], 'error: Beta was not set up. Try again. If it still fails, restart AvaNevis.', SIZE[1], ...DETAILS], buttons: ['Details|secondary error-details-toggle', 'Copy|secondary error-details-copy', 'Retry download|primary'] }],
     ['a fit that is not known', { ...AVAILABLE, fit: { status: 'unknown', reason: 'Not checked.' } }, {},
-      { card: 'is-available-row', badges: ['Couldn’t check memory|'], texts: ['storage: ', ...SIZE, 'fit: Not checked.', ...DETAILS], buttons: ['Download|primary'] }],
+      { card: 'is-available-row', badges: ['Couldn’t check memory|'], texts: ['storage: ', SIZE[0], 'fit: Not checked.', SIZE[1], ...DETAILS], buttons: ['Download|primary'] }],
     ['a model blocked only by the loaded one', { ...AVAILABLE, fit: { ...LOADED_ONLY, reason: 'Memory in use.' } }, { chat: LOADED },
-      { card: 'is-available-row', badges: ['Needs more memory|is-error'], texts: ['storage: ', ...SIZE, 'fit: Memory in use. Your device: 8.0 GB memory (2.0 GB free).', ...DETAILS], buttons: ['Download|primary'] }],
+      { card: 'is-available-row', badges: ['Needs more memory|is-error'], texts: ['storage: ', SIZE[0], 'fit: Memory in use. Your device: 8.0 GB memory (2.0 GB free).', SIZE[1], ...DETAILS], buttons: ['Download|primary'] }],
     ['a disk that is too full', { ...AVAILABLE, peakFreeBytes: 9 * GB }, { library: { availableBytes: 6 * GB } },
-      { card: 'is-available-row', badges: ['Fits|is-ready'],
-        texts: ['storage: ', ...SIZE, 'error: Free 3.23 GB to download this model. Remove an installed model above to make room.', ...DETAILS], buttons: ['Download|secondary|off'] }],
+      { card: 'is-available-row', badges: ['Fits|'],
+        texts: ['storage: ', SIZE[0], 'error: Free 3.23 GB to download this model. Remove an installed model above to make room.', SIZE[1], ...DETAILS], buttons: ['Download|secondary|off'] }],
     ['a disk shortfall just above a step rounds up', { ...AVAILABLE, peakFreeBytes: GB + 1 }, { library: { availableBytes: 0 } },
-      { card: 'is-available-row', badges: ['Fits|is-ready'],
-        texts: ['storage: ', ...SIZE, `error: Free ${require('../../src/renderer/formatters').formatBytesRoundedUp(GB + 1)} to download this model. Remove an installed model above to make room.`, ...DETAILS], buttons: ['Download|secondary|off'] }],
+      { card: 'is-available-row', badges: ['Fits|'],
+        texts: ['storage: ', SIZE[0], `error: Free ${require('../../src/renderer/formatters').formatBytesRoundedUp(GB + 1)} to download this model. Remove an installed model above to make room.`, SIZE[1], ...DETAILS], buttons: ['Download|secondary|off'] }],
     ['a disk that the main process calls too full', { ...AVAILABLE, storageFit: { blocked: true, reason: 'Disk full.' } }, {},
-      { card: 'is-available-row', badges: ['Fits|is-ready'], texts: ['storage: ', ...SIZE, 'error: Disk full.', ...DETAILS], buttons: ['Download|secondary|off'] }],
+      { card: 'is-available-row', badges: ['Fits|'], texts: ['storage: ', SIZE[0], 'error: Disk full.', SIZE[1], ...DETAILS], buttons: ['Download|secondary|off'] }],
     ['a model that needs more memory', LARGE, {},
       { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5 GB download · Needs 16 GB memory · This device has 8 GB'], buttons: [] }],
     ['the same on a Mac, with fewer facts', { ...LARGE, downloadBytes: null, downloadFacts: null, fit: { status: 'needs_more_memory', blocked: true, minimumRuntimeBytes: 12 * GB, totalMemoryBytes: 8 * GB, memoryType: 'unified memory' } }, {},
@@ -154,10 +154,12 @@ test('the last device check is shown in the details of the card', () => {
 });
 
 test('the details stay open over a render and list what the model is', () => {
-  const { render, card, root } = open({ models: [{ ...INSTALLED, description: 'Quick.' }, { ...LARGE, description: 'Big.' }] });
+  const known = { languageSupport: 'many', languagePolicy: { languages: ['en'], names: { en: 'English' } }, makerUrl: 'https://huggingface.co/a/b' };
+  const { render, card, root } = open({ models: [{ ...INSTALLED, ...known, description: 'Quick.' }, { ...LARGE, description: 'Big.' }] });
   const details = () => card('a').querySelector('details');
   assert.deepEqual([details().open, details().querySelector('summary').textContent, details().querySelectorAll('svg').length], [false, 'Details', 1]);
-  assert.deepEqual(show(card('a')).texts, ['storage: 4.29 GB on disk', 'desc: Quick.']);
+  assert.deepEqual(show(card('a')).texts.slice(0, 2), ['reason: Quick.', 'storage: 4.29 GB on disk · Many languages']);
+  assert.equal(card('c').querySelector('.summary-library-model-reason').textContent, 'Big.');
   assert.equal(card('c').querySelector('details'), null, 'a restricted model has details only after a device check');
   const restricted = () => root.children.at(-1);
   assert.equal(restricted().querySelector('summary').textContent, 'Needs more memory (1)');
@@ -461,4 +463,92 @@ test('after a Repair the card says nothing of the old files, although an older s
   release();
   await setup;
   assert.equal(reads, 2, 'the set-up read the status again');
+});
+
+const NOTE = { language: 'fa', text: 'Good for Persian.', details: 'Tested with a smaller model.', source: 'A test of 2026-12-29' };
+const ownTexts = (root, selector) => root.querySelectorAll(selector).map((node) => node.textContent);
+const speaks = (page, languages) => page.saveSettings({ recordingLanguages: languages });
+
+test('the reason stands above Details; host and licence only inside it', () => {
+  const { card, button } = open({ models: [{ ...AVAILABLE, description: 'Big.' }] });
+  const row = card('b');
+  const details = row.querySelector('details');
+  const reason = row.querySelector('.summary-library-model-reason');
+  assert.equal(reason.textContent, 'Big.');
+  assert.equal(reason.closest('details'), null);
+  const sources = row.querySelectorAll('.download-facts-source');
+  assert.deepEqual(sources.map((node) => node.textContent), ['huggingface.co · Apache 2.0']);
+  assert.ok(sources.every((node) => node.closest('details') === details));
+  assert.equal(row.querySelector('.download-facts-total').closest('details'), null);
+  assert.ok(button('Download', 'b').getAttribute('aria-describedby').includes(sources[0].id));
+});
+
+test('an installed model is marked with the drive icon and the word, not with green', () => {
+  const mark = (card) => card.querySelector('.summary-library-state-badge');
+  const installed = mark(open({ models: [INSTALLED] }).card());
+  assert.equal(installed.textContent, 'Installed');
+  assert.ok(installed.className.includes('is-installed'));
+  assert.equal(installed.hidden, false, 'the main model is marked too');
+  assert.equal(installed.querySelectorAll('svg').length, 1);
+  assert.equal(installed.querySelector('svg').getAttribute('aria-hidden'), 'true');
+  const problems = [
+    [{ ...INSTALLED, status: 'error', setupComplete: false }, 'Needs attention', 'is-error'],
+    [{ ...INSTALLED, runtimeOutdated: true }, 'Needs repair', 'is-warning'],
+  ];
+  for (const [model, text, tone] of problems) {
+    const badge = mark(open({ models: [model] }).card());
+    assert.deepEqual([badge.textContent, badge.className.includes(tone), badge.querySelectorAll('svg').length], [text, true, 0]);
+  }
+  const fits = mark(open({ models: [AVAILABLE] }).card('b'));
+  assert.deepEqual([fits.textContent, fits.className.includes('is-ready')], ['Fits', false]);
+  const memory = open({ models: [INSTALLED], chat: { status: 'loaded', modelId: 'a' } }).card();
+  assert.ok(memory.querySelectorAll('.summary-library-badge').every((badge) => !badge.className.includes('is-ready')));
+});
+
+test('the mark follows a setup that ends, without a new card', () => {
+  const { page, card, set, run } = open({ models: [INSTALLED], progress: { active: true, modelId: 'a', message: 'Checking' } });
+  const badge = () => card().querySelector('.summary-library-state-badge');
+  assert.equal(badge().querySelectorAll('svg').length, 0);
+  run('Object.assign(aiAddonDownloadState.summary, { active: false, modelId: null });');
+  set({ __library: { defaultModelId: 'a', models: [INSTALLED] } });
+  page.updateSummaryModelLibraryProgressInPlace({ defaultModelId: 'a', models: [INSTALLED] });
+  assert.deepEqual([badge().textContent, badge().querySelectorAll('svg').length], ['Installed', 1]);
+});
+
+test('a note about a language shows only when the person chose it and it has a source', () => {
+  const gamma = { ...AVAILABLE, description: 'General.', languageNotes: [NOTE] };
+  const shown = (languages, model = gamma) => {
+    const loaded = open({ models: [model] });
+    speaks(loaded.page, languages);
+    loaded.render();
+    const row = loaded.card('b');
+    return {
+      reason: row.querySelector('.summary-library-model-reason').textContent,
+      details: ownTexts(row.querySelector('details'), '.summary-library-model-desc'),
+    };
+  };
+  assert.deepEqual(shown(['en', 'fa']), { reason: 'Good for Persian.', details: ['General.', 'Tested with a smaller model.'] });
+  assert.deepEqual(shown(['en']), { reason: 'General.', details: [] });
+  assert.deepEqual(shown([]), { reason: 'General.', details: [] });
+  assert.deepEqual(shown(['fa'], { ...gamma, languageNotes: [{ ...NOTE, source: '' }] }), { reason: 'General.', details: [] });
+  assert.deepEqual(shown(['it'], { ...gamma, languageNotes: [{ ...NOTE, language: 'it', text: 'Good for Italian.' }] }).reason, 'Good for Italian.');
+});
+
+test('a change of your languages redraws the cards', () => {
+  const { page, card } = open({ models: [{ ...AVAILABLE, description: 'General.', languageNotes: [NOTE] }] });
+  page.summaryLibrary = () => ({ defaultModelId: null, models: [{ ...AVAILABLE, description: 'General.', languageNotes: [NOTE] }] });
+  speaks(page, ['fa']);
+  page.syncLanguageSettings();
+  assert.equal(card('b').querySelector('.summary-library-model-reason').textContent, 'Good for Persian.');
+});
+
+test('the catalogue has one note by language, with its source, and the status hands it on', () => {
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon/catalog/model-catalog');
+  const models = [...AI_MODEL_CATALOG.summary.models, ...AI_MODEL_CATALOG.summary.retiredModels];
+  const noted = models.filter((model) => model.languageNotes);
+  assert.deepEqual(noted.map((model) => model.id), ['gemma-4-12b']);
+  const [note] = noted[0].languageNotes;
+  assert.deepEqual([note.language, note.text], ['fa', 'Good for Persian.']);
+  assert.match(note.details, /Gemma 4 E4B/);
+  assert.ok(note.source);
 });

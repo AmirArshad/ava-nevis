@@ -71,6 +71,7 @@ function libraryContext(globals) {
       formatters: require('../../src/renderer/formatters'),
       errorMessageHelpers: require('../../src/renderer/error-message-helpers'),
       aiAddonErrorHelpers: require('../../src/renderer/ai-addon-error-helpers'),
+      aiAddonUiHelpers: require('../../src/renderer/ai-addon-ui-helpers'),
     },
   });
 }
@@ -1995,10 +1996,9 @@ test('compact library groups Installed (default first), In progress, Needs atten
   const installedIds = installedSection.children.filter((c) => c.dataset?.modelId).map((c) => c.dataset.modelId);
   assert.deepEqual(installedIds, ['m-inst-default', 'm-inst-other']);
 
-  // Redundant Ready badge is suppressed when Default or In memory is shown.
+  // Every installed model says so, the main one too.
   const stateBadges = elements.filter((el) => String(el.className || '').includes('summary-library-state-badge'));
-  const defaultReady = stateBadges.find((b) => b.textContent === 'Ready');
-  assert.equal(defaultReady.hidden, true);
+  assert.equal(stateBadges.filter((b) => b.textContent === 'Installed' && !b.hidden).length, 2);
 
   // Memory-restricted disclosure starts collapsed, uses real platform data, and omits Download button.
   const restrictedDetails = container.children.find((child) => child.dataset?.section === 'restricted');

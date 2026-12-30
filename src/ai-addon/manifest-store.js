@@ -1097,6 +1097,7 @@ async function buildSummaryLibraryRow({
     languagePolicy: getSummaryLanguagePolicy(model.id, platform, arch),
     languageSupport: model.languageSupport,
     makerUrl: model.makerUrl,
+    ...(model.languageNotes ? { languageNotes: model.languageNotes } : {}),
     installed: Boolean(cache.installed || bytes || entry.removalPending),
     removalPending: Boolean(entry.removalPending),
     residualBytes: entry.removalPending ? reclaimableBytes : 0,
