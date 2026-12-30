@@ -71,7 +71,8 @@ own `.dist-info` folder or in the package itself.
 | sounddevice (macOS) | MIT | Contains the PortAudio library (MIT, Copyright (c) 1999-2006 Ross Bencina and Phil Burk): [legal/portaudio-LICENSE.txt](legal/portaudio-LICENSE.txt) |
 | pyaudiowpatch (Windows) | Apache-2.0 | Copyright (c) 2022 S0D3S. Contains PortAudio: [legal/portaudio-LICENSE.txt](legal/portaudio-LICENSE.txt) |
 | cffi (macOS and Linux) | MIT-0 | |
-| click, cloudpickle, colorama, fsspec, httpcore2, httpx2, idna, joblib, lazy-loader, pooch, protobuf, pycparser, soundcard, threadpoolctl | BSD-3-Clause | protobuf: Copyright 2008 Google Inc. |
+| click, cloudpickle, colorama, fsspec, httpcore2, idna, joblib, lazy-loader, pooch, protobuf, pycparser, soundcard, threadpoolctl | BSD-3-Clause | protobuf: Copyright 2008 Google Inc. |
+| httpx2 | BSD-3-Clause AND MIT | The MIT parts are Copyright (c) 2022 Florimond Manca and Copyright (c) 2021 François Voron; their texts are in `httpx2/_sse.py` and `httpx2/websockets/__init__.py` |
 | numpy (`2.5.5`) | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | On Windows and Linux it also contains OpenBLAS (BSD-3-Clause), LAPACK (BSD-3-Clause-Open-MPI) and the GCC runtime library libgfortran (GPL-3.0-or-later WITH GCC-exception-3.1). The texts are in `numpy-2.5.5.dist-info/licenses/` |
 | scipy (`1.18.1`, macOS) | BSD-3-Clause | Also contains the GCC runtime libraries libgfortran and libgcc (GPL-3.0-or-later WITH GCC-exception-3.1) and libquadmath (**LGPL-2.1-or-later**). Source: [legal/soundfile-SOURCE-OFFER.txt](legal/soundfile-SOURCE-OFFER.txt) |
 | scikit-learn (macOS) | BSD-3-Clause | Also contains the LLVM OpenMP runtime `libomp.dylib`; its text is in the package's `COPYING` |

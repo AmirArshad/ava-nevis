@@ -1921,30 +1921,30 @@
     },
     {
       "packageName": "httpcore2",
-      "version": "2.18.2",
-      "fileName": "httpcore2-2.18.2-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/83/18/be7c49a7aa79290e42d8458b6d011d6f10f08f5d2f610fe9a35ed973cf60/httpcore2-2.18.2-py3-none-any.whl",
-      "sizeBytes": 87423,
-      "sha256": "cd1679a427a9ae15145b8c5489d38f1a2e3eaf800c6172ad5047c4eb0fececf9",
+      "version": "2.18.4",
+      "fileName": "httpcore2-2.18.4-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/86/b8/0cc4999437049af13d0e41c74d4ba1e5aa43bae7ae8f3cc0897b9bdd21fa/httpcore2-2.18.4-py3-none-any.whl",
+      "sizeBytes": 88157,
+      "sha256": "e9f94085143ae194800c2bc0278a4be9e313cab3924ee456471f3fd05145cc4e",
       "license": "BSD-3-Clause",
       "extractedFiles": [
         {
-          "path": "httpcore2-2.18.2.dist-info/METADATA",
-          "sizeBytes": 31591,
-          "sha256": "84ab78a063319136702e989938554a34d766bfb1c555103793eacc24d32759f1"
+          "path": "httpcore2-2.18.4.dist-info/METADATA",
+          "sizeBytes": 32767,
+          "sha256": "fecc62c1f6ddddc172f5458be8030b620666ed832dfdd3b270defedc97b0200e"
         },
         {
-          "path": "httpcore2-2.18.2.dist-info/RECORD",
+          "path": "httpcore2-2.18.4.dist-info/RECORD",
           "sizeBytes": 3064,
-          "sha256": "62deae15e7201a9f2362e0e310eb3fddce049c5528ca4b2b8c8704ce9e9bd5c6"
+          "sha256": "2cf3e495fdc3ebe2bedbd370698be12bd38a7696c89add84902569aa27abb231"
         },
         {
-          "path": "httpcore2-2.18.2.dist-info/WHEEL",
+          "path": "httpcore2-2.18.4.dist-info/WHEEL",
           "sizeBytes": 87,
           "sha256": "da266b2640c891e0e1d24f528a428ca85b913feb9aea66f822bd40b04478044c"
         },
         {
-          "path": "httpcore2-2.18.2.dist-info/licenses/LICENSE.md",
+          "path": "httpcore2-2.18.4.dist-info/licenses/LICENSE.md",
           "sizeBytes": 1599,
           "sha256": "c4df125c807b0613501e943a5c92496dd11d2c16604ce396097a8dde396304d9"
         },
@@ -1965,13 +1965,13 @@
         },
         {
           "path": "httpcore2/_async/connection.py",
-          "sizeBytes": 8399,
-          "sha256": "0ebc0ac5b529db7448cc27c2c6b60956c81b7393263f16c2a3d0ebd92bb598c7"
+          "sizeBytes": 8419,
+          "sha256": "2ba294b856099528785363e0976a4c00c9bd41907cee8149b42cb83bbd7c9452"
         },
         {
           "path": "httpcore2/_async/connection_pool.py",
-          "sizeBytes": 19932,
-          "sha256": "8d30d0c30c6a611787fa448fceb5a73c8aafa4f81c156d70cc0e420ccafb8ae0"
+          "sizeBytes": 19997,
+          "sha256": "52ea3d38217372a00fe56165ad168efc44ee5df08aeaa643654e633d5f30f519"
         },
         {
           "path": "httpcore2/_async/http11.py",
@@ -1985,8 +1985,8 @@
         },
         {
           "path": "httpcore2/_async/http_proxy.py",
-          "sizeBytes": 15594,
-          "sha256": "83f1fbfde429f9a24bbe43780f14ab0ccd63c28a36f6c206cc42e36e9b4e6db7"
+          "sizeBytes": 15886,
+          "sha256": "927c2e733dbefe6bd61509ee44a6a9f888af1d8c0bcc44c0fe776d6be600c674"
         },
         {
           "path": "httpcore2/_async/interfaces.py",
@@ -1995,8 +1995,8 @@
         },
         {
           "path": "httpcore2/_async/socks_proxy.py",
-          "sizeBytes": 14438,
-          "sha256": "86dd50b1741fdbdd74b96fa37b50888e69468679564805fb8ad32b87a6d442a1"
+          "sizeBytes": 14738,
+          "sha256": "4a5a6fc336ba334cab5d50baedccc9f6d52514b5132580dc6c14611a6dfee338"
         },
         {
           "path": "httpcore2/_backends/__init__.py",
@@ -2040,8 +2040,8 @@
         },
         {
           "path": "httpcore2/_models.py",
-          "sizeBytes": 17286,
-          "sha256": "31d97a1ad5c3dfbd70220a1e5a48ac6e6fcdb294bafc202c086b554068c5c369"
+          "sizeBytes": 17450,
+          "sha256": "54c3aa664d413133303fe9119df5c21c38c15da0da8361c602aae3c234ec61b0"
         },
         {
           "path": "httpcore2/_ssl.py",
@@ -2055,13 +2055,13 @@
         },
         {
           "path": "httpcore2/_sync/connection.py",
-          "sizeBytes": 8188,
-          "sha256": "b217c5c793085aae85bb9a3c1d8be941cdd5b250ba7fd14dc74ddfa0581e2489"
+          "sizeBytes": 8208,
+          "sha256": "c861074ef2ba1cb6519a4ffac0771ac09b6ae16cff2ca7f0be797edabce3713d"
         },
         {
           "path": "httpcore2/_sync/connection_pool.py",
-          "sizeBytes": 19563,
-          "sha256": "18179ae686afc9a4ba90232561fbbed9ec9dc40ac4315eb2a1efc804abe338ac"
+          "sizeBytes": 19628,
+          "sha256": "da1659b75c3ee368cdc1b1241cf6b18cec6d96b3f57c56d0cd3a531760022647"
         },
         {
           "path": "httpcore2/_sync/http11.py",
@@ -2075,8 +2075,8 @@
         },
         {
           "path": "httpcore2/_sync/http_proxy.py",
-          "sizeBytes": 15351,
-          "sha256": "10e658372c28c3135f1559c036eda1ff36bc16641fe91533633a7140bc96dbcb"
+          "sizeBytes": 15626,
+          "sha256": "0d6faeac22c6169aaac478d40bad434e315f42062ae4ce3dac53604ae416488f"
         },
         {
           "path": "httpcore2/_sync/interfaces.py",
@@ -2085,8 +2085,8 @@
         },
         {
           "path": "httpcore2/_sync/socks_proxy.py",
-          "sizeBytes": 14177,
-          "sha256": "a3ac5b41e66d1207c08913176b01b9dfbfe19fdded4c1bfef6d9eeacb6a9ce1f"
+          "sizeBytes": 14477,
+          "sha256": "bc770204e10b5d9c581d7c82caa8155d4c85593492e3b34bd244d175a2cff66f"
         },
         {
           "path": "httpcore2/_synchronization.py",
@@ -2117,35 +2117,35 @@
     },
     {
       "packageName": "httpx2",
-      "version": "2.18.2",
-      "fileName": "httpx2-2.18.2-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/89/cf/47238c5b6763fb4467dd13e2b5a2c17b95bf96838280421a8f9818655c9b/httpx2-2.18.2-py3-none-any.whl",
-      "sizeBytes": 100319,
-      "sha256": "fd5a5442460e9ee9ca8c20cb8a804353a6405b53ede0deb63eecc530e357acc9",
-      "license": "BSD-3-Clause",
+      "version": "2.18.4",
+      "fileName": "httpx2-2.18.4-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/10/41/186d361f3384ed64a0c7c915e0568ecfbe98e63d6494f62a912b4038f572/httpx2-2.18.4-py3-none-any.whl",
+      "sizeBytes": 100778,
+      "sha256": "4927c24567c854a0dc8b36fdfad0c112145d201b6471da55e033bb12a1a7f689",
+      "license": "BSD-3-Clause AND MIT",
       "extractedFiles": [
         {
-          "path": "httpx2-2.18.2.dist-info/METADATA",
-          "sizeBytes": 11053,
-          "sha256": "a89a21aed1127cb18d1462fe2e0fbb291825df5e6a59ea389b4b34e8518d5eff"
+          "path": "httpx2-2.18.4.dist-info/METADATA",
+          "sizeBytes": 11863,
+          "sha256": "b8ed2b836a9bd1ca8e873d1bd625d16406dd53794a610f58b728eb0a89b41f48"
         },
         {
-          "path": "httpx2-2.18.2.dist-info/RECORD",
+          "path": "httpx2-2.18.4.dist-info/RECORD",
           "sizeBytes": 2904,
-          "sha256": "b8ae962a28b40ad95e9b12d583b2b3d17133f7a925910a3e243eb8f4670a13ac"
+          "sha256": "f98e5447769253473b990e33a006e71f531014d5c487f3d49ad655a95aeb17e6"
         },
         {
-          "path": "httpx2-2.18.2.dist-info/WHEEL",
+          "path": "httpx2-2.18.4.dist-info/WHEEL",
           "sizeBytes": 87,
           "sha256": "da266b2640c891e0e1d24f528a428ca85b913feb9aea66f822bd40b04478044c"
         },
         {
-          "path": "httpx2-2.18.2.dist-info/entry_points.txt",
+          "path": "httpx2-2.18.4.dist-info/entry_points.txt",
           "sizeBytes": 45,
           "sha256": "dee899a2b4509500053681da0f1b8cb2691d8eddeb5139ae073f35b4b5c57506"
         },
         {
-          "path": "httpx2-2.18.2.dist-info/licenses/LICENSE.md",
+          "path": "httpx2-2.18.4.dist-info/licenses/LICENSE.md",
           "sizeBytes": 1589,
           "sha256": "7e7d6dbaf7fe160d39fd6e84fd02c33cab96bcbea34d36998d545bceb4a19c30"
         },
@@ -2176,8 +2176,8 @@
         },
         {
           "path": "httpx2/_client.py",
-          "sizeBytes": 75806,
-          "sha256": "090df22cd51aec86f5a8e66423c21d4f2f7223d9507b0b26ae4f5e7678295e9f"
+          "sizeBytes": 76144,
+          "sha256": "dde2da874288adca07e7947b2157a662fc0feb158c03c3ee43456d64f3f13ca6"
         },
         {
           "path": "httpx2/_config.py",
@@ -2186,8 +2186,8 @@
         },
         {
           "path": "httpx2/_content.py",
-          "sizeBytes": 8490,
-          "sha256": "b0da7d2156a2d758173bfe0fe5491af17aab4ff03c01be71920465283e31798d"
+          "sizeBytes": 8479,
+          "sha256": "924ad14414a9da6d64912035c3706b03ea63e689c278c637583db32757550c8f"
         },
         {
           "path": "httpx2/_cookies.py",
@@ -2196,13 +2196,13 @@
         },
         {
           "path": "httpx2/_decoders.py",
-          "sizeBytes": 16763,
-          "sha256": "623c7e542f5a076df3b4c71282d5b100754a888990235227f2fa6ae67a369b36"
+          "sizeBytes": 17113,
+          "sha256": "40c32754fa9f1b082d6976a3a04689ecd42734cf30902cf6461e651d0b6ab83e"
         },
         {
           "path": "httpx2/_exceptions.py",
-          "sizeBytes": 8869,
-          "sha256": "dd929ef06caae6af1fee8739191426343c990505f980317eaa672280af896791"
+          "sizeBytes": 9323,
+          "sha256": "42375bec3ac3b6c411036aee213f23cc5ef8a450558a8a1668fb8241c639bbd4"
         },
         {
           "path": "httpx2/_main.py",
@@ -2211,8 +2211,8 @@
         },
         {
           "path": "httpx2/_models.py",
-          "sizeBytes": 48312,
-          "sha256": "c78d0d62c55ae3d3e789a4b84e482254d12449342b1ed3b2cdae14fe7b19d89c"
+          "sizeBytes": 48422,
+          "sha256": "5bef9ee7ae22e7584f7bf056a9ae7e788d65bb40962438f6450948411ae9848f"
         },
         {
           "path": "httpx2/_multipart.py",
@@ -2276,8 +2276,8 @@
         },
         {
           "path": "httpx2/_utils.py",
-          "sizeBytes": 10766,
-          "sha256": "c33f8c0c2145af994bf5828a00c7fc5a7b9a87f74d219ea2b48f66d131332995"
+          "sizeBytes": 10589,
+          "sha256": "b2a1b63e790eda4a1e1d3df885087b68f080368ec385327c21e3725b89c6f7c9"
         },
         {
           "path": "httpx2/py.typed",
@@ -34209,5 +34209,5 @@
       ]
     }
   ],
-  "lockDigest": "d83407bc2d9760c1b2bac6d667c535ba247bc80d4480308525db60d657bb17d5"
+  "lockDigest": "e48542f161cec7621457647d5b90f3ac0af89f0d66e08218b2356521666c550a"
 }

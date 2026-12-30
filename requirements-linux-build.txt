@@ -16,8 +16,8 @@ packaging==26.4
 protobuf==7.37.1
 fsspec==2026.9.0
 hf-xet==1.8.2
-httpx2==2.18.2
-httpcore2==2.18.2
+httpx2==2.18.4
+httpcore2==2.18.4
 truststore==0.10.5
 typing-extensions==4.16.0
 anyio==4.16.0
