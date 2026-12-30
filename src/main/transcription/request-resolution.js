@@ -35,6 +35,8 @@ function getChosenLanguage(meeting, request) {
   return request?.language || (meeting.model === 'unknown' ? 'auto' : meeting.language) || '';
 }
 
+const UNREADABLE_REQUEST_MESSAGE = 'Another version of AvaNevis saved how to transcribe this recording. Open the recording in Library to retry.';
+
 /** `refusal` marks a sentence that is written for the person: an import shows it as it is. */
 function createSetupRefusal(message, code) {
   return Object.assign(new Error(message), { code, refusal: true });
@@ -587,10 +589,11 @@ function createRequestResolution(context) {
             return null;
           }
           const resumeReplacement = await inspectReplacementForResume(meeting, { lookupMeetingById });
-          if (resumeReplacement.waitsForUser) {
+          const isUnreadable = meeting.transcriptionRequestUnreadable === true;
+          if (resumeReplacement.waitsForUser || isUnreadable) {
             transcriptionQueueState.waitingForUser.add(meetingId);
             publishTranscriptionQueueState();
-            return { waitsForUser: true, error: resumeReplacement.message };
+            return { waitsForUser: true, error: isUnreadable ? UNREADABLE_REQUEST_MESSAGE : resumeReplacement.message };
           }
 
           // Resume uses a persisted Parakeet, Qwen3-ASR or TinyASR request exactly, and after a failed save

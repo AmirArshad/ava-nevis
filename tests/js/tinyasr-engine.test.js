@@ -199,6 +199,27 @@ test('a request that waited while the app was closed runs as it was saved', { sk
   assert.deepEqual([transcriptionResult.attemptId, transcriptionResult.variant, transcriptionResult.language], [transcriptionRequest.attemptId, 'no-Bokmål, beam 1', 'nb']);
 });
 
+test('a waiting request that this version cannot read stays, waits for the person, and gives way to a Retry', { skip }, async (t) => {
+  for (const newer of [{ schemaVersion: 2 }, { engine: 'later' }, { variant: 'lt; beam 1' }]) {
+    const closed = openApp(t, { enqueueAiComputeAction: () => new Promise(() => {}) });
+    await setupTinyAsr({ ...closed.home, modelId: 'tinyasr-lt-lv', downloader: closed.downloader, runSmokeValidation: async () => {} });
+    const { meeting } = await closed.record(closed.audio, { engine: TINY, language: 'lt' });
+    const library = path.join(closed.recordingsDir, 'meetings.json');
+    const saved = { ...closed.row(meeting.id).transcriptionRequest, ...newer };
+    fs.writeFileSync(library, JSON.stringify([{ ...closed.row(meeting.id), transcriptionRequest: saved }]));
+
+    const app = createTinyAsrApp(closed.home, { spawnTranscriber: spawnFakeTranscriber });
+    const { meetingIds, skipped } = await app.service.resumePendingTranscriptions();
+    assert.deepEqual([meetingIds, skipped.map(({ code, error }) => [code, error])], [[],
+      [['TRANSCRIPTION_WAITS_FOR_USER', 'Another version of AvaNevis saved how to transcribe this recording. Open the recording in Library to retry.']]]);
+    assert.deepEqual(app.service.getTranscriptionQueueStatePayload().waitingForUser, [meeting.id]);
+    assert.deepEqual([app.row(meeting.id).transcriptionRequest, app.row(meeting.id).transcriptionStatus], [saved, 'pending']);
+
+    await app.retry(meeting.id, { engine: TINY, language: 'lt' });
+    assert.deepEqual([app.row(meeting.id).transcriptionStatus, app.row(meeting.id).transcriptionRequest.variant], ['completed', 'lt, beam 1']);
+  }
+});
+
 test('a stored request of a model that this version does not have stays readable and is not run', { skip }, async (t) => {
   const app = openApp(t);
   await app.setUp('tinyasr-fa');

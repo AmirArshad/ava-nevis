@@ -25,9 +25,9 @@ const LANGUAGE_RE = /^[a-z]{2,8}$/;
 const TOKEN_RE = /^[A-Za-z0-9._-]{1,80}$/;
 // Only the form is checked, as in backend/meetings/normalization.py: a transcript of a model or a language that this
 // version does not have stays readable.
-const TINYASR_MODEL_RE = /^tinyasr(?:-[a-z]{2,8})+$/;
+const TINYASR_MODEL_RE = /^tinyasr(?:-[a-z0-9]{1,8})+$/;
 const TINYASR_LANGUAGE_RE = /^(?!auto$)[a-z]{2,8}(?:-[A-Z][a-z]{3})?$/;
-const TINYASR_VARIANT_RE = /^[\p{L}\p{N}_-]{2,40}, beam [0-9]{1,2}$/u;
+const TINYASR_VARIANT_RE = /^[\p{L}\p{N}_-]{2,40}, beam [0-9]{1,2}(?:, [\p{L}\p{N}_ -]{1,40}){0,3}$/u;
 
 const WHISPER_MODEL_SIZES = new Set(['tiny', 'base', 'small', 'medium', 'large', 'large-v3']);
 const PARAKEET_MODEL_IDS = new Set([PARAKEET_MODEL_ID, LEGACY_PARAKEET_MODEL_ID]);
@@ -340,10 +340,12 @@ function publicTranscriptionProvenance(meeting, { stripInlineTranscript = false 
   cleaned.speakerNamesHash = computeSpeakerNamesHash(diarization.speakerNames);
 
   let normalizedRequest = null;
+  delete cleaned.transcriptionRequestUnreadable;
   try {
     normalizedRequest = normalizeTranscriptionRequest(meeting.transcriptionRequest);
   } catch (_err) {
-    normalizedRequest = null;
+    // Not the same as none: another version of the app saved it, and nothing may take its place by itself.
+    cleaned.transcriptionRequestUnreadable = true;
   }
   if (normalizedRequest === null) {
     delete cleaned.transcriptionRequest;

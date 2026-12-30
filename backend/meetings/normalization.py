@@ -244,10 +244,10 @@ QWEN3_ASR_SUPPORTED_LANGUAGES = {
 }
 # Only the form is checked, so a transcript of a model or a language that this version does not have stays readable.
 # What can run is decided in src/main/transcription-engine-resolver.js.
-TINYASR_MODEL_RE = re.compile(r"^tinyasr(?:-[a-z]{2,8})+$")
+TINYASR_MODEL_RE = re.compile(r"^tinyasr(?:-[a-z0-9]{1,8})+$")
 TINYASR_LANGUAGE_RE = re.compile(r"^(?!auto$)[a-z]{2,8}(?:-[A-Z][a-z]{3})?$")
-# The code of the model file, as in "no-Bokmål, beam 1".
-TINYASR_VARIANT_RE = re.compile(r"^[\w-]{2,40}, beam [0-9]{1,2}$")
+# The code of the model file, as in "no-Bokmål, beam 1". Another version may add how it heard the sound.
+TINYASR_VARIANT_RE = re.compile(r"^[\w-]{2,40}, beam [0-9]{1,2}(?:, [\w -]{1,40}){0,3}$")
 REQUEST_ENGINES = {"whisper", "parakeet", "qwen3-asr", "tinyasr"}
 RESULT_ENGINES = {"whisper", "parakeet", "qwen3-asr", "tinyasr", "unknown"}
 RESULT_DEVICES = {"cpu", "cuda", "mps"}
@@ -614,8 +614,11 @@ def public_transcription_provenance(meeting: Dict) -> Dict:
     cleaned["speakerNamesHash"] = speaker_names_hash(diarization.get("speakerNames"))
     try:
         cleaned["transcriptionRequest"] = normalize_transcription_request(meeting.get("transcriptionRequest"))
+        cleaned.pop("transcriptionRequestUnreadable", None)
     except (TranscriptionMetadataError, ValueError, TypeError):
         cleaned["transcriptionRequest"] = None
+        # Not the same as none: another version of the app saved it, and nothing may take its place by itself.
+        cleaned["transcriptionRequestUnreadable"] = True
     try:
         cleaned["transcriptionResult"] = normalize_transcription_result(meeting.get("transcriptionResult"))
     except (TranscriptionMetadataError, ValueError, TypeError):
