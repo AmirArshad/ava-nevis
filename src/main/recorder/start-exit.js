@@ -105,8 +105,8 @@ function createStartExit(context) {
         const endedEarly = Boolean(recovered.endReason);
         const savedTag = getChosenTag(sessionId);
         const message = endedEarly
-          ? 'Desktop audio was lost, so the recording ended early. It was saved to History.'
-          : 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.';
+          ? 'Desktop audio was lost, so the recording ended early. It was saved to Library.'
+          : 'Recorder exited unexpectedly, but the recording file was recovered. Open Library to continue.';
         // Do not mark quitPersistedAudioPaths here — no stop IPC is waiting
         // to consume the flag (that Set is only for quit-cancel ↔ stop races).
         // A stop that comes from now on has no recorder to ask. It gets the result of this, until the next recording starts.
@@ -132,10 +132,10 @@ function createStartExit(context) {
             console.warn('Failed to persist recovered recording after unexpected exit:', persistError.message);
             const code = 'RECORDING_HISTORY_SAVE_FAILED';
             const ending = endedEarly ? 'Desktop audio was lost and the recording ended early.' : 'The recording has ended.';
-            const refusal = `${ending} Its audio is kept, but it could not be added to History.`;
+            const refusal = `${ending} Its audio is kept, but it could not be added to Library.`;
             // The recorder's own reason, when it had one, goes in the log.
             const reason = recovered.success === false && recovered.message ? `${recovered.message} ` : '';
-            failActiveRecording({ code, message: refusal, help: `${reason}AvaNevis looks for it again when History loads.` });
+            failActiveRecording({ code, message: refusal, help: `${reason}AvaNevis looks for it again when Library loads.` });
             return { success: false, code, message: refusal };
           });
         recorderState.endedRecordingSave = save;

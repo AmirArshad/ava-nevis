@@ -122,12 +122,12 @@ test('an ID that is in History belongs to it, and an unknown list claims nothing
 
 test('a restore says when files have new names, and when Chat may not find the recording', () => {
   const reply = { success: true, meetingId: '9', idChanged: true, filesRenamed: false, title: 'Budget review' };
-  assert.equal(helpers.describeRestored({ ...reply, idChanged: false }), '“Budget review” was restored to History.');
+  assert.equal(helpers.describeRestored({ ...reply, idChanged: false }), '“Budget review” was restored to Library.');
   assert.equal(helpers.describeRestored({ ...reply, idChanged: false, filesRenamed: true }),
-    '“Budget review” was restored to History. Its files were renamed because the original names were already in use.');
-  assert.equal(helpers.describeRestored(reply), '“Budget review” was restored to History. Answers in Chat may no longer lead to it.');
+    '“Budget review” was restored to Library. Its files were renamed because the original names were already in use.');
+  assert.equal(helpers.describeRestored(reply), '“Budget review” was restored to Library. Answers in Chat may no longer lead to it.');
   assert.equal(helpers.describeRestored({ ...reply, filesRenamed: true }),
-    '“Budget review” was restored to History. Its files were renamed because the original names were already in use. Answers in Chat may no longer lead to it.');
+    '“Budget review” was restored to Library. Its files were renamed because the original names were already in use. Answers in Chat may no longer lead to it.');
 });
 
 test('a delete says so, or that files are still in use', () => {
@@ -203,7 +203,7 @@ test('after a call that broke off only the list decides what can be said', () =>
   });
   for (const reply of [list([]), { success: false }]) {
     assert.equal(say('restore', one, reply).message,
-      'AvaNevis could not check whether “Title a” was restored. Look for it in History and in Recently Deleted.');
+      'AvaNevis could not check whether “Title a” was restored. Look for it in Library and in Recently Deleted.');
     assert.equal(say('delete', one, reply).message,
       'AvaNevis could not check whether “Title a” was deleted. Check Recently Deleted to see what is still there.');
   }

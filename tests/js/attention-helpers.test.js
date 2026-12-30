@@ -25,7 +25,7 @@ test('nothing to say gives no row', () => {
 
 test('a recording that was cut off has its facts and its own Recover', () => {
   const row = one({ captures: [capture('recoverable', 'a', { approxDurationSeconds: 42 * 60 })] });
-  assert.deepEqual(said(row), ['A recording was cut off before it was saved', 'It may not be in History yet. Recover saves its audio to History.']);
+  assert.deepEqual(said(row), ['A recording was cut off before it was saved', 'It may not be in Library yet. Recover saves its audio to Library.']);
   assert.equal(row.facts.length, 3);
   assert.match(row.facts[0], /^Started .*2026/);
   assert.deepEqual(row.facts.slice(1), ['about 42 min', '648 MB']);
@@ -76,7 +76,7 @@ test('a recording that cannot be read says why where a person can do something a
     assert.deepEqual(said(text(reason)), ['A recording cannot be read right now', 'AvaNevis cannot tell whether its audio can be recovered. Its files are kept.']);
   }
   assert.equal(text('newer-version').text, 'It was made with a newer version of AvaNevis. Update AvaNevis to recover it. Its files are kept.');
-  assert.equal(text('no-access').text, 'AvaNevis may lack permission to open its files, or another program may be using them. Its files are kept. Refresh History to check again.');
+  assert.equal(text('no-access').text, 'AvaNevis may lack permission to open its files, or another program may be using them. Its files are kept. Refresh Library to check again.');
   assert.equal(text('damaged').recover, null);
 });
 
@@ -119,9 +119,9 @@ test('earlier copies are one quiet line, and never the reason to show the block'
 
 test('missing audio says whether the transcript is still there', () => {
   assert.deepEqual(said(one({ missingAudio: [missing('1', true, 'Budget review')] })),
-    ['"Budget review" has no audio file', 'Its transcript is still in History.']);
+    ['"Budget review" has no audio file', 'Its transcript is still in Library.']);
   assert.deepEqual(said(one({ missingAudio: [missing('1', false, null)] })),
-    ['"Recording without a title" has no audio file', 'It is in History with no transcript.']);
+    ['"Recording without a title" has no audio file', 'It is in Library with no transcript.']);
 });
 
 test('a recording that History no longer has is not named, and a new title is used', () => {
@@ -136,17 +136,17 @@ test('files are counted with their size', () => {
   assert.deepEqual([...said(doubt(1)), doubt(1).facts], ['A file that matches no recording',
     'AvaNevis could not tell whether it belongs to a recording, so it keeps it.', ['1 file, 1.4 GB']]);
   const [empty, same] = build({ leftOut: [{ reason: 'empty', count: 2, totalBytes: 0 }, { reason: 'same-name', count: 1, totalBytes: 2048 }] }).rows;
-  assert.deepEqual([...said(empty), empty.facts], ['Empty audio files are not in History', 'They hold no audio. The files are kept.', ['2 files']]);
+  assert.deepEqual([...said(empty), empty.facts], ['Empty audio files are not in Library', 'They hold no audio. The files are kept.', ['2 files']]);
   assert.deepEqual([...said(same), same.facts], ['An audio file has the name of another recording',
-    'This device does not tell upper and lower case apart, so the file is not in History. It is kept. Give it another name, then refresh History.', ['1 file, 2 KB']]);
+    'This device does not tell upper and lower case apart, so the file is not in Library. It is kept. Give it another name, then refresh Library.', ['1 file, 2 KB']]);
   const texts = (reason) => [1, 2].map((count) => said(one({ leftOut: [{ reason, count, totalBytes: 1 }] })));
   assert.deepEqual(texts('unreadable-name'), [
-    ['An audio file is not in History', 'The name of this file has letters AvaNevis cannot read. Rename it to use it.'],
-    ['Audio files are not in History', 'The names of these files have letters AvaNevis cannot read. Rename them to use them.'],
+    ['An audio file is not in Library', 'The name of this file has letters AvaNevis cannot read. Rename it to use it.'],
+    ['Audio files are not in Library', 'The names of these files have letters AvaNevis cannot read. Rename them to use them.'],
   ]);
   assert.deepEqual(texts('long-name'), [
-    ['An audio file is not in History', 'The name of this file is too long. Rename it to use it.'],
-    ['Audio files are not in History', 'The names of these files are too long. Rename them to use them.'],
+    ['An audio file is not in Library', 'The name of this file is too long. Rename it to use it.'],
+    ['Audio files are not in Library', 'The names of these files are too long. Rename them to use them.'],
   ]);
 });
 
@@ -172,7 +172,7 @@ test('from three on a kind is one row with its count, that holds the others', ()
   assert.deepEqual(build({ missingAudio: list(2) }).rows.map((row) => row.kind), ['missing-audio', 'missing-audio']);
   const { rows, count } = build({ missingAudio: list(14) });
   assert.deepEqual([count, rows.length, rows[0].title, rows[0].items.length, rows[0].items[0].text],
-    [14, 1, '14 recordings have no audio file', 14, 'Its transcript is still in History.']);
+    [14, 1, '14 recordings have no audio file', 14, 'Its transcript is still in Library.']);
   const title = (kind) => build({ captures: ['a', 'b', 'c'].map((name) => capture(kind, name)) }).rows[0].title;
   assert.equal(title('recoverable'), '3 recordings were cut off before they were saved');
   assert.equal(title('unreadable'), '3 recordings cannot be read right now');
@@ -196,7 +196,7 @@ test('a recording without its end says what is missing and what is there, and sa
   const failure = { code: 'END_MISSING', message: 'x' };
   const row = one({ captures: [capture('recoverable', 'a', { missingEnd, failure })] });
   assert.deepEqual(said(row), ['The end of an interrupted recording is missing',
-    'The last 12 seconds of this recording are missing. 1 hour 1 minute 1 second of audio can be saved to History, with silence for the missing part. Its files are kept until the recording is saved.']);
+    'The last 12 seconds of this recording are missing. 1 hour 1 minute 1 second of audio can be saved to Library, with silence for the missing part. Its files are kept until the recording is saved.']);
   assert.deepEqual([row.recover.label, row.recover.captureName, row.recover.acceptMissingEnd, row.failure], ['Save what is there', 'a.capture', 'mic:1', null]);
   assert.match(row.recover.name, /^Save what is there of the recording started/);
   const changed = one({ captures: [capture('recoverable', 'a', { missingEnd, failure: { code: 'END_MISSING_CHANGED', message: 'x' } })] });

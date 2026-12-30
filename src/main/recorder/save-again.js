@@ -90,7 +90,7 @@ function createSaveAgain({
       // A recording that History lists already is there without the scan.
       return added || candidate.meetingId
         ? { success: true, recovered: 1, failed: 0, audioPath: outcome.recovered.audioPath }
-        : { success: false, code: 'SCAN_IMPORT_FAILED', message: 'Recovered audio still needs to be added to History.' };
+        : { success: false, code: 'SCAN_IMPORT_FAILED', message: 'Recovered audio still needs to be added to Library.' };
     } finally {
       recordingsMaintenanceGate.release(owner);
       recorderState.recoveryProcess = null;

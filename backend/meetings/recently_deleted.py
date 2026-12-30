@@ -867,7 +867,7 @@ def _delete_entry_locked(
     if listed is not None and listed.holds(entry, rec_root, entry_dir):
         return _error_reply(
             "DELETE_FAILED",
-            f"Refusing to permanently delete entry {token}: recording is still listed in History",
+            f"Refusing to permanently delete entry {token}: recording is still listed in Library",
         )
 
     try:

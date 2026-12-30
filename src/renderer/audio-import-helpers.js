@@ -11,8 +11,8 @@
   const IMPORT_GENERAL_FAILURE = 'Couldn’t import this file. Try again.';
 
   const DESCRIPTIONS = {
-    audio: 'AvaNevis saves a copy in History and transcribes it on this device. Your original file stays untouched.',
-    video: 'Only the audio is saved in History and transcribed on this device. Your video stays where it is, unchanged.',
+    audio: 'AvaNevis saves a copy in Library and transcribes it on this device. Your original file stays untouched.',
+    video: 'Only the audio is saved in Library and transcribed on this device. Your video stays where it is, unchanged.',
   };
 
   // The texts of these come from main: they carry numbers.

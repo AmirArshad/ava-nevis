@@ -210,7 +210,7 @@ test('a recording whose transcription has not finished is refused with what to d
   ]) {
     const { handlers, getSpawnedArgs } = createHarness({ meetingFields });
     await assert.rejects(handlers['generate-summary']({ sender: {} }, confirmedOptions), {
-      message: 'The transcription of this recording has not finished. Wait for it to finish, or transcribe the recording in History first.',
+      message: 'The transcription of this recording has not finished. Wait for it to finish, or transcribe the recording in Library first.',
     });
     // Only the read of the recording ran: no summary, and no change of the library.
     assert.equal(getSpawnedArgs().length, 1, JSON.stringify(meetingFields));

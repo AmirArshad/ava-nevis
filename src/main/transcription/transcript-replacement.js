@@ -7,8 +7,8 @@ const TRANSCRIPT_CHANGED = 'TRANSCRIPT_CHANGED_DURING_ATTEMPT';
 
 const TRANSCRIPT_CHANGED_MESSAGE = 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry to try again.';
 const TRANSCRIPT_NOT_READABLE_MESSAGE = 'Couldn’t read the saved transcript, so nothing was started. Close other apps using it and try again.';
-const WAITS_FOR_USER_MESSAGE = 'Replacing the transcript could lose speaker names or text edits. Open the recording in History to retry.';
-const MISSING_WAITS_FOR_USER_MESSAGE = 'The transcript file is missing. Open the recording in History to retry.';
+const WAITS_FOR_USER_MESSAGE = 'Replacing the transcript could lose speaker names or text edits. Open the recording in Library to retry.';
+const MISSING_WAITS_FOR_USER_MESSAGE = 'The transcript file is missing. Open the recording in Library to retry.';
 
 function createTranscriptChangedError() {
   return Object.assign(new Error(TRANSCRIPT_CHANGED_MESSAGE), { code: TRANSCRIPT_CHANGED });

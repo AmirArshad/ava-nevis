@@ -5,7 +5,7 @@ This document tracks the current state of major user-facing features on macOS.
 ## Summary
 
 - Packaged macOS support is implemented for Apple Silicon (`arm64`, macOS 15+).
-- Core recording, transcription, local audio import, History search, grounded Chat, recording tags, speaker naming, subtitle exports, and local AI add-ons work on macOS through the same Electron UI and shared storage architecture used on Windows and Linux.
+- Core recording, transcription, local audio import, Library search, grounded Chat, recording tags, speaker naming, subtitle exports, and local AI add-ons work on macOS through the same Electron UI and shared storage architecture used on Windows and Linux.
 - Remaining risk is hardware and version-matrix validation (e.g., macOS 15 vs newer macOS, permission prompt variants, and signed/notarized updater acceptance), not missing feature code.
 
 ## Compatibility Matrix
@@ -18,9 +18,9 @@ This document tracks the current state of major user-facing features on macOS.
 | Microphone capture | Implemented | Uses `sounddevice` on macOS. |
 | Audio visualizer | Implemented | Recorder emits structured `levels` messages consumed by the renderer. |
 | Stop-and-save workflow | Implemented | Main-process stop flow is guarded against duplicate stop races; durable `{stem}.capture/` spools support interrupted-capture recovery. |
-| Recording history & local import | Implemented | Shared metadata, scan/import, local import of audio (WAV, MP3, Opus, M4A) and video (MP4, MOV, M4V, MKV, WebM, AVI), transcript loading, delete flow, and `.md`/`.txt`/`.srt`/`.vtt`/`.json` exports plus streaming ZIP64 storage export. |
-| Transcript loading | Implemented | History detail panel renders immediately and loads transcript asynchronously. |
-| History search & local Chat | Implemented | Local SQLite FTS5 full-text search (no AI add-ons needed), plus streaming grounded Chat with clickable timestamp citations (`llama-server` with `llama-cli` fallback). |
+| Recording library & local import | Implemented | Shared metadata, scan/import, local import of audio (WAV, MP3, Opus, M4A) and video (MP4, MOV, M4V, MKV, WebM, AVI), transcript loading, delete flow, and `.md`/`.txt`/`.srt`/`.vtt`/`.json` exports plus streaming ZIP64 storage export. |
+| Transcript loading | Implemented | Library detail panel renders immediately and loads transcript asynchronously. |
+| Library search & local Chat | Implemented | Local SQLite FTS5 full-text search (no AI add-ons needed), plus streaming grounded Chat with clickable timestamp citations (`llama-server` with `llama-cli` fallback). |
 | Tags & speaker naming | Implemented | 11 canonical recording tags with dedicated summary templates and non-destructive inline speaker naming with timestamped voice previews. |
 | Optional AI add-ons | Implemented | Speakrs 0.8.1 (CoreML) speaker identification; Summaries & Chat (`llama.cpp` `b13368` Metal with Bonsai 2 9B, Bonsai 2.5 27B, Qwen3.5 9B, Gemma 4 12B/26B-A4B, Qwen4-35B-A3B, and Inkling 2 Mini; models retired in v0.5.3 keep working where they are installed) with single-slot memory release. |
 | Updates | Implemented | `electron-updater` (Squirrel.Mac `.zip` in-app updates) activates on Developer ID signed builds; ad-hoc builds use manual `.dmg` download from GitHub Releases. |

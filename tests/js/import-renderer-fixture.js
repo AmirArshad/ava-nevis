@@ -16,7 +16,7 @@ app.whenReady().then(async () => {
       const settle = () => new Promise(resolve => setTimeout(resolve, 30));
       const element = (id) => document.getElementById(id);
       const dialogReady = () => !element('import-audio-modal').classList.contains('hidden') && !element('import-audio-submit').hidden && !element('import-audio-submit').disabled;
-      const imported = () => element('import-audio-title').textContent === 'Imported into History';
+      const imported = () => element('import-audio-title').textContent === 'Imported into Library';
       const focused = (id) => document.activeElement.id === id;
       activateTab('record');
       const button = document.getElementById('import-audio-button');

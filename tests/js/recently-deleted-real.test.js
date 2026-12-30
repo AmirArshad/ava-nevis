@@ -89,14 +89,14 @@ test('a recording is deleted, listed, restored and deleted for good from the pag
   await remove('20260101_100000');
   assert.deepEqual([inHistory(), page.said().at(-1)], [['20260102_100000'], ['info', 'Moved “First” to Recently Deleted.']]);
   assert.deepEqual(Object.keys(readAll(folder)), ['meeting_20260102_100000.md', 'meeting_20260102_100000.opus']);
-  await until(() => page.historyRow(), 'the row in History');
+  await until(() => page.historyRow(), 'the row in Library');
 
   await page.page.openRecentlyDeleted();
   assert.deepEqual(page.titles(), ['First']);
   assert.match(page.facts()[0], /30 days left/);
 
   await press('Restore', () => page.titles().length === 0 && inHistory().length === 2);
-  assert.deepEqual(page.said().at(-1), ['success', '“First” was restored to History.']);
+  assert.deepEqual(page.said().at(-1), ['success', '“First” was restored to Library.']);
   assert.deepEqual(readAll(folder), before);
 
   await remove('20260101_100000');

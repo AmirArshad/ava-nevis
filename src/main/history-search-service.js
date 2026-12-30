@@ -328,7 +328,7 @@ function createHistorySearchService(deps) {
     activeQueuedOps += 1;
     const run = queueTail.catch(() => {}).then(async () => {
       try {
-        if (lingeringProcesses.size) throw new Error('Previous history operation is still stopping; please retry.');
+        if (lingeringProcesses.size) throw new Error('Previous Library operation is still stopping; please retry.');
         return await action();
       } finally {
         activeQueuedOps = Math.max(0, activeQueuedOps - 1);
@@ -371,7 +371,7 @@ function createHistorySearchService(deps) {
         // The next command syncs, so it has the long limit if this one was repairing the index.
         dirty = true;
         retainProcessUntilExit(python);
-        finish(reject, new Error('History search command timed out.'));
+        finish(reject, new Error('Library search command timed out.'));
       }, args.includes('--no-sync') ? commandTimeoutMs : syncTimeoutMs);
       timeoutHandle.unref?.();
 
@@ -380,7 +380,7 @@ function createHistorySearchService(deps) {
         python.stdin.end(JSON.stringify(payload));
       }
       python.on('close', (code) => {
-        if (timedOut) { finish(reject, new Error('History search command timed out.')); return; }
+        if (timedOut) { finish(reject, new Error('Library search command timed out.')); return; }
         try {
           processOutput.assertStdoutWithinLimit();
         } catch (error) {
@@ -392,17 +392,17 @@ function createHistorySearchService(deps) {
           try {
             finish(resolve, JSON.parse(processOutput.getStdout()));
           } catch (error) {
-            finish(reject, new Error(`Failed to parse history search output: ${error.message}`));
+            finish(reject, new Error(`Failed to parse Library search output: ${error.message}`));
           }
           return;
         }
 
         // search/cli.py prints this prefix only for HistoryIndexBusyError.
         if (/^History index is busy:/m.test(processOutput.getStderr())) {
-          finish(reject, new Error('History index is busy. Try again in a moment.'));
+          finish(reject, new Error('The Library index is busy. Try again in a moment.'));
           return;
         }
-        finish(reject, new Error(`History search failed with exit code ${code}`));
+        finish(reject, new Error(`Library search failed with exit code ${code}`));
       });
 
       python.on('error', (error) => {
@@ -418,7 +418,7 @@ function createHistorySearchService(deps) {
 
   async function ensureSynced({ force = false } = {}) {
     if (isQuitCommitted()) {
-      throw new Error('Cannot sync history index while the app is quitting.');
+      throw new Error('Cannot sync the Library index while the app is quitting.');
     }
     const genBeforeScan = dirtyGeneration;
     const preCheckDisk = await readRecordingsDiskFingerprintAsync();
@@ -586,7 +586,7 @@ function createHistorySearchService(deps) {
       }
 
       const result = await runSearchCli(args, { query, ...(tags.length > 0 ? { tags } : {}) });
-      if (dirtyGeneration !== syncGen) throw new Error('History changed while searching; please retry.');
+      if (dirtyGeneration !== syncGen) throw new Error('The Library changed while searching; please retry.');
       const [postDisk, postIdx] = await Promise.all([
         readRecordingsDiskFingerprintAsync({ fresh: true }),
         readIndexFileFingerprintAsync(indexPath),

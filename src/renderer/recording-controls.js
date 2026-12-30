@@ -808,7 +808,7 @@ function startRecordingPresencePoll() {
         setTranscriptMessage(message, false);
         return;
       }
-      addLog('The recording has finished. Refreshing History…');
+      addLog('The recording has finished. Refreshing Library…');
       try {
         await lookForRecording(startRecordingEpoch, { audioKept: false });
       } catch (error) {

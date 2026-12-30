@@ -72,8 +72,8 @@
 
   function describeGone(names, one) {
     return one
-      ? `Deleting ${names} did not finish, and it is no longer in History. Look for it in Recently Deleted.`
-      : `Deleting ${names} did not finish, and they are no longer in History. Look for them in Recently Deleted.`;
+      ? `Deleting ${names} did not finish, and it is no longer in Library. Look for it in Recently Deleted.`
+      : `Deleting ${names} did not finish, and they are no longer in Library. Look for them in Recently Deleted.`;
   }
 
   function reasonFor(failures) {
@@ -86,7 +86,7 @@
       return `${one ? 'One of its files is' : 'Some of their files are'} open in another program.${close}`;
     }
     if (open > 0) return `Some of the files are open in another program.${close}`;
-    const stillThere = one ? ' It is still in History.' : ' They are still in History.';
+    const stillThere = one ? ' It is still in Library.' : ' They are still in Library.';
     const still = areListed ? stillThere : '';
     const codes = new Set(errors.map(errorCodeOf));
     if (codes.size === 1 && NOT_BEGUN[errorCodeOf(errors[0])]) return NOT_BEGUN[errorCodeOf(errors[0])](still);
@@ -94,8 +94,8 @@
     if (listFaults.size === 1 && listFaultOf(errors[0])) return LIST_FAULTS[listFaultOf(errors[0])](still);
     // Python can be stopped after it saved the list without the recording, so nothing is certain about History here.
     return one
-      ? 'If it is still in History, try again. Otherwise look for it in Recently Deleted.'
-      : 'If they are still in History, try again. Otherwise look for them in Recently Deleted.';
+      ? 'If it is still in Library, try again. Otherwise look for it in Recently Deleted.'
+      : 'If they are still in Library, try again. Otherwise look for them in Recently Deleted.';
   }
 
   /**
@@ -133,14 +133,14 @@
     const details = removePrivatePaths(rawErrorText(error));
     if (UNREAD_ANSWER_RE.test(rawErrorText(error))) {
       return {
-        message: `AvaNevis could not check whether ${name} was renamed. Look at its title in History, and rename it again if it is still the old one.`,
+        message: `AvaNevis could not check whether ${name} was renamed. Look at its title in Library, and rename it again if it is still the old one.`,
         details,
         reload: true,
       };
     }
     const gone = isGone(error);
     return {
-      message: `${name} could not be renamed. ${gone ? 'It is no longer in History.' : renameReasonFor(error)}`, details, reload: gone,
+      message: `${name} could not be renamed. ${gone ? 'It is no longer in Library.' : renameReasonFor(error)}`, details, reload: gone,
     };
   }
 

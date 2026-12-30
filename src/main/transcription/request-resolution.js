@@ -632,7 +632,7 @@ function createRequestResolution(context) {
           skipped.push({
             meetingId,
             code: 'TRANSCRIPTION_WAITS_FOR_USER',
-            error: admission.error || 'Open it in History and transcribe it with the engine chosen in Settings.',
+            error: admission.error || 'Open it in Library and transcribe it with the engine chosen in Settings.',
           });
           continue;
         }

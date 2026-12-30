@@ -79,7 +79,7 @@
   function getKeyboardShortcutBindings({ platform } = {}) {
     return [
       { action: 'goto-record', label: 'Record', display: getKeyboardShortcutDisplay('goto-record', { platform }) },
-      { action: 'goto-history', label: 'History', display: getKeyboardShortcutDisplay('goto-history', { platform }) },
+      { action: 'goto-history', label: 'Library', display: getKeyboardShortcutDisplay('goto-history', { platform }) },
       { action: 'goto-chat', label: 'Chat', display: getKeyboardShortcutDisplay('goto-chat', { platform }) },
       { action: 'goto-settings', label: 'Settings', display: getKeyboardShortcutDisplay('goto-settings', { platform }) },
       { action: 'start-recording', label: 'Start recording', display: getKeyboardShortcutDisplay('start-recording', { platform }) },

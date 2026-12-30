@@ -40,7 +40,7 @@ function openRecentlyDeleted({ fromSettings = null } = {}) {
   }
   recentlyDeleted.fromSettings = fromSettings;
   const { section, heading, back } = recentlyDeleted.parts;
-  back.textContent = fromSettings ? 'Back to Settings' : 'Back to History';
+  back.textContent = fromSettings ? 'Back to Settings' : 'Back to Library';
   back.classList.toggle('leads-to-settings', fromSettings !== null);
   heading.focus({ preventScroll: true });
   // In the narrow layout the view stands below the list.

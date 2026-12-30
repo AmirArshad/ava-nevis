@@ -346,7 +346,7 @@ function createHistoryQaService(deps) {
       try {
         qaResult = await awaitAbortable(queueRunner(async () => runWallClockComputeAction({
           timeoutMs: qaTimeoutMs,
-          label: 'Local history Q&A',
+          label: 'Local Library Q&A',
           terminateProcess: terminateProcessBestEffort,
           action: (wallClockRegister, wallClockOpts) => runQueuedAnswer({
             chatTurn, controller, wallClockRegister, wallClockOpts, question, chatMode, frozenModelId, frozenArtifact,

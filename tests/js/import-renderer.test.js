@@ -38,7 +38,7 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   // H-2: the import sends the language chosen in the dialog (default Auto-detect).
   assert.equal(result.call.transcriptionSelection.language, 'auto');
   assert.equal(result.call.language, 'auto');
-  assert.equal(result.resultTitle, 'Imported into History'); assert.equal(result.resultFocus, 'import-audio-open');
+  assert.equal(result.resultTitle, 'Imported into Library'); assert.equal(result.resultFocus, 'import-audio-open');
   assert.equal(result.activeStatus, 'Transcribing. You can play the audio now.');
   assert.equal(result.readyStatus, 'Transcript ready. You can play the audio now.');
   assert.equal(result.staleStatus, result.readyStatus);

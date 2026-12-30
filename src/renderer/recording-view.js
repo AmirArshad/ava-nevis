@@ -40,7 +40,7 @@ function setupRecordingView() {
   const link = document.createElement('button');
   link.type = 'button';
   link.className = 'open-in-history';
-  link.textContent = 'Open in History';
+  link.textContent = 'Open in Library';
   link.addEventListener('click', showOpenRecordingInHistory);
   document.querySelector('.meeting-title-line').append(link);
 

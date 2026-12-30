@@ -435,7 +435,7 @@ function createCaptureRecovery(context) {
     }
     return {
       audioPath: recoveredItems[0]?.audioPath ?? null,
-      ...(scanOk ? {} : { code: 'SCAN_IMPORT_FAILED', message: 'Recovered audio still needs to be added to History.' }),
+      ...(scanOk ? {} : { code: 'SCAN_IMPORT_FAILED', message: 'Recovered audio still needs to be added to Library.' }),
     };
   }
 
@@ -656,7 +656,7 @@ function createCaptureRecovery(context) {
         recorderState.recoveryFailed.push({
           candidateIndex: null,
           code: 'SCAN_IMPORT_FAILED',
-          message: 'Recovered audio still needs to be added to History.',
+          message: 'Recovered audio still needs to be added to Library.',
         });
       }
       setRecoveryStatus('error');

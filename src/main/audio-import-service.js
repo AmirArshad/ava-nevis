@@ -120,7 +120,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
           return { ...result, error: result.code === 'ENOSPC'
             ? 'Not enough disk space to import audio.'
             : result.meeting || result.pendingMeeting
-              ? 'Saved in History, but transcription could not be queued.'
+              ? 'Saved in Library, but transcription could not be queued.'
               : 'Could not save the imported audio.' };
         }
         return result;

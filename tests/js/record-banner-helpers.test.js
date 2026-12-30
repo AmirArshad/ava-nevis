@@ -518,7 +518,7 @@ test('shouldShowPreRecordParakeetPrompt and buildPreRecordParakeetPrompt cover a
     assert.ok(prompt.description.length > 0);
     assert.equal(prompt.recordAudioOnlyLabel, 'Record audio only');
     assert.match(prompt.description, /record audio/i);
-    assert.match(prompt.description, /History/);
+    assert.match(prompt.description, /Library/);
     assert.doesNotMatch(prompt.description, /wheel|executable|runtime archive/i);
   }
 

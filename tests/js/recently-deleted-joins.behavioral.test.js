@@ -252,7 +252,7 @@ async function chat(cited, options = {}) {
   page.page.activateTab = (tab) => { tabs.push(tab); return activateTab(tab); };
   return Object.assign(page, { pills, tabs, texts: () => pills().map((pill) => pill.textContent) });
 }
-const GONE = 'This recording is no longer in History.';
+const GONE = 'This recording is no longer in Library.';
 const RESTORE_IT = 'This recording is in Recently Deleted. Restore it to open it.';
 
 test('a citation of a deleted recording says so in its pill and in its name, in the answer and under Sources', async () => {
@@ -394,7 +394,7 @@ test('the view that was opened in Settings leads back there, to the same button'
   // Opened in History afterwards it leads back to History.
   page.page.activateTab('history');
   await page.press(page.historyRow());
-  await page.press(page.button('Back to History'));
+  await page.press(page.button('Back to Library'));
   assert.deepEqual([tabs.at(-1), page.document.activeElement.id], ['history', 'meeting-search']);
 });
 

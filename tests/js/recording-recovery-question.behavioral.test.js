@@ -204,7 +204,7 @@ const SHORT = {
     key: 'mic:576000', tracks: [{ track: 'mic', seconds: 12, state: 'short' }], ofSeveralTracks: false, secondsLeft: 3600,
   } }],
 };
-const SHORT_TEXT = 'The last 12 seconds of this recording are missing. 1 hour of audio can be saved to History, with silence for the missing part.';
+const SHORT_TEXT = 'The last 12 seconds of this recording are missing. 1 hour of audio can be saved to Library, with silence for the missing part.';
 
 test('a recording without its end is saved only by the button that says so, for the loss that was shown', async () => {
   const page = await open({ api: { getRecordingRecoveryState: async () => structuredClone(SHORT) } });

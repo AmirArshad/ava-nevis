@@ -128,7 +128,7 @@ test('a tag that cannot be saved says so in plain words', async () => {
     [PYTHON, 'The tag could not be changed. Try again.', SHOWN],
     ['[Errno 28] No space left on device', 'The disk is full. Free some space, then change the tag again.', '[Errno 28] No space left on device'],
     ["[WinError 32] in use: 'a'", 'The tag could not be saved. Close other programs that may use the list of recordings, then try again.', "[WinError 32] in use: 'a'"],
-    ["ENOENT: no such file, open 'a'", 'The tag could not be saved, because a file was not found. Refresh History, then try again.', "ENOENT: no such file, open 'a'"],
+    ["ENOENT: no such file, open 'a'", 'The tag could not be saved, because a file was not found. Refresh Library, then try again.', "ENOENT: no such file, open 'a'"],
   ]) {
     const view = open({ updateMeeting: fails('update-meeting', raw) });
     await view.page.commitMeetingTagChange('1', 'other');

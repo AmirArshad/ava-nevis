@@ -5,7 +5,7 @@ const meetingTagMutationVersions = new Map();
 const TAG_FILE_FAULTS = {
   full: 'The disk is full. Free some space, then change the tag again.',
   denied: 'The tag could not be saved. Close other programs that may use the list of recordings, then try again.',
-  missing: 'The tag could not be saved, because a file was not found. Refresh History, then try again.',
+  missing: 'The tag could not be saved, because a file was not found. Refresh Library, then try again.',
 };
 
 function applyTagPillView(btn, labelEl, rawTag, { untaggedLabel = 'Add tag' } = {}) {

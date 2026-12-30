@@ -14,8 +14,8 @@ const {
   splitImportFileName,
 } = require('../../src/renderer/audio-import-helpers');
 
-const AUDIO = 'AvaNevis saves a copy in History and transcribes it on this device. Your original file stays untouched.';
-const VIDEO = 'Only the audio is saved in History and transcribed on this device. Your video stays where it is, unchanged.';
+const AUDIO = 'AvaNevis saves a copy in Library and transcribes it on this device. Your original file stays untouched.';
+const VIDEO = 'Only the audio is saved in Library and transcribed on this device. Your video stays where it is, unchanged.';
 const GENERAL = 'Couldn’t import this file. Try again.';
 const HOSTILE_COUNTS = [undefined, null, 0, 1, -3, 2.5, '3', NaN, Infinity, {}];
 

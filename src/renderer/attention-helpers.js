@@ -19,18 +19,18 @@
     RECOVERY_TIMEOUT: 'Recovering took too long and was stopped. The audio is kept. Try again.',
     SESSION_LOCKED: 'The recording is still in use. Its files are kept. Wait a moment, then try again.',
     INVALID_CAPTURE: 'This recording’s files could not be read. They are kept. Try again.',
-    CAPTURE_NOT_FOUND: 'This recording is no longer waiting to be recovered. Refresh History to see where it is.',
+    CAPTURE_NOT_FOUND: 'This recording is no longer waiting to be recovered. Refresh Library to see where it is.',
     RECORDING_IN_PROGRESS: 'It can be recovered when the current recording has ended. Its files are kept.',
     RECORDINGS_MAINTENANCE_IN_PROGRESS: 'AvaNevis is still working in the recordings folder. Wait a moment, then try again.',
     RECOVERY_IN_PROGRESS: 'Another recording is being recovered. Wait until that is done, then try again.',
     RECOVERY_UNAVAILABLE: 'Recovering does not work right now. The audio is kept. Restart AvaNevis, then try again.',
     QUIT_IN_PROGRESS: 'AvaNevis is closing. The audio is kept and can be recovered after the next start.',
     DISCOVERY_FAILED: 'AvaNevis could not look for this recording. Its files are kept. Try again.',
-    END_MISSING: 'More than 5 seconds are missing at the end, so nothing was saved yet. Open Needs attention in History to see how much and save the rest.',
+    END_MISSING: 'More than 5 seconds are missing at the end, so nothing was saved yet. Open Needs attention in Library to see how much and save the rest.',
     END_MISSING_CHANGED: 'What is missing has changed, so nothing was saved. Check what is missing now, then choose again.',
-    SAVED_FILE_FOUND: 'A saved file of this recording is there again, so nothing was replaced. Refresh History to see it.',
+    SAVED_FILE_FOUND: 'A saved file of this recording is there again, so nothing was replaced. Refresh Library to see it.',
     SAVE_AGAIN_NOT_POSSIBLE: 'The recording may have been deleted or moved, so it was not saved again. Its original audio is kept.',
-    SCAN_IMPORT_FAILED: 'The audio is recovered and kept, but it is not in History yet. Refresh History to add it.',
+    SCAN_IMPORT_FAILED: 'The audio is recovered and kept, but it is not in Library yet. Refresh Library to add it.',
   };
   const RECOVERY_FAILURE_TEXTS = [
     [/\[Errno 28\]|\[WinError 112\]|No space left on device|ENOSPC/i, 'The disk is full. Free some space, then try again. The audio is kept.'],
@@ -38,7 +38,7 @@
 
   const UNREADABLE_TEXTS = {
     'newer-version': 'It was made with a newer version of AvaNevis. Update AvaNevis to recover it. Its files are kept.',
-    'no-access': 'AvaNevis may lack permission to open its files, or another program may be using them. Its files are kept. Refresh History to check again.',
+    'no-access': 'AvaNevis may lack permission to open its files, or another program may be using them. Its files are kept. Refresh Library to check again.',
   };
 
   const GROUP_TITLES = {
@@ -87,7 +87,7 @@
       title: one ? 'The saved file of a recording is gone' : GROUP_TITLES['saved-gone'](lost.length),
       message: [
         `AvaNevis cannot find the audio ${one ? 'file' : 'files'} of ${names.slice(0, NAMED_IN_QUESTION).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`,
-        `The original audio is still on this device, so ${one ? 'the recording' : 'they'} can be saved again. After "Later" you find this in History under Needs attention.`,
+        `The original audio is still on this device, so ${one ? 'the recording' : 'they'} can be saved again. After "Later" you find this in Library under Needs attention.`,
       ],
       saveLabel: SAVE_AGAIN_LABEL,
     };
@@ -145,7 +145,7 @@
           { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });
       }
       return row(kind, folderName, 'A recording was cut off before it was saved',
-        'It may not be in History yet. Recover saves its audio to History.',
+        'It may not be in Library yet. Recover saves its audio to Library.',
         { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });
     }
     if (kind === 'saved-gone') {
@@ -210,19 +210,19 @@
     const one = entry.count === 1;
     const facts = countFiles(entry, formatBytes);
     if (entry.reason === 'empty') {
-      return row('left-out', 'left-out-empty', one ? 'An empty audio file is not in History' : 'Empty audio files are not in History',
+      return row('left-out', 'left-out-empty', one ? 'An empty audio file is not in Library' : 'Empty audio files are not in Library',
         one ? 'It holds no audio. The file is kept.' : 'They hold no audio. The files are kept.', { facts });
     }
     if (entry.reason === 'unreadable-name' || entry.reason === 'long-name') {
       const wrong = entry.reason === 'long-name' ? [' is too long', ' are too long'] : [' has letters AvaNevis cannot read', ' have letters AvaNevis cannot read'];
-      return row('left-out', `left-out-${entry.reason}`, one ? 'An audio file is not in History' : 'Audio files are not in History',
+      return row('left-out', `left-out-${entry.reason}`, one ? 'An audio file is not in Library' : 'Audio files are not in Library',
         one ? `The name of this file${wrong[0]}. Rename it to use it.` : `The names of these files${wrong[1]}. Rename them to use them.`, { facts });
     }
     return row('left-out', 'left-out-same-name',
       one ? 'An audio file has the name of another recording' : 'Audio files have the names of other recordings',
       `This device does not tell upper and lower case apart, so ${one
-        ? 'the file is not in History. It is kept. Give it another name'
-        : 'the files are not in History. They are kept. Give them other names'}, then refresh History.`, { facts });
+        ? 'the file is not in Library. It is kept. Give it another name'
+        : 'the files are not in Library. They are kept. Give them other names'}, then refresh Library.`, { facts });
   }
 
   function groupByKind(rows) {
@@ -264,7 +264,7 @@
       ...describeEarlierCopies(reply.damagedList, formatBytes),
       ...listed.map(({ id, title, hasTranscript }) => row('missing-audio', `missing-audio-${id}`,
         `${nameOf(titles?.get(String(id)) || title)} has no audio file`,
-        hasTranscript ? 'Its transcript is still in History.' : 'It is in History with no transcript.')),
+        hasTranscript ? 'Its transcript is still in Library.' : 'It is in Library with no transcript.')),
       ...(reply.keptInDoubt ? [row('in-doubt', 'in-doubt',
         reply.keptInDoubt.count === 1 ? 'A file that matches no recording' : 'Files that match no recording',
         `AvaNevis could not tell whether ${reply.keptInDoubt.count === 1

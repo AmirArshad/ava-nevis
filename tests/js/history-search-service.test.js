@@ -264,7 +264,7 @@ test('private query is passed on stdin and stale search results are rejected', a
   service.markDirty();
   child.stdout.emit('data', JSON.stringify({ meetings: [] }));
   child.emit('close', 0);
-  await assert.rejects(pending, /History changed/);
+  await assert.rejects(pending, /The Library changed/);
 });
 
 test('searchHistory forwards normalized tags via --tags and --stdin-json and rejects invalid tags', async (t) => {
@@ -570,7 +570,7 @@ test('search reports a busy index, and keeps the exit code for any other failure
   });
 
   stderr = 'Warning: skipped one file\r\nHistory index is busy: another program has the index file open\r\n';
-  await assert.rejects(handlers.get('search-history')({}, { query: 'hi' }), /^Error: History index is busy\. Try again in a moment\.$/);
+  await assert.rejects(handlers.get('search-history')({}, { query: 'hi' }), /^Error: The Library index is busy\. Try again in a moment\.$/);
 
   stderr = 'PermissionError: [WinError 5] Access is denied\n';
   await assert.rejects(handlers.get('search-history')({}, { query: 'hi' }), /failed with exit code 1/);

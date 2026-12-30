@@ -36,7 +36,7 @@ test('prompt visible only when available and promptEligible', () => {
   const shown = getRecoveryPromptView(oneCandidate, formatBytes);
   assert.equal(shown.visible, true);
   assert.equal(shown.title, 'Finish an interrupted recording?');
-  assert.equal(shown.body, 'This recording was not saved. The audio is still on this device and can be recovered into History.');
+  assert.equal(shown.body, 'This recording was not saved. The audio is still on this device and can be recovered into Library.');
   assert.equal(shown.detail, 'About 45 MB on disk');
   assert.equal(shown.primaryLabel, 'Recover now');
   assert.equal(shown.secondaryLabel, 'Later');
@@ -54,7 +54,7 @@ test('prompt plural copy uses totals.count', () => {
     totals: { count: 2, approxBytes: 90 * 1024 * 1024 },
     candidates: [oneCandidate.candidates[0], oneCandidate.candidates[0]],
   }, formatBytes);
-  assert.equal(view.body, '2 recordings were not saved. The audio is still on this device and can be recovered into History.');
+  assert.equal(view.body, '2 recordings were not saved. The audio is still on this device and can be recovered into Library.');
   assert.equal(view.detail, 'About 90 MB on disk');
 });
 
@@ -119,7 +119,7 @@ test('scan-import-only error uses History copy', () => {
     lastBatchSize: 1,
   }, 'idle', formatBytes);
   assert.equal(view.visible, true);
-  assert.match(view.text, /History/);
+  assert.match(view.text, /Library/);
   assert.doesNotMatch(view.text, /Couldn't finish recovering/);
 });
 
@@ -187,7 +187,7 @@ test('available banner with scanImportPending stays visible without candidates',
     scanImportPending: true,
   }, 'idle', formatBytes);
   assert.equal(view.visible, true);
-  assert.match(view.text, /still needs? to be added to History/);
+  assert.match(view.text, /still needs? to be added to Library/);
   assert.equal(view.primaryAction, 'Recover');
 });
 

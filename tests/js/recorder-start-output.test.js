@@ -144,13 +144,13 @@ test('an exit after ready with a result saves the recording once and then says s
   assert.equal(h.meetings[0].duration, 12);
   assert.equal(h.meetings[0].transcriptionStatus, 'failed');
   assert.deepEqual(h.payloads('recording-saved-during-quit'), [{
-    sessionId: 1, audioPath, duration: 12, message: 'Recorder exited unexpectedly, but the recording file was recovered. Open History to continue.', alert: true,
+    sessionId: 1, audioPath, duration: 12, message: 'Recorder exited unexpectedly, but the recording file was recovered. Open Library to continue.', alert: true,
   }]);
   assert.deepEqual(h.payloads('recording-warning'), [{
     type: 'recorder_exited_with_audio',
     code: 'RECORDER_EXITED_WITH_AUDIO',
     message: 'Recorder exited unexpectedly, but a recording file was recovered.',
-    help: 'Open History to continue with the recovered recording.',
+    help: 'Open Library to continue with the recovered recording.',
     level: 'warning',
     sessionId: 1,
   }]);
@@ -173,8 +173,8 @@ test('a recording that is saved late is named, while the next one already runs',
 
 test('an exit after ready whose recording History refuses says so, and keeps the reason of the recorder for the log', async (t) => {
   const code = 'RECORDING_HISTORY_SAVE_FAILED';
-  const message = 'The recording has ended. Its audio is kept, but it could not be added to History.';
-  const looks = 'AvaNevis looks for it again when History loads.';
+  const message = 'The recording has ended. Its audio is kept, but it could not be added to Library.';
+  const looks = 'AvaNevis looks for it again when Library loads.';
   for (const [name, result, help] of [
     ['a finished file', { success: true, duration: 1 }, looks],
     ['a file with errors', { success: false, code: 'MIX_FAILED', message: 'Mixing failed.' }, `Mixing failed. ${looks}`],
@@ -788,7 +788,7 @@ test('a desktop-only recording that loses its source is saved and told as ended 
   await h.write({ success: true, outputPath: audioPath, duration: 30, endReason: 'DESKTOP_ONLY_SOURCE_LOST' });
   await h.close(0);
   assert.deepEqual(h.meetings.map((meeting) => [meeting.audioPath, meeting.title]), [[audioPath, 'Recording ended early']]);
-  const message = 'Desktop audio was lost, so the recording ended early. It was saved to History.';
+  const message = 'Desktop audio was lost, so the recording ended early. It was saved to Library.';
   assert.deepEqual(h.payloads('recording-saved-during-quit'), [{ sessionId: 1, audioPath, duration: 30, message, alert: true }]);
   assert.deepEqual(h.notifications, [{ title: 'Recording ended early', body: message }]);
   assert.deepEqual(h.payloads('recording-failed'), []);

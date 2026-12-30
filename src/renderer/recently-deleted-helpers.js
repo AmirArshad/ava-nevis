@@ -145,7 +145,7 @@
   }
 
   function describeRestored({ title, filesRenamed, idChanged }) {
-    return `${quote(title)} was restored to History.${filesRenamed
+    return `${quote(title)} was restored to Library.${filesRenamed
       ? ' Its files were renamed because the original names were already in use.' : ''}${idChanged
       ? ' Answers in Chat may no longer lead to it.' : ''}`;
   }
@@ -208,7 +208,7 @@
         ENTRY_NOT_FOUND: `${name} ${one ? 'is' : 'are'} no longer in ${NAME}. ${one ? 'It' : 'They'} may already have been restored or deleted.`,
         ENTRY_UNREADABLE: `${name} cannot be read right now and ${not}. ${still}`,
         FILE_IN_USE: `A file is open in another program, so ${name.replace(/^The /, 'the ')} ${not}. ${still} Close that program, then try again.`,
-        LIBRARY_UNREADABLE: `The list of recordings cannot be read right now. ${name} ${not}. ${still} Refresh History, then try again.`,
+        LIBRARY_UNREADABLE: `The list of recordings cannot be read right now. ${name} ${not}. ${still} Refresh Library, then try again.`,
         STORAGE_FULL: `The disk is full. ${name} ${not}. ${still} Free some space, then try again.`,
       },
       fallback: describeGeneralFailure(action, entries),
@@ -227,7 +227,7 @@
     const { name, was } = nameSubject(action, entries);
     return {
       message: action === 'restore'
-        ? `AvaNevis could not check whether ${name} was restored. Look for it in History and in ${NAME}.`
+        ? `AvaNevis could not check whether ${name} was restored. Look for it in Library and in ${NAME}.`
         : `AvaNevis could not check whether ${name.replace(/^The/, 'the')} ${was} deleted. Check ${NAME} to see what is still there.`,
       details,
     };

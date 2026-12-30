@@ -27,7 +27,7 @@ Earlier internal releases and their qualification records are retained as histor
 - [Troubleshooting](guides/TROUBLESHOOTING.md)
 - [Transcription guide](guides/TRANSCRIPTION_GUIDE.md)
 - [GPU setup](guides/SETUP_GPU.md)
-- [Recording history and transcript storage](guides/MEETING_TRANSCRIPTION.md)
+- [Recording library and transcript storage](guides/MEETING_TRANSCRIPTION.md)
 - [macOS installation](guides/MACOS_INSTALLATION.md)
 - [macOS feature compatibility](guides/MACOS_FEATURE_COMPATIBILITY.md)
 - [Linux experimental beta](guides/LINUX_EXPERIMENTAL.md)

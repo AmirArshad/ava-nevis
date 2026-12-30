@@ -200,7 +200,7 @@ function renderSetupCoverage(ctx, parakeetView, qwenView) {
   const description = document.getElementById('onboarding-wizard-step-desc');
   if (view.messages.length) description.textContent = view.messages.map(item => item.text).join(' ');
   else if (view.engines.every(item => item.availability.startsWith('not-'))) {
-    description.textContent = 'Transcription can’t run on this device. You can still record audio and save it in History.';
+    description.textContent = 'Transcription can’t run on this device. You can still record audio and save it in Library.';
   }
   for (const item of view.engines) {
     const [id, engineView] = item.engine === 'parakeet' ? ['parakeet', parakeetView] : ['qwen', qwenView];

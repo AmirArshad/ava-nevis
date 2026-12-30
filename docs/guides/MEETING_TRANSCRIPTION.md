@@ -1,4 +1,4 @@
-# Recording History And Transcript Storage
+# Recording Library And Transcript Storage
 
 This document describes what gets saved after a recording and how AvaNevis recovers existing recording data. (On-disk filenames such as `meetings.json` and `meeting_<id>.*`, as well as internal `meeting_manager.py` / `update-meeting` APIs, keep legacy `meeting` naming.)
 
@@ -10,13 +10,13 @@ After a successful recording or audio import flow, the app stores:
 - a markdown transcript (`.md`)
 - metadata in `meetings.json`
 
-A recording made with **Record audio only** (v0.5.1 and later) has no transcript until you select **Transcribe** in History.
+A recording made with **Record audio only** (v0.5.1 and later) has no transcript until you select **Transcribe** in Library.
 
 Recording data lives in Electron's `userData` recordings directory, not in the repository.
 
-## History View Behavior
+## Library View Behavior
 
-The renderer keeps the history list responsive by separating metadata display from transcript loading:
+The renderer keeps the Library list responsive by separating metadata display from transcript loading:
 
 - selecting a recording shows the details panel immediately
 - transcript text loads asynchronously in the background
@@ -34,7 +34,7 @@ That preserves transcript access for older recordings whose `.md` file is missin
 
 ## Scan / Import Recovery
 
-The app rescans the recordings folder on launch and when you explicitly refresh history. Listing or searching recordings does not rescan the filesystem on every load (that keeps large libraries responsive).
+The app rescans the recordings folder on launch and when you explicitly refresh Library. Listing or searching recordings does not rescan the filesystem on every load (that keeps large libraries responsive).
 
 The scan looks for orphaned recordings that are not yet in `meetings.json`.
 
@@ -52,7 +52,7 @@ That Opus/WAV preference matters when Opus compression failed but left behind a 
 
 If the app or recorder process dies mid-recording, durable `{stem}.capture/` track spools may remain on disk. On the next launch AvaNevis discovers those sessions asynchronously (after the first window paints) and offers:
 
-- **Recover now** — finalize the capture into recording audio, then run the normal scan/import path so the recording appears in History
+- **Recover now** — finalize the capture into recording audio, then run the normal scan/import path so the recording appears in Library
 - **Later** — dismiss the prompt; a banner keeps the deferred count/disk estimate visible; recovery remains available next launch
 
 From v2.10, recovered recordings retain their captured engine/model/language
@@ -65,7 +65,7 @@ Recovery never auto-runs, never deletes capture files on dismiss or failure, and
 
 ## Importing Local Audio
 
-Use **Import** in History or **Import audio or video…** in the sidebar to choose one local file:
+Use **Import** in Library or **Import audio or video…** in the sidebar to choose one local file:
 WAV, MP3, Opus or M4A audio, or an MP4, MOV, M4V, MKV, WebM or AVI video. From a
 video only the first audio track is imported; the video stays where it is,
 unchanged. Confirm the recording language label, then start the import. AvaNevis
@@ -88,14 +88,14 @@ The Electron main process applies the same recordings-directory rules before spa
 
 ## Delete Behavior
 
-A recording you delete in History moves to Recently Deleted with its audio, transcript and any summary. It is
+A recording you delete in Library moves to Recently Deleted with its audio, transcript and any summary. It is
 kept there for 30 days and then deleted permanently. Until then it still uses storage. Storage & Data in Settings
 shows how much.
 
-To open Recently Deleted, select its row under the list in History, or select it in **Settings → Storage &
-Data**. The row in History is there only while Recently Deleted holds a recording. For each recording there:
+To open Recently Deleted, select its row under the list in Library, or select it in **Settings → Storage &
+Data**. The row in Library is there only while Recently Deleted holds a recording. For each recording there:
 
-- **Restore** puts it back in History.
+- **Restore** puts it back in Library.
 - **Delete now** deletes it permanently. This cannot be undone.
 
 **Delete all** permanently deletes every recording in the list. This cannot be undone. A recording that cannot be read right now stays.
@@ -106,12 +106,12 @@ Recently Deleted, restore it to open it from Chat.
 ## Recent Recordings On Home
 
 Home lists running work first and then your ten latest recordings. Select one to open it there, with everything
-History offers for a single recording: play it, read the transcript or summary, name speakers, copy, export, ask in
-Chat or delete it. **Show all in History** leads to the rest. A new recording or an imported file opens there by itself when its transcript is ready, if nothing is open and the window is wide.
+Library offers for a single recording: play it, read the transcript or summary, name speakers, copy, export, ask in
+Chat or delete it. **Show all in Library** leads to the rest. A new recording or an imported file opens there by itself when its transcript is ready, if nothing is open and the window is wide.
 
 ## Renaming Recordings
 
-Open a recording on Home or in History to rename it:
+Open a recording on Home or in Library to rename it:
 
 - Click the pencil icon next to the title, or choose **Rename** in the **⋯** menu, edit, then press Enter, click Rename, or click away to save.
 - Esc cancels.
@@ -122,7 +122,7 @@ Open a recording on Home or in History to rename it:
 
 Transcripts can be exported to disk via Electron's native save dialog:
 
-- Open a recording on Home or in History and choose **Export transcript…** in the **⋯** menu. **Save summary…** is there too.
+- Open a recording on Home or in Library and choose **Export transcript…** in the **⋯** menu. **Save summary…** is there too.
 - The default filename is derived from the recording title with filesystem-unsafe characters sanitized.
 - Supported formats: Markdown (`.md`), Plain Text (`.txt`), Structured JSON (`.json`), SubRip Subtitles (`.srt`), and WebVTT Subtitles (`.vtt`).
 - Wired through the `save-transcript-as` IPC, which uses `dialog.showSaveDialog` and writes via `fs.promises.writeFile`. The raw `.md` content from disk is preserved as the export source so `.md` exports keep the original Markdown formatting, while `.json` bundles recording details, optional speaker overlays, Markdown and plain-text transcript with `sourceTranscriptHash`, validated caption cues when fresh, and completed summary data without exposing host file paths.
@@ -139,8 +139,8 @@ sidecars are not used as the source for new summaries.
 
 Recordings can carry an optional tag from 11 canonical types: **Meeting**, **Appointment**, **Phone / Support Call**, **Interview**, **Lecture / Study**, **Podcast**, **Video**, **Voice Note**, **Brainstorm**, **Music**, or **Other**.
 
-- Assign or change a tag from **Record**, **Import audio or video**, or an open recording on Home or in **History**.
-- Filter the **History** list and **Chat** search scope by tag.
+- Assign or change a tag from **Record**, **Import audio or video**, or an open recording on Home or in **Library**.
+- Filter the **Library** list and **Chat** search scope by tag.
 - Changing a tag updates metadata only (`meetings.json`) and never renames files or marks transcripts stale.
 - **Prepare summary** always shows a **Summary format** selector (defaulting to the recording's tag, a previously matching format, or **General (Other)** when untagged) so you can pick any of the 11 formats for a summary run without changing the recording's saved tag. If a recording's tag later differs from its saved summary tag and format, the Summary panel offers a non-blocking **Regenerate** banner without overwriting the existing summary.
 
@@ -148,9 +148,9 @@ Recordings can carry an optional tag from 11 canonical types: **Meeting**, **App
 
 When speaker identification finds speakers (`Speaker 1`, `Speaker 2`, etc.):
 
-- Open the speakers button above the transcript, for example **3 speakers**, on Home or in History—or the optional **Speaker names** section inside **Prepare summary**—to assign real names.
+- Open the speakers button above the transcript, for example **3 speakers**, on Home or in Library—or the optional **Speaker names** section inside **Prepare summary**—to assign real names.
 - Each speaker row prefers a ≥5-second speech segment (capped at 12 seconds of preview playback, falling back to the longest timed segment) and shows a 1-line transcript quote plus a timestamped play button labeled **Sample** so you can identify voices quickly before naming them.
-- Saving names updates `ai.diarization.speakerNames` in metadata, refreshing History display, full-text search, Chat attribution, summaries, and `.md`/`.txt`/`.json`/`.srt`/`.vtt` exports while keeping the underlying `.md` transcript file untouched.
+- Saving names updates `ai.diarization.speakerNames` in metadata, refreshing Library display, full-text search, Chat attribution, summaries, and `.md`/`.txt`/`.json`/`.srt`/`.vtt` exports while keeping the underlying `.md` transcript file untouched.
 
 ## Current Limitations
 
@@ -166,4 +166,4 @@ The scan/import flow expects:
 - `meeting_<id>.<opus|wav>`
 - `meeting_<id>.md`
 
-Then use the history refresh action so the app can re-scan the recordings directory.
+Then use the Library refresh action so the app can re-scan the recordings directory.

@@ -55,7 +55,7 @@ test('a search that runs says so, and never that nothing matches', async () => {
 });
 
 test('a search that failed says that only titles were checked, until the next one', async () => {
-  for (const reply of [new Error('History index is busy. Try again in a moment.'), {}, null, { meetings: 'none' }]) {
+  for (const reply of [new Error('The Library index is busy. Try again in a moment.'), {}, null, { meetings: 'none' }]) {
     const view = open();
     view.search('quarter');
     await view.answer(0, reply);

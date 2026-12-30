@@ -118,7 +118,7 @@
     [/^Meeting transcript file was not found\.$/, 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     [/^Meeting transcript must be a Markdown file in the recordings directory\.$/, 'This recording points to a transcript file outside the recordings folder, so AvaNevis can’t use it.'],
     [/^Meeting is missing audio or transcript path\.$/, 'AvaNevis does not know where the audio file or the transcript file of this recording is, so it can’t transcribe it.'],
-    [/^Meeting not found(?:\.|: \S+)$/, 'This recording is no longer in History.'],
+    [/^Meeting not found(?:\.|: \S+)$/, 'This recording is no longer in Library.'],
 
     // The first pattern that fits counts, so a mismatch stands before the damaged files of the same engine.
     [/^(?:Whisper has been replaced by |Saved Whisper selection )/, JOB_SENTENCES.WHISPER_RETIRED],

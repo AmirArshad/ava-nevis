@@ -773,7 +773,7 @@ async function removeQwen3AsrModel(modelId) {
     && (transcriptionEnginePreferences?.qwen3Asr?.modelId || 'qwen3-asr-0.6b') === normalizedModelId;
   const promptText = typeof getQwen3AsrRemoveConfirmMessage === 'function'
     ? getQwen3AsrRemoveConfirmMessage(normalizedModelId, { isActive })
-    : `Remove Qwen3-ASR ${normalizedModelId}? Saved recordings and transcripts will stay in History.`;
+    : `Remove Qwen3-ASR ${normalizedModelId}? Saved recordings and transcripts will stay in Library.`;
   if (typeof confirm === 'function' && !confirm(promptText)) {
     return;
   }

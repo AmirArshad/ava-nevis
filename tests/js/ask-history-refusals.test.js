@@ -107,8 +107,8 @@ const EXITS = [
     on: { sync: cancel() }, error: REASON, cancelled: true, threads: [], trace: `${THREAD} >retrieving sync >cancelled settled`,
   }],
   ['the index lock is busy', {
-    on: { 'index-lock': fail('Previous history operation is still stopping; please retry.') },
-    error: 'Previous history operation is still stopping; please retry.', threads: [], trace: `${SEARCH} >error settled`,
+    on: { 'index-lock': fail('Previous Library operation is still stopping; please retry.') },
+    error: 'Previous Library operation is still stopping; please retry.', threads: [], trace: `${SEARCH} >error settled`,
   }],
   ['cancelled before the index lock', { on: { 'index-lock': cancel() }, error: REASON, cancelled: true, threads: [], trace: `${SEARCH} >cancelled settled` }],
 

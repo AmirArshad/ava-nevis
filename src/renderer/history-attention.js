@@ -297,7 +297,7 @@ async function recoverFromAttention(captureName, acceptMissingEnd = null, saveAg
 
 /** Opens the recording in the list, unless the user is doing something else by now. */
 function showRecoveredRecording(audioPath, savedAgain) {
-  showAppToast(savedAgain ? 'The recording was saved again.' : 'The recording was recovered. It is in History now.', 'success');
+  showAppToast(savedAgain ? 'The recording was saved again.' : 'The recording was recovered. It is in Library now.', 'success');
   const meeting = findMeetingByAudioFile(audioPath);
   const { activeElement } = document;
   const isWaiting = !activeElement || activeElement === document.body || activeElement === refreshHistory

@@ -310,14 +310,14 @@ test('a quit locks the controls until it is cancelled, and a recording that it s
   await settle();
   assert.equal(line().querySelector('time').textContent, '01:05');
   assert.match(line().querySelector('.record-result-text').textContent, /^Recording saved · /);
-  assert.deepEqual(line().querySelectorAll('button').map((button) => button.textContent), ['Open in History', '×']);
+  assert.deepEqual(line().querySelectorAll('button').map((button) => button.textContent), ['Open in Library', '×']);
 
   // Main sends this only after its own save, so the words hold also when History cannot be read. There is nothing to open then.
   page.loadMeetingHistory = async () => { throw new Error('x'); };
   set({ audioVisualizer: null, meetings: [] });
   for (const payload of [null, {}]) {
     page.clearRecordingOutcome();
-    assert.deepEqual(send('onRecordingSavedDuringQuit', payload)[0], ['addLog', 'Recording saved during quit attempt. Open History to continue.', 'warning']);
+    assert.deepEqual(send('onRecordingSavedDuringQuit', payload)[0], ['addLog', 'Recording saved during quit attempt. Open Library to continue.', 'warning']);
     await settle();
     assert.equal(line().querySelector('.record-result-text').textContent, 'Recording saved');
     assert.deepEqual(line().querySelectorAll('button').map((button) => button.textContent), ['×']);

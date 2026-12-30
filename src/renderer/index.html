@@ -165,7 +165,7 @@
         <form id="import-audio-form" class="modal-form">
           <div class="modal-body">
             <p id="import-audio-name" class="import-audio-name"></p>
-            <p id="import-audio-description" class="setting-description">AvaNevis saves a copy in History and transcribes it on this device. Your original file stays untouched.</p>
+            <p id="import-audio-description" class="setting-description">AvaNevis saves a copy in Library and transcribes it on this device. Your original file stays untouched.</p>
             <div id="import-audio-fields">
               <div class="ai-addon-field">
                 <label for="import-audio-tag">Recording tag (optional)</label>
@@ -320,7 +320,7 @@
         </div>
         <div class="modal-body">
           <p id="parakeet-pre-record-description" class="setting-description">
-            You can record audio now and transcribe it later in History. Nothing downloads automatically.
+            You can record audio now and transcribe it later in Library. Nothing downloads automatically.
           </p>
         </div>
         <div class="modal-actions">
@@ -624,13 +624,13 @@
           <span class="rail-tooltip">Record</span>
         </button>
 
-        <button type="button" class="rail-btn" data-tab="history" aria-label="History">
+        <button type="button" class="rail-btn" data-tab="history" aria-label="Library">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12a9 9 0 1 0 3-6.7"/>
             <polyline points="3 4 3 10 9 10"/>
             <polyline points="12 7 12 12 16 14"/>
           </svg>
-          <span class="rail-tooltip">History</span>
+          <span class="rail-tooltip">Library</span>
         </button>
 
         <button type="button" class="rail-btn" data-tab="chat" aria-label="Chat">
@@ -1034,7 +1034,7 @@
         <!-- Tab Navigation (legacy — kept hidden so existing JS selectors keep working; rail handles UX) -->
         <div class="tabs" hidden>
           <button class="tab-btn active" data-tab="record">Record</button>
-          <button class="tab-btn" data-tab="history">History</button>
+          <button class="tab-btn" data-tab="history">Library</button>
           <button class="tab-btn" data-tab="settings">Settings</button>
         </div>
 
@@ -1732,7 +1732,7 @@
                     <div class="chat-onboarding-copy">
                       <h3 id="chat-onboarding-title">Set up Summaries &amp; Chat</h3>
                       <p id="chat-onboarding-reason">
-                        Chat needs a Summaries &amp; Chat model on this device. You can still search transcripts in History.
+                        Chat needs a Summaries &amp; Chat model on this device. You can still search transcripts in Library.
                       </p>
                     </div>
                     <div class="chat-onboarding-actions" id="chat-onboarding-actions">
@@ -1743,7 +1743,7 @@
                       >
                         Set up Summaries &amp; Chat
                       </button>
-                      <button type="button" id="chat-search-history-btn" class="btn btn-primary btn-small" hidden>Search History</button>
+                      <button type="button" id="chat-search-history-btn" class="btn btn-primary btn-small" hidden>Search Library</button>
                       <button
                         type="button"
                         id="chat-onboarding-dismiss-btn"
@@ -1936,7 +1936,7 @@
                       </div>
                       <p class="transcription-engine-status" id="parakeet-status-text" role="status" aria-live="polite">Checking Parakeet v3…</p>
                       <p class="transcription-engine-active-warning" id="parakeet-active-warning" role="status" hidden>
-                        New recordings can't be transcribed until Parakeet v3 is ready. Saved recordings stay in History.
+                        New recordings can't be transcribed until Parakeet v3 is ready. Saved recordings stay in Library.
                       </p>
                       <p class="transcription-engine-operation-error" id="parakeet-operation-error" role="alert" hidden></p>
                       <div class="transcription-engine-progress" id="parakeet-progress" hidden>
@@ -2345,7 +2345,7 @@
                       <span class="info-value" role="cell" data-shortcut-display="goto-record">Ctrl+Shift+1</span>
                     </div>
                     <div class="info-row" role="row">
-                      <span class="info-label" role="cell">History</span>
+                      <span class="info-label" role="cell">Library</span>
                       <span class="info-value" role="cell" data-shortcut-display="goto-history">Ctrl+Shift+2</span>
                     </div>
                     <div class="info-row" role="row">

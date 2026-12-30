@@ -92,7 +92,7 @@ test('files of a recording that main cannot use are named, instead of another en
     assert.doesNotMatch(view.message, /engine/);
     assert.equal(view.details, text);
   }
-  assert.equal(describeTranscriptionError(received('Meeting not found: 7')).message, 'Transcription failed. This recording is no longer in History.');
+  assert.equal(describeTranscriptionError(received('Meeting not found: 7')).message, 'Transcription failed. This recording is no longer in Library.');
 });
 
 test('every engine code has a sentence without a code in it, and stays readable in the details', () => {

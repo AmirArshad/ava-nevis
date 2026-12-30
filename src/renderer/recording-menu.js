@@ -99,7 +99,7 @@ function setupRecordingMenu() {
   Object.assign(recordingMenu, { button, list });
   const speakers = createNarrowMenuItem('');
   speakers.id = 'recording-menu-speakers';
-  const history = createNarrowMenuItem('Open in History');
+  const history = createNarrowMenuItem('Open in Library');
   history.id = 'recording-menu-history';
   list.prepend(speakers, history);
 

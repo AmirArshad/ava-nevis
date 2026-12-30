@@ -162,7 +162,7 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 **What to do:**
 - Click **Search all recordings** or **Reset filters** on the notice if a date, tag, or single-recording filter excluded the recording you meant.
 - Click **Ask without recordings** (or choose **No recordings (General chat)** / **Clear recording context** in the scope menu) if you want a general local AI answer without searching recordings or adding citations.
-- Confirm the recording has finished transcribing in **History** (untranscribed audio is not indexed).
+- Confirm the recording has finished transcribing in **Library** (untranscribed audio is not indexed).
 - Click **Retry** if citation verification failed, or try naming a specific topic, speaker, or date from the recording.
 - From v0.5.4, when only the last part of an answer has no source, Chat shows the rest with the note "Part of this answer was left out because it was not found in your recordings." An answer with such a part in the middle is still refused.
 
@@ -254,7 +254,7 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 ### Start asks about transcription before recording
 
-From v0.5.1, Start shows a prompt when the transcription model isn't ready. Choose **Record audio only** to record now, then select **Transcribe** in History after setup. The other button opens **Settings → Transcription** without recording.
+From v0.5.1, Start shows a prompt when the transcription model isn't ready. Choose **Record audio only** to record now, then select **Transcribe** in Library after setup. The other button opens **Settings → Transcription** without recording.
 
 ### A download stays in the top bar
 
@@ -270,7 +270,7 @@ This is expected in the direct versions for Parakeet on an NVIDIA card, for Qwen
 
 ### Model download fails
 
-Open **Settings → Transcription** and check the error. Confirm you have the available disk space shown in setup and a working connection, then retry the download or use **Repair**. Previously saved recordings remain in History. See [GPU setup](SETUP_GPU.md) for accelerator errors.
+Open **Settings → Transcription** and check the error. Confirm you have the available disk space shown in setup and a working connection, then retry the download or use **Repair**. Previously saved recordings remain in Library. See [GPU setup](SETUP_GPU.md) for accelerator errors.
 
 ### 🔇 No Desktop Audio in Recording
 
@@ -300,8 +300,8 @@ Open **Settings → Transcription** and check the error. Confirm you have the av
 **What to do:** Update to `v0.5.4` or later. The old transcript stays as it is, because a finished recording cannot be transcribed a second time. Import its audio as a new recording:
 
 1. Open **Settings → Storage & Data → Open data folder**, then the `recordings` folder. A recording is usually a file named `meeting_<date>_<time>.opus`. Copy the file to a folder you can find again, such as Downloads.
-2. Open **History** and select **Import**. Choose the copy, then select **Import and transcribe**.
-3. The new recording appears at the top of History with today's date, named after the file. The date, title, tags, speaker names and summary of the old recording are not copied. Keep the old recording if you need its date or its original audio.
+2. Open **Library** and select **Import**. Choose the copy, then select **Import and transcribe**.
+3. The new recording appears at the top of Library with today's date, named after the file. The date, title, tags, speaker names and summary of the old recording are not copied. Keep the old recording if you need its date or its original audio.
 
 ---
 
@@ -330,7 +330,7 @@ The Microsoft Store version keeps its data in a private folder that Windows dele
 
 Open **Settings → Storage & Data → Open data folder** in AvaNevis to jump straight to your data directory, or open the `recordings/` path manually in File Explorer, Finder, or your file manager.
 
-The app does not currently expose a per-recording `Show in Folder` action in the history list.
+The app does not currently expose a per-recording `Show in Folder` action in the Library list.
 
 ---
 

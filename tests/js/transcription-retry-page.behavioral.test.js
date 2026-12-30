@@ -534,7 +534,7 @@ test('a processor note that only the check brings is shown first, and a second p
   const pressHistory = (view) => view.page.retryMeetingTranscription();
   const historyNote = (view) => view.byId('retry-engine-note').textContent;
   for (const [name, extra, prepare, press, shownNote] of [
-    ['History', {}, (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
+    ['Library', {}, (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
     ['History, first transcription', { transcriptionStatus: 'pending', transcriptionError: undefined },
       (view) => view.set({ currentMeetingId: '7' }), pressHistory, historyNote],
     ['History, only audio', AUDIO_ONLY,
@@ -571,7 +571,7 @@ test('a processor note that only the check brings is shown first, and a second p
       const button = { Activity: 'Retry', 'the export window': 'Retry transcription' }[name] || view.button.textContent.match(/^(?:Transcribe|Retry transcription|Retry)/)[0];
       assert.match(view.logs.at(-1), /^Not started yet\. Runs on your processor /, label);
       assert.ok(view.logs.at(-1).endsWith(` To start, select ${button}.`), `${label}: ${view.logs.at(-1)}`);
-      if (name.startsWith('History')) assert.equal(view.button.disabled, false, label);
+      if (name.startsWith('Library')) assert.equal(view.button.disabled, false, label);
       if (name === 'the export window') assert.equal(view.byId('transcript-export-retranscribe-btn').disabled, false, label);
       void press(view);
       await settle();
@@ -748,7 +748,7 @@ test('Cancel keeps the transcript, starts nothing and gives the button back', as
     assert.equal(view.retries.length, 1, caller);
     assert.equal(view.logs.some((line) => /completed|failed/i.test(line)), false, view.logs.join());
     assert.match(view.logs.at(-1), /wasn’t changed/);
-    if (caller === 'History') assert.deepEqual([view.button.disabled, view.button.textContent, view.button.getAttribute('aria-label')],
+    if (caller === 'Library') assert.deepEqual([view.button.disabled, view.button.textContent, view.button.getAttribute('aria-label')],
       [false, 'Retry', 'Retry transcription with Qwen3-ASR 0.6B']);
     if (caller === 'the export window') {
       const again = view.byId('transcript-export-retranscribe-btn');

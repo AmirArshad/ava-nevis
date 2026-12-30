@@ -459,7 +459,7 @@
       return {
         ...base,
         title: 'Transcription is unavailable on this device',
-        description: `${label} can’t run on this device. You can still record audio, and it will be saved in History.`,
+        description: `${label} can’t run on this device. You can still record audio, and it will be saved in Library.`,
         setupLabel: '',
         showSetupAction: false,
       };
@@ -468,7 +468,7 @@
       return {
         ...base,
         title: `${label} needs repair`,
-        description: `Record audio now and transcribe it later in History after repairing ${label}. Nothing downloads automatically.`,
+        description: `Record audio now and transcribe it later in Library after repairing ${label}. Nothing downloads automatically.`,
         setupLabel: `Repair ${name}`,
         focusRepair: true,
       };
@@ -477,7 +477,7 @@
       return {
         ...base,
         title: `${label} is still setting up`,
-        description: `Record audio now and transcribe it later in History after finishing ${label} setup. Nothing downloads automatically.`,
+        description: `Record audio now and transcribe it later in Library after finishing ${label} setup. Nothing downloads automatically.`,
         setupLabel: 'View progress',
       };
     }
@@ -485,7 +485,7 @@
       return {
         ...base,
         title: `${label} device isn’t available`,
-        description: 'Record audio now and transcribe it later in History after checking the device. Nothing downloads automatically.',
+        description: 'Record audio now and transcribe it later in Library after checking the device. Nothing downloads automatically.',
         setupLabel: 'Open Transcription settings',
       };
     }
@@ -493,7 +493,7 @@
       return {
         ...base,
         title: `${label} setup needs attention`,
-        description: `Record audio now and transcribe it later in History after finishing ${label} setup. Nothing downloads automatically.`,
+        description: `Record audio now and transcribe it later in Library after finishing ${label} setup. Nothing downloads automatically.`,
         setupLabel: 'Open Transcription settings',
       };
     }
@@ -502,7 +502,7 @@
         ...base,
         engine: '',
         title: `${label} isn’t set up`,
-        description: `Set it up or switch to ${readyLabel} in Settings > Transcription. You can also record audio now and transcribe it later in History. Nothing downloads automatically.`,
+        description: `Set it up or switch to ${readyLabel} in Settings > Transcription. You can also record audio now and transcribe it later in Library. Nothing downloads automatically.`,
         setupLabel: 'Open Transcription settings',
       };
     }
@@ -510,7 +510,7 @@
       ...base,
       engine: '',
       title: 'Transcription isn’t set up',
-      description: 'You can record audio now and transcribe it later in History. Nothing downloads automatically.',
+      description: 'You can record audio now and transcribe it later in Library. Nothing downloads automatically.',
       setupLabel: 'Set up transcription',
     };
   }

@@ -135,17 +135,17 @@ test('a delete that was stopped halfway says what is known about the recording, 
   const stopped = async () => { throw new Error('Failed to delete meeting: Python was stopped.'); };
   const halfway = history({ answers: { a: stopped }, removedAnyway: ['a'] });
   await halfway.page.deleteMeetingHandler('a');
-  assert.deepEqual([halfway.alerts.map(([text]) => text), halfway.ids()], [['Deleting "A" did not finish, and it is no longer in History. Look for it in Recently Deleted.'], ['b', 'c']]);
+  assert.deepEqual([halfway.alerts.map(([text]) => text), halfway.ids()], [['Deleting "A" did not finish, and it is no longer in Library. Look for it in Recently Deleted.'], ['b', 'c']]);
 
   const before = history({ answers: { a: stopped } });
   await before.page.deleteMeetingHandler('a');
-  assert.deepEqual([before.alerts.map(([text]) => text), before.ids()], [['"A" could not be deleted. If it is still in History, try again. Otherwise look for it in Recently Deleted.'], ['a', 'b', 'c']]);
+  assert.deepEqual([before.alerts.map(([text]) => text), before.ids()], [['"A" could not be deleted. If it is still in Library, try again. Otherwise look for it in Recently Deleted.'], ['a', 'b', 'c']]);
 
   // The list cannot be read either, so nobody knows.
   const unread = history({ answers: { a: stopped }, removedAnyway: ['a'] });
   unread.page.window.electronAPI.listMeetings = async () => { throw new Error('no answer'); };
   await unread.page.deleteMeetingHandler('a');
-  assert.equal(unread.alerts[0][0], '"A" could not be deleted. If it is still in History, try again. Otherwise look for it in Recently Deleted.');
+  assert.equal(unread.alerts[0][0], '"A" could not be deleted. If it is still in Library, try again. Otherwise look for it in Recently Deleted.');
 });
 
 test('an open recording that a stopped delete did remove closes, and its file is not loaded again', async () => {
@@ -156,7 +156,7 @@ test('an open recording that a stopped delete did remove closes, and its file is
   const { setMeetingAudioSource } = page;
   page.setMeetingAudioSource = (path) => { sources.push(path); return setMeetingAudioSource(path); };
   await page.deleteMeetingHandler('b');
-  assert.deepEqual(alerts.map(([text]) => text), ['Deleting "B" did not finish, and it is no longer in History. Look for it in Recently Deleted.']);
+  assert.deepEqual(alerts.map(([text]) => text), ['Deleting "B" did not finish, and it is no longer in Library. Look for it in Recently Deleted.']);
   assert.deepEqual([run('currentMeetingId'), player.src, checked()], [null, '', []]);
   assert.equal(byId('meeting-details').style.display, 'none');
   assert.deepEqual(sources.filter(Boolean), []);
@@ -372,7 +372,7 @@ test('after a delete that failed nothing is called deleted but what is', async (
   bulk.check('a', 'b');
   await bulk.page.deleteCheckedMeetings();
   assert.deepEqual(bulk.alerts.map(([text]) => text).sort(), [
-    '"A" could not be deleted. If it is still in History, try again. Otherwise look for it in Recently Deleted.',
+    '"A" could not be deleted. If it is still in Library, try again. Otherwise look for it in Recently Deleted.',
     'Moved “B” to Recently Deleted.',
   ]);
 });

@@ -63,13 +63,13 @@ function createQuitDuringRecording(context) {
   }
 
   async function saveAllBeforeQuit(stopped) {
-    await saveStoppedRecording(stopped, 'Recording saved during quit attempt. Open History to continue.');
+    await saveStoppedRecording(stopped, 'Recording saved during quit attempt. Open Library to continue.');
     stopped.waitsForOlderSaves = true;
     await Promise.all(recorderState.pendingHistorySaves);
   }
 
   async function finishQuitAfterRecordingSaved(stopped) {
-    await withinStopLimit(saveAllBeforeQuit(stopped), 'Adding a recording to History is taking longer than expected.');
+    await withinStopLimit(saveAllBeforeQuit(stopped), 'Adding a recording to Library is taking longer than expected.');
 
     // Recording quit previously armed allowImmediateQuit and skipped AI drain.
     // Drain in-flight transcription/summary/GPU work before the final quit pass.
@@ -95,8 +95,8 @@ function createQuitDuringRecording(context) {
   function reportFailedQuitRecovery(error, stopped, sessionId) {
     console.warn('Post-quit-cancel recording recovery failed:', error.message);
     if (stopped.result?.audioPath) {
-      const message = 'The recording has stopped and its audio is kept, but it could not be added to History. '
-        + 'AvaNevis looks for it again when History loads.';
+      const message = 'The recording has stopped and its audio is kept, but it could not be added to Library. '
+        + 'AvaNevis looks for it again when Library loads.';
       sendToRenderer('recording-progress', { message, code: 'RECORDING_HISTORY_SAVE_FAILED' });
       // The page logs `help`, so the reason is not lost.
       reportEndedRecording({ sessionId, code: 'RECORDING_HISTORY_SAVE_FAILED', message, help: error.message });
@@ -109,7 +109,7 @@ function createQuitDuringRecording(context) {
     sendToRenderer('recording-warning', {
       type: 'quit_cancel_stop_failed',
       code: 'QUIT_CANCEL_STOP_FAILED',
-      message: 'Quit was cancelled, but the recorder had already been told to stop and did not finish saving. Check History after relaunch, or try Stop again if the recorder is still running.',
+      message: 'Quit was cancelled, but the recorder had already been told to stop and did not finish saving. Check Library after relaunch, or try Stop again if the recorder is still running.',
       level: 'warning',
     });
     reportEndedRecording({ sessionId, code: 'QUIT_CANCEL_STOP_FAILED', message: error.message, shortage: getStorageShortage(error.result) });
@@ -182,10 +182,10 @@ function createQuitDuringRecording(context) {
       if (stopped.result?.audioPath) {
         await saveStoppedRecording(
           stopped,
-          'Recording finished and saved after quit was cancelled. Open History to continue.',
+          'Recording finished and saved after quit was cancelled. Open Library to continue.',
         );
         sendToRenderer('recording-progress', {
-          message: 'Recording finished and saved. Open History to continue.',
+          message: 'Recording finished and saved. Open Library to continue.',
           code: 'RECORDING_SAVED_AFTER_QUIT_CANCEL',
         });
         return;

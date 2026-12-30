@@ -67,7 +67,7 @@
       return Math.round(seconds) <= 1 ? `the last second of ${what} is missing` : `the last ${spokenDuration(seconds)} of ${what} are missing`;
     });
     const missing = clauses.join(', and ');
-    return `${missing[0].toUpperCase()}${missing.slice(1)}. ${spokenDuration(secondsLeft)} of audio can be saved to History, with silence for the missing part.`;
+    return `${missing[0].toUpperCase()}${missing.slice(1)}. ${spokenDuration(secondsLeft)} of audio can be saved to Library, with silence for the missing part.`;
   }
 
   const SAVE_SHORT_LABEL = 'Save what is there';
@@ -134,8 +134,8 @@
 
     const sizeText = formatBytesSafe(formatBytes, recoveryState.totals?.approxBytes);
     const body = count === 1
-      ? 'This recording was not saved. The audio is still on this device and can be recovered into History.'
-      : `${count} recordings were not saved. The audio is still on this device and can be recovered into History.`;
+      ? 'This recording was not saved. The audio is still on this device and can be recovered into Library.'
+      : `${count} recordings were not saved. The audio is still on this device and can be recovered into Library.`;
 
     // How many recordings it is stands in the sentence above.
     const detail = sizeText ? `About ${sizeText} on disk` : '';
@@ -239,7 +239,7 @@
         const noun = count === 1 ? 'recovered recording' : 'recovered recordings';
         return {
           visible: true,
-          text: `${count} ${noun} still ${count === 1 ? 'needs' : 'need'} to be added to History`,
+          text: `${count} ${noun} still ${count === 1 ? 'needs' : 'need'} to be added to Library`,
           showSpinner: false,
           primaryAction: 'Recover',
           secondaryAction: null,
@@ -294,7 +294,7 @@
       if (scanImportOnly) {
         return {
           visible: true,
-          text: 'Recovered audio still needs to be added to History.',
+          text: 'Recovered audio still needs to be added to Library.',
           showSpinner: false,
           primaryAction: 'Retry',
           secondaryAction: 'Dismiss',

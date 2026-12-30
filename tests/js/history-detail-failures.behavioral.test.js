@@ -182,7 +182,7 @@ test('a rename of a recording that is gone closes the editor and reads History a
   view.page.loadMeetingHistory = async () => { loads += 1; };
   view.input.value = 'Budget 2027';
   await view.save();
-  assert.equal(view.error(), '"Budget review" could not be renamed. It is no longer in History.');
+  assert.equal(view.error(), '"Budget review" could not be renamed. It is no longer in Library.');
   assert.deepEqual([view.isOpen(), loads], [false, 1]);
 });
 
@@ -198,7 +198,7 @@ test('a failed delete in History names the recording and keeps the raw text for 
   const gone = await open({ deleteMeeting: async () => { gone.stored.delete('8'); throw new Error('Meeting not found: 8'); } });
   gone.page.showQuestionDialog = async () => 'delete';
   await gone.page.deleteMeetingHandler('8');
-  assert.equal(gone.error(), 'Deleting "Other" did not finish, and it is no longer in History. Look for it in Recently Deleted.');
+  assert.equal(gone.error(), 'Deleting "Other" did not finish, and it is no longer in Library. Look for it in Recently Deleted.');
   assert.deepEqual(plain(gone.run('meetings')).map(({ id }) => id), ['7']);
 });
 

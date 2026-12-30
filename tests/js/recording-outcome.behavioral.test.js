@@ -82,7 +82,7 @@ function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, can
   };
 }
 
-const BOTH = ['Open in History', 'Dismiss'];
+const BOTH = ['Open in Library', 'Dismiss'];
 const HINT = 'AvaNevis will check whether the audio can be recovered. If it can, you’ll see Recover here.';
 
 test('"saved" is not shown before the library has answered', async () => {
@@ -144,11 +144,11 @@ test('the length stands in its own element, so that it gets the face of the time
 
 test('a recording that is not in History is never called saved, and its error stays an error', async () => {
   for (const [stop, finalize, toast, line = ''] of [
-    [STOPPED, { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' }, 'Recording was saved on disk, but could not be added to History yet. Scanning for it now.'],
+    [STOPPED, { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' }, 'Recording was saved on disk, but could not be added to Library yet. Scanning for it now.'],
     [STOPPED, { success: false, code: 'TRANSCRIPTION_DELETED', error: 'Deleted.', meeting: SAVED }, null, 'The recording could not be queued for transcription.'],
     [STOPPED, new Error('Bad path.'), null, 'The recording could not be queued for transcription.'],
-    [STOPPED, { success: true }, 'AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.'],
-    [STOPPED, undefined, 'AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.'],
+    [STOPPED, { success: true }, 'AvaNevis couldn’t confirm that the recording was added to Library. Looking for it now.'],
+    [STOPPED, undefined, 'AvaNevis couldn’t confirm that the recording was added to Library. Looking for it now.'],
     [{ success: false, message: 'Disk full.' }, QUEUED, null, 'The recording could not be saved. AvaNevis will check whether the audio can be recovered. If it can, you’ll see Recover here.'],
   ]) {
     const page = open({ stop, finalize });
@@ -181,7 +181,7 @@ test('a recording that ENOSPC kept out of History says why and scans without men
   await page.stop();
   assert.deepEqual(
     [page.state(), page.text(), page.toasts, page.scans.length],
-    ['idle', '', [['error', 'Recording was saved on disk, but could not be added to History yet. Storage is full. Scanning for it now.']], 1],
+    ['idle', '', [['error', 'Recording was saved on disk, but could not be added to Library yet. Storage is full. Scanning for it now.']], 1],
   );
 });
 
@@ -232,8 +232,8 @@ test('a discard that came too late says so, and the outcome of the recording tak
 
 test('a discard that came too late does not stay silent when the recording could not be looked for', async () => {
   const SAVING = 'The recording had already ended, so it couldn’t be discarded. AvaNevis is saving it.';
-  const NOT_SURE = 'The recording may not be in History yet. The audio is kept on this device.';
-  const LOOK = `${NOT_SURE} Open History and select Refresh to look for it.`;
+  const NOT_SURE = 'The recording may not be in Library yet. The audio is kept on this device.';
+  const LOOK = `${NOT_SURE} Open Library and select Refresh to look for it.`;
   /** Discards session 4, whose audio was already saved. `scan` answers the look for it. */
   const discardTooLate = async (options) => {
     let scan;
@@ -265,7 +265,7 @@ test('a discard that came too late does not stay silent when the recording could
   next.page.page.setRecordingState('starting');
   next.page.page.setRecordingState('recording');
   await next.fail();
-  assert.deepEqual([next.page.state(), next.page.text(), next.page.toasts], ['recording', '', [['warning', `${NOT_SURE} After this recording, open History and select Refresh to look for it.`]]]);
+  assert.deepEqual([next.page.state(), next.page.text(), next.page.toasts], ['recording', '', [['warning', `${NOT_SURE} After this recording, open Library and select Refresh to look for it.`]]]);
 });
 
 test('a recording that main saved is shown once History is read again', async () => {
@@ -332,7 +332,7 @@ test('the tag goes to the recording that main saved, and not to the next one', a
   for (const [name, end, library, saves, toasts] of [
     ['it ended by itself', (page) => page.send.onRecordingSavedDuringQuit(payload), [SAVED], [['7', { tag: 'lecture' }]], 1],
     ['a stop heard it first', async (page) => { await page.stop(); page.send.onRecordingSavedDuringQuit(payload); }, [SAVED], [['7', { tag: 'lecture' }]], 0],
-    ['a tag was chosen in History meanwhile', (page) => page.send.onRecordingSavedDuringQuit(payload), [{ ...SAVED, tag: 'meeting' }], [], 1],
+    ['a tag was chosen in Library meanwhile', (page) => page.send.onRecordingSavedDuringQuit(payload), [{ ...SAVED, tag: 'meeting' }], [], 1],
     ['History does not list it', (page) => page.send.onRecordingSavedDuringQuit(payload), [], [], 2],
   ]) {
     const page = open({ library, stop: { ...STOPPED, alreadyPersistedForQuit: true } });
@@ -507,7 +507,7 @@ test('a save belongs to the recording that it names, also when nothing is record
   missing.send.onRecordingSavedDuringQuit(older);
   await settle();
   await look.fail();
-  assert.equal(missing.text(), `${KEPT} Open History and select Refresh to look for it.`);
+  assert.equal(missing.text(), `${KEPT} Open Library and select Refresh to look for it.`);
 
   // The one it names, a main that does not name it, and a start that never got a recording.
   for (const sessionId of [4, undefined, null]) {
@@ -537,7 +537,7 @@ test('a save belongs to the recording that it names, also when nothing is record
 });
 
 test('a recording whose stop this window did not see through is not left without a word', async () => {
-  const ENDED = 'Recording ended. If the audio was saved, it appears in History.';
+  const ENDED = 'Recording ended. If the audio was saved, it appears in Library.';
   const reloaded = open({ state: 'idle', main: { state: 'stopping', sessionId: 4 } });
   await reloaded.page.hydrateRecordingStateFromMain();
   assert.equal(reloaded.state(), 'stopping');
@@ -566,8 +566,8 @@ function openWithScans(options) {
 }
 
 const OLDER = { ...SAVED, id: '3', audioPath: '/r/older.opus' };
-const KEPT = 'The recording may not be in History yet. The audio is kept on this device.';
-const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in History.';
+const KEPT = 'The recording may not be in Library yet. The audio is kept on this device.';
+const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in Library.';
 /** The ways to a look for a recording: the page, what ends the recording, what the line says until the look ends, and what a failed look says. */
 const LOOKS = {
   'it could not be added after a stop': [{ finalize: { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' } }, (page) => page.stop(), '', KEPT],
@@ -591,12 +591,12 @@ const LOOKS = {
     // It ends with the look.
     void page.tick();
     await settle();
-  }, ENDED_UNSEEN, 'Recording ended. If the audio was saved, it may not be in History yet.'],
+  }, ENDED_UNSEEN, 'Recording ended. If the audio was saved, it may not be in Library yet.'],
 };
 
 for (const [name, [options, end, before, notSure]] of Object.entries(LOOKS)) {
   test(`a look for the recording that fails is told, and so is the recording that one finds: ${name}`, async () => {
-    const LOOK = `${notSure} Open History and select Refresh to look for it.`;
+    const LOOK = `${notSure} Open Library and select Refresh to look for it.`;
     const ended = async (more) => {
       const page = openWithScans({ ...options, ...more });
       page.set({ meetings: more?.library || [] });
@@ -633,7 +633,7 @@ for (const [name, [options, end, before, notSure]] of Object.entries(LOOKS)) {
     next.page.createStartAttempt();
     next.page.setRecordingState('starting');
     await next.scans[0].fail();
-    assert.deepEqual([next.state(), next.text(), next.toasts], ['starting', '', [['warning', `${notSure} After this recording, open History and select Refresh to look for it.`]]]);
+    assert.deepEqual([next.state(), next.text(), next.toasts], ['starting', '', [['warning', `${notSure} After this recording, open Library and select Refresh to look for it.`]]]);
   });
 }
 
@@ -659,7 +659,7 @@ test('a save of the recording before does not silence the failed look for this o
   page.page.setRecordingState('recording');
   await page.stop();
   await page.scans[1].fail();
-  assert.equal(page.text(), `${KEPT} Open History and select Refresh to look for it.`);
+  assert.equal(page.text(), `${KEPT} Open Library and select Refresh to look for it.`);
 });
 
 test('a recording that ends without a stop of this window is told, also while an older stop has no answer', async () => {
@@ -818,7 +818,7 @@ const SAVED_LINE = 'Recording saved · 42:10';
 test('the line follows the transcription of its recording and keeps its buttons', async () => {
   const page = open();
   await page.stop();
-  const [button, words] = [page.button('Open in History'), page.line().querySelector('.record-result-text')];
+  const [button, words] = [page.button('Open in Library'), page.line().querySelector('.record-result-text')];
   page.document.activeElement = button;
   queue(page, 1, 'queued');
   queue(page, 2, 'active');
@@ -834,7 +834,7 @@ test('the line follows the transcription of its recording and keeps its buttons'
   assert.equal(words.children.at(-1).childNodes[0], said, 'the same words are not written again');
   queue(page, 2, 'failed');
   assert.equal(page.text(), `${SAVED_LINE} · Transcript ready.`, 'an old snapshot changes nothing');
-  assert.deepEqual([page.button('Open in History'), page.document.activeElement, page.line().querySelector('.record-result-text')], [button, button, words]);
+  assert.deepEqual([page.button('Open in Library'), page.document.activeElement, page.line().querySelector('.record-result-text')], [button, button, words]);
 });
 
 test('a cancelled or removed job takes the words about the transcript out of the line', async () => {
@@ -917,22 +917,22 @@ test('Open in History opens the recording that the line names, also after the li
   const page = open();
   await page.stop();
   page.set({ currentRecordingMeeting: { id: '9' }, meetings: [{ id: '9' }, SAVED] });
-  page.button('Open in History').click();
+  page.button('Open in Library').click();
   await settle();
   assert.deepEqual([page.opened, page.text() !== ''], [['7'], true]);
 
   // It is gone from History meanwhile.
   page.set({ meetings: [] });
-  page.button('Open in History').click();
+  page.button('Open in Library').click();
   await settle();
-  assert.deepEqual([page.opened, page.toasts], [['7'], [['warning', 'This recording is no longer in History.']]]);
+  assert.deepEqual([page.opened, page.toasts], [['7'], [['warning', 'This recording is no longer in Library.']]]);
 });
 
 test('the buttons are real buttons with names', async () => {
   const page = open();
   await page.stop();
   assert.deepEqual(page.line().querySelectorAll('button').map((button) => [button.type, button.textContent, button.getAttribute('aria-label')]), [
-    ['button', 'Open in History', null], ['button', '×', 'Dismiss'],
+    ['button', 'Open in Library', null], ['button', '×', 'Dismiss'],
   ]);
 });
 
@@ -1006,7 +1006,7 @@ test('a tag that main saved with the recording is not stored again, and a newer 
   for (const [name, chosen, inHistory, saves] of [
     ['the same', 'lecture', 'lecture', []],
     ['chosen after main began to save', 'music', 'lecture', [['7', { tag: 'music' }]]],
-    ['chosen in History meanwhile', 'music', 'meeting', []],
+    ['chosen in Library meanwhile', 'music', 'meeting', []],
     ['a page that was loaded again does not know it', null, 'lecture', []],
   ]) {
     const page = open({ library: [{ ...SAVED, tag: inHistory }] });

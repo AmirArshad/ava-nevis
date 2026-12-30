@@ -189,7 +189,7 @@ def put_audio_back(manager, lost: LostFile, audio: Path) -> None:
         meetings: List[Dict[str, Any]] = manager._list_meetings_locked()
         meeting = next((item for item in meetings if item['id'] == lost.row['id']), None)
         if meeting is None or meeting.get('audioPath') != lost.row.get('audioPath'):
-            raise ValueError('The recording changed in History')
+            raise ValueError('The recording changed in Library')
         if file_name_of(meeting['audioPath']) == audio.name:
             return
         if not _is_gone(Path(meeting['audioPath'])):

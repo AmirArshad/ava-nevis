@@ -44,7 +44,7 @@ test('it opens from another tab, once', async () => {
 
 test('Back to History closes it and gives the focus to the search field', async () => {
   const page = await open({ entries: [entry('a')] });
-  await page.press(page.button('Back to History'));
+  await page.press(page.button('Back to Library'));
   assert.deepEqual([page.view() === null, page.document.activeElement.id], [true, 'meeting-search']);
 });
 
@@ -60,7 +60,7 @@ test('an entry shows its title and facts, and its buttons say what they are for'
     [['Restore', 'Restore Title b'], ['Delete now', 'Delete Title b now']]);
   // Tab goes from top to bottom through every action and skips the titles.
   assert.deepEqual(page.all('button').map((item) => item.getAttribute('aria-label') || item.textContent), [
-    'Back to History', 'Delete all', 'Restore Title b', 'Delete Title b now', 'Restore Title a', 'Delete Title a now',
+    'Back to Library', 'Delete all', 'Restore Title b', 'Delete Title b now', 'Restore Title a', 'Delete Title a now',
   ]);
   assert.ok(page.all('.recently-deleted-title').every((item) => item.tabIndex === -1));
   page.all('.recently-deleted-row')[0].click();
@@ -87,7 +87,7 @@ test('a list of only unreadable entries is not empty, and has no actions', async
   const page = await open({ unreadable: [broken('x')] });
   assert.equal(page.note(), null);
   assert.equal(page.view().querySelector('.recently-deleted-unreadable').textContent, '1 recording cannot be read right now. It is kept.');
-  assert.deepEqual(page.all('button').filter((item) => !item.hidden).map((item) => item.textContent), ['Back to History']);
+  assert.deepEqual(page.all('button').filter((item) => !item.hidden).map((item) => item.textContent), ['Back to Library']);
   assert.match(page.view().querySelector('.recently-deleted-intro').textContent, /Using 900 B of storage/);
 });
 
@@ -144,7 +144,7 @@ test('Restore asks nothing, sends its token, reads History again and tells it', 
   await page.press(page.named('Restore Title b'));
   assert.deepEqual(page.main.calls, [['restore', { token: 'b' }]]);
   assert.deepEqual([page.dialog(), page.main.historyReads, page.main.listed], [null, 1, 2]);
-  assert.deepEqual(page.said(), [['success', '“Title b” was restored to History.']]);
+  assert.deepEqual(page.said(), [['success', '“Title b” was restored to Library.']]);
   assert.deepEqual([page.page.isRecentlyDeletedOpen(), page.run('activeHistoryTagFilter'), page.titles()], [true, 'call', ['Title a']]);
 });
 
@@ -336,7 +336,7 @@ test('after a call that broke off the list says what is known', async () => {
   assert.equal(page.focus(), 'Restore Title a');
   page.main.answers.restore = () => { page.main.reply = list([entry('b')]); throw new Error('the process ended'); };
   await page.press(page.named('Restore Title a'));
-  assert.deepEqual(page.said().at(-1), ['error', 'AvaNevis could not check whether “Title a” was restored. Look for it in History and in Recently Deleted.']);
+  assert.deepEqual(page.said().at(-1), ['error', 'AvaNevis could not check whether “Title a” was restored. Look for it in Library and in Recently Deleted.']);
   assert.deepEqual([page.titles(), page.focus(), page.main.historyReads], [['Title b'], 'Title b', 2]);
 });
 

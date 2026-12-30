@@ -316,7 +316,7 @@ function applyKeyboardShortcutDiscovery() {
   const railHistory = document.querySelector('.rail-btn[data-tab="history"]');
   if (railHistory) {
     railHistory.setAttribute('aria-keyshortcuts', getKeyboardShortcutAria('goto-history', { platform }));
-    railHistory.title = `History (${displays['goto-history']})`;
+    railHistory.title = `Library (${displays['goto-history']})`;
   }
   const railChat = document.querySelector('.rail-btn[data-tab="chat"]');
   if (railChat) {

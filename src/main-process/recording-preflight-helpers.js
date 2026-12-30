@@ -48,8 +48,8 @@ function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage, stopResu
     message = 'AvaNevis is still discarding the recording.';
     detail = 'Quitting now may leave audio on disk. Keep the app open to let it finish.';
   } else if (quitState === 'unsaved') {
-    title = 'Recording Not In History Yet';
-    message = 'The recording was saved, but it could not be added to History.';
+    title = 'Recording Not In Library Yet';
+    message = 'The recording was saved, but it could not be added to Library.';
     detail = 'Keep the app open to try again. If you quit, the audio file is kept and AvaNevis looks for it the next time it opens.';
   } else if (quitState === 'notDiscarded') {
     title = 'Recording Not Fully Discarded';

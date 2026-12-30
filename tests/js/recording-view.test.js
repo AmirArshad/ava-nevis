@@ -49,7 +49,7 @@ test('an open recording offers everything that can be done with it, openly or in
   const player = ['Previous segment', 'Play', 'Next segment', 'Playback position', 'Playback speed', 'Volume'];
   const line = (...speakers) => ['Transcript', 'Summary', ...speakers, 'Copy', 'Ask in Chat', 'More actions'];
   const tail = ['Export transcript…'];
-  const onHome = (open) => [open[0], 'Open in History', ...open.slice(1)];
+  const onHome = (open) => [open[0], 'Open in Library', ...open.slice(1)];
   const same = (id, expected) => {
     for (const tab of ['transcript', 'summary']) {
       assert.deepEqual(all[id].inHistory[tab], expected[tab], `${id} ${tab} in History`);
@@ -360,9 +360,9 @@ test('in a low and narrow window the open recording can be read, the recorder st
 test('in a narrow window the menu has the speakers and "Open in History", is never cut, and gives the focus back', () => {
   assert.deepEqual(journey('menuInANarrowWindow'), {
     beside: [false, false],
-    items: ['2 speakers…', 'Open in History', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'], whole: true,
+    items: ['2 speakers…', 'Open in Library', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'], whole: true,
     opened: [true, 'true', true], closed: [false, 'recording-menu-btn', 'r2'],
-    onSummary: 'Open in History', page: 'history-tab', open: 'r2',
+    onSummary: 'Open in Library', page: 'history-tab', open: 'r2',
   });
 });
 
@@ -491,7 +491,7 @@ test('in forced colours, which take every shadow away, everything that has the f
 });
 
 test('an open menu of the recording follows the buttons that it stands for, and keeps the focus', () => {
-  const rest = ['Open in History', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'];
+  const rest = ['Open in Library', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'];
   assert.deepEqual(journey('menuFollowsItsButtons'), {
     early: rest, late: { items: ['2 speakers…', ...rest], focus: true, whole: true }, tagged: true,
     onSpeakers: '2 speakers…', summary: { items: rest.slice(0, 2), open: true, inside: true },

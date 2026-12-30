@@ -155,7 +155,7 @@ function createActivityShowAll() {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'activity-show-all';
-  button.textContent = 'Show all in History';
+  button.textContent = 'Show all in Library';
   button.addEventListener('click', () => activateTabAndFocusHeading('history'));
   return button;
 }

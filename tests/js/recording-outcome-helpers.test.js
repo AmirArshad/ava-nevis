@@ -191,7 +191,7 @@ test('a warning about lost desktop audio never shows the text of the exception',
 test('the notification of a failed recording gives a plain reason by its code, and what History refused in its own words', () => {
   const { describeFailureNotice } = require('../../src/renderer/recording-outcome-helpers');
   const open = 'Open AvaNevis to see the result.';
-  const refused = 'The recording has ended. Its audio is kept, but it could not be added to History.';
+  const refused = 'The recording has ended. Its audio is kept, but it could not be added to Library.';
   for (const [failure, body] of [
     [{ code: 'RECORDING_HISTORY_SAVE_FAILED', message: refused }, refused],
     [{ code: 'DESKTOP_ONLY_SOURCE_LOST', message: 'Lost.' }, `Desktop audio was lost. ${open}`],

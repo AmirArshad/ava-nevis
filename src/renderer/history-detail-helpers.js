@@ -681,7 +681,7 @@
     return /[.!?…]$/.test(trimmed) ? trimmed : `${trimmed}.`;
   }
 
-  const HISTORY_SEARCH_HINT = 'You can still search transcripts in History.';
+  const HISTORY_SEARCH_HINT = 'You can still search transcripts in Library.';
 
   /** What main says about the model that Chat uses, in plain words. */
   function describeModelReason(model, reason) {

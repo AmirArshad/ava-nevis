@@ -567,9 +567,9 @@
     function getQwen3AsrRemoveConfirmMessage(modelId, { isActive = false } = {}) {
       const meta = describeQwen3AsrModel(modelId);
       if (isActive) {
-        return `Remove Qwen3-ASR ${meta.shortLabel}? New audio cannot be transcribed with this model until you download it again. Saved recordings and transcripts will stay in History.`;
+        return `Remove Qwen3-ASR ${meta.shortLabel}? New audio cannot be transcribed with this model until you download it again. Saved recordings and transcripts will stay in Library.`;
       }
-      return `Remove Qwen3-ASR ${meta.shortLabel} from this device? Saved recordings and transcripts will stay in History.`;
+      return `Remove Qwen3-ASR ${meta.shortLabel} from this device? Saved recordings and transcripts will stay in Library.`;
     }
 
     function buildQwen3AsrSettingsView({

@@ -361,7 +361,7 @@ def test_a_save_that_history_refuses_keeps_a_file_that_somebody_else_put_there(f
         (folder / "meetings.json").write_text("[]")
 
     before_history_is_told(monkeypatch, restore)
-    with pytest.raises(FinalizationError, match="changed in History"):
+    with pytest.raises(FinalizationError, match="changed in Library"):
         recover_capture(folder, session, save_again=True)
     with open(entry["audioPath"], "rb") as handle:
         assert handle.read() == b"the only copy of the restored recording"
@@ -378,7 +378,7 @@ def test_a_save_that_history_refuses_keeps_the_file_on_a_disk_that_does_not_numb
 
     monkeypatch.setattr(whole_copy.os, "lstat", without_number)
     before_history_is_told(monkeypatch, lambda _audio: (folder / "meetings.json").write_text("[]"))
-    with pytest.raises(FinalizationError, match="changed in History"):
+    with pytest.raises(FinalizationError, match="changed in Library"):
         recover_capture(folder, session, save_again=True)
     assert os.path.isfile(entry["audioPath"]) and session.is_dir()
 
@@ -386,7 +386,7 @@ def test_a_save_that_history_refuses_keeps_the_file_on_a_disk_that_does_not_numb
 def test_a_save_that_is_deleted_at_the_last_moment_leaves_no_file(folder, monkeypatch):
     session, _entry = lost_recording(folder)
     before_history_is_told(monkeypatch, lambda _audio: (folder / "meetings.json").write_text("[]"))
-    with pytest.raises(FinalizationError, match="changed in History"):
+    with pytest.raises(FinalizationError, match="changed in Library"):
         recover_capture(folder, session, save_again=True)
     assert session.is_dir() and not list(folder.glob("*.opus"))
 

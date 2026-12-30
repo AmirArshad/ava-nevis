@@ -1,7 +1,7 @@
 // Two lines of the Record card: what became of the last recording, until the next start, and why the next one gets no transcript.
 
 /** The line about a recording whose end this window did not see. */
-const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in History.';
+const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in Library.';
 /** How long History may take to answer before the line appears without a link to the recording. */
 const SAVED_RECORDING_LOOKUP_MS = 5000;
 /** The start, by startRecordingEpoch, whose recording main has saved by itself. The answer to a stop can say it again. */
@@ -45,7 +45,7 @@ function showRecordingOutcome({ title, duration = '', details = [], transcript =
 
   const actions = document.createElement('span');
   actions.className = 'record-result-actions';
-  if (meetingId != null) actions.append(createOutcomeButton('record-result-open', 'Open in History', () => { void openRecordingOutcome(meetingId); }));
+  if (meetingId != null) actions.append(createOutcomeButton('record-result-open', 'Open in Library', () => { void openRecordingOutcome(meetingId); }));
   const dismiss = createOutcomeButton('record-result-dismiss', '×', clearRecordingOutcome);
   dismiss.setAttribute('aria-label', 'Dismiss');
   actions.append(dismiss);
@@ -104,7 +104,7 @@ function clearRecordingOutcome() {
 async function openRecordingOutcome(meetingId) {
   if (!findMeetingById(meetingId)) await loadMeetingHistory();
   if (findMeetingById(meetingId)) openMeetingInHistory(meetingId);
-  else showAppToast('This recording is no longer in History.', 'warning');
+  else showAppToast('This recording is no longer in Library.', 'warning');
 }
 
 /** Shows a recording that the library returned. `outcome` is what describeSavedRecording takes. */
@@ -152,7 +152,7 @@ async function tagRecordingSavedByMain(tag, savedTag, audioPath, historyRead) {
   await historyRead.catch(() => {});
   const meeting = findMeetingByAudioFile(audioPath);
   if (!meeting) {
-    showAppToast('The recording was saved without its tag. Open History to add it.', 'warning');
+    showAppToast('The recording was saved without its tag. Open Library to add it.', 'warning');
     return;
   }
   // What was chosen in History meanwhile is newer, also when it is still being stored or took a tag away.
@@ -221,11 +221,11 @@ function reportFailedRecording(words, details = '', epoch = startRecordingEpoch)
 function reportFailedLookForRecording(epoch, { audioKept = true } = {}) {
   if (savedByMainEpoch === epoch) return; // Main has said meanwhile that it is saved.
   const known = audioKept
-    ? 'The recording may not be in History yet. The audio is kept on this device.'
-    : 'Recording ended. If the audio was saved, it may not be in History yet.';
+    ? 'The recording may not be in Library yet. The audio is kept on this device.'
+    : 'Recording ended. If the audio was saved, it may not be in Library yet.';
   // A scan is refused while something is being recorded, so Refresh would fail too.
   const open = recordingState === 'idle' ? 'Open' : 'After this recording, open';
-  const message = `${known} ${open} History and select Refresh to look for it.`;
+  const message = `${known} ${open} Library and select Refresh to look for it.`;
   showRecordingOutcome({ title: message }, epoch);
   if (!isRecordScreenShown() || epoch !== startRecordingEpoch) showRecordingAlert(message, 'warning');
 }

@@ -392,7 +392,7 @@ function setupAudioImport() {
     setSpinnerVisible(false);
     setSuccessIconHidden(false);
     setDismissDisabled(false);
-    byId('title').textContent = 'Imported into History';
+    byId('title').textContent = 'Imported into Library';
     view.showResult(result.audioTracks);
     status.classList.remove('is-error');
     status.textContent = result.success ? 'Transcription queued. You can play the audio now.' : 'Transcription hasn’t started.';
@@ -461,7 +461,7 @@ function setupAudioImport() {
     if (!job) return;
     const label = getActivityChipLabel(job);
     if (label === 'Ready') status.textContent = 'Transcript ready. You can play the audio now.';
-    else if (label === 'Failed' || label === 'Cancelled') status.textContent = 'Saved in History. Transcription didn’t finish.';
+    else if (label === 'Failed' || label === 'Cancelled') status.textContent = 'Saved in Library. Transcription didn’t finish.';
     else if (label === 'Queued') status.textContent = 'Transcription queued. You can play the audio now.';
     else if (label && label !== 'Unknown') status.textContent = `${label}. You can play the audio now.`;
   }
@@ -479,7 +479,7 @@ function setupAudioImport() {
         setSpinnerVisible(true);
         setDismissDisabled(true);
         status.classList.remove('is-error');
-        status.textContent = 'Saving to History…';
+        status.textContent = 'Saving to Library…';
         cancel.disabled = true;
         byId('title').focus();
       }

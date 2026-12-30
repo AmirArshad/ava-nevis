@@ -1075,7 +1075,7 @@ async function menuInANarrowWindow() {
   menuButton().click();
   const onSummary = menuItems()[0];
   menuButton().click();
-  chooseFromMenu('Open in History');
+  chooseFromMenu('Open in Library');
   await pause(60);
   return { beside, items, whole, opened, closed, onSummary, page: document.querySelector('.tab-pane.active').id, open: currentMeetingId };
 }

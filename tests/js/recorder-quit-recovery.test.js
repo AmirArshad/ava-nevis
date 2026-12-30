@@ -45,7 +45,7 @@ test('a recording that History refused during a quit is saved again when the use
   assert.deepEqual(h.log.filter((line) => line.startsWith('stdin')), ['stdin 1: stop'], 'the recorder is asked once');
   assert.deepEqual(h.log.filter((line) => line.startsWith('save')), ['save failed', 'save meeting']);
   assert.equal(h.meetings[0].audioPath, audioPath);
-  assert.equal(dialogs[0].title, 'Recording Not In History Yet');
+  assert.equal(dialogs[0].title, 'Recording Not In Library Yet');
   assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS', 'RECORDING_SAVED_AFTER_QUIT_CANCEL']);
   assert.deepEqual(h.payloads('recording-saved-during-quit').map(({ sessionId }) => sessionId), [1]);
   assert.deepEqual(h.payloads('recording-failed'), []);
@@ -222,8 +222,8 @@ test('a stop that comes while or after an ended recording is added to History ge
   for (const [name, error, result, expected, title] of [
     ['saved', null, lost, { success: true, alreadyPersistedForQuit: true }, 'Recording ended early'],
     ['saved after an exit', null, {}, { success: true, alreadyPersistedForQuit: true }, 'AvaNevis stopped recording'],
-    ['refused', new Error('locked'), lost, refused('Desktop audio was lost and the recording ended early. Its audio is kept, but it could not be added to History.'), 'AvaNevis stopped recording'],
-    ['refused after an exit', new Error('locked'), {}, refused('The recording has ended. Its audio is kept, but it could not be added to History.'), 'AvaNevis stopped recording'],
+    ['refused', new Error('locked'), lost, refused('Desktop audio was lost and the recording ended early. Its audio is kept, but it could not be added to Library.'), 'AvaNevis stopped recording'],
+    ['refused after an exit', new Error('locked'), {}, refused('The recording has ended. Its audio is kept, but it could not be added to Library.'), 'AvaNevis stopped recording'],
   ]) {
     // eslint-disable-next-line no-await-in-loop
     await t.test(name, async (t2) => {
@@ -447,7 +447,7 @@ for (const hangs of ['older', 'own']) {
     await flush();
     assert.deepEqual([quits(), dialogs.length, state()], [0, 0, 'stopping'], 'the save that is left holds a second quit too');
     await h.wait(60_000);
-    assert.deepEqual([quits(), state(), dialogs.map(({ title }) => title)], [1, 'idle', ['Recording Not In History Yet']]);
+    assert.deepEqual([quits(), state(), dialogs.map(({ title }) => title)], [1, 'idle', ['Recording Not In Library Yet']]);
   });
 
   test(`an app that is kept open while History is slow with the ${hangs} recording saves each once`, async (t) => {
@@ -590,7 +590,7 @@ test('a quit whose recording History refused says that the file is kept, and the
   const { h, dialogs, finishSave, codes } = await quitDuringEndedSave(t);
   finishSave.reject(new Error('locked'));
   await flush();
-  assert.equal(dialogs[0].title, 'Recording Not In History Yet');
+  assert.equal(dialogs[0].title, 'Recording Not In Library Yet');
   assert.deepEqual(codes(), ['QUIT_CANCELED_STOP_IN_PROGRESS']);
   assert.deepEqual(h.payloads('recording-failed').map((payload) => payload.code), ['RECORDING_HISTORY_SAVE_FAILED']);
 });

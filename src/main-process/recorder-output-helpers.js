@@ -443,7 +443,7 @@ function getRecorderCloseAction({
           code: 'RECORDER_EXITED_WITH_AUDIO',
           level: 'warning',
           message: 'Recorder exited unexpectedly, but a recording file was recovered.',
-          help: 'Open History to continue with the recovered recording.',
+          help: 'Open Library to continue with the recovered recording.',
         },
         recoveredStopResult,
       };

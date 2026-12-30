@@ -147,7 +147,7 @@ test('Recover recovers its own recording, tells it once and opens it', async () 
   await settle();
   await settle();
   assert.deepEqual([page.recoverButton('b'), page.recoverButton('a').disabled], [undefined, false]);
-  assert.deepEqual(page.main.toasts, [['success', 'The recording was recovered. It is in History now.', '']]);
+  assert.deepEqual(page.main.toasts, [['success', 'The recording was recovered. It is in Library now.', '']]);
   assert.deepEqual(page.main.opened, ['b']);
   assert.equal(page.document.activeElement.classList.contains('meeting-info'), true);
 });
@@ -187,7 +187,7 @@ test('a failure whose row is gone is told in a message', async () => {
   page.recoverButton('a').click();
   await settle();
   await settle();
-  assert.deepEqual(page.main.toasts, [['error', 'The audio is recovered and kept, but it is not in History yet. Refresh History to add it.', 'raw']]);
+  assert.deepEqual(page.main.toasts, [['error', 'The audio is recovered and kept, but it is not in Library yet. Refresh Library to add it.', 'raw']]);
 });
 
 test('a failure whose row is out of sight, or says something else by now, is told in a message', async () => {

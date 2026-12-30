@@ -35,7 +35,7 @@ const ABORTED_START = 'state:unloading kill:server exit-wait state:unloaded';
 const AGAIN = `${END_CHILD} >retrieving sync index-lock run:two-phase retrieve:two-phase`;
 const REST = `${ANSWER.slice(WAIT.length)}`;
 const SAVED = 'slot-free append-turn before-commit >completed settled';
-const TIMED_OUT = 'Local history Q&A timed out after 10 minutes.';
+const TIMED_OUT = 'Local Library Q&A timed out after 10 minutes.';
 const TIME_LIMIT_MS = 10 * 60 * 1000;
 
 /** The status of the model, with a change. */

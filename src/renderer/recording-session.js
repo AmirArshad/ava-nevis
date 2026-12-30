@@ -661,7 +661,7 @@ async function stopRecording() {
     // Quit-cancel recovery already persisted this recording into History.
     // Do not run the normal transcribe-and-save path on the same stop result.
     if (result?.alreadyPersistedForQuit) {
-      addLog('Recording was already saved during quit cancel. Open History to continue.', 'warning');
+      addLog('Recording was already saved during quit cancel. Open Library to continue.', 'warning');
       setRecordingState('idle');
       if (savedByMainEpoch !== epoch) {
         void showRecordingSavedByMain({ ...result, endedEarly: Boolean(result.endReason) });
@@ -1063,7 +1063,7 @@ async function transcribeAudio(options = {}) {
     if (meeting && meeting.id) {
       currentRecordingMeeting = meeting;
       if (savedAudioOnly) {
-        addLog('Audio saved to History without a transcript.');
+        addLog('Audio saved to Library without a transcript.');
       } else {
         addLog(`Queued transcription for ${meeting.title || meeting.id}`);
         recordingView.fresh.add(String(meeting.id));
@@ -1080,7 +1080,7 @@ async function transcribeAudio(options = {}) {
       renderActivityList();
     } else {
       // Without the recording it is not known whether it is in History, so nothing says "saved".
-      setTranscriptMessage('AvaNevis couldn’t confirm that the recording was added to History. Looking for it now.', true);
+      setTranscriptMessage('AvaNevis couldn’t confirm that the recording was added to Library. Looking for it now.', true);
       setRecordingState('idle');
       lookForUnsavedRecording().catch((scanError) => {
         console.warn('Could not look for a recording that was not confirmed:', scanError);
@@ -1132,7 +1132,7 @@ async function transcribeAudio(options = {}) {
     if (!hasSavedMeeting && (error?.code === 'PENDING_MEETING_PERSIST_FAILED' || error?.code === 'ENOSPC')) {
       const notAdded = withPlainReason(
         error,
-        'Recording was saved on disk, but could not be added to History yet.',
+        'Recording was saved on disk, but could not be added to Library yet.',
         'Scanning for it now.',
       );
       setTranscriptMessage(notAdded.words, true, notAdded.details);
@@ -1247,7 +1247,7 @@ function setupRecordingProgressEvents() {
     registerCleanup(window.electronAPI.onRecordingSavedDuringQuit((payload) => {
       const message = payload && payload.message
         ? payload.message
-        : 'Recording saved during quit attempt. Open History to continue.';
+        : 'Recording saved during quit attempt. Open Library to continue.';
       addLog(message, 'warning');
       if (isStartingRecording() || isOlderRecording(payload?.sessionId)) {
         // An older recording: the one on the screen has not begun yet, goes on, or has a line of its own.

@@ -365,7 +365,7 @@ test('buildChatEmptyStateView and shouldShowChatOnboardingPrompt cover compatibl
       assert.equal(view.title, 'Set up Summaries & Chat', scenario.label);
       assert.equal(view.buttonLabel, 'Set up Summaries & Chat', scenario.label);
       assert.match(view.reason, /Summaries & Chat/i, scenario.label);
-      assert.match(view.reason, /You can still search transcripts in History/, scenario.label);
+      assert.match(view.reason, /You can still search transcripts in Library/, scenario.label);
     }
   }
 
@@ -423,7 +423,7 @@ test('buildChatEmptyStateView and shouldShowChatOnboardingPrompt cover compatibl
   assert.equal(brokenView.showSetupButton, true);
   assert.equal(brokenView.title, 'Repair Summaries & Chat');
   assert.equal(brokenView.buttonLabel, 'Repair in Settings');
-  assert.equal(brokenView.reason, 'Summaries & Chat files are missing or damaged. Select Repair in Settings. You can still search transcripts in History.');
+  assert.equal(brokenView.reason, 'Summaries & Chat files are missing or damaged. Select Repair in Settings. You can still search transcripts in Library.');
   assert.equal(brokenView.errorDetails, 'Model checksum mismatch. Run Repair in Settings.');
 });
 
@@ -532,7 +532,7 @@ test('unsupported / CPU-only hardware hides Home CTA, disables Chat composer, an
       assert.equal(elements.get('chat-onboarding-card').hidden, false, `${scenario.label}: Chat requirements card visible`);
       assert.equal(elements.get('chat-onboarding-card').classList.contains('is-unsupported'), true, `${scenario.label}: unsupported style class set`);
       assert.match(elements.get('chat-onboarding-reason').textContent, scenario.expectedReason, `${scenario.label}: requirements notice accurate`);
-      assert.match(elements.get('chat-onboarding-reason').textContent, /You can still search transcripts in History/, `${scenario.label}: mentions History search`);
+      assert.match(elements.get('chat-onboarding-reason').textContent, /You can still search transcripts in Library/, `${scenario.label}: mentions History search`);
       assert.equal(elements.get('chat-open-ai-settings-btn').hidden, true, `${scenario.label}: no Chat setup button`);
       assert.equal(elements.get('chat-onboarding-actions').hidden, false, `${scenario.label}: actions container visible`);
       assert.equal(elements.get('chat-search-history-btn').hidden, false, `${scenario.label}: Search History is the action`);

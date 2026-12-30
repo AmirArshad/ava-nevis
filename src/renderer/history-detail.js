@@ -129,7 +129,7 @@ async function openMeetingAtTimestamp(meetingId, startSec = null, detailTab = 't
     }
   }
   if (!meeting) {
-    showAppToast('This recording is no longer in History.', 'warning');
+    showAppToast('This recording is no longer in Library.', 'warning');
     return false;
   }
 

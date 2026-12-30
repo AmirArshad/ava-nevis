@@ -4,9 +4,9 @@ AvaNevis is a free, open-source audio recorder and transcription app for Windows
 
 **[Visit the AvaNevis website](https://avanevis.com/)** · [Download the latest release on GitHub](https://github.com/AmirArshad/ava-nevis/releases/latest)
 
-![AvaNevis History with a sample recording and transcript](docs/assets/history-screen.png)
+![AvaNevis Library with a sample recording and transcript](docs/assets/history-screen.png)
 
-*History shown with sample recordings and a synthetic transcript.*
+*Library shown with sample recordings and a synthetic transcript.*
 
 ## Why AvaNevis exists
 
@@ -41,18 +41,18 @@ The direct Windows, macOS and Linux versions keep your recordings when you unins
 ![AvaNevis recording screen](docs/assets/record-screen.png)
 
 1. Open AvaNevis and grant microphone or desktop-audio permissions when requested. First-launch setup asks which languages you record in and suggests **Parakeet v3**, **Qwen3-ASR** (`0.6B` or `1.7B`) or both. Then you check your microphone and add optional features. You can skip it and run it again from **Settings → About**.
-2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio or video** from History or the navigation rail.
-3. Transcribe locally. Manage engines and models in **Settings → Transcription** (you can also record audio only and transcribe it later). Parakeet v3 uses the bundled CPU runtime on Windows and Linux with optional NVIDIA GPU setup and Metal on Apple Silicon; Qwen3-ASR runs GGML/GGUF models via CrispASR on CPU (including legacy non-AVX2 CPUs), NVIDIA CUDA 13, or Apple Silicon Metal. Search, review, and export the resulting transcript from History.
+2. Choose the audio sources on the Record tab, start recording, and stop when finished. You can also choose **Import audio or video** from Library or the navigation rail.
+3. Transcribe locally. Manage engines and models in **Settings → Transcription** (you can also record audio only and transcribe it later). Parakeet v3 uses the bundled CPU runtime on Windows and Linux with optional NVIDIA GPU setup and Metal on Apple Silicon; Qwen3-ASR runs GGML/GGUF models via CrispASR on CPU (including legacy non-AVX2 CPUs), NVIDIA CUDA 13, or Apple Silicon Metal. Search, review, and export the resulting transcript from Library.
 
 Optional speaker identification (Speakrs) and **Summaries & Chat** are installed only when you start their setup. They require compatible hardware and additional model downloads. Speakrs runs locally without a token on Windows (CUDA), macOS (Apple Silicon CoreML), and Linux (CUDA on the NVIDIA driver; no CUDA runtime install). On Linux, Speakrs and Summaries & Chat each check for a compatible NVIDIA GPU and driver. See the [GPU setup guide](docs/guides/SETUP_GPU.md) for the feature requirements.
 
 ## Privacy and storage
 
-Recording, transcription, speaker identification, summaries, and Chat run locally. AvaNevis has no accounts, audio uploads, or telemetry. The app uses the network to download models and optional add-ons when you start their setup, and to check GitHub Releases for updates (shortly after launch and every six hours; Store builds leave updates to the store). You can turn the automatic check off in **Settings → Updates** and check by hand instead. An update is downloaded only when you ask for it or have turned on automatic update downloads. Electron spellcheck and its dictionary downloads are disabled on all platforms. The **Support AvaNevis** footer link opens GitHub Sponsors only when clicked. It is shown in Direct and Flathub builds and hidden in Microsoft Store and Mac App Store builds. Recordings, metadata, transcripts, and AI sidecars are stored in the app's user-data directory. See the [privacy policy](https://avanevis.com/privacy.html), [recording history and storage](docs/guides/MEETING_TRANSCRIPTION.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+Recording, transcription, speaker identification, summaries, and Chat run locally. AvaNevis has no accounts, audio uploads, or telemetry. The app uses the network to download models and optional add-ons when you start their setup, and to check GitHub Releases for updates (shortly after launch and every six hours; Store builds leave updates to the store). You can turn the automatic check off in **Settings → Updates** and check by hand instead. An update is downloaded only when you ask for it or have turned on automatic update downloads. Electron spellcheck and its dictionary downloads are disabled on all platforms. The **Support AvaNevis** footer link opens GitHub Sponsors only when clicked. It is shown in Direct and Flathub builds and hidden in Microsoft Store and Mac App Store builds. Recordings, metadata, transcripts, and AI sidecars are stored in the app's user-data directory. See the [privacy policy](https://avanevis.com/privacy.html), [recording library and storage](docs/guides/MEETING_TRANSCRIPTION.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 ## Migrating from internal 3.x builds
 
-v0.3.2 starts a new public release sequence and will not be offered as a newer automatic update from internal 3.x builds. Back up recordings and app data before attempting a manual install. Downgrade and migration from internal 3.x builds have not yet been qualified. Keep the backup until you have verified the result. See the [recording history and storage guide](docs/guides/MEETING_TRANSCRIPTION.md).
+v0.3.2 starts a new public release sequence and will not be offered as a newer automatic update from internal 3.x builds. Back up recordings and app data before attempting a manual install. Downgrade and migration from internal 3.x builds have not yet been qualified. Keep the backup until you have verified the result. See the [recording library and storage guide](docs/guides/MEETING_TRANSCRIPTION.md).
 
 ## Develop and contribute
 
