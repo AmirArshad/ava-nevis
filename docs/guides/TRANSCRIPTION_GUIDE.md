@@ -34,7 +34,7 @@ When only a part of a damaged recording can be read, the app keeps the transcrip
 
 ## After an update
 
-**Update your models** opens once after an update when there is something for you: a better model for one of your languages, a part that needs a Repair, or an old model that nothing uses any more. Untick what you do not want. Nothing is downloaded or removed before you press the button.
+**Update your models** opens once after an update when there is something for you: a better model for one of your languages, a part that needs a Repair, the small language check (5.8 MB) when it is missing, or an old model that nothing uses any more. Untick what you do not want. Nothing is downloaded or removed before you press the button.
 
 ## Improve the recording
 

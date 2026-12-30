@@ -175,7 +175,8 @@ function createAiComputeQueue(deps = {}) {
  * @param {() => boolean} deps.isQuitCommitted
  * @param {Function} deps.createAiAddonCancelError
  * @param {() => Promise<void>} [deps.endLeftoverModels] - Ends model processes of an earlier session. Every
- *   action waits for it, and fails with its error when one may still run.
+ *   action waits for it, and fails with its error when a model job may still run. A server of Chat that could not
+ *   be checked in 10 seconds is only a warning and is asked about again: stopping every model for it would be worse.
  */
 function createGpuResourceQueue({
   aiComputeQueue, releaseSummaryModel, isQuitCommitted, createAiAddonCancelError, endLeftoverModels = async () => {},

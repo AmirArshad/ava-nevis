@@ -308,8 +308,8 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   refuses. Closing it leaves a download running.
 - **"Update your models" (`v0.5.6`)** is `model-update-window.js` (window, line on Home) over
   `model-update-run.js` (states, order) and the pure `model-update-helpers.js` (rules, words).
-  It opens by itself once after an update, when something needs a Repair or a chosen language
-  has a better model, and only when the page is not locked, nothing runs and every state is
+  It opens by itself once after an update, when something needs a Repair, a chosen language
+  has a better model or the files of the language check are missing, and only when the page is not locked, nothing runs and every state is
   known. A start follows an update when `lastAppVersion` differs from the version, or is
   missing in a profile that was used before. `modelUpdateReview` is `'waiting'`, `'later'` or
   `''`. Nothing is downloaded or removed without the press.
