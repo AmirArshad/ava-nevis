@@ -523,7 +523,10 @@ Before Parakeet or TinyASR replaces a real transcript, `partial-recording.js` co
 sound that can be read (`readable_audio.py`). When more than 2 seconds and more than 0.5 %
 are missing, the job ends with `RECORDING_PARTLY_READABLE` and the old transcript stays.
 A length that is not stated, only guessed from the bit rate, or that belongs to a file with
-a picture never counts as damage. Without an older transcript the job goes on. Qwen3-ASR
+a picture never counts as damage. A cut-off Ogg Opus or WAV file states only what is left, so the length saved in the library
+counts too when it is larger, but only for files with the app's own name (`meeting_<id>`)
+and never when it is a whole number, because the scan can take such a length from text.
+Without an older transcript the job goes on. Qwen3-ASR
 decodes by position and is not part of this check.
 
 **Qwen3-ASR local runtime and temp cleanup (`v0.5.2`).** Optional Qwen3-ASR
