@@ -85,15 +85,19 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   const { left } = result;
   assert.deepEqual(left.running.buttons, ['Back', 'Pause', 'Continue']);
   assert.match(left.progress, /Parakeet v3/);
+  const beforePause = 'If you pause, the current model starts again from the beginning.';
+  assert.deepEqual(left.before, [beforePause, beforePause, null], 'shown, and read with the button');
+  assert.deepEqual(left.paused.described, [null, left.paused.line]);
+  for (const [size, { moved, seen, wide }] of Object.entries(left.places)) assert.deepEqual([moved, seen, wide], [0, true, false], size);
   assert.equal(left.card, true);
   assert.deepEqual([left.stored.onboardingOpenStep, left.stored.onboardingCompleted, left.stored.onboardingDownloadStarted], ['downloads', true, true]);
   assert.deepEqual([left.resumeReached.id, left.resumeReached.buttons], ['downloads', ['Back', 'Pause', 'Continue']]);
   assert.deepEqual(left.paused.step.buttons, ['Back', 'Continue without downloading', 'Resume download']);
-  assert.equal(left.paused.line, 'Download paused. Your choices are saved.');
+  assert.equal(left.paused.line, 'Download paused. Finished models and your choices are saved. An unfinished model starts again from the beginning.');
 
   assert.deepEqual([result.restart.card, result.restart.wizard], [true, false]);
   assert.equal(result.restart.step.buttons.at(-1), 'Resume download');
-  assert.equal(result.restart.line, 'Download paused. Your choices are saved.');
+  assert.equal(result.restart.line, 'Download paused. Finished models and your choices are saved. An unfinished model starts again from the beginning.');
   assert.deepEqual(result.restart.setups, [], 'nothing starts by itself');
 
   assert.equal(result.later.recordingLanguages, undefined, 'nothing was changed');

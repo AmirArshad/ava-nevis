@@ -493,6 +493,14 @@ function renderOnboardingFooter(stepId, idx, buttons) {
   show('onboarding-download-btn', Boolean(buttons?.download), buttons?.download);
   show('onboarding-wizard-next-btn', !isLast && (!buttons || buttons.onward));
   show('onboarding-wizard-finish-btn', isLast);
+  // The line that says what a pause costs is read with the button.
+  const describe = (id, isDescribed) => {
+    const button = document.getElementById(id);
+    if (isDescribed) button?.setAttribute('aria-describedby', 'onboarding-download-paused');
+    else button?.removeAttribute('aria-describedby');
+  };
+  describe('onboarding-download-pause-btn', Boolean(buttons?.pause));
+  describe('onboarding-download-btn', buttons?.download === 'Resume download');
   const download = document.getElementById('onboarding-download-btn');
   if (download) {
     download.disabled = buttons?.download === 'Checking…';

@@ -110,6 +110,16 @@
     return { ...nothing, download: describeDownload(wanted, shortage, isPaused), without: true };
   }
 
+  /**
+   * What a pause costs, beside "Pause" and "Resume download", or ''. Main deletes the files of a set-up that is stopped or
+   * cut off by the end of the app, so an unfinished model starts at zero. A finished one is in its place by then.
+   */
+  function describePause({ download, pause }) {
+    if (pause) return 'If you pause, the current model starts again from the beginning.';
+    return download === 'Resume download'
+      ? 'Download paused. Finished models and your choices are saved. An unfinished model starts again from the beginning.' : '';
+  }
+
   return {
     RUNNING,
     FAILED,
@@ -121,5 +131,6 @@
     neededBytes,
     describeShortage,
     describeButtons,
+    describePause,
   };
 }));

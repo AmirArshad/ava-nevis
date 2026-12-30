@@ -70,6 +70,34 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('loading-screen')?.remove()`);
   };
   /** Narrow, and 125 % text: nothing stands past the right edge of the window. */
+  /** The line about a pause at several sizes: whether it is in sight and how far it moves the buttons in their row. */
+  const pausePlaces = async (name = 'running') => {
+    const found = {};
+    win.webContents.debugger.attach('1.3');
+    for (const [size, width, zoom] of [['1280', 1280, 1], ['800', 800, 1], ['800-text-125', 800, 1.25], ['1280-text-125', 1280, 1.25]]) {
+      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: Math.round(width / zoom), height: Math.round(860 / zoom), deviceScaleFactor: zoom, mobile: false });
+      await wait(300);
+      found[size] = await js(`(() => {
+        const line = document.getElementById('onboarding-download-paused');
+        const body = document.querySelector('.onboarding-wizard-body');
+        const place = () => {
+          const footer = document.querySelector('.onboarding-wizard-footer').getBoundingClientRect();
+          return [...document.querySelectorAll('.onboarding-wizard-footer button')].filter((b) => b.getClientRects().length).map((b) => { const r = b.getBoundingClientRect(); return [r.left, r.top - footer.top]; });
+        };
+        const withLine = place();
+        const box = line.getBoundingClientRect();
+        const seen = box.height > 0 && box.bottom <= body.getBoundingClientRect().bottom + 1;
+        line.hidden = true;
+        const without = place();
+        line.hidden = false;
+        return { moved: Math.max(...withLine.map(([x, y], i) => Math.max(Math.abs(x - without[i][0]), Math.abs(y - without[i][1])))), seen, wide: body.scrollWidth > body.clientWidth + 1 };
+      })()`);
+      await picture(`pause-${name}-${size}`);
+    }
+    await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+    win.webContents.debugger.detach();
+    return found;
+  };
   const widths = async (prefix) => {
     const found = {};
     win.webContents.debugger.attach('1.3');
@@ -311,6 +339,12 @@ app.whenReady().then(async () => {
     await click('onboarding-download-btn');
     await wait(400);
     result.left = { running: await step(), progress: await text('onboarding-download-progress') };
+    const described = () => js(`['onboarding-download-pause-btn', 'onboarding-download-btn'].map((id) => {
+      const by = document.getElementById(id).getAttribute('aria-describedby');
+      return by && document.getElementById(by).textContent;
+    })`);
+    result.left.before = [await text('onboarding-download-paused'), ...await described()];
+    result.left.places = await pausePlaces();
     await click('onboarding-wizard-skip-btn');
     await wait(200);
     result.left.card = await js(`!document.getElementById('setup-resume-card').hidden`);
@@ -319,7 +353,8 @@ app.whenReady().then(async () => {
     result.left.resumeReached = await (async () => { await js(`document.getElementById('setup-resume-btn').focus()`); await key('Enter'); await wait(300); return step(); })();
     await click('onboarding-download-pause-btn');
     await wait(500);
-    result.left.paused = { step: await step(), line: await text('onboarding-download-paused') };
+    result.left.paused = { step: await step(), line: await text('onboarding-download-paused'), described: await described() };
+    await pausePlaces('paused');
     await picture('2-downloads-paused');
     await click('onboarding-wizard-skip-btn');
 

@@ -273,7 +273,11 @@ function renderSetupDownloads(ctx) {
   const shortage = document.getElementById('onboarding-download-shortage');
   shortage.textContent = setupDownloads.shortage;
   shortage.hidden = !setupDownloads.shortage;
-  document.getElementById('onboarding-download-paused').hidden = buttons.download !== 'Resume download';
+  const pause = document.getElementById('onboarding-download-paused');
+  const pauseText = helpers.describePause(buttons);
+  // A live region: it is written only when it says something else.
+  if (pause.textContent !== pauseText) pause.textContent = pauseText;
+  pause.hidden = !pauseText;
   return buttons;
 }
 

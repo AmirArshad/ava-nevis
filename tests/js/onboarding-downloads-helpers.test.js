@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  countDownloads, describeButtons, describeShortage, listRemaining, listSetupModels, neededBytes, sumDownload,
+  countDownloads, describeButtons, describePause, describeShortage, listRemaining, listSetupModels, neededBytes, sumDownload,
 } = require('../../src/renderer/onboarding-downloads-helpers');
 
 const row = (state, extra = {}) => ({ state, name: 'TinyASR Persian', ready: state === 'installed', ...extra });
@@ -54,6 +54,16 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
   ]) {
     assert.deepEqual(buttons(models, extra), { ...off, download: label, without: true }, label);
   }
+});
+
+test('wherever "Pause" or "Resume download" stands, a line says that an unfinished model starts again', () => {
+  const buttons = (extra) => ({ download: '', pause: false, onward: false, without: false, ...extra });
+  const running = 'If you pause, the current model starts again from the beginning.';
+  assert.equal(describePause(buttons({ pause: true })), running);
+  assert.equal(describePause(buttons({ pause: true, download: 'Download' })), running);
+  assert.equal(describePause(buttons({ pause: 'stopping' })), running, 'the line stays until the download has ended');
+  assert.equal(describePause(buttons({ download: 'Resume download' })), 'Download paused. Finished models and your choices are saved. An unfinished model starts again from the beginning.');
+  for (const label of ['', 'Download all', 'Try again', 'Checking…']) assert.equal(describePause(buttons({ download: label })), '', label);
 });
 
 test('a file that two models share is counted once, and a model that is not downloaded here not at all', () => {
