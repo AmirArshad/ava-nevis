@@ -211,6 +211,18 @@
     min-width: 0;
   }
 
+  /* "Details" has no frame: its padding and border go left of the edge, so the word starts on it. */
+  .is-kept .error-details-actions {
+    margin-inline-start: -12px;
+  }
+
+  /* What a Retry uses stands behind the buttons, on their line. */
+  .is-kept > #retry-engine-note {
+    order: 1;
+    flex: 0 1 auto;
+    width: auto;
+  }
+
   .is-kept > .btn {
     max-width: 100%;
     white-space: normal;
