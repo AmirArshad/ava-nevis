@@ -73,23 +73,23 @@ unexpected_cfgs = { level = "warn", check-cfg = ['cfg(feature, values("ci-cpu-sm
     Run-Logged 'node-version' 'node' @('--version')
     Run-Logged 'npm-version' 'npm.cmd' @('--version')
     Run-Logged 'rustup-show' 'rustup' @('show')
-    Run-Logged 'toolchain-install' 'rustup' @('toolchain', 'install', '1.100.1', '--profile', 'minimal')
-    Run-Logged 'rustc-version' 'rustup' @('run', '1.100.1', 'rustc', '-Vv')
+    Run-Logged 'toolchain-install' 'rustup' @('toolchain', 'install', '1.101.0', '--profile', 'minimal')
+    Run-Logged 'rustc-version' 'rustup' @('run', '1.101.0', 'rustc', '-Vv')
     Push-Location $scratch
     try {
-        Run-Logged 'target-add' 'rustup' @('target', 'add', 'x86_64-pc-windows-msvc', '--toolchain', '1.100.1')
-        Run-Logged 'lock' 'cargo' @('+1.100.1', 'generate-lockfile')
+        Run-Logged 'target-add' 'rustup' @('target', 'add', 'x86_64-pc-windows-msvc', '--toolchain', '1.101.0')
+        Run-Logged 'lock' 'cargo' @('+1.101.0', 'generate-lockfile')
         $lock = Get-Content -LiteralPath (Join-Path $scratch 'Cargo.lock') -Raw
         if ($lock -notmatch '(?ms)name = "speakrs"\s+version = "0\.8\.1"\s+source = "registry\+https://github\.com/rust-lang/crates\.io-index"\s+checksum = "0db077f782686a799f8364b1e73ada240a5021257e0ec137f01b6f0be2c7dac8"') { throw 'Speakrs crate source/checksum mismatch in lockfile.' }
         Record ('lock_sha256=' + (Hash (Join-Path $scratch 'Cargo.lock')))
-        Run-Logged 'features' 'cargo' @('+1.100.1', 'tree', '--locked', '-e', 'features', '--target', 'x86_64-pc-windows-msvc')
+        Run-Logged 'features' 'cargo' @('+1.101.0', 'tree', '--locked', '-e', 'features', '--target', 'x86_64-pc-windows-msvc')
         $tree = Get-Content -LiteralPath (Join-Path $scratch 'features.log') -Raw
         if ($tree -match '(?im)\bhf-hub\b|\bort v\d|feature "online"') { throw 'Online/HF or ORT dependency detected.' }
         foreach ($feature in @('cuda-sm75', 'cuda-sm80', 'cuda-sm90', 'cuda-sm120')) {
             if ($tree -notmatch [regex]::Escape('feature "' + $feature + '"')) { throw "Missing CUDA feature $feature." }
         }
         Record 'feature_graph=CUDA tiers present; no hf-hub, ORT or online detected'
-        Run-Logged 'build' 'cargo' @('+1.100.1', 'build', '--release', '--locked', '--target', 'x86_64-pc-windows-msvc')
+        Run-Logged 'build' 'cargo' @('+1.101.0', 'build', '--release', '--locked', '--target', 'x86_64-pc-windows-msvc')
         $binary = Join-Path $scratch 'target/x86_64-pc-windows-msvc/release/speakrs-v08-probe.exe'
         Record ('binary_sha256=' + (Hash $binary))
         $pins = @(

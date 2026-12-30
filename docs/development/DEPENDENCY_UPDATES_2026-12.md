@@ -88,6 +88,7 @@ Versions looked up on `2026-12-30`.
 | tar | 8.0.4 → 8.2.3 | Security: CVE-2026-162092, CVE-2026-162048 (both high), CVE-2026-162009 and eight lesser ones reported against 8.0.4. Build tools only: electron-builder and node-gyp unpack their own tools with it, and the app does not contain it. 8.1.12 would still have CVE-2026-161970. |
 | marked | 18.4.4 → 18.4.5 | Fixes for rare Markdown and for slow input. Chat and release notes use it. |
 | httpx2, httpcore2 | 2.18.2 → 2.18.4 | In the app's Python on all three systems and in the Mac Parakeet lock. A proxy connection that fails no longer blocks a slot; a redirect that becomes a GET drops the headers of the old body. The license of httpx2 now names its MIT parts too. The Mac lock has a new digest; the packaged app brings that runtime, so nobody needs Repair. |
+| Rust | 1.100.1 → 1.101.0 | Builds `speakrs-cli`. No crate moved. The integrity file of the app is written at each build, so no pin changes in the repository. The pinned toolchain action has no newer revision and installs 1.101.0 as it is. |
 
 ### Checked so far
 
@@ -97,9 +98,11 @@ Versions looked up on `2026-12-30`.
 - tar: `npm ls tar --omit=dev` is empty, and tar is neither in the `app.asar` of an installed v0.5.5 nor in one built with 8.2.3. That build made an AppImage with an empty tool cache, so tar 8.2.3 unpacked electron-builder's AppImage tools. `npm audit` reports 0.
 - marked: three texts with nested lists, tables, quotes, code, links and Persian give the same HTML as with 18.4.4. The Chat tests pass, the hostile input in a real Electron window among them.
 - httpx2, httpcore2: the build requirements of all three systems resolve to exactly the pinned set. With `huggingface-hub` 2.8.0 on Linux, a 3 MB download from a local server that was cut twice went on where it stopped and arrived complete.
+- Rust: with 1.101.0 on Linux both crates build and pass their tests, and `cargo audit` finds nothing. On an RTX 4070 the new `speakrs-cli` and the one from 1.100.1 print the same bytes, with and without overlap, for the repository's clip and for a longer one with an artificial second voice. Both find one speaker in the repository's clip and two in the longer one. The new one still refuses the CPU modes, and the CPU smoke tool passes.
 
 ### Still to prove for v0.5.6
 
 - **Windows:** set up one add-on from a zip in the app, and build and verify the Store package with the new adm-zip.
 - **Windows and macOS:** an installer build with tar 8.2.3.
 - **macOS:** the packaged Parakeet runtime with the new lock, one model setup and one transcript.
+- **Windows and macOS (CI):** `speakrs-cli` and the CPU smoke tool build with Rust 1.101.0. **On real computers:** speaker names on an NVIDIA card in Windows and with Core ML on a Mac, the same as before.

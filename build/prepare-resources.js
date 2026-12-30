@@ -964,7 +964,7 @@ function resolveCargoExecutable() {
       return candidate;
     }
   }
-  throw new Error('Rust cargo not found. Install Rust 1.100.1 via rustup from native/speakrs-cli/rust-toolchain.toml.');
+  throw new Error('Rust cargo not found. Install Rust 1.101.0 via rustup from native/speakrs-cli/rust-toolchain.toml.');
 }
 
 function resolveRustupExecutable(cargoPath) {
@@ -985,7 +985,7 @@ function resolveRustupExecutable(cargoPath) {
       return candidate;
     }
   }
-  throw new Error('Rust rustup not found. Install Rust 1.100.1 via rustup from native/speakrs-cli/rust-toolchain.toml.');
+  throw new Error('Rust rustup not found. Install Rust 1.101.0 via rustup from native/speakrs-cli/rust-toolchain.toml.');
 }
 
 function ensureSpeakrsRustTargetInstalled(triple, cargoPath) {

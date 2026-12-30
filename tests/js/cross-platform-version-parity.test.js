@@ -111,7 +111,7 @@ test('Parakeet CUDA locks are CUDA 13 on both platforms and decoupled from the L
   assert.equal(linParakeet.wheels.has('nvidia-cublas-cu12'), false);
 });
 
-test('Rust 1.100.1 and Speakrs 0.8.1 pins stay aligned across manifests and workflows', () => {
+test('Rust 1.101.0 and Speakrs 0.8.1 pins stay aligned across manifests and workflows', () => {
   const cliToml = fs.readFileSync(path.join(ROOT, 'native', 'speakrs-cli', 'Cargo.toml'), 'utf8');
   const smokeToml = fs.readFileSync(path.join(ROOT, 'native', 'speakrs-cpu-smoke', 'Cargo.toml'), 'utf8');
   assert.equal((cliToml.match(/speakrs = \{ version = "=0\.8\.1"/g) || []).length, 4);
@@ -121,14 +121,14 @@ test('Rust 1.100.1 and Speakrs 0.8.1 pins stay aligned across manifests and work
     'native/speakrs-cli/rust-toolchain.toml',
     'native/speakrs-cpu-smoke/rust-toolchain.toml',
   ]) {
-    assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /channel = "1\.100\.1"/, `${rel} must pin 1.100.1`);
+    assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /channel = "1\.101\.0"/, `${rel} must pin 1.101.0`);
   }
 
   const prepareResources = fs.readFileSync(path.join(ROOT, 'build', 'prepare-resources.js'), 'utf8');
-  assert.match(prepareResources, /Install Rust 1\.100\.1 via rustup/);
+  assert.match(prepareResources, /Install Rust 1\.101\.0 via rustup/);
   for (const wf of ['.github/workflows/ci.yml', '.github/workflows/build-release.yml']) {
     const content = fs.readFileSync(path.join(ROOT, wf), 'utf8');
-    const matches = content.match(/toolchain:\s*['"]1\.100\.1['"]/g) || [];
-    assert.ok(matches.length >= 1, `${wf} must pin Rust 1.100.1`);
+    const matches = content.match(/toolchain:\s*['"]1\.101\.0['"]/g) || [];
+    assert.ok(matches.length >= 1, `${wf} must pin Rust 1.101.0`);
   }
 });
