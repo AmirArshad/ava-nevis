@@ -1758,6 +1758,19 @@ def test_text_without_spaces_together_with_other_words_and_punctuation(tmp_path)
     assert found("东京", date_from="2026-11-17") == found("东_京") == []
 
 
+def test_a_recording_with_more_of_the_words_stands_first_in_a_mixed_search(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    # The newest one has the fewest of the words, so the date alone gives another order.
+    for day, (meeting_id, text) in enumerate((
+        ("two", "东京 alpha."), ("four", "东京 alpha beta gamma."), ("three", "alpha beta gamma."), ("one", "东京."), ("none", "delta."),
+    ), start=10):
+        _seed_meeting(rec_dir, meeting_id=meeting_id, title="Weekly", date_iso=f"2026-11-{day}T09:00:00", transcript_md=text)
+
+    for query in ("东京 alpha beta gamma zzqqy", "alpha beta 东京 gamma zzqqy", "zzqqy gamma beta alpha 东京"):
+        result = search_history_index(rec_dir, tmp_path / "index.sqlite", query=query)
+        assert [meeting["meetingId"] for meeting in result["meetings"]] == ["four", "three", "two", "one"], query
+
+
 @pytest.mark.parametrize("query", [
     "“东京”", "‘东京’", "东京…", "东京——项目", "—东京–", "东京\x00项目",
 ])

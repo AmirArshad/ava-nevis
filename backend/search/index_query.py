@@ -171,7 +171,8 @@ def _word_condition(token: str, columns: Sequence[str], *, prefix: bool) -> Tupl
         )
     match_expr, _ = build_fts5_query(token, prefix_last=prefix)
     return (
-        "p.passage_id IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?)",
+        # In brackets, because `+` binds stronger than `IN`, and the words that match are counted with it.
+        "(p.passage_id IN (SELECT rowid FROM passages_fts WHERE passages_fts MATCH ?))",
         [f"{{{' '.join(columns)}}} : ({match_expr})"],
     )
 
