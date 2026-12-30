@@ -20,10 +20,13 @@
   gap: var(--space-3);
 }
 
+/* With a wide font the marks of the steps go below "Step 1 of 5", so that "Set up later" keeps its place. */
 .onboarding-progress-row {
   display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
   color: var(--text-secondary);
   font: 500 11.5px/1.4 var(--font-sans);
   white-space: nowrap;
@@ -366,7 +369,7 @@
   min-height: 34px;
 }
 
-.setup-usual { display: flex; align-items: center; gap: var(--space-3); margin-inline-start: auto; font-size: 13px; }
+.setup-usual { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin-inline-start: auto; font-size: 13px; }
 .onboarding-wizard-body .setup-usual label { margin: 0; white-space: nowrap; }
 .setup-usual .device-select { width: auto; min-width: 160px; }
 
