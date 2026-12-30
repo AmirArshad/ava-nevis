@@ -141,6 +141,14 @@ async function changeRunningRecordLanguage(language) {
   }
 }
 
+/** Shows the language that main has for the running recording: an answer can be lost to a reload or a stop that failed. */
+function takeRunningRecordLanguage(selection) {
+  if (!selection?.language || selection.language === getRunningRecordLanguage()) return;
+  activeRecordingTranscriptionSelection = selection;
+  setRecordLanguagePick({ language: selection.language, isUsed: true, isPicked: true });
+  showRecordLanguage();
+}
+
 /** A new start choice counts at once, except for the recording that runs. */
 function dropUnusedRecordLanguage() {
   if (recordLanguagePick && !recordLanguagePick.isUsed) setRecordLanguagePick(null);

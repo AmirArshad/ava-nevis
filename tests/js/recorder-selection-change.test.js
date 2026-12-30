@@ -85,3 +85,27 @@ test('only the running recording takes a change, and only one that this computer
   assert.equal((await pending).success, true);
   assert.deepEqual([h.state().request.language, h.state().audioOnly], ['ja', true]);
 });
+
+test('a page that is not the app changes nothing', async (t) => {
+  const refused = createStartHarness(t, { overrides: { assertTrustedRendererSender: (event) => { if (event.isStranger) throw new Error('Refused.'); } } });
+  await refused.record({ transcriptionSelection: FIRST });
+  await assert.rejects(async () => refused.handlers['set-recording-transcription-selection']({ isStranger: true }, { sessionId: 1, transcriptionSelection: JAPANESE }), /Refused/);
+  assert.deepEqual(sent(refused), []);
+});
+
+test('the state that a reloaded page reads names the language of the recording', async (t) => {
+  const h = createStartHarness(t);
+  await h.record({ transcriptionSelection: FIRST });
+  const read = () => h.handlers['get-recording-state'](EVENT);
+  assert.equal((await read()).transcriptionSelection.language, 'de');
+  const pending = change(h, JAPANESE);
+  await flush();
+  assert.equal((await read()).transcriptionSelection.language, 'de', 'not written yet');
+  await answer(h, true);
+  await pending;
+  assert.equal((await read()).transcriptionSelection.language, 'ja');
+  await h.write({ success: true, outputPath: h.audioFile('kept.opus'), duration: 12 });
+  await h.close(0);
+  await flush();
+  assert.equal((await read()).transcriptionSelection, null);
+});

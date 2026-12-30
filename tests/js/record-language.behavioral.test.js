@@ -347,6 +347,38 @@ test('the language can be changed until Stop, also to one whose model is missing
   assert.deepEqual([view.finalized[0].language, view.select.value], ['de', 'fa'], 'the next recording starts as before');
 });
 
+test('the language that main has is shown again after a stop that failed and after a reload, and an old answer moves nothing back', async () => {
+  const asked = [];
+  const options = { ...TINY_READY, electronAPI: { setRecordingTranscriptionSelection: (request) => new Promise((resolve) => { asked.push({ request: plain(request), resolve }); }) } };
+  const japanese = { engine: 'tinyasr', modelId: 'tinyasr-ja', language: 'ja' };
+  const inMain = { state: 'recording', sessionId: 7, startedAt: 1, captureMode: 'mic-only', mutedSources: {}, transcriptionSelection: japanese };
+  const view = await open(options);
+  await view.start();
+  view.set({ activeRecordingSessionId: 7, recordingHydrated: true, isInitializing: false });
+  view.page.setRecordingState('recording');
+  view.choose('ja');
+  view.page.setRecordingState('stopping');
+  asked[0].resolve({ success: true, transcriptionSelection: japanese });
+  await settle();
+  view.page.showRecordingFromMain(inMain);
+  assert.deepEqual([view.select.value, view.run('getRunningRecordLanguage()')], ['ja', 'ja']);
+
+  const reloaded = await open({ ...TINY_READY, session: new Map() });
+  reloaded.page.showRecordingFromMain(inMain);
+  assert.equal(reloaded.select.value, 'ja');
+  reloaded.page.showRecordingFromMain({ ...inMain, transcriptionSelection: null });
+  assert.equal(reloaded.select.value, 'ja', 'nothing is known, so nothing changes');
+
+  view.choose('de');
+  view.choose('fa');
+  asked[1].resolve({ success: true, transcriptionSelection: { engine: 'parakeet', language: 'de' } });
+  await settle();
+  assert.equal(view.select.value, 'fa', 'the newer change is on its way');
+  asked[2].resolve({ success: true, transcriptionSelection: { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' } });
+  await settle();
+  assert.equal(view.run('getRunningRecordLanguage()'), 'fa');
+});
+
 test('a fixed language of an earlier version is the start until the languages change, and Settings sets the start', async () => {
   const before = {
     schemaVersion: 1, activeEngine: 'parakeet', transcriptionLanguage: 'de', whisper: { language: 'en', modelSize: 'small' }, recordingLanguages: ['de', 'en'],

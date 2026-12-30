@@ -320,6 +320,8 @@ function createRecorderService(deps) {
     return {
       ...recorderState.publishedCaptureState,
       mutedSources: { ...recorderState.publishedCaptureState.mutedSources },
+      // It can change while the recording runs, so a page that is loaded again reads it here.
+      transcriptionSelection: recorderState.publishedCaptureState.state === 'idle' ? null : recorderState.activeCaptureTranscriptionRequest,
     };
   }
 

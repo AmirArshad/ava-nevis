@@ -727,6 +727,7 @@ function showRecordingFromMain(mainState) {
   activeDesktopDegraded = Boolean(mainState.desktopDegraded);
   if (mainState.desktopFailed) desktopProblemSessionId = mainState.sessionId;
   setRecordingState('recording');
+  takeRunningRecordLanguage(mainState.transcriptionSelection);
   startTimer();
   if (audioVisualizer) {
     audioVisualizer.start(activeCaptureMode);

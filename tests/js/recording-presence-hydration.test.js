@@ -30,6 +30,7 @@ test('presence poll restores capture mode when starting transitions to recording
     function normalizeCaptureMode(value) { return value === 'desktop-only' ? value : 'mic-and-desktop'; }
     function normalizeMutedSources(v) { return { mic: Boolean(v && v.mic), desktop: Boolean(v && v.desktop) }; }
     function syncSourceMuteControlsUI() { globalThis.__muteSyncCalls = (globalThis.__muteSyncCalls || 0) + 1; }
+    function takeRunningRecordLanguage() {}
     function setRecordingState(value) { states.push(value); recordingState = value; }
     function startTimer() {}
     function addLog() {}
