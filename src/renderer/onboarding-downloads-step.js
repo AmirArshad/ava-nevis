@@ -131,12 +131,18 @@ function createSetupDetails(row) {
   return lines.length ? createSetupDisclosure(`details:${row.modelId}`, 'Details', row.name, lines) : null;
 }
 
+/** The state beside a model. Nothing is in use while the set-up runs, so a model that is there is "Installed". */
+function describeSetupMark(row) {
+  const mark = describeModelMark(row, true);
+  return row.state === 'installed' ? { ...mark, text: 'Installed' } : mark;
+}
+
 function createSetupModel({ modelId, row, languages, sizeText }, runsOn) {
   const item = createLanguageElement('li', 'setup-model');
   item.dataset.modelId = modelId;
   item.dataset.focusKey = `model:${modelId}`;
   item.tabIndex = -1;
-  const mark = describeModelMark(row, true);
+  const mark = describeSetupMark(row);
   item.setAttribute('aria-label', `${row.name}, ${mark.text}`);
 
   const head = createLanguageElement('div', 'setup-model-head');
@@ -207,7 +213,7 @@ function announceSetupStates(models) {
   const news = [];
   for (const { row } of models) {
     const known = setupDownloads.states.get(row.modelId);
-    if (known && known !== row.state && row.state !== 'checking') news.push(`${row.name}: ${describeModelMark(row, true).text}.`);
+    if (known && known !== row.state && row.state !== 'checking') news.push(`${row.name}: ${describeSetupMark(row).text}.`);
     setupDownloads.states.set(row.modelId, row.state);
   }
   const output = document.getElementById('onboarding-download-announcer');

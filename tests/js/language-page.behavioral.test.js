@@ -77,7 +77,7 @@ test('with no language the page says so and has no line', async () => {
 
 test('an open line says state, model, size, reason and Details, and offers what can be done', async () => {
   const view = await open();
-  assert.deepEqual(view.actions('fa'), ['Make usual', 'Repair', 'Remove']);
+  assert.deepEqual(view.actions('fa'), ['Make usual', 'Repair', 'Remove language']);
   const text = view.line('fa').textContent;
   assert.match(text, /In useTinyASR Persian38 MB/);
   assert.match(text, /Small download that uses little storage and needs no graphics card\./);
@@ -129,7 +129,7 @@ test('a shared model stays and the question says so; removing the usual one make
   await view.press('en', 'remove-language');
   const text = await view.answer('remove');
   assert.match(text, /French will become your usual language\./);
-  assert.match(text, /Other languages still use Parakeet v3\. It will stay on this device\./);
+  assert.match(text, /French still uses Parakeet v3\. It will stay on this device\./);
   assert.deepEqual([view.calls, view.chosen(), view.page.loadSettings().usualLanguage], [[], ['fr'], 'fr']);
   assert.deepEqual(view.actions('fr').includes('Remove'), false);
 });
@@ -148,7 +148,7 @@ test('"All models" removes a used model only after naming the languages that los
   const view = await open();
   await view.click('remove', PARAKEET);
   const text = await view.answer('remove');
-  assert.match(text, /The Parakeet v3 model and its CPU runtime files are deleted from this device\./);
+  assert.match(text, /The Parakeet v3 model and its CPU runtime files will be removed from this device\./);
   assert.match(text, /English and French can’t be transcribed until you download a model for them again\./);
   assert.deepEqual(view.calls, [['remove', 'parakeet']]);
   assert.deepEqual(view.chosen(), ['en', 'fr', 'fa']);
@@ -159,7 +159,7 @@ test('a Store build has no Qwen3-ASR and says that a removal of Parakeet deletes
   view.showAll();
   assert.ok(!view.byId('languages-all-list').children.some((card) => card.dataset.modelId === SMALL));
   await view.click('remove', PARAKEET);
-  assert.match(await view.answer('cancel'), /The downloaded Parakeet v3 model is deleted from this device\./);
+  assert.match(await view.answer('cancel'), /The downloaded Parakeet v3 model will be removed from this device\./);
 });
 
 test('a Mac has no choice between processor and NVIDIA card', async () => {
@@ -189,10 +189,10 @@ test('a download without space shows the numbers, and "Skip for now" puts the ca
   await view.press('fa', 'download');
   await view.answer('yes');
   assert.match(view.line('fa').textContent, /Not enough free space on this device\. 46 MB needed · 8 MB free\./);
-  assert.deepEqual(view.actions('fa'), ['Make usual', 'Try again', 'Skip for now', 'Remove']);
+  assert.deepEqual(view.actions('fa'), ['Make usual', 'Try again', 'Skip for now', 'Remove language']);
   assert.match(view.byId('languages-announcer').textContent, /TinyASR Persian: Not enough space\./);
   await view.press('fa', 'skip');
-  assert.deepEqual(view.actions('fa'), ['Make usual', 'Download', 'Remove']);
+  assert.deepEqual(view.actions('fa'), ['Make usual', 'Download', 'Remove language']);
 });
 
 test('adding a language: the search finds it, a weak one says so, and its line opens', async () => {

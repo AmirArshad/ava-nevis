@@ -66,7 +66,7 @@
     const notes = [];
     if (missesWords) notes.push('Only a part of this recording can be read, because its file is damaged. The new transcript will miss words that the current one has.');
     if (!canFindSpeakers) {
-      notes.push('On a computer without an NVIDIA graphics card, no model adds speaker names.');
+      notes.push('No model can add speaker names on this device.');
     } else if (engine === ENGINE_QWEN3_ASR) {
       notes.push(`Qwen3-ASR doesn’t add speaker names.${['zh', 'yue'].includes(language) ? ' Choose TinyASR for speaker names.' : ''}`);
     } else if (engine === ENGINE_TINYASR && COARSE_SPEAKER_LANGUAGES.includes(language)) {

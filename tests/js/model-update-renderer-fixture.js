@@ -63,7 +63,9 @@ app.whenReady().then(async () => {
     };
   })()`);
   const press = async (label) => {
-    await js(`[...document.querySelectorAll('#model-update-footer button')].find((button) => button.textContent === ${JSON.stringify(label)}).click()`);
+    // 'start' is the main button of the review, whose label counts the updates.
+    await js(label === 'start' ? `document.querySelector('[data-focus-key="button:start"]').click()`
+      : `[...document.querySelectorAll('#model-update-footer button')].find((button) => button.textContent === ${JSON.stringify(label)}).click()`);
     await wait(120);
   };
   const tick = async (rowKey) => {
@@ -104,7 +106,7 @@ app.whenReady().then(async () => {
         await start({ settings: old(size), installed: [size] });
         await opened();
         const first = await see();
-        await press('Update all');
+        await press('start');
         await title('Updates complete');
         result.sizes[size] = { first, done: await see(), ...(await state()) };
         await press('Done');
@@ -132,7 +134,7 @@ app.whenReady().then(async () => {
       await picture('review-unticked');
       await tick('better:tinyasr-fa');
       await tick('speakers');
-      await press('Update all');
+      await press('start');
       await title('Updates complete');
       result.full.done = { ...(await see()), ...(await state()) };
       await picture('finished');
@@ -150,7 +152,7 @@ app.whenReady().then(async () => {
         const scenario = stopAt === 'setup cpu' ? persian({ broken: ['cpu'], stopAt }) : persian({ stopAt });
         await start(scenario);
         await opened();
-        await press('Update all');
+        await press('start');
         await until(reached);
         await wait(150);
         await start({ installed: [] }, { keep: true });
@@ -160,7 +162,8 @@ app.whenReady().then(async () => {
         const next = await see();
         if (next.open) {
           await press(next.buttons.at(-1)[0]);
-          await title('Updates complete');
+          // What is left can be the old model alone, and then no update ran.
+          await until(`['Updates complete', 'Model removed'].includes(document.getElementById('model-update-title')?.textContent)`);
         }
         result.breaks[stopAt] = { cut, works, next, end: await state() };
       }
@@ -168,13 +171,13 @@ app.whenReady().then(async () => {
     async problems() {
       await start(persian({ broken: ['cpu'], freeBytes: 8e6 }));
       await opened();
-      await press('Update all');
+      await press('start');
       result.noSpace = { ...(await see()), calls: (await state()).disk.calls };
       await picture('no-space');
 
       await start(persian({ broken: ['cpu'], fail: ['tinyasr-fa'] }));
       await opened();
-      await press('Update all');
+      await press('start');
       await title('One update failed');
       result.failed = { ...(await see()), ...(await state()) };
       await picture('failed');
@@ -185,22 +188,35 @@ app.whenReady().then(async () => {
 
       await start(persian({ hang: ['tinyasr-fa'], broken: ['cpu'] }));
       await opened();
-      await press('Update all');
+      await press('start');
       await until(`document.querySelector('.model-update-progress-text')?.textContent.includes('43%')`);
       await picture('downloading');
       result.running = await see();
-      await press('Cancel after this file');
+      await press('Stop after this update');
       result.stopping = await see();
       await js(`window.electronAPI.fake.release()`);
       await until(`!isModelUpdateRunning()`);
       await wait();
       result.stopped = { ...(await see()), ...(await state()) };
+      // The titles of an end that no scripted run reaches: cancelled rows, failed beside cancelled, a removal not made.
+      result.titles = await js(`(() => {
+        const rows = [{ key: 'a', name: 'A', kind: 'repair' }, { key: 'b', name: 'B', kind: 'repair' }];
+        const titleOf = (results, more = {}) => {
+          modelUpdate.run = { rows: rows.slice(0, results.length), results: new Map(results.map((state, i) => [rows[i].key, { state }])), removals: [], kept: [], isRunning: false, ...more };
+          return describeModelUpdateWindow().title;
+        };
+        const real = modelUpdate.run;
+        const titles = [titleOf(['cancelled']), titleOf(['cancelled', 'cancelled']), titleOf(['failed', 'cancelled']),
+          titleOf([], { removals: ['parakeet-tdt-0.6b-v3'], kept: ['kept'] })];
+        modelUpdate.run = real;
+        return titles;
+      })()`);
     },
     async work() {
       // A job starts while the new model downloads: the old one stays, and is listed until it can go.
       await start(persian({ hang: ['tinyasr-fa'] }));
       await opened();
-      await press('Update all');
+      await press('start');
       await until(`Boolean(document.querySelector('.model-update-progress-text'))`);
       await js(`window.electronAPI.fake.setQueue(1); window.electronAPI.fake.release()`);
       await title('Models updated');
@@ -212,7 +228,7 @@ app.whenReady().then(async () => {
       await start(persian());
       await opened();
       await js(`window.electronAPI.fake.live.refuse = true`);
-      await press('Update all');
+      await press('start');
       await title('Models updated');
       result.refused = { ...(await see()), ...(await state()) };
       // A job is waiting at the start: the window comes when it is done.
@@ -224,7 +240,7 @@ app.whenReady().then(async () => {
       result.waiting.push(await js(IS_OPEN));
       // A recording that starts takes the window away, and the update goes on.
       await js(`window.electronAPI.fake.live.hang = ['tinyasr-fa']`);
-      await press('Update all');
+      await press('start');
       await js(`setRecordingState('starting')`);
       result.recording = [await see(), await js('isPageLocked()')];
       await js(`setRecordingState('idle'); window.electronAPI.fake.release()`);
@@ -301,7 +317,7 @@ app.whenReady().then(async () => {
       await look('store', { isStore: true, settings: { onboardingCompleted: true, activeEngine: 'parakeet', recordingLanguages: ['en'], transcriptionLanguage: 'auto' }, broken: ['cpu', 'qwen3.5-9b'] });
       await look('not known', persian({ unknown: ['qwen3-asr'], settings: old(BIG, { languageModels: { fa: BIG }, declinedLanguageModels: { fa: 'tinyasr-fa' } }) }));
       await look('nvidia', { gpu: true, settings: { onboardingCompleted: true, activeEngine: 'parakeet', recordingLanguages: ['en'], transcriptionLanguage: 'auto' }, installed: ['cpu'], broken: ['cuda'] });
-      await press('Update all');
+      await press('start');
       await title('Updates complete');
       result.starts.nvidia.calls = (await state()).disk.calls;
       result.starts.nvidia.end = await see();

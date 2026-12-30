@@ -37,10 +37,10 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   assert.equal(persian.downloadFocus, 'What we’ll download and why');
   assert.deepEqual(persian.downloads.models, ['TinyASR Persian, Download needed']);
   assert.deepEqual([persian.downloads.cardCheck, persian.downloads.runsOn, persian.downloads.total], [false, [], '38 MB']);
-  assert.deepEqual(persian.downloads.buttons, ['Back', 'Continue without downloading', 'Download all']);
+  assert.deepEqual(persian.downloads.buttons, ['Back', 'Continue without downloading', 'Download']);
   assert.deepEqual([persian.stored.recordingLanguages, persian.stored.usualLanguage, persian.stored.transcriptionLanguage], [['fa'], 'fa', 'fa']);
   assert.deepEqual(persian.done.buttons, ['Back', 'Continue']);
-  assert.deepEqual(persian.done.models, ['TinyASR Persian, In use']);
+  assert.deepEqual(persian.done.models, ['TinyASR Persian, Installed']);
   assert.deepEqual(persian.setups.map((item) => item.id), ['tinyasr-fa']);
   assert.equal(persian.last.id, 'finish');
   assert.deepEqual([persian.finished.onboardingCompleted, persian.finished.onboardingOpenStep], [true, '']);
@@ -70,7 +70,7 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
 
   const { failed } = result;
   assert.equal(failed.after.buttons.at(-1), 'Retry TinyASR Persian');
-  assert.deepEqual(failed.after.models, ['Parakeet v3, In use', 'TinyASR Japanese, In use', 'TinyASR Persian, Download failed']);
+  assert.deepEqual(failed.after.models, ['Parakeet v3, Installed', 'TinyASR Japanese, Installed', 'TinyASR Persian, Download failed']);
   assert.match(failed.line, /connection|network/i);
   assert.deepEqual(failed.tried, ['parakeet-tdt-0.6b-v3', 'tinyasr-ja', 'tinyasr-fa'], 'one failure stops nothing');
   assert.deepEqual(failed.retried.slice(3), ['tinyasr-fa']);
@@ -134,7 +134,7 @@ test('audio, add-ons and ready to record, by the cases of the brief', { timeout:
 
   assert.deepEqual(both.calls, ['diarization', 'summary'], 'main runs them one after the other');
   assert.deepEqual([both.step.id, both.step.buttons], ['finish', ['Back', 'Finish']]);
-  assert.equal(both.finish.note, 'Not downloaded: Parakeet v3, TinyASR Persian.\nYou can record audio now. Download your models in Settings to transcribe.\nDownloads continue in the background. Check progress in Downloads.');
+  assert.equal(both.finish.note, 'Not downloaded: Parakeet v3, TinyASR Persian.\nYou can record audio now. Download your models in Settings > Transcription to transcribe.\nDownloads continue in the background. Check progress in Downloads.');
   assert.deepEqual(both.back.boxes, [['Speaker Identification', true, true], ['Summaries & Chat', true, true]]);
   assert.deepEqual(both.back.buttons, ['Back', 'Continue']);
 
@@ -153,7 +153,7 @@ test('audio, add-ons and ready to record, by the cases of the brief', { timeout:
   assert.deepEqual(ready.lines, ['English', 'Auto-detect is on.', 'Test microphone and desktop audio']);
   assert.deepEqual(ready.unnamed, []);
   assert.deepEqual(missing.lines.slice(0, 2), ['English, Persian', 'New recordings start in English.']);
-  assert.equal(missing.note, 'Not downloaded: Parakeet v3, TinyASR Persian.\nYou can record audio now. Download your models in Settings to transcribe.');
+  assert.equal(missing.note, 'Not downloaded: Parakeet v3, TinyASR Persian.\nYou can record audio now. Download your models in Settings > Transcription to transcribe.');
   for (const step of [audio, addons, ready]) assert.deepEqual(step.widths, { narrow: [], 'text 125%': [], 'narrow 125%': [] });
   assert.deepEqual(result.cut, ['settings', 'addons', 'finish']);
   assert.deepEqual(result.later3, [[true, 'settings'], [true, 'addons'], [true, 'finish']]);
@@ -162,7 +162,7 @@ test('audio, add-ons and ready to record, by the cases of the brief', { timeout:
 test('step 2 is left while it downloads: the last step says what comes, what waits and what failed', { timeout: 240000 }, async (t) => {
   const result = await run(t);
   assert.deepEqual(result.errors, []);
-  const later = 'You can record audio now. Download your models in Settings to transcribe.';
+  const later = 'You can record audio now. Download your models in Settings > Transcription to transcribe.';
   const going = 'Downloads continue in the background. Check progress in Downloads.';
 
   const { on } = result;
@@ -193,7 +193,7 @@ test('step 2 is left while it downloads: the last step says what comes, what wai
 
   const { changed } = result;
   assert.deepEqual(changed.step.models, ['TinyASR Japanese, Download needed', 'TinyASR Persian, Waiting', 'Parakeet v3, Downloading']);
-  assert.deepEqual(changed.step.buttons, ['Back', 'Pause', 'Download all', 'Continue']);
+  assert.deepEqual(changed.step.buttons, ['Back', 'Pause', 'Download', 'Continue']);
   assert.deepEqual(changed.added.buttons, ['Back', 'Pause', 'Continue']);
   assert.deepEqual(changed.ended.tried, ['parakeet-tdt-0.6b-v3', 'tinyasr-fa', 'tinyasr-ja']);
   assert.deepEqual(changed.ended.step.buttons, ['Back', 'Continue']);

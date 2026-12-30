@@ -88,7 +88,8 @@
     const failed = wanted.filter(({ row }) => FAILED.includes(row.state));
     if (shortage || failed.some(({ row }) => row.state === 'no-space')) return 'Try again';
     if (failed.length) return failed.length === 1 ? `Retry ${failed[0].row.name}` : 'Retry downloads';
-    return isPaused ? 'Resume download' : 'Download all';
+    if (isPaused) return 'Resume download';
+    return wanted.length === 1 ? 'Download' : 'Download all';
   }
 
   /**

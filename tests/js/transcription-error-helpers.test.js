@@ -260,3 +260,15 @@ test('the stored text about names that changed during the run is shown with the 
     'Transcription failed. Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry.', '',
   ]);
 });
+
+test('in the Retranscribe window no sentence names a button that the window does not have', () => {
+  const codes = [...Object.keys(TRANSCRIPTION_ERROR_SENTENCES), 'SOMETHING_UNKNOWN'];
+  for (const platform of ['linux', 'darwin', 'win32']) {
+    for (const code of codes) {
+      const { message } = describeTranscriptionError(code, { inWindow: true, platform, runLabel: 'Parakeet v3' });
+      assert.doesNotMatch(message, /Retry|retry|Choose another model(?! above)|choose another model(?! above)/, `${code}: ${message}`);
+    }
+  }
+  const old = 'This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR in Settings > Transcription, then retry.';
+  assert.match(describeTranscriptionError(old, { inWindow: true }).message, /To use it, choose Qwen3-ASR 0\.6B above\.$/);
+});

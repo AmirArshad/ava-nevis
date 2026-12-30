@@ -320,7 +320,7 @@ test('the language can be changed until Stop, also to one whose model is missing
   asked[1].resolve({ success: false, message: 'no' });
   await settle();
   assert.equal(view.select.value, 'ja');
-  assert.deepEqual(toasts, ['The language could not be changed. This recording is still in Japanese.']);
+  assert.deepEqual(toasts, ['The language could not be changed. This recording is still set to Japanese.']);
 
   // Stop comes before the answer: the result of the recording names the language, and not the page.
   view.choose('de');

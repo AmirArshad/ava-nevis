@@ -159,7 +159,7 @@
       const by = better.filter((item) => item.from.includes(modelId));
       const takers = new Intl.ListFormat('en').format(by.map((item) => pageHelpers.getShortModelName(item.modelId)));
       const taken = by.length === 1 ? `${takers} is ready and set for ${listNames(by[0].languages)}` : `${takers} are ready and set for their languages`;
-      const free = by.length ? `Only removed after ${taken}.` : 'None of your languages uses it any more.';
+      const free = by.length ? `Only removed after ${taken}.` : 'None of your languages uses it anymore.';
       return {
         key: `old:${modelId}`, modelId, name: getModelName(modelId), sizeBytes: row.sizeBytes, sizeText: row.sizeText || '',
         locked, checked: !locked && !unticked.has(`old:${modelId}`),
@@ -190,7 +190,8 @@
     if (rows.length === 0) return { label: 'Remove selected', disabled: !removals.some((item) => item.checked) };
     if (ticked === 0) return { label: 'Update selected', disabled: true };
     if (isShort) return { label: 'Try again', disabled: false };
-    return { label: ticked === rows.length ? 'Update all' : `Update ${ticked} selected`, disabled: false };
+    if (ticked < rows.length) return { label: `Update ${ticked} selected`, disabled: false };
+    return { label: rows.length === 1 ? 'Update' : 'Update all', disabled: false };
   }
 
   return {

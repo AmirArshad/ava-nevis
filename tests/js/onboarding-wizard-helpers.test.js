@@ -532,7 +532,7 @@ test('the last step names the languages and their start, and says when a model i
     startSentence: 'New recordings start in English.',
   });
   assert.deepEqual([view.languages, view.start], ['English, Persian', 'New recordings start in English.']);
-  const later = 'You can record audio now. Download your models in Settings to transcribe.';
+  const later = 'You can record audio now. Download your model in Settings > Transcription to transcribe.';
   assert.deepEqual(view.notes, ['Not downloaded: TinyASR Persian.', later]);
   assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'checking', ready: false }] }).notes, [], 'not read yet');
 
@@ -542,7 +542,7 @@ test('the last step names the languages and their start, and says when a model i
 });
 
 test('the last step says what waits, what needs repair and what failed, with the reason', () => {
-  const later = 'You can record audio now. Download your models in Settings to transcribe.';
+  const later = 'You can record audio now. Download your models in Settings > Transcription to transcribe.';
   const paused = buildOnboardingFinishStepView({
     isPaused: true,
     models: [{ name: 'Parakeet v3', state: 'not-installed' }, { name: 'TinyASR Persian', state: 'needs-repair' }, { name: 'TinyASR Japanese', state: 'unknown', text: 'AvaNevis could not check TinyASR.' }],

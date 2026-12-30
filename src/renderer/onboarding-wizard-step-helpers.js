@@ -507,7 +507,7 @@
       speakrsEligible = false;
     }
 
-    const diarizationNeeds = 'Requires Apple Silicon or a supported NVIDIA GPU (Turing or newer).';
+    const diarizationNeeds = 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card (Turing or newer).';
     let diarizationRequirement = '';
     if (!speakrsEligible) {
       if (cliMissing) {
@@ -623,7 +623,7 @@
       && modelOptions.every((m) => m.disabled),
     );
 
-    const summaryNeeds = `Needs an Apple Silicon Mac or a compatible NVIDIA graphics card${store ? ' with CUDA 13 graphics software' : ''}.`;
+    const summaryNeeds = `Needs an Apple Silicon Mac or a compatible NVIDIA graphics card (Turing or newer)${store ? ' with CUDA 13 graphics software' : ''}.`;
     let summaryRequirement = '';
     if (!summaryEligible) {
       if (summary && summary.availability && summary.availability.supported === false && summary.availability.reason) {
@@ -771,9 +771,8 @@
       damaged && `Needs repair: ${damaged}.`,
       ...models.filter((row) => ['unknown', 'unavailable'].includes(row.state)).map((row) => row.text),
     ].filter(Boolean);
-    if (models.some((row) => !row.ready && !DOWNLOAD_RUNNING.includes(row.state) && row.state !== 'checking')) {
-      notes.push('You can record audio now. Download your models in Settings to transcribe.');
-    }
+    const blocked = models.filter((row) => !row.ready && !DOWNLOAD_RUNNING.includes(row.state) && row.state !== 'checking').length;
+    if (blocked) notes.push(`You can record audio now. Download your ${blocked === 1 ? 'model' : 'models'} in Settings > Transcription to transcribe.`);
     if (running) notes.push(`Still downloading: ${running}.`);
     return { notes, problems: shortage ? [...problems, shortage] : problems, isRunning: Boolean(running) };
   }

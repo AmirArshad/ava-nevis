@@ -40,15 +40,15 @@ test('every model of the build is listed once; a Store build has no Qwen3-ASR', 
 test('removing a language offers its model only when nothing else needs it', () => {
   const ask = (value, code) => page.describeLanguageRemoval(value, {}, code, true);
   const persian = ask(settings(['en', 'fa']), 'fa');
-  assert.deepEqual([persian.title, persian.offersModel, persian.lines], ['Remove Persian?', true, []]);
+  assert.deepEqual([persian.title, persian.offersModel, persian.lines], ['Remove Persian?', true, ['Saved recordings and transcripts stay in Library.']]);
   const usual = ask(settings(['en', 'fr']), 'en');
-  assert.deepEqual([usual.offersModel, usual.lines], [false, ['French will become your usual language.', 'Other languages still use Parakeet v3. It will stay on this device.']]);
+  assert.deepEqual([usual.offersModel, usual.lines], [false, ['French will become your usual language.', 'French still uses Parakeet v3. It will stay on this device.', 'Saved recordings and transcripts stay in Library.']]);
   assert.equal(page.describeLanguageRemoval(settings(['en', 'fa']), {}, 'fa', false).offersModel, false);
   assert.equal(ask(settings(['en']), 'en'), null);
 });
 
 test('removing a model says which languages lose it', () => {
   const used = page.describeModelRemoval(settings(['en', 'fr', 'fa']), {}, PARAKEET);
-  assert.deepEqual(used.lines, ['Parakeet v3 and its GPU runtime are deleted from this device.', 'English and French can’t be transcribed until you download a model for them again.', 'Saved recordings and transcripts stay in Library.']);
+  assert.deepEqual(used.lines, ['Parakeet v3 and its GPU runtime will be removed from this device.', 'English and French can’t be transcribed until you download a model for them again.', 'Saved recordings and transcripts stay in Library.']);
   assert.equal(page.describeModelRemoval(settings(['en']), {}, 'tinyasr-fa').lines[0], 'None of your languages uses it.');
 });

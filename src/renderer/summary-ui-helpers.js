@@ -240,7 +240,7 @@
   /** What stands under the heading over a kept transcript: the reason without what the heading says, and what is below. */
   function getKeptTranscriptLine(message) {
     const reason = message.replace(/^(?:Transcription failed(?: for this recording)?\.|The new transcription didn’t finish, .*)\s*/, '');
-    const kept = /transcript was kept|nothing was replaced/.test(reason) ? '' : 'The transcript from before is kept below.';
+    const kept = /transcript (?:it already has )?was kept|nothing was replaced/.test(reason) ? '' : 'The transcript from before is kept below.';
     return [reason, kept].filter(Boolean).join(' ');
   }
 

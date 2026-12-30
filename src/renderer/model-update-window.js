@@ -72,7 +72,8 @@ function syncModelUpdate() {
   const isLeft = plan.rows.length + plan.removals.length > 0;
   if (!isLeft && !isRunning && !plan.isChecking && !plan.unknown.length && loadSettings().modelUpdateReview) saveSettings({ modelUpdateReview: '' });
   card.hidden = !(isRunning || isLeft) || Boolean(modelUpdateWindow.overlay) || isSetupBeforeModelUpdate();
-  document.getElementById('model-update-card-text').textContent = isRunning ? 'Updating your models…' : 'Some models need attention.';
+  document.getElementById('model-update-card-text').textContent = isRunning ? 'Updating your models…'
+    : (plan.rows.length + plan.removals.length === 1 ? 'A model needs attention.' : 'Some models need attention.');
   document.getElementById('model-update-card-btn').textContent = isRunning ? 'Show progress' : 'Review updates';
   renderModelUpdateWindow();
 }
@@ -213,12 +214,22 @@ function onModelUpdateStep() {
 }
 
 function describePartRemoval(row) {
-  if (row.engine === 'speakers') return { title: 'Remove Speaker Identification from this device?', lines: ['New transcripts have no speaker labels until you set it up again.', 'Saved recordings, transcripts and speaker names stay in Library.'] };
+  if (row.engine === 'speakers') return { title: 'Remove Speaker Identification from this device?', lines: ['New transcripts have no speaker names until you set it up again.', 'Saved recordings, transcripts and speaker names stay in Library.'] };
   if (row.engine === 'summary') {
     const names = new Intl.ListFormat('en').format(row.modelIds.map((id) => summaryModelName(id)));
     return { title: `Remove ${names} from this device?`, lines: [`You can’t make summaries or use Chat with ${row.modelIds.length > 1 ? 'these models' : 'this model'} until you download ${row.modelIds.length > 1 ? 'them' : 'it'} again.`, 'Saved summaries and chats stay in Library.'] };
   }
-  if (row.target) return { title: `Remove ${row.name} from this device?`, lines: [`${describeParakeetFor(parakeetEngineStatus?.device)} stays.`, 'Saved recordings and transcripts stay in Library.'] };
+  if (row.target) {
+    const place = row.target.device === 'cuda' ? 'NVIDIA card' : 'processor';
+    return {
+      title: `Remove ${row.name} from this device?`,
+      lines: [
+        `${row.name} will be removed from this device. You can’t transcribe on the ${place} with Parakeet v3 until you download it again.`,
+        ...(parakeetEngineStatus?.installed || parakeetEngineStatus?.status === 'ready' ? [`${describeParakeetFor(parakeetEngineStatus.device)} stays.`] : []),
+        'Saved recordings and transcripts stay in Library.',
+      ],
+    };
+  }
   return window.languagePageHelpers.describeModelRemoval(getLanguagePreferences(), getLanguageContext(), row.modelId, {
     isStoreBuild: Boolean(cachedDistributionMode?.isStoreBuild || parakeetEngineStatus?.bundledRuntime), device: parakeetEngineStatus?.device,
   });
@@ -342,6 +353,14 @@ function createModelUpdateSection(title, items) {
   return section;
 }
 
+/** The title at the end. A run without updates only removed old models, or tried to. */
+function describeFinishedUpdate(run) {
+  if (run.rows.length) return run.kept.length ? 'Models updated' : 'Updates complete';
+  const left = run.removals.filter((id) => getModelUpdateRow(id).installed).length;
+  if (left) return left > 1 ? 'Some models were kept' : 'Model was kept';
+  return run.removals.length > 1 ? 'Models removed' : 'Model removed';
+}
+
 /** Everything the window shows now, as data. */
 function describeModelUpdateWindow() {
   const { run } = modelUpdate;
@@ -349,13 +368,16 @@ function describeModelUpdateWindow() {
   const plan = planModelUpdateNow();
   const failed = run ? run.rows.filter((row) => ['failed', 'cancelled'].includes(run.results.get(row.key).state)) : [];
   if (run && !run.isRunning && !failed.length) {
-    return { state: 'finished', title: run.kept.length ? 'Models updated' : 'Updates complete', intro: 'Your recordings and transcripts are unchanged.', kept: run.kept, buttons: [{ id: 'close', label: 'Done', kind: 'primary' }] };
+    return { state: 'finished', title: describeFinishedUpdate(run), intro: 'Your recordings and transcripts are unchanged.', kept: run.kept, buttons: [{ id: 'close', label: 'Done', kind: 'primary' }] };
   }
   if (run) {
     const open = run.rows.filter((row) => run.results.get(row.key).state !== 'done');
     const current = failed.find((row) => row.kind === 'better' && row.from?.some((id) => getModelUpdateRow(id).ready));
     const names = current && new Intl.ListFormat('en').format(current.languages.map(window.languageModelHelpers.getLanguageName));
-    const failedTitle = failed.length > 1 ? `${failed.length} updates failed` : 'One update failed';
+    const broken = failed.filter((row) => run.results.get(row.key).state === 'failed').length;
+    // Only cancelled rows are left: nothing failed.
+    let failedTitle = failed.length > 1 ? 'Updates cancelled' : 'Update cancelled';
+    if (broken) failedTitle = broken > 1 ? `${broken} updates failed` : 'One update failed';
     return {
       state: run.isRunning ? 'running' : 'failed',
       title: run.isRunning ? 'Update your models' : failedTitle,
@@ -364,7 +386,7 @@ function describeModelUpdateWindow() {
       ...helpers.countUpdate(open), totalLabel: 'Remaining download',
       message: run.isRunning ? '' : [run.rows.length > failed.length ? 'All other selected updates finished.' : '', `Retry ${failed.length > 1 ? 'them' : failed[0].name} to finish.`].filter(Boolean).join(' '),
       buttons: run.isRunning
-        ? [{ id: 'hide', label: 'Hide', kind: 'quiet' }, { id: 'stop', label: run.stopRequested ? 'Stopping after this file…' : 'Cancel after this file', disabled: run.stopRequested }]
+        ? [{ id: 'hide', label: 'Hide', kind: 'quiet' }, { id: 'stop', label: run.stopRequested ? 'Stopping after this update…' : 'Stop after this update', disabled: run.stopRequested }]
         : [{ id: 'close', label: 'Later', kind: 'quiet' }, { id: 'retry', label: failed.length > 1 ? 'Retry updates' : `Retry ${failed[0].name}`, kind: 'primary' }],
     };
   }
@@ -435,7 +457,7 @@ function drawModelUpdateWindow(view) {
   document.getElementById('model-update-intro').textContent = view.intro;
   const sections = [];
   if (view.rows?.length) {
-    sections.push(createModelUpdateSection('Updates to download', view.rows.map((row) => createModelUpdateItem(row, { isLocked, result: view.results?.get(row.key) }))));
+    sections.push(createModelUpdateSection('Updates', view.rows.map((row) => createModelUpdateItem(row, { isLocked, result: view.results?.get(row.key) }))));
   }
   if (view.removals?.length) {
     const title = view.rows.length ? 'Remove after updating' : 'No longer needed';

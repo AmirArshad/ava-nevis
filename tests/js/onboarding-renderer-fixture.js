@@ -162,7 +162,7 @@ app.whenReady().then(async () => {
     result.persian.downloadFocus = await focus();
     result.persian.stored = await settings();
     await picture('2-downloads-persian');
-    result.persian.button = await tabTo('Download all');
+    result.persian.button = await tabTo('Download');
     await key('Enter');
     await until(`document.getElementById('onboarding-download-btn').hidden`);
     await wait(200);

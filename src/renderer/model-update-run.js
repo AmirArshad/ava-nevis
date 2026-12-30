@@ -100,7 +100,7 @@ async function isModelWorkRunning() {
   return recordingState !== 'idle' || transcriptionQueueState.busyCount > 0 || Boolean(summaryGenerationMeetingId) || chatState.sending === true;
 }
 
-const MODEL_IN_USE_MESSAGE = 'A recording, transcription or summary is running. Try again when it has finished.';
+const MODEL_IN_USE_MESSAGE = 'A recording, transcription, summary or Chat answer is running. Try again when it has finished.';
 
 /** Repairs an add-on and answers like setUpLanguageModel. */
 async function repairUpdateAddon(row) {

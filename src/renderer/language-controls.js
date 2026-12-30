@@ -132,7 +132,9 @@ async function changeRunningRecordLanguage(language) {
   if (change !== runningLanguageChanges) return;
   showRecordLanguage();
   if (!result?.success) {
-    showAppToast(`The language could not be changed. This recording is still in ${getTranscriptionLanguageLabel(getRecordLanguage())}.`, 'error');
+    const kept = getRecordLanguage();
+    const still = kept === 'auto' ? 'still uses Auto-detect' : `is still set to ${getTranscriptionLanguageLabel(kept)}`;
+    showAppToast(`The language could not be changed. This recording ${still}.`, 'error');
   }
 }
 

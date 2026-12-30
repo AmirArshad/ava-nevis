@@ -32,7 +32,7 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
   assert.deepEqual(buttons([model('downloading'), model('waiting')]), { ...off, pause: true, onward: true });
   // Beside a running download, a model that is not queued still has its button.
   for (const [models, extra, label] of [
-    [[model('downloading'), model('not-installed')], { isPaused: true }, 'Download all'],
+    [[model('downloading'), model('not-installed')], { isPaused: true }, 'Download'],
     [[model('downloading'), model('failed')], {}, 'Retry TinyASR Persian'],
     [[model('downloading'), model('not-installed')], { shortage: 'Not enough' }, 'Try again'],
   ]) {
@@ -40,7 +40,8 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
   }
   assert.deepEqual(buttons([model('installed'), model('unavailable')]), { ...off, onward: true });
   for (const [models, extra, label] of [
-    [[model('not-installed')], {}, 'Download all'],
+    [[model('not-installed')], {}, 'Download'],
+    [[model('not-installed'), model('not-installed')], {}, 'Download all'],
     [[model('not-installed')], { isPaused: true }, 'Resume download'],
     [[model('failed'), model('not-installed')], {}, 'Retry TinyASR Persian'],
     [[model('failed'), model('failed')], {}, 'Retry downloads'],

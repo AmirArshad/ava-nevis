@@ -373,7 +373,7 @@ async function startRetranscription() {
       takesFailure(error) {
         if (!isOpen()) return false;
         logFailedTranscription(error);
-        open.refusal = window.transcriptionErrorHelpers.describeTranscriptionError(error, { lead: 'Nothing was started.', runLabel: row.name }).message;
+        open.refusal = window.transcriptionErrorHelpers.describeTranscriptionError(error, { lead: 'Nothing was started.', runLabel: row.name, inWindow: true }).message;
         return true;
       },
       // The window for the copy stands behind this one.

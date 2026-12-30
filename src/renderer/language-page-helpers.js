@@ -102,17 +102,20 @@
     if (choices.getUsualLanguage(settings, context) === code) {
       lines.push(`${getLanguageName(choices.getUsualLanguage(next, context))} will become your usual language.`);
     }
-    if (isNeeded && listLanguagesOfModel(next, context, modelId).length > 0) lines.push(`Other languages still use ${name}. It will stay on this device.`);
+    const others = isNeeded ? listLanguagesOfModel(next, context, modelId) : [];
+    if (others.length === 1) lines.push(`${getLanguageName(others[0])} still uses ${name}. It will stay on this device.`);
+    else if (others.length) lines.push(`Other languages still use ${name}. It will stay on this device.`);
     else if (isNeeded) lines.push(`Auto-detect still uses ${name}. It will stay on this device.`);
+    lines.push('Saved recordings and transcripts stay in Library.');
     return { title: `Remove ${getLanguageName(code)}?`, lines, change, modelId, offersModel: !isNeeded && isInstalled };
   }
 
   /** What a removal of Parakeet v3 deletes, by how it was set up: `{ isStoreBuild, device }`. */
   function describeParakeetFiles({ isStoreBuild = false, device = '' }) {
-    if (isStoreBuild) return 'The downloaded Parakeet v3 model is deleted from this device.';
+    if (isStoreBuild) return 'The downloaded Parakeet v3 model will be removed from this device.';
     return device === 'cpu'
-      ? 'The Parakeet v3 model and its CPU runtime files are deleted from this device.'
-      : 'Parakeet v3 and its GPU runtime are deleted from this device.';
+      ? 'The Parakeet v3 model and its CPU runtime files will be removed from this device.'
+      : 'Parakeet v3 and its GPU runtime will be removed from this device.';
   }
 
   /** The question before a model is removed from the device. `parakeet` is what describeParakeetFiles reads. */

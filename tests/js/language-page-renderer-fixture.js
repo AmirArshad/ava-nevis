@@ -34,7 +34,7 @@ app.whenReady().then(async () => {
     result.lineReached = await tabTo('line:fa');
     await key('Enter');
     result.opened = await js(`document.activeElement.getAttribute('aria-expanded')`);
-    result.removeReached = await tabTo('Remove, Persian');
+    result.removeReached = await tabTo('Remove language, Persian');
     await key('Enter');
     result.questionFocus = await focus();
     await key('Escape');

@@ -31,7 +31,7 @@ test('the languages page works by keyboard, keeps the focus, and fits every widt
   const result = JSON.parse(output.split('LANGUAGE_PAGE_RESULT ')[1]);
   assert.deepEqual(result.errors, []);
   assert.deepEqual([result.lineReached, result.opened, result.removeReached], [true, 'true', true]);
-  assert.deepEqual([result.questionFocus, result.afterEscape], ['cancel', 'Remove, Persian'], 'Escape gives the focus back');
+  assert.deepEqual([result.questionFocus, result.afterEscape], ['cancel', 'Remove language, Persian'], 'Escape gives the focus back');
   // Persian was the last line: the one before it takes the focus, and its model went with it.
   assert.deepEqual([result.afterRemoval, result.removedModels], ['line:ckb', ['tinyasr-fa']]);
   assert.deepEqual([result.addFocus, result.afterAdd], ['Search languages', 'line:fa']);

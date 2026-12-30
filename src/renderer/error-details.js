@@ -6,7 +6,7 @@ let errorDetailsCount = 0;
  * Returns the view for a place to append under its sentence, or null when there is nothing to show. `details`
  * loses the home folder here too, so that no place can show or copy one.
  */
-function createErrorDetails(details) {
+function createErrorDetails(details, label = 'Details') {
   const text = window.errorMessageHelpers.removePrivatePaths(details).trim();
   if (!text) return null;
 
@@ -29,7 +29,7 @@ function createErrorDetails(details) {
   toggle.setAttribute('aria-controls', raw.id);
   const setOpen = (open) => {
     raw.hidden = !open;
-    toggle.textContent = open ? 'Hide details' : 'Details';
+    toggle.textContent = open ? `Hide ${label.toLowerCase()}` : label;
     toggle.setAttribute('aria-expanded', String(open));
   };
   setOpen(false);

@@ -70,14 +70,15 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     }
   });
 
-  await t.test('no space, a failure, and "Cancel after this file"', () => {
+  await t.test('no space, a failure, and "Stop after this update"', () => {
     const { noSpace, failed, retried, running, stopping, stopped } = result;
     assert.match(noSpace.total, /Not enough free space on this device\. 1\.21 GB needed · 8 MB free\./);
     assert.deepEqual([noSpace.calls, buttons(noSpace)], [[], ['Later', 'Try again']]);
     assert.deepEqual([failed.title, failed.intro, buttons(failed)], ['One update failed', 'Your current model still works for Persian.', ['Later', 'Retry TinyASR Persian']]);
     assert.deepEqual([failed.disk.installed, failed.settings.languageModels], [[BIG, 'cpu'], { fa: BIG }], 'the rest is done, the old model and choice stay');
     assert.deepEqual([retried.disk.installed, retried.settings.languageModels], [['cpu', 'tinyasr-fa'], {}]);
-    assert.deepEqual([buttons(running), buttons(stopping), stopping.buttons[1][1]], [['Hide', 'Cancel after this file'], ['Hide', 'Stopping after this file…'], true]);
+    assert.deepEqual(result.titles, ['Update cancelled', 'Updates cancelled', 'One update failed', 'Model was kept']);
+    assert.deepEqual([buttons(running), buttons(stopping), stopping.buttons[1][1]], [['Hide', 'Stop after this update'], ['Hide', 'Stopping after this update…'], true]);
     assert.deepEqual([keys(stopped), stopped.disk.calls], [['repair:parakeet-tdt-0.6b-v3', `old:${BIG}`], ['install tinyasr-fa', 'settings written']]);
   });
 
@@ -85,8 +86,8 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     for (const view of [result.job, result.refused]) {
       assert.deepEqual([view.disk.installed, view.settings.modelUpdateRemovals, view.settings.languageModels], [[BIG, 'tinyasr-fa'], [BIG], {}]);
     }
-    assert.match(result.job.body, /Qwen3-ASR 1\.7B was kept\. A recording, transcription or summary is running/);
-    assert.equal(result.job.line, 'Some models need attention. | Review updates');
+    assert.match(result.job.body, /Qwen3-ASR 1\.7B was kept\. A recording, transcription, summary or Chat answer is running/);
+    assert.equal(result.job.line, 'A model needs attention. | Review updates');
     assert.deepEqual(result.waiting, [false, true]);
     assert.deepEqual(result.recording, [{ open: false, line: 'Updating your models… | Show progress' }, false, ['tinyasr-fa']]);
   });

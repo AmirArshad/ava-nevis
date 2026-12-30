@@ -142,7 +142,8 @@ function createModelCardFacts(card) {
     facts && !row.installed ? view.total.label : '',
     row.installed && row.sizeText ? `${row.sizeText} on this device` : '',
     parakeet?.runsOn ? `Runs on: ${parakeet.runsOn}` : '',
-    parakeet?.storage ? `Storage used: ${parakeet.storage}` : '',
+    // The line above already says it when both are the same number.
+    parakeet?.storage && !(row.installed && parakeet.storage === `${row.sizeText} on this device`) ? `Storage used: ${parakeet.storage}` : '',
     describeSharedFiles(row.modelId),
     parakeet ? 'Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU on Windows and Linux, and on Apple Silicon Macs. Existing transcripts in other languages stay readable, searchable and exportable.' : '',
     `Languages: ${new Intl.ListFormat('en').format(languages.map((code) => window.languageModelHelpers.getLanguageName(code)))}.`,
@@ -233,7 +234,8 @@ function createCardStatus(card) {
     nodes.push(track);
   }
   if (row.note) nodes.push(createLanguageElement('p', 'language-status-line is-warning', row.note));
-  const details = createErrorDetails(row.details);
+  // The card has its own "Details", so this button says what it opens.
+  const details = createErrorDetails(row.details, 'Error details');
   if (details) nodes.push(details);
   return nodes;
 }
@@ -261,7 +263,7 @@ function listCardActions(card) {
   return [
     ...(line.isUsual ? [] : [{ id: 'usual', label: 'Make usual', variant: 'quiet', run: () => makeUsualLanguage(line.code) }]),
     ...own,
-    ...(line.canRemove ? [{ id: 'remove-language', label: 'Remove', variant: 'danger', run: () => void askLanguageRemoval(line.code) }] : []),
+    ...(line.canRemove ? [{ id: 'remove-language', label: 'Remove language', variant: 'danger', run: () => void askLanguageRemoval(line.code) }] : []),
   ];
 }
 
@@ -518,6 +520,13 @@ function focusLineAt(index) {
   (heads[Math.min(index, heads.length - 1)] || document.getElementById('languages-add')).focus();
 }
 
+/** What goes with a model: Parakeet v3 takes its runtime files with it, except in the Store build. */
+function describeRemovedWithModel({ name, engine }) {
+  const isStore = Boolean(cachedDistributionMode?.isStoreBuild || parakeetEngineStatus?.bundledRuntime);
+  if (engine !== ENGINE_PARAKEET || isStore) return name;
+  return `${name} and its ${parakeetEngineStatus?.device === 'cpu' ? 'CPU runtime files' : 'GPU runtime'}`;
+}
+
 async function askLanguageRemoval(code) {
   const describe = () => {
     const settings = getLanguagePreferences();
@@ -536,7 +545,7 @@ async function askLanguageRemoval(code) {
     box.type = 'checkbox';
     box.checked = true;
     box.addEventListener('change', () => { removesModel = box.checked; });
-    body.append(box, createLanguageElement('span', '', [`Also remove ${row.name} from this device`, row.sizeText].filter(Boolean).join(' · ')));
+    body.append(box, createLanguageElement('span', '', [`Also remove ${describeRemovedWithModel(row)} from this device`, row.sizeText].filter(Boolean).join(' · ')));
   }
   const answer = await showQuestionDialog({
     title: question.title, message: question.lines, body, cancelId: 'cancel',

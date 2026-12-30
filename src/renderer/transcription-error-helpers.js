@@ -212,6 +212,18 @@
 
   const OWN_TEXTS = [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS.slice(0, 2)];
 
+  function sayInWindow(sentence) {
+    // The Retranscribe window has the models above and no "Retry" or "Choose another model", so it names neither.
+    return [
+      [/select Choose another model, then (.+)\.$/, 'choose $1 above.'],
+      [/Or select Choose another model\./g, 'Or choose another model above.'],
+      [/Select Choose another model/g, 'Choose another model above'],
+      [/select Choose another model/g, 'choose another model above'],
+      [/Select Retry\./g, 'Try again.'],
+      [/Retry the transcription/g, 'Try again'],
+      [/retry the transcription/g, 'try again'],
+    ].reduce((text, [pattern, words]) => text.replace(pattern, words), sentence);
+  }
   const getHostFamily = () => getPlatformHelpers().inferRendererHostFamily(typeof navigator === 'undefined' ? '' : navigator.platform);
 
   /**
@@ -222,7 +234,7 @@
    */
   function describeTranscriptionError(error, {
     lead = 'Transcription failed.', runLabel = '', missingModel = '',
-    platform = getHostFamily(), isStoreBuild = isStoreVersion(),
+    platform = getHostFamily(), isStoreBuild = isStoreVersion(), inWindow = false,
   } = {}) {
     const view = describeError(error, {
       sentences: TRANSCRIPTION_ERROR_SENTENCES, texts: [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS], fallback: RETRY_OR_CHANGE,
@@ -239,7 +251,7 @@
     return {
       code: view.code,
       known: view.known,
-      message: whole ? sentence : `${lead} ${sentence}`,
+      message: (inWindow ? sayInWindow : String)(whole ? sentence : `${lead} ${sentence}`),
       // A text of the app that has its own sentence tells nothing more.
       details: isOwnText ? '' : (view.details || (shown === said ? '' : said)),
       endedByPerson: [CANCELLED, WHOLE_SENTENCES.TRANSCRIPTION_DELETED].includes(view.message),
