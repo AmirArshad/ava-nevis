@@ -468,6 +468,14 @@ operation is still in flight in this process
 that list cannot be read). Unknown entries are kept, the jail folder goes only
 when empty, and a JSON report is logged only when something changed.
 
+**Quiet speech (`v0.5.6`).** The engines marked on in
+`backend/transcription/evened_engines.py` hear quiet speech raised
+(`evened_sound.py`, the one implementation for all of them): in memory with
+Parakeet, in the job's own temporary folder with TinyASR and Qwen3-ASR. No sample
+is added or left out, so word times stay. The recording, playback, the speaker
+step and the language detector always hear the original. If raising fails, the
+engine hears the sound as recorded.
+
 **TinyASR program (`v0.5.6`).** The bundled
 `tinyasr-cli <16 kHz mono s16le wav> <model.tzf> <silero_vad.onnx> <language>`
 prints one JSON object, also when it fails. Exit codes: 0 good, 1 output not
