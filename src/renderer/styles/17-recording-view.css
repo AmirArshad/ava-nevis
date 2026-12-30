@@ -495,6 +495,50 @@
   margin: 0;
 }
 
+/* "This may not be Persian." It stays in the page while it is empty, so that a screen reader hears it come. */
+.language-doubt {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-inline: calc(var(--space-5) + var(--reading-side));
+}
+
+.language-doubt.is-shown {
+  margin-top: var(--space-4);
+  padding: var(--space-2) 12px;
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+
+.language-doubt > p {
+  flex: 1 1 auto;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.language-doubt > .btn {
+  background: transparent;
+  border-color: transparent;
+}
+
+.language-doubt > p + .btn {
+  color: var(--accent);
+}
+
+.language-doubt > .btn:hover {
+  background: var(--surface-3);
+}
+
+.language-doubt:not(.is-shown) > .btn,
+.is-missing-transcript > .language-doubt {
+  display: none;
+}
+
 /* No transcript: its sentence, the line under it and its button stand together in the middle. */
 .transcript-section.is-missing-transcript {
   justify-content: safe center;
@@ -558,6 +602,24 @@
 
 /* A narrow pane: less space around, so that each line stays one line. */
 @container history-detail (max-width: 519px) {
+  .language-doubt {
+    column-gap: 0;
+    margin-inline: var(--space-3);
+  }
+
+  /* The buttons stand under the sentence, and their words begin where it begins. */
+  .language-doubt > p {
+    flex-basis: 100%;
+  }
+
+  .language-doubt > .btn {
+    padding-inline: 6px;
+  }
+
+  .language-doubt > p + .btn {
+    margin-inline-start: -7px;
+  }
+
   .meeting-detail-actions > #history-speaker-toggle {
     display: none;
   }
