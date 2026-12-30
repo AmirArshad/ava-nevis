@@ -61,12 +61,12 @@ test('an open recording offers everything that can be done with it, openly or in
   const open = (...speakers) => [...top('Add tag'), ...player, ...line(...speakers)];
   const openWithSummary = (...speakers) => [...top('Add tag'), summaryFacts, ...player, ...line(...speakers)];
   same('r1', {
-    transcript: { open: openWithSummary('2 speakers'), menu: withSummary },
+    transcript: { open: openWithSummary('Retranscribe', '2 speakers'), menu: withSummary },
     summary: { open: openWithSummary(), menu: withSummary },
   });
   const without = ['Rename', 'Add tag', ...tail, 'Delete recording'];
   same('r2', {
-    transcript: { open: open('2 speakers'), menu: without },
+    transcript: { open: open('Retranscribe', '2 speakers'), menu: without },
     summary: { open: [...open(), 'Generate summary'], menu: without },
   });
   // No transcript: the way to one stands where it will be, and only there. Nothing to export.
@@ -360,7 +360,7 @@ test('in a low and narrow window the open recording can be read, the recorder st
 test('in a narrow window the menu has the speakers and "Open in History", is never cut, and gives the focus back', () => {
   assert.deepEqual(journey('menuInANarrowWindow'), {
     beside: [false, false],
-    items: ['2 speakers…', 'Open in Library', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'], whole: true,
+    items: ['2 speakers…', 'Open in Library', 'Retranscribe', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'], whole: true,
     opened: [true, 'true', true], closed: [false, 'recording-menu-btn', 'r2'],
     onSummary: 'Open in Library', page: 'history-tab', open: 'r2',
   });
@@ -491,7 +491,7 @@ test('in forced colours, which take every shadow away, everything that has the f
 });
 
 test('an open menu of the recording follows the buttons that it stands for, and keeps the focus', () => {
-  const rest = ['Open in Library', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'];
+  const rest = ['Open in Library', 'Retranscribe', 'Rename', 'Add tag', 'Export transcript…', 'Delete recording'];
   assert.deepEqual(journey('menuFollowsItsButtons'), {
     early: rest, late: { items: ['2 speakers…', ...rest], focus: true, whole: true }, tagged: true,
     onSpeakers: '2 speakers…', summary: { items: rest.slice(0, 2), open: true, inside: true },

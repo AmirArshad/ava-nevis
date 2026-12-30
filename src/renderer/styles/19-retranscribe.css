@@ -162,3 +162,18 @@
   opacity: 0.55;
   cursor: default;
 }
+
+/* Beside the tabs, only over the transcript, and in a narrow pane in the menu instead. */
+.history-detail-bar:has(#history-summary-tab-btn.active) #retranscribe-btn {
+  display: none;
+}
+
+@container home-activity (max-width: 839px) {
+  .home-recording #retranscribe-btn {
+    display: none;
+  }
+}
+
+#recording-menu > [hidden] {
+  display: none;
+}

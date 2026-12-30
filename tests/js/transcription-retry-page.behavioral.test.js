@@ -290,14 +290,14 @@ test('the export window transcribes again with the saved engine, and names anoth
   };
   const saved = start({ parakeet: { status: 'ready' } });
   assert.deepEqual(saved.retryOptions(), [{ meetingId: '7' }]);
-  assert.match(saved.byId('transcript-export-notice-text').textContent, / Retry transcription: Uses Parakeet v3\.$/);
+  assert.match(saved.byId('transcript-export-notice-text').textContent, / Retranscribe: Uses Parakeet v3\.$/);
   const probes = { parakeet: [] };
   const other = start({ parakeet: null, probes });
   assert.equal(other.byId('transcript-export-retranscribe-btn').disabled, true);
   probes.parakeet[0].resolve({ status: 'not-installed' });
   await settle();
   assert.deepEqual(other.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
-  assert.match(other.byId('transcript-export-notice-text').textContent, /Retry transcription: Uses Qwen3-ASR 0\.6B in English\./);
+  assert.match(other.byId('transcript-export-notice-text').textContent, /Retranscribe: Uses Qwen3-ASR 0\.6B in English\./);
   const refused = start({ meeting: { ...meeting, language: 'xx' } });
   assert.equal(refused.retries.length, 1);
 });
@@ -639,7 +639,7 @@ test('a processor note that only the check brings is shown first, and a second p
       assert.deepEqual(view.retryOptions(), [], label);
       assert.match(shownNote(view), /Runs on your processor \(CPU\)/, label);
       // Each names its own button.
-      const button = { Activity: 'Retry', 'the export window': 'Retry transcription' }[name] || view.button.textContent.match(/^(?:Transcribe|Retry transcription|Retry)/)[0];
+      const button = { Activity: 'Retry', 'the export window': 'Retranscribe' }[name] || view.button.textContent.match(/^(?:Transcribe|Retry transcription|Retry)/)[0];
       assert.match(view.logs.at(-1), /^Not started yet\. Runs on your processor /, label);
       assert.ok(view.logs.at(-1).endsWith(` To start, select ${button}.`), `${label}: ${view.logs.at(-1)}`);
       if (name.startsWith('Library')) assert.equal(view.button.disabled, false, label);
@@ -713,7 +713,7 @@ test('what a second press agrees to is also said when the export window was clos
     assert.deepEqual(view.retryOptions(), []);
     assert.equal(toasts.length, closes ? 1 : 0);
     if (closes) {
-      assert.match(toasts[0][0], /^Not started yet\. Runs on your processor .* To start, select Retry transcription\.$/);
+      assert.match(toasts[0][0], /^Not started yet\. Runs on your processor .* To start, select Retranscribe\.$/);
       assert.equal(toasts[0][1], 'warning');
     }
   }
@@ -823,7 +823,7 @@ test('Cancel keeps the transcript, starts nothing and gives the button back', as
       [false, 'Retry', 'Retry transcription with Qwen3-ASR 0.6B']);
     if (caller === 'the export window') {
       const again = view.byId('transcript-export-retranscribe-btn');
-      assert.deepEqual([windowOpen(view), again.disabled, again.textContent], [true, false, 'Retry transcription']);
+      assert.deepEqual([windowOpen(view), again.disabled, again.textContent], [true, false, 'Retranscribe']);
     }
   }
 });

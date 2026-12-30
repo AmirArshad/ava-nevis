@@ -1025,6 +1025,7 @@ function applyHistoryRetryButtonState(retryBtn, meeting) {
   } else {
     retryBtn.removeAttribute?.('aria-busy');
   }
+  if (typeof drawRetranscribeButtons === 'function') drawRetranscribeButtons(meeting);
 }
 
 /** What a Retry over a kept transcript uses. */

@@ -97,7 +97,7 @@ function exportWindow() {
     save: () => { byId('transcript-export-form').fire('submit'); },
   };
 }
-const READY = ['Retry transcription', false];
+const READY = ['Retranscribe', false];
 const BUSY = ['Transcribing…', true];
 
 test('a failed re-transcription changes only the export window of its own recording', async () => {

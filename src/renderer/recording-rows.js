@@ -203,6 +203,7 @@ function fillRecordingRow(item, row, { open, tag = null, busy = false, names }) 
   const more = createRowIconButton('more', 'recording-row-more', 'More actions', `More actions for "${row.title}"`, (from) => {
     openRecordingRowMenu(from, [
       job && { label: job.label, note: item.querySelector('.recording-row-action').getAttribute('aria-description'), run: job.run, disabled: busy },
+      getRowRetranscribeEntry(row),
       !isWork && { label: 'Rename', run: rename },
       !isWork && { label: 'Delete', run: remove, isDanger: true },
     ].filter(Boolean));

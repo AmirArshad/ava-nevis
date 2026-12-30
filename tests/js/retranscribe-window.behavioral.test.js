@@ -369,3 +369,40 @@ test('a recording that never had a transcript is transcribed, not transcribed ag
   assert.equal(w.part('language').value, 'el');
   assert.deepEqual(w.rows().map((row) => row.model), ['tinyasr-el', V3, SMALL, LARGE]);
 });
+
+test('the open recording offers Retranscribe once it has its transcript, and not while one runs', async () => {
+  const w = await open();
+  await w.escape();
+  w.set({ currentMeetingId: '7' });
+  w.byId('recording-menu').append(w.byId('recording-menu-history'));
+  w.page.setupRetranscribeButtons();
+  const { tab, menu } = w.run('retranscribeButtons');
+  const shown = (meeting) => { w.page.drawRetranscribeButtons(meeting); return [!tab.hidden, !menu.hidden]; };
+  assert.deepEqual([tab.textContent, menu.textContent], ['Retranscribe', 'Retranscribe']);
+  assert.deepEqual(shown(null), [false, false]);
+  assert.deepEqual(shown(done()), [true, true]);
+  assert.deepEqual(shown(done({ transcriptionStatus: 'failed' })), [false, false], 'the box over the transcript has its own');
+  await w.queue('active');
+  assert.deepEqual(shown(done()), [false, false]);
+  await w.queue('');
+  w.page.drawRetranscribeButtons(done());
+  tab.focus();
+  tab.click();
+  await settled();
+  assert.equal(w.part('title').textContent, 'Retranscribe');
+  await w.escape();
+  assert.equal(w.document.activeElement, tab);
+});
+
+test('the menu of a finished row offers it, and that of a waiting or running one does not', async () => {
+  const w = await open();
+  await w.escape();
+  const entry = (row) => w.page.getRowRetranscribeEntry({ meetingId: '7', actions: [], ...row });
+  assert.equal(entry({ status: 'active', actions: ['cancel'] }), null);
+  assert.equal(entry({ status: 'waits_for_user', actions: ['retry'] }), null);
+  const finished = entry({ status: 'completed' });
+  assert.equal(finished.label, 'Retranscribe');
+  finished.run();
+  await settled();
+  assert.ok(w.overlay());
+});

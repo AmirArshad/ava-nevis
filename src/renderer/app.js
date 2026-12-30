@@ -785,6 +785,7 @@ function setupDevConsole() {
 setupChatWorkspace();
 setupRecordingView();
 setupRecordingMenu();
+setupRetranscribeButtons();
 setupRecordingRows();
 
 
