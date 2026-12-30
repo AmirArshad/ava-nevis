@@ -160,6 +160,21 @@ test('a set-up that fails while it moves its folders brings the older ones back'
   assert.deepEqual(fs.readdirSync(home.modelsRoot).sort(), ['silero-vad', 'tinyasr-fa']);
 });
 
+test('a Repair that was rolled back leaves the model known as damaged, also when the detector is good again', async (t) => {
+  const home = createTinyAsrHome(t);
+  await setUp(home, 'tinyasr-fa');
+  for (const file of [home.fileOf('tinyasr-fa', 'fa.tzf'), home.fileOf('silero-vad', 'silero_vad.onnx')]) fs.writeFileSync(file, Buffer.alloc(64));
+  await assert.rejects(verify(home, 'tinyasr-fa'), { code: 'TINYASR_ARTIFACT_INVALID' });
+  const renameSync = (from, to) => {
+    if (to === path.join(home.modelsRoot, 'silero-vad') && from.includes('staging')) throw new Error('no');
+    fs.renameSync(from, to);
+  };
+  const fsModule = { ...fs, renameSync, promises: { ...fs.promises, rename: async (from, to) => renameSync(from, to) } };
+  await assert.rejects(setUp(home, 'tinyasr-fa', { fsModule }), /no/);
+  await setUp(home, 'tinyasr-ja');
+  assert.deepEqual([modelOf(home, 'tinyasr-ja').status, modelOf(home, 'tinyasr-fa').status], ['ready', 'repair-required']);
+});
+
 test('a cancel at every step ends as a cancel and leaves nothing', async (t) => {
   const steps = {
     before: (controller) => { controller.abort(); return {}; },

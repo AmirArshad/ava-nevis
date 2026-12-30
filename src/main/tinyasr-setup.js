@@ -335,11 +335,11 @@ async function setupTinyAsr({
           promotions.push(await promoteStagedDirectory(
             userDataDir, stagedDir(part), getTinyAsrDir(userDataDir, part), operationId, fsModule, cancelSignal, 'TINYASR_SETUP_INVALID',
           ));
-          damagedFolders.delete(getTinyAsrDir(userDataDir, part));
         }
         // Every part is in place. From here on a failure must not roll the finished install back.
         const finished = promotions;
         promotions = [];
+        for (const part of missing) damagedFolders.delete(getTinyAsrDir(userDataDir, part));
         for (const promotion of finished) promotion.commit();
       },
     });
