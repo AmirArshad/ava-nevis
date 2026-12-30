@@ -2,6 +2,6 @@
   "covers": "build/, swift/ and native/ (packaging and the programs that ship with the app)",
   "files": {
     "build/prepare-resources.js": 1630,
-    "swift/AudioCaptureHelper/Sources/main.swift": 1723
+    "swift/AudioCaptureHelper/Sources/main.swift": 1709
   }
 }

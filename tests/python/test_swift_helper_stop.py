@@ -11,15 +11,18 @@ import pytest
 
 SOURCES = Path(__file__).resolve().parents[2] / "swift/AudioCaptureHelper/Sources"
 CHUNK, COUNT = 7680, 500  # 3.8 MB: nearly the limit of the queue, and far more than a pipe holds.
+RATE = 48000
 APP_WAITS = 5  # Seconds until swift_audio_capture.py sends SIGTERM.
 
 # Every byte of a chunk is its number, so the output shows which chunks came through.
 DRIVER = f"""
 import Foundation
 
-let writer = PcmWriter()
+let writer = PcmWriter(bytesPerFrame: 8)
+let pause = CommandLine.arguments.compactMap({{ Int($0) }}).first ?? 0
 writer.start()
 for number in 0..<{COUNT} {{
+    if number == {COUNT // 2} {{ writer.appendSilence(frames: pause * {RATE}) }}
     _ = writer.append(Data(repeating: UInt8(number % 251), count: {CHUNK}))
 }}
 let hangs = CommandLine.arguments.contains("hang")
@@ -91,9 +94,37 @@ def test_a_second_request_to_stop_does_not_cut_off_the_audio_that_is_still_writt
         time.sleep(0.2)  # The queue is full and nobody reads yet, so the first stop is still busy.
     audio = helper.stdout.read()
     assert len(audio) == CHUNK * COUNT
-    assert audio[::CHUNK] == bytes(number % 251 for number in range(COUNT))
+    assert audio[::CHUNK] == numbers(0, COUNT)
     assert helper.wait(10) == 0
     assert helper.stderr.read() == f"true {CHUNK * COUNT} 0\n".encode()
+
+
+def numbers(first, last):
+    return bytes(number % 251 for number in range(first, last))
+
+
+def test_a_stop_writes_the_silence_too_when_the_reader_takes_it(start):
+    helper = start("10")
+    ask_on_stdin(helper)
+    audio = helper.stdout.read()
+    silence = 10 * RATE * 8
+    half = CHUNK * (COUNT // 2)
+    assert len(audio) == CHUNK * COUNT + silence
+    assert audio[:half:CHUNK] == numbers(0, COUNT // 2)
+    assert audio[half:half + silence].count(0) == silence
+    assert audio[half + silence::CHUNK] == numbers(COUNT // 2, COUNT)
+    assert helper.wait(10) == 0
+
+
+def test_a_long_silence_at_the_stop_does_not_cost_the_sound_behind_it(start):
+    helper = start("180")
+    ask_on_stdin(helper)
+    time.sleep(1.3)  # Longer than the half of the stop in which the silence is still written.
+    audio = helper.stdout.read()
+    assert len(audio) == CHUNK * COUNT
+    assert audio[::CHUNK] == numbers(0, COUNT)
+    assert helper.wait(10) == 0
+    assert helper.stderr.read() == f"true {CHUNK * COUNT} {180 * 10}\n".encode()
 
 
 @pytest.mark.parametrize("arguments, code", [([], 0), (["hang"], 1)], ids=["nobody reads", "the system hangs"])

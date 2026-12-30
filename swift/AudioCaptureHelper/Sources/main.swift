@@ -148,7 +148,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     private var extractionErrorCount = 0
     private let maxExtractionErrors = 5  // Only log first N errors to avoid spam
     private var timeline: DeliveryTimeline
-    private let writer = PcmWriter()
+    private let writer: PcmWriter
     private let queueDropWarningInterval = 25
     private var screenFrameCount = 0
 
@@ -156,6 +156,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
         self.expectedChannels = expectedChannels
         self.sampleRate = max(sampleRate, 1)
         timeline = DeliveryTimeline(sampleRate: self.sampleRate)
+        writer = PcmWriter(bytesPerFrame: max(expectedChannels, 1) * MemoryLayout<Float>.size)
         super.init()
     }
 
@@ -351,21 +352,12 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
     }
 
     /// Insert zero-fill into the same FIFO as real PCM, before the resuming buffer.
-    /// Allows temporary growth past maxQueuedBytes so gap fills are not dropped ahead
-    /// of prior audio under writer starvation (timeline order > backpressure here).
     private func enqueueSilenceGap(duration: TimeInterval, sinceLastArrival: TimeInterval) {
         let capped = min(duration, maxAudioGapFillSeconds)
         let frames = Int((capped * Double(sampleRate)).rounded())
         guard frames > 0 else { return }
 
-        let chunkFrames = max(1, sampleRate / 10)
-        var remaining = frames
-        while remaining > 0 {
-            let n = min(remaining, chunkFrames)
-            let byteCount = n * expectedChannels * MemoryLayout<Float>.size
-            _ = writer.append(Data(count: byteCount), isSilence: true)
-            remaining -= n
-        }
+        writer.appendSilence(frames: frames)
 
         if capped >= silenceGapLogThresholdSeconds {
             sendJSON([
@@ -628,7 +620,7 @@ class AudioCaptureDelegate: NSObject, SCStreamDelegate, SCStreamOutput {
 class CoreAudioTapCapture: SystemAudioCaptureBackend {
     private let config: Config
     private let outputLock = NSLock()
-    private let writer = PcmWriter()
+    private let writer: PcmWriter
     private let callbackQueue = DispatchQueue(label: "audio.capture.coreaudio.io.queue", qos: .userInitiated)
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
@@ -651,6 +643,7 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
 
     init(config: Config) {
         self.config = config
+        writer = PcmWriter(bytesPerFrame: max(config.channels, 1) * MemoryLayout<Float>.size)
     }
 
     var running: Bool {
@@ -1210,14 +1203,7 @@ class CoreAudioTapCapture: SystemAudioCaptureBackend {
         let frames = Int((capped * Double(sampleRate)).rounded())
         guard frames > 0 else { return }
 
-        let chunkFrames = max(1, sampleRate / 10)
-        var remaining = frames
-        while remaining > 0 {
-            let n = min(remaining, chunkFrames)
-            let byteCount = n * channels * MemoryLayout<Float>.size
-            _ = writer.append(Data(count: byteCount), isSilence: true)
-            remaining -= n
-        }
+        writer.appendSilence(frames: frames)
 
         if capped >= silenceGapLogThresholdSeconds {
             sendJSON([

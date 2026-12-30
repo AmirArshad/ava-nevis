@@ -20,34 +20,57 @@ final class PcmWriter {
 
     /// Protects everything below it, and wakes the writer.
     private let condition = NSCondition()
-    private var queue = PcmQueue(maxBytes: 4 * 1024 * 1024)
+    private var queue: PcmQueue
     private var writtenBytes = 0
     private var isFinishing = false
 
     private let written = DispatchGroup()
     private let writerQueue = DispatchQueue(label: "audio.capture.writer.queue", qos: .userInitiated)
 
+    private let bytesPerFrame: Int
+
+    init(bytesPerFrame: Int) {
+        self.bytesPerFrame = bytesPerFrame
+        // The recorder leaves room for this much sound (`HELPER_SOUND_BYTES` in `swift_audio_capture.py`).
+        // A piece of silence is a tenth of a second at 48 kHz.
+        queue = PcmQueue(maxSoundBytes: 4 * 1024 * 1024, silencePieceBytes: 4800 * bytesPerFrame)
+    }
+
     /// Call it once, before any audio.
     func start() {
         writerQueue.async(group: written) { self.writeUntilFinished() }
     }
 
-    /// Any thread. Silence may go past the limit, and is dropped before audio is (`PcmQueue`).
-    func append(_ data: Data, isSilence: Bool = false) -> Appended {
+    /// Any thread.
+    func append(_ data: Data) -> Appended {
         condition.lock()
         defer { condition.unlock() }
-        let dropped = queue.append(data, isSilence: isSilence)
+        let dropped = queue.append(data)
         condition.signal()
         return Appended(queuedBytes: queue.queuedBytes, droppedChunks: queue.droppedChunks, droppedNow: dropped)
     }
 
+    /// Any thread. However long it is, it takes no memory and no time here (`PcmQueue`).
+    func appendSilence(frames: Int) {
+        condition.lock()
+        defer { condition.unlock() }
+        queue.appendSilence(bytes: frames * bytesPerFrame)
+        condition.signal()
+    }
+
     /// Writes what is queued and ends. False when the reader did not take all of it in time.
+    /// Half of the time is for everything. In the other half silence gives way, so that a long one does
+    /// not cost the sound behind it.
     func finish(timeout: TimeInterval) -> Bool {
         condition.lock()
         isFinishing = true
         condition.signal()
         condition.unlock()
-        return written.wait(timeout: .now() + timeout) == .success
+        if written.wait(timeout: .now() + timeout / 2) == .success { return true }
+        condition.lock()
+        queue.dropSilence()
+        condition.unlock()
+        return written.wait(timeout: .now() + timeout / 2) == .success
     }
 
     var totals: Totals {
