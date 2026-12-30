@@ -377,3 +377,21 @@ test('nothing is converted before the kind of build is known, and a pick on Reco
   await failed.page.fillRecordingLanguagesOnce();
   assert.equal(failed.page.loadSettings().usualLanguage, undefined, 'the next start tries again');
 });
+
+test('"Use" counts for the language on Record too, also when it was not one of the chosen ones', async () => {
+  for (const [languages, start, pick, expected] of [
+    [[], 'de', '', ['de']], [['en'], 'de', '', ['en', 'de']], [[], undefined, 'de', ['de']], [['en'], undefined, 'de', ['en', 'de']],
+  ]) {
+    const name = JSON.stringify([languages, start, pick]);
+    const view = await open({ settings: { languageModels: {}, recordingLanguages: languages, usualLanguage: languages[0], transcriptionLanguage: start } });
+    if (pick) view.choose(pick);
+    view.page.useTranscriptionEngine('qwen3-asr', SMALL);
+    assert.deepEqual(plain(view.page.snapshotTranscriptionSelection()), { engine: 'qwen3-asr', modelId: SMALL, language: 'de' }, name);
+    assert.deepEqual([plain(view.page.loadSettings().recordingLanguages), view.page.loadSettings().usualLanguage], [expected, expected[0]], name);
+  }
+  // Parakeet has no Persian, so nothing says that it is used for it.
+  const view = await open({ settings: { languageModels: {}, recordingLanguages: ['en'], usualLanguage: 'en' } });
+  view.choose('fa');
+  view.page.useTranscriptionEngine('parakeet');
+  assert.deepEqual([plain(view.page.loadSettings().recordingLanguages), plain(view.page.snapshotTranscriptionSelection()).engine], [['en'], 'tinyasr']);
+});

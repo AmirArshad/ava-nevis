@@ -66,7 +66,9 @@ function saveLanguageChange(change, { isByPerson = true } = {}) {
 function useTranscriptionEngine(engine, modelId = '') {
   const settings = getLanguagePreferences();
   const updates = { activeEngine: engine, ...(modelId ? { qwen3Asr: { ...settings.qwen3Asr, modelId } } : {}) };
-  const change = setEngineForLanguages({ ...settings, ...updates, activeEngine: settings.activeEngine }, engine, getLanguageContext());
+  const change = setEngineForLanguages({ ...settings, ...updates, activeEngine: settings.activeEngine }, engine, {
+    ...getLanguageContext(), recordLanguage: getNextRecordLanguage(),
+  });
   // One write, so that an app that stops here has either all of the choice or none of it.
   if (change) saveSettings({ ...change, ...updates });
   persistTranscriptionEnginePreferences({ ...updates, ...(change ? { transcriptionLanguage: change.transcriptionLanguage } : {}) });

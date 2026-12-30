@@ -93,6 +93,11 @@ function getRunningRecordLanguage() {
   return recordLanguagePick?.isUsed ? recordLanguagePick.language : transcriptionEnginePreferences.transcriptionLanguage;
 }
 
+/** The pick that the next recording takes, or ''. */
+function getNextRecordLanguage() {
+  return recordLanguagePick && !recordLanguagePick.isUsed ? recordLanguagePick.language : '';
+}
+
 function showRecordLanguage() {
   syncTranscriptionLanguageControls();
   updateHomeAiAddonCTA(aiAddonStatusSnapshot);
