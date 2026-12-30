@@ -12,7 +12,9 @@ AvaNevis keeps its own unmodified copies of the speech models it downloads, unde
 | [`avanevis/qwen3-asr-1.7b-gguf`](https://huggingface.co/avanevis/qwen3-asr-1.7b-gguf) | `cstr/qwen3-asr-1.7b-GGUF` | Qwen3-ASR 1.7B (`Q4_K` GGUF) on Windows, macOS, and Linux |
 | [`avanevis/parakeet-tdt-0.6b-v3-coreml`](https://huggingface.co/avanevis/parakeet-tdt-0.6b-v3-coreml) | `FluidInference/parakeet-tdt-0.6b-v3-coreml` | Parakeet, used by the iPhone and iPad app (Core ML, `int8-v2`, `avanevis-r1`). The desktop app does not download it |
 
-Summaries & Chat models, `llama.cpp` builds and Python wheels are not copied. The weekly check below still covers them.
+Four more copies belong to the iPhone and iPad app only, published on `2026-12-30`: [`nemotron-3-diarization-coreml`](https://huggingface.co/avanevis/nemotron-3-diarization-coreml), [`speaker-diarization-coreml`](https://huggingface.co/avanevis/speaker-diarization-coreml), [`gemma-4-e4b-it-gguf`](https://huggingface.co/avanevis/gemma-4-e4b-it-gguf) and [`ternary-bonsai-2-9b-gguf`](https://huggingface.co/avanevis/ternary-bonsai-2-9b-gguf).
+
+The Summaries & Chat models of the desktop app, `llama.cpp` builds and Python wheels are not copied. The weekly check below still covers them.
 
 ## The copy for the iPhone and iPad app
 
@@ -22,6 +24,8 @@ The Core ML copy belongs to the mobile app, whose lock file holds its pins. It i
 - It is not in `model-mirrors.json`, which ships in the desktop app, and `publish-model-mirror.py` does not publish it. It was published by hand: the 12 large files were copied on Hugging Face from the original repository to ours, the 8 small ones were uploaded, and every size and SHA-256 was then compared with the mobile lock file. If this copy fails, publish the same bytes again the same way.
 - The weekly check reads its files from `scripts/model-mirrors/parakeet-tdt-0.6b-v3-coreml.files.json`: both repositories, both commits, and each path with its size and SHA-256.
 - A new version of that copy changes this list too. Publish it by the rules below, update the mobile lock file, then the list and what `tests/js/check-pinned-downloads.test.js` pins about it (the total, the number of files, the encoder's folder). Nothing notices a list that is left behind: the check would keep asking for the old commit.
+
+The four other copies of that app follow the same rules. Each has its own list, `scripts/model-mirrors/<name>.files.json`; the check reads every file with that ending.
 
 ## How the app uses them
 

@@ -40,8 +40,6 @@ test('the Core ML copy of the iPhone and iPad app adds 40 addresses that nothing
   const collected = collectPinnedFiles();
   const added = collected.filter((file) => file.url.includes('/parakeet-tdt-0.6b-v3-coreml/'));
   assert.equal(added.length, 40);
-  // The list is read last and an address keeps its first place, so all 40 are new.
-  assert.deepEqual(added, collected.slice(-40));
   assert.ok(added.every((file) => isAllowedDownloadUrl(file.url)));
   assert.equal(new Set(collected.map((file) => file.url)).size, collected.length);
   // Each file in both repositories, with the size and SHA-256 of the list.
@@ -49,6 +47,23 @@ test('the Core ML copy of the iPhone and iPad app adds 40 addresses that nothing
     for (const [repository, revision] of [[list.repository, list.revision], [list.upstreamRepository, list.upstreamRevision]]) {
       const url = `https://huggingface.co/${repository}/resolve/${revision}/${filePath}`;
       assert.deepEqual(added.find((file) => file.url === url), { url, sizeBytes, sha256 });
+    }
+  }
+});
+
+test('the other copies of the iPhone and iPad app are checked in both repositories', () => {
+  const urls = collectPinnedFiles().map((file) => file.url);
+  for (const [name, original, count] of [
+    ['nemotron-3-diarization-coreml', 'FluidInference/nemotron-3-diarization-coreml', 6],
+    ['speaker-diarization-coreml', 'FluidInference/speaker-diarization-coreml', 21],
+    ['gemma-4-e4b-it-gguf', 'ggml-org/gemma-4-E4B-it-GGUF', 1],
+    ['ternary-bonsai-2-9b-gguf', 'prism-ml/Ternary-Bonsai-2-9B-gguf', 1],
+  ]) {
+    const list = JSON.parse(fs.readFileSync(path.join(path.dirname(COREML_LIST), `${name}.files.json`), 'utf8'));
+    assert.deepEqual([list.repository, list.upstreamRepository, list.files.length], [`avanevis/${name}`, original, count]);
+    for (const { path: filePath } of list.files) {
+      assert.ok(urls.includes(`https://huggingface.co/${list.repository}/resolve/${list.revision}/${filePath}`), filePath);
+      assert.ok(urls.includes(`https://huggingface.co/${original}/resolve/${list.upstreamRevision}/${filePath}`), filePath);
     }
   }
 });

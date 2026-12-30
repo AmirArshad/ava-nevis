@@ -1,0 +1,16 @@
+{
+  "about": "The copy of the Gemma 4 E4B summary model that the iPhone and iPad app installs. Only scripts/check-pinned-downloads.js reads this list; the desktop app does not use it.",
+  "upstreamRepository": "ggml-org/gemma-4-E4B-it-GGUF",
+  "upstreamRevision": "8903cb408c7df39cde2ed15fac397e6d7be92951",
+  "repository": "avanevis/gemma-4-e4b-it-gguf",
+  "revision": "a0662826eccb2b73d9f22f61690e5f235db6f0b8",
+  "tag": "avanevis-r1",
+  "totalSizeBytes": 4590807392,
+  "files": [
+    {
+      "path": "gemma-4-E4B-it-Q4_0.gguf",
+      "sizeBytes": 4590807392,
+      "sha256": "a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2"
+    }
+  ]
+}

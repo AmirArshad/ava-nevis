@@ -1,0 +1,16 @@
+{
+  "about": "The copy of the Ternary Bonsai 2 9B summary model that the iPhone and iPad app installs. Only scripts/check-pinned-downloads.js reads this list; the desktop app does not use it.",
+  "upstreamRepository": "prism-ml/Ternary-Bonsai-2-9B-gguf",
+  "upstreamRevision": "82265ccc78ddaac4700286a35e9badcc32376dd9",
+  "repository": "avanevis/ternary-bonsai-2-9b-gguf",
+  "revision": "67dcf7d701ffabb2d7f4966172797d19af874874",
+  "tag": "avanevis-r1",
+  "totalSizeBytes": 2556640128,
+  "files": [
+    {
+      "path": "Ternary-Bonsai-2-9B-Q2_0.gguf",
+      "sizeBytes": 2556640128,
+      "sha256": "1f884aa56aacd2bbbb2e4b7abaead2b1102b74a9c75a23fc33dab916813a384d"
+    }
+  ]
+}

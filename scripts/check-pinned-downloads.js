@@ -6,6 +6,7 @@
 //
 //   node scripts/check-pinned-downloads.js
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { readPinnedFileList } = require('./lib/pinned-file-list');
 const { isAllowedDownloadUrl } = require('../src/ai-addon/download-helpers');
@@ -17,9 +18,9 @@ const { downloadPlan: qwen3AsrDownloadPlan } = require('../src/main/qwen3-asr-se
 const ATTEMPTS = 4;
 const CONCURRENCY = 8;
 const TIMEOUT_MS = 30000;
-// The iPhone and iPad app's copy of Parakeet. The desktop app never downloads it, so its list is
-// here and not under src/.
-const COREML_LIST = path.join(__dirname, 'model-mirrors', 'parakeet-tdt-0.6b-v3-coreml.files.json');
+// The iPhone and iPad app's copies. The desktop app never downloads them, so their lists are here
+// and not under src/.
+const MOBILE_LISTS = path.join(__dirname, 'model-mirrors');
 
 function addFile(files, url, { sizeBytes, sha256 }) {
   if (!files.has(url)) files.set(url, { url, sizeBytes: Number(sizeBytes) || null, sha256: sha256 || null });
@@ -42,7 +43,9 @@ function collectPinnedFiles() {
     }
     Object.values(value).forEach(walk);
   }(AI_MODEL_CATALOG));
-  for (const entry of readPinnedFileList(COREML_LIST)) addFile(files, entry.url, entry);
+  for (const name of fs.readdirSync(MOBILE_LISTS).filter((file) => file.endsWith('.files.json')).sort()) {
+    for (const entry of readPinnedFileList(path.join(MOBILE_LISTS, name))) addFile(files, entry.url, entry);
+  }
   return [...files.values()];
 }
 
