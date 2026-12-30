@@ -249,3 +249,7 @@
   overflow-y: auto;
   margin-top: 8px;
 }
+
+.language-add .language-used {
+  margin: 10px 0 0;
+}
