@@ -227,6 +227,12 @@
   min-width: 0;
 }
 
+/* Narrow: the microphone's name has the whole row, its test button stands below. */
+@media (max-width: 560px) {
+  .onboarding-mic-row { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+  .onboarding-mic-row .device-select { flex: none; width: 100%; }
+}
+
 .onboarding-mic-preflight-status {
   display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
@@ -266,6 +272,15 @@
 
 .onboarding-later-btn { flex: none; }
 
+/* Content, main button and "Set up later" end on one line: the body gives back the room of the app's 8 px
+   scrollbar, and the quiet button its own padding and border, which stay part of what can be pressed. */
+.modal-body.onboarding-wizard-body { padding-inline-end: calc(var(--modal-gutter) - var(--space-2)); }
+.onboarding-wizard-header-top .onboarding-later-btn { margin-inline-end: calc(-1 * var(--space-3)); }
+/* The fields of Settings bring a margin; the gaps of the set-up do the spacing here. */
+.onboarding-wizard-body .ai-addon-field { margin-block-start: 0; }
+/* The empty line stays for a screen reader, and takes no second gap. */
+#onboarding-model-language-note:empty { margin-block-start: calc(-1 * var(--space-2)); }
+
 .onboarding-wizard-body .btn-quiet,
 .onboarding-wizard-header .btn-quiet,
 .onboarding-wizard-footer .btn-quiet {
@@ -301,16 +316,24 @@
   font: 13px var(--font-sans);
 }
 
-.setup-language-list {
-  overflow-y: auto;
-  max-height: min(280px, 34vh);
-  min-height: 120px;
+/* The border stands on a box that does not scroll, so that it is whole at every position of the list. */
+.setup-language-frame {
+  flex: none;
+  overflow: clip;
   background: var(--surface-1);
   border: 1px solid var(--hairline);
   border-radius: var(--r-md);
 }
 
-.setup-language-list[hidden] { display: none; }
+.setup-language-list {
+  overflow-x: hidden;
+  overflow-y: auto;
+  max-height: min(280px, 34vh);
+  min-height: 120px;
+  min-inline-size: 0;
+}
+
+.setup-language-frame:has(> .setup-language-list[hidden]), .setup-language-list[hidden] { display: none; }
 
 .onboarding-wizard-body .setup-language {
   display: flex;

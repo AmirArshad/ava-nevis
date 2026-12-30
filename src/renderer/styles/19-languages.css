@@ -143,14 +143,26 @@
 }
 
 .language-details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  list-style: none;
   cursor: pointer;
   color: var(--accent);
   font-size: 0.875rem;
 }
 
+.language-details > summary::-webkit-details-marker { display: none; }
+.language-details[open] > summary .summary-library-chevron { transform: rotate(90deg); }
+
+/* What a section holds starts where its name starts, past the 14px chevron. */
 .language-details > :not(summary) {
-  margin: 6px 0 0;
+  margin: var(--space-2) 0 0 calc(14px + var(--space-2));
+  width: auto;
 }
+
+/* A text box has a width of its own: it fills the rest of the row. */
+.language-details > textarea { width: calc(100% - 14px - var(--space-2)); }
 
 .language-adapter {
   display: flex;

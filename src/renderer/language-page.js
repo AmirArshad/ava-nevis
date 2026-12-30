@@ -125,9 +125,10 @@ function createDisclosure(key, label, name, children) {
     if (details.open) languagePageState.details.add(key);
     else languagePageState.details.delete(key);
   });
-  const summary = createLanguageElement('summary', '', label);
+  const summary = createLanguageElement('summary');
   summary.dataset.focusKey = key;
   summary.setAttribute('aria-label', `${label}, ${name}`);
+  summary.append(createDisclosureChevron() || '', createLanguageElement('span', '', label));
   details.append(summary, ...children);
   return details;
 }

@@ -92,6 +92,25 @@ app.whenReady().then(async () => {
   /** Controls of the step that a screen reader could not name. */
   const unnamed = () => js(`[...document.querySelectorAll('#onboarding-wizard-modal button, #onboarding-wizard-modal input, #onboarding-wizard-modal select, #onboarding-wizard-modal summary')]
     .filter((el) => el.getClientRects().length && !(el.getAttribute('aria-label') || el.labels?.length || el.textContent.trim())).map((el) => el.outerHTML.slice(0, 80))`);
+  /** Where the content, the main button and the words of "Set up later" end on the right. */
+  const edges = () => js(`(() => {
+    const right = (el) => Math.round(el.getBoundingClientRect().right * 10) / 10;
+    const panel = document.querySelector('.onboarding-step-panel:not([hidden])');
+    const later = document.getElementById('onboarding-wizard-skip-btn');
+    const style = getComputedStyle(later);
+    return {
+      content: right(panel),
+      button: right([...document.querySelectorAll('.onboarding-wizard-footer .btn-primary')].find((b) => !b.hidden)),
+      later: Math.round((right(later) - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth)) * 10) / 10,
+    };
+  })()`);
+  /** The language list: does it scroll sideways, and is its border drawn by a box that does not scroll? */
+  const languageList = () => js(`(() => {
+    const list = document.getElementById('onboarding-language-list');
+    const frame = list.parentElement;
+    return { sideways: list.scrollWidth - list.clientWidth, listBorder: getComputedStyle(list).borderTopWidth,
+      frame: getComputedStyle(frame).borderBottomWidth, frameScrolls: frame.scrollHeight > frame.clientHeight + 1 };
+  })()`);
   const openSections = (isOpen) => js(`for (const d of document.querySelectorAll('.onboarding-step-panel:not([hidden]) details')) d.open = ${isOpen}`);
   /** The add-ons step: each box with its name, whether it is ticked and whether it can be. */
   const addons = () => js(`(() => ({
@@ -166,6 +185,21 @@ app.whenReady().then(async () => {
     await choose(['fa']);
     result.two = { languages: await js(`[document.getElementById('onboarding-language-count').textContent, document.getElementById('onboarding-usual-field').hidden, document.getElementById('onboarding-usual-language').value]`) };
     await picture('1-languages-two');
+    result.two.list = await languageList();
+    result.two.listEdges = await edges();
+    await js(`document.getElementById('onboarding-language-list').scrollTop = 1e6`);
+    await picture('1-languages-end-of-list');
+    result.two.listWidths = await widths('1-languages');
+    result.two.listNarrow = [];
+    win.webContents.debugger.attach('1.3');
+    for (const [width, zoom] of [[410, 1], [410, 1.25]]) {
+      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: Math.round(width / zoom), height: Math.round(860 / zoom), deviceScaleFactor: zoom, mobile: false });
+      await wait(300);
+      result.two.listNarrow.push((await languageList()).sideways);
+    }
+    await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+    win.webContents.debugger.detach();
+    await js(`document.getElementById('onboarding-language-list').scrollTop = 0`);
     await js(`document.getElementById('onboarding-language-search').value = 'zzz'; document.getElementById('onboarding-language-search').dispatchEvent(new Event('input'))`);
     result.two.noMatch = await text('onboarding-language-empty');
     await picture('1-languages-no-match');
@@ -179,6 +213,7 @@ app.whenReady().then(async () => {
     await openSections(false);
     await wait(200);
     await picture('2-downloads-two');
+    result.two.edges = await edges();
     result.two.widths = await widths('2-downloads');
 
     // The NVIDIA card is chosen: the set-up that is asked for is the one of the card.

@@ -50,6 +50,11 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   assert.equal(result.two.noMatch, 'No languages found.');
   assert.deepEqual(result.two.downloads.models, ['Parakeet v3, Download needed', 'TinyASR Persian, Download needed']);
   assert.deepEqual([result.two.downloads.runsOn, result.two.downloads.total], [['Runs on: processor'], '707 MB']);
+  assert.deepEqual(result.two.list, { sideways: 0, listBorder: '0px', frame: '1px', frameScrolls: false });
+  assert.deepEqual([result.two.listNarrow, result.two.listWidths], [[0, 0], { narrow: [], 'text 125%': [], 'narrow 125%': [] }]);
+  for (const { content, button, later } of [result.two.listEdges, result.two.edges]) {
+    assert.ok(Math.abs(content - button) <= 0.5 && Math.abs(later - button) <= 0.5, `right edges: ${content}, ${button}, ${later}`);
+  }
   assert.deepEqual(result.two.unnamed, []);
   assert.deepEqual(result.two.widths, { narrow: [], 'text 125%': [], 'narrow 125%': [] });
 

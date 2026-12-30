@@ -29,7 +29,7 @@
 .model-update-actions { display: flex; align-items: flex-start; align-self: stretch; gap: var(--space-3); }
 .model-update-actions > .setup-details { flex: 1; min-width: 0; }
 .model-update-actions > .btn { flex: none; margin-inline-start: auto; }
-.model-update-done { color: var(--accent-strong); font-size: 13px; line-height: 1.45; }
+.model-update-done { color: var(--emerald); font-size: 13px; line-height: 1.45; }
 .model-update-total { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--modal-gutter); border-top: 1px solid var(--hairline); }
 .model-update-total > p { margin: 0; }
 .model-update-total-line { display: flex; align-items: center; gap: var(--space-3); font-size: 13px; font-weight: 600; line-height: 20px; }
