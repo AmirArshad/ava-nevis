@@ -202,6 +202,11 @@ function getSummaryRuntimeRequiredFiles(runtimeArtifact) {
 const summaryRuntimeChecksumFingerprintCache = new Map();
 const summaryRuntimeDependencyFingerprintCache = new Map();
 
+/** A drive that keeps no change time gives 0, which proves nothing: its files are always hashed. */
+function hasChangeTime(stats) {
+  return Number(stats.ctimeMs) > 0;
+}
+
 function getSummaryRuntimeLoaderDirectories(rootPath, runtimeArtifact, requiredFiles, executablePath) {
   const directories = new Map();
   const addDirectory = (relativeDirectory, expectedNames = [], allowRoot = false) => {
@@ -442,7 +447,8 @@ async function verifySummaryPinnedFile({
     }
     const realFile = path.resolve(realpathSync(filePath));
     const fingerprint = `${realFile}\0${Number(stats.size)}\0${Number(stats.mtimeMs)}\0${Number(stats.ctimeMs)}`;
-    if (verifyChecksumIfChanged) {
+    const reusesHashes = verifyChecksumIfChanged && hasChangeTime(stats);
+    if (reusesHashes) {
       const cached = summaryRuntimeDependencyFingerprintCache.get(fingerprint);
       if (cached && cached.expectedSha256 === pin.sha256 && cached.actualSha256 === pin.sha256) {
         return null;
@@ -453,7 +459,7 @@ async function verifySummaryPinnedFile({
       summaryRuntimeDependencyFingerprintCache.delete(fingerprint);
       return `Summary runtime dependency hash mismatch: ${path.basename(filePath)}`;
     }
-    if (verifyChecksumIfChanged) {
+    if (reusesHashes) {
       summaryRuntimeDependencyFingerprintCache.set(fingerprint, {
         expectedSha256: pin.sha256,
         actualSha256,
@@ -630,7 +636,8 @@ async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule =
         continue;
       }
       const fingerprint = `${realFile}\0${Number(stats.size)}\0${Number(stats.mtimeMs)}\0${Number(stats.ctimeMs)}`;
-      if (verifyChecksumIfChanged) {
+      const reusesHashes = verifyChecksumIfChanged && hasChangeTime(stats);
+      if (reusesHashes) {
         const cached = summaryRuntimeChecksumFingerprintCache.get(fingerprint);
         if (cached && cached.expectedSha256 === file.sha256 && cached.actualSha256 === file.sha256) {
           continue;
@@ -641,7 +648,7 @@ async function verifySummaryRuntimeFiles(runtimeDir, runtimeArtifact, fsModule =
       if (actualSha256 !== file.sha256) {
         return { ok: false, checksumSkippedUnchanged: false, error: `Summary runtime file hash mismatch: ${path.basename(filePath)}` };
       }
-      if (verifyChecksumIfChanged) {
+      if (reusesHashes) {
         summaryRuntimeChecksumFingerprintCache.set(fingerprint, {
           expectedSha256: file.sha256,
           actualSha256,

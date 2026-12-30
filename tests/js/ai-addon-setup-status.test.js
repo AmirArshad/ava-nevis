@@ -323,6 +323,52 @@ test('each option hashes only the files it asks for', async (t) => {
   }
 });
 
+test('a drive that keeps no change time gets the runtime files read at every check', async (t) => {
+  // Linux checks its libraries a second time, from another memory than the other files.
+  for (const platform of ['win32', 'linux']) {
+    const f = createSummaryFixture(t, { platform });
+    f.installRuntime();
+    let ctimeMs;
+    const base = platform === 'linux' ? withLinuxLibraries() : fs;
+    const hashed = [];
+    const fsModule = {
+      ...base,
+      createReadStream: (target, ...rest) => {
+        hashed.push(path.basename(target));
+        return fs.createReadStream(target, ...rest);
+      },
+      statSync: (target, ...rest) => {
+        const stat = base.statSync(target, ...rest);
+        return ctimeMs === 'real' ? stat : Object.assign(stat, { ctimeMs });
+      },
+    };
+    const check = async () => {
+      const cache = await store.checkSummaryRuntimeCache({
+        userDataDir: f.userDataDir, platform, arch: f.arch, modelId: f.modelId, catalog: f.catalog, fsModule,
+        verifyChecksum: true, verifyChecksumIfChanged: true,
+      });
+      return { valid: cache.valid, reason: cache.reason, hashed: hashed.splice(0) };
+    };
+    ctimeMs = 'real';
+    const full = await check();
+    assert.equal(full.valid, true, full.reason);
+    assert.ok(full.hashed.length > 0);
+    assert.deepEqual((await check()).hashed, [], `${platform}: a drive with change times reads each file once`);
+    for (ctimeMs of [0, undefined]) {
+      for (let i = 0; i < 2; i += 1) {
+        assert.deepEqual(await check(), full, `${platform}, change time ${ctimeMs}, check ${i}`);
+      }
+    }
+    ctimeMs = 0;
+    const [first] = f.runtime.artifacts.flatMap((archive) => archive.requiredFiles);
+    const target = path.join(f.runtimeDir, 'extract', ...first.path.split('/'));
+    const { atime, mtime } = fs.statSync(target);
+    fs.writeFileSync(target, 'x'.repeat(first.sizeBytes));
+    fs.utimesSync(target, atime, mtime);
+    assert.match((await check()).reason, /hash mismatch/, platform);
+  }
+});
+
 test('Speaker ID is complete only with its models and its program', async (t) => {
   const f = createSummaryFixture(t, { platform: 'darwin', arch: 'arm64' });
   const { target, cliPath, installId } = addSpeakerModel(f);
