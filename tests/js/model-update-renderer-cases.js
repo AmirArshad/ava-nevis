@@ -165,5 +165,19 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await wait(400);
       return look();
     },
+    async removeDuringSetup() {
+      const seen = {};
+      for (const [part, broken] of [['summary', ['speakers']], ['diarization', ['qwen3.5-9b']]]) {
+        await start({ settings: old(BIG, { languageModels: {}, usualLanguage: 'fa' }), installed: [TINY], broken });
+        await opened();
+        await js(`setAiAddonProgressState('${part}', { active: true, terminal: false, error: false, percent: 10, message: '' })`);
+        await pressRow('Remove');
+        await wait();
+        await answerRemove();
+        await wait(300);
+        seen[part] = [(await state()).disk.calls, await js(`document.body.innerText.includes(SETUP_BLOCKED_MESSAGE)`)];
+      }
+      return seen;
+    },
   };
 };

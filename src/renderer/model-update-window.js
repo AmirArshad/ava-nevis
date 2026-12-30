@@ -258,6 +258,8 @@ async function removeModelUpdatePart(row) {
   }
   if (row.modelId) return removeLanguageModel(row.modelId);
   const feature = row.engine === 'speakers' ? 'diarization' : 'summary';
+  // Main would keep the removal waiting behind the whole set-up of either add-on, and do it much later.
+  if (Object.values(aiAddonDownloadState).some((setup) => setup.active && !setup.terminal)) return { ok: false, message: SETUP_BLOCKED_MESSAGE };
   try {
     if (feature === 'diarization') await window.electronAPI.removeDiarizationSetup();
     else await removeSummaryModels(row.modelIds);

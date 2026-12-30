@@ -99,4 +99,8 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     const { calls, title } = result.removeSummaries;
     assert.deepEqual([calls, title], [['remove gemma-4-12b', 'remove qwen3.5-4b', 'remove qwen3.5-9b'], 'Everything is up to date']);
   });
+
+  await t.test('Remove of an add-on is refused while either add-on is being set up', () => {
+    assert.deepEqual(result.removeDuringSetup, { summary: [[], true], diarization: [[], true] });
+  });
 });
