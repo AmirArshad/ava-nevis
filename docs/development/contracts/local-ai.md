@@ -346,9 +346,9 @@ default. Unrelated library weights and speaker models are outside that hash scop
   `summary_prose()` reads the selected template's prose fields for language checks
   and uses the `meeting` template for legacy summaries without template information.
 
-**Accepted tradeoff — summary checksum skip.** `generate-summary` calls `checkAiAddonSetupStatus({ verifyChecksums: true, verifyChecksumsIfChanged: true })`. After the first full SHA-256 match in a process, later generates skip re-hashing when the `path`/`size`/`mtimeMs`/`ctimeMs` fingerprint is unchanged, for model weights and runtime files alike. On POSIX, rewriting a file changes its `ctimeMs` even when size and mtime are restored, and no user call can set it back, so the next check hashes it again. On Windows `ctimeMs` is the NTFS change time, which the file's owner can restore (`SetFileInformationByHandle`), so a same-size rewrite with every time restored can skip re-hashing until the process restarts. This is deliberate for an already-locally-trusted file. **Setup, Repair and explicit validation (Check setup) always hash in full — do not weaken those gates.**
+**Accepted tradeoff — summary checksum skip.** `generate-summary` calls `checkAiAddonSetupStatus({ verifyChecksums: true, verifyChecksumsIfChanged: true })`. After the first full SHA-256 match in a process, later generates skip re-hashing when the `path`/`size`/`mtimeMs`/`ctimeMs` fingerprint is unchanged, for model weights and runtime files alike. On POSIX, rewriting a file changes its `ctimeMs` even when size and mtime are restored, and no user call can set it back, so the next check hashes it again. On Windows `ctimeMs` is the NTFS change time, which the file's owner can restore (`SetFileInformationByHandle`), so a same-size rewrite with every time restored can skip re-hashing until the process restarts. A change time of 0 or none counts as no evidence for the runtime files: they are hashed at every check. This is deliberate for an already-locally-trusted file. **Setup, Repair and explicit validation (Check setup) always hash in full — do not weaken those gates.**
 
-**`speakrs-cli` and its test WAV.** Only a status (`reuseSpeakrsCliHashes`) may skip reading them, after a SHA-256 match in this process and while path, size, `mtimeMs`, `ctimeMs`, `dev`, `ino` and the pinned hash are unchanged. A change time of 0 counts as none. A run, a set-up, a full check and the packaging checks always read both files, and neither use nor fill what a status remembered. The Windows limit above applies to what a status shows, not to what may run.
+**`speakrs-cli` and its test WAV.** Only a status (`reuseSpeakrsCliHashes`) may skip reading them, after a SHA-256 match in this process and while path, size, `mtimeMs`, `ctimeMs`, `dev`, `ino` and the pinned hash are unchanged. A change time of 0 counts as none. A run, a set-up, a full check and the packaging checks always read both files, and neither use nor fill what a status remembered. Neither may be a symbolic link; a linked folder above them is fine. The program asks for no more memory than its WAV has bytes, whatever the header says. The Windows limit above applies to what a status shows, not to what may run.
 
 ### Summary finalization must not be interrupted
 
@@ -473,8 +473,10 @@ when empty, and a JSON report is logged only when something changed.
 (`evened_sound.py`, the one implementation for all of them): in memory with
 Parakeet, in the job's own temporary folder with TinyASR and Qwen3-ASR. No sample
 is added or left out, so word times stay. The recording, playback, the speaker
-step and the language detector always hear the original. If raising fails, the
-engine hears the sound as recorded.
+step and the language detector always hear the original. TinyASR's temporary file
+is raised in its place, without a second copy. If raising fails before anything was
+written, the engine hears the sound as recorded. If it stops later, for example on a
+full disk, the TinyASR job ends with `TINYASR_AUDIO_INVALID`.
 
 **TinyASR program (`v0.5.6`).** The bundled
 `tinyasr-cli <16 kHz mono s16le wav> <model.tzf> <silero_vad.onnx> <language>`
@@ -524,18 +526,21 @@ and `backend/transcription/tinyasr_transcriber.py` run a job.
 
 **Recordings that can be read only in part (`v0.5.6`).** FFmpeg ends with 0 when it could
 read only a part of a file. `KEEP_TIMES` in `backend/common/audio_decode.py` fills such a gap
-with silence, so that what follows keeps its time, for Parakeet, TinyASR and the speaker
-program (guided Parakeet transcribes from that program's copy). It changes no sample of a
+with silence, so that what follows keeps its time, for Parakeet, TinyASR, Qwen3-ASR and
+the speaker program (guided Parakeet transcribes from that program's copy). It changes no sample of a
 whole sound file. MP3 and Ogg do not mark a gap, so nothing can be filled in there.
-Before Parakeet or TinyASR replaces a real transcript, `partial-recording.js` counts the
+Before any of the three engines replaces a real transcript, `partial-recording.js` counts the
 sound that can be read (`readable_audio.py`). When more than 2 seconds and more than 0.5 %
 are missing, the job ends with `RECORDING_PARTLY_READABLE` and the old transcript stays.
 A length that is not stated, only guessed from the bit rate, or that belongs to a file with
 a picture never counts as damage. A cut-off Ogg Opus or WAV file states only what is left, so the length saved in the library
 counts too when it is larger, but only for files with the app's own name (`meeting_<id>`)
-and never when it is a whole number, because the scan can take such a length from text.
+and a whole number only when the record has `durationMeasured: true`, because the scan
+can take such a length from text.
 Without an older transcript the job goes on. Qwen3-ASR
-decodes by position and is not part of this check.
+decodes by position and hears no more of a damaged file than the check counts as missing,
+so the same check holds for it. A part that begins inside the damage can be lost as a
+whole. `refuseToReplaceWithPart` is the one place for all three engines.
 
 **Qwen3-ASR local runtime and temp cleanup (`v0.5.2`).** Optional Qwen3-ASR
 (`qwen3-asr-0.6b` Q8_0 and `qwen3-asr-1.7b` Q4_K GGUF) is pinned in

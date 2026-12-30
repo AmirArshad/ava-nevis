@@ -14,6 +14,10 @@ Transcript Markdown, captions and `.speakers.json` are written to a temporary fi
 
 Speaker names live in `ai.diarization.speakerNames`, keyed by `Speaker 1` through `Speaker 99` or a two-digit `SPEAKER_XX` ID. A patch merges individual names under the metadata lock. An empty sanitized value clears the name. Of the invisible characters only U+200C and U+200D stay, and only inside a name, because Persian and joined emoji need them. JavaScript and Python clean a name by the same rule (`tests/fixtures/speaker-names.json`), and the hash of a name without them is the same as in `v0.5.4`. The same lock checks the expected transcript hash and, when supplied, the committed attempt ID before saving the patch. Saving names preserves the Markdown and all sidecars. Successful re-transcription clears the overlay with the previous diarization metadata, after the user agreed (see [Replacing a transcript](#replacing-a-transcript)). Failed attempts retain it. Public meeting responses expose a derived `speakerNamesHash`. History Search and Chat use it to refresh indexed speaker labels while keeping the original citation timestamps and transcript hash.
 
+`durationMeasured: true` (`v0.5.6`, optional) says that the app measured `durationSeconds` in the finished sound: after a recording, an import or a recovery. It is never written as false, a scan does not set it, and it goes when another length is saved. Records without it work as before.
+
+Main calls `meeting_manager` with the options first, then `--`, then the recording ID. Free text and IDs in options use `--name=value`, so a leading dash is never read as an option.
+
 Public methods stay instance methods — the tests monkeypatch them as seams.
 
 ### Replacing a transcript
@@ -85,7 +89,7 @@ Main adds `scanFailure` and the reason of a recovery that failed (see `ipc.md`);
 - An empty audio file is no recording, unless a finished transcript is beside it. It never takes the place of a good file with the same name.
 - Raw audio beside a finished file (`X.pcm.tmp`, `X.temp.wav`, `X_temp.wav` with `X.opus` or `X.wav`) is deleted by a scan only when X is a name that the recorder or an import gives, and the finished file has a readable length, is not cut off and is at most 0.1 seconds shorter than the raw audio. What counts for the raw audio is the sound that the file really has, not the length in its header, which can be older. In any other case both stay, also when a length is not known or the disk gives an error: a person can have `interview.wav` and `interview_temp.wav`. Raw audio without a finished file becomes `X.wav`. Where it cannot be renamed, the copy is written under another name, forced to disk and compared before it gets that name, and the raw file goes last.
 - The reply of the `scan` command lists these files in `leftOut`, as `{name, reason}` with the reason `empty`, `same-name` (with `listedName`), `unreadable-name` for a name that is not valid UTF-8 and cannot be stored, or `long-name` for one that leaves no room for the files beside it: 174 bytes without the ending (UTF-16 units on Windows), so that a transcription can also write its captions, or 233 when a finished transcript lies beside it. `.opus` and `.wav` count in upper and lower case on every system. The scan never renames or removes these files. History shows them under Needs attention.
-- Recorder files (`recording_YYYY-MM-DDTHH-MM-SS`) carry UTC in their name. The ID keeps it. The date and the title are local time, like those of every other recording. Recordings that an earlier version scanned keep their date.
+- Recorder files (`recording_YYYY-MM-DDTHH-MM-SS-mmmZ`, before `v0.5.6` without the milliseconds) carry UTC in their name. The ID keeps it. The date and the title are local time, like those of every other recording. Recordings that an earlier version scanned keep their date.
 
 ### Reading metadata from Node
 
