@@ -335,11 +335,12 @@
     // Without a selection main uses the request saved with the recording. A selection without an engine only says
     // how Parakeet v3 runs when nothing is saved. `replacementStamp` is main's own, sent
     // back once the user agreed to lose what it stands for.
-    function buildOrdinaryRetryOptions(meetingId, retry = null, replacementStamp = '') {
+    function buildOrdinaryRetryOptions(meetingId, retry = null, replacementStamp = '', shownAttemptId = null) {
       return {
         meetingId: String(meetingId || '').trim(),
         ...(retry && (retry.selection || retry.parakeetChoice) ? { transcriptionSelection: retry.selection || retry.parakeetChoice } : {}),
         ...(replacementStamp ? { replacementStamp } : {}),
+        ...(typeof shownAttemptId === 'string' ? { shownAttemptId } : {}),
       };
     }
 

@@ -199,7 +199,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     'updateTranscriptActions',
     'refreshCurrentMeetingAudioOnlyUI',
     'applyHistoryRetryButtonState',
-    'retryMeetingTranscription',
+    'getShownAttemptId', 'retryMeetingTranscription',
     'refreshTranscriptionEngineStatus',
   ]) {
     vm.runInContext(extractTopLevelFunctionSource(appSource, name), context);
@@ -253,7 +253,7 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   h.setStatus({ status: 'ready' });
   const run = h.context.retryMeetingTranscription();
   // The recording has no saved request, so main hears which engine the page named.
-  assert.equal(JSON.stringify(h.retries.map((entry) => entry.options)), '[{"meetingId":"m1","transcriptionSelection":{"engine":"parakeet"}}]');
+  assert.equal(JSON.stringify(h.retries.map((entry) => entry.options)), '[{"meetingId":"m1","transcriptionSelection":{"engine":"parakeet"},"shownAttemptId":""}]');
   assert.equal(h.settingsOpens.length, 1);
   h.stored.set('m1', { ...audioOnly('m1'), transcriptionStatus: 'completed', transcriptionError: undefined });
   h.retries[0].resolve({});
@@ -424,7 +424,7 @@ test('other failed recordings, including saved Whisper requests, retry whatever 
     const run = h.context.retryMeetingTranscription();
     assert.equal(h.button.textContent, 'Transcribing…');
     assert.equal(h.button.disabled, true);
-    assert.deepEqual(h.retries.map((entry) => entry.options), [{ meetingId: 'm1' }]);
+    assert.deepEqual(h.retries.map((entry) => entry.options), [{ meetingId: 'm1', shownAttemptId: '' }]);
     h.retries[0].reject(new Error('still failing'));
     await run;
     assert.equal(h.button.textContent, 'Retry transcription');

@@ -597,6 +597,7 @@ async function retryActivityTranscription(meetingId) {
     return;
   }
   const meeting = findMeetingById(id);
+  const shownAttemptId = meeting ? getShownAttemptId(meeting) : null;
   // Without the recording in the list, main uses the request saved with it.
   let retry = meeting ? getMeetingRetry(meeting) : null;
   const first = Boolean(meeting) && isFirstTranscription(meeting);
@@ -616,7 +617,7 @@ async function retryActivityTranscription(meetingId) {
     // This answers when the transcription ends. The queue state drives the row until then,
     // so a retry never holds the lock that the short row actions share.
     const result = await retryTranscriptionAskingFirst(id, retry, {
-      title: meeting?.title, saveCopy: () => openTranscriptExportForMeeting(id),
+      title: meeting?.title, shownAttemptId, saveCopy: () => openTranscriptExportForMeeting(id),
     });
     if (!result) return;
     if (result && result.meeting) {

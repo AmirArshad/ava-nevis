@@ -267,16 +267,17 @@ const retriesAwaitingAnswer = new Set();
 
 /**
  * Every Retry of the page. When main answers that speaker names or edited text would be lost, the user is asked, and
- * the answer counts only for what main described. Returns null when nothing was started.
+ * the answer counts only for what main described. Returns null when nothing was started. `shownAttemptId` is read before
+ * a press waits for anything: main starts nothing for a recording that got another transcript since.
  */
-async function retryTranscriptionAskingFirst(meetingId, retry, { title, saveCopy }) {
+async function retryTranscriptionAskingFirst(meetingId, retry, { title, saveCopy, shownAttemptId }) {
   const before = findMeetingById(meetingId);
   let replacementStamp = '';
   for (;;) {
     let result;
     retriesAwaitingAnswer.add(String(meetingId));
     try {
-      result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(meetingId, retry, replacementStamp));
+      result = await window.electronAPI.retryTranscription(buildOrdinaryRetryOptions(meetingId, retry, replacementStamp, shownAttemptId));
     } catch (error) {
       throw await withStoredFailureCode(error, before);
     } finally {
@@ -285,6 +286,13 @@ async function retryTranscriptionAskingFirst(meetingId, retry, { title, saveCopy
     if (result?.code === 'TRANSCRIPT_NOT_READABLE') {
       showAppToast(result.error, 'error');
       addLog(result.error, 'error');
+      return null;
+    }
+    if (result?.code === 'TRANSCRIPT_IS_NEWER') {
+      showAppToast(result.error, 'warning');
+      addLog(result.error, 'warning');
+      await loadMeetingHistory();
+      await showFinishedTranscription(String(meetingId));
       return null;
     }
     if (result?.code !== 'REPLACEMENT_NOT_CONFIRMED') return result;
@@ -306,6 +314,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
   const isShown = () => activeTranscriptExportContext?.meetingId === id;
   if (!id || captionRetranscriptionIds.has(id) || (isShown() && activeTranscriptExportContext.saving)) return;
   const contextMeeting = isShown() ? activeTranscriptExportContext.meeting : null;
+  const shownAttemptId = contextMeeting ? getShownAttemptId(contextMeeting) : null;
   captionRetranscriptionIds.add(id);
   renderTranscriptExportRetranscribeState();
   let retry = contextMeeting ? getMeetingRetry(contextMeeting) : null;
@@ -338,6 +347,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
   addLog(`Transcribing recording ${id} again to make subtitle timings${describeRetryRun(retry)}`);
   try {
     const result = await retryTranscriptionAskingFirst(id, retry, {
+      shownAttemptId,
       title: (contextMeeting || findMeetingById(id))?.title,
       saveCopy: () => {
         if (isShown()) document.getElementById('transcript-export-confirm')?.focus();

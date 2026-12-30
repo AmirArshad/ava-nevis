@@ -27,7 +27,8 @@ function open({ meeting = failed(), activeEngine = 'qwen3-asr', parakeet = { sta
       getMeeting: async (id) => stored.get(String(id)),
       listMeetings: async () => [...stored.values()],
       scanRecordings: async () => ({ added: 0 }),
-      retryTranscription: (options) => new Promise((resolve, reject) => { retries.push({ options: plain(options), resolve, reject }); }),
+      // The transcript that the page showed goes with every Retry. Its own test below reads it.
+      retryTranscription: ({ shownAttemptId, ...options }) => new Promise((resolve, reject) => { retries.push({ options: plain(options), shownAttemptId, resolve, reject }); }),
       getTranscriptionEngineStatus: (options) => new Promise((resolve, reject) => {
         const engine = options.engine || 'parakeet';
         asked.push(engine);
@@ -133,6 +134,33 @@ test('after the wait for a status, the button shows the recording as it is by th
   await settle();
   assert.match(view.logs.at(-1), /^Not started yet\./);
   assert.deepEqual([view.button.style.display, view.retryOptions()], ['none', []]);
+});
+
+test('a recording that got its transcript during the check is not transcribed again without a question', async () => {
+  const refusal = { success: false, code: 'TRANSCRIPT_IS_NEWER', error: 'This recording got a new transcript meanwhile, so nothing was started. Look at it first, then try again.' };
+  for (const press of [
+    (view) => view.page.retryActivityTranscription('7'),
+    (view) => { view.set({ currentMeetingId: '7' }); return view.page.retryMeetingTranscription(); },
+  ]) {
+    const probes = { 'qwen3-asr': [] };
+    const view = open({ parakeet: { status: 'ready' }, qwen: null, probes });
+    const toasts = [];
+    view.page.showAppToast = (message, kind) => { toasts.push([message, kind]); };
+    const pressed = press(view);
+    await settle();
+    // The list has the new transcript before the check answers. Main must still learn what the press was made on.
+    const finished = failed({ transcriptionStatus: 'completed', transcriptionError: null, transcript: '## Transcript\n\nNew.', transcriptionResult: { engine: 'parakeet', attemptId: 'new' } });
+    view.stored.set('7', finished);
+    view.set({ meetings: [finished] });
+    probes['qwen3-asr'][0].resolve(QWEN_READY);
+    await settle();
+    assert.deepEqual(view.retries.map((entry) => entry.shownAttemptId), ['']);
+    view.retries[0].resolve(refusal);
+    await pressed;
+    assert.deepEqual(toasts, [[refusal.error, 'warning']]);
+    assert.equal(view.retries.length, 1);
+    assert.ok(!view.logs.includes('Transcription completed.'));
+  }
 });
 
 test('a status that cannot be read leaves the saved engine, and never blocks Retry', async () => {

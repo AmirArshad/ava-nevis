@@ -1041,6 +1041,11 @@ function getMissingTranscriptLine(meeting, retry) {
   return describeRetryUse(retry);
 }
 
+/** The attempt that made the transcript of a recording as the page knows it now, '' without one. */
+function getShownAttemptId(meeting) {
+  return String(meeting?.transcriptionResult?.attemptId || '');
+}
+
 async function retryMeetingTranscription() {
   if (!currentMeetingId) {
     addLog('Select a recording first.', 'warning');
@@ -1055,6 +1060,7 @@ async function retryMeetingTranscription() {
   const audioOnly = typeof isAudioOnlyMeeting === 'function' && isAudioOnlyMeeting(meeting);
   const first = isFirstTranscription(meeting);
   const meetingId = String(currentMeetingId);
+  const shownAttemptId = getShownAttemptId(meeting);
   // Opening it again can free its button while the press before still waits.
   if (checkingRetryMeetingIds.has(meetingId)) return;
   let retry = getMeetingRetry(meeting);
@@ -1102,7 +1108,7 @@ async function retryMeetingTranscription() {
 
   try {
     const result = await retryTranscriptionAskingFirst(meetingId, retry, {
-      title: meeting.title, saveCopy: () => openTranscriptExportForMeeting(meetingId),
+      title: meeting.title, shownAttemptId, saveCopy: () => openTranscriptExportForMeeting(meetingId),
     });
     audioOnlyTranscriptionsInFlight.delete(meetingId);
     panelTranscriptions.delete(meetingId);
