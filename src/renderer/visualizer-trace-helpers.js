@@ -9,7 +9,9 @@
   // One trace is the bars of one source and the clock they are drawn by. Time passes for it only
   // while a level covers it, so a source that sends nothing stands still and no bar is made up.
 
-  const BAR_MS = 1000 / 15; // 5 px at 75 px a second
+  // 5 px at 37.5 px a second: a quarter of a bar's place in each of the 30 pictures a second. At half a place the bars seem
+  // to jump to and fro.
+  const BAR_MS = 2000 / 15;
 
   // How long one level stands: 200 ms, the time to the next one, and 400 ms for one that is late.
   const LEVEL_COVER_MS = 200 + 400;

@@ -293,20 +293,23 @@ test('one level moves the trace for 600 ms, then it stands still and nothing is 
     assert.equal(h.rafQueue.size, 1, `frame ${frame} keeps exactly one outstanding RAF`);
     newest.push(readPicture(h.micCanvas).bars.at(-1));
   }
-  for (let i = 5; i < newest.length; i += 1) {
+  for (let i = 9; i < newest.length; i += 1) {
     assert.notEqual(newest[i], newest[i - 1], `expected horizontal movement between frames ${i - 1} and ${i}`);
+    // At half a place (2.5 px) bars and gaps change places with every picture, and the trace flashes.
+    const moved = (((newest[i - 1] - newest[i]) % 5) + 5) % 5;
+    assert.ok(moved < 1.7, `${moved} px in one picture`);
   }
 
   play(h, 100);
   const still = readPicture(h.micCanvas);
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 9, '600 ms are 9 bars');
-  assert.equal(h.visualizer._tracks.desktop.sampleCount, 9);
-  assert.ok(still.bars.length >= 8);
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 4, '600 ms are four bars and a half');
+  assert.equal(h.visualizer._tracks.desktop.sampleCount, 4);
+  assert.ok(still.bars.length >= 3);
   assert.equal(h.rafQueue.size, 0, 'a trace that stands still needs no frames');
 
   play(h, 20000);
   h.windowObj.dispatchResize(); // forces a redraw
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 9, 'no bar for time without a level');
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 4, 'no bar for time without a level');
   assert.equal(readPicture(h.micCanvas).ops, still.ops, 'the last real bars keep their place, colour and opacity');
   assert.equal(h.warns.length, 0);
   assert.equal(h.logs.length, 0);
@@ -317,14 +320,14 @@ test('a frame that comes late draws only the time that a level covers', () => {
   h.visualizer.start('mic-only');
   h.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
   h.stepFrame(7000);
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 9, 'seven seconds, 600 ms of them covered');
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 4, 'seven seconds, 600 ms of them covered');
 
   // Inside the covered time a slow frame loses nothing, so the trace keeps its speed.
   const slow = createVisualizerHarness();
   slow.visualizer.start('mic-only');
   slow.visualizer.updateLevels({ mic: 0.3, desktop: 0 });
   slow.stepFrame(340);
-  assert.equal(slow.visualizer._tracks.mic.sampleCount, 5);
+  assert.equal(slow.visualizer._tracks.mic.sampleCount, 2);
 
   // Frames that stop while levels keep arriving (a covered window) lose nothing either.
   const covered = createVisualizerHarness();
@@ -334,7 +337,7 @@ test('a frame that comes late draws only the time that a level covers', () => {
     covered.setNow(covered.getNow() + 200);
   }
   covered.stepFrame(1);
-  assert.equal(covered.visualizer._tracks.mic.sampleCount, 30, '2 s are 30 bars');
+  assert.equal(covered.visualizer._tracks.mic.sampleCount, 15, '2 s are 15 bars');
 });
 
 test('a level after a gap starts a clean trace at the right edge and never fills the gap', () => {
@@ -342,16 +345,16 @@ test('a level after a gap starts a clean trace at the right edge and never fills
   h.visualizer.start('mic-and-desktop');
   play(h, 2000, { mic: 0.3, desktop: 0.2 });
   play(h, 3000);
-  assert.ok(readPicture(h.micCanvas).bars.length > 25, 'the old bars stand still until a level comes');
+  assert.ok(readPicture(h.micCanvas).bars.length > 12, 'the old bars stand still until a level comes');
 
   // Messages that waited arrive together: they stand for no time of their own.
   for (let i = 0; i < 15; i += 1) h.visualizer.updateLevels({ mic: 0.3, desktop: 0.2 });
   h.stepFrame(FRAME_MS);
   const back = readPicture(h.micCanvas);
   assert.deepEqual([back.bars.length, back.head], [0, true], 'old bars are gone, only the live bar is there');
-  play(h, 400 - FRAME_MS, { mic: 0.3, desktop: 0.2 });
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 6);
-  assert.equal(h.visualizer._tracks.desktop.sampleCount, 6);
+  play(h, 410 - FRAME_MS, { mic: 0.3, desktop: 0.2 });
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 3);
+  assert.equal(h.visualizer._tracks.desktop.sampleCount, 3);
 });
 
 test('a source that comes back quiet also loses its old bars', () => {
@@ -359,7 +362,7 @@ test('a source that comes back quiet also loses its old bars', () => {
   h.visualizer.start('mic-and-desktop');
   play(h, 1000, { mic: 0.3, desktop: 0.2 });
   play(h, 1000);
-  assert.ok(readPicture(h.micCanvas).bars.length > 10);
+  assert.ok(readPicture(h.micCanvas).bars.length > 5);
   play(h, 1000, { mic: 0, desktop: 0 });
   assert.deepEqual([readPicture(h.micCanvas).bars, readPicture(h.desktopCanvas).bars], [[], []]);
   assert.equal(h.rafQueue.size, 0);
@@ -395,8 +398,8 @@ function replay(gaps) {
       const still = picture.bars.length > 0 && picture.ops === previousDraw;
       if (still && !wasStill) result.stops += 1;
       if (previous !== null && phase === null) result.restarts += 1;
-      // Bars are 5 px apart and move 75 px a second, so a frame moves them by less than one place.
-      if (previous !== null && phase !== null) result.movedMs += ((((previous - phase) % 5) + 5) % 5) / 0.075;
+      // Bars are 5 px apart and move 37.5 px a second, so a frame moves them by less than one place.
+      if (previous !== null && phase !== null) result.movedMs += ((((previous - phase) % 5) + 5) % 5) / 0.0375;
       previous = phase;
       wasStill = still;
       previousDraw = picture.ops;
@@ -414,7 +417,7 @@ test('15 minutes of unevenly spaced levels never stop the trace or change its sp
   for (let sum = 0; sum < 15 * 60 * 1000; sum += gaps.at(-1)) gaps.push(150 + random() * 200);
   const seen = replay(gaps);
   assert.deepEqual([seen.stops, seen.restarts], [0, 0]);
-  assert.ok(Math.abs(seen.elapsedMs - seen.movedMs) < 200, `moved ${seen.movedMs} of ${seen.elapsedMs} ms`);
+  assert.ok(Math.abs(seen.elapsedMs - seen.movedMs) < 300, `moved ${seen.movedMs} of ${seen.elapsedMs} ms`);
 });
 
 test('one late or missing level does not stop the trace, and nine gaps of 700 to 900 ms stop it nine times', () => {
@@ -429,15 +432,15 @@ test('one late or missing level does not stop the trace, and nine gaps of 700 to
   };
   const late = replay(withLongGaps(500, 600));
   assert.deepEqual([late.stops, late.restarts], [0, 0]);
-  assert.ok(Math.abs(late.elapsedMs - late.movedMs) < 200, `moved ${late.movedMs} of ${late.elapsedMs} ms`);
+  assert.ok(Math.abs(late.elapsedMs - late.movedMs) < 300, `moved ${late.movedMs} of ${late.elapsedMs} ms`);
 
   const gaps = withLongGaps(700, 900);
   const missing = gaps.filter((gap) => gap >= 700).reduce((sum, gap) => sum + gap - 600, 0);
   const seen = replay(gaps);
   assert.deepEqual([seen.stops, seen.restarts], [9, 9]);
-  // A new trace shows its first bar after up to 110 ms, which this measurement cannot see.
+  // A new trace shows its first bar after up to 220 ms, which this measurement cannot see.
   const unseen = seen.elapsedMs - seen.movedMs - missing;
-  assert.ok(unseen > -50 && unseen < 200 + 9 * 130, `${unseen} ms are not explained by the gaps`);
+  assert.ok(unseen > -50 && unseen < 300 + 9 * 240, `${unseen} ms are not explained by the gaps`);
 });
 
 test('a source without a level stands still by itself and comes back with a clean trace of its own', () => {
@@ -450,13 +453,13 @@ test('a source without a level stands still by itself and comes back with a clea
   const desktopBefore = readPicture(h.desktopCanvas);
   play(h, 1000, { desktop: 0.2 });
   assert.equal(readPicture(h.micCanvas).ops, micStill, 'the microphone stands still');
-  assert.ok(readPicture(h.micCanvas).bars.length > 10);
+  assert.ok(readPicture(h.micCanvas).bars.length > 5);
   assert.ok(readPicture(h.desktopCanvas).bars.length > desktopBefore.bars.length, 'desktop goes on');
 
   h.visualizer.updateLevels({ mic: 0.3, desktop: 0.2 });
   h.stepFrame(FRAME_MS);
   assert.deepEqual(readPicture(h.micCanvas).bars, []);
-  assert.ok(readPicture(h.desktopCanvas).bars.length > 50, 'the other trace is left alone');
+  assert.ok(readPicture(h.desktopCanvas).bars.length > 25, 'the other trace is left alone');
 });
 
 test('AudioVisualizer preserves newest history in chronological order across ring wraparound and canvas resize', () => {
@@ -468,7 +471,7 @@ test('AudioVisualizer preserves newest history in chronological order across rin
   // Push > 20 samples so the 13-slot ring wraps around multiple times
   for (let step = 0; step < 20; step += 1) {
     h.visualizer.updateLevels({ mic: 0.04 + (step % 5) * 0.08, desktop: 0.5 });
-    h.stepFrame(66.6667);
+    h.stepFrame(133.3334);
   }
   const track = h.visualizer._tracks.mic;
   const readChronological = (t) => {
@@ -505,7 +508,7 @@ test('quiet levels are levels: a silent recording is drawn as silence and speech
   const quiet = readPicture(h.micCanvas);
   assert.equal(quiet.head, false);
   assert.ok(quiet.bars.length >= spoken, 'the spoken part is still there');
-  assert.ok(quiet.bars.at(-1) < HEAD_X - 30, 'and has moved on');
+  assert.ok(quiet.bars.at(-1) < HEAD_X - 20, 'and has moved on');
   play(h, 200, { mic: 0.35, desktop: 0.25 });
   assert.ok(readPicture(h.micCanvas).bars.length > spoken, 'speech goes on in the same trace');
 });
@@ -530,7 +533,7 @@ test('a window that was hidden starts again with a clean trace, and DPR changes 
     assert.deepEqual([waiting.bars.length, waiting.head], [0, false], 'nothing is drawn until a level comes');
   }
   play(h, 200, { mic: 0.25, desktop: 0.2 });
-  assert.equal(h.visualizer._tracks.mic.sampleCount, 3, 'only the time since the return is drawn');
+  assert.equal(h.visualizer._tracks.mic.sampleCount, 1, 'only the time since the return is drawn');
   assert.equal(h.warns.length, 0);
   assert.equal(h.logs.length, 0);
 
@@ -656,7 +659,7 @@ test('a muted source keeps its own look, and unmuting it is no return from a los
   assert.deepEqual([readPicture(h.micCanvas).bars.length, readPicture(h.micCanvas).head], [0, false]);
   play(h, 400, { mic: 0.3, desktop: 0.2 });
   assert.equal(readPicture(h.micCanvas).head, true);
-  assert.ok(readPicture(h.micCanvas).bars.length >= 4);
+  assert.ok(readPicture(h.micCanvas).bars.length >= 2);
   assert.ok(readPicture(h.desktopCanvas).bars.length >= desktopBars, 'the other source never restarted');
 });
 
@@ -687,7 +690,7 @@ test('AudioVisualizer.setSourceMuted flattens only the muted track while keeping
 
   for (let i = 0; i < 4; i += 1) {
     h.visualizer.updateLevels({ mic: 0.35, desktop: 0.25 });
-    h.stepFrame(80);
+    h.stepFrame(160);
   }
   assert.ok(h.visualizer._tracks.mic.sampleCount > 0);
   assert.ok(h.visualizer._tracks.desktop.sampleCount > 0);
@@ -707,7 +710,7 @@ test('AudioVisualizer.setSourceMuted flattens only the muted track while keeping
   // Unmute mic: resumes live scrolling bars on subsequent level packets.
   h.visualizer.setSourceMuted('mic', false);
   h.visualizer.updateLevels({ mic: 0.4, desktop: 0.2 });
-  h.stepFrame(80);
+  h.stepFrame(160);
   assert.equal(h.visualizer._tracks.mic.muted, false);
   assert.ok(h.visualizer._tracks.mic.sampleCount > 0);
 
@@ -742,7 +745,7 @@ test('AudioVisualizer suspends RAF when Record tab is inactive and resumes clean
   assert.equal(inactive.rafQueue.size, 1);
 
   // 2. Switching away mid-recording cancels RAF; returning after long away clears stale history.
-  inactive.stepFrame(80);
+  inactive.stepFrame(160);
   assert.ok(inactive.visualizer._tracks.mic.sampleCount > 0);
   inactive.visualizer.setTabVisible(false);
   assert.equal(inactive.rafQueue.size, 0);
@@ -761,7 +764,7 @@ test('AudioVisualizer suspends RAF when Record tab is inactive and resumes clean
   assert.equal(inactive.rafQueue.size, 0);
   inactive.visualizer.setTabVisible(true);
   inactive.stepFrame(FRAME_MS);
-  assert.equal(inactive.visualizer._tracks.mic.sampleCount, 21, '1.4 s are 21 bars');
+  assert.equal(inactive.visualizer._tracks.mic.sampleCount, 10, '1.4 s are ten bars and a half');
 
   // 3. Sub-pixel canvas dimensions (< 0.5px) are rejected cleanly without creating a 0x0 backing store.
   const subpixel = createVisualizerHarness({ width: 0.3, height: 0.3 });
