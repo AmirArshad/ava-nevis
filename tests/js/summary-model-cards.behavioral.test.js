@@ -414,3 +414,12 @@ test('the Summaries & Chat badge says Needs repair, not Ready, when only a repai
   assert.deepEqual(badges([outdated], 'downloading'), ['Downloading', 'Downloading']);
   assert.equal(badges([outdated], 'unsupported')[0], 'Unsupported');
 });
+
+test('Set up Speaker Identification is gone once it is ready, as in the first set-up', () => {
+  const { page, byId } = loadRendererPage();
+  const shown = (status) => {
+    page.updateAiAddonSettings({ features: { diarization: { status, setupComplete: status === 'ready' } } });
+    return !byId('setup-diarization-btn').hidden;
+  };
+  assert.deepEqual(['notConfigured', 'ready', 'error', 'ready', 'downloading'].map(shown), [true, false, true, false, true]);
+});

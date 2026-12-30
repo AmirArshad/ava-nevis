@@ -499,7 +499,8 @@
   gap: 8px;
 }
 
-.ai-addon-actions[hidden] {
+.ai-addon-actions[hidden],
+#setup-diarization-btn[hidden] {
   display: none;
 }
 

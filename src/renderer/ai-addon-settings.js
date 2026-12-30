@@ -372,12 +372,13 @@ function setAiAddonControlsDisabled(disabled) {
   });
 }
 
-function applyAiAddonButtonState({ setupButton, validateButton, removeButton, controlState, setupLabel, validateLabel, removeLabel }) {
+function applyAiAddonButtonState({ setupButton, validateButton, removeButton, controlState, setupLabel, validateLabel, removeLabel, setupHidden }) {
   const state = controlState || { canConfigure: false, canValidate: false, canRemove: false };
   const isBusyButton = (button) => Boolean(button && (button.classList?.contains('is-loading') || button.dataset?.loading === 'true'));
   if (setupButton) {
     const busy = isBusyButton(setupButton);
     setupButton.disabled = busy || !state.canConfigure;
+    if (setupHidden !== undefined) setupButton.hidden = setupHidden;
     if (setupLabel && !busy) {
       setupButton.textContent = setupLabel;
     }
@@ -624,6 +625,7 @@ function updateAiAddonSettings(status) {
       removeButton: document.getElementById('remove-diarization-btn'),
       controlState: diarizationControlState,
       setupLabel: getDiarizationSetupButtonLabel(),
+      setupHidden: diarization.status === 'ready',
       validateLabel: getAiAddonValidateButtonLabel(),
       removeLabel: getAiAddonRemoveButtonLabel(),
     });
