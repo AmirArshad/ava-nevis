@@ -68,7 +68,7 @@
   function listNotes({ meeting, modelId, language, context, canFindSpeakers = true, isPartlyReadable: missesWords = false }) {
     const engine = models.getModelEngine(modelId);
     const notes = [];
-    if (missesWords) notes.push('Only a part of this recording can be read, because its file is damaged. The new transcript will miss words that the current one has.');
+    if (missesWords) notes.push('Part of the damaged audio is unreadable. The new transcript will miss words from the current one.');
     if (!canFindSpeakers) {
       notes.push('No model can add speaker names on this device.');
     } else if (engine === ENGINE_QWEN3_ASR) {

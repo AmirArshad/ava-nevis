@@ -16,7 +16,7 @@ const { readMeasuredSeconds } = require('../../src/main/transcription/partial-re
 const { skip: withoutPython } = require('./tinyasr-app-harness');
 
 const skip = withoutPython || (spawnSync('ffmpeg', ['-version']).error ? 'needs ffmpeg' : false);
-const KEPT = 'Transcription failed. Only a part of this recording can be read, because its file is damaged. The transcript it already has was kept, because a new one would miss words.';
+const KEPT = 'Transcription failed. Damaged audio would leave gaps, so the existing transcript was kept.';
 
 function openApp(t) {
   const app = openThreeEngineApp(t);

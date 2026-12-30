@@ -441,8 +441,8 @@
   gap: 2px var(--space-3);
   /* In a low window, on Home, half of the panel would hide the buttons. */
   max-height: max(50%, min(160px, 80%));
-  margin-top: var(--space-4);
-  padding: 12px 14px;
+  margin-top: var(--space-3);
+  padding: var(--space-2) var(--space-3);
   overflow: auto;
   border: 1px solid var(--hairline-strong);
   border-radius: var(--r-sm);
@@ -452,7 +452,7 @@
 
 .transcript-retry.is-kept.is-error {
   border-color: rgba(224, 122, 122, 0.4);
-  background: rgba(224, 122, 122, 0.08);
+  border-inline-start: 3px solid var(--crimson);
 }
 
 .is-kept > .transcript-state,
@@ -462,6 +462,7 @@
 
 .is-kept :is(.transcript-state-title, .placeholder, #retry-engine-note) {
   grid-column: 1;
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--text-secondary);
   font-size: 13px;

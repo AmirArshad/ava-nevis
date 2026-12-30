@@ -100,7 +100,7 @@
     STORE_BUNDLED_RUNTIME_MISSING: `A part of AvaNevis is missing or damaged. ${MICROSOFT_STORE_ADVICE} Then retry the transcription.`,
     MODEL_JOB_STILL_RUNNING: 'A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then retry the transcription.',
     MODEL_JOB_CHECK_FAILED: 'AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then retry the transcription.',
-    RECORDING_PARTLY_READABLE: 'Only a part of this recording can be read, because its file is damaged. The transcript it already has was kept, because a new one would miss words.',
+    RECORDING_PARTLY_READABLE: 'Damaged audio would leave gaps, so the existing transcript was kept.',
     AI_ADDON_SETUP_CANCELLED: 'The check of the transcription engine was stopped early. Retry the transcription.',
     PENDING_MEETING_PERSIST_FAILED: 'The request to transcribe was not saved. Check that the disk has free space, then retry the transcription.',
     ENOSPC: 'The disk is full. Free some space, then retry the transcription.',
@@ -153,6 +153,7 @@
    * `[pattern, sentence]`; without a sentence the text of main is already plain and names the next step, so it
    * stays. Main also matches or stores some of these texts, so a new sentence here never means a new text there.
    */
+  const partialRecording = [/^Only a part of this recording can be read, /, JOB_SENTENCES.RECORDING_PARTLY_READABLE];
   const KNOWN_TEXTS = [
     [/^Parakeet ran out of memory\. /, JOB_SENTENCES.PARAKEET_OUT_OF_MEMORY],
     [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry.'],
@@ -163,7 +164,7 @@
     [/\bThis recording was made for /],
     [/^A model from an earlier start of AvaNevis /, JOB_SENTENCES.MODEL_JOB_STILL_RUNNING],
     [/^AvaNevis could not check whether a model from an earlier start is still running\. /, JOB_SENTENCES.MODEL_JOB_CHECK_FAILED],
-    [/^Only a part of this recording can be read, /],
+    partialRecording,
     [/^Audio file was not found\.$/, 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     [/^Transcription request was not saved\.$/, JOB_SENTENCES.PENDING_MEETING_PERSIST_FAILED],
     [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, select Choose another model.'],
@@ -210,7 +211,7 @@
   // Earlier versions stored this at the end of a refusal, and the choice in Settings is no longer the way.
   const MADE_FOR_ENGINE_RE = /(\bThis recording was made for (.+)\. To use it, )choose .+ in Settings > Transcription, then retry\.$/;
 
-  const OWN_TEXTS = [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS.slice(0, 2)];
+  const OWN_TEXTS = [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS.slice(0, 2), partialRecording];
 
   function sayInWindow(sentence) {
     // The Retranscribe window has the models above and no "Retry" or "Choose another model", so it names neither.
