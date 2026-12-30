@@ -433,9 +433,10 @@ function describeModelSetupQuestion(modelId, operation) {
   }
   const status = engine === ENGINE_QWEN3_ASR ? qwenEngineStatus : tinyAsrEngineStatus;
   const model = status?.models?.find((entry) => entry.id === modelId);
-  return model?.downloadFacts
-    ? getModelConsentMessage({ ...model, displayName: window.languageModelHelpers.getModelName(modelId) }, operation)
-    : null;
+  const displayName = window.languageModelHelpers.getModelName(modelId);
+  // A model that works fetches only what its Repair needs, so the space for the whole model says nothing there.
+  if (operation === 'repair' && model?.repairFacts) return getModelConsentMessage({ displayName, downloadFacts: model.repairFacts }, operation);
+  return model?.downloadFacts ? getModelConsentMessage({ ...model, displayName }, operation) : null;
 }
 
 async function startModelSetup(modelId, operation) {

@@ -1110,17 +1110,17 @@
     }
 
     /**
-     * The question before a repair of a ready Parakeet, which downloads its runtime again. Null when
-     * this repair downloads nothing or the card already shows its download.
+     * The question before a repair of a ready Parakeet, which downloads its runtime again and the files of the language
+     * check when they are missing. Null when this repair downloads nothing or the card already shows its download.
      */
     function getParakeetRepairConsentMessage({ status = null, runtimeBundled = false } = {}) {
-      if (status?.status !== 'ready' || runtimeBundled) return null;
+      if (status?.status !== 'ready' || (runtimeBundled && !status.repairFacts)) return null;
       const { describeDownloadFacts, formatDownloadTotal } = downloadFactsHelpers();
       const { parts } = describeDownloadFacts(status.repairFacts);
       return [
-        'Repair Parakeet v3 and download its runtime again?',
+        runtimeBundled ? 'Repair Parakeet v3?' : 'Repair Parakeet v3 and download its runtime again?',
         '',
-        `Runtime download: ${formatDownloadTotal(status.repairFacts) || 'size unavailable'}`,
+        `Download: ${formatDownloadTotal(status.repairFacts) || 'size unavailable'}`,
         ...parts.flatMap((part) => part.lines.map((line) => `${line.text}${line.code}`)),
         '',
         'The model is kept. If a model or voice detection file needs to be downloaded again, AvaNevis will ask first.',

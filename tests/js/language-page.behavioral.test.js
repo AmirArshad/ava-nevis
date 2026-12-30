@@ -276,3 +276,28 @@ test('a start that "Make usual" cannot set keeps its box: a kept Auto-detect, an
   const none = await open({ languages: [] });
   assert.equal(none.byId('languages-start').hidden, true);
 });
+
+test('Repair of a model that works says what it fetches when the files of the language check are missing', async () => {
+  const repairFacts = facts({ totalBytes: 5814857, parts: [part({ kind: 'language', bytes: 5814857 })] });
+  const view = await open({
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => ({
+        parakeet: { ...PARAKEET_READY, bundledRuntime: true, repairFacts },
+        'qwen3-asr': qwenStatus(),
+        tinyasr: { ...tinyStatus(['tinyasr-fa']), models: [{ ...tinyModel('tinyasr-fa', true), requiredFreeBytes: 99e6, repairFacts }] },
+      })[engine],
+    },
+  });
+  for (const [code, name] of [['fa', 'TinyASR Persian'], ['en', 'Parakeet v3']]) {
+    await view.press(code, 'repair');
+    const text = await view.answer('cancel');
+    assert.match(text, new RegExp(`Repair ${name}\\?`));
+    assert.match(text, /Download:? 5\.8 MB/);
+    assert.doesNotMatch(text, /99 MB|Runtime/);
+  }
+  assert.deepEqual(view.calls, []);
+  // Without anything to fetch there is no question.
+  const complete = await open();
+  await complete.press('fa', 'repair');
+  assert.deepEqual(complete.calls, [['setup', 'tinyasr-fa']]);
+});
