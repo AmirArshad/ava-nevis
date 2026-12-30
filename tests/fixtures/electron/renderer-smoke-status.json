@@ -293,7 +293,7 @@
      "modelId": "qwen3.5-9b-q4-k-m",
      "modelName": "Qwen3.5 9B",
      "tier": "balanced",
-     "description": "The standard choice. Knows many languages and fits a graphics card with 8 GB.",
+     "description": "The standard choice. Knows many languages and fits a graphics card with 8 GB or a Mac with 16 GB.",
      "languagePolicy": {
       "version": "summary-language-v6",
       "modelId": "qwen3.5-9b-q4-k-m",

@@ -106,7 +106,7 @@ const AI_MODEL_CATALOG = deepFreeze({
       {
         id: DEFAULT_SUMMARY_MODEL_ID,
         label: 'Qwen3.5 9B',
-        description: 'The standard choice. Knows many languages and fits a graphics card with 8 GB.',
+        description: 'The standard choice. Knows many languages and fits a graphics card with 8 GB or a Mac with 16 GB.',
         languageSupport: 'many',
         makerUrl: 'https://huggingface.co/Qwen/Qwen3.5-9B',
         tier: 'balanced',
