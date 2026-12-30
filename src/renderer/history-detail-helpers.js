@@ -1011,6 +1011,19 @@
     return null;
   }
 
+  /** Whether the speaker program worked and found nobody. Until v0.5.5 the app stored this result as an error. */
+  function hasNoSpeakers(diarization) {
+    return (diarization?.status === 'completed' && diarization.speakerCount === 0)
+      || (diarization?.status === 'error'
+        && String(diarization.error || '').trim() === 'Speaker Identification produced no usable transcription windows.');
+  }
+
+  /** True only for a transcript the app wrote with nothing below its header but the "no speech" notice. */
+  function isTranscriptWithoutSpeech(markdown) {
+    const { header, body, isNote } = getTranscriptHeaderHelpers().splitTranscriptHeader(markdown);
+    return Boolean(header) && !isNote && ['', 'No speech transcribed.'].includes(body.trim());
+  }
+
   function buildRecordingSpeakerSetupGuidance({
     meeting,
     diarization,
@@ -1035,6 +1048,13 @@
     );
     if (hasSpeakerNames || hasSpeakerSegments) {
       return null;
+    }
+
+    if (hasNoSpeakers(meetingDiarization)) {
+      return {
+        kind: 'notice',
+        message: isTranscriptWithoutSpeech(transcript) ? 'No speech was heard in this recording.' : 'No speakers were found.',
+      };
     }
 
     if (meetingDiarization && meetingDiarization.status === 'error') {

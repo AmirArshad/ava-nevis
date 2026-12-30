@@ -75,7 +75,7 @@ function followRecordingTranscription() {
   } else {
     followed.firstWaiting = false;
   }
-  const words = describeTranscriptPart({ state });
+  const words = describeTranscriptPart({ state, noSpeech: job?.noSpeech });
   // The line is read out, so it is written only when it says something else.
   if (followed.node.textContent !== words) followed.node.textContent = words;
 }

@@ -264,6 +264,7 @@ function buildTranscriptionQueueStatePayload(state) {
         ...(job.status === QUEUE_JOB_STATUSES.ready && job.speakerCount > 0
           ? { speakerCount: job.speakerCount }
           : {}),
+        ...(job.status === QUEUE_JOB_STATUSES.ready && job.noSpeech === true ? { noSpeech: true } : {}),
       };
     });
 

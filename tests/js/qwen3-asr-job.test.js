@@ -13,6 +13,7 @@ const { validateStoredRequest } = require('../../src/main/transcription-engine-r
 const catalog = require('../../src/main/qwen3-asr-catalog');
 const { getQwen3AsrModelDir, getQwen3AsrRuntimeDir, getQwen3AsrRuntimeExecutablePath } = require('../../src/main/qwen3-asr-runtime');
 const { markTranscriptionJobCancelled } = require('../../src/main-process-helpers');
+const { buildTranscriptionQueueStatePayload } = require('../../src/main-process/transcription-queue-helpers');
 const { MEETING_ID, TRANSCRIPT, createJobHarness } = require('./transcription-job-harness');
 
 const LINUX = { platform: 'linux', arch: 'x64', osRelease: '6.8.0', cpuSupportsAvx2: true };
@@ -118,6 +119,14 @@ test('a job runs its steps in order and returns the committed meeting', async (t
       [harness.userDataDir, harness.context.fs, false, true]);
   }
   assert.deepEqual([harness.calls['GPU check'][0].allowLiveProbe, harness.calls['GPU check'][0].cancelSignal], [true, modelOptions.cancelSignal]);
+});
+
+test('the row says when nothing was heard in the recording', async (t) => {
+  for (const [text, noSpeech] of [['# Audio Transcript\n\n## Transcript\n\n\nNo speech transcribed.\n', true], [TRANSCRIPT, undefined]]) {
+    const harness = createQwenHarness(t, { points: { child: (job, { candidatePath }) => fs.writeFileSync(candidatePath, text) } });
+    await harness.runJob();
+    assert.equal(buildTranscriptionQueueStatePayload(harness.state).jobs[0].noSpeech, noSpeech);
+  }
 });
 
 test('the child gets the checked program and an empty title when there is none', async (t) => {

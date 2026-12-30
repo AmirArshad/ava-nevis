@@ -908,14 +908,15 @@ function renderMeetingDiarizationStatus(meeting, container) {
     }
   }
 
-  const actionBtn = document.createElement('button');
-  actionBtn.type = 'button';
-  actionBtn.className = 'btn btn-small recording-speaker-banner-cta';
-  actionBtn.textContent = guidance.actionLabel;
-  actionBtn.addEventListener('click', openSettingsAtDiarizationAddon);
-
   banner.appendChild(copy);
-  banner.appendChild(actionBtn);
+  if (guidance.actionLabel) {
+    const actionBtn = document.createElement('button');
+    actionBtn.type = 'button';
+    actionBtn.className = 'btn btn-small recording-speaker-banner-cta';
+    actionBtn.textContent = guidance.actionLabel;
+    actionBtn.addEventListener('click', openSettingsAtDiarizationAddon);
+    banner.appendChild(actionBtn);
+  }
   if (typeof container.prepend === 'function') {
     container.prepend(banner);
   } else {

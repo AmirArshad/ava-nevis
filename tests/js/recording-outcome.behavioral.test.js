@@ -794,8 +794,8 @@ test('the line stays through queue events, a finished transcript and a new Histo
 });
 
 /** A queue snapshot of main, with the job of one recording or with none. */
-function queue(page, seq, status, { meetingId = '7', phase = null } = {}) {
-  page.page.applyTranscriptionQueueState({ seq, jobs: status ? [{ meetingId, title: 'Standup', status, phase }] : [], waitingForUser: [] });
+function queue(page, seq, status, { meetingId = '7', phase = null, ...facts } = {}) {
+  page.page.applyTranscriptionQueueState({ seq, jobs: status ? [{ meetingId, title: 'Standup', status, phase, ...facts }] : [], waitingForUser: [] });
 }
 
 const SAVED_LINE = 'Recording saved · 42:10';
@@ -837,6 +837,14 @@ test('a job that ended before the line is drawn is in it from the start', async 
   queue(page, 1, 'ready');
   await page.stop();
   assert.equal(page.text(), `${SAVED_LINE} · Transcript ready.`);
+});
+
+test('the line says when nothing was heard in the recording', async () => {
+  const page = open();
+  await page.stop();
+  queue(page, 1, 'active');
+  queue(page, 2, 'ready', { noSpeech: true });
+  assert.equal(page.text(), `${SAVED_LINE} · No speech was heard in this recording.`);
 });
 
 test('a dismissed line, or one that a new start took away, does not come back with its job', async () => {

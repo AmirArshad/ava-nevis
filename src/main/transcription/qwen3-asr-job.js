@@ -22,6 +22,7 @@ const {
   getTranscriptionDeleteGuardGeneration,
 } = require('../../main-process-helpers');
 const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
+const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-speech');
 const crypto = require('crypto');
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const {
@@ -558,6 +559,7 @@ function createQwen3AsrJob(context) {
             meetingId,
             status: QUEUE_JOB_STATUSES.ready,
             phase: QUEUE_JOB_PHASES.completed,
+            noSpeech: false,
           });
         } else {
           removeQueueJob(transcriptionQueueState, meetingId);
@@ -604,6 +606,7 @@ function createQwen3AsrJob(context) {
         status: QUEUE_JOB_STATUSES.ready,
         phase: QUEUE_JOB_PHASES.completed,
         speakerCount: result.meeting?.ai?.diarization?.speakerCount || 0,
+        noSpeech: isTranscriptWithoutSpeech(result.transcriptContent),
       });
       publishTranscriptionQueueState();
       return result;

@@ -24,6 +24,13 @@ test('a saved recording names its length and what happens to its transcript', ()
   ]) assert.equal(line(saved), expected);
 });
 
+test('only a transcript that is known to be empty is called silent', () => {
+  const words = (transcript) => line({ transcript }).split(' · ').at(-1);
+  assert.equal(words({ state: 'ready', noSpeech: true }), 'No speech was heard in this recording.');
+  for (const noSpeech of [undefined, null, false, '']) assert.equal(words({ state: 'ready', noSpeech }), 'Transcript ready.');
+  assert.equal(words({ state: 'failed', noSpeech: true }), 'Transcription failed.');
+});
+
 test('one hour and more shows hours, and a length that is not known is left out', () => {
   assert.equal(describeSavedRecording({ durationSeconds: 3723.9 }).duration, '1:02:03');
   for (const durationSeconds of [undefined, null, 0, 0.4, -3, NaN, Infinity, '', 'long']) {

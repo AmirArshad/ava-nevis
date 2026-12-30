@@ -923,6 +923,32 @@ test('the lines of the transcript header do not pass for speakers when the speak
   assert.equal(guidance(`${header}**[00:00 - 00:04]** **Speaker 1:**\nHello.\n`), null);
 });
 
+test('History tells a recording without speakers from a failed Speaker Identification', () => {
+  const header = '# Audio Transcript\n\n**File:** a_b.wav\n**Date:** 2026-12-14 15:15:02\n**Duration:** 0:01:02\n**Language:** Auto\n\n---\n\n## Transcript\n\n';
+  const silent = `${header}\nNo speech transcribed.\n`;
+  const spoken = `${header}**[00:00 - 00:04]**\nHello.\n`;
+  const guidance = (transcript, diarization, meeting = {}) => buildRecordingSpeakerSetupGuidance({
+    meeting: { transcriptionStatus: 'completed', transcript, ai: { diarization }, ...meeting },
+    diarization: { status: 'ready', setupComplete: true, availability: { supported: true, acceleration: 'cuda' } },
+    platform: 'win32', hasNvidiaGpu: true,
+  });
+  const none = { status: 'completed', speakerCount: 0, error: null };
+  // Stored by v0.5.5 and earlier for the same result.
+  const stored = { status: 'error', error: 'Speaker Identification produced no usable transcription windows.' };
+  for (const diarization of [none, stored]) {
+    assert.deepEqual(guidance(silent, diarization), { kind: 'notice', message: 'No speech was heard in this recording.' });
+    assert.deepEqual(guidance(silent.replaceAll('\n', '\r\n'), diarization).message, 'No speech was heard in this recording.');
+    assert.deepEqual(guidance(spoken, diarization), { kind: 'notice', message: 'No speakers were found.' });
+    // Without the transcript nothing says that it is empty.
+    assert.equal(guidance('', diarization).message, 'No speakers were found.');
+  }
+  // A real failure stays one, also with an empty transcript.
+  for (const transcript of [silent, spoken]) assert.equal(guidance(transcript, { status: 'error', error: 'speakrs-cli exited with code 1.' }).kind, 'error');
+  assert.equal(guidance(silent, { status: 'completed' }), null, 'a number that is not known is not 0');
+  assert.equal(guidance(silent, undefined), null);
+  assert.equal(guidance(spoken, none, { transcriptionStatus: 'pending' }), null);
+});
+
 test('the Speaker Identification size comes from the download facts and is never a typed estimate', () => {
   const { getDiarizationDownloadSizeLabel } = require('../../src/renderer/history-detail-helpers');
   const label = (storage, options) => getDiarizationDownloadSizeLabel({ storage }, { platform: 'darwin', ...options });

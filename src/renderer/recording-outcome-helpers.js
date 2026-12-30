@@ -125,7 +125,7 @@
       case 'not-queued':
         return 'Transcription did not start.';
       case 'ready':
-        return 'Transcript ready.';
+        return transcript.noSpeech === true ? 'No speech was heard in this recording.' : 'Transcript ready.';
       case 'failed':
         return 'Transcription failed.';
       default:

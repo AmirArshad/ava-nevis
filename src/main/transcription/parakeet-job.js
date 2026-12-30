@@ -44,6 +44,7 @@ const {
 const { validateStoredRequest } = require('../transcription-engine-resolver');
 const { resolveTranscriptionTimeoutMs } = require('../../main-process/compute-timeout-helpers');
 const { runDiarizationOnlyProcess } = require('../../main-process/transcription-runtime-helpers');
+const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-speech');
 
 function createParakeetJob(context) {
   const {
@@ -558,6 +559,11 @@ function createParakeetJob(context) {
         diarization && diarization.preparedAudioPath,
         guidedAudioDir,
       );
+      if (diarization?.hasUsableWindows === false && diarization.speakerSegments?.length === 0) {
+        // The speaker program worked and nobody speaks. That is a result, not a failure.
+        parakeetJobState.noSpeakersResult = diarization;
+        return { done: false, result: null, preparedAudioPath };
+      }
       if (!diarization || diarization.hasUsableWindows !== true
           || !Array.isArray(diarization.speakerSegments)) {
         throw createParakeetError(
@@ -641,13 +647,17 @@ function createParakeetJob(context) {
       });
       if (done) return result;
 
-      const safeReason = summarizeDiarizationError(parakeetJobState.guidanceError && parakeetJobState.guidanceError.message)
-        || sanitizeTranscriptionError(parakeetJobState.guidanceError && parakeetJobState.guidanceError.message)
-        || 'Speaker-guided transcription failed.';
-      sendToRenderer(
-        'transcription-progress',
-        `Speaker-guided transcription failed; retrying with Parakeet on the full recording. ${safeReason}\n`,
-      );
+      if (parakeetJobState.noSpeakersResult) {
+        sendToRenderer('transcription-progress', 'No speakers were found. Transcribing the full recording.\n');
+      } else {
+        const safeReason = summarizeDiarizationError(parakeetJobState.guidanceError && parakeetJobState.guidanceError.message)
+          || sanitizeTranscriptionError(parakeetJobState.guidanceError && parakeetJobState.guidanceError.message)
+          || 'Speaker-guided transcription failed.';
+        sendToRenderer(
+          'transcription-progress',
+          `Speaker-guided transcription failed; retrying with Parakeet on the full recording. ${safeReason}\n`,
+        );
+      }
       upsertQueueJob(transcriptionQueueState, { meetingId, phase: QUEUE_JOB_PHASES.transcribing, percent: null });
       publishTranscriptionQueueState();
       return await runAttempt(null, {
@@ -700,14 +710,29 @@ function createParakeetJob(context) {
     return committed;
   }
 
-  async function saveParakeetSpeakers({ meetingId, epoch, committed, parakeetJobState }) {
+  /** What is saved when nobody speaks: the shape of the guided child's result, with the text and without speakers. */
+  function buildNoSpeakersResult({ turns, audioFile, childResult }) {
+    return {
+      status: 'completed',
+      model: String(turns.modelRef || ''),
+      completedAt: new Date().toISOString(),
+      audioPath: audioFile,
+      speakerCount: 0,
+      annotationSource: String(turns.annotationSource || ''),
+      device: String(turns.device || ''),
+      speakerSegments: [],
+      segments: childResult.segments,
+    };
+  }
+
+  async function saveParakeetSpeakers({ meetingId, epoch, committed, diarizationResult, parakeetJobState }) {
     let diarizationError = null;
     try {
       throwIfJobBlocked(meetingId, epoch);
       const persisted = await persistGuidedDiarizationArtifacts(
         committed,
         parakeetJobState.guidedDiarizationStatus,
-        parakeetJobState.guidedDiarizationResult,
+        diarizationResult,
       );
       parakeetJobState.updatedMeeting = persisted && persisted.meeting || committed;
     } catch (error) {
@@ -774,8 +799,11 @@ function createParakeetJob(context) {
     const committed = await commitParakeetAttempt({ meetingId, epoch, jobRequest, audioFile, childResult, parakeetJobState });
 
     let diarizationError = null;
-    if (parakeetJobState.guidedDiarizationResult) {
-      diarizationError = await saveParakeetSpeakers({ meetingId, epoch, committed, parakeetJobState });
+    const diarizationResult = parakeetJobState.noSpeakersResult
+      ? buildNoSpeakersResult({ turns: parakeetJobState.noSpeakersResult, audioFile, childResult })
+      : parakeetJobState.guidedDiarizationResult;
+    if (diarizationResult) {
+      diarizationError = await saveParakeetSpeakers({ meetingId, epoch, committed, diarizationResult, parakeetJobState });
     } else if (parakeetJobState.guidanceError) {
       diarizationError = await saveParakeetSpeakerFailure({ meetingId, epoch, committed, parakeetJobState });
     }
@@ -846,7 +874,8 @@ function createParakeetJob(context) {
       } else if (parakeetJobState.completed) {
         if (!isQuitCommitted()) {
           upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.ready,
-            phase: QUEUE_JOB_PHASES.completed, speakerCount: parakeetJobState.updatedMeeting?.ai?.diarization?.speakerCount || 0 });
+            phase: QUEUE_JOB_PHASES.completed, noSpeech: false,
+            speakerCount: parakeetJobState.updatedMeeting?.ai?.diarization?.speakerCount || 0 });
         } else {
           removeQueueJob(transcriptionQueueState, meetingId);
         }
@@ -878,6 +907,7 @@ function createParakeetJob(context) {
       completed: false,
       guidedDiarizationStatus: null,
       guidedDiarizationResult: null,
+      noSpeakersResult: null,
       guidanceError: null,
       updatedMeeting: null,
     };
@@ -886,8 +916,11 @@ function createParakeetJob(context) {
         runQueuedParakeetJob({ meetingId, jobRequest, epoch, parakeetJobState })
       ));
       setActiveQueueMeeting(transcriptionQueueState, null);
+      // Speakers without text, or a speaker step that failed, leave open whether somebody spoke.
+      const speechInDoubt = result.diarization || result.diarizationError || parakeetJobState.guidanceError;
       upsertQueueJob(transcriptionQueueState, { meetingId, status: QUEUE_JOB_STATUSES.ready,
-        phase: QUEUE_JOB_PHASES.completed, speakerCount: result.meeting?.ai?.diarization?.speakerCount || 0 });
+        phase: QUEUE_JOB_PHASES.completed, speakerCount: result.meeting?.ai?.diarization?.speakerCount || 0,
+        noSpeech: !speechInDoubt && isTranscriptWithoutSpeech(result.transcriptContent) });
       publishTranscriptionQueueState();
       return result;
     } catch (error) {

@@ -6,6 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 
+const { buildTranscriptionQueueStatePayload, upsertQueueJob } = require('../../src/main-process/transcription-queue-helpers');
 const { MEETING_ID, TRANSCRIPT } = require('./transcription-job-harness');
 const { LINUX, MAC, SPEAKER_STATUS, TURNS, parakeetRequest, createParakeetHarness } = require('./parakeet-job-fixture');
 
@@ -153,6 +154,51 @@ test('an injected speaker pass gets no audio folder, and unusable turns are refu
     assert.deepEqual(harness.log, usable
       ? [...GUIDED_START, ...GUIDED, ...COMMIT, 'save speakers', 'row ready/completed 2 speakers']
       : [...GUIDED_START, ...retry(reason), ...PLAIN, ...COMMIT, 'save speaker failure', 'row ready/completed'], name);
+  }
+});
+
+test('a recording in which nobody speaks ends without a speaker failure', async (t) => {
+  const silence = '# Audio Transcript\n\n## Transcript\n\n\nNo speech transcribed.\n';
+  const noTurns = { ...TURNS, speakerSegments: [], hasUsableWindows: false, modelRef: 'speaker-model', device: 'cpu', speakerCount: 0 };
+  const segments = [{ start: 0, end: 1, text: 'Hello.' }];
+  for (const [name, text, child, noSpeech] of [
+    ['nothing heard', silence, { text: '', segments: [] }, true],
+    ['text without speakers', TRANSCRIPT, { segments }, undefined],
+  ]) {
+    const harness = createParakeetHarness(t, { speakers: SPEAKER_STATUS, turns: noTurns, child, points: {
+      'plain child': (job, { candidatePath }) => require('node:fs').writeFileSync(candidatePath, text),
+      'save speakers': () => ({ meeting: { id: 'saved', ai: { diarization: { speakerCount: 0 } } } }),
+    } });
+    const { result, files, row } = await harness.runJob();
+    assert.deepEqual(harness.log, [...GUIDED_START, 'mkdtemp avanevis-parakeet-guided-audio', 'speaker pass',
+      'transcription-progress: No speakers were found. Transcribing the full recording.', 'row active/transcribing, running',
+      ...PLAIN, 'rm avanevis-parakeet-guided-audio', ...COMMIT, 'save speakers', 'row ready/completed'], name);
+    const [[meeting, status, saved]] = harness.calls['save speakers'];
+    assert.deepEqual([meeting, status], [harness.committedMeeting, SPEAKER_STATUS], name);
+    assert.ok(Date.parse(saved.completedAt), name);
+    assert.deepEqual({ ...saved, completedAt: '' }, { status: 'completed', model: 'speaker-model', completedAt: '', audioPath: harness.meeting.audioPath,
+      speakerCount: 0, annotationSource: '', device: 'cpu', speakerSegments: [], segments: child.segments }, name);
+    assert.deepEqual([files, row, result.diarization, result.diarizationError, result.meeting.id],
+      [['weekly.transcript-ID.md'], 'ready/completed', null, null, 'saved'], name);
+    const [job] = buildTranscriptionQueueStatePayload(harness.state).jobs;
+    assert.equal(job.noSpeech, noSpeech, name);
+  }
+});
+
+test('an empty transcript is not called silent when the speaker step failed or could not be saved', async (t) => {
+  const silence = '# Audio Transcript\n\n## Transcript\n\n\nNo speech transcribed.\n';
+  const noTurns = { ...TURNS, speakerSegments: [], hasUsableWindows: false };
+  const plain = { 'plain child': (job, { candidatePath }) => require('node:fs').writeFileSync(candidatePath, silence) };
+  for (const [name, options, noSpeech] of [
+    ['the speaker program crashed', { speakers: SPEAKER_STATUS, points: { ...plain, 'speaker pass': () => ({ stderr: 'crashed', code: 1 }) } }, undefined],
+    ['the result was not saved', { speakers: SPEAKER_STATUS, turns: noTurns, points: { ...plain, 'save speakers': (job) => job.fail('disk full') } }, undefined],
+    ['Speaker Identification is not set up', { points: plain }, true],
+  ]) {
+    const harness = createParakeetHarness(t, { child: { text: '', segments: [] }, ...options });
+    // What an earlier attempt said about this recording counts no more.
+    upsertQueueJob(harness.state, { meetingId: MEETING_ID, noSpeech: true });
+    await harness.runJob();
+    assert.equal(buildTranscriptionQueueStatePayload(harness.state).jobs[0].noSpeech, noSpeech, name);
   }
 });
 

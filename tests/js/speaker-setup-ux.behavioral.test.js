@@ -673,6 +673,19 @@ test('Recording detail renders error recovery CTA and non-labeled setup hint nav
   assert.equal(hintBanner.classList.contains('is-hint'), true);
   assert.match(hintBanner.children[0].children[0].textContent, /Apple Silicon \(CoreML\)/);
   assert.equal(hintBanner.children[1].textContent, 'Set up Speaker Identification');
+
+  // Nobody speaks in this one, so there is nothing to set up or repair.
+  container.replaceChildren();
+  ctx.renderMeetingDiarizationStatus({
+    id: 'm_none',
+    transcriptionStatus: 'completed',
+    transcript: '**[00:00 - 00:04]** La la la.',
+    ai: { diarization: { status: 'completed', speakerCount: 0 } },
+  }, container);
+  const [noticeBanner] = container.children;
+  assert.equal(noticeBanner.classList.contains('is-error'), false);
+  assert.equal(noticeBanner.children[0].children[0].textContent, 'No speakers were found.');
+  assert.equal(noticeBanner.children.length, 1, 'no button');
 });
 
 test('Historical Pyannote/Speakrs speakerNames remain editable and unobstructed when Speakrs is notConfigured', () => {
