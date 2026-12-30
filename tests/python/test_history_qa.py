@@ -2731,3 +2731,44 @@ def test_a_question_over_everything_reaches_the_search_and_the_prompt(tmp_path, 
     assert (retrieved["evidenceCount"], retrieved["detectedDateFilter"]) == (1, "")
     assert (answered["status"], answered["detectedDateFilter"]) == ("answered", "")
     assert f"{question}\n{qa_runner._IGNORED_PERIOD_NOTE}" in prompts[0]
+
+
+def test_retrieval_says_how_many_recordings_the_scope_holds_beside_how_many_it_read(tmp_path):
+    from backend.history_qa.qa_runner import run_two_phase_session
+    import io
+
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    titles = ["Orion Sync", "Orion Review", "Budget", "Hiring", "Garden", "Kitchen", "Travel"]
+    for number, title in enumerate(titles, start=1):
+        subject = "The Orion release is in November." if "Orion" in title else "We talked about the usual things."
+        _seed_meeting(
+            rec_dir,
+            f"m{number}",
+            title,
+            f"2026-11-{number:02d}T10:00:00",
+            f"**[00:10 - 00:30]** **Alice:**\n{subject}\n",
+        )
+    sync_history_index(rec_dir, index_path)
+
+    def counts(question):
+        result = retrieve_evidence(rec_dir, index_path, question=question, scope={"type": "all"}, sync=False)
+        return result["searchedMeetingCount"], result["scopeMeetingCount"]
+
+    # Narrowed by name and by date, then a search over everything.
+    assert counts("What was said in Orion Sync?") == (1, 7)
+    assert counts("What was said on 3 November 2026?") == (1, 7)
+    assert counts("Who mentioned November release Orion Review and Orion Sync?") == (2, 7)
+    assert counts("Did anyone mention giraffes?") == (7, 7)
+
+    out = io.StringIO()
+    run_two_phase_session(stdin=io.StringIO(json.dumps({
+        "recordingsDir": str(rec_dir),
+        "indexPath": str(index_path),
+        "question": "What was said in Orion Sync?",
+        "scope": {"type": "all"},
+        "contextTokens": 32768,
+        "sync": False,
+    }) + "\n"), stdout=out)
+    retrieved = json.loads(out.getvalue().splitlines()[0])
+    assert (retrieved["searchedMeetingCount"], retrieved["scopeMeetingCount"]) == (1, 7)

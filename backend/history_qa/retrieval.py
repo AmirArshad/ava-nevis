@@ -794,6 +794,8 @@ def _build_result(
         },
         "totalIndexedMeetings": run.total_indexed,
         "searchedMeetingCount": run.read_count,
+        # Everything the chat's scope holds. More than the line above when the question narrowed it.
+        "scopeMeetingCount": len(run.scoped_headers),
         "matchedMeetingCount": len({item["meetingId"] for item in evidence}),
         "evidence": evidence,
     }
@@ -1008,6 +1010,7 @@ def retrieve_evidence(
             "matchedEntities": {"titles": [], "speakers": [], "tags": []},
             "totalIndexedMeetings": 0,
             "searchedMeetingCount": 0,
+            "scopeMeetingCount": 0,
             "matchedMeetingCount": 0,
             "evidence": [],
         }

@@ -7,6 +7,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 0,
   "searchedMeetingCount": 0,
+  "scopeMeetingCount": 0,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -23,6 +24,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -39,6 +41,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -114,6 +117,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -130,6 +134,7 @@
   "detectedDateFilter": "2026-09-10",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -149,6 +154,7 @@
   "detectedDateFilter": "2026-08-01 – 2026-08-31",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -169,6 +175,7 @@
   "detectedDateFilter": "2026-09-05",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -189,6 +196,7 @@
   "detectedDateFilter": "2026-09-15",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -205,6 +213,7 @@
   "detectedDateFilter": "2026-09-07 – 2026-09-13",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -227,6 +236,7 @@
   "detectedDateFilter": "2026-09-14 – 2026-09-16",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -294,6 +304,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -363,6 +374,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -390,6 +402,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -462,6 +475,7 @@
   "detectedDateFilter": "2026-09-05 / 2026-09-11",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -485,6 +499,7 @@
   "detectedDateFilter": "2026-09-05 – 2026-09-11",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -512,6 +527,7 @@
   "detectedDateFilter": "2026-09-05 – 2026-09-14",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 4,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -535,6 +551,7 @@
   "detectedDateFilter": "2026-09-05 – 2026-09-11",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -560,6 +577,7 @@
   "detectedDateFilter": "2026-09-14 – 2026-09-16",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -580,6 +598,7 @@
   "detectedDateFilter": "2026-08-01 – 2026-09-30",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 6,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 6,
   "matchedEntities": {
    "titles": [],
@@ -659,6 +678,7 @@
   "detectedDateFilter": "2026-09-05 – 2026-09-11",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -686,6 +706,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -709,6 +730,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -729,6 +751,7 @@
   "detectedDateFilter": "2026-09-10",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 2,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -747,6 +770,7 @@
   "detectedDateFilter": "2026-09-01 – 2026-09-30",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 2,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -768,6 +792,7 @@
   "detectedDateFilter": "2026-09-10 / 2026-09-05",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -787,6 +812,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -809,6 +835,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -830,6 +857,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -857,6 +885,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -877,6 +906,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -899,6 +929,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -922,6 +953,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -944,6 +976,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 5,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -971,6 +1004,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -992,6 +1026,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -1012,6 +1047,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 2,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -1085,6 +1121,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1109,6 +1146,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 4,
   "matchedEntities": {
    "titles": [],
@@ -1151,6 +1189,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 7,
   "matchedEntities": {
    "titles": [],
@@ -1186,6 +1225,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1206,6 +1246,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1228,6 +1269,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1249,6 +1291,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1309,6 +1352,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1327,6 +1371,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 1,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1350,6 +1395,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 1,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1372,6 +1418,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 1,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1405,6 +1452,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -1480,6 +1528,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 0,
+  "scopeMeetingCount": 0,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -1499,6 +1548,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -1518,6 +1568,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -1539,6 +1590,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -1558,6 +1610,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -1580,6 +1633,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -1601,6 +1655,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -1621,6 +1676,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1642,6 +1698,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -1670,6 +1727,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1689,6 +1747,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1708,6 +1767,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1728,6 +1788,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -1749,6 +1810,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -1769,6 +1831,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -1844,6 +1907,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 9,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1863,6 +1927,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1886,6 +1951,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -1913,6 +1979,7 @@
   "detectedDateFilter": "2026-09-05",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1933,6 +2000,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1953,6 +2021,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -1980,6 +2049,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2009,6 +2079,7 @@
   "detectedDateFilter": "2026-09-05",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2033,6 +2104,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2075,6 +2147,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2107,6 +2180,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2127,6 +2201,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2160,6 +2235,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2193,6 +2269,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2212,6 +2289,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2241,6 +2319,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2261,6 +2340,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2281,6 +2361,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 9,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 9,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [],
@@ -2356,6 +2437,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2379,6 +2461,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2402,6 +2485,7 @@
   "detectedDateFilter": "2026-09-01 – 2026-09-30",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 6,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2425,6 +2509,7 @@
   "detectedDateFilter": "2026-09-05 – 2026-09-11",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 5,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2445,6 +2530,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2467,6 +2553,7 @@
   "detectedDateFilter": "2026-09-01 – 2026-09-30",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2489,6 +2576,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2511,6 +2599,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2537,6 +2626,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2561,6 +2651,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [
@@ -2586,6 +2677,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2608,6 +2700,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2634,6 +2727,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 4,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [
@@ -2658,6 +2752,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 3,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 3,
   "matchedEntities": {
    "titles": [
@@ -2688,6 +2783,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [
@@ -2713,6 +2809,7 @@
   "detectedDateFilter": "2026-09-05 – 2026-09-11",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 5,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -2738,6 +2835,7 @@
   "detectedDateFilter": "2026-03-01 – 2026-04-30",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 0,
   "matchedEntities": {
    "titles": [],
@@ -2756,6 +2854,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2777,6 +2876,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 4,
   "matchedEntities": {
    "titles": [],
@@ -2799,6 +2899,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 11,
   "matchedEntities": {
    "titles": [],
@@ -2829,6 +2930,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 1,
+  "scopeMeetingCount": 1,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [],
@@ -2848,6 +2950,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 2,
+  "scopeMeetingCount": 2,
   "matchedMeetingCount": 2,
   "matchedEntities": {
    "titles": [],
@@ -2873,6 +2976,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 4,
   "matchedEntities": {
    "titles": [],
@@ -2897,6 +3001,7 @@
   "detectedDateFilter": "",
   "totalIndexedMeetings": 13,
   "searchedMeetingCount": 13,
+  "scopeMeetingCount": 13,
   "matchedMeetingCount": 1,
   "matchedEntities": {
    "titles": [

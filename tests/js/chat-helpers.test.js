@@ -616,3 +616,16 @@ test('the hint about the model names it, and only for an answer that carries one
   assert.equal(recordings(), undefined);
   for (const other of [message, { ...message, languageHint: 'x' }, { ...message, languageHint: 'constructor' }, null]) assert.equal(buildChatLanguageHintView(other), null);
 });
+
+test('a narrowed question says how many of the recordings were read', () => {
+  const answered = { status: 'answered', chatMode: 'grounded', evidenceCount: 1 };
+  const notice = (message) => buildAssistantNoticeView({ status: 'no_matching_excerpts', ...message }).detail;
+  const narrowed = { searchedMeetingCount: 2, scopeMeetingCount: 7 };
+  assert.equal(formatAssistantTurnMeta({ ...answered, ...narrowed }), 'Read 2 of 7 recordings · 1 matching passage');
+  assert.equal(notice(narrowed), 'Read 2 of 7 recordings');
+  // Everything was searched, and an answer saved before the total was kept.
+  for (const whole of [{ searchedMeetingCount: 7, scopeMeetingCount: 7 }, { searchedMeetingCount: 7 }]) {
+    assert.equal(formatAssistantTurnMeta({ ...answered, ...whole }), 'Searched 7 recordings · 1 matching passage');
+    assert.equal(notice(whole), 'Searched 7 recordings');
+  }
+});

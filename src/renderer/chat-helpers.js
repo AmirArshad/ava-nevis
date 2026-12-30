@@ -303,6 +303,15 @@
       : 'No matching passages found in your recordings.';
   }
 
+  /** "Read 2 of 7 recordings" when the question narrowed the search. An older answer has no total. */
+  function describeSearchedRecordings(message) {
+    const count = (value) => (Number.isFinite(Number(value)) ? Math.max(0, Math.floor(Number(value))) : 0);
+    const searched = count(message?.searchedMeetingCount);
+    const total = count(message?.scopeMeetingCount);
+    if (searched > 0 && total > searched) return `Read ${searched} of ${total} recordings`;
+    return `Searched ${searched} recording${searched === 1 ? '' : 's'}`;
+  }
+
   /** The text follows the message. Only the buttons follow `scope`, the one the chat has now. */
   function buildAssistantNoticeView(message, scope = null) {
     const status = String(message?.status || '').trim();
@@ -319,7 +328,7 @@
     const detectedDateFilter = String(message?.detectedDateFilter || '').trim();
     const filtered = isScopeFiltered(scope);
     const hasInspectedSources = Array.isArray(message?.inspectedSources) && message.inspectedSources.length > 0;
-    const searchedLabel = `Searched ${searchedCount} recording${searchedCount === 1 ? '' : 's'}`;
+    const searchedLabel = describeSearchedRecordings(message);
     const canAskWithoutRecordings = scope?.type !== 'none';
 
     if (status === 'no_matching_excerpts') {
@@ -417,9 +426,8 @@
       return metaParts.filter(Boolean).join(' · ');
     }
     if (hasSearched) {
-      const searched = Math.floor(searchedNum);
       const evidence = Math.max(0, Math.floor(Number(message.evidenceCount) || 0));
-      metaParts.push(`Searched ${searched} recording${searched === 1 ? '' : 's'}`);
+      metaParts.push(describeSearchedRecordings(message));
       metaParts.push(`${evidence} matching passage${evidence === 1 ? '' : 's'}`);
     }
     metaParts.push(cutPart);

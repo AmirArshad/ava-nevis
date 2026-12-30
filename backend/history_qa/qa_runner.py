@@ -1224,6 +1224,7 @@ def run_two_phase_session(stdin=None, stdout=None) -> None:
         "phase": "retrieved",
         "evidenceCount": len(evidence),
         "searchedMeetingCount": int(retrieval.get("searchedMeetingCount") or 0),
+        "scopeMeetingCount": int(retrieval.get("scopeMeetingCount") or 0),
         "detectedDateFilter": str(retrieval.get("detectedDateFilter") or ""),
         "retrievalMode": str(retrieval.get("retrievalMode") or ""),
         "evidence": evidence,

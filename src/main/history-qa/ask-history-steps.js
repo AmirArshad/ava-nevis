@@ -244,6 +244,7 @@ function createAskHistorySteps(context) {
 
     const evidence = Array.isArray(retrieval.evidence) ? retrieval.evidence : [];
     const searchedMeetingCount = Number(retrieval.searchedMeetingCount) || 0;
+    const scopeMeetingCount = Number(retrieval.scopeMeetingCount) || 0;
     const detectedDateFilter = typeof retrieval.detectedDateFilter === 'string'
       ? retrieval.detectedDateFilter
       : '';
@@ -260,14 +261,14 @@ function createAskHistorySteps(context) {
     }
 
     return {
-      evidence, searchedMeetingCount, detectedDateFilter, retrievalMode, historyTurns, records, generation, checkedGeneration: generation,
+      evidence, searchedMeetingCount, scopeMeetingCount, detectedDateFilter, retrievalMode, historyTurns, records, generation, checkedGeneration: generation,
       ignorePeriod, wordRequest: retrieval.wordRequest || null, mostlyIn: retrieval.mostlyIn || null,
     };
   }
 
   /** Saves and returns the answer of a question without evidence. The model writes none of it. */
   async function answerNoMatch({ chatTurn, options, question }) {
-    const { searchedMeetingCount, detectedDateFilter, retrievalMode, ignorePeriod } = chatTurn.retrieved;
+    const { searchedMeetingCount, scopeMeetingCount, detectedDateFilter, retrievalMode, ignorePeriod } = chatTurn.retrieved;
     const noMatchAnswer = searchedMeetingCount === 0
       ? 'No indexed recordings match the selected filter yet.'
       : (detectedDateFilter
@@ -283,6 +284,7 @@ function createAskHistorySteps(context) {
       answerMarkdown: noMatchAnswer,
       citations: [],
       searchedMeetingCount,
+      ...(scopeMeetingCount ? { scopeMeetingCount } : {}),
       evidenceCount: 0,
       ...(ignorePeriod ? { ignorePeriod } : {}),
       ...buildRecordingsLanguageHint(chatTurn.retrieved),
@@ -341,6 +343,7 @@ function createAskHistorySteps(context) {
       modelId: frozenModelId,
       modelName: eligibility.modelName,
       searchedMeetingCount: finalSearchedMeetingCount,
+      ...(!isGeneralChat && chatTurn.retrieved.scopeMeetingCount ? { scopeMeetingCount: chatTurn.retrieved.scopeMeetingCount } : {}),
       evidenceCount: finalEvidenceCount,
       ...(qaResult.leftOutLines ? { leftOutLines: qaResult.leftOutLines } : {}),
       ...(ignorePeriod ? { ignorePeriod } : {}),

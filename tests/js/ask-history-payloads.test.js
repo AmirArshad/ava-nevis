@@ -512,3 +512,13 @@ test('an error event is redacted, and an error without a message still says some
     assert.equal(h.progress().at(-1).message, shown);
   }
 });
+
+test('the saved answer keeps how many recordings the scope held, with and without a match', async (t) => {
+  for (const evidence of [[EVIDENCE], []]) {
+    const h = createChatHarness(t, { retrieval: { evidence, searchedMeetingCount: 2, scopeMeetingCount: 7 } });
+    await h.ask({ question: 'What was said in the Orion sync?' });
+    const [thread] = await h.store.listThreads();
+    const [, answer] = (await h.store.getThread(thread.id)).messages;
+    assert.deepEqual([answer.searchedMeetingCount, answer.scopeMeetingCount], [2, 7]);
+  }
+});

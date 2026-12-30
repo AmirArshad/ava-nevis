@@ -189,6 +189,8 @@ function sanitizeMessage(raw) {
     entry.searchedMeetingCount = Number.isFinite(Number(raw.searchedMeetingCount))
       ? Math.max(0, Math.floor(Number(raw.searchedMeetingCount)))
       : 0;
+    // Only an answer saved with the size of its scope has it.
+    if (Number(raw.scopeMeetingCount) > 0) entry.scopeMeetingCount = Math.floor(Number(raw.scopeMeetingCount));
     entry.evidenceCount = Number.isFinite(Number(raw.evidenceCount))
       ? Math.max(0, Math.floor(Number(raw.evidenceCount)))
       : 0;
@@ -501,6 +503,7 @@ function createChatThreadStore(deps) {
       answerMarkdown,
       citations = [],
       searchedMeetingCount = 0,
+      scopeMeetingCount = 0,
       evidenceCount = 0,
       failureReason = null,
       detectedDateFilter = null,
@@ -548,6 +551,7 @@ function createChatThreadStore(deps) {
         status,
         citations,
         searchedMeetingCount,
+        scopeMeetingCount,
         evidenceCount,
         failureReason,
         detectedDateFilter,
