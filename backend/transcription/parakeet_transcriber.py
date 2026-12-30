@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import math
 import os
 import re
@@ -27,10 +28,13 @@ from .captions import (
     write_captions_sidecar_atomic,
     write_text_atomic,
 )
+from .evened_engines import EVENED_OUT
 from .formatting import build_transcript_markdown, read_recorded_at
 from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, assemble,
                                 build_caption_words, join_shared, join_windows, windows)
 
+
+_LOGGER = logging.getLogger(__name__)
 
 _CPU_ADAPTER_IDS = frozenset({
     'parakeet-onnx-win-cpu-v1',
@@ -121,6 +125,12 @@ def _probe_wav_info(audio_path: str) -> dict | None:
     }
 
 
+def _window_samples(start: float, end: float, total: int) -> tuple[int, int]:
+    """The first sample of a window and the one after its last, inside `total` samples."""
+    first = max(0, int(round(start * SAMPLE_RATE)))
+    return first, min(first + max(0, int(round((end - start) * SAMPLE_RATE))), max(first, total))
+
+
 class _CachedPcmWavSource:
     """Seekable 16 kHz mono PCM S16LE WAV reader with optional owned temp dir."""
 
@@ -137,21 +147,20 @@ class _CachedPcmWavSource:
         length = end - start
         if length > 18.701 or length <= 0:
             raise InvalidParakeetOutput('Audio window exceeds the bounded input.')
-        if self._handle is None:
-            self._handle = wave.open(self.wav_path, 'rb')
-        start_frame = max(0, int(round(start * SAMPLE_RATE)))
-        target_frames = max(0, int(round(length * SAMPLE_RATE)))
-        available = max(0, self.nframes - start_frame)
-        frame_count = min(target_frames, available)
-        if frame_count <= 0:
-            return b''
-        self._handle.setpos(start_frame)
-        pcm = self._handle.readframes(frame_count)
-        expected_bytes = frame_count * 2
-        if len(pcm) != expected_bytes:
-            raise InvalidParakeetOutput('Decoded WAV window is truncated or malformed.')
+        pcm = self.read_samples(*_window_samples(start, end, self.nframes))
         if len(pcm) > math.ceil(length * SAMPLE_RATE + 2) * 2:
             raise InvalidParakeetOutput('Decoded window exceeds its sample bound.')
+        return pcm
+
+    def read_samples(self, first: int, last: int) -> bytes:
+        if last <= first:
+            return b''
+        if self._handle is None:
+            self._handle = wave.open(self.wav_path, 'rb')
+        self._handle.setpos(first)
+        pcm = self._handle.readframes(last - first)
+        if len(pcm) != (last - first) * 2:
+            raise InvalidParakeetOutput('Decoded WAV window is truncated or malformed.')
         return pcm
 
     def close(self) -> None:
@@ -394,7 +403,7 @@ class ParakeetTranscriber(BaseTranscriber):
             [
                 self.ffmpeg, '-nostdin', '-v', 'error',
                 '-ss', f'{start:.6f}',
-                '-i', audio_path,
+                '-i', audio_path, *KEEP_TIMES,
                 '-t', f'{length:.6f}',
                 '-ac', '1', '-ar', str(SAMPLE_RATE),
                 '-f', 's16le', '-acodec', 'pcm_s16le', '-',
@@ -414,9 +423,46 @@ class ParakeetTranscriber(BaseTranscriber):
         if length > 18.701 or length <= 0:
             raise InvalidParakeetOutput('Audio window exceeds the bounded input.')
         source = self._ensure_pcm_source(audio_path, duration=self._active_duration)
+        if self._raises_quiet_speech():
+            try:
+                return self._decode_evened(source, audio_path, start, end)
+            except Exception as error:      # a transcript of the sound as it was recorded is better than none
+                _LOGGER.warning('Quiet speech is not raised in this window: %s', type(error).__name__)
         if source is None:
             return self._decode_window_ffmpeg(audio_path, start, end)
         return source.read_window(start, end)
+
+    def _raises_quiet_speech(self) -> bool:
+        # The old v2 model was not measured.
+        return self.model_id != _LEGACY_MODEL_ID and any(
+            EVENED_OUT[f'parakeet-{kind}'] for kind in ('cpu', 'cuda', 'mlx') if f'-{kind}-' in self.adapter_id)
+
+    def _decode_evened(self, source: _CachedPcmWavSource | None, audio_path: str, start: float, end: float) -> bytes:
+        """The window with quiet speech raised, in memory only.
+
+        The engine, its voice detection, the second reading of silent speech and `loud_parts` all hear this sound, so
+        speech that is found quiet is also read raised. The borders of the windows do not depend on the sound.
+        """
+        # Not at the top: the runtime of the graphics card brings its own numpy.
+        import numpy as np
+
+        from .evened_sound import AROUND_SAMPLES, FRAME, evened
+        if source is not None:
+            total = source.nframes
+            read = source.read_samples
+            offset = 0
+        else:
+            offset = max(0, int(start * SAMPLE_RATE) - AROUND_SAMPLES) // FRAME * FRAME
+            piece = self._decode_window_ffmpeg(
+                audio_path, offset / SAMPLE_RATE, end + AROUND_SAMPLES / SAMPLE_RATE)
+            total = len(piece) // 2
+
+            def read(first: int, last: int) -> bytes:
+                return piece[first * 2:last * 2]
+        first, last = _window_samples(start - offset / SAMPLE_RATE, end - offset / SAMPLE_RATE, total)
+        if first >= last:
+            raise InvalidParakeetOutput('The sound around a window does not reach it.')
+        return evened(lambda a, b: np.frombuffer(read(a, b), dtype='<i2'), total, first, last).astype('<i2').tobytes()
 
     def transcribe_file(self, audio_path: str, output_path: str | None = None,
                         save_markdown: bool = True, guided_turns: dict | None = None,

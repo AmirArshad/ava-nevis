@@ -1,10 +1,13 @@
 import json
 import math
+import shutil
+import wave
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from backend.transcription.evened_engines import EVENED_OUT
 from backend.transcription.parakeet_mlx import MetalParakeet
 from backend.transcription.parakeet_transcriber import ParakeetTranscriber
 from backend.transcription.parakeet_segments import InvalidParakeetOutput
@@ -1243,7 +1246,8 @@ def test_m3_scaled_whole_file_timeout_and_enospc_per_window_fallback(tmp_path, m
     def fake_run(cmd, **kwargs):
         if cmd[-1] == '-':
             per_window_attempts.append((cmd, kwargs.get('timeout')))
-            return SimpleNamespace(returncode=0, stdout=b'\x02\x00' * 16000, stderr=b'')
+            seconds = float(cmd[cmd.index('-t') + 1])
+            return SimpleNamespace(returncode=0, stdout=b'\x02\x00' * round(16000 * seconds), stderr=b'')
         whole_file_attempts.append((cmd, kwargs.get('timeout')))
         raise subprocess.CalledProcessError(
             1, cmd, output=b'', stderr=b'Error writing decoded_16k_mono.wav: No space left on device'
@@ -1460,3 +1464,153 @@ def test_metal_missing_or_odd_confidence_changes_no_first_reading_and_makes_a_se
     words = adapter.transcribe_window(_loud(1, 6, 8), input_start=0.0, input_end=8.0)
     assert [word['text'] for word in words] == ['yes']
     assert len(lengths) == 3
+
+
+def _loud_and_quiet(seconds: int):
+    """A loud and a quiet voice in turn, 5 seconds each: tones of a quarter of a second with pauses between them."""
+    np = pytest.importorskip('numpy')
+    time = np.arange(seconds * 16000)
+    level = np.where(time // 80000 % 2, .01, .5) * np.where(time // 4000 % 2, .01, 1)
+    return np.round(32767 * level * np.sin(time * .2)).astype('<i2')
+
+
+def _write_wav(path, samples):
+    with wave.open(str(path), 'wb') as out:
+        out.setparams((1, 2, 16000, 0, 'NONE', ''))
+        out.writeframes(samples.tobytes())
+
+
+def _windows_heard(transcriber, audio_path):
+    """The sound of every window that the engine is given."""
+    heard = []
+
+    class Adapter:
+        device = 'cpu'
+
+        def transcribe_window(self, pcm, *, input_start, input_end):
+            heard.append((round(input_start * 16000), round(input_end * 16000), pcm))
+            return []
+
+    transcriber.adapter = Adapter()
+    transcriber.transcribe_file(str(audio_path), save_markdown=False)
+    return heard
+
+
+def _transcriber(kind='onnx-linux-cpu', **options):
+    return ParakeetTranscriber(model_dir='', adapter_id=f'parakeet-{kind}-v1', **options, ffmpeg=shutil.which('ffmpeg') or 'ffmpeg')
+
+
+@pytest.fixture
+def raised(monkeypatch):
+    """As if every engine were on, whatever the table says."""
+    for kind in ('cpu', 'cuda', 'mlx'):
+        monkeypatch.setitem(EVENED_OUT, f'parakeet-{kind}', True)
+
+
+def test_the_table_says_for_each_parakeet_whether_it_hears_quiet_speech_raised(tmp_path, monkeypatch):
+    pytest.importorskip('numpy')
+    sound = _loud_and_quiet(20)
+    path = tmp_path / 'recording.wav'
+    _write_wav(path, sound)
+    adapters = {'onnx-win-cpu': 'cpu', 'onnx-linux-cpu': 'cpu', 'onnx-win-cuda': 'cuda', 'onnx-linux-cuda': 'cuda', 'mlx-metal': 'mlx'}
+    for on in ('cpu', 'cuda', 'mlx'):
+        for kind in ('cpu', 'cuda', 'mlx'):
+            monkeypatch.setitem(EVENED_OUT, f'parakeet-{kind}', kind == on)
+        for adapter, kind in adapters.items():
+            as_recorded = all(pcm == sound[a:b].tobytes() for a, b, pcm in _windows_heard(_transcriber(adapter), path))
+            assert as_recorded == (kind != on), adapter
+            old = _transcriber(adapter, model_id='parakeet-tdt-0.6b-v2')
+            assert all(pcm == sound[a:b].tobytes() for a, b, pcm in _windows_heard(old, path))
+
+
+def test_the_engine_hears_quiet_speech_raised_and_the_recording_stays(tmp_path, raised):
+    np = pytest.importorskip('numpy')
+    from backend.transcription.evened_sound import evened
+    sound = _loud_and_quiet(40)
+    path = tmp_path / 'recording.wav'
+    _write_wav(path, sound)
+    before = path.read_bytes()
+    heard = _windows_heard(_transcriber(), path)
+    assert len(heard) == 3
+    for first, last, pcm in heard:
+        # No sample is added or left out, so the times of the words are those of the recording.
+        assert len(pcm) == (last - first) * 2
+        expected = evened(lambda a, b: sound[a:b], len(sound), first, last)
+        assert np.array_equal(np.frombuffer(pcm, '<i2'), expected)
+        assert not np.array_equal(expected, sound[first:last])
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_with_speakers_the_engine_hears_the_copy_of_the_speaker_program_raised_and_the_copy_stays(tmp_path, raised):
+    np = pytest.importorskip('numpy')
+    from backend.transcription.evened_sound import evened
+    sound = _loud_and_quiet(40)
+    recording, copy = tmp_path / 'recording.opus', tmp_path / 'prepared.wav'
+    recording.write_bytes(b'only the copy is read')
+    _write_wav(copy, sound)
+    before = copy.read_bytes()
+    heard = []
+
+    class Adapter:
+        device = 'cpu'
+
+        def transcribe_window(self, pcm, *, input_start, input_end):
+            heard.append((round(input_start * 16000), round(input_end * 16000), pcm))
+            return []
+
+    transcriber = _transcriber()
+    transcriber.adapter = Adapter()
+    # The quiet voice is a speaker of its own.
+    turns = [{'start': n * 5.0, 'end': n * 5.0 + 5, 'speaker': f'SPEAKER_0{n % 2}'} for n in range(8)]
+    transcriber.transcribe_file(str(recording), save_markdown=False, prepared_audio_path=str(copy),
+                                guided_turns={'speakerSegments': turns, 'speakerCount': 2})
+    assert len(heard) >= 8
+    for first, last, pcm in heard:
+        assert len(pcm) == (last - first) * 2
+        assert np.array_equal(np.frombuffer(pcm, '<i2'), evened(lambda a, b: sound[a:b], len(sound), first, last))
+    quiet = [pcm for first, last, pcm in heard if (first + last) // 2 // 80000 % 2]
+    assert quiet and all(np.abs(np.frombuffer(pcm, '<i2')[32000:48000].astype(int)).max() > .1 * 32768 for pcm in quiet)
+    assert copy.read_bytes() == before
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['prepared.wav', 'recording.opus']
+
+
+def test_sound_that_cannot_be_evened_out_is_heard_as_recorded(tmp_path, monkeypatch, caplog, raised):
+    pytest.importorskip('numpy')
+    from backend.transcription import evened_sound
+    sound = _loud_and_quiet(20)
+    path = tmp_path / 'recording.wav'
+    _write_wav(path, sound)
+    monkeypatch.setattr(evened_sound, 'evened', lambda *_: 1 / 0)
+    for first, last, pcm in _windows_heard(_transcriber(), path):
+        assert pcm == sound[first:last].tobytes()
+    assert 'Quiet speech is not raised' in caplog.text
+
+
+@pytest.mark.skipif(not shutil.which('ffmpeg'), reason='needs FFmpeg')
+def test_a_recording_that_is_decoded_window_by_window_is_evened_out_alike(tmp_path, monkeypatch, raised):
+    path = tmp_path / 'recording.wav'
+    _write_wav(path, _loud_and_quiet(40))
+    from_file = _windows_heard(_transcriber(), path)
+    transcriber = _transcriber()
+    monkeypatch.setattr(transcriber, '_ensure_pcm_source', lambda *_args, **_kwargs: None)
+    assert _windows_heard(transcriber, path) == from_file
+
+
+def test_the_second_reading_and_the_loud_parts_are_of_the_evened_sound():
+    # Quiet speech of which the engine wrote nothing: both adapters find it in the raised sound and read that.
+    pytest.importorskip('numpy')
+    from backend.transcription.evened_sound import evened
+    from backend.transcription.parakeet_segments import loud_parts, read_silent_speech_again
+    sound = _loud_and_quiet(15)
+    audio = evened(lambda a, b: sound[a:b], len(sound), 0, len(sound)).astype('float32') / 32768
+    parts = loud_parts(audio)
+    assert any(start <= 6 and end >= 9 for start, end in parts)
+    loudest = []
+
+    def read(piece, *_):
+        loudest.append(float(abs(piece).max()))
+        return []
+
+    read_silent_speech_again(read, audio, [], [(5.0, 9.5)], 0.0)
+    assert loudest and min(loudest) > .1

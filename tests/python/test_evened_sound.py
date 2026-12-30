@@ -6,8 +6,8 @@ import wave
 import numpy as np
 import pytest
 
-from transcription import evened_sound
-from transcription.evened_sound import AROUND_SAMPLES, FRAME, MOST, RATE, TARGET, even_out_wav, evened
+from backend.transcription import evened_sound
+from backend.transcription.evened_sound import AROUND_SAMPLES, FRAME, MOST, RATE, TARGET, even_out_wav, evened
 
 
 def tone(seconds, level):
@@ -154,7 +154,7 @@ def test_a_failure_or_a_cancel_leaves_the_file_as_it_was_and_nothing_beside_it(t
 
 
 def test_it_needs_numpy_only():
-    code = 'import sys, transcription.evened_sound; print("onnxruntime" in sys.modules)'
+    code = 'import sys, backend.transcription.evened_sound; print("onnxruntime" in sys.modules)'
     done = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, check=True,
-                          cwd=evened_sound.__file__.rsplit('transcription', 1)[0])
+                          cwd=evened_sound.__file__.rsplit('backend', 1)[0])
     assert done.stdout.strip() == 'False'
