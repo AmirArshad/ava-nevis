@@ -54,4 +54,9 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
   await t.test('a language picked on Record stays when a download ends', () => {
     assert.deepEqual(result.pickOnRecord, ['fa', TINY]);
   });
+
+  await t.test('a start language chosen while the update runs stays', () => {
+    const { settings } = result.startChosenMeanwhile;
+    assert.deepEqual([settings.transcriptionLanguage, settings.languageModels, settings.keptAuto], ['fa', {}, undefined]);
+  });
 });

@@ -46,11 +46,12 @@ test('the row that ends Auto-detect says so', () => {
   assert.equal(auto.keptAuto, 'qwen3-asr');
   assert.equal(plan(auto).rows[0].startNote, 'Auto-detect ends. New recordings start in Persian.');
   assert.equal(plan(auto, {}, { unticked: new Set(['better:tinyasr-fa']) }).rows[0].startNote, '');
-  // German and English go to Parakeet v3 together, and Auto-detect goes on with it.
+  // German and English go to Parakeet v3 together, which could detect the language. German was chosen, so it stays.
   const german = fromOld({ activeEngine: 'qwen3-asr', qwen3Asr: { modelId: BIG }, recordingLanguages: ['de', 'en'], transcriptionLanguage: 'de' });
   const [row] = plan(german).rows;
   assert.deepEqual([row.modelId, row.languages], [PARAKEET, ['en', 'de']]);
-  assert.equal(row.startNote, 'New recordings start with Auto-detect instead of German.');
+  assert.equal(row.startNote, '');
+  assert.equal(updates.changeToBetter(german, row, direct, []).transcriptionLanguage, 'de');
 });
 
 test('an unticked better model keeps the old one, and is not offered again until the recommendation changes', () => {

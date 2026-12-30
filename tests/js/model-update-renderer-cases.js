@@ -69,5 +69,20 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await ended();
       return js('[getRecordLanguage(), getTranscriptionModel().modelId]');
     },
+    async startChosenMeanwhile() {
+      await start(englishAndPersian({ transcriptionLanguage: 'auto' }));
+      await opened();
+      await press('start');
+      await downloading();
+      await press('Hide');
+      await js(`(() => {
+        const select = document.querySelector('#languages-start select');
+        select.value = 'fa';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`);
+      await release();
+      await ended();
+      return look();
+    },
   };
 };

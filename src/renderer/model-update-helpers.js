@@ -46,7 +46,8 @@
 
   /**
    * The settings to save once a better model is ready, all in one write, or null when nothing is left to change. Only a
-   * language that still uses the old model changes. `removals` are the old models that go afterwards.
+   * language that still uses the old model changes. A recording goes on starting as it did, unless it started with an
+   * Auto-detect that is not allowed any more. `removals` are the old models that go afterwards.
    */
   function changeToBetter(settings, { modelId, languages, from }, context, removals = []) {
     const open = choices.listBetterModels(settings, context)
@@ -55,7 +56,10 @@
     for (const { language } of open) {
       change = { ...change, ...choices.setLanguageModel({ ...settings, ...change }, language, modelId, context) };
     }
-    return change && { ...change, modelUpdateRemovals: [...new Set([...readRemovals(settings), ...removals.filter((id) => from.includes(id))])] };
+    if (!change) return null;
+    const start = choices.resolveLanguageChoice(settings, settings.transcriptionLanguage, context);
+    change.transcriptionLanguage = choices.resolveLanguageChoice({ ...settings, ...change }, start, context);
+    return { ...change, modelUpdateRemovals: [...new Set([...readRemovals(settings), ...removals.filter((id) => from.includes(id))])] };
   }
 
   /**
@@ -78,15 +82,10 @@
   /** Whether no chosen language and no Auto-detect needs the model. */
   const canRemoveOld = (settings, context, modelId) => !isUsed(settings, context, modelId);
 
-  /** What changes for the start of a recording, or ''. */
+  /** What changes for the start of a recording, or ''. Only an Auto-detect can end: a fixed language stays. */
   function describeStartNote(before, after, context) {
     const start = (settings) => choices.resolveTranscriptionModel(settings, settings.transcriptionLanguage, context).language;
-    const [from, to] = [start(before), start(after)];
-    if (from === to) return '';
-    if (from === 'auto') return `Auto-detect ends. ${pageHelpers.describeStart(after, context)}`;
-    return to === 'auto'
-      ? `New recordings start with Auto-detect instead of ${getLanguageName(from)}.`
-      : `New recordings start in ${getLanguageName(to)} instead of ${getLanguageName(from)}.`;
+    return start(before) === start(after) ? '' : `Auto-detect ends. ${pageHelpers.describeStart(after, context)}`;
   }
 
   /** The declined better models to store, or null. An unticked Repair is offered again, so it is not stored. */
