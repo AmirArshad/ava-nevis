@@ -91,16 +91,26 @@ test('Store: Chinese goes to TinyASR where Qwen3-ASR cannot run', () => {
 
 test('the choice of a language changes in one write, together with what is then removed', () => {
   const settings = { ...oldPersian(BIG, { transcriptionLanguage: 'auto' }), modelUpdateRemovals: [SMALL] };
-  const change = updates.changeToBetter(settings, { modelId: 'tinyasr-fa', languages: ['fa'], from: [BIG] }, direct, [BIG]);
+  const change = updates.changeToBetter(settings, { modelId: 'tinyasr-fa', uses: { fa: BIG }, from: [BIG] }, direct, [BIG]);
   const after = JSON.parse(JSON.stringify({ ...settings, ...change }));
   assert.deepEqual(after.modelUpdateRemovals, [SMALL, BIG]);
   assert.deepEqual([after.languageModels, after.transcriptionLanguage, after.keptAuto], [{}, 'fa', undefined]);
   assert.equal(updates.canRemoveOld(after, direct, BIG), true);
   assert.equal(updates.canRemoveOld(settings, direct, BIG), false);
-  assert.equal(updates.changeToBetter(after, { modelId: 'tinyasr-fa', languages: ['fa'], from: [BIG] }, direct, []), null, 'it was changed meanwhile');
+  assert.equal(updates.changeToBetter(after, { modelId: 'tinyasr-fa', uses: { fa: BIG }, from: [BIG] }, direct, []), null, 'it was changed meanwhile');
   // The person chose another model for Persian while the download ran.
   const moved = { ...settings, languageModels: { fa: SMALL } };
-  assert.equal(updates.changeToBetter(moved, { modelId: 'tinyasr-fa', languages: ['fa'], from: [BIG] }, direct, [BIG]), null);
+  assert.equal(updates.changeToBetter(moved, { modelId: 'tinyasr-fa', uses: { fa: BIG }, from: [BIG] }, direct, [BIG]), null);
+});
+
+test('a language that a person moved during the update stays, also to a model that another language of the row had', () => {
+  const settings = { recordingLanguages: ['en', 'de'], usualLanguage: 'en', transcriptionLanguage: 'en', languageModels: { en: SMALL, de: BIG } };
+  const [row] = plan(settings, { [SMALL]: 'installed', [BIG]: 'installed' }).rows;
+  assert.deepEqual([row.languages, row.from], [['en', 'de'], [SMALL, BIG]]);
+  const moved = { ...settings, languageModels: { en: BIG, de: BIG } };
+  const change = updates.changeToBetter(moved, row, direct, [SMALL, BIG]);
+  assert.deepEqual(change.languageModels, { en: BIG });
+  assert.equal(updates.canRemoveOld({ ...moved, ...change }, direct, BIG), false);
 });
 
 test('a removal that was cut off is listed again, as long as nothing uses the model', () => {

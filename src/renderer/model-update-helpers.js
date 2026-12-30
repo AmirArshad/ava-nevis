@@ -30,14 +30,18 @@
     return { lastAppVersion: version, modelUpdateReview: 'waiting' };
   }
 
-  /** The better models, each once with its languages: `[{ modelId, languages, from }]`. A declined one is left out. */
+  /**
+   * The better models, each once with its languages: `[{ modelId, languages, uses, from }]`. `uses` is the model that each
+   * language has now, `from` those models once each. A declined better model is left out.
+   */
   function listBetter(settings, context) {
     const declined = readObject(settings?.declinedLanguageModels);
     const found = new Map();
     for (const { language, used, recommended } of choices.listBetterModels(settings, context)) {
       if (declined[language] === recommended.modelId) continue;
-      const entry = found.get(recommended.modelId) || { modelId: recommended.modelId, languages: [], from: [] };
+      const entry = found.get(recommended.modelId) || { modelId: recommended.modelId, languages: [], uses: {}, from: [] };
       entry.languages.push(language);
+      entry.uses[language] = used.modelId;
       if (!entry.from.includes(used.modelId)) entry.from.push(used.modelId);
       found.set(recommended.modelId, entry);
     }
@@ -46,12 +50,12 @@
 
   /**
    * The settings to save once a better model is ready, all in one write, or null when nothing is left to change. Only a
-   * language that still uses the old model changes. A recording goes on starting as it did, unless it started with an
+   * language that still uses the model it had when the row was made changes. A recording goes on starting as it did, unless it started with an
    * Auto-detect that is not allowed any more. `removals` are the old models that go afterwards.
    */
-  function changeToBetter(settings, { modelId, languages, from }, context, removals = []) {
+  function changeToBetter(settings, { modelId, uses, from }, context, removals = []) {
     const open = choices.listBetterModels(settings, context)
-      .filter((item) => languages.includes(item.language) && item.recommended.modelId === modelId && from.includes(item.used.modelId));
+      .filter((item) => item.recommended.modelId === modelId && uses[item.language] === item.used.modelId);
     let change = null;
     for (const { language } of open) {
       change = { ...change, ...choices.setLanguageModel({ ...settings, ...change }, language, modelId, context) };
