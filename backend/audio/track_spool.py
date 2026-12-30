@@ -186,6 +186,10 @@ class TrackSpool:
             dtype=self._dtype,
         )
 
+    def has_room(self, more_bytes: int) -> bool:
+        """Whether this much more fits now. Nobody has to wait for a track that takes no more audio."""
+        return self._closed or self._failed or self._queued_bytes + more_bytes <= self._queue_limit_bytes
+
     @property
     def written_frames(self) -> int:
         return self._written_frames

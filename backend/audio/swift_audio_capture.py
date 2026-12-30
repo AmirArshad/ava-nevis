@@ -37,6 +37,10 @@ SWIFT_HELPER_READY_TIMEOUT_SECONDS = 15.0
 # delivery to cut Python wakeups, lock traffic, and TrackSpool queue churn.
 SWIFT_PIPE_BATCH_FRAMES_AT_48K = 4096
 SWIFT_PIPE_BATCH_MAX_WAIT_SECONDS = 0.06
+# The most sound that the helper keeps for a busy reader (`PcmWriter.swift`). It can come at once.
+HELPER_SOUND_BYTES = 4 * 1024 * 1024
+# How long a piece of silence waits for a busy sink. After that the sink decides.
+SINK_ROOM_WAIT_SECONDS = 5.0
 
 
 def _float32_peak(audio_data: np.ndarray) -> float:
@@ -183,6 +187,8 @@ class SwiftAudioCapture:
         self.audio_filter = audio_filter
         # While this is true, missing audio is no fault yet and the filter drops what arrives.
         self.is_held: Callable[[], bool] = lambda: False
+        # The silence of a long pause comes all at once, faster than a disk may take it.
+        self.sink_has_room: Callable[[], bool] = lambda: True
 
         self.process: Optional[subprocess.Popen] = None
         self._process_lock = threading.Lock()
@@ -651,6 +657,7 @@ class SwiftAudioCapture:
                     break
 
                 read_time = time.monotonic()
+                self._let_silence_wait_for_sink(new_data)
                 if pending_first_time is None:
                     pending_first_time = read_time
 
@@ -754,6 +761,17 @@ class SwiftAudioCapture:
                 self.last_error = msg
                 self.error_event.set()
                 self._notify_status_wakeup()
+
+    def _let_silence_wait_for_sink(self, new_data: bytes) -> None:
+        """Hold the reader up while the disk is behind. The helper keeps silence as a mere length meanwhile.
+
+        Only silence waits: sound that waited could be read after an unmute, although it was played before.
+        """
+        if new_data.strip(b"\0"):
+            return
+        deadline = time.monotonic() + SINK_ROOM_WAIT_SECONDS
+        while not self.sink_has_room() and self._recording_event.is_set() and time.monotonic() < deadline:
+            time.sleep(0.005)
 
     def _process_status_line(self, line: str) -> None:
         """Handle one stderr status line from the Swift helper.

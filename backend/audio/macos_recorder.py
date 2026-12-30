@@ -431,6 +431,7 @@ class MacOSAudioRecorder(SourceLoss, MacOSCaptureState, MacOSCaptureSpools):
             # transitions never retroactively affect buffered frames.
             self.desktop_capture.audio_filter = self._gate_desktop_chunk
             self.desktop_capture.is_held = lambda: self._hold.held
+            self.desktop_capture.sink_has_room = self._desktop_spool_has_room
             self.desktop_capture.audio_sink = self._write_gated_desktop_chunk
 
         if self.include_mic:

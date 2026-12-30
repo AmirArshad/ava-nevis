@@ -13,6 +13,7 @@ from .capture_manifest import CaptureManifestCoordinator, discard_capture_sessio
 from .capture_mode import DESKTOP_ONLY_NO_AUDIO_MESSAGE
 from .constants import MIC_BOOST_LINEAR
 from .macos_pcm import _compute_subsampled_peak, _float32_to_pcm_bytes
+from .swift_audio_capture import HELPER_SOUND_BYTES
 from .track_spool import TrackSpool
 
 # More than a late chunk of a stream without a pause.
@@ -87,6 +88,12 @@ class MacOSCaptureSpools:
                 with level_lock:
                     self.desktop_level = 0.0 if desktop_gate.is_muted() else level
         return accepted
+
+    def _desktop_spool_has_room(self) -> bool:
+        """Whether silence can go on to the disk now, with room for all the sound that may be right behind it."""
+        spool = self._desktop_spool
+        one_second = self.sample_rate * self.channels * 4
+        return spool is None or spool.has_room(HELPER_SOUND_BYTES + one_second)
 
     def _open_capture_spools(self, *, mic_channels: Optional[int] = None) -> None:
         started_ns = time.time_ns()
