@@ -96,7 +96,7 @@ test('the real notes of v0.5.5 show the beginning of What\'s New, cut after a wh
     assert.ok(summary.length < 4100);
     const lines = summary.split('\n');
     assert.deepEqual(lines.slice(-2), ['', 'The rest is on GitHub.']);
-    assert.ok(file.split('\n').includes(lines.at(-3)), 'the last point is whole');
+    assert.ok(file.split(/\r?\n/).includes(lines.at(-3)), 'the last point is whole');
     assert.equal(changes, null);
   }
 });

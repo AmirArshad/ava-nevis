@@ -52,6 +52,9 @@ async function runJourney(name, journey) {
   win.webContents.debugger.attach('1.3');
   // Without it a hidden window reports no focus and no blur, and leaving a field is what saves it.
   await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+  // Windows makes no window wider than its screen, and the screen of a test computer can be 1,024 pixels.
+  const [width, height] = journey.size || [];
+  if (width > 1280) await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   const seen = await win.webContents.executeJavaScript(`
     ${tools.map((tool) => tool.toString()).join('\n')}
     startPage().then(${journey.toString()}).catch((error) => ({ error: error.stack }))
