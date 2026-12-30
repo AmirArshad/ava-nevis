@@ -132,7 +132,7 @@ def qwen_run(tmp_path, monkeypatch):
     decodes, parts = [], []
 
     def ffmpeg(cmd, **_options):
-        if "-af" not in cmd:
+        if not any("silencedetect" in str(part) for part in cmd):
             decodes.append(cmd)
             _write_wav(cmd[-1], _cut(source, cmd))
         return SimpleNamespace(returncode=0, stdout="", stderr="")
@@ -178,8 +178,9 @@ def test_qwen_reads_each_chunk_and_keeps_every_word_once(qwen_run):
         {"start": 50.0, "end": 51.5, "text": "last words"},
     ]
     second = decodes[1]
-    assert second[second.index("-ss") + 1] == "27.500000" and second.index("-ss") < second.index("-i")
-    assert second[second.index("-t") + 1] == "24.500000"
+    # 5.5 seconds more on each side are read to raise quiet speech, and the model does not get them.
+    assert second[second.index("-ss") + 1] == "22.000000" and second.index("-ss") < second.index("-i")
+    assert second[second.index("-t") + 1] == "35.500000"
 
 
 def test_qwen_words_do_not_end_after_their_chunk(qwen_run):
