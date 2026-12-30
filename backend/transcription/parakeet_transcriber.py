@@ -16,7 +16,7 @@ import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 
-from common.audio_decode import KEEP_TIMES
+from common.audio_decode import KEEP_TIMES, says_disk_full
 from common.text_language import detect_text_language
 from common.wav_extent import verify_riff_wav_data_extent
 
@@ -211,18 +211,7 @@ def _is_disk_space_ffmpeg_error(exc: Exception) -> bool:
             err_text = raw_err.decode('utf-8', errors='replace')
         else:
             err_text = str(raw_err or '')
-        lower = err_text.lower()
-        return any(
-            marker in lower
-            for marker in (
-                'no space left on device',
-                'enospc',
-                'disk full',
-                'not enough space',
-                'there is not enough space on the disk',
-                'quota exceeded',
-            )
-        )
+        return says_disk_full(err_text)
     return False
 
 

@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 from diarization.audio_prep import prepare_diarization_audio
-from transcription import evened_sound
 from transcription.evened_sound import evened
 from transcription.parakeet_transcriber import ParakeetTranscriber
+from transcription import evened_sound, qwen3_asr_chunking as chunking
 from transcription.qwen3_asr_chunking import decode_heard_chunk
 from transcription.tinyasr_transcriber import prepare_sound
 
@@ -137,3 +137,97 @@ def test_a_part_of_a_whole_file_gives_the_same_samples_as_ever(tmp_path, name, s
     end = min(len(wide), offset + round(seconds * RATE)) if seconds else len(wide)
     raised = evened(lambda low, high: wide[low:high], len(wide), offset, end)
     assert np.array_equal(_qwen(source, tmp_path, start=start, seconds=seconds, raising="on"), raised)
+
+
+MINUTES = 3 * 60
+
+
+def _rising(path: Path, *codec) -> Path:
+    """A tone that rises by 8 Hz a second, so each second of sound says where it belongs."""
+    _ffmpeg("-f", "lavfi", "-i", f"aevalsrc=0.5*sin(2*PI*(200*t+4*t*t)):s=48000:d={MINUTES}", *codec, str(path))
+    return path
+
+
+def _places(samples, start: float = 0) -> dict[int, int]:
+    """For each second of the recording that has sound here, the second that its tone belongs to."""
+    np = pytest.importorskip("numpy")
+    found = {}
+    for second in range(len(samples) // RATE):
+        part = np.array(samples[second * RATE:(second + 1) * RATE], float)
+        if np.abs(part).mean() > 4000:
+            pitch = int(np.abs(np.fft.rfft(part * np.hanning(RATE))).argmax())
+            found[round(start) + second] = round((pitch - 200) / 8 - 0.5 - (start - round(start)))
+    return found
+
+
+def _hear_all(source: Path, folder: Path) -> tuple[float, dict[int, int]]:
+    """The length that Qwen3-ASR plans with, and what it hears in all its parts together."""
+    found = {}
+    with chunking.plan_audio_chunks(source, ffmpeg_path=FFMPEG, temp_root=folder / "parts") as plan:
+        for chunk in chunking.iter_audio_chunks(plan):
+            found.update(_places(_read(chunk.path), chunk.start_sec))
+        return plan.duration_sec, found
+
+
+def _hear_whole(source: Path, folder: Path) -> tuple[float, dict[int, int]]:
+    """The same of the whole file, decoded in one go."""
+    samples = _read(chunking.decode_wav_chunk(source, folder / "whole.wav", ffmpeg_path=FFMPEG))
+    return len(samples) / RATE, _places(samples)
+
+
+def test_a_hole_as_long_as_a_part_does_not_end_the_job(tmp_path):
+    source = _rising(tmp_path / "talk.m4a")
+    _damage(source, 0.3, 0.6)
+    with pytest.raises(chunking.Qwen3AsrChunkingError):
+        chunking._decode_wav(tmp_path / "x.wav", FFMPEG, ["-ss", "84", "-i", str(source)], 20, 60, None)
+    _, whole = _hear_whole(source, tmp_path)
+    length, heard = _hear_all(source, tmp_path)
+    assert length == pytest.approx(MINUTES, abs=0.1)
+    assert all(abs(second - place) <= 1 for second, place in heard.items()), heard
+    # The seconds at the edge of a hole or a part can differ.
+    assert len(set(whole) ^ set(heard)) <= 6
+    assert {10, 50, 110, 125, 170} <= set(heard) and not set(range(56, 106)) & set(heard)
+
+
+@pytest.mark.parametrize(("report", "reads"), [("Invalid data found when processing input", 2), ("Error writing trailer: No space left on device", 1)])
+def test_only_sound_that_cannot_be_read_is_worth_a_second_read(tmp_path, monkeypatch, report, reads):
+    commands = []
+
+    def fail(command, **_):
+        commands.append(command)
+        return subprocess.CompletedProcess(command, 69, "", report)
+
+    monkeypatch.setattr(chunking, "run_program", fail)
+    with pytest.raises(chunking.Qwen3AsrChunkingError, match=report):
+        chunking.decode_wav_chunk("talk.m4a", tmp_path / "x.wav", ffmpeg_path="ffmpeg", start_sec=84, duration_sec=20)
+    assert [command.index("-ss") < command.index("-i") for command in commands] == [True, False][:reads]
+
+
+class _Cancelled(RuntimeError):
+    pass
+
+
+@pytest.mark.parametrize("error", [_Cancelled(), subprocess.TimeoutExpired("ffmpeg", 1), OSError("not started")])
+def test_a_cancel_a_timeout_and_a_program_that_does_not_start_end_it_at_once(tmp_path, monkeypatch, error):
+    calls = []
+
+    def stop(*_, **__):
+        calls.append(1)
+        raise error
+
+    monkeypatch.setattr(chunking, "run_program", stop)
+    with pytest.raises(_Cancelled if isinstance(error, _Cancelled) else chunking.Qwen3AsrChunkingError):
+        chunking.decode_wav_chunk("talk.m4a", tmp_path / "x.wav", ffmpeg_path="ffmpeg", start_sec=84, duration_sec=20)
+    assert len(calls) == 1
+
+
+@pytest.mark.skipif(not Path("/dev/full").exists(), reason="needs a device that is always full")
+def test_the_real_ffmpeg_says_when_the_disk_is_full(tmp_path, monkeypatch):
+    source = _rising(tmp_path / "talk.m4a")
+    (tmp_path / "full.wav").symlink_to("/dev/full")
+    reads = []
+    run = chunking.run_program
+    monkeypatch.setattr(chunking, "run_program", lambda command, **more: reads.append(1) or run(command, **more))
+    with pytest.raises(chunking.Qwen3AsrChunkingError, match="No space left"):
+        chunking.decode_wav_chunk(source, tmp_path / "full.wav", ffmpeg_path=FFMPEG, start_sec=84, duration_sec=20)
+    assert len(reads) == 1

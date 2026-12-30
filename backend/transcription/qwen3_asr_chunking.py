@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, Iterator, List, Optional, Sequence, Tuple, Union
 
-from common.audio_decode import KEEP_TIMES
+from common.audio_decode import KEEP_TIMES, says_disk_full
 from common.wav_extent import verify_riff_wav_data_extent
 
 
@@ -46,6 +46,10 @@ CANCEL_POLL_SEC = 0.2
 
 class Qwen3AsrChunkingError(RuntimeError):
     """Raised when audio probing, path jailing, or FFmpeg chunking fails."""
+
+
+class _SoundNotReadError(Qwen3AsrChunkingError):
+    """FFmpeg ran to its end and could not read the sound. A full disk, a timeout and a program that did not start are not this."""
 
 
 @dataclass(frozen=True)
@@ -415,15 +419,21 @@ def decode_wav_chunk(
 ) -> Path:
     """Decode an audio file (or time slice) into a 16 kHz mono 16-bit PCM WAV file.
 
-    A piece that cannot be read becomes silence, so what follows keeps its time.
+    A piece that cannot be read becomes silence where the file says when the sound behind it comes, so that keeps its
+    time. A missing end stays missing: the chunk is then shorter, or has no sound at all.
     """
     target = Path(output_wav)
     seek = ["-ss", f"{start_sec:.6f}"] if start_sec is not None and start_sec > 0 else []
-    _decode_wav(target, ffmpeg_path, [*seek, "-i", str(audio_path)], duration_sec, timeout, cancel_check)
-    # In a damaged FLAC file the jump to the start can fail. FFmpeg then says that all went well and gives no sound, so
-    # everything before the start is read too.
-    if seek and probe_wav_duration(target) == 0:
-        _decode_wav(target, ffmpeg_path, ["-i", str(audio_path), *seek], duration_sec, timeout, cancel_check)
+    try:
+        _decode_wav(target, ffmpeg_path, [*seek, "-i", str(audio_path)], duration_sec, timeout, cancel_check)
+        if not seek or probe_wav_duration(target) != 0:
+            return target
+    except _SoundNotReadError:
+        if not seek:
+            raise
+    # In a damaged file the jump to the start can fail, or end where nothing can be read. FFmpeg then reports an error,
+    # or in a FLAC file that all went well without any sound. So everything before the start is read too.
+    _decode_wav(target, ffmpeg_path, ["-i", str(audio_path), *seek], duration_sec, timeout, cancel_check)
     return target
 
 
@@ -455,7 +465,8 @@ def _decode_wav(
 
     if proc.returncode != 0:
         detail = (proc.stderr or "").strip()
-        raise Qwen3AsrChunkingError(
+        kind = Qwen3AsrChunkingError if says_disk_full(detail) else _SoundNotReadError
+        raise kind(
             f"FFmpeg failed decoding chunk {target.name} (exit {proc.returncode}): {detail}"
         )
     if not target.is_file() or target.stat().st_size < 44:
