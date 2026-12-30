@@ -16,6 +16,7 @@ For cross-process invariants (recorder stdout JSON, compute queue, AI add-ons, p
 - `backend/audio/linux_recorder.py` — Linux microphone plus Pulse/PipeWire monitor recording.
 - `backend/transcription/parakeet_transcriber.py` — Parakeet v3 using ONNX CPU or CUDA on Windows and Linux and MLX/Metal on Apple Silicon.
 - `backend/transcription/qwen3_asr_bootstrap.py` — optional Qwen3-ASR transcription and runtime validation through the CrispASR command line.
+- `backend/transcription/tinyasr_transcriber.py` — optional TinyASR transcription and model check through the bundled `tinyasr-cli`.
 - `backend/diarization/guided_transcription.py` — diarization-first speaker-guided transcription.
 - `backend/diarization/diarization_pipeline.py` — Speakrs orchestration and speaker merge.
 - `backend/diarization/speakrs_runner.py` — token-free Speakrs CLI wrapper (Windows CUDA, macOS CoreML, Linux CUDA).

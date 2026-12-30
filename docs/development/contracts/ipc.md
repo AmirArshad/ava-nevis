@@ -254,6 +254,28 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   pure functions in `src/renderer/recording-language-helpers.js` and
   `src/renderer/summary-language-helpers.js`; screens call them and never repeat them.
   Both settings stay on the page and are never sent to main.
+- **Which model takes a language (`v0.5.6`).** One table, `language-model-helpers.js`: the
+  recommended model of each language, the other models that know it, the weak languages, the
+  names. A Store build has no Qwen3-ASR: Chinese and Cantonese go to TinyASR, and Filipino is
+  not offered. A test compares it with the table of the iPhone and iPad app
+  (`tests/fixtures/phone-language-table.json`); the wanted differences are named there.
+  Python keeps copies of the Parakeet and Qwen3-ASR lists, because it cannot read the file.
+- **What a person chose** is read and changed only through `language-choice-helpers.js`; each
+  change is one write. `usualLanguage` is a code of `recordingLanguages`. `languageModels`
+  (`{ code: model id }`) has an entry only where another than the recommended model was
+  chosen. `keptAuto` (`'parakeet'` or `'qwen3-asr'`) keeps the Auto-detect of an earlier
+  version and ends with the first change of languages, usual one or model. A value that is
+  damaged or not offered in this build is ignored and stays stored.
+- **The start of a recording:** `keptAuto`; else Auto-detect when Parakeet v3 takes every
+  chosen language; else the usual language.
+- **From an earlier version:** `convertEarlierChoices` runs once, after the first fill of
+  `recordingLanguages`, as one write. The earlier engine stays for every chosen language it
+  knows, and a new recording asks for exactly what it asked for before. "Converted" means
+  that `languageModels` or `usualLanguage` exists; from then on `activeEngine` decides
+  nothing. `v0.5.5` still starts with these settings.
+- **Several models** are set up one after the other by `modelSetupRunner`
+  (`language-model-setup.js`), because main runs one set-up at a time. One failure or cancel
+  does not stop the rest. Its caller has shown the sizes before.
 - Only Prepare summary calls `get-meeting` with `{ textLanguage: true }`. It then sends
   `summaryLanguage` as a resolved code with `summaryLanguageSource` (`recording` or
   `chosen`). A model picked for one summary travels as `modelId` and does not change
@@ -262,7 +284,7 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   `summaryLibrary` and no longer reads `qualifiedLanguages`. It reads `languageHint`,
   `hintLanguages` and `modelName` of a Chat answer and ignores a hint it does not know.
 - Every language list on the page uses `LANGUAGE_ORDER` in
-  `src/renderer/transcription-engine-helpers.js`: English, then the other Parakeet v3
+  `src/renderer/language-model-helpers.js`: English, then the other Parakeet v3
   languages by the FLEURS word error rate on its model card (read `2026-12-24`), then
   the rest by English name. "Your languages" come first, in that same order. The
   summary language policy stays sorted by name; it is data, not a display order.
@@ -300,7 +322,7 @@ while pending/failed or when detection returns no language), while Parakeet v3
 always detects the spoken language itself (`detectedLanguage`, `languageSource`)
 and UI copy never implies that choosing a language steers recognition. The
 renderer never sends a Whisper retry selection. Retry sends the engine and model chosen
-in Settings when they are ready and differ from the saved request. A recording without
+for the recording's language when they are ready and differ from the saved request. A recording without
 a usable saved Parakeet or Qwen3-ASR request always sends the engine that will run, once
 it is ready. Otherwise it sends no engine and main uses the saved or kept request. When NVIDIA is chosen in Settings,
 it then sends only that `adapterId` or `device`: it says how Parakeet runs if nothing usable is saved, and main refuses
@@ -365,6 +387,17 @@ import, Retry, and resume requests accept `{ engine: 'qwen3-asr', modelId, langu
 contextTerms?, device? }` and persist `transcriptionEngine: 'qwen3-asr'`,
 `transcriptionModelId`, `transcriptionDevice`, `transcriptionComputeType`, `detectedLanguage`,
 and `languageSource`.
+
+### TinyASR options & status (`v0.5.6`)
+
+The same five channels accept `{ engine: 'tinyasr', modelId }`; `operation: 'repair'` for a
+Repair, and there is no default model. Status returns every model in `models` (`id`,
+`languages` as app codes, `displayName`, `status`, `ready`, `needsRepair`, `modelBytes`,
+`downloadBytes` with the shared files, `requiredFreeBytes`, `downloadFacts`) beside
+`supported`, `installedModels` and `needsRepair`. While any set-up runs, another one gets
+`TINYASR_SETUP_BUSY`. A recording, import or Retry sends
+`transcriptionSelection: { engine: 'tinyasr', language }`; main refuses one without a
+language, or with one that no model has.
 
 ### Speaker labels
 

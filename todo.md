@@ -863,9 +863,9 @@ Moved here by the owner on `2026-12-29`. **Started on `2026-12-30`** on the bran
 
 **Languages**
 
-- [ ] **TinyASR as a third transcription engine,** on Windows, macOS and Linux, on the processor, with speaker names. It takes the languages where it was better or equal in the test, Persian, Japanese and Korean among them, and adds 31 new ones, eight of them with a note that more mistakes are likely. Parakeet v3 keeps English and 15 others; Qwen3-ASR keeps Mandarin, Cantonese and Filipino.
+- [ ] **TinyASR as a third transcription engine,** on Windows, macOS and Linux, on the processor, with speaker names. It takes the languages where it was better or equal in the test, Persian, Japanese and Korean among them, and adds 31 new ones, eight of them with a note that more mistakes are likely. Parakeet v3 keeps English and 15 others; Qwen3-ASR keeps Mandarin, Cantonese and Filipino. Built `2026-12-30`: set-up, jobs, captions, speaker names, and the table of languages. Open: the languages page and Retranscribe, a real download in the app window, and checks on Windows, a Mac and a laptop without NVIDIA.
 - [ ] **Quiet speech:** the sound is evened out before TinyASR listens. The saved recording does not change. Tested together with invented words in near silence.
-- [ ] **The app picks the model for each language.** Settings lists the languages with the model behind each; it can be changed there. All other models are in a closed list. Removing a language offers to remove a model that nothing uses any more.
+- [ ] **The app picks the model for each language.** Settings lists the languages with the model behind each; it can be changed there. All other models are in a closed list. Removing a language offers to remove a model that nothing uses any more. The rules and the upgrade of saved settings are built (`2026-12-30`); the page is not, so Settings still shows the engine cards.
 - [ ] **Auto-detect only when Parakeet covers every chosen language.** Otherwise a recording starts on the usual language, which can be changed until transcription starts. A line above the transcript says when the text does not look like the chosen language.
 - [ ] **Retranscribe** a finished recording in another language or with another model that knows the language.
 - [ ] **First-run setup** asks for languages, then shows which models are downloaded and why.
