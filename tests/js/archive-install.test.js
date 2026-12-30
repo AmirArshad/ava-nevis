@@ -100,6 +100,7 @@ test('an archive that can be read in two ways or leaves its folder is refused be
     'two different entry counts': [contradicting, /Ambiguous archive/],
     'a parent folder': [zipBytes([good, { name: '../escape.exe', contents: 'bad' }]), /unsafe path traversal|Refusing unsafe/],
     'a parent folder further in': [zipBytes([good, { name: 'bin/../../escape.exe', contents: 'bad' }]), /unsafe path traversal|Refusing unsafe/],
+    'a link': [zipBytes([good, { name: 'bin/link.exe', contents: '../../escape.exe', mode: 0o120777 }]), /link/],
   };
   const archive = path.join(dir, 'archive.zip');
   for (const [name, [bytes, message]] of Object.entries(cases)) {
