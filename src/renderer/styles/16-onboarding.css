@@ -539,6 +539,11 @@
 .setup-details-lines:empty { display: none; }
 .setup-model-head > [hidden], .setup-addon-body > [hidden], .setup-details-body > [hidden], .setup-note[hidden] { display: none; }
 
+/* A download that failed: each reason, and the one button for all of them. */
+.setup-problems { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.setup-problems[hidden] { display: none; }
+.setup-problem-list { display: flex; flex-direction: column; gap: var(--space-2); overflow-wrap: anywhere; }
+
 /* ---- Shared ---- */
 
 .onboarding-step-panel .language-status-line { margin: 0; font-size: 13px; line-height: 1.45; }

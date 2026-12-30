@@ -508,7 +508,8 @@ test('the last step says that downloads go on, with a model or an add-on under w
     summaryProgress: { active: true, message: 'Downloading…' },
   });
   const going = 'Downloads continue in the background. Check progress in Downloads.';
-  assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'downloading', ready: false }] }).notes, [going]);
+  const loading = buildOnboardingFinishStepView({ models: [{ name: 'Parakeet v3', state: 'downloading' }, { name: 'TinyASR Persian', state: 'waiting' }] });
+  assert.deepEqual([loading.notes, loading.problems], [['Still downloading: Parakeet v3, TinyASR Persian.', going], []]);
   assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'installed', ready: true }], addonsView: running }).notes, [going]);
 });
 
@@ -526,17 +527,35 @@ test('the last step says what is recorded, and asks for a microphone only where 
 
 test('the last step names the languages and their start, and says when a model is missing', () => {
   const view = buildOnboardingFinishStepView({
-    models: [{ state: 'installed', ready: true }, { state: 'not-installed', ready: false }],
+    models: [{ state: 'installed', ready: true }, { name: 'TinyASR Persian', state: 'not-installed', ready: false }],
     languageNames: ['English', 'Persian'],
     startSentence: 'New recordings start in English.',
   });
   assert.deepEqual([view.languages, view.start], ['English, Persian', 'New recordings start in English.']);
-  assert.deepEqual(view.notes, ['You can record audio now. Download your models in Settings to transcribe.']);
+  const later = 'You can record audio now. Download your models in Settings to transcribe.';
+  assert.deepEqual(view.notes, ['Not downloaded: TinyASR Persian.', later]);
   assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'checking', ready: false }] }).notes, [], 'not read yet');
 
   const failed = buildOnboardingAddonsStepView({ diarizationProgress: { active: true, terminal: true, error: true, message: 'No connection.' } });
   assert.deepEqual(buildOnboardingFinishStepView({ addonsView: failed }).notes,
     ['Speaker Identification setup failed. Try again in Settings > AI Add-ons.']);
+});
+
+test('the last step says what waits, what needs repair and what failed, with the reason', () => {
+  const later = 'You can record audio now. Download your models in Settings to transcribe.';
+  const paused = buildOnboardingFinishStepView({
+    isPaused: true,
+    models: [{ name: 'Parakeet v3', state: 'not-installed' }, { name: 'TinyASR Persian', state: 'needs-repair' }, { name: 'TinyASR Japanese', state: 'unknown', text: 'AvaNevis could not check TinyASR.' }],
+  });
+  assert.deepEqual(paused.notes, ['Download paused: Parakeet v3.', 'Needs repair: TinyASR Persian.', 'AvaNevis could not check TinyASR.', later]);
+  assert.deepEqual(paused.problems, []);
+
+  const failed = buildOnboardingFinishStepView({
+    models: [{ name: 'Parakeet v3', state: 'failed', text: 'Download failed. Check your connection and try again.' }, { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this device.' }],
+  });
+  assert.deepEqual(failed.problems, ['Parakeet v3: Download failed. Check your connection and try again.', 'TinyASR Persian: Not enough free space on this device.']);
+  assert.deepEqual(failed.notes, [later]);
+  assert.deepEqual(buildOnboardingFinishStepView({ shortage: 'Not enough free space.' }).problems, ['Not enough free space.']);
 });
 
 test('the stepper shows the count, finished and current segments, and step names for screen readers', () => {

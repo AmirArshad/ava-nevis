@@ -357,6 +357,35 @@ function listPickedSetupAddons(view) {
   return ['diarization', 'summary'].filter((feature) => onboardingAddonPicks[feature] === true && view[feature].showSetupButton);
 }
 
+/** The box above the note for what failed, with its "Try again". It is made at the first failure. */
+function getSetupProblemsBox() {
+  const known = document.getElementById('onboarding-finish-problems');
+  if (known) return known;
+  const box = createLanguageElement('div', 'setup-problems');
+  box.id = 'onboarding-finish-problems';
+  const list = createLanguageElement('div', 'setup-problem-list');
+  list.id = 'onboarding-finish-problem-list';
+  const again = createLanguageButton('Try again', 'btn btn-small btn-secondary', 'finish:retry', () => void startSetupDownloads());
+  again.id = 'onboarding-finish-retry-btn';
+  box.append(list, again);
+  document.getElementById('onboarding-finish-note').before(box);
+  return box;
+}
+
+/** What failed on the last step. A screen reader hears each failure once. */
+function renderSetupProblems(problems) {
+  getSetupProblemsBox().hidden = problems.length === 0;
+  const list = document.getElementById('onboarding-finish-problem-list');
+  const signature = JSON.stringify(problems);
+  if (list.dataset.signature !== signature) {
+    list.dataset.signature = signature;
+    list.replaceChildren(...problems.map((text) => createLanguageElement('p', 'language-status-line is-warning', text)));
+  }
+  const news = problems.filter((text) => !setupDownloads.announced.has(text));
+  setupDownloads.announced = new Set(problems);
+  if (news.length) document.getElementById('onboarding-download-announcer').textContent = news.join(' ');
+}
+
 function renderOnboardingFinishStep(ctx) {
   if (typeof buildOnboardingFinishStepView !== 'function') return;
   const mainMic = typeof micSelect !== 'undefined' && micSelect ? micSelect : document.getElementById('mic-select');
@@ -365,7 +394,9 @@ function renderOnboardingFinishStep(ctx) {
   const context = getLanguageContext();
 
   const view = buildOnboardingFinishStepView({
-    models: window.languageChoiceHelpers.listUsedModels(settings, context).map(({ modelId }) => getModelRow(modelId)),
+    models: describeSetupDownloads().models.map(({ row }) => row),
+    isPaused: isSetupDownloadPaused(),
+    shortage: setupDownloads.shortage,
     addonsView: getOnboardingAddonsView(ctx),
     selectedMicId: String(mainMic?.value || ''),
     selectedMicName: selectedOpt ? String(selectedOpt.textContent || '').trim() : '',
@@ -380,6 +411,7 @@ function renderOnboardingFinishStep(ctx) {
   // A live region: it is written only when it says something else.
   if (note.textContent !== noteText) note.textContent = noteText;
   note.hidden = !noteText;
+  renderSetupProblems(view.problems);
   document.getElementById('onboarding-finish-languages').textContent = view.languages;
   document.getElementById('onboarding-finish-start').textContent = view.start;
   document.getElementById('onboarding-finish-audio').textContent = view.audio;
@@ -452,15 +484,19 @@ function renderOnboardingFooter(stepId, idx, buttons) {
     button.hidden = !isShown;
     if (label) button.textContent = label;
   };
-  // A running download is stopped with Pause, or left alone with "Set up later".
-  show('onboarding-wizard-back-btn', idx > 0 && !buttons?.pause);
+  show('onboarding-wizard-back-btn', idx > 0);
   show('onboarding-download-without-btn', Boolean(buttons?.without));
   show('onboarding-download-pause-btn', Boolean(buttons?.pause));
   show('onboarding-download-btn', Boolean(buttons?.download), buttons?.download);
   show('onboarding-wizard-next-btn', !isLast && (!buttons || buttons.onward));
   show('onboarding-wizard-finish-btn', isLast);
   const download = document.getElementById('onboarding-download-btn');
-  if (download) download.disabled = buttons?.download === 'Checking…';
+  if (download) {
+    download.disabled = buttons?.download === 'Checking…';
+    // While a download runs, "Continue" is the main button.
+    download.classList.toggle('btn-primary', !buttons?.pause);
+    download.classList.toggle('btn-secondary', Boolean(buttons?.pause));
+  }
   const next = document.getElementById('onboarding-wizard-next-btn');
   if (next) next.disabled = stepId === 'languages' && !setupLanguageDraft?.codes.length;
 }

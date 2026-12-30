@@ -9,6 +9,8 @@ const setupDownloads = {
   isPaused: false,
   /** The sentence about too little space, after a press that found it. */
   shortage: '',
+  /** The failures that a screen reader has heard on the last step. */
+  announced: new Set(),
   /** The disclosures a person opened, so that a redraw leaves them open. */
   open: new Set(),
   states: new Map(),
@@ -22,6 +24,7 @@ function resetSetupDownloads() {
   setupDownloads.finished.clear();
   setupDownloads.open.clear();
   setupDownloads.states.clear();
+  setupDownloads.announced.clear();
   setupDownloads.isPaused = false;
   setupDownloads.shortage = '';
 }
@@ -44,8 +47,11 @@ function describeSetupDownloads() {
     .flatMap((code) => window.languageModelHelpers.listLanguageModels(code, build).map((model) => model.modelId)))]
     .filter((modelId) => !needed.has(modelId));
   const rows = new Map([...needed, ...others, ...setupDownloads.extras].map((id) => [id, getModelRow(id)]));
+  // A download goes on when its language is taken out again, so its model stays in the list until it has ended.
+  const queued = modelSetupRunner.list().map((item) => item.modelId);
+  for (const id of queued) if (!rows.has(id)) rows.set(id, getModelRow(id));
   const models = window.onboardingDownloadsHelpers.listSetupModels({
-    used, extras: [...setupDownloads.extras].filter((id) => others.includes(id)), rows, finished: setupDownloads.finished,
+    used, extras: [...[...setupDownloads.extras].filter((id) => others.includes(id)), ...queued], rows, finished: setupDownloads.finished,
   });
   const optional = others.map((id) => rows.get(id)).filter((row) => !row.installed && !row.ready && row.state === 'not-installed');
   return { used, models, optional };
@@ -54,6 +60,12 @@ function describeSetupDownloads() {
 /** A download was started here once. After a restart that says that the rest waits. */
 function isSetupDownloadPaused() {
   return setupDownloads.isPaused || loadSettings().onboardingDownloadStarted === true;
+}
+
+/** All that was asked for is here: a model that is added later was never paused. */
+function forgetSetupDownloadStart() {
+  const isLeft = window.onboardingDownloadsHelpers.listRemaining(describeSetupDownloads().models).length > 0;
+  if (!isLeft && loadSettings().onboardingDownloadStarted === true) saveSettings({ onboardingDownloadStarted: false });
 }
 
 // ---- Where Parakeet v3 runs ----
@@ -223,7 +235,6 @@ function renderSetupDownloads(ctx) {
   }));
   const running = models.find(({ row }) => row.state === 'downloading') || null;
   const isBusy = models.some(({ row }) => helpers.RUNNING.includes(row.state));
-  if (isBusy) setupDownloads.shortage = '';
   const runsOn = describeSetupRunsOn(ctx);
   announceSetupStates(models);
 
@@ -273,9 +284,9 @@ async function startSetupDownloads() {
   if (setupDownloads.isStarting) return;
   setupDownloads.isStarting = true;
   try {
-    const wanted = window.onboardingDownloadsHelpers.listWanted(describeSetupDownloads().models)
-      .map((model) => ({ ...model, facts: getSetupModelFacts(model.row) }));
-    setupDownloads.shortage = await readSetupShortage(wanted);
+    const listed = describeSetupDownloads().models.map((model) => ({ ...model, facts: getSetupModelFacts(model.row) }));
+    const wanted = window.onboardingDownloadsHelpers.listWanted(listed);
+    setupDownloads.shortage = await readSetupShortage(window.onboardingDownloadsHelpers.listRemaining(listed));
     if (setupDownloads.shortage || !onboardingWizardOpen) return;
     setupDownloads.isPaused = false;
     // The shown choice is the one that is used, so that an NVIDIA card is never replaced by the processor in silence.
@@ -289,7 +300,10 @@ async function startSetupDownloads() {
       const operation = row.state === 'needs-repair' ? 'repair' : 'install';
       clearModelSetupFailure(row.modelId);
       void modelSetupRunner.add({ engine: row.engine, modelId: row.modelId, operation }).then(({ state }) => {
-        if (state === 'done') setupDownloads.finished.add(row.modelId);
+        if (state === 'done') {
+          setupDownloads.finished.add(row.modelId);
+          forgetSetupDownloadStart();
+        }
         renderOnboardingWizardIfOpen();
       });
     }

@@ -13,6 +13,7 @@ const MB = 1e6;
 const installed = new Set(JSON.parse(localStorage.getItem('fake-installed') || '[]'));
 const setups = [];
 const hanging = new Map();
+const hangingModels = new Map();
 const listeners = [];
 const sizes = { 'parakeet-tdt-0.6b-v3': 669 * MB, 'qwen3-asr-0.6b': 1009 * MB, 'qwen3-asr-1.7b': 2200 * MB };
 const sizeOf = (id) => sizes[id] || 38 * MB;
@@ -68,6 +69,7 @@ async function setup(request) {
   if ((scenario.hang || []).includes(id)) {
     return new Promise((resolve) => {
       hanging.set(request.engine || 'parakeet', resolve);
+      hangingModels.set(request.engine || 'parakeet', { id, request });
       // Main reports progress, with the ID that a cancel names.
       setTimeout(() => listeners.forEach((listener) => listener({
         engine: request.engine || 'parakeet', operationId: 'op-1', operation: 'install', modelId: id, phase: 'downloading',
@@ -117,8 +119,22 @@ async function setupAddon(feature) {
   return aiStatus().features[feature];
 }
 
+/** Ends a set-up that hangs: well, or as main refuses it. */
+function end(engine, code = '') {
+  const { id, request } = hangingModels.get(engine);
+  if (!code) {
+    installed.add(id);
+    localStorage.setItem('fake-installed', JSON.stringify([...installed]));
+  }
+  hanging.get(engine)(code ? { ok: false, code, message: 'Download failed: could not connect to the download server.' } : { ...engineStatus(request), ok: true, status: 'ready' });
+  hanging.delete(engine);
+  listeners.forEach((listener) => listener({ engine, operationId: 'op-1', operation: 'install', modelId: id, phase: code ? 'error' : 'completed', ...(code ? { code } : {}) }));
+  // The next set-up of this model ends by itself.
+  scenario.hang = (scenario.hang || []).filter((other) => other !== id);
+}
+
 const api = {
-  fake: { setups: () => setups, installed: () => [...installed], addonCalls: () => addonCalls },
+  fake: { setups: () => setups, installed: () => [...installed], addonCalls: () => addonCalls, end },
   getAiAddonStatus: async () => aiStatus(),
   setupDiarization: () => setupAddon('diarization'),
   setupSummaryModel: () => setupAddon('summary'),

@@ -26,6 +26,20 @@
 
   const listWanted = (models) => models.filter(({ row }) => WANTED.includes(row.state));
 
+  /**
+   * What is still to arrive: what a press would download and what already runs or waits. Of the running download
+   * only the missing part counts, because its partial file has taken its room.
+   */
+  function listRemaining(models) {
+    return models.filter(({ row }) => WANTED.includes(row.state) || row.state === 'waiting' || row.state === 'downloading')
+      .map((model) => {
+        const have = model.row.percent > 0 ? Math.round((model.row.sizeBytes || 0) * (model.row.percent / 100)) : 0;
+        if (!have) return model;
+        const { row } = model;
+        return { ...model, row: { ...row, sizeBytes: Math.max(0, row.sizeBytes - have), requiredFreeBytes: Math.max(0, (row.requiredFreeBytes || 0) - have) } };
+      });
+  }
+
   /** Parts of a download that several models can bring. A model's own files are never the same as another's. */
   const SHARED_KINDS = Object.freeze(['vad', 'runtime', 'language']);
   /** Models that are not downloaded here add nothing to the total. */
@@ -68,22 +82,29 @@
     return `Not enough free space on this device. ${formatters.formatBytesRoundedUp(needed)} needed · ${formatters.formatBytes(available)} free.`;
   }
 
+  /** The name of the button that downloads `wanted`, or '' when there is nothing to download. */
+  function describeDownload(wanted, shortage, isPaused) {
+    if (wanted.length === 0) return '';
+    const failed = wanted.filter(({ row }) => FAILED.includes(row.state));
+    if (shortage || failed.some(({ row }) => row.state === 'no-space')) return 'Try again';
+    if (failed.length) return failed.length === 1 ? `Retry ${failed[0].row.name}` : 'Retry downloads';
+    return isPaused ? 'Resume download' : 'Download all';
+  }
+
   /**
-   * The buttons below the list: `{ download: '' | label, pause, onward, without }`. `onward` is Continue, when there is
-   * nothing left to download here, and `without` goes on although something is missing.
+   * The buttons below the list: `{ download: '' | label, pause, onward, without }`. `onward` is Continue, when nothing
+   * is left to press here or a download runs, and `without` goes on although something is missing.
    */
   function describeButtons({ models, shortage, isPaused }) {
     const nothing = { download: '', pause: false, onward: false, without: false };
-    if (models.some(({ row }) => RUNNING.includes(row.state))) return { ...nothing, pause: true };
-    if (models.some(({ row }) => row.state === 'checking')) return { ...nothing, download: 'Checking…', without: true };
     const wanted = listWanted(models);
-    if (wanted.length === 0) return { ...nothing, onward: true };
-    const failed = wanted.filter(({ row }) => FAILED.includes(row.state));
-    if (shortage || failed.some(({ row }) => row.state === 'no-space')) return { ...nothing, download: 'Try again', without: true };
-    if (failed.length) {
-      return { ...nothing, download: failed.length === 1 ? `Retry ${failed[0].row.name}` : 'Retry downloads', without: true };
+    // A model that is not queued, of a language added meanwhile or after a failure, has its button beside "Pause".
+    if (models.some(({ row }) => RUNNING.includes(row.state))) {
+      return { ...nothing, download: describeDownload(wanted, shortage, false), pause: true, onward: true };
     }
-    return { ...nothing, download: isPaused ? 'Resume download' : 'Download all', without: true };
+    if (models.some(({ row }) => row.state === 'checking')) return { ...nothing, download: 'Checking…', without: true };
+    if (wanted.length === 0) return { ...nothing, onward: true };
+    return { ...nothing, download: describeDownload(wanted, shortage, isPaused), without: true };
   }
 
   return {
@@ -91,6 +112,7 @@
     FAILED,
     listSetupModels,
     listWanted,
+    listRemaining,
     countDownloads,
     sumDownload,
     neededBytes,

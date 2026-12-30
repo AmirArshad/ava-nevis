@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  countDownloads, describeButtons, describeShortage, listSetupModels, neededBytes, sumDownload,
+  countDownloads, describeButtons, describeShortage, listRemaining, listSetupModels, neededBytes, sumDownload,
 } = require('../../src/renderer/onboarding-downloads-helpers');
 
 const row = (state, extra = {}) => ({ state, name: 'TinyASR Persian', ready: state === 'installed', ...extra });
@@ -29,7 +29,15 @@ test('the space needed is all downloads together and the most room one of them t
 test('the buttons offer the next step, and always a way on while nothing runs', () => {
   const buttons = (models, extra = {}) => describeButtons({ models, shortage: '', isPaused: false, ...extra });
   const off = { download: '', pause: false, onward: false, without: false };
-  assert.deepEqual(buttons([model('downloading'), model('waiting')]), { ...off, pause: true });
+  assert.deepEqual(buttons([model('downloading'), model('waiting')]), { ...off, pause: true, onward: true });
+  // Beside a running download, a model that is not queued still has its button.
+  for (const [models, extra, label] of [
+    [[model('downloading'), model('not-installed')], { isPaused: true }, 'Download all'],
+    [[model('downloading'), model('failed')], {}, 'Retry TinyASR Persian'],
+    [[model('downloading'), model('not-installed')], { shortage: 'Not enough' }, 'Try again'],
+  ]) {
+    assert.deepEqual(buttons(models, extra), { ...off, download: label, pause: true, onward: true }, label);
+  }
   assert.deepEqual(buttons([model('installed'), model('unavailable')]), { ...off, onward: true });
   for (const [models, extra, label] of [
     [[model('not-installed')], {}, 'Download all'],
@@ -50,4 +58,10 @@ test('a file that two models share is counted once, and a model that is not down
   const list = ['not-installed', 'failed', 'unknown', 'unavailable'].map((state) => ({ row: row(state, { sizeBytes: 38 }), facts }));
   assert.deepEqual(countDownloads(list), [38, 36, 0, 0]);
   assert.equal(sumDownload(list), 74);
+});
+
+test('the space check counts all that is still to arrive, and of the running download only what is missing', () => {
+  const list = [model('downloading', { sizeBytes: 100, requiredFreeBytes: 150, percent: 40 }), model('waiting', { sizeBytes: 40, requiredFreeBytes: 40 }),
+    model('not-installed', { sizeBytes: 10, requiredFreeBytes: 10 }), model('installed', { sizeBytes: 999 })];
+  assert.equal(neededBytes(listRemaining(list)), 60 + 40 + 10 + 50);
 });

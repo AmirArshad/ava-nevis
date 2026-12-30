@@ -757,10 +757,32 @@
   // ==========================================================================
 
   const DOWNLOAD_RUNNING = Object.freeze(['waiting', 'downloading']);
+  const DOWNLOAD_FAILED = Object.freeze(['failed', 'no-space']);
+
+  /** What the last step says about the models: what still comes, what waits and, as `problems`, what failed. */
+  function describeFinishDownloads(models, isPaused, shortage) {
+    const names = (states) => models.filter((row) => states.includes(row.state)).map((row) => row.name).join(', ');
+    const running = names(DOWNLOAD_RUNNING);
+    const missing = names(['not-installed']);
+    const damaged = names(['needs-repair']);
+    const problems = models.filter((row) => DOWNLOAD_FAILED.includes(row.state)).map((row) => `${row.name}: ${row.text}`);
+    const notes = [
+      missing && `${isPaused ? 'Download paused' : 'Not downloaded'}: ${missing}.`,
+      damaged && `Needs repair: ${damaged}.`,
+      ...models.filter((row) => ['unknown', 'unavailable'].includes(row.state)).map((row) => row.text),
+    ].filter(Boolean);
+    if (models.some((row) => !row.ready && !DOWNLOAD_RUNNING.includes(row.state) && row.state !== 'checking')) {
+      notes.push('You can record audio now. Download your models in Settings to transcribe.');
+    }
+    if (running) notes.push(`Still downloading: ${running}.`);
+    return { notes, problems: shortage ? [...problems, shortage] : problems, isRunning: Boolean(running) };
+  }
 
   /** The last step: what to know, the languages, what a new recording starts with and what it records. */
   function buildOnboardingFinishStepView({
-    models = [], // The rows of the models that the chosen languages need.
+    models = [], // The rows of the models that the set-up lists: what the languages need and what still downloads.
+    isPaused = false,
+    shortage = '',
     addonsView = null,
     selectedMicId = '',
     selectedMicName = '',
@@ -769,12 +791,8 @@
     startSentence = '',
   } = {}) {
     const addons = addonsView || buildOnboardingAddonsStepView();
-    const running = models.filter((row) => DOWNLOAD_RUNNING.includes(row.state));
-    const notes = [];
-    if (models.some((row) => !row.ready && !running.includes(row) && row.state !== 'checking')) {
-      notes.push('You can record audio now. Download your models in Settings to transcribe.');
-    }
-    if (running.length || addons.anyAddonBusy) notes.push('Downloads continue in the background. Check progress in Downloads.');
+    const { notes, problems, isRunning } = describeFinishDownloads(models, isPaused, shortage);
+    if (isRunning || addons.anyAddonBusy) notes.push('Downloads continue in the background. Check progress in Downloads.');
     for (const [name, view] of [['Speaker Identification', addons.diarization], ['Summaries & Chat', addons.summary]]) {
       if (view.errorText && !view.isBusy && !view.isReady) notes.push(`${name} setup failed. Try again in Settings > AI Add-ons.`);
     }
@@ -785,7 +803,7 @@
     if (defaultCaptureMode === 'desktop-only') audio = 'Desktop audio only';
     else if (mic) audio = defaultCaptureMode === 'mic-only' ? mic : `${mic} and desktop audio`;
 
-    return { notes, languages: languageNames.join(', '), start: startSentence, audio };
+    return { notes, problems, languages: languageNames.join(', '), start: startSentence, audio };
   }
 
   return {

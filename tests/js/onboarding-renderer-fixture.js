@@ -276,7 +276,6 @@ app.whenReady().then(async () => {
     await click('onboarding-download-btn');
     await wait(400);
     result.left = { running: await step(), progress: await text('onboarding-download-progress') };
-    await picture('2-downloads-running');
     await click('onboarding-wizard-skip-btn');
     await wait(200);
     result.left.card = await js(`!document.getElementById('setup-resume-card').hidden`);
@@ -402,7 +401,7 @@ app.whenReady().then(async () => {
     await click('onboarding-download-btn');
     await wait(500);
     result.both = { step: await step(), calls: await addonCalls(), finish: await finishText() };
-    await picture('5-finish-downloading');
+    await picture('5-finish-add-ons-downloading');
     await click('onboarding-wizard-back-btn');
     await wait(300);
     result.both.back = { ...await addons(), buttons: (await step()).buttons };
@@ -458,6 +457,115 @@ app.whenReady().then(async () => {
       const stored = await settings();
       result.later3.push([stored.onboardingCompleted, stored.onboardingOpenStep]);
     }
+    // ---- "Continue" while step 2 downloads. ----
+
+    const backwards = async () => { await click('onboarding-wizard-back-btn'); await wait(250); };
+    const finishState = () => js(`(() => {
+      const lines = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.offsetParent ? el.innerText.trim().split('\\n').filter(Boolean) : []; };
+      return { note: lines('onboarding-finish-note'), problems: lines('onboarding-finish-problem-list'),
+        retry: Boolean(document.getElementById('onboarding-finish-retry-btn')?.offsetParent) };
+    })()`);
+    /** English and Persian, "Download all" pressed; the Parakeet download does not end by itself. */
+    const download = async (scenario = {}) => {
+      await start({ hang: ['parakeet-tdt-0.6b-v3'], ...scenario });
+      await opened();
+      await until(`document.querySelector('#onboarding-language-list input[value="en"]')?.checked`);
+      await choose(['fa']);
+      await onwards();
+      await click('onboarding-download-btn');
+      await wait(400);
+    };
+    const toEnd = async () => { for (let i = 0; i < 3; i += 1) await onwards(); };
+    const end = (code = '') => js(`window.electronAPI.fake.end('parakeet', '${code}')`);
+    const countAnnouncements = () => js(`(() => { window.said = []; const el = document.getElementById('onboarding-download-announcer');
+      new MutationObserver(() => { if (el.textContent) window.said.push(el.textContent); }).observe(el, { childList: true, characterData: true, subtree: true }); })()`);
+
+    await download({ gpu: true });
+    result.on = { step: await step(), reached: await tabTo('Continue') };
+    await picture('2-downloads-running');
+    await key('Enter');
+    await wait(300);
+    result.on.audio = (await step()).id;
+    await onwards();
+    await tick('onboarding-diarization-pick');
+    await click('onboarding-download-btn');
+    await wait(400);
+    result.on.addonCalls = await addonCalls();
+    result.on.last = await finishState();
+    await picture('5-finish-downloading');
+    for (let i = 0; i < 3; i += 1) await backwards();
+    result.on.back = { step: await step(), progress: await text('onboarding-download-progress') };
+    await toEnd();
+    await end();
+    await wait(600);
+    result.on.done = await finishState();
+
+    await download();
+    await toEnd();
+    await countAnnouncements();
+    await end('PARAKEET_DOWNLOAD_FAILED');
+    await wait(600);
+    result.lost = { ...await finishState(), unnamed: await unnamed() };
+    await picture('5-finish-failed');
+    await backwards();
+    await onwards();
+    result.lost.said = await js('window.said');
+    result.lost.reached = await tabTo('Try again');
+    await key('Enter');
+    await wait(600);
+    result.lost.after = { ...await finishState(), focus: await focus(), tried: (await setups()).map((item) => item.id) };
+
+    await download();
+    await toEnd();
+    await end('INSUFFICIENT_DISK_SPACE');
+    await wait(600);
+    result.full = await finishState();
+    await picture('5-finish-no-space');
+
+    await download();
+    await click('onboarding-download-pause-btn');
+    await wait(500);
+    await click('onboarding-download-without-btn');
+    await wait(250);
+    await onwards();
+    await onwards();
+    result.stopped = await finishState();
+
+    // The app ends on the Audio step while it downloads.
+    await download();
+    await onwards();
+    await start({}, { keep: true });
+    await opened();
+    await wait(600);
+    result.cutOff = { id: (await step()).id };
+    await onwards();
+    await onwards();
+    result.cutOff.last = await finishState();
+    result.cutOff.setups = await setups();
+
+    // Back to step 1: the download of a removed language goes on and stays; an added one has its button.
+    await download();
+    await backwards();
+    await untick('en');
+    await choose(['ja']);
+    await onwards();
+    result.changed = { step: await step() };
+    await click('onboarding-download-btn');
+    await wait(300);
+    result.changed.added = await step();
+    await end();
+    await wait(600);
+    result.changed.ended = { step: await step(), tried: (await setups()).map((item) => item.id), stored: await settings() };
+
+    // "Finish" while it downloads: the download goes on.
+    await download();
+    await toEnd();
+    await click('onboarding-wizard-finish-btn');
+    await wait(200);
+    result.quit = { card: await js(`!document.getElementById('setup-resume-card').hidden`), stored: await settings() };
+    await end();
+    await wait(400);
+    result.quit.installed = await js('window.electronAPI.fake.installed()');
   } catch (error) {
     result.errors.push(String(error.stack || error));
   }
