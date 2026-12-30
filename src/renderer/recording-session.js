@@ -132,8 +132,7 @@ function promptParakeetBeforeRecording(status) {
   }
 
   const triggerEl = document.activeElement;
-  const background = [...document.body.children].filter((el) => el !== modal && !el.inert);
-  background.forEach((el) => { el.inert = true; });
+  const unlockBackground = lockBehindWindow(modal);
   parakeetPreRecordModalOpen = true;
   modal.classList.remove('hidden');
 
@@ -152,7 +151,7 @@ function promptParakeetBeforeRecording(status) {
       settled = true;
       parakeetPreRecordModalOpen = false;
       modal.classList.add('hidden');
-      background.forEach((el) => { el.inert = false; });
+      unlockBackground();
       modal.removeEventListener('keydown', onKeydown);
       modal.removeEventListener('click', onBackdropClick);
       cancelBtn.removeEventListener('click', onCancel);
@@ -184,20 +183,6 @@ function promptParakeetBeforeRecording(status) {
         // The key that pressed Start is still held. It answers nothing.
         event.preventDefault();
         return;
-      }
-      if (event.key === 'Tab') {
-        const focusables = getFocusableButtons();
-        if (!focusables.length) return;
-        const idx = focusables.indexOf(document.activeElement);
-        if (event.shiftKey) {
-          if (idx <= 0) {
-            event.preventDefault();
-            focusables[focusables.length - 1].focus();
-          }
-        } else if (idx === -1 || idx >= focusables.length - 1) {
-          event.preventDefault();
-          focusables[0].focus();
-        }
       }
     };
 

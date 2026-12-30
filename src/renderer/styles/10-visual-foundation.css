@@ -1087,7 +1087,8 @@ button.history-transcript-timestamp:focus-visible {
   position: fixed;
   right: 22px;
   bottom: 36px;
-  z-index: 60;
+  /* Above every window (.modal-overlay), and under the downloads list. */
+  z-index: 10010;
   width: max-content;
   max-width: min(380px, calc(100vw - 44px));
   color: var(--text-primary);

@@ -40,7 +40,7 @@ test('the question names both answers, starts on the safe one and holds the rest
   const { document, page, screen, other, ask } = open();
   const { dialog, buttons } = ask();
   assert.equal(page.isQuestionDialogOpen(), true);
-  assert.deepEqual([dialog.getAttribute('role'), dialog.getAttribute('aria-modal')], ['dialog', 'true']);
+  assert.deepEqual([dialog.getAttribute('role'), dialog.getAttribute('aria-modal')], ['dialog', null]);
   assert.equal(document.body.querySelector(`#${dialog.getAttribute('aria-labelledby')}`).textContent, 'Discard this recording?');
   assert.equal(dialog.querySelector(`#${dialog.getAttribute('aria-describedby')}`).textContent, 'The audio will be deleted. It cannot be recovered.');
   assert.deepEqual(buttons.map((button) => [button.textContent, button.className]), [
@@ -93,23 +93,11 @@ test('a click inside the dialog that hits no button answers nothing', async () =
   assert.deepEqual([answered, page.isQuestionDialogOpen()], [false, true]);
 });
 
-test('Tab stays inside the question, in both directions', () => {
+test('Tab is left to the browser, which goes round what is not locked', () => {
   const { document, ask } = open();
-  const { dialog, buttons } = ask({
-    ...DISCARD,
-    actions: [{ id: 'keep', label: 'Cancel' }, { id: 'copy', label: 'Save a copy first' }, { id: 'go', label: 'Replace transcript', kind: 'danger' }],
-  });
-  assert.equal(document.fire('keydown', { key: 'Tab', shiftKey: true }).defaultPrevented, true);
-  assert.equal(document.activeElement, buttons[2]);
-  assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, true);
-  assert.equal(document.activeElement, buttons[0]);
-  // In the middle the browser moves the focus itself.
+  const { buttons } = ask();
+  buttons.at(-1).focus();
   assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, false);
-  // From outside the buttons, as after a click on the text, Tab goes to the first one.
-  document.body.focus?.();
-  dialog.focus();
-  assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, true);
-  assert.equal(document.activeElement, buttons[0]);
 });
 
 test('what the question is about stands out above the text', () => {

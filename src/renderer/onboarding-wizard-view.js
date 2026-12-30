@@ -9,7 +9,7 @@ let onboardingWizardMode = 'first-launch';
 let onboardingWizardSteps = [];
 let onboardingWizardStepIndex = 0;
 let onboardingWizardTriggerEl = null;
-let onboardingWizardInertEls = [];
+let unlockBehindOnboardingWizard = null;
 let onboardingSelectedParakeetAdapterId = '';
 /** The Parakeet download that the wizard shows now. */
 let onboardingParakeetShownFacts = null;

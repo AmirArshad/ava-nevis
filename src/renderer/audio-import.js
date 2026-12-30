@@ -229,7 +229,7 @@ function setupAudioImport() {
   let phase = 'closed';
   let resultId = null;
   let invoker = null;
-  let background = [];
+  let unlockBackground = null;
 
   function setSuccessIconHidden(hidden) {
     if (!successIcon) return;
@@ -249,12 +249,10 @@ function setupAudioImport() {
   }
   function setBackgroundInert(inert) {
     if (inert) {
-      if (background.length) return;
-      background = [...document.body.children].filter((element) => element !== modal && !element.inert);
-      background.forEach((element) => { element.inert = true; });
+      unlockBackground ||= lockBehindWindow(modal);
     } else {
-      background.forEach((element) => { element.inert = false; });
-      background = [];
+      unlockBackground?.();
+      unlockBackground = null;
     }
   }
   function close() {
@@ -482,13 +480,7 @@ function setupAudioImport() {
     close(); void openImportedMeeting(id);
   });
   modal.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
-    if (event.key !== 'Tab') return;
-    const controls = [...modal.querySelectorAll('button, select, summary, .error-details-text')].filter((el) => !el.disabled && !el.hidden && el.getClientRects().length);
-    if (!controls.length) { event.preventDefault(); byId('title').focus(); return; }
-    const index = controls.indexOf(document.activeElement);
-    if (event.shiftKey && index <= 0) { event.preventDefault(); controls[controls.length - 1].focus(); }
-    else if (!event.shiftKey && (index === controls.length - 1 || index < 0)) { event.preventDefault(); controls[0].focus(); }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
   });
   let resultQueueSeq = 0;
   function updateResultStatus(queue = transcriptionQueueState) {

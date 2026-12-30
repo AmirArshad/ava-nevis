@@ -2,6 +2,8 @@
 
 let downloadsIndicatorBound = false;
 let downloadsIndicatorPopoverOpen = false;
+// Where the focus was before the list took it. Over a window it goes back there.
+let downloadsPopoverCameFrom = null;
 const downloadsIndicatorCustomCancelHandlers = new Map();
 
 // ============================================================================
@@ -204,6 +206,7 @@ function openDownloadsPopover() {
   const trigger = document.getElementById('downloads-indicator-trigger');
   const popover = document.getElementById('downloads-indicator-popover');
   if (!trigger || !popover) return;
+  if (!popover.contains(document.activeElement)) downloadsPopoverCameFrom = document.activeElement;
   downloadsIndicatorPopoverOpen = true;
   popover.hidden = false;
   trigger.setAttribute('aria-expanded', 'true');
@@ -217,15 +220,18 @@ function closeDownloadsPopover({ restoreFocus = false } = {}) {
   const trigger = document.getElementById('downloads-indicator-trigger');
   const popover = document.getElementById('downloads-indicator-popover');
   const wasOpen = downloadsIndicatorPopoverOpen;
+  const hadFocus = Boolean(popover?.contains(document.activeElement));
   downloadsIndicatorPopoverOpen = false;
   if (popover) {
     popover.hidden = true;
   }
-  if (trigger) {
-    trigger.setAttribute('aria-expanded', 'false');
-    if (restoreFocus && wasOpen && !trigger.closest('[hidden]') && typeof trigger.focus === 'function') {
-      trigger.focus();
-    }
+  trigger?.setAttribute('aria-expanded', 'false');
+  if (!wasOpen) return;
+  // Over a window the button is locked, so the focus goes back into the window.
+  if (isWindowOpen()) {
+    if (hadFocus || (restoreFocus && document.activeElement === document.body)) focusBackFromAbove(downloadsPopoverCameFrom);
+  } else if (restoreFocus && trigger && !trigger.closest('[hidden]') && typeof trigger.focus === 'function') {
+    trigger.focus();
   }
 }
 
@@ -372,7 +378,8 @@ function renderDownloadsIndicator() {
   const summaryEl = document.getElementById('downloads-popover-summary');
   const listEl = document.getElementById('downloads-popover-list');
 
-  const hadFocus = container.contains(document.activeElement);
+  const popover = document.getElementById('downloads-indicator-popover');
+  const hadFocus = container.contains(document.activeElement) || Boolean(popover?.contains(document.activeElement));
   container.hidden = !view.visible;
 
   if (!view.visible) {
@@ -381,7 +388,8 @@ function renderDownloadsIndicator() {
     }
     // The indicator is gone with its last download. The open page's rail button is always there.
     if (hadFocus) {
-      document.querySelector('.icon-rail .rail-btn.active')?.focus();
+      if (isWindowOpen()) focusBackFromAbove(downloadsPopoverCameFrom);
+      else document.querySelector('.icon-rail .rail-btn.active')?.focus();
     }
     if (listEl && listEl.childNodes.length > 0) {
       listEl.replaceChildren();
@@ -437,7 +445,8 @@ function renderDownloadsIndicator() {
       }
     });
     // A row that finished or lost its button must not drop focus out of the open popover.
-    if (hadFocus && downloadsIndicatorPopoverOpen && !container.contains(document.activeElement)) {
+    if (hadFocus && downloadsIndicatorPopoverOpen && !popover?.contains(document.activeElement)
+      && !container.contains(document.activeElement)) {
       document.getElementById('downloads-popover-close')?.focus();
     }
   }
@@ -504,6 +513,14 @@ async function hydrateActiveDownloadsIndicator() {
   }
 }
 
+/** Takes the click that a press on a window's surround would end in. */
+function keepPressFromWindow(press) {
+  press.preventDefault();
+  const swallow = (click) => { if (click.target === press.target) click.stopPropagation(); };
+  window.addEventListener('click', swallow, true);
+  window.addEventListener('pointerup', () => setTimeout(() => window.removeEventListener('click', swallow, true), 0), { capture: true, once: true });
+}
+
 function setupDownloadsIndicator() {
   if (downloadsIndicatorBound) return;
   downloadsIndicatorBound = true;
@@ -525,9 +542,27 @@ function setupDownloadsIndicator() {
     });
 
     trigger.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && downloadsIndicatorPopoverOpen) {
+      if (!downloadsIndicatorPopoverOpen) return;
+      if (event.key === 'Escape') {
         event.preventDefault();
         closeDownloadsPopover({ restoreFocus: true });
+      } else if (event.key === 'Tab' && !event.shiftKey) {
+        // The list stands at the end of the page, and Tab goes into it from its button all the same.
+        event.preventDefault();
+        popover.querySelector('button:not([disabled])')?.focus();
+      }
+    });
+
+    popover.addEventListener('keydown', (event) => {
+      // Over a window the button is locked, and Tab goes on from the list by itself.
+      if (event.key !== 'Tab' || isWindowOpen()) return;
+      const buttons = [...popover.querySelectorAll('button:not([disabled])')];
+      if (event.shiftKey && event.target === buttons[0]) {
+        event.preventDefault();
+        trigger.focus();
+      } else if (!event.shiftKey && event.target === buttons.at(-1)) {
+        // Not prevented: from the button, the browser moves on to what follows it.
+        trigger.focus();
       }
     });
   }
@@ -566,6 +601,8 @@ function setupDownloadsIndicator() {
     if (popover?.contains(event.target) || trigger?.contains(event.target)) {
       return;
     }
+    // A press beside a window closes only the list, not the window as well.
+    if (event.target?.classList?.contains('modal-overlay')) keepPressFromWindow(event);
     closeDownloadsPopover({ restoreFocus: false });
   };
 

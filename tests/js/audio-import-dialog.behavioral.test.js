@@ -485,22 +485,11 @@ test('a failed file choice in the open window is said in the window, with the fo
   assert.deepEqual([done.shown(), done.line()], [['', ''], AUDIO_LINE]);
 });
 
-test('the Tab key stays in the window and reaches the open details', async () => {
-  const { part, submit, details } = await open({ start: [{ success: false, error: 'Odd.' }] });
+test('the Tab key is left to the browser, which goes round what is not locked', async () => {
+  const { part, submit } = await open({ start: [{ success: false, error: 'Odd.' }] });
   await submit();
-  const modal = part('modal');
-  modal.append(part('status-row'), part('retry'));
-  part('retry').tagName = 'BUTTON';
-  const [toggle, copy] = details()[0].querySelectorAll('button');
-  const raw = details()[0].querySelector('.error-details-text');
-  for (const element of [toggle, copy, raw, part('retry')]) element.getClientRects = () => [1];
-  toggle.fire('click');
-  const tab = (from, shiftKey = false) => {
-    from.focus();
-    return modal.fire('keydown', { key: 'Tab', shiftKey }).defaultPrevented;
-  };
-  assert.deepEqual([tab(copy), tab(raw), tab(raw, true)], [false, false, false], 'the browser moves on by itself');
-  assert.equal(tab(part('retry')), true, 'from the last control');
+  part('retry').focus();
+  assert.equal(part('modal').fire('keydown', { key: 'Tab' }).defaultPrevented, false);
 });
 
 test('an invalid recording tag keeps the fields visible so the user can pick another tag before retrying', async () => {

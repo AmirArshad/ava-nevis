@@ -1,0 +1,138 @@
+'use strict';
+const { app, BrowserWindow } = require('electron');
+const path = require('path');
+
+app.whenReady().then(async () => {
+  const win = new BrowserWindow({ show: false, width: 1100, height: 800, useContentSize: true, webPreferences: { contextIsolation: false, preload: path.join(__dirname, 'import-renderer-preload.js') } });
+  const result = {};
+  const wait = (ms = 30) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  const js = (code) => win.webContents.executeJavaScript(code, true);
+  const key = async (keyCode, modifiers = []) => {
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers });
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers });
+    await wait();
+  };
+  const pressAt = async ({ x, y }) => {
+    for (const type of ['mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+    await wait(60);
+  };
+  const press = async (selector) => pressAt(await js(`(() => { const r = document.querySelector('${selector}').getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`));
+  const state = () => js('pageState()');
+  const tabStops = async (count, modifiers) => {
+    const stops = [];
+    for (let i = 0; i < count; i += 1) { await key('Tab', modifiers); stops.push((await state()).focus); }
+    return stops;
+  };
+  try {
+    await win.loadFile(path.join(__dirname, '../../src/renderer/index.html'));
+    await js(`
+      document.getElementById('loading-screen')?.remove();
+      window.electronAPI.getSystemInfo = async () => ({});
+      document.getElementById('onboarding-wizard-modal').classList.add('hidden');
+      window.regions = [...document.querySelectorAll('#app-toast .app-toast-text')];
+      window.pageState = () => {
+        const open = (id) => !document.getElementById(id).classList.contains('hidden');
+        const at = document.activeElement;
+        const name = (el) => el.id || el.getAttribute('aria-label') || el.textContent.trim().slice(0, 30);
+        return {
+          focus: at === document.body ? 'body' : name(at),
+          focusIn: ['import-audio-modal', 'onboarding-wizard-modal', 'app-toast', 'downloads-indicator-popover'].find((id) => document.getElementById(id).contains(at))
+            || (at.closest('.question-dialog') ? 'question' : 'page'),
+          importOpen: open('import-audio-modal'), wizardOpen: open('onboarding-wizard-modal'),
+          questionOpen: Boolean(document.querySelector('.question-dialog')),
+          list: !document.getElementById('downloads-indicator-popover').hidden,
+          message: getOpenErrorText(),
+        };
+      };
+      window.showError = () => showAppToast('The model could not be downloaded.', 'error', undefined, { details: 'raw text' });
+      upsertGlobalDownloadEntry({ id: 'x', label: 'Example model', status: 'downloading', percent: 40 });
+      0`);
+    await wait(200);
+
+    // No window: the list stands by its button, and Tab goes through it as if it stood there.
+    const place = () => js(`(() => { const list = document.getElementById('downloads-indicator-popover').getBoundingClientRect();
+      const button = document.getElementById('downloads-indicator-trigger').getBoundingClientRect();
+      return { rightOfList: list.right, rightOfButton: button.right, gap: list.top - button.bottom, width: innerWidth }; })()`);
+    await js(`document.getElementById('downloads-indicator-trigger').focus()`);
+    await key('Tab');
+    const afterButton = (await state()).focus;
+    await js(`document.getElementById('downloads-indicator-trigger').focus(); openDownloadsPopover()`);
+    result.wide = await place();
+    win.setContentSize(800, 700);
+    await wait(150);
+    result.resized = await place();
+    await js(`document.getElementById('downloads-indicator-trigger').focus()`);
+    const intoList = await tabStops(1);
+    const backOut = await tabStops(1, ['shift']);
+    const through = await tabStops(4);
+    result.keyboardWithoutWindow = { afterButton, intoList, backOut, through };
+    await js(`closeDownloadsPopover()`);
+    win.setContentSize(1100, 800);
+    await wait(150);
+
+    // Import, with a message and the list over it.
+    await js(`triggerAudioImportFromUi(document.getElementById('import-audio-button'))`);
+    await wait(200);
+    await js(`showError(); openDownloadsPopover(); document.getElementById('import-audio-title').focus()`);
+    await wait(250);
+    result.hit = await js(`[...document.querySelectorAll('#app-toast .app-toast-dismiss, #downloads-popover-close')].map((el) => {
+      const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })`);
+    result.importStops = await tabStops(14);
+    const accessibility = async () => {
+      const { nodes } = await win.webContents.debugger.sendCommand('Accessibility.getFullAXTree');
+      const shown = nodes.filter((node) => !node.ignored);
+      return {
+        alert: shown.some((node) => node.role?.value === 'alert'),
+        behind: shown.some((node) => node.name?.value === 'Start recording'),
+      };
+    };
+    win.webContents.debugger.attach();
+    await wait(100);
+    result.accessibility = await accessibility();
+    win.webContents.debugger.detach();
+
+    await js(`document.getElementById('import-audio-cancel').focus()`);
+    await key('Escape');
+    result.escapeWithList = await state();
+    await js(`document.querySelector('#app-toast .app-toast-dismiss').focus()`);
+    await key('Escape');
+    result.escapeInMessage = await state();
+    await js(`showError(); document.getElementById('import-audio-cancel').focus()`);
+    await key('Escape');
+    result.escapeInWindow = await state();
+
+    // Presses with the mouse.
+    await js(`triggerAudioImportFromUi(document.getElementById('import-audio-button'))`);
+    await wait(200);
+    await js(`showError(); openDownloadsPopover()`);
+    await wait(250);
+    await press('#downloads-popover-close');
+    result.closedList = await state();
+    await press('#app-toast .app-toast-dismiss');
+    result.dismissed = await state();
+
+    // A question over the window.
+    await js(`showError(); document.getElementById('import-audio-title').focus();
+      window.answer = showQuestionDialog({ title: 'Replace?', message: 'Text', actions: [{ id: 'keep', label: 'Keep' }, { id: 'go', label: 'Replace' }], cancelId: 'keep' }); 0`);
+    result.questionStops = await tabStops(8);
+    await js(`document.querySelector('.question-dialog button').focus()`);
+    await key('Escape');
+    result.afterQuestion = await state();
+    result.windowUsable = await js(`!document.getElementById('import-audio-modal').inert && document.querySelector('.app-pane').closest('body > *').inert`);
+    await js(`document.getElementById('import-audio-cancel').click()`);
+    result.unlocked = await js(`[...document.body.children].every((el) => !el.inert)`);
+
+    // Setup closes by a press beside it. Such a press on an open list closes the list alone.
+    await js(`openOnboardingWizard({ mode: 'rerun' }); openDownloadsPopover(); 0`);
+    await wait(300);
+    await pressAt({ x: 8, y: 400 });
+    result.pressBeside = await state();
+    result.wizardStops = await tabStops(6, ['shift']);
+    await pressAt({ x: 8, y: 400 });
+    result.pressBesideAgain = await state();
+    result.sameRegions = await js(`[...document.querySelectorAll('#app-toast .app-toast-text')].every((el, i) => el === window.regions[i] && el.hasAttribute('role')) && window.regions.length === 2`);
+  } catch (error) { result.error = error.stack || String(error); }
+  process.stdout.write('WINDOW_LAYERS_RESULT ' + JSON.stringify(result) + '\n');
+  app.exit(result.error ? 1 : 0);
+});

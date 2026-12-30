@@ -46,15 +46,23 @@ function closeToastCard(slot) {
   slot.card.className = 'app-toast-card';
   root.classList.toggle('is-visible', root.querySelector('.is-shown') !== null);
   if (slot === error) document.removeEventListener('keydown', dismissErrorToastOnEscape);
-  if (hadFocus && slot.cameFrom?.isConnected) slot.cameFrom.focus({ preventScroll: true });
+  if (hadFocus) focusBackFromAbove(slot.cameFrom);
   slot.cameFrom = null;
   slot.onReplaced = null;
+}
+
+/** Closes the message that has the focus. Says whether there was one. */
+function closeFocusedToast() {
+  const slot = appToastView && [appToastView.error, appToastView.other].find((item) => item.card.contains(document.activeElement));
+  if (slot) closeToastCard(slot);
+  return Boolean(slot);
 }
 
 /** Escape closes an open error from everywhere, except where the key already means something else. */
 function dismissErrorToastOnEscape(event) {
   if (event.key !== 'Escape' || event.defaultPrevented) return;
-  if (event.target?.closest?.('input, textarea, select, .modal-overlay, [role="dialog"], [role="menu"]')) return;
+  // Over a window, window-lock.js closes the message that has the focus, and an error stays otherwise.
+  if (isWindowOpen() || event.target?.closest?.('input, textarea, select, .modal-overlay, [role="dialog"], [role="menu"]')) return;
   closeToastCard(appToastView.error);
 }
 
@@ -104,7 +112,7 @@ function showAppToast(message, variant = 'info', durationMs = 4000, { details = 
   const detailsView = createErrorDetails(details);
   if (!isError && !detailsView) {
     slot.timer = setTimeout(close, durationMs);
-    if (hadFocus && slot.cameFrom?.isConnected) slot.cameFrom.focus({ preventScroll: true });
+    if (hadFocus) focusBackFromAbove(slot.cameFrom);
     return close;
   }
   // An error takes the place of a message that would only take attention from it.

@@ -990,7 +990,9 @@ test('index.html and styles.css wire an accessible onboarding wizard', () => {
   const css = readStyles();
 
   // Accessible dialog markup
-  assert.match(html, /id="onboarding-wizard-modal"[^>]*role="dialog"[^>]*aria-modal="true"/);
+  // The page behind the window is locked. aria-modal would hide the messages above it from some screen readers.
+  assert.match(html, /id="onboarding-wizard-modal"[^>]*role="dialog"/);
+  assert.doesNotMatch(html, /id="onboarding-wizard-modal"[^>]*aria-modal/);
   assert.match(html, /aria-labelledby="onboarding-wizard-step-title"/);
   assert.match(html, /aria-describedby="onboarding-wizard-step-desc"/);
   assert.match(html, /id="onboarding-wizard-live"[^>]*aria-live="polite"/);

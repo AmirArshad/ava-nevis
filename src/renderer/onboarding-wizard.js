@@ -20,29 +20,10 @@ function renderOnboardingWizardIfOpen() {
 }
 
 function handleOnboardingWizardKeydown(event) {
-  if (!onboardingWizardOpen) return;
-  const modal = document.getElementById('onboarding-wizard-modal');
-  const focusables = getOnboardingModalFocusableElements(modal);
-  const activeIndex = focusables.indexOf(document.activeElement);
-  const action = typeof resolveOnboardingFocusTrapAction === 'function'
-    ? resolveOnboardingFocusTrapAction({
-      key: event.key,
-      shiftKey: Boolean(event.shiftKey),
-      activeIndex,
-      focusableCount: focusables.length,
-    })
-    : { action: event.key === 'Escape' ? 'skip' : 'none' };
-
-  if (action.action === 'skip') {
-    event.preventDefault();
-    event.stopPropagation();
-    closeOnboardingWizard({ markComplete: true, restoreFocus: true });
-    return;
-  }
-  if (action.action === 'focus' && focusables[action.targetIndex]) {
-    event.preventDefault();
-    focusables[action.targetIndex].focus();
-  }
+  if (!onboardingWizardOpen || event.key !== 'Escape') return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeOnboardingWizard({ markComplete: true, restoreFocus: true });
 }
 
 function handleOnboardingWizardBackdropClick(event) {
@@ -106,8 +87,7 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null, op
 
   if (!onboardingWizardOpen) {
     onboardingWizardTriggerEl = triggerElement || document.activeElement || null;
-    onboardingWizardInertEls = Array.from(document.body.children).filter((el) => el !== modal && !el.inert);
-    onboardingWizardInertEls.forEach((el) => { el.inert = true; });
+    unlockBehindOnboardingWizard = lockBehindWindow(modal);
     onboardingWizardOpen = true;
     modal.classList.remove('hidden');
     // On document: clicking plain text or removing a focused control moves focus
@@ -139,8 +119,8 @@ function closeOnboardingWizard({ markComplete = true, restoreFocus = true } = {}
     modal.classList.add('hidden');
     modal.removeEventListener('click', handleOnboardingWizardBackdropClick);
   }
-  onboardingWizardInertEls.forEach((el) => { el.inert = false; });
-  onboardingWizardInertEls = [];
+  unlockBehindOnboardingWizard?.();
+  unlockBehindOnboardingWizard = null;
 
   if (typeof stopMicPreflight === 'function') {
     void stopMicPreflight({ retainResult: false });

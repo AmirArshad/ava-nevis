@@ -20,7 +20,6 @@ function buildQuestionDialog({ title, subject, message, actions }) {
   const overlay = document.createElement('div');
   overlay.className = 'modal-overlay question-dialog';
   overlay.setAttribute('role', 'dialog');
-  overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-labelledby', 'question-dialog-title');
   overlay.setAttribute('aria-describedby', 'question-dialog-text');
 
@@ -73,12 +72,10 @@ function showQuestionDialog({ title, subject, message, actions, cancelId, focusI
   closeQuestionDialog();
   const { overlay, buttons } = buildQuestionDialog({ title, subject, message, actions });
   const trigger = document.activeElement;
-  const siblings = [...document.body.children];
-  if (siblings.some((el) => el.classList.contains('modal-overlay') && !el.classList.contains('hidden'))) {
+  if ([...document.body.children].some((el) => el.classList.contains('modal-overlay') && !el.classList.contains('hidden'))) {
     overlay.classList.add('over-modal');
   }
-  const background = siblings.filter((el) => !el.inert);
-  background.forEach((el) => { el.inert = true; });
+  const unlockBackground = lockBehindWindow(overlay);
   document.body.append(overlay);
   (buttons.find((button) => button.dataset.answer === focusId) || buttons[0])?.focus();
 
@@ -86,19 +83,10 @@ function showQuestionDialog({ title, subject, message, actions, cancelId, focusI
     // Read at the document: a click on the text takes the focus off the buttons, and no window
     // under the question may see the key.
     const onKey = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        entry.finish(cancelId);
-        return;
-      }
-      if (event.key !== 'Tab') return;
-      const index = buttons.indexOf(document.activeElement);
-      const last = buttons.length - 1;
-      if (event.shiftKey ? index <= 0 : index === -1 || index >= last) {
-        event.preventDefault();
-        buttons[event.shiftKey ? last : 0].focus();
-      }
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      entry.finish(cancelId);
     };
     const entry = {
       closedId,
@@ -107,7 +95,7 @@ function showQuestionDialog({ title, subject, message, actions, cancelId, focusI
         openQuestionDialog = null;
         document.removeEventListener('keydown', onKey, true);
         overlay.remove();
-        background.forEach((el) => { el.inert = false; });
+        unlockBackground();
         if ((answer === cancelId || answer === closedId) && trigger?.isConnected && typeof trigger.focus === 'function' && !trigger.disabled) {
           trigger.focus();
         }

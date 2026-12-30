@@ -84,6 +84,7 @@
     <script src="settings-network-notes-helpers.js" defer></script>
     <script src="history-list.js" defer></script>
     <script src="ui-common.js" defer></script>
+    <script src="window-lock.js" defer></script>
     <script src="error-details.js" defer></script>
     <script src="app-toast.js" defer></script>
     <script src="question-dialog.js" defer></script>
@@ -148,7 +149,7 @@
       </div>
     </div>
 
-    <div id="import-audio-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="import-audio-title" aria-describedby="import-audio-description">
+    <div id="import-audio-modal" class="modal-overlay hidden" role="dialog" aria-labelledby="import-audio-title" aria-describedby="import-audio-description">
       <div class="modal-content import-audio-content">
         <div class="modal-header import-audio-header">
           <div class="import-audio-title-wrap">
@@ -315,7 +316,7 @@
     </div>
 
     <!-- Pre-recording prompt when the chosen transcription model is not ready -->
-    <div id="parakeet-pre-record-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="parakeet-pre-record-title" aria-describedby="parakeet-pre-record-description">
+    <div id="parakeet-pre-record-modal" class="modal-overlay hidden" role="dialog" aria-labelledby="parakeet-pre-record-title" aria-describedby="parakeet-pre-record-description">
       <div class="modal-content parakeet-pre-record-modal-content">
         <div class="modal-header">
           <h2 id="parakeet-pre-record-title" tabindex="-1">Transcription isn’t set up</h2>
@@ -353,7 +354,7 @@
     </div>
 
     <!-- Guided first-launch onboarding wizard (explicit downloads, Store-safe) -->
-    <div id="onboarding-wizard-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="onboarding-wizard-step-title" aria-describedby="onboarding-wizard-step-desc">
+    <div id="onboarding-wizard-modal" class="modal-overlay hidden" role="dialog" aria-labelledby="onboarding-wizard-step-title" aria-describedby="onboarding-wizard-step-desc">
       <div class="modal-content onboarding-wizard-content">
         <div id="onboarding-wizard-live" class="sr-only" role="status" aria-live="polite"></div>
         <div class="modal-header onboarding-wizard-header">
@@ -789,33 +790,6 @@
               </span>
               <span id="downloads-indicator-failed" class="downloads-indicator-failed" hidden></span>
             </button>
-            <div
-              id="downloads-indicator-popover"
-              class="downloads-indicator-popover"
-              role="dialog"
-              aria-label="Downloads"
-              hidden
-            >
-              <div class="downloads-popover-header">
-                <div class="downloads-popover-heading">
-                  <span class="downloads-popover-title">Downloads</span>
-                  <span id="downloads-popover-summary" class="downloads-popover-summary" aria-live="polite"></span>
-                </div>
-                <button
-                  type="button"
-                  id="downloads-popover-close"
-                  class="btn-icon-only downloads-popover-close"
-                  aria-label="Close downloads"
-                  title="Close"
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <line x1="18" y1="6" x2="6" y2="18" />
-                    <line x1="6" y1="6" x2="18" y2="18" />
-                  </svg>
-                </button>
-              </div>
-              <div id="downloads-popover-list" class="downloads-popover-list"></div>
-            </div>
           </div>
           <div id="recording-presence" class="top-bar-status recording-presence" hidden>
             <span class="recording-presence-dot" aria-hidden="true"></span>
@@ -2574,15 +2548,39 @@
           </span>
         </p>
       </footer>
-      <div
-        id="app-toast"
-        class="app-toast"
-        hidden
-        role="status"
-        aria-live="polite"
-      ></div>
       <audio id="audio-player" preload="metadata"></audio>
       </div><!-- /.app-pane -->
+    </div>
+
+    <!-- Messages and the downloads list stand over every window, so a window never locks them. -->
+    <div id="app-toast" class="app-toast" data-over-windows hidden role="status" aria-live="polite"></div>
+    <div
+      id="downloads-indicator-popover"
+      class="downloads-indicator-popover"
+      data-over-windows
+      role="dialog"
+      aria-label="Downloads"
+      hidden
+    >
+      <div class="downloads-popover-header">
+        <div class="downloads-popover-heading">
+          <span class="downloads-popover-title">Downloads</span>
+          <span id="downloads-popover-summary" class="downloads-popover-summary" aria-live="polite"></span>
+        </div>
+        <button
+          type="button"
+          id="downloads-popover-close"
+          class="btn-icon-only downloads-popover-close"
+          aria-label="Close downloads"
+          title="Close"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div id="downloads-popover-list" class="downloads-popover-list"></div>
     </div>
   </body>
 </html>
