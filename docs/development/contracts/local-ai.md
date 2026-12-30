@@ -504,7 +504,14 @@ is missing there never warns.
 - *Its files (`src/main/language-detector.js`).* `tinylid.bin` and `silero_vad.onnx` in
   `.../tinyasr/language-detector/`. They come as the last step of every set-up and Repair of
   Parakeet, Qwen3-ASR and TinyASR, count in the sizes, and go with the last of these models. They
-  are not in `SHARED_PARTS`: without them every model stays ready and nothing asks for a Repair.
+  are not in `SHARED_PARTS`: without them every model stays ready. A failure there is only a log line.
+  *Alone,* for somebody whose models are fine: `setup-transcription-engine`
+  `{ engine: 'tinyasr', modelId: 'language-detector', operation }`, from "Update your models". Progress, cancel,
+  space numbers and one operation at a time are those of a model, the files are put in place while no model
+  runs, and a failure is a failure. Remove and validate refuse this ID; without any transcription
+  model it answers `LANGUAGE_CHECK_NOT_NEEDED`. The status of TinyASR names them in
+  `languageCheck: { status, downloadFacts, requiredFreeBytes }`; `status` is `ready`,
+  `not-installed`, `repair-required`, `unsupported` (no `tinyasr-cli`) or `unknown` (the folder cannot be read).
 - *Measured on `2026-12-30`* with public read speech, 18 languages, all three engines: no false
   alarm in 90 right recordings, 85 of 108 wrong ones noticed. Czech speech was never noticed, Lao
   and Burmese once in six. Meetings were not measured.

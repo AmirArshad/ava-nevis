@@ -38,7 +38,7 @@ Reports open upstream on `2026-12-26` that were checked against how the app star
 | Part | Why |
 |---|---|
 | mpmath 1.3.0, pyreadline3 3.5.4 | sympy asks for mpmath below 1.4; pyreadline3 5 is a new major version a few days old. |
-| Electron 46.0.0-beta.7 | 46.0.0-beta.8 is on GitHub since `2026-12-24` but was not on npm on `2026-12-26`. Its one fix is for `protocol.registerSource()`, which the app does not use. |
+| Electron 46.0.0-beta.7 (moved in v0.5.6) | 46.0.0-beta.8 is on GitHub since `2026-12-24` but was not on npm on `2026-12-26`. Its one fix is for `protocol.registerSource()`, which the app does not use. |
 | onnx-asr 0.12.0 | 0.13.0 changes the speech detection interface that Parakeet uses on Windows and Linux. |
 
 ## Checked so far
@@ -89,6 +89,23 @@ Versions looked up on `2026-12-30`.
 | marked | 18.4.4 → 18.4.5 | Fixes for rare Markdown and for slow input. Chat and release notes use it. |
 | httpx2, httpcore2 | 2.18.2 → 2.18.4 | In the app's Python on all three systems and in the Mac Parakeet lock. A proxy connection that fails no longer blocks a slot; a redirect that becomes a GET drops the headers of the old body. The license of httpx2 now names its MIT parts too. The Mac lock has a new digest; the packaged app brings that runtime, so nobody needs Repair. |
 | Rust | 1.100.1 → 1.101.0 | Builds `speakrs-cli`. No crate moved. The integrity file of the app is written at each build, so no pin changes in the repository. The pinned toolchain action has no newer revision and installs 1.101.0 as it is. |
+| Electron | 46.0.0-beta.7 → 46.0.0-beta.8 | The newest 46 on npm. One fix: `protocol.registerSource()` no longer follows links in an asar file out of its folder. The app does not use that function. |
+| minimatch, brace-expansion | 11.0.10 → 11.0.31, 5.1.2 → 5.1.6 | Security (GHSA-p9q2-3w37-w9wr, moderate). Build tools only. minimatch 11.0.31 asks for brace-expansion 5.1.6. |
+
+### Stayed
+
+Looked up a second time on `2026-12-30`. PyPI, `npm audit` and `cargo audit` name no known security fault in what stays.
+
+| Part | Newest | Why |
+|---|---|---|
+| numpy 2.5.5, onnx-asr 0.12.0, llama.cpp b13368 | 2.6.0, 0.13.0, newer builds | `v0.5.7`: each needs a comparison, and users a Repair of up to 1.5 GB. |
+| huggingface-hub 2.8.0, anyio 4.16.0 | 2.9.0, 4.17.0 | One day old or less. They carry every model download and are in the Mac lock. |
+| adm-zip 0.6.3 | 0.7.2 | Same security fixes; 0.7 changes more. |
+| coloredlogs 15.0.1 (NVIDIA locks) | 15.0.2 | Would ask every NVIDIA user for a Repair. |
+| annotated-types, filelock, librosa, markdown-it-py, platformdirs, scikit-learn, typer (Mac lock) | newer | No fault that concerns the app. They move together with the next real change of the lock. |
+| mpmath, pyreadline3 | newer | As before: sympy asks for the old one, and pyreadline3 5 is a new major version. |
+| Rust packages of `speakrs-cli` | small newer versions | No advisory, and a new program would have to be compared on a graphics card again. |
+| CrispASR 0.8.61, Speakrs 0.8.1, Python 3.14.11, Rust 1.101.0, ONNX Runtime 1.32.0, all GitHub Actions | the same | Already the newest. |
 
 ### Checked so far
 
