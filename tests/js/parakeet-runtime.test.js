@@ -167,7 +167,7 @@ test('production Parakeet setup probes through the isolated launcher', () => {
   assert.equal(source.includes('materializeRuntime: materializeParakeetRuntime'), true);
   assert.equal(source.includes('buildParakeetDeviceProbeArgs(expectedDevice)'), true);
   const inference = source.slice(source.indexOf('function runParakeetProcess('),
-    source.indexOf('function runParakeetProcess(') + 2200);
+    source.indexOf('function createParakeetError('));
   assert.match(inference, /resolveParakeetPythonExecutable\(/);
   assert.match(inference, /pthFile: resolveEmbeddedPythonPth\(executable, fs\)/);
 });
