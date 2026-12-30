@@ -417,6 +417,11 @@ probing; omitting it when free VRAM is blocked solely by AvaNevis's own loaded
 model rejects with structured `SUMMARY_MODEL_LOADED_IN_MEMORY`. Main owns all
 resolved paths and checks readiness before applying a default.
 
+A library row can carry `languageNotes: [{ language, text, details, source }]` from the catalogue: the model is good for
+that language. `describeSummaryModelCard` shows one only with a source and when the person chose the language, in Settings
+and in the first set-up. The host and the licence of a download stand only inside Details on a card in Settings. "Installed"
+says where a model is, not that it runs; "Needs repair", errors and progress come first.
+
 `update-chat-thread-model` takes `{threadId, modelId}`. Null follows the shared
 default. Chat submission includes the effective `modelId` observed by the picker
 so the service can detect a changed preference. A summary uses its requested
