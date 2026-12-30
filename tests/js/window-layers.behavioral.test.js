@@ -95,6 +95,11 @@ test('messages and the downloads list work over windows and stand as before with
     assert.deepEqual(result.orders.retranscribe, [only('retranscribe-window'), only('question'), only('retranscribe-window'), { top: 'page', pageLocked: false, free: [] }]);
     assert.deepEqual(has(result.retranscribeStops, 'Dismiss message', 'downloads-popover-close', 'retranscribe-close', 'retranscribe-language'), []);
     assert.equal(result.retranscribeStops.includes('body'), false, result.retranscribeStops.join(', '));
+    assert.match(result.retranscribeKeys[0], /^parakeet-tdt-0\.6b-v3 radio$/);
+    assert.match(result.retranscribeKeys[1], /^tinyasr-\S+ radio$/, 'an arrow key takes the next model and keeps the focus');
+    const names = result.retranscribeNames;
+    for (const name of [/^dialog: Retranscribe \| Lantern workshop · .*18 minutes 42 seconds/, /^combobox: Language/, /^radiogroup: Model/,
+      /^radio: Parakeet v3 Recommended Detects the language automatically/]) assert.ok(names.some((text) => name.test(text)), `${name}\n${names.join('\n')}`);
     assert.deepEqual(result.retranscribeFocus, ['retranscribe-close', 'downloads-indicator-trigger']);
   });
 

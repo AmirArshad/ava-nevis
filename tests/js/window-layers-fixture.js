@@ -179,6 +179,18 @@ app.whenReady().then(async () => {
       openRetranscribeWindow({ id: '7', title: 'Lantern workshop', duration: '18:42', transcriptionStatus: 'completed', language: 'en' }); 0`);
     await wait(200);
     orders.retranscribe = [await usable()];
+    // The models by the arrow keys alone, and what a screen reader calls the parts.
+    await key('Tab');
+    const chosenModel = () => js(`document.querySelector('#retranscribe-window input:checked').value + ' ' + (document.activeElement.type || document.activeElement.id)`);
+    result.retranscribeKeys = [await chosenModel()];
+    await key('Down');
+    result.retranscribeKeys.push(await chosenModel());
+    win.webContents.debugger.attach();
+    await wait(100);
+    const { nodes } = await win.webContents.debugger.sendCommand('Accessibility.getFullAXTree');
+    win.webContents.debugger.detach();
+    result.retranscribeNames = nodes.filter((node) => !node.ignored && ['dialog', 'combobox', 'radiogroup', 'radio'].includes(node.role?.value))
+      .map((node) => `${node.role.value}: ${node.name?.value} | ${node.description?.value || ''}`);
     await js(`showError(); openDownloadsPopover(); document.getElementById('retranscribe-language').focus()`);
     result.retranscribeStops = await tabStops(14);
     await js(`document.getElementById('retranscribe-close').focus()`);
