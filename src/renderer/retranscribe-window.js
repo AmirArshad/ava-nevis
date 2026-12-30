@@ -349,10 +349,52 @@ async function runRetranscribeRowAction(modelId) {
   else showAppToast(message || `${name} could not be set up. Try again.`, 'error', undefined, { details });
 }
 
-/** Hands the choice to main. */
-async function startRetranscription() {}
+/** Hands the choice to main. The window closes once the recording is in the queue, and stays when nothing was started. */
+async function startRetranscription() {
+  const open = retranscribeWindow;
+  if (!open || open.starting) return;
+  const { modelId, row } = getRetranscribeChoice();
+  const meeting = findMeetingById(open.meetingId);
+  if (row.state !== 'installed' || isTranscriptionRunning({ id: open.meetingId })) return;
+  if (!meeting) {
+    closeRetranscribeWindow();
+    return;
+  }
+  const { selection, note } = window.transcriptionRetryHelpers.describeNewChoice(meeting, getTranscriptionRetryContext(), { modelId, language: open.language });
+  Object.assign(open, { starting: true, refusal: '' });
+  drawRetranscribeWindow();
+  const isOpen = () => retranscribeWindow === open;
+  try {
+    const result = await runMeetingTranscription(meeting, {
+      available: true, selection, note, runLabel: row.name, isNewChoice: true, isPartAccepted: open.isPartlyReadable,
+    }, {
+      shownAttemptId: open.shownAttemptId,
+      takesFailure(error) {
+        if (!isOpen()) return false;
+        logFailedTranscription(error);
+        open.refusal = window.transcriptionErrorHelpers.describeTranscriptionError(error, { lead: 'Nothing was started.', runLabel: row.name }).message;
+        return true;
+      },
+      // The window for the copy stands behind this one.
+      saveCopy() {
+        closeRetranscribeWindow({ isStarted: true });
+        return openTranscriptExportForMeeting(open.meetingId);
+      },
+    });
+    // Main refuses for a transcript that came meanwhile, and its message says to look at it first.
+    const isNewer = getShownAttemptId(findMeetingById(open.meetingId)) !== open.shownAttemptId;
+    if (isOpen() && (result || isNewer)) closeRetranscribeWindow({ isStarted: true });
+  } finally {
+    open.starting = false;
+    if (isOpen()) drawRetranscribeWindow();
+  }
+}
 
 /** The queue changed. The recording is in it now, so the page behind the window shows the rest. */
 function followRetranscribedRecording() {
-  drawRetranscribeWindowSoon();
+  const open = retranscribeWindow;
+  if (!open) return;
+  const job = transcriptionQueueState.jobs.find((item) => String(item.meetingId) === open.meetingId);
+  if (open.starting && ['queued', 'active'].includes(job?.status)) closeRetranscribeWindow({ isStarted: true });
+  else drawRetranscribeWindowSoon();
 }

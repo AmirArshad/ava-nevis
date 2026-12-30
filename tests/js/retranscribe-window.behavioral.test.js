@@ -135,6 +135,15 @@ test('another language picks its recommended model again and says what is lost',
   assert.equal(w.chosen().model, V3);
 });
 
+test('Auto-detect can be chosen where the rules allow it, and only with Parakeet v3', async () => {
+  const w = await open(done(), { languages: ['fr', 'de'] });
+  await w.choose('auto');
+  assert.deepEqual(w.rows().map((row) => row.model), [V3]);
+  w.part('start').click();
+  await settled();
+  assert.deepEqual([w.state.retries[0].options.transcriptionSelection.engine, w.state.retries[0].options.transcriptionSelection.language], ['parakeet', 'auto']);
+});
+
 test('a missing model is downloaded in place, with progress, and then waits for Retranscribe', async () => {
   const w = await open();
   await w.choose('fa');
@@ -251,6 +260,91 @@ test('an engine that could not be read has a check of its own', async () => {
   assert.deepEqual(w.footer(), ['Cancel', 'Retranscribe']);
 });
 
+test('main gets the choice and the transcript that was shown; the window closes when the job is in the queue', async () => {
+  const w = await open(done(), { ready: ['fa'] });
+  await w.choose('fa');
+  w.part('start').click();
+  w.part('start').click();
+  await settled();
+  assert.equal(w.state.retries.length, 1);
+  const { transcriptionSelection, ...options } = w.state.retries[0].options;
+  assert.deepEqual(options, { meetingId: '7', shownAttemptId: 'first', isNewChoice: true });
+  assert.deepEqual([transcriptionSelection.engine, transcriptionSelection.language], ['tinyasr', 'fa']);
+  assert.equal(w.part('start').textContent, 'Starting…');
+  await w.escape();
+  assert.ok(w.overlay(), 'nobody could tell whether it was started');
+  await w.queue('queued');
+  assert.equal(w.overlay(), undefined);
+  assert.equal(w.trigger.inert, false);
+  assert.equal(JSON.stringify(w.page.loadSettings()), w.settingsBefore, 'the choice changes no setting');
+  w.state.retries[0].reject(new Error('boom'));
+  await settled();
+  assert.equal(w.state.toasts.at(-1)[1], 'error', 'a later failure is told outside');
+});
+
+test('a "no" to the question about edits and names goes back to the window; a yes starts', async () => {
+  const w = await open(done(), { ready: ['fa'] });
+  await w.choose('fa');
+  const ask = { success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement: { stamp: 's1', textEdited: true, speakerNameCount: 2 } };
+  w.part('start').focus();
+  w.part('start').click();
+  await settled();
+  w.state.retries[0].resolve(ask);
+  await settled();
+  assert.match(w.question().textContent, /2 speaker names and your text edits will be lost\./);
+  await w.escape();
+  assert.equal(w.question(), undefined);
+  assert.ok(w.overlay());
+  assert.deepEqual([w.part('language').value, w.chosen().model, w.footer()], ['fa', 'tinyasr-fa', ['Cancel', 'Retranscribe']]);
+  assert.equal(w.document.activeElement, w.part('start'));
+  assert.equal(w.state.retries.length, 1);
+
+  w.part('start').click();
+  await settled();
+  w.state.retries[1].resolve(ask);
+  await settled();
+  await w.answer('replace');
+  assert.deepEqual([w.state.retries[2].options.replacementStamp, w.state.retries[2].options.isNewChoice], ['s1', true]);
+  await w.queue('active');
+  assert.equal(w.overlay(), undefined);
+});
+
+test('"Save a copy first" closes the window, because the one for the copy stands behind it', async () => {
+  const w = await open();
+  const copies = [];
+  w.page.openTranscriptExportForMeeting = (id) => { copies.push([id, Boolean(w.overlay())]); };
+  w.part('start').click();
+  await settled();
+  w.state.retries[0].resolve({ success: false, code: 'REPLACEMENT_NOT_CONFIRMED', replacement: { stamp: 's1', textEdited: true } });
+  await settled();
+  await w.answer('save-copy');
+  assert.deepEqual(copies, [['7', false]]);
+  assert.equal(w.state.retries.length, 1);
+});
+
+test('the window stays when main refuses, says why, and lets the person choose again', async () => {
+  const w = await open();
+  w.part('start').click();
+  await settled();
+  w.state.retries[0].reject(Object.assign(new Error('Parakeet v3 is not set up.'), { code: 'TRANSCRIPTION_SETUP_REQUIRED' }));
+  await settled();
+  assert.match(w.refusal(), /^Nothing was started\. ./);
+  assert.deepEqual([w.footer(), w.state.toasts], [['Cancel', 'Retranscribe'], []]);
+  await w.choose('de');
+  assert.equal(w.refusal(), '');
+});
+
+test('a transcript that came meanwhile is shown instead', async () => {
+  const w = await open();
+  w.part('start').click();
+  await settled();
+  w.state.stored = done({ transcriptionResult: { engine: 'parakeet', language: 'fr', attemptId: 'second' } });
+  w.state.retries[0].resolve({ success: false, code: 'TRANSCRIPT_IS_NEWER', error: 'This recording got a new transcript meanwhile.' });
+  await settled();
+  assert.equal(w.overlay(), undefined);
+  assert.deepEqual(w.state.toasts, [['This recording got a new transcript meanwhile.', 'warning']]);
+});
+
 test('a recording that is already queued cannot be put in twice', async () => {
   const w = await open();
   await w.queue('queued');
@@ -258,6 +352,15 @@ test('a recording that is already queued cannot be put in twice', async () => {
   assert.deepEqual(w.footer(), ['Cancel']);
   await w.queue('');
   assert.deepEqual(w.footer(), ['Cancel', 'Retranscribe']);
+});
+
+test('a damaged recording: the window says that words will be missing, and only then main may miss them', async () => {
+  const damaged = done({ transcriptionStatus: 'failed', transcriptionError: 'RECORDING_PARTLY_READABLE: Only a part of this recording can be read' });
+  const w = await open(damaged);
+  assert.match(w.notes()[0], /The new transcript will miss words/);
+  w.part('start').click();
+  await settled();
+  assert.equal(w.state.retries[0].options.isPartAccepted, true);
 });
 
 test('a recording that never had a transcript is transcribed, not transcribed again', async () => {
