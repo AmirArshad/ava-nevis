@@ -659,3 +659,24 @@
     display: none;
   }
 }
+
+/* What stands in place of a missing transcript or summary is in the middle of the whole pane, not of the room under the
+   tabs: a gap below it, as high as what is above it, gives way first where the pane is low. A narrow or low window
+   keeps its own places.
+   shortcut: 166px is the title, the facts, the player and the tabs; measure them if the head of the pane changes. */
+@media (min-width: 901px) and (min-height: 641px) {
+  .transcript-section.is-missing-transcript::after,
+  .summary-section:has(> .meeting-summary.is-empty)::after {
+    order: 2;
+    flex: 0 1000 166px;
+    content: "";
+  }
+
+  .summary-section:has(> .meeting-summary.is-empty) {
+    justify-content: safe center;
+  }
+
+  .meeting-summary.is-empty .placeholder {
+    margin: 0;
+  }
+}

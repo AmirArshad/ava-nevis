@@ -1355,8 +1355,53 @@ async function copyingWhileItIsRead() {
   return { during, after: button.disabled };
 }
 
+/** Where the parts of the open recording stand, in a wide window. */
+async function oneColumn() {
+  const look = async (where) => {
+    const pane = document.querySelector(where === 'home' ? '.home-recording' : '.history-content');
+    const box = () => pane.getBoundingClientRect();
+    const left = (selector) => Math.round(pane.querySelector(selector).getBoundingClientRect().left - box().left);
+    const edges = () => ['#meeting-title', '#custom-audio-player', '#history-transcript-tab-btn'].map(left);
+    /** How far the middle of the sentences and their button is from the middle of the pane, across and down. */
+    const offCentre = (panel) => {
+      const parts = [...document.querySelectorAll(`#history-${panel}-panel :is(.placeholder, button)`)]
+        .filter((element) => element.checkVisibility()).map((element) => element.getBoundingClientRect());
+      const middle = (from, to) => (Math.min(...parts.map((part) => part[from])) + Math.max(...parts.map((part) => part[to]))) / 2;
+      return [Math.round(middle('left', 'right') - box().left - box().width / 2), Math.round(middle('top', 'bottom') - box().top - box().height / 2)];
+    };
+    const open = async (id) => {
+      if (where === 'home') {
+        document.querySelector(`.activity-row[data-meeting-id="${id}"] .activity-row-open`).click();
+      } else {
+        document.querySelector(`.meeting-item[data-id="${id}"] .meeting-info`).click();
+      }
+      await until(() => String(currentMeetingId) === id && !document.getElementById('meeting-transcript').textContent.includes('Loading'), `${id} ${where}`);
+      await pause(100);
+    };
+    const tab = async (name) => { document.getElementById(`history-${name}-tab-btn`).click(); await nextPictures(); };
+    const seen = { width: Math.round(box().width) };
+    await open('r1');
+    await tab('transcript');
+    seen.width = Math.round(box().width);
+    seen.transcript = [...edges(), left('.history-transcript-segment')];
+    await tab('summary');
+    seen.summary = [...edges(), left('#meeting-summary p')];
+    await open('r2');
+    await tab('summary');
+    seen.noSummary = offCentre('summary');
+    await open('r3');
+    await tab('transcript');
+    seen.noTranscript = offCentre('transcript');
+    return seen;
+  };
+  const home = await look('home');
+  await goTo('history');
+  return { home, library: await look('library') };
+}
+oneColumn.size = [1920, 900];
+
 module.exports = {
-  holdingEnterInARow, holdingEnterInTheMenu, finishingWhileItIsRead, answerAfterTheText, losingANameByClosing,
+  oneColumn, holdingEnterInARow, holdingEnterInTheMenu, finishingWhileItIsRead, answerAfterTheText, losingANameByClosing,
   losingANameByOpeningAnother, closingAfterAFailedTitle, copyingWhileItIsRead,
   focusDuringACapture, pressingTwice, waitingWithoutAJob, escapeInTheUpdatePopover,
   whatItOffers, menuByKeyboard, renameAndTagFromTheMenu, closedQuestions, copyingTheOpenTab, openingTheNames, typingWhileATranscriptionEnds, retryingAKeptTranscript, regeneratingFromTheMenu,

@@ -511,3 +511,15 @@ test('small grey text stands out at least 4.5 to 1 from its ground', () => {
   assert.equal(Object.keys(contrast).length, 12);
   assert.deepEqual(Object.entries(contrast).filter(([, value]) => value < 4.5), []);
 });
+
+test('in a wide window the open recording is one column in the middle, and a missing text is said in the middle of the pane', () => {
+  for (const [where, seen] of Object.entries(journey('oneColumn'))) {
+    const column = (seen.width - 701) / 2;
+    for (const part of ['transcript', 'summary']) {
+      for (const left of seen[part]) assert.ok(Math.abs(left - column) <= 2, `${where} ${part}: ${seen[part]} against ${column}`);
+    }
+    for (const part of ['noSummary', 'noTranscript']) {
+      for (const off of seen[part]) assert.ok(Math.abs(off) <= 16, `${where} ${part}: ${seen[part]}`);
+    }
+  }
+});
