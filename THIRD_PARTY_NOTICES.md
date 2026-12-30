@@ -135,6 +135,7 @@ AvaNevis downloads the Parakeet and Silero VAD files from its own unmodified cop
 |------|---------|--------|
 | TinyASR models, one small file for each language or a few | **Apache-2.0** | [`TelegramMessenger/TinyASR`](https://huggingface.co/TelegramMessenger/TinyASR); sizes and SHA-256 in `build/tinyasr/tinyasr-models.lock.json` |
 | Silero VAD v5 ONNX beside them | MIT; Copyright (c) 2020-present Silero Team | [snakers4/silero-vad](https://github.com/snakers4/silero-vad); see [legal/tinyasr/silero-vad-LICENSE.txt](legal/tinyasr/silero-vad-LICENSE.txt) |
+| Language detector `tinylid.bin` beside them, built by the makers of TinyASR on the encoder of OpenAI's Whisper tiny | **Apache-2.0**; Whisper MIT, Copyright (c) 2022 OpenAI | [`TelegramMessenger/TinyASR`](https://huggingface.co/TelegramMessenger/TinyASR), [openai/whisper](https://github.com/openai/whisper); see [legal/tinyasr/TinyASR-LICENSE.txt](legal/tinyasr/TinyASR-LICENSE.txt) and [legal/tinyasr/whisper-LICENSE.txt](legal/tinyasr/whisper-LICENSE.txt) |
 
 AvaNevis downloads these files unchanged and unpacks them.
 

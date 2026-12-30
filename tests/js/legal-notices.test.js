@@ -40,6 +40,7 @@ test('the notices of TinyASR name the source that is built, the models and the l
     ['TinyASR-LICENSE.txt', /Apache License\s+Version 2\.0/],
     ['rust-LICENSES.txt', /The Rust Project Developers[\s\S]*UNICODE LICENSE V3/],
     ['silero-vad-LICENSE.txt', /Silero Team/],
+    ['whisper-LICENSE.txt', /MIT License\s+Copyright \(c\) 2022 OpenAI/],
   ]) {
     assert.ok(notices.includes(`(legal/tinyasr/${name})`), name);
     assert.match(fs.readFileSync(path.join(repoRoot, 'legal', 'tinyasr', name), 'utf8'), words);
