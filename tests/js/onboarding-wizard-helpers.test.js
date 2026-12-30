@@ -557,6 +557,12 @@ test('the last step says what waits, what needs repair and what failed, with the
   assert.deepEqual(failed.problems, ['Parakeet v3: The download server could not be reached.', 'Qwen3-ASR 0.6B: Download failed. Check your connection and try again.', 'TinyASR Persian: Not enough free space on this device.']);
   assert.deepEqual(failed.notes, [later]);
   assert.deepEqual(buildOnboardingFinishStepView({ shortage: 'Not enough free space.' }).problems, ['Not enough free space.']);
+  const full = buildOnboardingFinishStepView({
+    shortage: 'Not enough free space on this device. 821.5 MB needed · 41.9 MB free.',
+    models: [{ name: 'Parakeet v3', state: 'failed', text: 'There is not enough free space on this computer. Free some space, then try again.' },
+      { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this device. 92.1 MB needed · 42 MB free.' }, { name: 'TinyASR Arabic', state: 'failed', text: 'The download server could not be reached.' }],
+  });
+  assert.deepEqual(full.problems, ['TinyASR Arabic: The download server could not be reached.', 'Not enough free space on this device. 821.5 MB needed · 41.9 MB free.'], 'space is said once, for all of them');
 });
 
 test('the stepper shows the count, finished and current segments, and step names for screen readers', () => {

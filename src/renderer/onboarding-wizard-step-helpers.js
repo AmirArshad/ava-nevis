@@ -765,8 +765,10 @@
     const running = names(DOWNLOAD_RUNNING);
     const missing = names(['not-installed']);
     const damaged = names(['needs-repair']);
+    // `shortage` says what all of them need together, so no model says its own part of it again.
+    const saysSpace = (row) => row.state === 'no-space' || /not enough free space/i.test(row.text);
     // The line starts with the model, so "Parakeet v3 was not set up." would say its name twice.
-    const problems = models.filter((row) => DOWNLOAD_FAILED.includes(row.state))
+    const problems = models.filter((row) => DOWNLOAD_FAILED.includes(row.state) && !(shortage && saysSpace(row)))
       .map((row) => `${row.name}: ${row.text.replace(/^[^.]*(?:\.\d[^.]*)* was not (?:set up|repaired)\.\s*/, '')}`);
     const notes = [
       missing && `${isPaused ? 'Download paused' : 'Not downloaded'}: ${missing}.`,
