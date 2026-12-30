@@ -196,6 +196,8 @@ function formatSummaryModelStateBadge(model, { activeModel, progress, removalInc
   }
   if (removalIncomplete) return { text: 'Removal incomplete', tone: 'error' };
   if (installed) {
+    // The Store edition runs the runtime inside the app and offers no Repair for it.
+    if (model.status === 'ready' && summaryModelNeedsRepair(model) && !isStoreSummaryModel(model)) return { text: 'Needs repair', tone: 'warning' };
     if (model.status === 'ready') return { text: 'Ready', tone: 'ready' };
     if (model.status === 'error') return { text: 'Needs attention', tone: 'error' };
     if (model.status === 'validating') return { text: 'Checking setup', tone: 'working' };

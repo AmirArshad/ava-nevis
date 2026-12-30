@@ -46,6 +46,18 @@
     return featureStatus !== 'ready' && featureStatus !== 'error';
   }
 
+  /**
+   * The one state above the add-on cards: the worst of the add-ons that are set up. One that was never
+   * set up or cannot run here does not count, and a state that is not known does not read as Ready.
+   */
+  function resolveAiAddonsHeaderStatus(statuses) {
+    const setUp = statuses.filter((status) => status !== 'notConfigured' && status !== 'unsupported');
+    if (setUp.length === 0) return 'notConfigured';
+    return ['downloading', 'error', 'needsRepair'].find((status) => setUp.includes(status))
+      || setUp.find((status) => status !== 'ready')
+      || 'ready';
+  }
+
   function getDiarizationSetupButtonLabel() {
     return 'Set up Speaker Identification';
   }
@@ -290,5 +302,6 @@
     isSetupCancelError,
     isSpeakrsPackagedCliMissingMessage,
     resolveAiAddonSetupOutcome,
+    resolveAiAddonsHeaderStatus,
   };
 }));

@@ -85,7 +85,7 @@ test('each model state shows its badges, texts and buttons', () => {
       { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them. Repair unavailable: Old driver.'],
         buttons: ['Check setup|secondary', 'Repair|secondary|off', 'Remove model|danger remove-btn'] }],
     ['an old runtime whose repair needs the memory of the loaded model', { ...INSTALLED, runtimeOutdated: true, repairMessage: REPAIR_IT, repairFit: { ...LOADED_ONLY, reason: 'Busy.' } }, { chat: LOADED },
-      { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them.'],
+      { card: 'is-default', badges: ['Main|is-default', 'Needs repair|is-warning'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them.'],
         buttons: ['Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['an old runtime in the Store edition', { ...INSTALLED, runtimeBundled: true, runtimeOutdated: true, repairMessage: REPAIR_IT }, {},
       { card: 'is-default', badges: ['Main|is-default', 'Ready|is-ready|hidden'], texts: ['storage: 4.29 GB on disk'],
@@ -402,7 +402,12 @@ test('the Summaries & Chat badge says Needs repair, not Ready, when only a repai
   };
   assert.deepEqual(badges([outdated]), ['Needs repair', 'Needs repair']);
   assert.equal(byId('summary-status-badge').className, 'setting-badge disabled');
-  assert.deepEqual(badges([outdated], 'ready', 'ready'), ['Needs repair', 'Ready']);
+  // Speaker Identification that is ready does not hide that the models need a repair.
+  assert.deepEqual(badges([outdated], 'ready', 'ready'), ['Needs repair', 'Needs repair']);
+  // An add-on that was never set up does not count, and a state that is not known is not Ready.
+  assert.deepEqual(badges([outdated, { ...outdated, modelId: 'b', runtimeOutdated: false }], 'ready', 'checking'), ['Ready', 'Unknown']);
+  assert.deepEqual(badges([], 'notConfigured', 'ready'), ['Not configured', 'Ready']);
+  assert.deepEqual(badges([], 'notConfigured', 'unsupported'), ['Not configured', 'Not configured']);
   assert.deepEqual(badges([outdated], 'ready', 'error'), ['Needs repair', 'Error']);
   assert.deepEqual(badges([outdated, { ...outdated, modelId: 'b', status: 'error' }]), ['Error', 'Error']);
   assert.deepEqual(badges([outdated, { ...outdated, modelId: 'b', runtimeOutdated: false }]), ['Ready', 'Ready']);

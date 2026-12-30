@@ -594,14 +594,9 @@ function updateAiAddonSettings(status) {
           : hasInstalledSummaryError ? 'error'
             : needsSummaryRepair ? 'needsRepair' : (summary?.status || 'notConfigured'))
         : (summary?.status || 'notConfigured'));
-  const hasActiveSetup = diarizationSetupLocking || summarySetupLocking;
-  const overallStatus = hasActiveSetup
+  const overallStatus = diarizationSetupLocking || summarySetupLocking
     ? 'downloading'
-    : ((diarization && diarization.status === 'ready') || effectiveSummaryStatus === 'ready'
-      ? 'ready'
-      : (diarization && diarization.status === 'error') || effectiveSummaryStatus === 'error'
-        ? 'error'
-        : (effectiveSummaryStatus === 'needsRepair' ? 'needsRepair' : 'notConfigured'));
+    : resolveAiAddonsHeaderStatus([diarization?.status, effectiveSummaryStatus]);
 
   setStatusBadge(document.getElementById('ai-addons-status-badge'), overallStatus);
 

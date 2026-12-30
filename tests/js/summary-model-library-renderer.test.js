@@ -181,7 +181,7 @@ test('available library cards show plain fit badges and button hierarchy without
     formatBytes: (n) => `${n} B`,
     usableSummaryModels: (lib) => (lib?.models || []).filter((m) => m.installed && m.setupComplete && m.status === 'ready'),
   });
-  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary({
     defaultModelId: 'a',
     models: [
@@ -245,7 +245,7 @@ test('active setup card shows progress and cancellation only until terminal stat
   const state = { active: true, terminal: false, cancelling: false, modelId: 'a', percent: 45, message: 'Downloading' };
   const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: state }, chatState: { modelState: {} }, formatBytes: (n) => `${n} bytes`, setAiAddonProgressState: (_feature, patch) => Object.assign(state, patch), window: { electronAPI: { cancelSummaryModelSetup: async () => { cancelled += 1; return { canceled: true }; } } } });
   vm.runInContext(cancelSetupSource, ctx);
-  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   const library = { models: [{ modelId: 'a', modelName: 'A', status: 'notConfigured', fit: { status: 'unknown' } }] };
   ctx.renderSummaryModelLibrary(library);
   assert.ok(elements.some((el) => el.textContent === 'Downloading · 45%'));
@@ -266,7 +266,7 @@ test('incomplete removal offers retry and reports remaining bytes', () => {
   const container = makeElement();
   const document = { createElement: () => { const e = makeElement(); elements.push(e); return e; }, getElementById: (id) => id === 'summary-model-library' ? container : null };
   const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} bytes`, usableSummaryModels: () => [] });
-  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary({ models: [{ modelId: 'a', modelName: 'A', status: 'error', removalPending: true, residualBytes: 20, fit: { status: 'unknown' } }] });
   assert.ok(elements.some((el) => el.textContent === 'Retry removal'));
   assert.ok(elements.some((el) => el.textContent === '20 bytes left after removal'));
@@ -371,6 +371,7 @@ test('in-place progress updates preserve Cancel button node, hide legacy summary
     formatBytes: (n) => `${n} B`,
     DEFAULT_SUMMARY_PROFILE: 'balanced',
     isAiAddonSetupLockingControls: ({ progressActive }) => Boolean(progressActive),
+    resolveAiAddonsHeaderStatus: require('../../src/renderer/ai-addon-ui-helpers').resolveAiAddonsHeaderStatus,
     ...setupOutcomeGlobals,
     setStatusBadge: (el, status) => { if (el) el.textContent = status; },
     buildAiAddonControlState: () => ({ canConfigure: false }),
@@ -510,7 +511,7 @@ test('device check refreshes all model measurements and remains separate from se
   let options;
   let updated;
   const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} B`, window: { electronAPI: { getAiAddonStatus: async (value) => { options = value; return status; } } }, updateAiAddonSettings: (value) => { updated = value; }, updateHomeAiAddonCTA() {}, showAppToast() {} });
-  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary(status.summaryLibrary);
   assert.equal(elements.some((el) => /System RAM —/.test(el.textContent)), false);
   assert.ok(elements.some((el) => el.textContent === 'Free 2 bytes and check again.'));
@@ -545,7 +546,7 @@ test('device check survives a passive rerender and uses model-specific storage',
   const model = { modelId: 'mac', modelName: 'Mac', peakFreeBytes: 20, fit: { memoryType: 'unified memory', totalMemoryBytes: 32, systemAvailableBytes: 12, reason: 'Device check explanation.' }, storageFit: { availableBytes: 30, requiredBytes: 20, blocked: false } };
   const library = { availableBytes: 1, models: [model] };
   const ctx = libraryContext({ getRetiredSummaryModelNotice, isRetiredSummaryRuntimeRepairOffered, document, aiAddonDownloadState: { summary: { active: false } }, chatState: { modelState: {} }, formatBytes: (n) => `${n} B`, window: { electronAPI: { getAiAddonStatus: () => { calls++; return new Promise((resolve) => { resolveCheck = resolve; }); } } }, updateAiAddonSettings: (status) => ctx.renderSummaryModelLibrary(status.summaryLibrary), updateHomeAiAddonCTA() {}, showAppToast() {} });
-  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary(library);
   assert.equal(elements.find((el) => el.textContent === 'Download').disabled, false);
   const pending = document.getElementById('summary-check-device').click();
@@ -581,7 +582,7 @@ test('rerender after device check reflects live storageFit and confirmation fall
     updateHomeAiAddonCTA() {},
     showAppToast() {},
   });
-  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary({ availableBytes: 50, models: [initialModel] });
   await elements.find((el) => el.textContent === 'Check this device').click();
   elements.length = 0;
@@ -1054,6 +1055,7 @@ test('library progress text avoids duplicate percentages, preserves 95% extracti
     isAiAddonProgressPhase: (p) => p.phase === 'downloading' || p.phase === 'extracting-runtime' || p.phase === 'validating',
     DEFAULT_SUMMARY_PROFILE: 'balanced',
     isAiAddonSetupLockingControls: ({ progressActive }) => Boolean(progressActive),
+    resolveAiAddonsHeaderStatus: require('../../src/renderer/ai-addon-ui-helpers').resolveAiAddonsHeaderStatus,
     ...setupOutcomeGlobals,
     setStatusBadge: () => {},
     buildAiAddonControlState: () => ({ canConfigure: false }),
@@ -1225,6 +1227,7 @@ function createLibraryLifecycleHarness(overrides = {}) {
     isAiAddonProgressPhase: (p) => p.phase === 'downloading' || p.phase === 'extracting-runtime' || p.phase === 'validating',
     DEFAULT_SUMMARY_PROFILE: 'balanced',
     isAiAddonSetupLockingControls: ({ progressActive }) => Boolean(progressActive),
+    resolveAiAddonsHeaderStatus: require('../../src/renderer/ai-addon-ui-helpers').resolveAiAddonsHeaderStatus,
     ...setupOutcomeGlobals,
     setStatusBadge: () => {},
     buildAiAddonControlState: () => ({ canConfigure: false }),
@@ -1966,7 +1969,7 @@ test('compact library groups Installed (default first), In progress, Needs atten
     formatBytes: (n) => `${n} GB`,
     usableSummaryModels: (lib) => (lib?.models || []).filter((m) => m.installed && m.setupComplete && m.status === 'ready'),
   });
-  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
 
   const library = {
     defaultModelId: 'm-inst-default',
@@ -2060,7 +2063,7 @@ test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-
     refreshChatEligibility: async () => {},
     showAppToast: () => {},
   });
-  vm.runInContext(source.slice(source.indexOf('function summaryModelHasFiles('), source.indexOf('function chooseSummaryReplacement(')), ctx);
+  vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
 
   // Defense-in-depth: checksum/replacement error never counts as runtime-only repair.
   assert.equal(ctx.isSummaryRuntimeOnlyRepair({

@@ -230,6 +230,7 @@ const {
   isRetiredSummaryRuntimeRepairOffered,
   isSetupCancelError,
   resolveAiAddonSetupOutcome,
+  resolveAiAddonsHeaderStatus,
 } = window.aiAddonUiHelpers;
 const { clearElement } = window.domHelpers;
 const { meetingIdsEqual, resolveLoadedList } = window.meetingHelpers;

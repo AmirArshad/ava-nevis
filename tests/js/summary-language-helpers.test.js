@@ -729,6 +729,7 @@ test('a deferred summary response cannot replace the selected meeting facts or t
     getSummarySetupMessage: () => '',
     setStatusBadge() {},
     isAiAddonSetupLockingControls: () => false,
+    resolveAiAddonsHeaderStatus: require('../../src/renderer/ai-addon-ui-helpers').resolveAiAddonsHeaderStatus,
     renderAiAddonProgress() {},
     updateAiAddonFootprintWarning() {},
     updateHomeAiAddonCTA() {},

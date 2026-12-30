@@ -494,6 +494,8 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
     },
     formatBytes: (n) => `${n} B`,
     usableSummaryModels: (lib) => (lib?.models || []).filter((m) => m.installed && m.setupComplete && m.status === 'ready' && m.fit?.blocked !== true),
+    summaryModelNeedsRepair: require('../../src/renderer/history-detail-helpers').summaryModelNeedsRepair,
+    isStoreSummaryModel: () => false,
     setAiAddonProgressState: () => {},
     hideAiAddonProgressSoon: () => {},
     updateAiAddonSettings: () => {},
