@@ -844,11 +844,15 @@ jobs:
       run: node scripts/verify-linux-packaging.js --unpacked --appimage --pacman --deb
 
   test-frontend-linux:
-    name: Test Electron Frontend (Linux)
+    name: Test Electron Frontend (Linux, half ${{ matrix.half }} of 2)
     needs: changes
     if: needs.changes.outputs.docs_only != 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-24.04 # Match the release AppImage build environment
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [1, 2]
     env:
       AVANEVIS_DOWNLOAD_CACHE_DIR: .cache/build-downloads
 
@@ -889,10 +893,13 @@ jobs:
     - name: Stage ffmpeg for the JS tests
       run: node scripts/stage-test-ffmpeg.js
 
-    - name: Run frontend syntax checks and regression tests
+    - name: Validate JavaScript syntax under src/
+      run: npm run test:syntax
+
+    - name: Run frontend regression tests
       env:
         AVANEVIS_TEST_FFMPEG: build/resources/ffmpeg/ffmpeg
-      run: xvfb-run -a npm test
+      run: xvfb-run -a npm run test:js -- --test-shard=${{ matrix.half }}/2
 
   test-backend-linux:
     name: Test Python Backend (Linux)

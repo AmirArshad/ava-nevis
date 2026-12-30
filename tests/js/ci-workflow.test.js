@@ -431,12 +431,15 @@ test('the two Linux test jobs together run everything of test:all, each with the
   const { scripts } = require('../../package.json');
   const commands = ['test-frontend-linux', 'test-backend-linux']
     .flatMap((id) => ci.jobs[id].steps.flatMap((step) => (step.if ? [] : lines(step.run ?? ''))));
-  for (const part of scripts['test:all'].split(' && ')) {
+  // `npm test` is two steps here, because its JavaScript tests are split over two machines.
+  for (const part of scripts['test:all'].replace('npm test', scripts.test).split(' && ')) {
     assert.ok(commands.some((command) => command.replace('xvfb-run -a ', '').startsWith(part)), part);
   }
   const frontend = ci.jobs['test-frontend-linux'];
   assert.equal(getStep(frontend, 'Stage ffmpeg for the JS tests').run, 'node scripts/stage-test-ffmpeg.js');
-  assert.equal(getStep(frontend, 'Run frontend syntax checks and regression tests').env.AVANEVIS_TEST_FFMPEG, 'build/resources/ffmpeg/ffmpeg');
+  assert.deepEqual(frontend.strategy.matrix, { half: [1, 2] });
+  assert.equal(getStep(frontend, 'Run frontend regression tests').run, 'xvfb-run -a npm run test:js -- --test-shard=${{ matrix.half }}/2');
+  assert.equal(getStep(frontend, 'Run frontend regression tests').env.AVANEVIS_TEST_FFMPEG, 'build/resources/ffmpeg/ffmpeg');
   // Tests of each language start programs of the other one, and some skip themselves without them.
   const python = (job) => lines(getStep(job, 'Install Python dependencies').run).at(-1);
   assert.match(python(frontend), /^pip install -r requirements-linux\.txt /);
