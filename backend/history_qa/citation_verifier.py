@@ -37,8 +37,7 @@ _UNCLOSED_GEMMA_THOUGHT_RE = re.compile(
 _INKLING_THINK_BLOCK_RE = re.compile(r"\[Start thinking\][\s\S]*?\[End thinking\]", re.IGNORECASE)
 _UNCLOSED_INKLING_THINK_RE = re.compile(r"^\s*\[Start thinking\][\s\S]*$", re.IGNORECASE)
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*\n?([\s\S]*?)\n?```\s*$", re.IGNORECASE)
-_EVIDENCE_GROUP_RE = re.compile(r"\[((?:E\d+)(?:\s*[,;/]\s*E\d+)+)\]")
-_EVIDENCE_MARKER_RE = re.compile(r"\[(E\d+(?:\s*[,;/]\s*E\d+)*)\]")
+_EVIDENCE_MARKER_RE = re.compile(r"\[(E\d+(?:\s*[,;/،؛]\s*E\d+)*)\]")
 _SINGLE_EVIDENCE_RE = re.compile(r"\[(E\d+)\]")
 _CITATION_CLUSTER_RE = re.compile(r"\[E\d+\](?:[ \t]*\[E\d+\])+")
 
@@ -108,12 +107,17 @@ def strip_model_artifacts(raw_text: Any) -> str:
     return cleaned
 
 
+def _marker_ids(group: str) -> List[str]:
+    """The IDs in one mark. A Persian or Arabic answer can have its own comma and digits there: "E۳۱، E۳۲"."""
+    plain = "".join(str(unicodedata.decimal(character, character)) for character in group)
+    return re.split(r"\s*[,;/،؛]\s*", plain)
+
+
 def _strip_invalid_markers(text: str, valid_ids: Optional[set[str]] = None) -> str:
     def keep_valid(match: re.Match[str]) -> str:
         if not valid_ids:
             return ""
-        ids = re.split(r"\s*[,;/]\s*", match.group(1))
-        return " ".join(f"[{eid}]" for eid in ids if eid in valid_ids)
+        return " ".join(f"[{eid}]" for eid in _marker_ids(match.group(1)) if eid in valid_ids)
 
     # Removing an inner marker can expose another complete marker.
     while True:
@@ -223,10 +227,7 @@ def _normalize_inline_citations(markdown: str, valid_ids: set[str]) -> Tuple[str
             fence_len = len(fence_match.group(1))
             close_fence_re = re.compile(rf"^\s{{0,3}}{re.escape(fence_char)}{{{fence_len},}}\s*$")
 
-        expanded = _EVIDENCE_GROUP_RE.sub(
-            lambda m: " ".join(f"[{tok}]" for tok in re.split(r"\s*[,;/]\s*", m.group(1))),
-            line,
-        )
+        expanded = _EVIDENCE_MARKER_RE.sub(lambda m: " ".join(f"[{eid}]" for eid in _marker_ids(m.group(1))), line)
         body = re.sub(r"^\s*(?:>\s*)+", "", expanded)
         body = _LIST_ITEM_START_RE.sub("", body, count=1)
         # Table cells are handled as blocks, including the header exemption.

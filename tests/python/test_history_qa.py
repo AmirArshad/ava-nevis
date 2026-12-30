@@ -1202,6 +1202,28 @@ def test_citation_verifier_preserves_indentation_bold_leadins_nested_lists_and_s
         assert failed["reason"] == "missing_citations", bad_md
 
 
+@pytest.mark.parametrize("marks", ["[E3، E12]", "[E3،E12]", "[E3؛ E12]", "[E۳، E۱۲]", "[E٣، E١٢]", "[E۳] [E۱۲]"])
+def test_marks_written_the_persian_or_arabic_way_are_read(marks):
+    evidence = [{"evidenceId": f"E{number}", "meetingId": "m1", "meetingTitle": "برنامه"} for number in (3, 12)]
+    answer = f"بودجهٔ پروژه تصویب شد {marks}."
+    verified = verify_grounded_response(json.dumps({"answerMarkdown": answer}, ensure_ascii=False), evidence)
+    assert verified["status"] == "answered"
+    assert verified["answerMarkdown"] == "بودجهٔ پروژه تصویب شد [E3] [E12]."
+    assert [item["evidenceId"] for item in verified["citations"]] == ["E3", "E12"]
+
+
+def test_a_persian_group_keeps_only_marks_of_real_passages_and_none_in_general_chat():
+    from backend.history_qa.citation_verifier import verify_general_response
+
+    evidence = [{"evidenceId": "E3", "meetingId": "m1", "meetingTitle": "برنامه"}]
+    answer = "بودجه تصویب شد [E3، E۹۹]."
+    verified = verify_grounded_response(json.dumps({"answerMarkdown": answer}, ensure_ascii=False), evidence)
+    assert verified["answerMarkdown"] == "بودجه تصویب شد [E3]."
+    only_unknown = verify_grounded_response(json.dumps({"answerMarkdown": "بودجه تصویب شد [E98، E99]."}), evidence)
+    assert only_unknown["reason"] == "missing_citations"
+    assert verify_general_response(answer)["answerMarkdown"] == "بودجه تصویب شد."
+
+
 def test_repair_prompt_strips_thoughts_and_stream_hides_citations_and_redacts_final():
     evidence = [{"evidenceId": "E1", "meetingId": "m1", "meetingTitle": "Sync"}]
 
