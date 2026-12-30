@@ -1087,7 +1087,9 @@ function createAiAddonIpc(deps) {
       const summaryCudaStatusPending = !checkDevice && !summaryCudaStatus && process.platform === 'linux'
         && process.arch === 'x64' && !isQuitCommitted()
         && typeof resolveSummaryCudaStatus === 'function';
-      if (summaryCudaStatusPending && !passiveSummaryCudaRefresh) {
+      // The driver may have been installed since: ask again behind the kept answer once it is old.
+      const missingDriverIsOld = !checkDevice && summaryCudaStatus?.driverMissing && !isQuitCommitted() && !getCachedSummaryCudaStatus();
+      if ((summaryCudaStatusPending || missingDriverIsOld) && !passiveSummaryCudaRefresh) {
         passiveSummaryCudaRefresh = resolveSummaryCudaStatusForAddonStatus(true)
           .catch(() => {})
           .finally(() => { passiveSummaryCudaRefresh = null; });
@@ -1361,9 +1363,10 @@ function createAiAddonIpc(deps) {
         if (!getKnownSummaryModelById(safeOptions.modelId)) throw new Error('Unknown summary model.');
         const hasCachedCudaStatus = typeof getCachedCudaStatus === 'function'
           && Boolean(getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus());
+        const keptSummaryCuda = readCachedSummaryCudaStatus();
         const shouldProbeCuda = process.platform === 'linux'
           && process.arch === 'x64'
-          && (!hasCachedCudaStatus || !readCachedSummaryCudaStatus());
+          && (!hasCachedCudaStatus || !keptSummaryCuda || keptSummaryCuda.driverMissing);
         const { cudaStatus, summaryCudaStatus, deviceMemory } = await readSummaryModelAdmission(
           safeOptions,
           shouldProbeCuda ? { cudaProbeLabel: 'Linux CUDA summary default selection' } : undefined,

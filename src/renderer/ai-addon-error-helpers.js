@@ -17,6 +17,7 @@
   const OFFLINE = 'The internet connection did not work. Check it, then try again.';
   const REPAIR = 'Its files are missing or damaged. {repair}';
   const NO_GPU = 'No NVIDIA GPU was found. {name} needs an NVIDIA GPU and its driver.';
+  const NEEDS_GPU = '{name} needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.';
   const OLD_GPU = 'This NVIDIA GPU is too old. {name} needs a GTX 16 or RTX 20 series GPU, or a newer one.';
   const OLD_DRIVER = 'The NVIDIA driver is too old. Update it, restart the computer, then select Re-check in Settings > GPU Acceleration.';
   const GPU_NOT_READ = 'The NVIDIA GPU could not be checked. Select Re-check in Settings > GPU Acceleration.';
@@ -63,13 +64,14 @@
     [/^(?:The )?NVIDIA GPU has not been checked yet/, 'The NVIDIA GPU has not been checked yet. Select Re-check in Settings > GPU Acceleration.'],
     [/could not check which CUDA libraries|could not read the model process memory map/, TEST_FAILED],
 
+    [/nvidia-smi was not found/, NEEDS_GPU],
     [/could not be checked|not been (?:checked|verified) yet|nvidia-smi|probe|device check|live CUDA runtime resolver|did not end in time|System CUDA check worker/i, GPU_NOT_READ],
     [/No NVIDIA GPU (?:was found|or driver was detected)|^An NVIDIA GPU is required|requires? (?:a compatible|an) NVIDIA GPU and driver\.$/i, NO_GPU],
     [/older than .* supports|not supported by CUDA 13/, OLD_GPU],
     [/NVIDIA driver .*(?:too old|does not support CUDA)|^Update your NVIDIA driver|requires a driver that supports CUDA/, OLD_DRIVER],
     [/CUDA (?:\d+ )?Toolkit|cuDNN|No system NVIDIA CUDA/, '{name} needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.'],
     [/^Speaker Identification on macOS requires Apple Silicon/, 'Speaker Identification needs a Mac with Apple Silicon. This Mac can still record audio.'],
-    [/^(?:Speaker Identification|Summaries & Chat) on Linux (?:requires?|needs?) /, '{name} needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.'],
+    [/^(?:Speaker Identification|Summaries & Chat) on Linux (?:requires?|needs?) /, NEEDS_GPU],
     [/not supported on this (?:platform|system)|^No verified local runtime|^Linux local summaries require x86_64|^Not available on this platform/, '{name} does not run on this device.'],
     [/did not validate on the required accelerator|requires either CUDA or Metal|unexpected device|did not load the CUDA|CUDA libraries loaded from outside/, '{gpu}'],
     [/timed out|deadline/i, 'It took too long and was stopped. Close other programs, then try again.'],

@@ -794,7 +794,10 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   assert.equal(chatRefreshCount, 2);
 });
 
-test('set-default-summary-model probes the CUDA 13 summary gate (and managed CUDA status) when Linux caches are cold', async (t) => {
+for (const [caches, keptCuda, keptSummaryCuda] of [
+  ['are cold', null, null],
+  ['say that the driver is missing', READY_LINUX_CUDA, { statusCode: 'probeError', driverMissing: true, error: 'nvidia-smi was not found.' }],
+]) test(`set-default-summary-model probes the CUDA 13 summary gate (and managed CUDA status) when Linux caches ${caches}`, async (t) => {
   await withPlatform('linux', 'x64', async () => {
     const userDataDir = createTempUserData(t);
     const manifestDir = path.join(userDataDir, 'ai-addons');
@@ -818,8 +821,8 @@ test('set-default-summary-model probes the CUDA 13 summary gate (and managed CUD
     const statusCudaInputs = [];
     const statusSummaryCudaInputs = [];
     const { handlers } = registerHandlers({
-      getCachedCudaStatus: () => null,
-      getCachedSummaryCudaStatus: () => null,
+      getCachedCudaStatus: () => keptCuda,
+      getCachedSummaryCudaStatus: () => keptSummaryCuda,
       resolveCudaStatusForTranscription: async () => {
         cudaProbeCalls += 1;
         return READY_LINUX_CUDA;

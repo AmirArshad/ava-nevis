@@ -504,8 +504,9 @@ function createGpuRuntimeService(deps) {
     if (own > summaryCudaProbes.kept) {
       summaryCudaProbes.kept = own;
       // Never stick a transient nvidia-smi probeError in the cache so passive
-      // status checks can retry instead of remaining permanently stuck.
-      cachedSummaryCudaStatus = stamped?.statusCode === 'probeError' ? null : stamped;
+      // status checks can retry instead of remaining permanently stuck. No
+      // nvidia-smi means no driver, which is an answer: keep it until the next check.
+      cachedSummaryCudaStatus = stamped?.statusCode === 'probeError' && !stamped.driverMissing ? null : stamped;
     }
     return stamped;
   }

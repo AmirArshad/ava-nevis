@@ -6,9 +6,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 
 const { createGpuRuntimeService } = require('../../src/main/gpu-runtime-service');
+const { createAiAddonIpc } = require('../../src/main/ai-addon-ipc');
+const { describeAddonError, describeFitReason } = require('../../src/renderer/ai-addon-error-helpers');
 const { createPythonRuntime } = require('../../src/main/python-runtime');
 const { signalProcessTree } = require('../../src/main-process/quit-lifecycle-helpers');
 const { getManagedLinuxCudaRuntimeTarget } = require('../../src/main-process/cuda-runtime-helpers');
@@ -720,6 +723,118 @@ test('Linux Summaries & Chat CUDA 13 gate is separate from the managed CUDA 12 r
       }
     });
   }
+});
+
+const NO_DRIVER = Object.freeze({
+  feature: 'summary', profile: 'cuda13', statusCode: 'probeError', installed: false, deviceAvailable: false,
+  runtimeLoadable: false, missingLibraries: [], error: 'nvidia-smi was not found. Install the NVIDIA driver.', driverMissing: true,
+});
+const TIMED_OUT = Object.freeze({ ...NO_DRIVER, error: 'nvidia-smi timed out.', driverMissing: undefined });
+const DRIVER_READY = Object.freeze({
+  feature: 'summary', profile: 'cuda13', statusCode: 'ready', installed: true, deviceAvailable: true,
+  runtimeLoadable: true, missingLibraries: [], matchedProfile: 'cuda13', gpuName: 'RTX 4070', driverVersion: '620.85.02', computeCapability: '8.9', error: null,
+});
+
+test('a missing NVIDIA driver is kept as an answer until the next check, any other failed check is forgotten', async (t) => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    let answer = NO_DRIVER;
+    const { service, cleanup } = createLinuxGpuService({ probeLinuxSummaryCuda: async () => answer });
+    t.after(cleanup);
+    const handlers = {};
+    service.registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+
+    await service.resolveSummaryCudaStatus();
+    assert.equal(service.getCachedSummaryCudaStatus()?.driverMissing, true);
+
+    answer = TIMED_OUT;
+    await service.resolveSummaryCudaStatus();
+    assert.equal(service.getCachedSummaryCudaStatus({ allowStale: true }), null, 'a timeout is not kept, and the older answer is gone');
+
+    // "Check again" in Settings asks afresh: a driver installed since then is noticed.
+    answer = NO_DRIVER;
+    await handlers['check-gpu']({});
+    assert.equal(service.getCachedSummaryCudaStatus()?.driverMissing, true);
+    answer = DRIVER_READY;
+    assert.equal((await handlers['check-gpu']({})).hasGPU, true);
+    assert.equal(service.getCachedSummaryCudaStatus()?.statusCode, 'ready');
+  });
+});
+
+test('without the NVIDIA driver the page stops asking and says why, and a driver installed later is noticed', async (t) => {
+  await withProcess({ platform: 'linux', arch: 'x64' }, async () => {
+    let answer = NO_DRIVER;
+    let probes = 0;
+    const { service, userData, cleanup } = createLinuxGpuService({
+      probeLinuxSummaryCuda: async () => { probes += 1; return answer; },
+    });
+    t.after(cleanup);
+    fs.rmSync(getManagedLinuxCudaRuntimeTarget(userData), { recursive: true, force: true });
+    const handlers = {};
+    createAiAddonIpc({
+      app: { getPath: () => userData },
+      path,
+      fs,
+      pythonConfig: {},
+      sendToRenderer: () => {},
+      assertTrustedRendererSender: () => {},
+      terminateProcessBestEffort: () => {},
+      getCachedCudaStatus: () => null,
+      getCachedSummaryCudaStatus: service.getCachedSummaryCudaStatus,
+      resolveCudaStatusForTranscription: service.resolveCudaStatusForTranscription,
+      resolveSummaryCudaStatus: service.resolveSummaryCudaStatus,
+      getSummaryDeviceMemory: async () => ({ totalBytes: null, availableBytes: null }),
+      getResidentSummaryModelState: () => ({ status: 'unloaded' }),
+    }).registerIpc({ handle(channel, handler) { handlers[channel] = handler; } });
+    const read = (options) => handlers['get-ai-addon-status']({}, options);
+
+    // The page's own loop, with a timer that the test runs.
+    const timers = [];
+    const page = vm.createContext({ setTimeout: (fn) => { timers.push(fn); return timers.length; }, clearTimeout: () => {} });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../../src/renderer/summary-model-library.js'), 'utf8'), page);
+    let shown = null;
+    let refreshed = null;
+    page.refreshAiAddonSettings = () => {
+      refreshed = read().then((status) => { shown = status; page.syncSummaryRuntimeCheckingPoll(status); });
+      return refreshed;
+    };
+    const fits = () => shown.summaryLibrary.models.map((model) => model.fit);
+    await page.refreshAiAddonSettings();
+    assert.ok(fits().some((fit) => fit.status === 'runtime_checking'), 'the first status has no answer yet');
+    let rounds = 0;
+    while (timers.length > 0) {
+      rounds += 1;
+      timers.shift()();
+      await refreshed;
+      await new Promise(setImmediate);
+    }
+    assert.ok(rounds <= 2, `the page asked ${rounds} more times`);
+    assert.equal(probes, 1);
+    assert.equal(fits().some((fit) => fit.status === 'runtime_checking'), false);
+    const needed = fits().filter((fit) => fit.status === 'runtime_needed');
+    assert.ok(needed.length > 0);
+    for (const fit of needed) {
+      assert.equal(describeFitReason('Gemma 4 12B', fit),
+        'Gemma 4 12B needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.');
+    }
+    assert.equal(describeAddonError(shown.features.diarization.availability.reason, { feature: 'diarization' }).message,
+      'Speaker Identification needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.');
+
+    // "Check this device" asks afresh.
+    answer = DRIVER_READY;
+    const checked = await read({ checkDevice: true });
+    assert.equal(checked.features.summary.availability.supported, true);
+
+    // Without any button, a later status asks again when the kept answer is old, and shows no "Checking" for it.
+    answer = NO_DRIVER;
+    await service.resolveSummaryCudaStatus();
+    answer = DRIVER_READY;
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now + 6 * 60 * 1000);
+    const old = await read();
+    assert.equal(old.summaryLibrary.models.some((model) => model.fit.status === 'runtime_checking'), false);
+    await new Promise(setImmediate);
+    assert.equal((await read()).features.summary.availability.supported, true);
+  });
 });
 
 test('the answer of an older GPU check never replaces the one of a newer check', async (t) => {
