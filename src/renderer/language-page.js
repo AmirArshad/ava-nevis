@@ -145,7 +145,8 @@ function createModelCardFacts(card) {
     // The line above already says it when both are the same number.
     parakeet?.storage && !(row.installed && parakeet.storage === `${row.installedText} on this device`) ? `Storage used: ${parakeet.storage}` : '',
     describeSharedFiles(row.modelId),
-    parakeet ? 'Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU on Windows and Linux, and on Apple Silicon Macs. Existing transcripts in other languages stay readable, searchable and exportable.' : '',
+    parakeet && getRendererPlatform() !== 'darwin' ? 'Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU.' : '',
+    parakeet ? 'Existing transcripts in other languages stay readable, searchable and exportable.' : '',
     `Languages: ${new Intl.ListFormat('en').format(languages.map((code) => window.languageModelHelpers.getLanguageName(code)))}.`,
   ].filter(Boolean).map((text) => createLanguageElement('p', 'language-fact', text));
   return createDisclosure(`${card.place}:${row.modelId}:details`, 'Details', row.name, [...lines, ...buildDownloadDetailNodes(facts, { name: row.name })]);
