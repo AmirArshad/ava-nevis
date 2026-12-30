@@ -14,6 +14,7 @@
     ENGINE_PARAKEET,
     ENGINE_QWEN3_ASR,
     describeQwen3AsrModel,
+    getChosenNvidiaVersion,
     getTranscriptionLanguageLabel,
     isSupportedTranscriptionLanguage,
     normalizeActiveEngine,
@@ -206,7 +207,7 @@
       // Without a selection main uses the request it kept after a failed save, otherwise Parakeet v3. History does
       // not show a kept request, so an engine that is ready is always named to main.
       const parakeet = describeSettingsCandidate(meeting, context, ENGINE_PARAKEET);
-      if (parakeet.state !== 'ready') parakeet.selection = null;
+      if (parakeet.state !== 'ready') Object.assign(parakeet, { selection: null, parakeetChoice: getChosenNvidiaVersion(context.preferences) });
       if (chosenEngine === ENGINE_PARAKEET) return [parakeet];
       const chosen = describeSettingsCandidate(meeting, context, chosenEngine);
       return isFinished ? [parakeet, chosen] : [chosen, parakeet];
@@ -324,6 +325,7 @@
         ? `${ENGINE_NEEDS[picked.state]} ${describeRefusal(readyButRefused).shortReason}`
         : '',
       selection: picked ? picked.selection : null,
+      parakeetChoice: picked?.parakeetChoice || null,
       needsCheck: (candidates.length > 1 || !picked) && uncheckedEngines.length > 0,
       uncheckedEngines,
     };

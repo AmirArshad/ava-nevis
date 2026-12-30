@@ -402,12 +402,20 @@
       };
     }
 
-    // Without a selection main uses the request saved with the recording. `replacementStamp` is main's own, sent
+    /** The choice of Parakeet for NVIDIA saved in Settings, or null when nothing or the processor is chosen. */
+    function getChosenNvidiaVersion(preferences) {
+      const { adapterId = '', device = '' } = sanitizeParakeetPreference(preferences?.parakeet) || {};
+      if (device !== 'cuda' && !/cuda/i.test(adapterId)) return null;
+      return { ...(adapterId ? { adapterId } : {}), ...(device ? { device } : {}) };
+    }
+
+    // Without a selection main uses the request saved with the recording. A selection without an engine only says
+    // how Parakeet v3 runs when nothing is saved. `replacementStamp` is main's own, sent
     // back once the user agreed to lose what it stands for.
     function buildOrdinaryRetryOptions(meetingId, retry = null, replacementStamp = '') {
       return {
         meetingId: String(meetingId || '').trim(),
-        ...(retry && retry.selection ? { transcriptionSelection: retry.selection } : {}),
+        ...(retry && (retry.selection || retry.parakeetChoice) ? { transcriptionSelection: retry.selection || retry.parakeetChoice } : {}),
         ...(replacementStamp ? { replacementStamp } : {}),
       };
     }
@@ -1283,6 +1291,7 @@
       resolveTranscriptionResumeAvailability,
       unsupportedLanguageReason,
       buildOrdinaryRetryOptions,
+      getChosenNvidiaVersion,
       buildSetupCancellationOptions,
       buildParakeetGpuGuidance,
       buildParakeetSettingsView,

@@ -56,8 +56,11 @@ function createRequestResolution(context) {
     return error;
   }
 
-  function resolveReplacementParakeetRequest(language) {
-    const resolved = resolveParakeetReplacementRequest({ language }, newWorkTargetOptions());
+  /** `choice` is the adapter or device chosen in Settings. Without one, the default for this device is used. */
+  function resolveReplacementParakeetRequest(language, choice = null) {
+    const resolved = choice
+      ? resolveTranscriptionRequest({ engine: 'parakeet', language, adapterId: choice.adapterId, device: choice.device }, newWorkTargetOptions())
+      : resolveParakeetReplacementRequest({ language }, newWorkTargetOptions());
     if (!resolved.ok) {
       const error = new Error(resolved.message);
       error.code = resolved.code;

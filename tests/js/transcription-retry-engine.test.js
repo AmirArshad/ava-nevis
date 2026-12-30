@@ -13,6 +13,7 @@ const { ADAPTERS, getAdapterSpec } = require('../../src/main/transcription-engin
 const {
   describeRetryEngine, resolveTranscriptionRetryAvailability, savedRequestRunsOnGpu, waitsForTranscribe,
 } = require('../../src/renderer/transcription-retry-helpers');
+const { buildOrdinaryRetryOptions } = require('../../src/renderer/transcription-engine-helpers');
 
 const QWEN = 'qwen3-asr';
 const MODEL = 'qwen3-asr-0.6b';
@@ -168,6 +169,58 @@ test('a refused Parakeet on the graphics card says so and offers the processor, 
     const { error } = await h.retry({ engine: 'parakeet' });
     assert.deepEqual([error?.code, error?.message], ['TRANSCRIPTION_SETUP_REQUIRED', message], parakeetDevice);
     assert.deepEqual([h.staged, h.jobs(), h.spawned], [[], [], []]);
+  }
+});
+
+const GPU_REFUSAL = 'Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there.';
+
+/** What the page sends for a Retry of this recording, and what main makes of it. */
+async function retryFromPage(harness, { parakeet, parakeetStatus, activeEngine = 'parakeet', qwenStatus = { status: 'not-installed', supported: true, models: [] } }) {
+  const retry = resolveTranscriptionRetryAvailability(harness.row, { preferences: { activeEngine, ...(parakeet ? { parakeet } : {}) }, parakeetStatus, qwenStatus });
+  return harness.retry(buildOrdinaryRetryOptions('m1', retry).transcriptionSelection);
+}
+
+test('Retry of a recording without a saved engine is refused when NVIDIA is chosen and not ready', async (t) => {
+  onPlatform(t, 'linux', 'x64');
+  const nvidia = { adapterId: ADAPTERS.LINUX_CUDA, device: 'cuda' };
+  const whisper = { schemaVersion: 1, engine: 'whisper', language: 'en', modelSize: 'small' };
+  for (const request of [null, whisper]) {
+    for (const parakeet of [nvidia, { device: 'cuda' }, { adapterId: ADAPTERS.LINUX_CUDA }]) {
+      for (const status of ['not-installed', 'repair-required', 'device-unavailable', 'unknown', null]) {
+        const label = JSON.stringify({ request, parakeet, status });
+        const h = createHarness({ request, parakeet: status || 'repair-required', parakeetDevice: 'cuda' });
+        const { error } = await retryFromPage(h, { parakeet, parakeetStatus: status && { ...nvidia, status } });
+        assert.deepEqual([error?.code, error?.message], ['TRANSCRIPTION_SETUP_REQUIRED', GPU_REFUSAL], label);
+        assert.deepEqual([h.staged, h.jobs(), h.spawned], [[], [], []], label);
+      }
+    }
+  }
+  // A status that the page had not read yet: main finds the graphics card ready and uses it.
+  const late = createHarness({ parakeetDevice: 'cuda' });
+  const { request, error } = await retryFromPage(late, { parakeet: nvidia, parakeetStatus: null });
+  assert.deepEqual([error, request?.adapterId], [undefined, ADAPTERS.LINUX_CUDA]);
+});
+
+test('the choice of NVIDIA in Settings changes no other Retry', async (t) => {
+  onPlatform(t, 'linux', 'x64');
+  const linux = { platform: 'linux', arch: 'x64' };
+  const nvidia = { adapterId: ADAPTERS.LINUX_CUDA, device: 'cuda' };
+  const broken = { ...nvidia, status: 'repair-required' };
+  // Nothing or the processor is chosen: it runs on the processor as before.
+  for (const parakeet of [undefined, { adapterId: ADAPTERS.LINUX_CPU, device: 'cpu' }]) {
+    const h = createHarness({ parakeet: 'not-installed' });
+    const { request, error } = await retryFromPage(h, { parakeet, parakeetStatus: { status: 'not-installed', device: 'cpu', adapterId: ADAPTERS.LINUX_CPU } });
+    assert.deepEqual([error, request?.adapterId], [undefined, ADAPTERS.LINUX_CPU]);
+  }
+  // A saved request stays as it is, and so does the one that main kept after a failed save.
+  for (const selection of [{ engine: 'parakeet', language: 'de', device: 'cpu' }, { engine: 'parakeet', language: 'de', device: 'cuda' }, { engine: QWEN, language: 'es', device: 'cpu' }]) {
+    const frozen = savedRequest(selection, linux);
+    for (const where of ['request', 'kept']) {
+      const h = createHarness({ [where]: frozen, parakeet: 'repair-required', parakeetDevice: 'cuda' });
+      const { request, error } = await retryFromPage(h, { parakeet: nvidia, parakeetStatus: broken, qwenStatus: { status: 'ready', supported: true, device: 'cpu', models: [{ id: MODEL, ready: true }] } });
+      assert.equal(error, undefined, error?.message);
+      assert.deepEqual({ ...request, attemptId: ATTEMPT }, frozen, where);
+    }
   }
 });
 
@@ -480,8 +533,9 @@ test('what the renderer offers is what main does, and what it refuses main refus
                   return;
                 }
                 offered += 1;
-                const result = await harness.retry(retry.selection);
-                if (retry.selection && retry.state !== 'ready') {
+                const result = await harness.retry(buildOrdinaryRetryOptions('m1', retry).transcriptionSelection);
+                // With nothing saved, Parakeet runs as it is set up in Settings, so NVIDIA is refused too.
+                if ((retry.selection || retry.parakeetChoice) && retry.state !== 'ready') {
                   assert.equal(result.error?.code, 'TRANSCRIPTION_SETUP_REQUIRED', label);
                   return;
                 }

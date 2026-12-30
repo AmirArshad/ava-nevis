@@ -479,7 +479,11 @@ function registerJobIpc(ipcMain, context) {
       // After a failed save, History has no request and the one kept for the recording is used.
       const keptRequest = meeting.transcriptionRequest ? null : getKeptRequest(meeting);
       const savedRequest = meeting.transcriptionRequest || keptRequest;
-      let explicitSelection = choiceSelection(options.transcriptionSelection);
+      const selection = choiceSelection(options.transcriptionSelection);
+      // A device without an engine only says how Parakeet v3 runs when nothing usable is saved with the recording.
+      const parakeetChoice = selection && !selection.engine && (selection.adapterId || selection.device) ? selection : null;
+      let explicitSelection = parakeetChoice ? null : selection;
+      let requireReadyEngine = Boolean(explicitSelection);
       // The renderer cannot see a kept request, so naming its engine does not replace it. Another Qwen3-ASR
       // model does, with the vocabulary and the device that were chosen for the recording.
       if (keptRequest && explicitSelection?.engine === keptRequest.engine) {
@@ -556,8 +560,9 @@ function registerJobIpc(ipcMain, context) {
           }
         } else {
           nextRequest = {
-            ...resolveReplacementParakeetRequest(getChosenLanguage(meeting, savedRequest)),
+            ...resolveReplacementParakeetRequest(getChosenLanguage(meeting, savedRequest), parakeetChoice),
           };
+          requireReadyEngine = Boolean(parakeetChoice);
         }
       }
       nextRequest.attemptId = crypto.randomUUID();
@@ -574,7 +579,7 @@ function registerJobIpc(ipcMain, context) {
       if (meeting.transcriptReplacement?.textMissing !== true) assertSafeExistingTranscriptPath(meeting.transcriptPath);
       const refusal = replacementRefusal(meeting, options.replacementStamp);
       if (refusal) return { reply: refusal };
-      await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine: Boolean(explicitSelection) })
+      await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine })
         .catch((error) => nameKeptEngine(error, keptRequest));
 
       if (isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
