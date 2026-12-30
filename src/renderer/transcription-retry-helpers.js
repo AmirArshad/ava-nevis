@@ -86,7 +86,7 @@
     }
     if (isAuto) {
       if (isSaved && !allowsAutoDetect(preferences, choice)) return null;
-      return resolveTranscriptionModel(preferences, 'auto', choice);
+      return resolveTranscriptionModel(preferences, allowsAutoDetect(preferences, choice) ? 'auto' : undefined, choice);
     }
     if (isSaved && !getChosenLanguages(preferences, choice).includes(code)) return null;
     return getLanguageModel(preferences, code, choice);
@@ -141,7 +141,7 @@
 
   /**
    * The status of the model that transcribes `language`, with its name, for Record, Library and the import window.
-   * Without `language` it is the choice on Record. `parakeetStatus` is the Parakeet status as Record reads it.
+   * Without `language` it is what a recording starts with. `parakeetStatus` is the Parakeet status as Record reads it.
    * `languageLabel` is the language it is for, or '' with Auto-detect. `readyEngineLabel` names another engine that is
    * ready and has the language: without one the texts name no other engine.
    */

@@ -16,14 +16,18 @@ const tiny = (states = {}) => ({
 });
 
 /** The page after its start, with settings as they are stored. `starts` holds what main was asked to record. */
-async function open({ settings = {}, parakeet = { status: 'ready' }, qwen = { status: 'not-installed', supported: true, models: [] }, tinyAsr = tiny(), isStoreBuild = false, systemLanguages = ['en-US'], electronAPI = {} } = {}) {
+async function open({ settings = {}, parakeet = { status: 'ready' }, qwen = { status: 'not-installed', supported: true, models: [] }, tinyAsr = tiny(), isStoreBuild = false, systemLanguages = ['en-US'], session = new Map(), electronAPI = {} } = {}) {
   const starts = [];
   const finalized = [];
   const setups = [];
   const questions = [];
   const current = { tinyAsr };
   const loaded = loadRendererPage({
-    globals: { alert() {}, confirm: (text) => { questions.push(text); return true; } },
+    globals: {
+      alert() {}, confirm: (text) => { questions.push(text); return true; },
+      // It outlives a reload of the window, and not the app.
+      sessionStorage: { getItem: (key) => session.get(key) ?? null, setItem: (key, value) => { session.set(key, value); }, removeItem: (key) => { session.delete(key); } },
+    },
     electronAPI: {
       getDistributionMode: async () => ({ isStoreBuild }),
       getSystemInfo: async () => ({ systemLanguages }),
@@ -78,7 +82,7 @@ async function open({ settings = {}, parakeet = { status: 'ready' }, qwen = { st
 }
 const CHOSEN = { recordingLanguages: ['en', 'fa'], usualLanguage: 'fa', languageModels: {} };
 
-test('a recording starts in the usual language with its model, and the language can be changed for this one and the next', async () => {
+test('a recording starts in the usual language with its model, and another language counts for one recording only', async () => {
   const view = await open({ settings: CHOSEN, tinyAsr: tiny({ 'tinyasr-fa': true }) });
   assert.equal(view.select.value, 'fa');
   assert.equal(view.offered().includes('auto'), false, 'Parakeet does not take Persian');
@@ -88,14 +92,22 @@ test('a recording starts in the usual language with its model, and the language 
   assert.equal(await view.start(), null);
   assert.deepEqual(view.starts, [{ engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' }]);
 
-  // Changed while it runs: this recording keeps what it started with.
-  view.choose('de');
+  assert.equal(view.select.disabled, true);
   view.set({ currentAudioFile: '/rec/a.opus', currentRecordingDurationSeconds: 5 });
   await view.page.transcribeAudio();
   assert.deepEqual(view.finalized, [{ engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' }]);
+
+  view.choose('de');
+  assert.equal(view.select.title, 'Parakeet v3 detects the language automatically.');
   await view.start();
   assert.deepEqual(view.starts[1], { engine: 'parakeet', language: 'de' }, 'a language that is not among the chosen ones');
-  assert.deepEqual([view.page.loadSettings().transcriptionLanguage, view.page.loadSettings().usualLanguage], ['de', 'fa']);
+  assert.equal(view.select.value, 'de', 'the running recording shows its own language');
+  await view.page.transcribeAudio();
+  assert.equal(view.finalized[1].language, 'de');
+  assert.equal(view.select.value, 'fa', 'the next one starts with the usual language again');
+  await view.start();
+  assert.equal(view.starts[2].language, 'fa');
+  assert.equal(view.page.loadSettings().transcriptionLanguage, 'auto', 'a pick is no setting');
 });
 
 test('a missing model is named with its language before a recording, and only a press downloads it', async () => {
@@ -211,4 +223,111 @@ test('models are set up one after the other: a failure or a cancel does not stop
   assert.deepEqual((await Promise.all(results)).map(({ state }) => state), ['failed', 'cancelled', 'cancelled', 'done']);
   assert.deepEqual(plain(runner.list()), []);
   assert.equal(seen.at(-1), 'd done');
+});
+
+const TINY_READY = { settings: CHOSEN, tinyAsr: tiny({ 'tinyasr-fa': true }) };
+
+test('a pick ends with a discarded recording, and stays when nothing was started', async () => {
+  const outcomes = {
+    'a start that failed': [{ startRecording: async () => ({ success: false, message: 'no mic' }) }, 'de'],
+    'a busy recorder': [{ startRecording: async () => ({ success: false, code: 'RECORDER_BUSY' }) }, 'de'],
+  };
+  for (const [name, [electronAPI, expected]] of Object.entries(outcomes)) {
+    const view = await open({ ...TINY_READY, electronAPI });
+    view.page.waitForSecondAttempt = async () => true;
+    view.page.reportStartFailure = () => {};
+    view.choose('de');
+    await view.start();
+    assert.deepEqual([view.run('recordingState'), view.select.value], ['idle', expected], name);
+  }
+  const refused = await open(TINY_READY);
+  refused.choose('de');
+  refused.page.runRecordingPreflightChecks = async () => false;
+  await refused.start();
+  assert.equal(refused.select.value, 'de', 'the checks said no');
+  refused.page.runRecordingPreflightChecks = async () => { refused.set({ discardRequestedForStart: true }); return true; };
+  await refused.start();
+  assert.equal(refused.select.value, 'fa', 'discarded while it started');
+
+  const discarded = await open(TINY_READY);
+  discarded.choose('de');
+  await discarded.start();
+  discarded.page.setRecordingState('cancelling');
+  assert.equal(discarded.select.value, 'de');
+  discarded.end();
+  assert.equal(discarded.select.value, 'fa');
+});
+
+test('a pick that is made while a recording is saved belongs to the next one', async () => {
+  const view = await open(TINY_READY);
+  await view.start();
+  view.page.setRecordingState('stopping');
+  view.choose('de');
+  view.set({ currentAudioFile: '/rec/a.opus' });
+  await view.page.transcribeAudio();
+  assert.deepEqual([view.finalized[0].language, view.select.value], ['fa', 'de']);
+  await view.start();
+  assert.equal(view.starts[1].language, 'de');
+});
+
+test('a pick survives a reload, a running recording keeps showing its language, and a pick that was used does not come back', async () => {
+  const session = new Map();
+  const first = await open({ ...TINY_READY, session });
+  first.choose('de');
+  const reloaded = await open({ ...TINY_READY, session });
+  assert.equal(reloaded.select.value, 'de');
+  await reloaded.start();
+
+  const during = await open({ ...TINY_READY, session });
+  during.page.setRecordingState('initializing');
+  during.page.setRecordingState('idle');
+  assert.equal(during.select.value, 'de', 'main has not said yet whether a recording runs');
+  during.page.setRecordingState('recording');
+  assert.equal(during.select.value, 'de');
+  during.set({ currentAudioFile: '/rec/a.opus' });
+  await during.page.transcribeAudio();
+  assert.deepEqual([during.finalized[0].language, during.select.value], ['de', 'fa']);
+
+  // It ended while no window was there.
+  const other = new Map();
+  const before = await open({ ...TINY_READY, session: other });
+  before.choose('de');
+  await before.start();
+  const after = await open({ ...TINY_READY, session: other, electronAPI: { getRecordingState: async () => ({ state: 'idle' }) } });
+  after.page.setupEventListeners = () => {};
+  after.page.setupRecordingRecoveryUi = () => {};
+  after.page.queryRecordingRecoveryState = async () => {};
+  await after.page.ensureRecordingHydration();
+  assert.equal(after.select.value, 'fa');
+  assert.equal((await open(TINY_READY)).select.value, 'fa', 'a new start of the app begins with the start choice');
+  session.set('avanevis-record-language', '{"language":5}');
+  assert.equal((await open({ ...TINY_READY, session })).select.value, 'fa', 'a damaged pick is none');
+});
+
+test('a fixed language of an earlier version is the start until the languages change, and Settings sets the start', async () => {
+  const before = {
+    schemaVersion: 1, activeEngine: 'parakeet', transcriptionLanguage: 'de', whisper: { language: 'en', modelSize: 'small' }, recordingLanguages: ['de', 'en'],
+  };
+  const view = await open({ settings: before });
+  await view.page.fillRecordingLanguagesOnce();
+  assert.equal(view.select.value, 'de', 'the rule would give Auto-detect');
+  view.choose('en');
+  await view.start();
+  view.end();
+  assert.equal(view.select.value, 'de');
+  view.choose('it');
+  view.page.saveRecordingLanguages(['de', 'en', 'fr']);
+  assert.equal(view.select.value, 'auto', 'the change ends the fixed language and a pick that was not used');
+
+  view.page.setupRecordingAndExportSettings();
+  const start = view.byId('settings-default-language');
+  start.value = 'fr';
+  start.fire('change');
+  assert.deepEqual([view.select.value, view.page.loadSettings().transcriptionLanguage], ['fr', 'fr']);
+  await view.start();
+  start.value = 'en';
+  start.fire('change');
+  assert.equal(view.select.value, 'fr', 'the running recording');
+  view.end();
+  assert.equal(view.select.value, 'en');
 });

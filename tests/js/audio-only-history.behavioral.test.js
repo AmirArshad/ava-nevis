@@ -83,6 +83,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     ENGINE_PARAKEET: 'parakeet',
     ENGINE_QWEN3_ASR: 'qwen3-asr',
     ENGINE_TINYASR: 'tinyasr',
+    getRecordLanguage: () => 'auto',
     getLanguagePreferences: () => ({ activeEngine: 'parakeet' }),
     getTranscriptionLanguageLabel: engineHelpers.getTranscriptionLanguageLabel,
     tinyAsrEngineStatus: null,

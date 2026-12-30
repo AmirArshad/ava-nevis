@@ -696,7 +696,7 @@ function setupDeviceSelectListeners() {
   });
 
   languageSelect.addEventListener('change', () => {
-    persistTranscriptionEnginePreferences({ transcriptionLanguage: languageSelect.value });
+    pickRecordLanguage(languageSelect.value);
   });
 }
 

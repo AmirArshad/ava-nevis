@@ -53,6 +53,82 @@ function fillSummaryLanguages(select, settings, policy, recordingLanguage, value
   }
 }
 
+// ---- The language picked on Record ----
+
+const RECORD_LANGUAGE_KEY = 'avanevis-record-language';
+
+/**
+ * What was picked on Record, for one recording: `{ language, isUsed, isPicked }`, or null. `isUsed` says that a start has
+ * taken it. A start without a pick keeps the language it had (`isPicked: false`), because Settings can change the next
+ * one meanwhile. It is kept over a reload of the window; the app starts without one.
+ */
+let recordLanguagePick = readRecordLanguagePick();
+
+function readRecordLanguagePick() {
+  try {
+    const pick = JSON.parse(sessionStorage.getItem(RECORD_LANGUAGE_KEY));
+    return typeof pick?.language === 'string' ? pick : null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+function setRecordLanguagePick(pick) {
+  recordLanguagePick = pick;
+  try {
+    if (pick) sessionStorage.setItem(RECORD_LANGUAGE_KEY, JSON.stringify(pick));
+    else sessionStorage.removeItem(RECORD_LANGUAGE_KEY);
+  } catch (error) {
+    console.warn('Could not keep the picked language for a reload:', error);
+  }
+}
+
+/** What Record shows: the pick for the running or the next recording, else what recordings start with. */
+function getRecordLanguage() {
+  return recordLanguagePick?.language ?? transcriptionEnginePreferences.transcriptionLanguage;
+}
+
+/** The language of the running recording. A pick that no start has taken is for the next one. */
+function getRunningRecordLanguage() {
+  return recordLanguagePick?.isUsed ? recordLanguagePick.language : transcriptionEnginePreferences.transcriptionLanguage;
+}
+
+function showRecordLanguage() {
+  syncTranscriptionLanguageControls();
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+}
+
+function pickRecordLanguage(language) {
+  setRecordLanguagePick({ language, isUsed: false, isPicked: true });
+  showRecordLanguage();
+}
+
+/** A new start choice counts at once, except for the recording that runs. */
+function dropUnusedRecordLanguage() {
+  if (recordLanguagePick && !recordLanguagePick.isUsed) setRecordLanguagePick(null);
+}
+
+/** Nothing was recorded, and nobody discarded it: the pick is still for the recording that comes next. */
+function returnRecordLanguage() {
+  if (recordLanguagePick?.isUsed) setRecordLanguagePick(recordLanguagePick.isPicked ? { ...recordLanguagePick, isUsed: false } : null);
+}
+
+/** The recording has its request or is gone. */
+function endUsedRecordLanguage() {
+  if (!recordLanguagePick?.isUsed) return;
+  setRecordLanguagePick(null);
+  showRecordLanguage();
+}
+
+onRecordingStateChange((state, previousState) => {
+  if (state === 'starting') {
+    setRecordLanguagePick({ language: getTranscriptionModel().language, isUsed: true, isPicked: Boolean(recordLanguagePick) });
+  } else if (state === 'idle' && previousState !== 'initializing') {
+    // After a reload the page is idle until main says whether a recording runs (ensureRecordingHydration).
+    endUsedRecordLanguage();
+  }
+});
+
 function saveRecordingLanguages(next) {
   saveLanguageChange(setChosenLanguages(getLanguagePreferences(), next, getLanguageContext()));
 }
@@ -102,7 +178,7 @@ function renderRecordingPicker(host, initial, onChange, wizard) {
     if (wizard) {
       // Without a pick Record keeps its language, which is not always Auto-detect when the set-up runs again.
       const change = setChosenLanguages(getLanguagePreferences(), codes, getLanguageContext());
-      const start = change ? change.transcriptionLanguage : getTranscriptionModel().language;
+      const start = change ? change.transcriptionLanguage : getTranscriptionModel(transcriptionEnginePreferences.transcriptionLanguage).language;
       host.querySelector('.language-start').textContent = codes.length ? `Record will start with ${label(start)}.` : '';
     }
     chips.replaceChildren(...codes.map(code => {

@@ -30,7 +30,7 @@ function saveTranscriptionEnginePreferences(preferences) {
   saveSettings({ ...preferences, language: undefined, modelSize: undefined });
 }
 
-/** The settings that languageChoiceHelpers reads. What Record shows now is in transcriptionEnginePreferences. */
+/** The settings that languageChoiceHelpers reads. What a recording starts with is in transcriptionEnginePreferences. */
 function getLanguagePreferences() {
   return { ...loadSettings(), ...transcriptionEnginePreferences };
 }
@@ -40,7 +40,7 @@ function getLanguageContext() {
 }
 
 /** What transcribes a language, or without one the choice on Record: `{ language, engine, modelId }`. */
-function getTranscriptionModel(language = undefined) {
+function getTranscriptionModel(language = getRecordLanguage()) {
   return resolveTranscriptionModel(getLanguagePreferences(), language, getLanguageContext());
 }
 
@@ -51,6 +51,7 @@ function snapshotTranscriptionSelection(language = undefined) {
 /** Stores a change that languageChoiceHelpers returned, in one step, and shows it. Null is no change. */
 function saveLanguageChange(change) {
   if (change) {
+    dropUnusedRecordLanguage();
     saveSettings(change);
     if (change.transcriptionLanguage) {
       persistTranscriptionEnginePreferences({ transcriptionLanguage: change.transcriptionLanguage });
@@ -109,27 +110,27 @@ function describeLanguageModel({ language, engine, modelId }) {
   const name = window.languageModelHelpers.getModelName(modelId);
   if (engine === ENGINE_PARAKEET) {
     const title = 'Parakeet v3 detects the language automatically.';
-    return { title, hint: `Used on the Record page. ${title}` };
+    return { title, hint: `New recordings start with this choice. ${title}` };
   }
   if (language === 'auto') {
     return {
       title: 'Choose the spoken language, or use Auto-detect.',
-      hint: 'Qwen3-ASR transcribes in the language you pick here, or uses Auto-detect. Record uses the same choice.',
+      hint: 'Qwen3-ASR transcribes in the language you pick here, or uses Auto-detect. New recordings start with it.',
     };
   }
   const family = engine === ENGINE_TINYASR ? 'TinyASR' : 'Qwen3-ASR';
   return {
     title: `Transcribed with ${name}.`,
-    hint: `${family} transcribes in the language you pick here. Record uses the same choice.`,
+    hint: `${family} transcribes in the language you pick here. New recordings start with it.`,
   };
 }
 
 function syncTranscriptionLanguageControls() {
   const language = transcriptionEnginePreferences.transcriptionLanguage || 'auto';
   const model = getTranscriptionModel();
-  const texts = describeLanguageModel(model);
-  populateTranscriptionLanguageSelect(languageSelect, language);
-  if (languageSelect) languageSelect.title = texts.title;
+  const texts = describeLanguageModel(getTranscriptionModel(language));
+  populateTranscriptionLanguageSelect(languageSelect, getRecordLanguage());
+  if (languageSelect) languageSelect.title = describeLanguageModel(model).title;
   const hasDoc = typeof document !== 'undefined' && typeof document.getElementById === 'function';
   const settingsLangSelect = hasDoc ? document.getElementById('settings-default-language') : null;
   populateTranscriptionLanguageSelect(settingsLangSelect, language);
@@ -413,7 +414,9 @@ function setupRecordingAndExportSettings() {
   if (settingsLangSelect && settingsLangSelect.dataset.bound !== 'true') {
     settingsLangSelect.dataset.bound = 'true';
     settingsLangSelect.addEventListener('change', () => {
+      dropUnusedRecordLanguage();
       persistTranscriptionEnginePreferences({ transcriptionLanguage: settingsLangSelect.value });
+      updateHomeAiAddonCTA(aiAddonStatusSnapshot);
     });
   }
 

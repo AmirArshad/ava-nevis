@@ -213,7 +213,7 @@ function getParakeetRecordStatus(language = undefined) {
   return describeChosenEngineStatus(
     getTranscriptionRetryContext(),
     resolveParakeetRecordStatus(parakeetEngineStatus, getParakeetOperation()),
-    language,
+    language ?? getRecordLanguage(),
   );
 }
 

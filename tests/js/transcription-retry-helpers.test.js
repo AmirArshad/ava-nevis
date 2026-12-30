@@ -399,6 +399,7 @@ test('without a saved engine a Retry takes the model of the recording’s langua
   assert.deepEqual(ask(recording(null, { language: 'auto' }), chosen(['fa', 'en']))[4], { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' });
   assert.deepEqual(ask(recording(null, { language: 'auto' }), chosen(['zh', 'en']))[4], { engine: 'qwen3-asr', modelId: SMALL, language: 'zh' });
   assert.deepEqual(ask(recording(null, { language: 'auto' }), chosen(['en', 'de']))[4], { engine: 'parakeet' });
+  assert.equal(ask(recording(null, { language: 'auto' }), chosen(['zh', 'fa'], {}, { transcriptionLanguage: 'fa' }))[4].language, 'fa', 'the start that Settings has');
   const store = resolveTranscriptionRetryAvailability(recording(null, { language: 'fil' }), { ...chosen(['en']), isStoreBuild: true });
   assert.deepEqual([store.available, store.reason], [false, 'This version of AvaNevis can’t transcribe Filipino.']);
 });

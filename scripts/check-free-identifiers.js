@@ -46,7 +46,7 @@ const NODE_GLOBALS = ['Buffer', '__dirname', '__filename', 'clearImmediate', 'ex
 
 const BROWSER_GLOBALS = [
   'Audio', 'CSS', 'Event', 'IntersectionObserver', 'MutationObserver', 'Option', 'ResizeObserver', 'alert', 'cancelAnimationFrame', 'confirm', 'document',
-  'getComputedStyle', 'localStorage', 'navigator', 'performance', 'requestAnimationFrame', 'window',
+  'getComputedStyle', 'localStorage', 'navigator', 'performance', 'requestAnimationFrame', 'sessionStorage', 'window',
 ];
 
 /** Helper modules are wrapped and also run in Node, for their unit tests. */

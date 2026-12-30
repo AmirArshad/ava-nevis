@@ -9,7 +9,7 @@ const SET_UP = ['setupTranscriptExportDialog', 'setupHistoryDetailTabs', 'render
 const ACTIONS = ['stopMicPreflight', 'loadAudioDevices', 'handleRecordButtonClick', 'openRecordModeMenu', 'closeRecordModeMenu', 'startRecording', 'discardRecording',
   'resumePendingTranscriptionsFromBanner', 'deleteMeetingHandler', 'copyMeetingTranscript', 'saveMeetingTranscriptToFile', 'retryMeetingTranscription', 'handleSummaryGenerationButtonClick',
   'copyMeetingSummary', 'saveMeetingSummaryToFile', 'toggleTagPickerPopover', 'commitMeetingTagChange', 'closeActiveTagPopover', 'renderMeetingList', 'runHistorySearch', 'clearMeetingSelection',
-  'deleteCheckedMeetings', 'syncDeviceSelectTitle', 'saveSettings', 'updateMicPreflightControlsVisibility', 'syncOnboardingAudioDevices', 'persistTranscriptionEnginePreferences',
+  'deleteCheckedMeetings', 'syncDeviceSelectTitle', 'saveSettings', 'updateMicPreflightControlsVisibility', 'syncOnboardingAudioDevices', 'pickRecordLanguage', 'persistTranscriptionEnginePreferences',
   'toggleRecordingSourceMute', 'addLog', 'updateButtonUI', 'updateControlsState', 'syncSourceMuteControlsUI', 'stopTimer', 'setTranscriptMessage', 'setRecordingState',
   'invalidateMeetingDetailCache', 'showCompletionToast', 'refreshMeetingDetails', 'prefetchReadyMeetingDetails', 'applyAuthoritativeMuteState'];
 const EVENTS = ['onRecordingProgress', 'onAppQuitProgress', 'onRecordingSavedDuringQuit', 'onRecordingInitProgress', 'onTranscriptionProgress', 'onTranscriptionQueueState', 'onDiarizationProgress',
@@ -150,7 +150,7 @@ test('each button does its one thing', async () => {
   for (const [id, value, expected] of [
     ['mic-select', 'm1', [['syncDeviceSelectTitle', '#mic-select'], ['saveSettings', { micId: 'm1', micDevice: { id: 'm1', name: '', hostApi: '' } }], ['stopMicPreflight'], ['updateMicPreflightControlsVisibility'], ['syncOnboardingAudioDevices']]],
     ['desktop-select', 'd1', [['syncDeviceSelectTitle', '#desktop-select'], ['saveSettings', { desktopId: 'd1', desktopDevice: { id: 'd1', name: '', hostApi: '' } }]]],
-    ['language-select', 'en', [['persistTranscriptionEnginePreferences', { transcriptionLanguage: 'en' }]]],
+    ['language-select', 'en', [['pickRecordLanguage', 'en']]],
   ]) {
     byId(id).value = value;
     assert.deepEqual(fire(id, 'change'), expected, id);

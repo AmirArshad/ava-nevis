@@ -479,6 +479,7 @@ function createStartAttempt() {
   // owned by a newer Start B). Main scopes cancel by generation; mirror that.
   const setIdleIfCurrentStart = () => {
     if (isCurrentStartAttempt()) {
+      if (!startWasDiscarded()) returnRecordLanguage();
       activeRecordingTag = null;
       activeRecordingAudioOnly = false;
       setRecordingState('idle');
@@ -1002,7 +1003,7 @@ async function transcribeAudio(options = {}) {
   // The selection captured when recording started (Parakeet v3, Decision T1).
   const capturedSelection = options.transcriptionSelection
     || activeRecordingTranscriptionSelection
-    || snapshotTranscriptionSelection();
+    || snapshotTranscriptionSelection(getRunningRecordLanguage());
   const language = capturedSelection?.language || 'auto';
   const capturedEngine = capturedSelection?.engine || 'parakeet';
   const modelSize = capturedEngine === ENGINE_PARAKEET ? 'Parakeet v3' : window.languageModelHelpers.getModelName(capturedSelection.modelId);

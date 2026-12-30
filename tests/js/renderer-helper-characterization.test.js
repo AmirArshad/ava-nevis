@@ -380,6 +380,7 @@ function createHydrationCompositionContext({ mainProbe, recoveryProbe } = {}) {
     isAllActiveRecordingSourcesMuted: realIsAllActiveRecordingSourcesMuted,
     getRecordingSourceStatusText: realGetRecordingSourceStatusText,
     syncSourceMuteControlsUI: () => {},
+    endUsedRecordLanguage: () => {},
     getIdleStatusPillText: realGetIdleStatusPillText,
     getRecordButtonLabel: realGetRecordButtonLabel,
     getRecordButtonAction,

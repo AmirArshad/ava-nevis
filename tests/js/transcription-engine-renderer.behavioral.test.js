@@ -107,6 +107,7 @@ test('startup loads the language preference once, migrating a language that no e
     cachedDistributionMode: null,
     qwenEngineStatus: null,
     getChoiceContext: retryHelpers.getChoiceContext,
+    getRecordLanguage: () => context.transcriptionEnginePreferences.transcriptionLanguage,
     resolveTranscriptionModel: require('../../src/renderer/language-choice-helpers').resolveTranscriptionModel,
     loadSettings: () => saved,
     saveTranscriptionEnginePreferences: (next) => { writes.push(next); saved = { ...saved, ...next }; },
@@ -398,7 +399,7 @@ test('Decision T2 UI copy makes clear Parakeet v3 auto-detects spoken language a
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
   assert.match(html, /25 European languages, detected automatically\. Runs on this device\./);
   assert.match(html, /title="Parakeet v3 detects the language automatically\."/);
-  assert.match(html, /Used on the Record page\. Parakeet v3 detects the language automatically\./);
+  assert.match(html, /New recordings start with this choice\. Parakeet v3 detects the language automatically\./);
   assert.match(html, /<dt>Model<\/dt>\s*<dd>Parakeet v3<\/dd>/);
 });
 

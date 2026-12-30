@@ -4,8 +4,9 @@
  *
  * Settings: `recordingLanguages` ("Your languages"), `usualLanguage`, `languageModels` (language -> model, only where
  * another model than the recommended one was chosen), `keptAuto` (the engine of an Auto-detect from an earlier version)
- * and `transcriptionLanguage`, what Record shows. `activeEngine` is the choice of an earlier version, or of the engine
- * cards. Once `languageModels` or `usualLanguage` exists, it no longer decides anything here.
+ * and `transcriptionLanguage`, what a recording starts with: a fixed language from an earlier version, a choice in
+ * Settings, or what the languages say. A pick on Record is no setting. `activeEngine` is the choice of an earlier
+ * version, or of the engine cards. Once `languageModels` or `usualLanguage` exists, it no longer decides anything here.
  *
  * `context` is `{ isStoreBuild, installedQwenModels }`. A value that is damaged, or that this build does not offer, is
  * not used, and stays as it is.
@@ -107,7 +108,7 @@
     ));
   }
 
-  /** What a new recording starts with when nothing else was chosen on Record. */
+  /** What a new recording starts with by the languages alone. */
   function getStartLanguage(settings, context = {}) {
     return allowsAutoDetect(settings, context) ? AUTO_DETECT : getUsualLanguage(settings, context);
   }
@@ -119,7 +120,7 @@
     return getStartLanguage(settings, context);
   }
 
-  /** What transcribes a choice: `{ language, engine, modelId }`. Without `language` it is the choice on Record. */
+  /** What transcribes a choice: `{ language, engine, modelId }`. Without `language` it is what a recording starts with. */
   function resolveTranscriptionModel(settings, language = settings?.transcriptionLanguage, context = {}) {
     const code = resolveLanguageChoice(settings, language, context);
     if (code !== AUTO_DETECT) return { language: code, ...getLanguageModel(settings, code, context) };
@@ -202,7 +203,7 @@
 
   const convertFirst = (settings, context) => ({ ...settings, ...convertEarlierChoices(settings, context) });
 
-  /** A choice of the person ends the kept Auto-detect, and Record starts again with what the languages say. */
+  /** A choice of the person ends the kept Auto-detect or fixed language, and recordings start with what the languages say. */
   function finishChange(settings, change, context) {
     const next = { ...change, keptAuto: undefined };
     return { ...next, transcriptionLanguage: getStartLanguage({ ...settings, ...next }, context) };
@@ -270,7 +271,7 @@
 
   /**
    * "Use" on an engine card: that engine for every chosen language it knows. Auto-detect stays Auto-detect, on that
-   * engine, and a language on Record stays. `settings` already has the new size of Qwen3-ASR. Null while there is no
+   * engine, and a fixed start stays. `settings` already has the new size of Qwen3-ASR. Null while there is no
    * language and nothing was converted: then `activeEngine` decides, as in earlier versions.
    */
   function setEngineForLanguages(settings, engine, context = {}) {
