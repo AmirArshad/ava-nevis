@@ -128,6 +128,9 @@ function getTinyAsrConsentMessage(model, operation) {
   ].join('\n');
 }
 
+/** The models whose offer still waits for the state of TinyASR. */
+const tinyAsrOffersReading = new Set();
+
 /**
  * Offers a TinyASR model that a recording needs, and sets it up when the person agrees. It resolves when the set-up
  * has ended, with whether the model is ready. `language` is the name of the language for the news at the end.
@@ -137,7 +140,16 @@ async function offerTinyAsrModel(modelId, { language = '' } = {}) {
     openDownloadsPopover();
     return false;
   }
-  if (!tinyAsrEngineStatus || tinyAsrEngineStatus.status === 'unknown') await refreshTinyAsrEngineStatus();
+  if (!tinyAsrEngineStatus || tinyAsrEngineStatus.status === 'unknown') {
+    // A second call meanwhile would put the same question again after the first answer.
+    if (tinyAsrOffersReading.has(modelId)) return false;
+    tinyAsrOffersReading.add(modelId);
+    try {
+      await refreshTinyAsrEngineStatus();
+    } finally {
+      tinyAsrOffersReading.delete(modelId);
+    }
+  }
   const model = tinyAsrEngineStatus.models.find((entry) => entry.id === modelId);
   if (model?.ready) return true;
   if (!model || tinyAsrEngineStatus.supported === false) {

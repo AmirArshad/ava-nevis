@@ -506,6 +506,21 @@ test('an invalid recording tag keeps the fields visible so the user can pick ano
   assert.equal(calls[1][1].tag, replacement);
 });
 
+test('a TinyASR model is asked about once, also when it is offered again while its state is still read', async () => {
+  const status = { status: 'not-installed', supported: true, models: [{ id: 'tinyasr-fa', displayName: 'TinyASR Persian', ready: false, downloadFacts: { totalBytes: 40e6, parts: [] } }] };
+  const reads = [];
+  const { page } = loadRendererPage({ electronAPI: { getTranscriptionEngineStatus: () => new Promise((resolve) => { reads.push(resolve); }) } });
+  let questions = 0;
+  page.confirm = () => { questions += 1; return false; };
+  const first = page.offerTinyAsrModel('tinyasr-fa');
+  const second = page.offerTinyAsrModel('tinyasr-fa');
+  reads.forEach((answer) => answer(status));
+  assert.deepEqual([await first, await second, questions, reads.length], [false, false, 1, 1]);
+  // Once the state is known, a later offer asks again.
+  await page.offerTinyAsrModel('tinyasr-fa');
+  assert.equal(questions, 2);
+});
+
 test('an import uses the model of its language, and offers the TinyASR model that is missing in the window', async () => {
   const model = (ready) => ({ status: ready ? 'ready' : 'not-installed', supported: true, models: [{ id: 'tinyasr-fa', displayName: 'TinyASR Persian', ready, downloadFacts: { totalBytes: 40e6, parts: [] } }] });
   let installed = false;
