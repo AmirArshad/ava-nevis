@@ -60,10 +60,11 @@ def _start(recorder):
 
 
 def _wait_until_read(recorder, frames):
+    """Wait until the track has them. `read_sample_count` is raised a moment before that."""
     capture, deadline = recorder.desktop_capture, time.monotonic() + 60
-    while capture.read_sample_count < frames and not capture.error_event.is_set() and time.monotonic() < deadline:
+    while capture._sink_sample_count < frames and not capture.error_event.is_set() and time.monotonic() < deadline:
         time.sleep(0.01)
-    assert (capture.last_error, capture.read_sample_count) == (None, frames)
+    assert (capture.last_error, capture._sink_sample_count) == (None, frames)
 
 
 def _saved_track(recorder):
