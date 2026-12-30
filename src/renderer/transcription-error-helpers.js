@@ -10,7 +10,8 @@
   // The page loads the platform helpers after this file.
   root.transcriptionErrorHelpers = factory(root.errorMessageHelpers, root.appRepairHelpers, () => root.platformSelectionHelpers);
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ DOWNLOAD_FAULT_TEXTS, describeError, rawErrorText }, { MICROSOFT_STORE_ADVICE, getAppRepairAdvice, isStoreVersion }, getPlatformHelpers) {
-  const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
+  // The open recording and the menu of its row have this button after a failure.
+  const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, select Choose another model.';
   const REPAIR_AND_RETRY = 'Open Settings > Transcription, select Repair, then retry the transcription.';
   const repairAfterUpdate = (engine) => `AvaNevis was updated, so ${engine} needs a one-time repair. ${REPAIR_AND_RETRY}`;
   const FILE_IN_USE = 'AvaNevis could not open or save one of the files it needs. Close other programs that may use it, then retry the transcription.';
@@ -24,11 +25,11 @@
       TINYASR_RUNTIME_INVALID: `TinyASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
       TINYASR_PROGRAM_INVALID: 'A part of AvaNevis is missing or damaged. {repairApp} Then retry the transcription.',
       TINYASR_SELECTION_UNAVAILABLE: 'The TinyASR model chosen for this recording is not in this version of AvaNevis. Retry the transcription to use the current one.',
-      TINYASR_UNSUPPORTED_LANGUAGE: 'TinyASR can’t transcribe the language saved with this recording. Choose another engine in Settings > Transcription, then retry the transcription.',
-      TINYASR_LANGUAGE_REQUIRED: 'TinyASR can’t detect the language, and none is saved with this recording. Choose another engine in Settings > Transcription, then retry the transcription.',
+      TINYASR_UNSUPPORTED_LANGUAGE: 'TinyASR can’t transcribe the language saved with this recording. Select Choose another model.',
+      TINYASR_LANGUAGE_REQUIRED: 'TinyASR can’t detect the language, and none is saved with this recording. Select Choose another model, then choose the language.',
       TINYASR_AUDIO_INVALID: 'TinyASR could not read the audio of this recording. Check that the disk has free space and that the recording plays, then retry the transcription.',
       TINYASR_PATH_UNSAFE: `TinyASR did not start, because its folder for temporary files did not pass a safety check. ${RETRY_OR_CHANGE}`,
-      TINYASR_PROCESS_FAILED: 'TinyASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
+      TINYASR_PROCESS_FAILED: 'TinyASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, select Choose another model.',
       TINYASR_INVALID_OUTPUT: `TinyASR did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
     };
     return {
@@ -73,7 +74,7 @@
     PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose the CPU option in Settings > Transcription. Then retry the transcription.',
     PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 in Settings > Transcription, then retry the transcription.',
     PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then retry the transcription.',
-    PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages; existing transcripts stay readable.',
+    PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages. Select Choose another model.',
     PARAKEET_UNSUPPORTED_TARGET: 'Parakeet v3 does not run on this device. It needs 64-bit Windows or Linux.',
     PARAKEET_OUT_OF_MEMORY: 'Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.',
     PARAKEET_INVALID_OUTPUT: `Parakeet v3 did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
@@ -83,18 +84,18 @@
     QWEN3_ASR_ARTIFACT_INVALID: `Qwen3-ASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
     QWEN3_ASR_REPAIR_NEEDED: repairAfterUpdate('Qwen3-ASR'),
     QWEN3_ASR_RUNTIME_INVALID: `Qwen3-ASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
-    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose another engine in Settings > Transcription. Then retry the transcription.',
+    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, then retry the transcription. Or select Choose another model.',
     QWEN3_ASR_SELECTION_UNAVAILABLE: 'The Qwen3-ASR setup used for this recording is no longer available. Set up Qwen3-ASR in Settings > Transcription, then retry the transcription.',
-    QWEN3_ASR_UNSUPPORTED_LANGUAGE: 'Qwen3-ASR can’t transcribe the language saved with this recording. To try Parakeet v3, choose it in Settings > Transcription, then retry the transcription.',
-    QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this device. Choose Parakeet v3 in Settings > Transcription, then retry the transcription.',
+    QWEN3_ASR_UNSUPPORTED_LANGUAGE: 'Qwen3-ASR can’t transcribe the language saved with this recording. Select Choose another model.',
+    QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this device. Select Choose another model.',
     QWEN3_ASR_PATH_UNSAFE: `Qwen3-ASR did not start, because its folder for temporary files did not pass a safety check. ${RETRY_OR_CHANGE}`,
-    QWEN3_ASR_PROCESS_FAILED: 'Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
+    QWEN3_ASR_PROCESS_FAILED: 'Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, select Choose another model.',
     QWEN3_ASR_INVALID_OUTPUT: `Qwen3-ASR did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
 
     ...TINYASR.job,
 
     WHISPER_RETIRED: 'Whisper is no longer included, so transcribe this recording with {engine} instead. Existing transcripts stay readable.',
-    STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t use this engine. Choose Parakeet v3 in Settings > Transcription, then retry the transcription.',
+    STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t use this engine. Select Choose another model.',
     STORE_BUNDLED_RUNTIME_MISSING: `A part of AvaNevis is missing or damaged. ${MICROSOFT_STORE_ADVICE} Then retry the transcription.`,
     MODEL_JOB_STILL_RUNNING: 'A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then retry the transcription.',
     MODEL_JOB_CHECK_FAILED: 'AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then retry the transcription.',
@@ -115,7 +116,7 @@
   const MAC_SENTENCES = new Map([
     [JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET, 'Parakeet v3 does not run on this device. It needs a Mac with Apple Silicon and macOS 15 or newer.'],
     [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.'],
-    [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription, or choose another engine in Settings > Transcription.'],
+    [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription. Or select Choose another model.'],
   ]);
 
   /** Codes of a set-up, a repair or a removal. Settings shows them with the text of main. */
@@ -164,7 +165,7 @@
     [/^Only a part of this recording can be read, /],
     [/^Audio file was not found\.$/, 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     [/^Transcription request was not saved\.$/, JOB_SENTENCES.PENDING_MEETING_PERSIST_FAILED],
-    [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.'],
+    [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, select Choose another model.'],
     [/ was (?:terminated|skipped) because the app is quitting\.$/, 'AvaNevis was closed before the transcription finished. Retry the transcription.'],
     [/^Audio file must be in the recordings directory\.$/, 'This recording points to an audio file outside the recordings folder, so AvaNevis can’t use it.'],
     [/^Meeting transcript file was not found\.$/, 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
@@ -205,8 +206,8 @@
     [/^This transcript is already saved\.$/],
   ];
 
-  // Main adds this to a refusal whose own words vary, so only the ending is shown in other words.
-  const MADE_FOR_ENGINE_RE = /(\bThis recording was made for .+\. To use it, choose .+ in Settings > Transcription), then retry\.$/;
+  // Earlier versions stored this at the end of a refusal, and the choice in Settings is no longer the way.
+  const MADE_FOR_ENGINE_RE = /(\bThis recording was made for (.+)\. To use it, )choose .+ in Settings > Transcription, then retry\.$/;
 
   const OWN_TEXTS = [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS.slice(0, 2)];
 
@@ -229,7 +230,7 @@
       || KNOWN_WHOLE_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     const said = (platform === 'darwin' && MAC_SENTENCES.get(view.message))
       || (isStoreBuild && STORE_SENTENCES.get(view.message)) || view.message;
-    const shown = said.replace(MADE_FOR_ENGINE_RE, '$1, then retry the transcription.');
+    const shown = said.replace(MADE_FOR_ENGINE_RE, '$1select Choose another model, then $2.');
     const { TINYASR_NOT_INSTALLED, TINYASR_ARTIFACT_INVALID } = TINYASR.job;
     const sentence = ([TINYASR_NOT_INSTALLED, TINYASR_ARTIFACT_INVALID].includes(view.message) && missingModel) || shown.replace('{engine}', runLabel || 'a current transcription model')
       .replace('{repairApp}', () => getAppRepairAdvice());

@@ -495,12 +495,12 @@ test('the page and main agree on which recording waits for the user', async () =
 test('a refused Retry after a failed save says which engine and model the recording was made for', async (t) => {
   onPlatform(t, 'linux', 'x64');
   const linux = { platform: 'linux', arch: 'x64' };
-  const small = / This recording was made for Qwen3-ASR 0\.6B\. To use it, choose Qwen3-ASR 0\.6B in Settings > Transcription, then retry\.$/;
+  const small = / This recording was made for Qwen3-ASR 0\.6B\. To use it, select Choose another model, then Qwen3-ASR 0\.6B\.$/;
   for (const [kept, options, selection, code, text] of [
     [{ engine: QWEN, language: 'en', device: 'cuda' }, {}, { engine: 'parakeet', device: 'cpu' }, 'TRANSCRIPTION_GPU_REQUIRED', small],
     [{ engine: QWEN, language: 'fa' }, {}, { engine: 'parakeet' }, 'PARAKEET_UNSUPPORTED_LANGUAGE', small],
     [{ engine: QWEN, language: 'en' }, {}, { engine: QWEN, modelId: LARGE }, 'TRANSCRIPTION_SETUP_REQUIRED', small],
-    [{ engine: 'parakeet', language: 'bg' }, {}, { engine: QWEN, modelId: MODEL }, 'QWEN3_ASR_UNSUPPORTED_LANGUAGE', / made for Parakeet v3\. To use it, choose Parakeet v3 in /],
+    [{ engine: 'parakeet', language: 'bg' }, {}, { engine: QWEN, modelId: MODEL }, 'QWEN3_ASR_UNSUPPORTED_LANGUAGE', / made for Parakeet v3\. To use it, select Choose another model, then Parakeet v3\.$/],
   ]) {
     const h = createHarness({ kept: savedRequest(kept, linux), meeting: SCANNED.waiting, ...options });
     const { error } = await h.retry(selection);

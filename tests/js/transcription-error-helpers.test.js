@@ -10,7 +10,7 @@ const qwenCatalog = require('../../src/main/qwen3-asr-catalog');
 const { ROOT, readThrownTranscriptionErrors, readUtf8 } = require('./source-scan-helpers');
 const { TRANSCRIPTION_ERROR_SENTENCES, describeTranscriptionError } = require('../../src/renderer/transcription-error-helpers');
 
-const GENERAL = 'Transcription failed. Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
+const GENERAL = 'Transcription failed. Retry the transcription. If it still fails, select Choose another model.';
 
 /** The page gets the text of an error only, with the words that Electron puts before it. */
 const received = (text) => new Error(`Error invoking remote method 'retry-transcription': Error: ${text}`);
@@ -140,10 +140,10 @@ test('an engine from before an app update asks for Repair and is not called dama
 
 test('a GPU that could not be used is explained for the computer at hand, whether main sends the code or its text', () => {
   const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose the CPU option in Settings > Transcription. Then retry the transcription.';
-  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose another engine in Settings > Transcription. Then retry the transcription.';
+  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, then retry the transcription. Or select Choose another model.';
   // A Mac has no NVIDIA driver, no CUDA and no CPU option.
   const parakeetMac = 'Transcription failed. Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.';
-  const qwenMac = 'Transcription failed. Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription, or choose another engine in Settings > Transcription.';
+  const qwenMac = 'Transcription failed. Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription. Or select Choose another model.';
   for (const [platform, forParakeet, forQwen] of [
     ['win32', parakeet, qwen], ['linux', parakeet, qwen], ['unknown', parakeet, qwen], ['darwin', parakeetMac, qwenMac],
   ]) {
@@ -186,7 +186,7 @@ test('a cancel, a second start and a recording that is gone are not called faile
 
 test('a time-out of the transcription is explained, one of another step is not taken for it', () => {
   assert.equal(describeTranscriptionError('Transcription retry timed out after 40 minutes.').message,
-    'Transcription failed. Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.');
+    'Transcription failed. Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, select Choose another model.');
   for (const label of ['Parakeet', 'Qwen3-ASR']) {
     assert.match(describeTranscriptionError(received(`${label} transcription deadline expired.`)).message, /^Transcription failed\. Transcription took too long /);
   }
@@ -223,16 +223,17 @@ async function refusalForKeptRequest(keptRequest, transcriptionSelection) {
   return { text: error.message, received: new Error(`Error invoking remote method 'retry-transcription': Error: ${error.message}`) };
 }
 
-test('a recording made for another engine says to retry the transcription, and the details keep the words of main', async () => {
+test('a recording made for another engine says how to get to it, also when an earlier version stored the way over Settings', async () => {
   const { text, received } = await refusalForKeptRequest(
     { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', language: 'fa' }, { engine: 'parakeet' },
   );
-  const ending = ', then retry.';
-  assert.ok(text.endsWith(` This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR 0.6B in Settings > Transcription${ending}`), text);
+  const ending = ' This recording was made for Qwen3-ASR 0.6B. To use it, select Choose another model, then Qwen3-ASR 0.6B.';
+  assert.ok(text.endsWith(ending), text);
   const view = describeTranscriptionError(received);
-  assert.deepEqual([view.known, view.message, view.details], [
-    true, `Transcription failed. ${text.slice(0, -ending.length)}, then retry the transcription.`, text,
-  ]);
+  assert.deepEqual([view.known, view.message, view.details], [true, `Transcription failed. ${text}`, '']);
+  const old = text.replace('select Choose another model, then Qwen3-ASR 0.6B.', 'choose Qwen3-ASR 0.6B in Settings > Transcription, then retry.');
+  const stored = describeTranscriptionError(old);
+  assert.deepEqual([stored.message, stored.details], [`Transcription failed. ${text}`, old]);
 });
 
 test('if main ends that text in other words one day, the page shows them as they are', () => {

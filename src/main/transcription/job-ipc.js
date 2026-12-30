@@ -79,7 +79,7 @@ function nameKeptEngine(error, keptRequest) {
   if (keptRequest && CHOSEN_ENGINE_REFUSALS.has(error.code)) {
     let label = keptRequest.engine === ENGINE_TINYASR ? 'TinyASR' : 'Parakeet v3';
     if (keptRequest.engine === ENGINE_QWEN3_ASR) label = `Qwen3-ASR ${keptRequest.modelId.replace('qwen3-asr-', '').toUpperCase()}`;
-    error.message += ` This recording was made for ${label}. To use it, choose ${label} in Settings > Transcription, then retry.`;
+    error.message += ` This recording was made for ${label}. To use it, select Choose another model, then ${label}.`;
   }
   throw error;
 }
@@ -517,7 +517,7 @@ function registerJobIpc(ipcMain, context) {
         nextRequest = await resolveChosenRetryRequest(explicitSelection, savedRequest, meeting, {
           allowCpu: options.transcriptionSelection.allowCpu === true, isNewChoice,
         })
-          .catch((error) => nameKeptEngine(error, keptRequest));
+          .catch((error) => nameKeptEngine(error, isNewChoice ? null : keptRequest));
       } else {
         // Reuse an exact current Parakeet or Qwen3-ASR request when still valid. If a saved
         // Parakeet revision/lock was superseded (e.g. v2 -> v3 or future CUDA lock
@@ -610,7 +610,7 @@ function registerJobIpc(ipcMain, context) {
       const refusal = newerTranscriptRefusal(meeting, options) || replacementRefusal(meeting, options.replacementStamp);
       if (refusal) return { reply: refusal };
       await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine })
-        .catch((error) => nameKeptEngine(error, keptRequest));
+        .catch((error) => nameKeptEngine(error, isNewChoice ? null : keptRequest));
 
       if (isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
         const error = new Error('Meeting was deleted before transcription finished.');

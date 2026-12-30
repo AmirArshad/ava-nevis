@@ -28,7 +28,7 @@ test('isMeetingTranscriptionRetryable only for failed or pending', () => {
   assert.equal(isMeetingTranscriptionRetryable(null), false);
 });
 
-const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, choose another engine in Settings > Transcription.';
+const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, select Choose another model.';
 
 /** The sentence about a recording that was never transcribed, with the line under it. */
 function said(meeting, texts) {
@@ -82,7 +82,7 @@ test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes i
   }
   assert.match(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_UNSUPPORTED_LANGUAGE' }),
-    /25 European languages; existing transcripts stay readable\.$/,
+    /25 European languages\. Select Choose another model\.$/,
   );
   assert.match(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'WHISPER_RETIRED' }),
@@ -107,7 +107,7 @@ test('what a recording stores of a failure comes out as a sentence with details,
     transcriptionError: 'Failed to read C:\\Users\\mina\\AppData\\recordings\\a.wav: broken',
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(code), {
-    message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
+    message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, select Choose another model.',
     details: 'QWEN3_ASR_PROCESS_FAILED', endedByPerson: false,
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(raw), {
