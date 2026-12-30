@@ -15,6 +15,8 @@ def test_build_audio_conversion_command_targets_16khz_mono(tmp_path):
         '-y',
         '-i',
         str(source),
+        '-af',
+        'aresample=async=1:first_pts=0',
         '-ac',
         '1',
         '-ar',

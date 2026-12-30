@@ -7,6 +7,7 @@ import subprocess
 import wave
 from pathlib import Path
 
+from common.audio_decode import KEEP_TIMES
 from common.wav_extent import verify_riff_wav_data_extent
 
 # ``wave`` raises RuntimeError when a chunk of a damaged file runs past the end.
@@ -61,6 +62,7 @@ def build_audio_conversion_command(ffmpeg_path: str, source_path: Path, target_p
         "-y",
         "-i",
         str(source_path),
+        *KEEP_TIMES,
         "-ac",
         "1",
         "-ar",

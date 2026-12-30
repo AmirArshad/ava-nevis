@@ -17,6 +17,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+from common.audio_decode import KEEP_TIMES
 from diarization.guided_transcription import _nearest_turn, _turns_near, normalize_speaker_turns
 
 from .captions import (
@@ -67,7 +68,8 @@ def prepare_sound(audio_path: str, temp_dir: str, *, ffmpeg_path: str, cancel_ch
     """
     try:
         return decode_wav_chunk(
-            audio_path, Path(temp_dir) / "sound.wav", ffmpeg_path=ffmpeg_path, timeout=LONGEST_RUN_SEC, cancel_check=cancel_check)
+            audio_path, Path(temp_dir) / "sound.wav", ffmpeg_path=ffmpeg_path, timeout=LONGEST_RUN_SEC, cancel_check=cancel_check,
+            filters=KEEP_TIMES)
     except Qwen3AsrChunkingError as exc:
         raise TinyAsrError("TINYASR_AUDIO_INVALID", str(exc)) from exc
 

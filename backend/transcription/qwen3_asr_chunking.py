@@ -408,6 +408,7 @@ def decode_wav_chunk(
     duration_sec: Optional[float] = None,
     timeout: float = 180.0,
     cancel_check: Optional[Callable[[], None]] = None,
+    filters: Sequence[str] = (),
 ) -> Path:
     """Decode an audio file (or time slice) into a 16 kHz mono 16-bit PCM WAV file."""
     target = Path(output_wav)
@@ -418,6 +419,7 @@ def decode_wav_chunk(
     if duration_sec is not None:
         cmd.extend(["-t", f"{duration_sec:.6f}"])
     cmd.extend([
+        *filters,
         "-ac", "1",
         "-ar", str(SAMPLE_RATE),
         "-f", "wav",

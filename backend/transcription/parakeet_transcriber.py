@@ -15,6 +15,7 @@ import weakref
 from datetime import datetime, timezone
 from pathlib import Path
 
+from common.audio_decode import KEEP_TIMES
 from common.text_language import detect_text_language
 from common.wav_extent import verify_riff_wav_data_extent
 
@@ -308,7 +309,7 @@ class ParakeetTranscriber(BaseTranscriber):
                 subprocess.run(
                     [
                         self.ffmpeg, '-nostdin', '-v', 'error', '-y',
-                        '-i', audio_path,
+                        '-i', audio_path, *KEEP_TIMES,
                         '-ac', '1', '-ar', str(SAMPLE_RATE),
                         '-f', 'wav', '-acodec', 'pcm_s16le',
                         temp_wav,
