@@ -165,6 +165,7 @@
       note: model.note || '',
       sizeBytes,
       sizeText: downloadFacts().formatDownloadSize(sizeBytes) || '',
+      requiredFreeBytes: model.requiredFreeBytes || 0,
       percent,
       installed: Boolean(model.installed),
       ready: Boolean(model.ready),

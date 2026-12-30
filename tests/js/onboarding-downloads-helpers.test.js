@@ -1,0 +1,45 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  describeButtons, describeShortage, listSetupModels, neededBytes, sumDownload,
+} = require('../../src/renderer/onboarding-downloads-helpers');
+
+const row = (state, extra = {}) => ({ state, name: 'TinyASR Persian', ready: state === 'installed', ...extra });
+const model = (state, extra) => ({ row: row(state, extra) });
+
+test('the list has what the languages need and what was ticked, without what is ready and was not just downloaded', () => {
+  const rows = new Map([['a', row('installed')], ['b', row('not-installed')], ['c', row('installed')], ['d', row('not-installed')]]);
+  const used = [{ modelId: 'a', languages: ['en'] }, { modelId: 'b', languages: ['fa'] }, { modelId: 'c', languages: ['ja'] }];
+  const list = listSetupModels({ used, extras: ['d'], rows, finished: new Set(['c']) });
+  assert.deepEqual(list.map((item) => [item.modelId, item.languages]), [['b', ['fa']], ['c', ['ja']], ['d', []]]);
+});
+
+test('the space needed is all downloads together and the most room one of them takes on top', () => {
+  const list = [model('not-installed', { sizeBytes: 100, requiredFreeBytes: 150 }), model('not-installed', { sizeBytes: 40, requiredFreeBytes: 140 }),
+    model('installed', { sizeBytes: 999 })];
+  assert.equal(sumDownload(list), 140);
+  assert.equal(neededBytes(list), 240);
+  assert.equal(describeShortage(240e6, 8e6), 'Not enough free space on this device. 240 MB needed · 8 MB free.');
+  assert.equal(describeShortage(240, 241), '');
+  assert.equal(describeShortage(240, -1), '', 'a free space that cannot be read stops nothing');
+});
+
+test('the buttons offer the next step, and always a way on while nothing runs', () => {
+  const buttons = (models, extra = {}) => describeButtons({ models, shortage: '', isPaused: false, ...extra });
+  const off = { download: '', pause: false, onward: false, without: false };
+  assert.deepEqual(buttons([model('downloading'), model('waiting')]), { ...off, pause: true });
+  assert.deepEqual(buttons([model('installed'), model('unavailable')]), { ...off, onward: true });
+  for (const [models, extra, label] of [
+    [[model('not-installed')], {}, 'Download all'],
+    [[model('not-installed')], { isPaused: true }, 'Resume download'],
+    [[model('failed'), model('not-installed')], {}, 'Retry TinyASR Persian'],
+    [[model('failed'), model('failed')], {}, 'Retry downloads'],
+    [[model('no-space')], {}, 'Try again'],
+    [[model('not-installed')], { shortage: 'Not enough' }, 'Try again'],
+    [[model('checking')], {}, 'Checking…'],
+  ]) {
+    assert.deepEqual(buttons(models, extra), { ...off, download: label, without: true }, label);
+  }
+});
