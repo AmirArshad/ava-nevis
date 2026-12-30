@@ -2,7 +2,7 @@
 
 ## Current release: v0.5.5
 
-[v0.5.5](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.5) was published on `2026-12-29` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.5.md), [status](#v055--parity-with-the-iphone-and-ipad-app)). Next planned release: [`v0.5.6`](#v056--left-over-from-the-check-of-v055), small fixes and dependency updates, then `v0.6.0`, private sync (see the milestones below), then [`v0.6.1`](#v061--storage-location-and-importrestore).
+[v0.5.5](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.5) was published on `2026-12-29` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.5.md), [status](#v055--parity-with-the-iphone-and-ipad-app)). Next planned release: [`v0.5.6`](#v056--languages-and-what-was-left-from-v055), languages, small fixes and dependency updates, then [`v0.5.7`](#v057--speed-memory-and-the-larger-updates), then `v0.6.0`, private sync (see the milestones below), then [`v0.6.1`](#v061--storage-location-and-importrestore).
 
 ### v0.5.2 transcription
 
@@ -855,11 +855,31 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 - [x] **Sizes:** "needs … free" figures round to the nearest, and three disk warnings before a recording count in 1,024. The warnings were done before (`d10b6582`). Done `2026-12-28`: one way to write a size everywhere, so one download has one number; free space that is needed rounds up, free space that is there rounds down.
 - [ ] **Owed for the downloads,** in each packaged app: the host of our copy blocked on a real set-up reaches the original, and offline gives one sentence; a computer with IPv6 off; the facts of a download on macOS and Linux.
 
-### v0.5.6 — Left over from the check of v0.5.5
+### v0.5.6 — Languages, and what was left from v0.5.5
 
 Moved here by the owner on `2026-12-29`. Nothing is started.
 
-**Decided by the owner on `2026-12-29`:** this release comes before private sync (`v0.6.0`). It holds the dependency updates with the security fix first, the small faults below, and speaker names for Qwen3-ASR. The release waits for the speaker names. Echo cancellation gets a short trial on the Mac first, then the owner decides if it goes in. The plan is written and approved before anything is built.
+**Decided by the owner on `2026-12-30`:** this release is about languages. People choose the languages they record in and the app picks the transcription models. It also holds the security update, the feedback on `v0.5.5` and the small faults below, and comes before private sync (`v0.6.0`). The plan is written; nothing is built. This replaces the decisions of `2026-12-29` where they differ.
+
+**Languages**
+
+- [ ] **TinyASR as a third transcription engine,** on Windows, macOS and Linux, on the processor, with speaker names. It takes the languages where it was better or equal in the test, Persian, Japanese and Korean among them, and adds 31 new ones, eight of them with a note that more mistakes are likely. Parakeet v3 keeps English and 15 others; Qwen3-ASR keeps Mandarin, Cantonese and Filipino.
+- [ ] **Quiet speech:** the sound is evened out before TinyASR listens. The saved recording does not change. Tested together with invented words in near silence.
+- [ ] **The app picks the model for each language.** Settings lists the languages with the model behind each; it can be changed there. All other models are in a closed list. Removing a language offers to remove a model that nothing uses any more.
+- [ ] **Auto-detect only when Parakeet covers every chosen language.** Otherwise a recording starts on the usual language, which can be changed until transcription starts. A line above the transcript says when the text does not look like the chosen language.
+- [ ] **Retranscribe** a finished recording in another language or with another model that knows the language.
+- [ ] **First-run setup** asks for languages, then shows which models are downloaded and why.
+- [ ] **One window after an update** lists every Repair and every better model with sizes and the total. One button does all; each row can be left out or deleted. Brought forward from `v0.6.5`. Nothing downloads before the press.
+
+**Feedback on v0.5.5**
+
+- [ ] **Library** replaces the name History, with the icon of the mobile app. "AvaNevis History" in saved notes stays.
+- [ ] **Recording view on wide windows:** the summary uses about 100 characters a line and stands in the middle; title, player and text share side margins that grow with the window. The text "Your transcript will appear here" is centred.
+- [ ] **Summary model cards:** the reason to choose a model stands above Details, host and licence only inside. "Good for Persian" on Gemma 4 12B, based on a test of the smaller Gemma 4 E4B.
+- [ ] **Test mic listens to the system default instead of the chosen microphone** (seen on CachyOS in the first-run setup with an echo-cancelled microphone). The name is matched correctly; the cause after that is not confirmed.
+- [ ] **Update notes in the app:** up to eight highlights, the Repairs for this system and all changes on request, instead of the whole release page with its installers. The release notes get a fixed layout for this.
+
+**Updates, trials and small faults**
 
 - [ ] **Checks by hand, by the owner, together with the checks of this release:** a recording of 10 minutes, unplugging a microphone while recording, a headset in call mode, refusing desktop audio permission on the Mac, and Chat with VoiceOver.
 
@@ -871,12 +891,9 @@ Moved here by the owner on `2026-12-29`. Nothing is started.
   - **adm-zip 0.6.1 → 0.7.2, first.** 0.7.0 fixes several security faults, one of them CVE-2026-144590 (a damaged zip crashes the app through `extractAllToAsync`, which AvaNevis does not call). It also changes how files are unpacked (permissions, links, refused archives), so test the setup and Repair of every add-on, and the packaging scripts that use it.
   - **Electron 46.0.0-beta.7 → beta.8 or later.** Beta.8 was on GitHub and not on npm.
   - **marked 18.4.4 → 18.4.5, httpx2 and httpcore2 2.18.2 → 2.18.4:** small fixes.
-  - **numpy 2.5.5 → 2.6.0:** touches audio, so compare recordings and transcripts.
-  - **llama.cpp b13368 → b13799 or later:** compare summaries and Chat old against new.
   - **Not looked up then:** newer versions of the bundled Python (3.14.11), FFmpeg, the Rust packages and the Parakeet locks.
 - [ ] **Echo cancellation: a short trial on the Mac, then the owner decides** if it goes into this release ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)). It is for recordings made with speakers. On a Mac with built-in speakers and microphone, the microphone's copy of the played sound is about 90 ms behind the desktop track, the same in `v0.5.4` and `v0.5.5`. It was measured, not listened to.
 - [ ] **The "Date:" line in a transcript file is the time of the transcription** and changes on a retry. It should be the time of the recording. Older than `v0.5.5`.
-- [ ] **Transcription speed on a slow computer.** On the Omarchy laptop a clip of 14.22 s took 18.1 s and then 12.96 s, against 11.28 s with `release/0.5.0`; another program used the processor for part of it. The second reading of left out speech, new in `v0.5.5`, is a likely cause and not confirmed. Compare with `v0.5.4` on that laptop first. A recording of 3 min 5 s took 48.9 s, so perhaps about 10 s of each run is fixed cost (starting Python, loading the model); this comes from two clips that were timed in different ways. Measure the load time before designing anything: a model that stays loaded costs memory (peak about 1.8 GiB). Accepted for `v0.5.5`.
 - [ ] **First-run setup says "Ready" for a Summaries & Chat model that needs Repair,** when it is opened again after an update. Settings says "Needs repair" since `v0.5.5`.
 - [ ] **Retry of an old recording that has no saved engine can run on the processor** while NVIDIA is chosen for Parakeet and not ready there. From reading the code, not seen in the app. A recording that was saved for the graphics card is not affected.
 - [ ] **The import window does not name the NVIDIA card** when Parakeet on it is chosen and not ready. It shows the general text "Set up transcription in Settings > Transcription first. …" (`getImportSetupGuidance` in `src/renderer/audio-import.js`), which is true and leads to the page with the choice.
@@ -884,7 +901,7 @@ Moved here by the owner on `2026-12-29`. Nothing is started.
   - **Fix, tried on a copy of the app:** keep the answer when `driverMissing` is set, but not after a timeout or another error. The loop ended and the right text appeared (one run, without the repository's tests). Check too that a driver installed later is noticed without a restart.
   - **Second fix, for all systems:** remember the hash for a status request while the file is unchanged. Keep the full check before the program is run.
 - [ ] **Maybe: drawing the window costs more than recording.** On the laptop 42 to 45% of one core while recording with the window visible and 3.7% with it on another workspace; 15.9% on CachyOS and 48.2% on Windows with the same RTX 4070, most of it the GPU process and the page. The waveform or the pulsing red dot alone keeps the window drawing 60 times a second. A static dot (`.status-indicator.recording::after`) and a slower waveform help only together: 25% at 30 pictures a second, 15 to 16% at 15. The owner compares both before one is chosen. The measuring scripts are on the laptop in `logs/idle-cpu/` (ignored by Git). Not measured on macOS.
-- [ ] **Add speaker names to Qwen3-ASR transcripts** (decided by the owner on `2026-12-29`; the release waits for it). Today they get none, and the app does not say so: Settings promises "Speaker labels are added automatically to new transcripts." Only the Parakeet path runs Speaker Identification, also in `v0.5.4`. Test it in several languages and on all systems.
+- [ ] **Say that Qwen3-ASR transcripts have no speaker names.** Settings promises "Speaker labels are added automatically to new transcripts." Speaker names for Qwen3-ASR were dropped by the owner on `2026-12-30`, because it keeps only three languages.
 - [ ] **A silent recording gets the wrong explanation** (seen on CachyOS). Desktop audio alone with nothing playing is saved as a quiet file with "Transcript ready." and no word that nothing was heard. History then says "Speaker Identification failed for this recording" and advises closing programs that use the GPU.
 - [ ] **Repair is named in three ways:** "Repair required", "Repair needed" and "Needs repair". Before a Repair, Gemma 4 12B shows "Ready" beside "Select Repair to update them", and the header of the AI add-ons says "Ready". Once, after the Repair of Summaries & Chat, the card kept the old sentence until Settings was opened again.
 - [ ] **No message when Parakeet uses the processor because the NVIDIA version needs Repair.** After an update, with both versions set up and no choice saved, a new transcription runs on the processor and nothing says so (Windows).
@@ -892,7 +909,15 @@ Moved here by the owner on `2026-12-29`. Nothing is started.
 - [ ] **Look at the line under a Chat answer:** it said "Searched 2 recordings" in a library of seven. Perhaps it counts only those with matching passages; then the words are wrong.
 - [ ] **Chat writes dates differently from History:** a source says "Dec 29, 10:00 AM", History "29 Dec 2026, 10:00". Seen on macOS while the website pictures were taken.
 - [ ] **Filler words in a nearly silent recording.** The transcript of a 20 s test with a tone and a quiet room had a few. It is not known whether there was a sound in the room.
+
+### v0.5.7 — Speed, memory and the larger updates
+
+Moved here from `v0.5.6` by the owner on `2026-12-30`. Not planned yet.
+
+- [ ] **numpy, onnx-asr and llama.cpp:** compare old and new, then the owner decides each. numpy and onnx-asr touch audio and transcripts, llama.cpp summaries and Chat. All need a Repair.
+- [ ] **Transcription speed on a slow computer.** On the Omarchy laptop a clip of 14.22 s took 18.1 s and then 12.96 s, against 11.28 s with `release/0.5.0`; another program used the processor for part of it. The second reading of left out speech, new in `v0.5.5`, is a likely cause and not confirmed. Compare with `v0.5.4` on that laptop first. A recording of 3 min 5 s took 48.9 s, so perhaps about 10 s of each run is fixed cost (starting Python, loading the model); this comes from two clips that were timed in different ways. Measure the load time before designing anything: a model that stays loaded costs memory (peak about 1.8 GiB). Accepted for `v0.5.5`.
 - [ ] **Maybe: memory right after the start on Linux.** On the same laptop 914 MiB (RSS), against 762 MiB on `2026-12-13`; the main process alone holds 316 to 318 MiB. The app and Electron both changed in between. On the Mac `v0.5.5` uses only 10 to 20 MB more than `v0.5.4`.
+- [ ] **Compare Speakrs with a newer speaker model** on the same recordings, one to three people first. Published figures disagree about which is better.
 
 ### v0.6.1 — Storage location and Import/Restore
 
@@ -914,15 +939,15 @@ Moved from `v0.5.5` to `v0.6.1` by the owner on `2026-12-25`: it now comes after
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and delivery plan. These proposals leave the current release and store gates unchanged.
 
 - [x] **v0.5.5** — [parity with the iPhone and iPad app](#v055--parity-with-the-iphone-and-ipad-app). Released on `2026-12-29`.
-- [ ] **v0.5.6** — [dependency updates, small faults and speaker names for Qwen3-ASR](#v056--left-over-from-the-check-of-v055). Before `v0.6.0`.
+- [ ] **v0.5.6** — [people choose languages, the app picks the models; updates and small faults](#v056--languages-and-what-was-left-from-v055). Before `v0.6.0`.
 - [ ] **v0.6.0** — private sync between a person's own devices, and reading what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`; the Audio Centre moved from `v0.6.0` to `v0.6.5` to make room. Sync had no release before this.
   - [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with the 30-day Recently Deleted of `v0.5.5` on every device. The iPhone and iPad app is released together with it. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
   - [ ] **Edit the text of a transcript.** Decided by the owner on `2026-12-26`. The original is kept and can be restored, and times, speakers and subtitles stay true.
   - [x] *Done in `v0.5.5` on `2026-12-26` (`6aa72014`).* Accept the engine name `apple-speech` in caption files, in the three places that list the engines: `backend/transcription/captions.py`, `src/renderer/subtitle-export-helpers.js` and `src/main/meetings/normalize-records.js`. Today subtitle export fails with `CAPTIONS_INVALID` for a recording that the mobile app transcribed with Apple's engine.
   - [ ] **After sync, no version yet: a statistics page** on the desktop and in the iPhone and iPad app. Recordings, hours, transcripts, summaries and chats, by model and by device, shown in a strong visual way. Decided by the owner on `2026-12-26`: it counts what is in the library now, so a delete lowers the numbers; there is no lifetime tally and nothing is tracked. Synced devices agree because they hold the same library. "By device" needs the installation ID that sync brings, and older recordings count as "device not known". Chat threads do not sync in the first version, so each device counts its own.
-  - [ ] **Library instead of History?** The mobile app calls this page Library since `2026-12-29`, because it holds recordings, transcripts and summaries, not only the past. Decided by the owner on `2026-12-29`: the desktop keeps History for now; look at it again for `v0.6.0`. In any case the sentences with "AvaNevis History" in saved transcript notes stay: they are a shared file format that both apps recognise word for word.
+  - [ ] **Library instead of History:** decided by the owner on `2026-12-30` and moved to `v0.5.6`.
 - [ ] **v0.6.5** — the Audio Centre with bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
-  - [ ] **Upgrade all components after an app update** — on the first launch after an update, one window offers **Upgrade All Components** instead of a separate Repair for each add-on.
+  - [ ] **Upgrade all components after an app update:** moved to `v0.5.6` on `2026-12-30`.
 - [ ] **v0.7** — recoverable replacement, speech cleanup previews, opt-in defaults and cross-platform [toolbar mini controller](docs/initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md).
   - [ ] **Apple's own models on the Mac, optional:** summaries with Apple's on-device model first, after a trial against the current default; then speech, after a side-by-side test with Parakeet v3. On-device only, never Apple's servers. Macs that cannot run them keep the current models.
 - [ ] **v0.8** — transcript corrections, saved Chat scopes and source-linked documents.
