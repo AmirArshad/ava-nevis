@@ -139,8 +139,11 @@
    * Answers `{ rows, removals, doneRemovals, isChecking, unknown, after }`; `after` is what the settings are when all ticked rows are done.
    */
   function planModelUpdate({ settings, context, getRow, getFacts = () => null, candidates, parts, unticked }) {
-    // A model that cannot run on this computer is no better one.
-    const better = listBetter(settings, context).filter((item) => getRow(item.modelId).state !== 'unavailable');
+    // A model that cannot run on this computer is no better one. One whose state could not be read has no size to show,
+    // and an old one whose state could not be read would be left on the disk. Both keep the review open (`unknown`).
+    const offered = listBetter(settings, context);
+    const better = offered.filter((item) => !['unavailable', 'unknown'].includes(getRow(item.modelId).state)
+      && !item.from.some((id) => getRow(id).state === 'unknown'));
     const rows = [];
     let after = settings;
     for (const item of better) {
@@ -186,7 +189,7 @@
       return { startNote: '', ...row, checked, result: row.kind === 'better' || checked ? row.result || '' : `${row.kind === 'missing' ? 'The download' : 'Repair'} will be offered again.` };
     });
     const counted = countEach(ticked);
-    const states = [...better.map((item) => item.modelId), ...known].map((id) => ({ id, state: getRow(id).state }));
+    const states = [...offered.map((item) => item.modelId), ...known].map((id) => ({ id, state: getRow(id).state }));
     return {
       rows: ticked.map((row, index) => ({ ...row, countedBytes: counted[index] })),
       removals: listRemovals({ oldModels, after, context, getRow, better, unticked, coming: new Set(ticked.filter((row) => row.checked).map((row) => row.modelId)) }),

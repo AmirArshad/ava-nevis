@@ -89,6 +89,10 @@ test('a state that is not known is neither fine nor broken', () => {
   assert.equal(plan(settings, { [BIG]: 'checking' }).isChecking, true);
   assert.deepEqual([plan(settings, { [BIG]: 'unknown' }).unknown, plan(settings, { [BIG]: 'unknown' }).isChecking], [[BIG], false]);
   assert.equal(plan(settings, { [BIG]: 'installed', 'tinyasr-fa': 'not-installed' }).isChecking, false);
+  for (const [id, states] of [['tinyasr-fa', { [BIG]: 'installed', 'tinyasr-fa': 'unknown' }], [BIG, { [BIG]: 'unknown' }]]) {
+    const { rows, removals, unknown } = plan(settings, states);
+    assert.deepEqual([rows, removals, unknown], [[], [], [id]], 'nothing is offered, and the review stays open');
+  }
 });
 
 test('Store: Chinese goes to TinyASR where Qwen3-ASR cannot run', () => {

@@ -87,4 +87,11 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     const { removed, next } = result.downloadedAgain;
     assert.deepEqual([removed, next.open, next.line, next.installed], [[], false, '', [TINY, BIG]]);
   });
+
+  await t.test('no better model is offered while its state or the one of the old model cannot be read', () => {
+    for (const { first, next } of Object.values(result.statusFails)) {
+      assert.deepEqual([first.calls, first.settings.languageModels], [['repair speakers'], { fa: BIG }]);
+      assert.deepEqual(keys(next), [`better:${TINY}`, `old:${BIG}`], 'the review stays open');
+    }
+  });
 });

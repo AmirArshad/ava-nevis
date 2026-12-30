@@ -140,5 +140,21 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await quiet();
       return { removed, next: await look() };
     },
+    async statusFails() {
+      const seen = {};
+      for (const engine of ['tinyasr', 'qwen3-asr']) {
+        await start(persian({ rejects: [engine], broken: ['speakers'] }));
+        await opened();
+        await press('start');
+        await ended();
+        const first = await look();
+        await js('closeModelUpdateWindow()');
+        await start({}, { keep: true });
+        await quiet();
+        await js(`document.getElementById('model-update-card-btn').click()`);
+        seen[engine] = { first, next: await look() };
+      }
+      return seen;
+    },
   };
 };
