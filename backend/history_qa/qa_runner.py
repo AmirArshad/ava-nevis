@@ -99,8 +99,8 @@ SERVER_STOPPED_MESSAGE = "The local model quit before finishing its answer. Ask 
 
 _ANSWER_MARKDOWN_KEY_RE = re.compile(r'"answerMarkdown"\s*:\s*"')
 _HEX_4_RE = re.compile(r"^[0-9a-fA-F]{4}$")
-_STREAM_CITATION_RE = re.compile(r"\[E\d+(?:\s*[,;/]\s*E\d+)*\]")
-_STREAM_TRAILING_CITATION_RE = re.compile(r"\s*\[E\d*(?:\s*[,;/]\s*(?:E\d*)?)*$")
+_STREAM_CITATION_RE = re.compile(r"\[E\d+(?:\s*[,;/،؛]\s*E\d+)*\]")
+_STREAM_TRAILING_CITATION_RE = re.compile(r"\s*\[E\d*(?:\s*[,;/،؛]\s*(?:E\d*)?)*$")
 # The model would otherwise leave out passages from other dates than the question names.
 _IGNORED_PERIOD_NOTE = (
     "(Recordings of every date were searched on purpose. Answer from all passages, "

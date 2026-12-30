@@ -1319,6 +1319,17 @@ def test_streaming_draft_preserves_markdown_and_redacts_secrets(capsys):
     assert "hf_secret_token_12345" not in event["draftMarkdown"]
 
 
+@pytest.mark.parametrize("raw", [
+    '{"answerMarkdown": "بودجه تصویب شد [E31، E32].',
+    '{"answerMarkdown": "بودجه تصویب شد [E۳۱؛ E۳۲].',
+    '{"answerMarkdown": "بودجه تصویب شد. [E31، E',
+])
+def test_streaming_draft_hides_marks_joined_by_a_persian_comma(raw):
+    from backend.history_qa.qa_runner import extract_partial_answer_markdown
+
+    assert extract_partial_answer_markdown(raw) == "بودجه تصویب شد."
+
+
 def test_starter_prompts_four_plus_meetings_followups_of_date_and_corrupt_recovery(tmp_path):
     rec_dir = tmp_path / "recordings"
     index_path = tmp_path / "search" / "history-index.sqlite"
