@@ -28,6 +28,7 @@ LOUD_FRAME_SAMPLES = 480
 LOUD_ABOVE_QUIET_DB = 12.0
 LOUD_AT_LEAST_DB = -60.0
 LOUD_LONGEST_PAUSE_SECONDS = .5
+SENTENCE_END_RE = re.compile(r'[.!?]$')
 
 
 class InvalidParakeetOutput(ValueError):
@@ -311,7 +312,8 @@ def read_silent_speech_again(read, audio, words: list[dict], speech: list[tuple[
     return words
 
 
-def assemble(words: list[dict], duration: float) -> list[dict]:
+def assemble(words: list[dict], duration: float, sentence_end: re.Pattern[str] = SENTENCE_END_RE) -> list[dict]:
+    """Join words into segments. A word with `join` has no space before it."""
     result = []
     current = None
     previous = -math.inf
@@ -336,8 +338,8 @@ def assemble(words: list[dict], duration: float) -> list[dict]:
                 current['speaker'] = speaker
         else:
             current['end'] = max(current['end'], end)
-            current['text'] += ' ' + text.strip()
-        if re.search(r'[.!?]$', text.strip()):
+            current['text'] += ('' if word.get('join') else ' ') + text.strip()
+        if sentence_end.search(text.strip()):
             result.append(current)
             current = None
     if current:
@@ -363,6 +365,8 @@ def build_caption_words(
             'end': float(word['end']),
             'text': text,
         }
+        if word.get('join'):
+            entry['joinNoSpace'] = True
         raw_speaker = word.get('speaker')
         if raw_speaker:
             mapped = speaker_names.get(str(raw_speaker), str(raw_speaker)) if speaker_names else str(raw_speaker)

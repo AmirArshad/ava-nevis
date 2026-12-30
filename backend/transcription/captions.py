@@ -16,7 +16,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 CAPTIONS_SCHEMA_VERSION = 1
 # What this app writes. Another device can have used an engine that does not run here, and its timings are
 # just as good, so reading takes any well-formed name (also subtitle-export-helpers.js and normalize-records.js).
-VALID_CAPTION_ENGINES = frozenset({"faster-whisper", "mlx-whisper", "parakeet", "qwen3-asr"})
+VALID_CAPTION_ENGINES = frozenset({"faster-whisper", "mlx-whisper", "parakeet", "qwen3-asr", "tinyasr"})
 _CAPTION_ENGINE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 VALID_TIMING_PRECISIONS = frozenset({"segment", "word"})
 MAX_CUE_DURATION_MS = 7000
