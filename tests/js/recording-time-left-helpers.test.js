@@ -4,7 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { describeStorageAlert, formatTimeLeft, readTimeLeft } = require('../../src/renderer/recording-time-left-helpers');
+const { describeStorageAlert, formatSpaceLeft, formatTimeLeft, readTimeLeft } = require('../../src/renderer/recording-time-left-helpers');
 
 const UNKNOWN = [undefined, null, NaN, Infinity, -1, -0.5, '', '240', true, [], {}];
 
@@ -15,6 +15,13 @@ test('the time left is rounded down, so that it never promises more than there i
     [3600, 'About 1 hour left'], [7199, 'About 1 hour left'], [7200, 'About 2 hours left'], [86399, 'About 23 hours left'],
     [86400, 'About 24 hours left'], [86401, 'More than 24 hours left'], [9e9, 'More than 24 hours left'],
   ]) assert.equal(formatTimeLeft(seconds), expected, String(seconds));
+});
+
+test('the head of the card says that the time is about space for a recording', () => {
+  assert.deepEqual([30, 60, 7200, 9e9].map(formatSpaceLeft), [
+    'Space for less than a minute of recording', 'Space for about 1 minute of recording', 'Space for about 2 hours of recording', 'Space for more than 24 hours of recording',
+  ]);
+  for (const value of UNKNOWN) assert.equal(formatSpaceLeft(value), '', String(value));
 });
 
 test('a value that is not known has no words and no alert, and none of it reads as "none left"', () => {

@@ -33,6 +33,12 @@
     return `About ${count} ${unit}${count === 1 ? '' : 's'} left`;
   }
 
+  /** The same for the head of the Record card, where nothing else says that it is about storage. */
+  function formatSpaceLeft(seconds) {
+    const words = formatTimeLeft(seconds);
+    return words && `Space for ${words.charAt(0).toLowerCase()}${words.slice(1).replace(/ left$/, ' of recording')}`;
+  }
+
   /** The alert for storage that is almost full, in three parts because the time in it changes. Null when the time is not known. */
   function describeStorageAlert(seconds) {
     if (!isKnown(seconds)) return null;
@@ -44,5 +50,5 @@
     };
   }
 
-  return { describeStorageAlert, formatTimeLeft, readTimeLeft };
+  return { describeStorageAlert, formatSpaceLeft, formatTimeLeft, readTimeLeft };
 }));
