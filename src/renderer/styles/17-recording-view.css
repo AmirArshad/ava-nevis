@@ -437,7 +437,8 @@
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 2px var(--space-3);
-  max-height: 50%;
+  /* In a low window, on Home, half of the panel would hide the buttons. */
+  max-height: max(50%, min(160px, 80%));
   margin-top: var(--space-4);
   padding: 12px 14px;
   overflow: auto;
