@@ -633,6 +633,35 @@ test('packaged Speakrs status requires the canonical CLI and fixture integrity',
   }
 });
 
+test('a link in place of a packaged Speakrs file is refused, a linked folder above it is not', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'speakrs-links-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { resourcesPath, cliPath, wavPath } = makeLayout(root, { cli: 'valid-win32' });
+  const reasonIn = (dir) => inspectPackagedSpeakrsLayout({ platform: 'win32', resourcesPath: dir }).reason;
+  const linkedResources = path.join(root, 'linked');
+  try {
+    fs.symlinkSync(resourcesPath, linkedResources, 'junction');
+  } catch {
+    t.skip('This computer cannot make links.');
+    return;
+  }
+  assert.equal(reasonIn(linkedResources), null);
+  for (const filePath of [cliPath, wavPath]) {
+    const moved = `${filePath}.real`;
+    fs.renameSync(filePath, moved);
+    try {
+      fs.symlinkSync(moved, filePath, 'file');
+    } catch {
+      t.skip('This computer cannot make links to files.');
+      return;
+    }
+    assert.equal(reasonIn(resourcesPath), 'not-a-file', path.basename(filePath));
+    fs.unlinkSync(filePath);
+    fs.renameSync(moved, filePath);
+  }
+  assert.equal(reasonIn(resourcesPath), null);
+});
+
 /** Real files, and a count of how often each one is read whole. `duringRead` runs right after such a read. */
 function createReadCounter() {
   const counter = { reads: [], duringRead: null, stat: null };

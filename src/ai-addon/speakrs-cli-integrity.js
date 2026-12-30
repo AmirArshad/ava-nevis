@@ -388,6 +388,7 @@ function assertSpeakrsCliArchitecture(filePath, platform = process.platform, fsM
   throw new Error(`Unsupported Speakrs packaging platform: ${platform}`);
 }
 
+/** A link counts as no file: the build never puts one there. A linked folder above it is fine. */
 function describeStats(filePath, fsModule = fs) {
   const existsSync = bindFsMethod(fsModule, 'existsSync');
   const statSync = bindFsMethod(fsModule, 'statSync');
@@ -395,6 +396,10 @@ function describeStats(filePath, fsModule = fs) {
     return { exists: false, isFile: false, isDirectory: false, size: 0, mode: null };
   }
   const stats = statSync(filePath);
+  const isLink = bindFsMethod(fsModule, 'lstatSync')?.(filePath).isSymbolicLink() === true;
+  if (isLink) {
+    return { exists: true, isFile: false, isDirectory: false, size: 0, mode: null };
+  }
   const isDirectory = typeof stats.isDirectory === 'function' ? stats.isDirectory() : false;
   const isFile = typeof stats.isFile === 'function' ? stats.isFile() : !isDirectory;
   return {
