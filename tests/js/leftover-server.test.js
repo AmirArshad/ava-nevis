@@ -1,12 +1,13 @@
 'use strict';
 
 const assert = require('node:assert/strict');
-const { spawn } = require('node:child_process');
+const { execFile, spawn } = require('node:child_process');
 const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { promisify } = require('node:util');
 const { createLeftoverServer, inspectProcess, parsePsLine } = require('../../src/main/history-qa/leftover-server');
 const { createChatHarness } = require('./ask-history-harness');
 
@@ -125,8 +126,12 @@ test('a real process is found and ended, and one with another start time is not'
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
   await Promise.race([once(child.stdout, 'data'), closed.then(([code]) => assert.fail(`the stand-in server ended with ${code}`))]);
-  const create = () => createLeftoverServer({ fs, platform: process.platform, getRecordPath: () => path.join(dir, 'server.json') });
-  const found = await inspectProcess(child.pid);
+  // The first PowerShell on a busy test computer can take longer than the app waits. The app then keeps the record, ends
+  // nothing and asks again later, as the tests above show. This one is about what the system answers.
+  const run = async (file, args, env = process.env) => (await promisify(execFile)(file, args, { encoding: 'utf8', timeout: 60000, windowsHide: true, env })).stdout;
+  const inspect = (pid, options) => inspectProcess(pid, { ...options, run });
+  const create = () => createLeftoverServer({ fs, platform: process.platform, getRecordPath: () => path.join(dir, 'server.json'), inspect });
+  const found = await inspect(child.pid);
   assert.ok(Math.abs(found.startedAtMs - spawnedFromMs) < 3000, `${found.startedAtMs} ${spawnedFromMs}`);
   fs.writeFileSync(path.join(dir, 'server.json'), JSON.stringify({ pid: child.pid, spawnedFromMs: 1000, spawnedToMs: 2000, executable }));
   assert.equal(await create().endLeftover(), false);
