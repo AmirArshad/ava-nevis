@@ -551,9 +551,10 @@ test('the last step says what waits, what needs repair and what failed, with the
   assert.deepEqual(paused.problems, []);
 
   const failed = buildOnboardingFinishStepView({
-    models: [{ name: 'Parakeet v3', state: 'failed', text: 'Download failed. Check your connection and try again.' }, { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this device.' }],
+    models: [{ name: 'Parakeet v3', state: 'failed', text: 'Parakeet v3 was not set up. The download server could not be reached.' },
+      { name: 'Qwen3-ASR 0.6B', state: 'failed', text: 'Download failed. Check your connection and try again.' }, { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this device.' }],
   });
-  assert.deepEqual(failed.problems, ['Parakeet v3: Download failed. Check your connection and try again.', 'TinyASR Persian: Not enough free space on this device.']);
+  assert.deepEqual(failed.problems, ['Parakeet v3: The download server could not be reached.', 'Qwen3-ASR 0.6B: Download failed. Check your connection and try again.', 'TinyASR Persian: Not enough free space on this device.']);
   assert.deepEqual(failed.notes, [later]);
   assert.deepEqual(buildOnboardingFinishStepView({ shortage: 'Not enough free space.' }).problems, ['Not enough free space.']);
 });
