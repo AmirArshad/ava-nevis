@@ -80,7 +80,7 @@ const {
 } = window.transcriptionRetryHelpers;
 const { needsFirstRecordingLanguages, buildFirstRecordingLanguages, getComputerRecordingLanguage } = window.recordingLanguageHelpers;
 const {
-  convertEarlierChoices, hasLanguageChoices, resolveTranscriptionModel, setChosenLanguages, setEngineForLanguages,
+  convertEarlierChoices, fillChosenLanguages, hasLanguageChoices, resolveTranscriptionModel, setChosenLanguages, setEngineForLanguages,
 } = window.languageChoiceHelpers;
 const {
   getRecoveryPromptView,
@@ -489,7 +489,8 @@ function runCleanup() {
 async function fillRecordingLanguagesOnce() {
   if (!needsFirstRecordingLanguages(loadSettings()) && hasLanguageChoices(loadSettings())) return;
   try {
-    await getCachedDistributionMode();
+    // The builds have different models, so nothing is converted while it is not known which one this is.
+    if ((await getCachedDistributionMode()).distributionMode === 'unknown') return;
     const [recordings, systemInfo] = await Promise.all([
       needsFirstRecordingLanguages(loadSettings()) ? window.electronAPI.listMeetings() : [],
       window.electronAPI.getSystemInfo(),
@@ -499,13 +500,13 @@ async function fillRecordingLanguagesOnce() {
     const computer = { systemLanguages: systemInfo?.systemLanguages, pageLocale: navigator.language };
     const filled = buildFirstRecordingLanguages({ settings: loadSettings(), recordings, ...computer });
     if (filled && hasLanguageChoices(settings)) {
-      saveLanguageChange(setChosenLanguages(settings, filled, getLanguageContext()));
+      saveLanguageChange(fillChosenLanguages(settings, filled, getLanguageContext()), { isByPerson: false });
       return;
     }
     const change = convertEarlierChoices({ ...settings, ...(filled ? { recordingLanguages: filled } : {}) }, {
       ...getLanguageContext(), computerLanguage: getComputerRecordingLanguage(computer),
     });
-    if (change || filled) saveLanguageChange(change || { recordingLanguages: filled });
+    if (change || filled) saveLanguageChange(change || { recordingLanguages: filled }, { isByPerson: false });
   } catch (error) {
     console.warn('Could not fill in the recording languages:', error);
   }

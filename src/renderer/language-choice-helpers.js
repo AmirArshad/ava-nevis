@@ -223,6 +223,18 @@
     return readEarlierEngine(settings) === ENGINE_QWEN3_ASR || Boolean(settings?.onboardingCompleted || settings?.hasRecordedBefore);
   }
 
+  /**
+   * "Your languages" as the app fills them in by itself: only the list and its usual language. What was chosen meanwhile
+   * stays: another model, the kept Auto-detect and what a recording starts with.
+   */
+  function fillChosenLanguages(settings, languages, context = {}) {
+    const next = { ...settings, recordingLanguages: languages };
+    const chosen = getChosenLanguages(next, context);
+    const start = normalizeLanguageCode(settings?.transcriptionLanguage);
+    const usualLanguage = [normalizeLanguageCode(settings?.usualLanguage), start].find((code) => chosen.includes(code)) || chosen[0];
+    return { recordingLanguages: languages, ...(usualLanguage ? { usualLanguage } : {}) };
+  }
+
   /** "Your languages" as they were just picked. Null when they are the ones that are stored. */
   function setChosenLanguages(settings, languages, context = {}) {
     const wanted = readCodes(languages);
@@ -290,6 +302,7 @@
   return {
     allowsAutoDetect,
     convertEarlierChoices,
+    fillChosenLanguages,
     getChosenLanguages,
     getKeptAutoEngine,
     getLanguageModel,

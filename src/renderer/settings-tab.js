@@ -49,9 +49,9 @@ function snapshotTranscriptionSelection(language = undefined) {
 }
 
 /** Stores a change that languageChoiceHelpers returned, in one step, and shows it. Null is no change. */
-function saveLanguageChange(change) {
+function saveLanguageChange(change, { isByPerson = true } = {}) {
   if (change) {
-    dropUnusedRecordLanguage();
+    if (isByPerson) dropUnusedRecordLanguage();
     saveSettings(change);
     if (change.transcriptionLanguage) {
       persistTranscriptionEnginePreferences({ transcriptionLanguage: change.transcriptionLanguage });

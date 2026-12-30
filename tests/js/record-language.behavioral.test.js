@@ -331,3 +331,49 @@ test('a fixed language of an earlier version is the start until the languages ch
   view.end();
   assert.equal(view.select.value, 'en');
 });
+
+test('the first fill at a later start leaves every choice as it is, and only fills the list and the usual language', async () => {
+  const german = async () => [1, 2].map((id) => ({ id: String(id), language: 'de', model: 'parakeet' }));
+  const ready = { status: 'ready', supported: true, models: [{ id: SMALL, ready: true, installed: true }] };
+  const first = { languageModels: {}, recordingLanguages: undefined };
+  for (const [name, settings, pick, languages, usual] of [
+    ['"Use" on Qwen3-ASR with Auto-detect', { ...first, activeEngine: 'qwen3-asr', qwen3Asr: { modelId: SMALL }, keptAuto: 'qwen3-asr' }, '', ['de'], 'de'],
+    ['Chinese as the start in Settings', { ...first, transcriptionLanguage: 'zh' }, '', ['de', 'zh'], 'zh'],
+    ['Persian picked on Record', first, 'fa', ['de'], 'de'],
+    ['another model', { ...first, transcriptionLanguage: 'fa', languageModels: { fa: SMALL } }, '', ['de', 'fa'], 'fa'],
+  ]) {
+    const view = await open({ settings, qwen: ready, electronAPI: { listMeetings: german } });
+    if (pick) view.choose(pick);
+    const before = plain(view.page.snapshotTranscriptionSelection());
+    const { keptAuto, languageModels } = view.page.loadSettings();
+    await view.page.fillRecordingLanguagesOnce();
+    const stored = view.page.loadSettings();
+    assert.deepEqual([plain(stored.recordingLanguages), stored.usualLanguage], [languages, usual], name);
+    assert.deepEqual([stored.keptAuto, plain(stored.languageModels)], [keptAuto, plain(languageModels)], name);
+    // A model that was chosen for a language counts from now on, because the language is in the list.
+    if (name !== 'another model') assert.deepEqual(plain(view.page.snapshotTranscriptionSelection()), before, name);
+  }
+});
+
+test('nothing is converted before the kind of build is known, and a pick on Record outlives the conversion', async () => {
+  const settings = {
+    schemaVersion: 1, activeEngine: 'qwen3-asr', qwen3Asr: { modelId: SMALL }, transcriptionLanguage: 'fil', recordingLanguages: ['en', 'fil'], whisper: { language: 'en', modelSize: 'small' },
+  };
+  let answer;
+  const view = await open({ settings });
+  view.set({ cachedDistributionMode: null });
+  view.page.electronAPI.getDistributionMode = () => new Promise((resolve) => { answer = resolve; });
+  view.choose('de');
+  const running = view.page.fillRecordingLanguagesOnce();
+  await settle();
+  assert.equal(view.page.loadSettings().usualLanguage, undefined);
+  answer({ distributionMode: 'store', isStoreBuild: true });
+  await running;
+  assert.deepEqual([view.page.loadSettings().usualLanguage, view.select.value], ['en', 'de'], 'the Store build has no Filipino');
+
+  const failed = await open({ settings });
+  failed.set({ cachedDistributionMode: null });
+  failed.page.electronAPI.getDistributionMode = async () => { throw new Error('no answer'); };
+  await failed.page.fillRecordingLanguagesOnce();
+  assert.equal(failed.page.loadSettings().usualLanguage, undefined, 'the next start tries again');
+});
