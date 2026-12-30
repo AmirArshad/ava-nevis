@@ -151,9 +151,9 @@ class Session:
         session = self
         close = spool_mod.TrackSpool.close
 
-        def traced_close(spool, final_frame_count=None):
+        def traced_close(spool, final_frame_count=None, **options):
             session.trace.append(f"close {spool._track_name} pad {final_frame_count}")
-            return close(spool, final_frame_count)
+            return close(spool, final_frame_count, **options)
 
         self.patch.setattr(spool_mod.TrackSpool, "close", traced_close)
         coordinator = manifest_mod.CaptureManifestCoordinator
@@ -718,6 +718,28 @@ def test_cancel_marks_the_capture_discarded_before_it_is_deleted(session):
     assert s.finalized == [] and s.sent[sent:] == []
     assert s.captures == [] and released(s) and not s.recorder.is_recording()
     assert s.desktop.stopped_with_sink and s.desktop.audio_sink is None
+
+
+def test_a_cancel_does_not_wait_until_a_slow_disk_has_all_the_audio(session):
+    s = session()
+    assert s.start()
+    spool, go_on = s.recorder._desktop_spool, threading.Event()
+    spool._close_join_timeout_s = 0.3
+    write = spool._write_bytes
+
+    def slow_write(payload):
+        write(payload)
+        go_on.wait(0.1)
+
+    spool._write_bytes = slow_write
+    try:
+        for _ in range(50):
+            s.record(mic=0, desktop=480)
+        s.recorder.cancel_recording()
+        assert spool.written_frames < 50 * 480
+    finally:
+        go_on.set()
+        spool._worker.join(10)
 
 
 def test_a_cancel_that_cannot_be_marked_still_deletes_the_capture(session):

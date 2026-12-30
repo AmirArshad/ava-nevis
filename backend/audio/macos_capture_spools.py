@@ -244,7 +244,7 @@ class MacOSCaptureSpools:
             if spool is None:
                 continue
             try:
-                spool.close()
+                spool.close(discard=True)  # A busy writer is not waited for long.
             except Exception:
                 pass
         self._mic_spool = None
