@@ -153,7 +153,6 @@
    * `[pattern, sentence]`; without a sentence the text of main is already plain and names the next step, so it
    * stays. Main also matches or stores some of these texts, so a new sentence here never means a new text there.
    */
-  const partialRecording = [/^Only a part of this recording can be read, /, JOB_SENTENCES.RECORDING_PARTLY_READABLE];
   const KNOWN_TEXTS = [
     [/^Parakeet ran out of memory\. /, JOB_SENTENCES.PARAKEET_OUT_OF_MEMORY],
     [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry.'],
@@ -164,7 +163,7 @@
     [/\bThis recording was made for /],
     [/^A model from an earlier start of AvaNevis /, JOB_SENTENCES.MODEL_JOB_STILL_RUNNING],
     [/^AvaNevis could not check whether a model from an earlier start is still running\. /, JOB_SENTENCES.MODEL_JOB_CHECK_FAILED],
-    partialRecording,
+    [/^Only a part of this recording can be read, /, JOB_SENTENCES.RECORDING_PARTLY_READABLE],
     [/^Audio file was not found\.$/, 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
     [/^Transcription request was not saved\.$/, JOB_SENTENCES.PENDING_MEETING_PERSIST_FAILED],
     [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, select Choose another model.'],
@@ -211,7 +210,7 @@
   // Earlier versions stored this at the end of a refusal, and the choice in Settings is no longer the way.
   const MADE_FOR_ENGINE_RE = /(\bThis recording was made for (.+)\. To use it, )choose .+ in Settings > Transcription, then retry\.$/;
 
-  const OWN_TEXTS = [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS.slice(0, 2), partialRecording];
+  const OWN_TEXTS = [...KNOWN_WHOLE_TEXTS, ...KNOWN_TEXTS.slice(0, 2), KNOWN_TEXTS.find(([, said]) => said === JOB_SENTENCES.RECORDING_PARTLY_READABLE)];
 
   function sayInWindow(sentence) {
     // The Retranscribe window has the models above and no "Retry" or "Choose another model", so it names neither.

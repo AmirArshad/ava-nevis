@@ -531,10 +531,6 @@ test('what a waiting recording needs stands above its kept transcript, whether t
   assert.deepEqual([box(late), late.pane()], [box(early), early.pane()]);
   const note = (view) => view.byId('retry-engine-note').textContent;
   assert.equal(note(late), note(early));
-  const description = late.byId('retry-engine-note');
-  assert.equal(description.parentElement, late.byId('transcript-retry').querySelector('.placeholder'));
-  await early.page.selectMeeting('8');
-  assert.equal(early.byId('retry-engine-note').parentElement, early.byId('transcript-retry'));
   assert.match(note(late), /^Retry uses Qwen3-ASR 0\.6B/);
 });
 

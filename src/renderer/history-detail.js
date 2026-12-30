@@ -399,15 +399,13 @@ function paintTranscriptPlace(meeting) {
   const shown = [...children, ...(retryBox?.children || [])].find((child) => child.dataset.transcriptState !== undefined);
   const says = view ? JSON.stringify([id, view]) : '';
   if ((shown?.dataset.transcriptState || '') === says) return;
-  removeTranscriptState(shown, retryBox);
+  shown?.remove();
   if (!view) return;
   const box = createTranscriptState(id, view);
   box.dataset.transcriptState = says;
   // The sentence about a transcription that failed or did not start, as against what runs or could not be read.
   if (view.isNotice) box.firstElementChild.dataset.retryNotice = 'true';
   if (isKept && retryBox) {
-    const note = document.getElementById('retry-engine-note');
-    if (note) box.querySelector('.placeholder').append(' ', note);
     retryBox.prepend(box);
     return;
   }
@@ -466,14 +464,6 @@ async function refreshMeetingDetails(targetId) {
   }
 }
 
-// Keep the live description of Retry when the sentence around it is replaced.
-function removeTranscriptState(box, retryBox) {
-  if (!box) return;
-  const note = document.getElementById('retry-engine-note');
-  if (note && box.contains(note)) retryBox.append(note);
-  box.remove();
-}
-
 /** Empties the place of the transcript for what was read, or for saying that it could not be. */
 function clearTranscriptPlace() {
   const transcriptEl = document.getElementById('meeting-transcript');
@@ -483,7 +473,7 @@ function clearTranscriptPlace() {
   delete transcriptEl.dataset.attempt;
   clearElement(transcriptEl);
   const retryBox = document.getElementById('transcript-retry');
-  removeTranscriptState([...(retryBox?.children || [])].find((child) => child.dataset.transcriptState !== undefined), retryBox);
+  [...(retryBox?.children || [])].find((child) => child.dataset.transcriptState !== undefined)?.remove();
   document.getElementById('history-transcript-panel')?.classList.remove('is-loading-transcript');
   return transcriptEl;
 }

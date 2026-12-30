@@ -1360,7 +1360,11 @@ async function oneColumn() {
   const look = async (where) => {
     const pane = document.querySelector(where === 'home' ? '.home-recording' : '.history-content');
     const box = () => pane.getBoundingClientRect();
-    const left = (selector) => Math.round(pane.querySelector(selector).getBoundingClientRect().left - box().left);
+    // Where the content starts: a tab's underline reaches past its word on both sides.
+    const left = (selector) => {
+      const element = pane.querySelector(selector);
+      return Math.round(element.getBoundingClientRect().left + parseFloat(getComputedStyle(element).paddingLeft) - box().left);
+    };
     const edges = () => ['#meeting-title', '#custom-audio-player', '#history-transcript-tab-btn'].map(left);
     /** How far the middle of the sentences and their button is from the middle of the pane, across and down. */
     const offCentre = (panel) => {
