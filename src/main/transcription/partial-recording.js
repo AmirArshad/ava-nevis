@@ -7,8 +7,12 @@ const path = require('path');
 const { splitTranscriptHeader } = require('../../renderer/transcript-header-helpers');
 const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-speech');
 
-/** Whether the recording has words that could be lost, and not only a note that says why there are none. */
+/**
+ * Whether the recording has words that could be lost, and not only a note that says why there are none. A text that is
+ * there and could not be read just now, for example while another program holds the file, counts as words.
+ */
 function hasTranscriptToKeep(meeting) {
+  if (meeting?.transcriptReplacement?.textReadable === false) return true;
   const text = String(meeting?.transcript || '');
   return Boolean(text.trim()) && !splitTranscriptHeader(text).isNote && !isTranscriptWithoutSpeech(text);
 }

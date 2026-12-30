@@ -233,7 +233,7 @@ function createQwen3AsrJob(context) {
       meetingId, status: QUEUE_JOB_STATUSES.active, phase: QUEUE_JOB_PHASES.waiting_resource,
     });
     publishTranscriptionQueueState();
-    const meeting = await lookupMeetingById(meetingId);
+    const meeting = await lookupMeetingById(meetingId, { withReplacement: true });
     throwIfJobBlocked(meetingId, epoch);
     const stored = validateStoredRequest(meeting?.transcriptionRequest, await qwen3AsrTargetOptions());
     const audioFile = prepareCandidates({ meeting, stored, jobRequest, attemptState });
@@ -257,7 +257,7 @@ function createQwen3AsrJob(context) {
     throwIfJobBlocked(meetingId, epoch);
     const committed = await commitAttempt({ meetingId, epoch, jobRequest, audioFile, childResult, attemptState });
     throwIfJobBlocked(meetingId, epoch);
-    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile });
+    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile, committed });
     return {
       ...childResult,
       output_file: attemptState.candidatePath,

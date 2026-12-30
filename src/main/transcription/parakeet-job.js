@@ -643,7 +643,7 @@ function createParakeetJob(context) {
       meetingId, status: QUEUE_JOB_STATUSES.active, phase: QUEUE_JOB_PHASES.waiting_resource,
     });
     publishTranscriptionQueueState();
-    const meeting = await lookupMeetingById(meetingId);
+    const meeting = await lookupMeetingById(meetingId, { withReplacement: true });
     throwIfJobBlocked(meetingId, epoch);
     const audioFile = prepareParakeetCandidate({ meeting, jobRequest, parakeetJobState });
     await resolveSpeakerStatus({ meetingId, epoch, speakerState });
@@ -677,7 +677,7 @@ function createParakeetJob(context) {
     // Sidecar persistence can outlive cancellation or deletion even though
     // the transcript commit succeeded. Recheck before publishing Ready.
     throwIfJobBlocked(meetingId, epoch);
-    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile });
+    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile, committed });
     return {
       ...childResult,
       output_file: parakeetJobState.candidatePath,

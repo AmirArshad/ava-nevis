@@ -14,6 +14,7 @@ const TABLE = require('../../build/tinyasr/tinyasr-language-check.json');
 const { LOCK } = require('../../src/main/tinyasr-model-files');
 const { isLanguageInDoubt } = require('../../src/main/transcription/language-check');
 const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
 const { createTinyAsrApp, skip } = require('./tinyasr-app-harness');
 
 const MEASURED_DETECTOR = TABLE.detector;
@@ -160,6 +161,23 @@ test('a damaged detector and one that the table was not measured with give no do
   TABLE.detector = MEASURED_DETECTOR;
   t.after(() => { TABLE.detector = LOCK.languageDetector.sha256; });
   assert.equal(doubtOf((await other.record('tinyasr', 'lt')).row), undefined);
+});
+
+test('Parakeet hears the language itself, so its transcript is compared and not the choice', { skip }, async (t) => {
+  for (const [heard, doubt] of [['en', undefined], ['ko', true]]) {
+    const app = await openApp(t, {
+      heard: { ...SURE, language: heard },
+      runParakeetProcessForJob: async ({ candidatePath, request }) => {
+        fs.writeFileSync(candidatePath, '# Audio Transcript\n\n**Language:** English\n\n## Transcript\n\nThis is spoken in English.\n');
+        return {
+          text: 'This is spoken in English.', segments: [], duration: 1, engine: 'parakeet', language: 'en', detectedLanguage: 'en',
+          languageSource: 'parakeet-v3-auto', device: getAdapterSpec(request.adapterId).device, computeType: 'int8',
+        };
+      },
+    });
+    const { row } = await app.record('parakeet', 'de');
+    assert.deepEqual([row.transcriptionRequest.language, row.transcriptionResult.language, doubtOf(row)], ['de', 'en', doubt], heard);
+  }
 });
 
 test('Auto-detect, and a language that the table does not have, are not checked', { skip }, async (t) => {

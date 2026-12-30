@@ -12,7 +12,7 @@ const { createAttemptSteps } = require('./attempt-steps');
 
 const SHORTEST_LIMIT_MS = 5 * 60 * 1000;
 
-/** Languages that the table does not have, Auto-detect among them, never get a warning. `chosen` is a code of the app. */
+/** Languages that the table does not have never get a warning. `chosen` is a code of the app. */
 const canBeDoubted = (chosen) => typeof chosen === 'string' && Object.hasOwn(TABLE.languages, chosen);
 
 /**
@@ -54,9 +54,12 @@ function createLanguageCheck(context) {
     });
   }
 
-  async function findDoubt({ meetingId, epoch, jobRequest, meeting, audioFile }) {
+  async function findDoubt({ meetingId, epoch, jobRequest, meeting, audioFile, committed }) {
+    // Only for a language that somebody chose. Parakeet hears the language itself, so what counts then is the language
+    // of the saved transcript: that is the one the page names.
+    const language = jobRequest.language === 'auto' ? '' : committed?.transcriptionResult?.language;
     // Many people have no files for it until their next set-up, so that is nothing to report.
-    if (!canBeDoubted(jobRequest.language) || !languageDetector.isInstalled()) return null;
+    if (!canBeDoubted(language) || !languageDetector.isInstalled()) return null;
     const heard = await runWallClockComputeAction({
       timeoutMs: resolveTranscriptionTimeoutMs(SHORTEST_LIMIT_MS, resolveMeetingDurationSeconds(meeting)),
       // A cancel, a deletion and Quit find the jobs that they end by the first word.
@@ -72,7 +75,7 @@ function createLanguageCheck(context) {
         });
       },
     });
-    if (!isLanguageInDoubt(jobRequest.language, heard)) return null;
+    if (!isLanguageInDoubt(language, heard)) return null;
     throwIfJobBlocked(meetingId, epoch);
     return runMeetingManagerAction({
       label: 'Meeting status update',

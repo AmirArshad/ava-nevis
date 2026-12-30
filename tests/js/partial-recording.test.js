@@ -68,6 +68,26 @@ for (const [engine, language, job] of ENGINES) {
     assert.deepEqual(app.ran, [...job, ...job], 'the engine ran after a restart');
   });
 
+  // Another program can hold the file for a moment. On Windows its text is then not there, as with these rights.
+  test(`${engine}: a transcript that cannot be read when the job starts is not taken for none`, { skip: skip || process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
+    const app = openApp(t);
+    await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });
+    const { meeting } = await app.record(app.audio, { engine, language });
+    await app.settled(meeting.id);
+    const before = app.row(meeting.id);
+    const text = fs.readFileSync(before.transcriptPath, 'utf8');
+    damage(before.audioPath);
+    let free;
+    void app.computeQueue.enqueue(() => new Promise((resolve) => { free = resolve; }));
+    const retry = assert.rejects(app.retry(meeting.id, { engine, language }), /Only a part of this recording/);
+    while (app.row(meeting.id).transcriptionStatus !== 'pending') await new Promise((resolve) => { setTimeout(resolve, 20); });
+    fs.chmodSync(before.transcriptPath, 0);
+    free();
+    await retry;
+    fs.chmodSync(before.transcriptPath, 0o644);
+    assert.deepEqual([app.row(meeting.id).transcriptPath, fs.readFileSync(before.transcriptPath, 'utf8'), app.ran], [before.transcriptPath, text, job]);
+  });
+
   test(`${engine}: a part of the recording replaces the transcript once the person asked for it`, { skip }, async (t) => {
     const app = openApp(t);
     await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });

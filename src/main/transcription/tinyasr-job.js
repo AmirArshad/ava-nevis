@@ -163,7 +163,7 @@ function createTinyAsrJob(context) {
       meetingId, status: QUEUE_JOB_STATUSES.active, phase: QUEUE_JOB_PHASES.waiting_resource,
     });
     publishTranscriptionQueueState();
-    const meeting = await lookupMeetingById(meetingId);
+    const meeting = await lookupMeetingById(meetingId, { withReplacement: true });
     throwIfJobBlocked(meetingId, epoch);
     const stored = validateStoredRequest(meeting?.transcriptionRequest, transcriptionTargetOptions());
     const audioFile = prepareCandidates({ meeting, stored, jobRequest, attemptState });
@@ -193,7 +193,7 @@ function createTinyAsrJob(context) {
     const diarizationError = await saveSpeakerOutcome({ meetingId, epoch, committed, audioFile, childResult, speakerState });
     // The speakers can take longer than a cancel or a deletion of the saved recording.
     throwIfJobBlocked(meetingId, epoch);
-    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile });
+    const doubted = await checkLanguage({ meetingId, epoch, jobRequest, meeting, audioFile, committed });
     return {
       ...childResult,
       output_file: attemptState.candidatePath,
