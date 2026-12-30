@@ -560,25 +560,61 @@ function describeRemovedWithModel({ name, engine }) {
   return `${name} and its ${parakeetEngineStatus?.device === 'cpu' ? 'CPU runtime files' : 'GPU runtime'}`;
 }
 
+const isModelLoading = ({ state }) => state === 'waiting' || state === 'downloading';
+
+// Stopping ends the running step first. After this time the page says that it did not work.
+const STOP_WAIT_MS = 30000;
+
+/** Stops the download of a language that is taken out, and says when that did not work. Returns whether the language can go. */
+async function stopDownloadOrSay(modelId, code) {
+  const { name, engine } = getModelRow(modelId);
+  if (isModelNeededByRecording(modelId)) {
+    showAppToast(MODEL_IN_USE_MESSAGE, 'error');
+    return false;
+  }
+  if (isModelLoading(getModelRow(modelId))) {
+    let isAsked = await stopModelSetup(modelId);
+    const end = Date.now() + STOP_WAIT_MS;
+    while (isAsked && isModelLoading(getModelRow(modelId))) {
+      if (Date.now() > end) isAsked = false;
+      else await new Promise((resolve) => { setTimeout(resolve, 100); });
+    }
+    if (!isAsked) {
+      showAppToast(`The download of ${name} could not be stopped, so ${window.languageModelHelpers.getLanguageName(code)} was not removed. Try again.`, 'error');
+      return false;
+    }
+    // A set-up that another window started leaves the old status here.
+    if (!getModelRow(modelId).installed) await recheckModel(engine);
+  }
+  if (getModelRow(modelId).installed) showAppToast(`${name} had already been downloaded. You can remove it under All models.`, 'info');
+  return true;
+}
+
 async function askLanguageRemoval(code) {
   const describe = () => {
     const settings = getLanguagePreferences();
     const context = getLanguageContext();
     const modelId = window.languageChoiceHelpers.getLanguageModel(settings, code, context)?.modelId;
-    return window.languagePageHelpers.describeLanguageRemoval(settings, context, code, Boolean(modelId && getModelRow(modelId).installed));
+    const row = modelId ? getModelRow(modelId) : null;
+    return window.languagePageHelpers.describeLanguageRemoval(settings, context, code, {
+      isInstalled: Boolean(row?.installed), isLoading: Boolean(row && isModelLoading(row)),
+    });
   };
   const question = describe();
   if (!question) return;
-  let removesModel = question.offersModel;
+  // The one box of the question: it removes the model, or stops its download.
+  let isTicked = true;
   let body = null;
-  if (question.offersModel) {
+  if (question.offersModel || question.offersStop) {
     const row = getModelRow(question.modelId);
     body = createLanguageElement('label', 'language-choice');
     const box = createLanguageElement('input');
     box.type = 'checkbox';
     box.checked = true;
-    box.addEventListener('change', () => { removesModel = box.checked; });
-    body.append(box, createLanguageElement('span', '', [`Also remove ${describeRemovedWithModel(row)} from this device`, row.sizeText].filter(Boolean).join(' · ')));
+    box.addEventListener('change', () => { isTicked = box.checked; });
+    const label = question.offersStop ? `Also stop the download of ${row.name}`
+      : [`Also remove ${describeRemovedWithModel(row)} from this device`, row.sizeText].filter(Boolean).join(' · ');
+    body.append(box, createLanguageElement('span', '', label));
   }
   const answer = await showQuestionDialog({
     title: question.title, message: question.lines, body, cancelId: 'cancel',
@@ -587,7 +623,8 @@ async function askLanguageRemoval(code) {
   if (answer !== 'remove') return;
   const index = window.languageChoiceHelpers.getChosenLanguages(getLanguagePreferences(), getLanguageContext()).indexOf(code);
   // The model goes first. When main refuses, the language stays too, so that nothing is half done.
-  if (question.offersModel && removesModel && !(await removeModelOrSay(question.modelId))) return;
+  if (question.offersModel && isTicked && !(await removeModelOrSay(question.modelId))) return;
+  if (question.offersStop && isTicked && !(await stopDownloadOrSay(question.modelId, code))) return;
   const latest = describe();
   if (!latest) return;
   languagePageState.open = '';

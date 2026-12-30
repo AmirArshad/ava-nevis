@@ -144,6 +144,92 @@ test('when main refuses the removal of the model, the language stays too and the
   assert.match(view.byId('app-toast').textContent, /not removed/);
 });
 
+/** Persian while its model downloads, with the question before its removal open. `end` ends the download. */
+async function openWhileDownloading(electronAPI = {}) {
+  const tiny = [];
+  let end;
+  const cancels = [];
+  const view = await open({
+    tiny,
+    electronAPI: {
+      setupTranscriptionEngine: () => new Promise((resolve) => { end = resolve; }),
+      cancelTranscriptionEngineSetup: async ({ engine }) => { cancels.push(engine); return { ok: true }; },
+      ...electronAPI,
+    },
+  });
+  // The page of the tests has no running clock, and the wait for the end needs one.
+  view.page.setTimeout = (run, ms) => setTimeout(run, ms).unref();
+  await view.press('fa', 'download');
+  await view.answer('yes');
+  const progress = (phase) => view.page.handleParakeetSetupProgress({ engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', phase, percent: 43, cancellable: true });
+  progress('downloading');
+  await view.press('fa', 'remove-language');
+  const until = async (isTrue) => { for (let i = 0; i < 100 && !isTrue(); i += 1) await new Promise((resolve) => { setTimeout(resolve, 20); }); };
+  return {
+    ...view, cancels, until,
+    stopped: async () => { progress('cancelled'); end({ ok: false, code: 'AI_ADDON_SETUP_CANCELLED', message: 'Stopped.' }); await until(() => view.chosen().length === 2); },
+    finished: async () => { tiny.push('tinyasr-fa'); progress('completed'); end({ ok: true, status: 'ready' }); await view.settled(); },
+    toast: () => view.byId('app-toast').textContent,
+  };
+}
+
+test('a language that goes while its model downloads offers to stop the download, ticked', async () => {
+  const view = await openWhileDownloading();
+  assert.equal(view.dialog().querySelectorAll('input')[0].checked, true);
+  assert.match(await view.answer('remove'), /Also stop the download of TinyASR Persian$/);
+  assert.deepEqual([view.cancels, view.chosen()], [['tinyasr'], ['en', 'fr', 'fa']], 'the language waits for the stop');
+  assert.match(view.line('fa').textContent, /Stopping…/);
+  await view.stopped();
+  assert.deepEqual([view.chosen(), view.page.getModelRow('tinyasr-fa').state], [['en', 'fr'], 'not-installed']);
+
+  const kept = await openWhileDownloading();
+  const box = kept.dialog().querySelectorAll('input')[0];
+  box.checked = false;
+  box.fire('change');
+  await kept.answer('remove');
+  assert.deepEqual([kept.cancels, kept.chosen(), kept.page.getModelRow('tinyasr-fa').state], [[], ['en', 'fr'], 'downloading']);
+});
+
+test('a stop that comes too late says that the model is there, also when it was ready before the answer', async () => {
+  const late = await openWhileDownloading();
+  await late.answer('remove');
+  await late.finished();
+  await late.until(() => late.chosen().length === 2);
+  const before = await openWhileDownloading();
+  await before.finished();
+  await before.answer('remove');
+  for (const view of [late, before]) {
+    assert.deepEqual([view.chosen(), view.calls], [['en', 'fr'], []]);
+    assert.match(view.toast(), /TinyASR Persian had already been downloaded\. You can remove it under All models\./);
+  }
+  assert.deepEqual(before.cancels, []);
+});
+
+test('a stop that fails, or that a running recording forbids, changes nothing and says so', async () => {
+  const view = await openWhileDownloading({ cancelTranscriptionEngineSetup: async () => { throw new Error('no answer'); } });
+  await view.answer('remove');
+  assert.deepEqual(view.chosen(), ['en', 'fr', 'fa']);
+  assert.match(view.toast(), /The download of TinyASR Persian could not be stopped, so Persian was not removed\. Try again\./);
+
+  const recording = await openWhileDownloading();
+  recording.set({ recordingState: 'recording', activeRecordingTranscriptionSelection: { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' } });
+  await recording.answer('remove');
+  assert.deepEqual([recording.cancels, recording.chosen()], [[], ['en', 'fr', 'fa']]);
+  assert.match(recording.toast(), IN_USE);
+});
+
+test('a stop that never ends gives up, and the language stays', async () => {
+  const view = await openWhileDownloading();
+  const start = Date.now();
+  let now = start;
+  view.page.Date = class extends Date { static now() { return now; } };
+  await view.answer('remove');
+  now = start + 31000;
+  await view.until(() => view.toast());
+  assert.deepEqual(view.chosen(), ['en', 'fr', 'fa']);
+  assert.match(view.toast(), /could not be stopped, so Persian was not removed/);
+});
+
 const IN_USE = /A recording, transcription, summary or Chat answer is running\. Try again when it has finished\./;
 
 test('while a recording runs, the model that it needs stays, with its language and with the reason', async () => {

@@ -87,10 +87,11 @@
   const listKnownLanguages = (modelId, context) => models.listOfferedLanguages(context).filter((code) => models.modelKnowsLanguage(modelId, code));
 
   /**
-   * The question before a language goes: `{ title, lines, modelId, offersModel }`. `offersModel` says that nothing else
-   * needs its model; `isInstalled` says whether that model is on the device. Null when the language cannot be removed.
+   * The question before a language goes: `{ title, lines, change, modelId, offersModel, offersStop }`. When nothing else
+   * needs its model, `offersModel` offers to remove one that `isInstalled`, and `offersStop` to stop the download of one
+   * that `isLoading`. Null when the language cannot be removed.
    */
-  function describeLanguageRemoval(settings, context, code, isInstalled) {
+  function describeLanguageRemoval(settings, context, code, { isInstalled = false, isLoading = false } = {}) {
     const chosen = choices.getChosenLanguages(settings, context);
     if (chosen.length < 2 || !chosen.includes(code)) return null;
     const change = choices.setChosenLanguages(settings, chosen.filter((item) => item !== code), context);
@@ -102,12 +103,13 @@
     if (choices.getUsualLanguage(settings, context) === code) {
       lines.push(`${getLanguageName(choices.getUsualLanguage(next, context))} will become your usual language.`);
     }
+    const stays = isLoading && !isInstalled ? 'Its download goes on.' : 'It will stay on this device.';
     const others = isNeeded ? listLanguagesOfModel(next, context, modelId) : [];
-    if (others.length === 1) lines.push(`${getLanguageName(others[0])} still uses ${name}. It will stay on this device.`);
-    else if (others.length) lines.push(`Other languages still use ${name}. It will stay on this device.`);
-    else if (isNeeded) lines.push(`Auto-detect still uses ${name}. It will stay on this device.`);
+    if (others.length === 1) lines.push(`${getLanguageName(others[0])} still uses ${name}. ${stays}`);
+    else if (others.length) lines.push(`Other languages still use ${name}. ${stays}`);
+    else if (isNeeded) lines.push(`Auto-detect still uses ${name}. ${stays}`);
     lines.push('Saved recordings and transcripts stay in Library.');
-    return { title: `Remove ${getLanguageName(code)}?`, lines, change, modelId, offersModel: !isNeeded && isInstalled };
+    return { title: `Remove ${getLanguageName(code)}?`, lines, change, modelId, offersModel: !isNeeded && isInstalled, offersStop: !isNeeded && isLoading && !isInstalled };
   }
 
   /** What a removal of Parakeet v3 deletes, by how it was set up: `{ isStoreBuild, device }`. */

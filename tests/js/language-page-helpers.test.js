@@ -38,12 +38,16 @@ test('every model of the build is listed once; a Store build has no Qwen3-ASR', 
 });
 
 test('removing a language offers its model only when nothing else needs it', () => {
-  const ask = (value, code) => page.describeLanguageRemoval(value, {}, code, true);
+  const ask = (value, code) => page.describeLanguageRemoval(value, {}, code, { isInstalled: true });
   const persian = ask(settings(['en', 'fa']), 'fa');
   assert.deepEqual([persian.title, persian.offersModel, persian.lines], ['Remove Persian?', true, ['Saved recordings and transcripts stay in Library.']]);
   const usual = ask(settings(['en', 'fr']), 'en');
   assert.deepEqual([usual.offersModel, usual.lines], [false, ['French will become your usual language.', 'French still uses Parakeet v3. It will stay on this device.', 'Saved recordings and transcripts stay in Library.']]);
-  assert.equal(page.describeLanguageRemoval(settings(['en', 'fa']), {}, 'fa', false).offersModel, false);
+  assert.equal(page.describeLanguageRemoval(settings(['en', 'fa']), {}, 'fa').offersModel, false);
+  const loading = (value, code) => page.describeLanguageRemoval(value, {}, code, { isLoading: true });
+  assert.deepEqual([persian.offersStop, loading(settings(['en', 'fa']), 'fa').offersStop, loading(settings(['en', 'fa']), 'fa').offersModel], [false, true, false]);
+  const shared = loading(settings(['en', 'fr']), 'en');
+  assert.deepEqual([shared.offersStop, shared.lines[1]], [false, 'French still uses Parakeet v3. Its download goes on.']);
   assert.equal(ask(settings(['en']), 'en'), null);
 });
 
