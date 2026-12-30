@@ -50,6 +50,7 @@ function addListener(channel, callback) {
 // Expose protected methods to renderer process
 contextBridge.exposeInMainWorld('electronAPI', {
   // Get audio devices
+  writeSettingsNow: () => ipcRenderer.invoke('write-settings-now'),
   getFreeDiskSpace: () => ipcRenderer.invoke('get-free-disk-space'),
   getAudioDevices: (options) => ipcRenderer.invoke(
     'get-audio-devices',

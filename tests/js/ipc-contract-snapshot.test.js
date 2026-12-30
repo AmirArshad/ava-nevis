@@ -112,6 +112,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'validate-summary-model',
   'validate-transcription-engine',
   'warm-up-audio-system',
+  'write-settings-now',
 ];
 
 /** Sorted snapshot of preload listener / main push channels (Phase 0.1). */

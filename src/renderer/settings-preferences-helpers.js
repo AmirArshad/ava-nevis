@@ -195,6 +195,9 @@
     delete cleaned.onboardingVersion;
     delete cleaned.onboardingOpenStep;
     delete cleaned.onboardingDownloadStarted;
+    delete cleaned.lastAppVersion;
+    delete cleaned.modelUpdateReview;
+    delete cleaned.modelUpdateRemovals;
     delete cleaned.recordingReminderSeen;
     delete cleaned.savedFileGoneTold;
     return {

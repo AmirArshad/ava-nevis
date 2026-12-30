@@ -610,6 +610,15 @@ function createDeviceIpc(deps) {
       return checkDiskSpace();
     });
 
+    // The page keeps its settings in localStorage, which Chromium writes some seconds later. Before a model is removed,
+    // the choice that no longer needs it must be on the disk. Chromium does not say when it is done, so this waits.
+    ipcMain.handle('write-settings-now', async (event) => {
+      assertTrustedRendererSender(event);
+      event.sender.session.flushStorageData();
+      await new Promise((resolve) => { setTimeout(resolve, 500); });
+      return { ok: true };
+    });
+
     ipcMain.handle('get-audio-devices', async (event, options) => {
       assertTrustedRendererSender(event);
       const forceRefresh = Boolean(options && options.refresh === true);

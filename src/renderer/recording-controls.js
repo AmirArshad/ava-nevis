@@ -301,6 +301,8 @@ function setRecordingState(state) {
   if (pausedWarningShown) {
     setPausedWarning(false);
   }
+  // Record and Stop must stay in reach.
+  if (!['idle', 'initializing'].includes(state) && typeof hideModelUpdateWindow === 'function') hideModelUpdateWindow();
   if (state === 'idle') {
     cancelActiveCountdown();
     activeRecordingSessionId = null;

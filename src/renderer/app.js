@@ -573,7 +573,7 @@ async function init() {
 
     // Step 4: Load meeting history + Activity queue snapshot
     await loadMeetingHistory({ scan: true });
-    void fillRecordingLanguagesOnce();
+    const languagesFilled = fillRecordingLanguagesOnce();
     if (typeof window.electronAPI.getTranscriptionQueueState === 'function') {
       try {
         const queueState = await window.electronAPI.getTranscriptionQueueState();
@@ -597,6 +597,7 @@ async function init() {
     if (typeof openOnboardingWizardAfterDeviceCheck === 'function') {
       void openOnboardingWizardAfterDeviceCheck();
     }
+    if (typeof startModelUpdateReview === 'function') void Promise.resolve(languagesFilled).then(startModelUpdateReview);
 
     if (recordingState === 'idle' && recordingHydrated) {
       addLog('Ready to record');

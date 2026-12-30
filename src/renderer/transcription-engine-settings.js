@@ -518,7 +518,7 @@ function forgetParakeetSetupRun() {
 }
 
 /** Answers 'done', 'failed', 'cancelled', or 'blocked' while other work holds the set-up back. */
-async function setupParakeetEngine(operation = 'install', { skipConfirm = false, shownFacts = parakeetEngineStatus?.downloadFacts } = {}) {
+async function setupParakeetEngine(operation = 'install', { skipConfirm = false, shownFacts = parakeetEngineStatus?.downloadFacts, target = null } = {}) {
   if (isParakeetActionBlocked()) return 'blocked';
   if (!skipConfirm && !confirmParakeetDownload(operation)) return 'cancelled';
   parakeetEngineSettingsBusy = true;
@@ -534,7 +534,7 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false,
   let setupResult = null;
   let failed = false;
   try {
-    setupResult = await requestParakeetSetup(buildParakeetIpcOptions({ operation: parakeetEngineOperation }), {
+    setupResult = await requestParakeetSetup(buildParakeetIpcOptions({ operation: parakeetEngineOperation, ...target }), {
       shownFacts: parakeetEngineOperation === 'repair' ? shownFacts : null,
       isCancelled: () => parakeetSetupCancelRequested,
       onRetry: () => {
@@ -542,7 +542,7 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false,
         renderTranscriptionEngineSettings();
       },
     });
-    if (setupResult && setupResult.status) parakeetEngineStatus = setupResult;
+    if (setupResult && setupResult.status && !target) parakeetEngineStatus = setupResult;
     if (setupResult?.ok === false) {
       parakeetEngineOperationError = describeEngineFailure('parakeet', parakeetEngineOperation, setupResult);
     } else if (setupResult && setupResult.status === 'ready' && !parakeetSetupCancelRequested) {
@@ -582,7 +582,8 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false,
   if (failed) return 'failed';
   // A cancel, in the page or in main, leaves no result that succeeded.
   if (!setupResult || setupResult.ok === false) return 'cancelled';
-  return parakeetEngineStatus?.status === 'ready' ? 'done' : 'failed';
+  // `target` is another version than the one in use, whose status is not read here.
+  return (target ? setupResult : parakeetEngineStatus)?.status === 'ready' ? 'done' : 'failed';
 }
 
 async function cancelParakeetSetup() {
@@ -643,7 +644,7 @@ async function validateParakeetEngine() {
 }
 
 /** Removes Parakeet v3: `{ ok, message, details }`, or 'blocked'. The page has asked before. */
-async function removeParakeetEngine() {
+async function removeParakeetEngine(target = null) {
   if (isParakeetActionBlocked()) return 'blocked';
   parakeetEngineSettingsBusy = true;
   parakeetEngineOperation = 'remove';
@@ -652,8 +653,8 @@ async function removeParakeetEngine() {
   refreshCurrentMeetingAudioOnlyUI();
   let failure = '';
   try {
-    const result = await window.electronAPI.removeTranscriptionEngine(buildParakeetIpcOptions());
-    if (result && result.status) parakeetEngineStatus = result;
+    const result = await window.electronAPI.removeTranscriptionEngine(buildParakeetIpcOptions({ ...target }));
+    if (result && result.status && !target) parakeetEngineStatus = result;
     if (result && result.ok === false) {
       failure = describeEngineFailure('parakeet', 'remove', result);
     } else {

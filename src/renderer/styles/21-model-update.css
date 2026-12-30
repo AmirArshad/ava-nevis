@@ -1,0 +1,38 @@
+/* "Update your models" after an update. Rows, sizes and disclosures are those of the first set-up (16-onboarding.css). */
+.model-update-window .modal-content {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 32px));
+  max-width: none;
+  max-height: calc(100vh - 32px);
+}
+.model-update-window .modal-header { display: block; }
+.model-update-window .modal-header h2 { margin: 0; outline: none; }
+.model-update-window .modal-header p { margin: var(--space-1) 0 0; }
+.model-update-window .modal-body { display: flex; flex-direction: column; gap: var(--space-4); min-height: 0; overflow-y: auto; padding-inline-end: calc(var(--modal-gutter) - 8px); scrollbar-gutter: stable; }
+.model-update-window [hidden] { display: none; }
+.model-update-section h3 { margin: 0; font-size: 13px; line-height: 20px; }
+.model-update-section + .model-update-section { padding-top: var(--space-4); border-top: 1px solid var(--hairline); }
+.model-update-row { padding: var(--space-3) 0; border-top: 1px solid var(--hairline); overflow-wrap: anywhere; }
+.model-update-row:first-child { border-top: 0; }
+.model-update-row:last-child { padding-bottom: 0; }
+.model-update-label { display: flex; align-items: flex-start; gap: var(--space-3); margin: 0; cursor: pointer; }
+.model-update-label:has(input:disabled) { cursor: default; }
+.model-update-label > input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); }
+.model-update-words { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.model-update-note { color: var(--text-primary); font-size: 13px; line-height: 1.45; }
+/* 16px of the box and its gap: everything below starts where the name starts. */
+.model-update-more { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) 0 0 calc(16px + var(--space-3)); }
+.model-update-more > p { margin: 0; }
+.model-update-more > .progress-bar-container { align-self: stretch; margin: 0; }
+/* "Remove" stands below the size, on the line of "Details". */
+.model-update-actions { display: flex; align-items: flex-start; align-self: stretch; gap: var(--space-3); }
+.model-update-actions > .setup-details { flex: 1; min-width: 0; }
+.model-update-actions > .btn { flex: none; margin-inline-start: auto; }
+.model-update-done { color: var(--accent-strong); font-size: 13px; line-height: 1.45; }
+.model-update-total { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--modal-gutter); border-top: 1px solid var(--hairline); }
+.model-update-total > p { margin: 0; }
+.model-update-total-line { display: flex; align-items: center; gap: var(--space-3); font-size: 13px; font-weight: 600; line-height: 20px; }
+@media (max-width: 520px) {
+  .model-update-window .modal-actions { flex-direction: column-reverse; align-items: stretch; }
+}
