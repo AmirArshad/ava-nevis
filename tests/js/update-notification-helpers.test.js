@@ -112,7 +112,7 @@ test('buildUpdateViewModel builds available, downloading, and ready-to-install s
   assert.equal(availableVm.rail.visible, true);
   assert.equal(availableVm.rail.showDot, true);
   assert.equal(availableVm.rail.tooltip, 'Update v3.0.0 available');
-  assert.equal(availableVm.popover.versionDelta, 'v2.12.0 → v3.0.0');
+  assert.equal(availableVm.popover.versionDelta, '', 'the title names the version');
   assert.equal(availableVm.popover.hasReleaseNotes, true);
   assert.equal(availableVm.popover.primaryAction.action, 'download');
   assert.equal(availableVm.popover.secondaryAction.action, 'github');
@@ -193,7 +193,7 @@ test('buildUpdateViewModel handles the pacman and DMG manual-package modes', () 
     manualInstallCommand: null,
     autoDownload: true,
   }));
-  assert.equal(macDmgVm.popover.title, 'Update available');
+  assert.equal(macDmgVm.popover.title, 'AvaNevis 3.1.0');
   assert.equal(macDmgVm.popover.showManualPackage, false);
   assert.equal(macDmgVm.popover.primaryAction.label, 'Download .dmg');
   assert.equal(macDmgVm.settings.modeText, 'Manual download (DMG)');
@@ -488,10 +488,10 @@ test('buildUpdateViewModel gives each update status its own indicator, popover a
       [check, none, none], ['Up to date', 'enabled', 'check', 'Check for updates', false, 'primary']],
     ['checking', {}, ['lilac', 'spinner', 'Checking for updates…', false, false], ['lilac', 'Checking', 'Checking for updates…', '', false],
       [none, none, none], ['Checking…', 'installing', null, 'Checking…', true, 'secondary']],
-    ['available', release, ['lilac', 'arrow-up', 'Update v3.0.0 available', true, false], ['lilac', 'New release', 'Update available', '', false],
+    ['available', release, ['lilac', 'arrow-up', 'Update v3.0.0 available', true, false], ['lilac', '', 'AvaNevis 3.0.0', 'An update is available for Linux.', false],
       [['download', 'Download update', false, 'primary'], github, later],
       ['v3.0.0 available', 'installing', 'download', 'Download update', false, 'primary']],
-    ['available', {}, ['lilac', 'arrow-up', 'Update available', true, false], ['lilac', 'New release', 'Update available', '', false],
+    ['available', {}, ['lilac', 'arrow-up', 'Update available', true, false], ['lilac', '', 'AvaNevis', 'An update is available for Linux.', false],
       [['download', 'Download update', false, 'primary'], github, later],
       ['Update available', 'installing', 'download', 'Download update', false, 'primary']],
     ['downloading', { ...release, progress: { percent: 41.6 } }, ['lilac', 'arrow-up', 'Downloading 42%', false, true],
@@ -506,15 +506,15 @@ test('buildUpdateViewModel gives each update status its own indicator, popover a
       ['emerald', 'Installing', 'Restarting to update…', '', false],
       [none, none, none], ['Restarting…', 'installing', null, 'Restarting…', true, 'ready']],
     ['manual-required', { ...release, manualPackageKind: 'dmg' }, ['amber', 'arrow-up', 'Update v3.0.0 available', true, false],
-      ['amber', 'Manual update', 'Update available', '', false],
+      ['amber', '', 'AvaNevis 3.0.0', 'An update is available for Linux.', false],
       [['download', 'Download .dmg', false, 'primary'], github, later],
       ['v3.0.0 manual', 'disabled', 'download', 'Download .dmg', false, 'primary']],
     ['manual-required', { manualPackageKind: 'dmg' }, ['amber', 'arrow-up', 'Manual update', true, false],
-      ['amber', 'Manual update', 'Update available', '', false],
+      ['amber', '', 'AvaNevis', 'An update is available for Linux.', false],
       [['download', 'Download .dmg', false, 'primary'], github, later],
       ['Manual update', 'disabled', 'download', 'Download .dmg', false, 'primary']],
     ['manual-required', { manualPackageKind: 'deb' }, ['amber', 'arrow-up', 'Manual package update', true, false],
-      ['amber', 'Manual update', 'Manual package update', '', false],
+      ['amber', '', 'AvaNevis', 'An update is available for Linux.', false],
       [['download', 'Download .deb', false, 'primary'], github, later],
       ['Manual update', 'disabled', 'download', 'Download .deb', false, 'primary']],
     ['error', {}, ['crimson', 'alert', 'Update check failed', true, false], ['crimson', 'Error', 'Update check failed', '', false],
@@ -527,7 +527,7 @@ test('buildUpdateViewModel gives each update status its own indicator, popover a
     ? [action, label, disabled, variant] : [action, label, disabled]);
   for (const [status, state, rail, popover, buttons, settings] of table) {
     const label = `${status} ${JSON.stringify(state)}`;
-    const vm = buildUpdateViewModel(makeBaseState({ status, ...state }), { nowMs });
+    const vm = buildUpdateViewModel(makeBaseState({ status, ...state }), { nowMs, systemName: 'Linux' });
     assert.deepEqual([vm.rail.tone, vm.rail.iconKind, vm.rail.tooltip, vm.rail.showDot, vm.rail.showRing], rail, label);
     const pop = vm.popover;
     assert.deepEqual([pop.tone, pop.chipLabel, pop.title, pop.subtitle, pop.showTitleDot], popover, label);

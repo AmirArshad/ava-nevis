@@ -122,7 +122,7 @@
   bottom: 14px;
   width: 372px;
   max-width: calc(100vw - var(--rail-width) - 20px);
-  max-height: calc(100vh - 28px);
+  max-height: min(460px, calc(100vh - 28px));
   z-index: 120;
   display: flex;
   flex-direction: column;
@@ -335,8 +335,13 @@
 }
 
 .update-release-notes {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 65px;
   max-height: min(210px, 38vh);
   overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   padding: var(--space-2) var(--space-3);
   background: var(--surface-2);
   border: 1px solid var(--hairline-soft);
@@ -350,38 +355,69 @@
   display: none;
 }
 
-.update-release-notes.markdown-body h1,
-.update-release-notes.markdown-body h2,
-.update-release-notes.markdown-body h3,
-.update-release-notes.markdown-body h4 {
+.update-release-notes .markdown-body h1,
+.update-release-notes .markdown-body h2,
+.update-release-notes .markdown-body h3,
+.update-release-notes .markdown-body h4 {
   font-size: 12.5px;
   margin-top: 8px;
   margin-bottom: 4px;
   color: var(--text-primary);
 }
 
-.update-release-notes.markdown-body > :first-child {
+.update-release-notes .markdown-body > :first-child {
   margin-top: 0;
 }
 
-.update-release-notes.markdown-body p {
+.update-release-notes .markdown-body p {
   margin-bottom: 6px;
 }
 
-.update-release-notes.markdown-body p:last-child,
-.update-release-notes.markdown-body ul:last-child,
-.update-release-notes.markdown-body ol:last-child {
+.update-release-notes .markdown-body p:last-child,
+.update-release-notes .markdown-body ul:last-child,
+.update-release-notes .markdown-body ol:last-child {
   margin-bottom: 0;
 }
 
-.update-release-notes.markdown-body ul,
-.update-release-notes.markdown-body ol {
+.update-release-notes .markdown-body ul,
+.update-release-notes .markdown-body ol {
   padding-left: 16px;
   margin-bottom: 6px;
 }
 
-.update-release-notes.markdown-body li {
+.update-release-notes .markdown-body li {
   margin-bottom: 3px;
+}
+
+.update-release-notes:focus-visible,
+.update-release-changes > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The Repairs, under the points. */
+#update-popover-notes-summary > ul + p {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+.update-release-changes {
+  margin-top: 8px;
+}
+
+.update-release-changes > summary {
+  padding: 6px 0;
+  border-top: 1px solid var(--hairline-soft);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+/* Closed, it stays in sight at the end of the box while the notes scroll. */
+.update-release-changes:not([open]) {
+  position: sticky;
+  bottom: calc(-1 * var(--space-2));
+  background: var(--surface-2);
 }
 
 .update-progress-block {
@@ -670,7 +706,7 @@
     bottom: 8px;
     width: calc(100vw - var(--rail-width) - 12px);
     max-width: calc(100vw - var(--rail-width) - 12px);
-    max-height: calc(100vh - 16px);
+    max-height: min(460px, calc(100vh - 16px));
   }
 }
 

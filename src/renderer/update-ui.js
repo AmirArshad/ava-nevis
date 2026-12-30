@@ -12,6 +12,7 @@ let updateAiConfirmPending = false;
 /** Why the last button did nothing, until the next one or a new status. */
 let updateActionProblem = null;
 let lastRenderedReleaseNotesKey = null;
+const UPDATE_SYSTEM_NAMES = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
 let lastAnnouncedUpdateStatus = null;
 let updateManualCopyTimer = null;
 let updateUiWired = false;
@@ -107,16 +108,26 @@ function initUpdateUi() {
     }
     setupUpdateCheckSwitch();
 
-    const handleGlobalKeydown = (event) => {
-      if (event.key === 'Escape' && updatePopoverOpen) {
-        event.preventDefault();
-        closeUpdatePopover({ returnFocus: true });
-      }
-    };
-    document.addEventListener('keydown', handleGlobalKeydown);
-    registerCleanup(() => document.removeEventListener('keydown', handleGlobalKeydown));
+    const changes = document.getElementById('update-popover-changes');
+    changes?.addEventListener('toggle', () => {
+      const toggle = document.getElementById('update-popover-changes-toggle');
+      if (toggle) toggle.textContent = changes.open ? 'Hide all changes' : 'Show all changes';
+    });
 
-    const handleGlobalPointerDown = (event) => {
+    const closeOnEscape = (event) => {
+      if (event.key !== 'Escape' || !updatePopoverOpen || event.defaultPrevented) return;
+      event.preventDefault();
+      // The next Escape closes the recording on Home; this one is the panel's.
+      event.stopPropagation();
+      closeUpdatePopover({ returnFocus: true });
+    };
+    document.getElementById('update-popover')?.addEventListener('keydown', closeOnEscape);
+    railBtn?.addEventListener('keydown', closeOnEscape);
+    // The panel also opens by itself, with the focus elsewhere.
+    document.addEventListener('keydown', closeOnEscape);
+    registerCleanup(() => document.removeEventListener('keydown', closeOnEscape));
+
+    const closeOutside = (event) => {
       if (!updatePopoverOpen) {
         return;
       }
@@ -130,8 +141,10 @@ function initUpdateUi() {
       }
       closeUpdatePopover({ returnFocus: false });
     };
-    document.addEventListener('mousedown', handleGlobalPointerDown);
-    registerCleanup(() => document.removeEventListener('mousedown', handleGlobalPointerDown));
+    for (const type of ['pointerdown', 'focusin']) {
+      document.addEventListener(type, closeOutside);
+      registerCleanup(() => document.removeEventListener(type, closeOutside));
+    }
     registerCleanup(() => {
       if (updateManualCopyTimer) {
         clearTimeout(updateManualCopyTimer);
@@ -247,6 +260,8 @@ function closeUpdatePopover({ returnFocus = false, markDismissed = false } = {})
   if (popover) {
     popover.hidden = true;
   }
+  const changes = document.getElementById('update-popover-changes');
+  if (changes) changes.open = false;
   if (railBtn) {
     railBtn.setAttribute('aria-expanded', 'false');
   }
@@ -324,6 +339,28 @@ function renderUpdateRail(vm) {
   }
 }
 
+/** The notes are written only when they change, so that their place and what is opened stay. */
+function renderUpdateNotes(vm) {
+  const notesEl = document.getElementById('update-popover-notes');
+  const summaryEl = document.getElementById('update-popover-notes-summary');
+  const changesEl = document.getElementById('update-popover-changes');
+  if (!notesEl) return;
+  notesEl.hidden = !vm.popover.hasReleaseNotes;
+  if (!vm.popover.hasReleaseNotes) return;
+  const summary = String(updateUiState.releaseNotes);
+  const changes = String(updateUiState.releaseChanges || '');
+  const notesKey = JSON.stringify([vm.availableVersion, summary, changes]);
+  if (notesKey === lastRenderedReleaseNotesKey) return;
+  lastRenderedReleaseNotesKey = notesKey;
+  const options = { markdownRenderHelpers: window.markdownRenderHelpers };
+  renderSafeReleaseNotes(summaryEl, summary, options);
+  renderSafeReleaseNotes(document.getElementById('update-popover-changes-text'), changes, options);
+  if (changesEl) {
+    changesEl.hidden = !changes;
+    changesEl.open = false;
+  }
+}
+
 function renderUpdatePopover(vm) {
   const popover = document.getElementById('update-popover');
   const chip = document.getElementById('update-status-chip');
@@ -332,7 +369,6 @@ function renderUpdatePopover(vm) {
   const titleEl = document.getElementById('update-popover-title');
   const subtitleEl = document.getElementById('update-popover-subtitle');
   const versionBadge = document.getElementById('update-popover-version');
-  const notesEl = document.getElementById('update-popover-notes');
   const progressBlock = document.getElementById('update-popover-progress');
   const progressTrack = document.getElementById('update-popover-progress-track');
   const progressFill = document.getElementById('update-popover-progress-fill');
@@ -373,21 +409,7 @@ function renderUpdatePopover(vm) {
     versionBadge.hidden = !vm.popover.versionDelta;
   }
 
-  if (notesEl) {
-    const rawNotes = updateUiState && updateUiState.releaseNotes ? String(updateUiState.releaseNotes) : '';
-    const notesKey = `${vm.availableVersion || ''}:${rawNotes}`;
-    if (vm.popover.hasReleaseNotes) {
-      if (notesKey !== lastRenderedReleaseNotesKey) {
-        renderSafeReleaseNotes(notesEl, rawNotes, {
-          markdownRenderHelpers: window.markdownRenderHelpers,
-        });
-        lastRenderedReleaseNotesKey = notesKey;
-      }
-      notesEl.hidden = false;
-    } else {
-      notesEl.hidden = true;
-    }
-  }
+  renderUpdateNotes(vm);
 
   if (progressBlock) {
     progressBlock.hidden = !vm.popover.showProgress;
@@ -442,9 +464,7 @@ function renderUpdatePopover(vm) {
   if (liveRegion && vm.status !== lastAnnouncedUpdateStatus) {
     lastAnnouncedUpdateStatus = vm.status;
     if (vm.status !== 'idle' && vm.status !== 'downloading') {
-      liveRegion.textContent = vm.popover.versionDelta
-        ? `${vm.popover.title} (${vm.popover.versionDelta})`
-        : vm.popover.title;
+      liveRegion.textContent = vm.popover.announcement;
     }
   }
 }
@@ -551,6 +571,7 @@ function renderUpdateUi() {
     aiConfirmPending: updateAiConfirmPending,
     settingsProblem: updateSwitchProblem,
     actionProblem: updateActionProblem,
+    systemName: UPDATE_SYSTEM_NAMES[getRendererPlatform()],
   });
 
   // Surface 1: Left-rail indicator

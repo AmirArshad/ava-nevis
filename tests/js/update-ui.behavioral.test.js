@@ -31,11 +31,11 @@ test('each update status shows its own parts of the indicator and the popover', 
     [{ status: 'idle', availableVersion: null }, true, 'arrow', ['popover-subtitle', 'popover-version', 'popover-primary-btn']],
     [{ status: 'checking', manualCheck: true }, false, 'spinner', ['status-chip', 'popover-version']],
     [{ status: 'available', releaseNotes: 'Fixes' }, false, 'arrow',
-      ['status-chip', 'popover-version', 'popover-notes', 'popover-primary-btn', 'popover-secondary-btn', 'popover-tertiary-btn']],
+      ['popover-subtitle', 'popover-notes', 'popover-primary-btn', 'popover-secondary-btn', 'popover-tertiary-btn']],
     [{ status: 'downloading' }, false, 'arrow', ['status-chip', 'popover-version', 'popover-progress', 'popover-secondary-btn']],
     [{ status: 'ready-to-install' }, false, 'ready', ['status-chip', 'popover-version', 'popover-primary-btn', 'popover-secondary-btn']],
     [{ status: 'manual-required', mode: 'manual-package', manualInstallCommand: 'sudo pacman -U x' }, false, 'arrow',
-      ['status-chip', 'popover-version', 'popover-manual', 'popover-primary-btn', 'popover-secondary-btn', 'popover-tertiary-btn']],
+      ['popover-subtitle', 'popover-manual', 'popover-primary-btn', 'popover-secondary-btn', 'popover-tertiary-btn']],
     [{ status: 'error' }, false, 'alert', ['status-chip', 'popover-version', 'popover-error', 'popover-primary-btn', 'popover-secondary-btn']],
     [{ status: 'up-to-date', availableVersion: null, lastCheckedAt: '2000-01-01T00:00:00Z' }, true, 'arrow',
       ['popover-title-dot', 'popover-subtitle', 'popover-version', 'popover-primary-btn']],
@@ -60,8 +60,8 @@ test('an available update fills the indicator, the popover, the live text and th
   assert.equal(byId('rail-update-tooltip').textContent, 'Update v3.0.0 available');
   assert.equal(byId('rail-update-dot').hidden, false);
   assert.deepEqual(shown(byId, 'update-', ['status-chip-label', 'popover-title', 'popover-version', 'popover-live']), {
-    'status-chip-label': 'New release', 'popover-title': 'Update available', 'popover-version': 'v2.12.0 → v3.0.0',
-    'popover-live': 'Update available (v2.12.0 → v3.0.0)',
+    'status-chip-label': '', 'popover-title': 'AvaNevis 3.0.0', 'popover-version': 'hidden',
+    'popover-live': 'AvaNevis 3.0.0. An update is available for Linux.',
   });
   assert.deepEqual([byId('update-status-chip').dataset.tone, byId('update-popover-title-dot').dataset.tone], ['lilac', 'lilac']);
   const buttons = ['popover-primary-btn', 'popover-secondary-btn', 'popover-tertiary-btn', 'settings-primary-btn']
@@ -119,7 +119,8 @@ test('errors and package commands reach their text elements', () => {
 
 test('release notes render once per version and text, and a status is announced once', () => {
   const { page, byId, set } = render({ status: 'available', releaseNotes: 'First' });
-  const notes = byId('update-popover-notes');
+  const notes = byId('update-popover-notes-summary');
+  assert.equal(byId('update-popover-changes').hidden, true);
   assert.equal(notes.textContent, 'First');
   notes.textContent = 'kept';
   byId('update-popover-live').textContent = 'kept';
@@ -134,6 +135,51 @@ test('release notes render once per version and text, and a status is announced 
   set({ updateUiState: { ...RELEASE, status: 'idle' } });
   page.renderUpdateUi();
   assert.equal(byId('update-popover-live').textContent, 'Ready to restart', 'idle is not announced');
+});
+
+test('all changes open in the same place, and are closed again for other notes and for the next time', async () => {
+  const { page, byId, set } = loadRendererPage();
+  set({ recordingState: 'idle', updateUiState: { ...RELEASE, status: 'available', releaseNotes: 'Short', releaseChanges: 'Everything' } });
+  page.initUpdateUi();
+  page.openUpdatePopover();
+  const [changes, toggle] = [byId('update-popover-changes'), byId('update-popover-changes-toggle')];
+  assert.deepEqual([changes.hidden, changes.open, byId('update-popover-changes-text').textContent], [false, false, 'Everything']);
+  const open = (value) => { changes.open = value; changes.fire('toggle'); return toggle.textContent; };
+  assert.deepEqual([open(true), open(false), open(true)], ['Hide all changes', 'Show all changes', 'Hide all changes']);
+  page.renderUpdateUi();
+  assert.equal(changes.open, true, 'a render leaves it open');
+  page.closeUpdatePopover();
+  assert.equal(changes.open, false);
+  open(true);
+  set({ updateUiState: { ...RELEASE, status: 'available', releaseNotes: 'Short', releaseChanges: 'Others' } });
+  page.renderUpdateUi();
+  assert.deepEqual([changes.open, byId('update-popover-changes-text').textContent], [false, 'Others']);
+});
+
+test('the panel closes by Escape, and by a press or a focus outside it, as the other anchored panels do', async () => {
+  const { page, document, byId, run, set } = loadRendererPage();
+  set({ recordingState: 'idle', updateUiState: { ...RELEASE, status: 'available' } });
+  page.initUpdateUi();
+  const [panel, rail] = [byId('update-popover'), byId('rail-update-btn')];
+  const inside = document.createElement('button');
+  panel.append(inside);
+  for (const target of [panel, rail, document]) {
+    page.openUpdatePopover();
+    assert.equal(document.activeElement, byId('update-popover-title'));
+    assert.equal(target.fire('keydown', { key: 'Escape', defaultPrevented: true }).stopped, false, 'a key that something else took');
+    assert.equal(run('updatePopoverOpen'), true);
+    const event = target.fire('keydown', { key: 'Escape' });
+    assert.deepEqual([event.defaultPrevented, event.stopped, run('updatePopoverOpen'), document.activeElement === rail], [true, true, false, true]);
+    assert.equal(target.fire('keydown', { key: 'Escape' }).defaultPrevented, false, 'a closed panel takes no key');
+  }
+  for (const type of ['pointerdown', 'focusin']) {
+    page.openUpdatePopover();
+    for (const target of [inside, rail]) document.fire(type, { target });
+    assert.equal(run('updatePopoverOpen'), true, type);
+    byId('record-btn').focus();
+    document.fire(type, { target: byId('record-btn') });
+    assert.deepEqual([run('updatePopoverOpen'), document.activeElement.id], [false, 'record-btn'], type);
+  }
 });
 
 test('an open popover keeps the indicator visible, and hiding it moves the focus to Settings', () => {

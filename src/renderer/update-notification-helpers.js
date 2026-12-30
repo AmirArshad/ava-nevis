@@ -448,6 +448,7 @@
     errorMessage,
     errorDetails,
     actionProblem,
+    systemName,
   }) {
     const formattedLastCheckedSubtitle = lastCheckedText === 'Never'
       ? ''
@@ -491,8 +492,6 @@
         break;
       case 'available':
         popoverTone = 'lilac';
-        popoverChipLabel = 'New release';
-        popoverTitle = 'Update available';
         primaryAction = { visible: true, action: 'download', label: 'Download update', disabled: false, variant: 'primary' };
         secondaryAction = { visible: true, action: 'github', label: 'GitHub', disabled: false };
         tertiaryAction = { visible: true, action: 'later', label: 'Later' };
@@ -523,8 +522,6 @@
         break;
       case 'manual-required':
         popoverTone = 'amber';
-        popoverChipLabel = 'Manual update';
-        popoverTitle = manualPackageKind === 'dmg' ? 'Update available' : 'Manual package update';
         primaryAction = {
           visible: true,
           action: 'download',
@@ -559,6 +556,14 @@
         break;
     }
 
+    // An update that waits for a decision is named by its version, and the sentence below says what it is.
+    const isOffered = status === 'available' || status === 'manual-required';
+    if (isOffered) {
+      popoverTitle = state.availableVersion ? `AvaNevis ${String(state.availableVersion).trim()}` : 'AvaNevis';
+      popoverSubtitle = systemName ? `An update is available for ${systemName}.` : 'An update is available.';
+    }
+    const shownVersions = isOffered ? '' : versionDelta;
+
     const releaseNotesAllowedStatus = (
       status === 'available'
       || status === 'downloading'
@@ -590,7 +595,10 @@
       compact: popoverCompact,
       title: popoverTitle,
       subtitle: popoverSubtitle,
-      versionDelta,
+      versionDelta: shownVersions,
+      announcement: isOffered
+        ? `${popoverTitle}. ${popoverSubtitle}`
+        : (shownVersions ? `${popoverTitle} (${shownVersions})` : popoverTitle),
       hasReleaseNotes,
       showProgress: status === 'downloading',
       showRecordingNotice,
@@ -865,6 +873,7 @@
       errorMessage,
       errorDetails,
       actionProblem,
+      systemName: options.systemName || '',
     });
     const settings = buildUpdateSettingsView({
       failure,

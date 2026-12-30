@@ -12,7 +12,6 @@ const {
   isMacAppDeveloperIdSigned,
   resolveUpdateMode,
   buildManualInstallCommand,
-  normalizeReleaseNotes,
   sanitizeUpdaterError,
   createUpdaterService,
 } = require('../../src/main/updater-service');
@@ -33,6 +32,7 @@ const EXPECTED_UPDATE_STATE_KEYS = [
   'manualPackageKind',
   'mode',
   'progress',
+  'releaseChanges',
   'releaseDate',
   'releaseNotes',
   'releaseUrl',
@@ -254,17 +254,33 @@ test('ad-hoc macOS manual check propagates GitHub errors as status=error instead
   assert.equal(checked.error.step, 'check');
 });
 
-test('normalizeReleaseNotes handles strings, arrays, and empty inputs', () => {
-  assert.equal(normalizeReleaseNotes(null), null);
-  assert.equal(normalizeReleaseNotes('   '), null);
-  assert.equal(normalizeReleaseNotes('  ## Highlights\n- Faster  '), '## Highlights\n- Faster');
-  assert.equal(
-    normalizeReleaseNotes([
-      { version: '3.1.0', note: '- Added auto-updater' },
-      { version: 'v3.0.1', note: '- Bug fix' },
-    ]),
-    '## v3.1.0\n\n- Added auto-updater\n\n## v3.0.1\n\n- Bug fix',
-  );
+test('both ways to an update give the notes for this system, and a new check without an update takes them away', async () => {
+  const body = '## In short\n\n- For all.\n- **macOS:** Mac only.\n- **Linux:** Linux only.\n\n## All changes\n\n- Everything.\n';
+  const manual = createUpdaterService({
+    app: { isPackaged: true, getVersion: () => '3.0.0' }, platform: 'linux', env: {}, osReleaseText: 'ID=arch\n',
+    userDataPath: makeTempUserData(),
+    checkManualRelease: async () => ({ version: '3.2.0', releaseNotes: `### Downloads\n\n- An installer\n\n${body}` }),
+  });
+  const found = await manual.checkForUpdates({ manual: true });
+  assert.deepEqual([found.releaseNotes, found.releaseChanges], ['**In short**\n\n- For all.\n- **Linux:** Linux only.', '- Everything.']);
+  manual.dispose();
+
+  const updater = createFakeAutoUpdater();
+  const service = createUpdaterService({
+    app: { isPackaged: true, getVersion: () => '3.0.0' }, platform: 'win32', userDataPath: makeTempUserData(),
+    autoUpdater: updater, CancellationToken: FakeCancellationToken,
+  });
+  const notes = () => [service.getState().releaseNotes, service.getState().releaseChanges];
+  const info = { version: '3.2.0', releaseNotes: '**In short**\n\n- For all.', vendor: { allChanges: '- Everything.' } };
+  updater.emit('update-available', info);
+  assert.deepEqual(notes(), [info.releaseNotes, '- Everything.']);
+  updater.emit('update-downloaded', { version: '3.2.0' });
+  assert.deepEqual(notes(), [info.releaseNotes, '- Everything.'], 'a finished download without notes keeps them');
+  updater.emit('update-downloaded', info);
+  assert.deepEqual(notes(), [info.releaseNotes, '- Everything.']);
+  updater.emit('update-not-available');
+  assert.deepEqual(notes(), [null, null]);
+  service.dispose();
 });
 
 test('preferences default to autoDownload=false, survive corrupt JSON, and persist atomically', async () => {

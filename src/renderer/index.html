@@ -882,11 +882,11 @@
         <div id="update-popover-live" class="sr-only" role="status" aria-live="polite"></div>
 
         <div class="update-popover-body">
-          <div
-            id="update-popover-notes"
-            class="update-release-notes markdown-body"
-            hidden
-          ></div>
+          <div id="update-popover-notes" class="update-release-notes" role="region" aria-label="Release notes" tabindex="0" hidden>
+            <div id="update-popover-notes-summary" class="markdown-body"></div>
+            <details id="update-popover-changes" class="update-release-changes" hidden>
+              <summary id="update-popover-changes-toggle">Show all changes</summary><div id="update-popover-changes-text" class="markdown-body"></div>
+            </details></div>
 
           <div id="update-popover-progress" class="update-progress-block" hidden>
             <div

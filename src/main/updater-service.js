@@ -17,6 +17,7 @@ const {
 } = require('../updater');
 const { resolveMacAppBundlePath } = require('./mac-app-bundle-path');
 const { changeUpdatePreferences, createUpdaterPreferences } = require('./updater/preferences');
+const { readUpdateNotes } = require('./updater/release-notes');
 
 const REPO_URL_PREFIX = 'https://github.com/AmirArshad/ava-nevis';
 const DEFAULT_RELEASES_URL = `${REPO_URL_PREFIX}/releases/latest`;
@@ -153,44 +154,6 @@ function buildManualInstallCommand(installerName, manualPackageKind) {
   }
 
   return null;
-}
-
-function normalizeReleaseNotes(releaseNotes) {
-  if (releaseNotes == null) {
-    return null;
-  }
-
-  if (typeof releaseNotes === 'string') {
-    const trimmed = releaseNotes.trim();
-    return trimmed || null;
-  }
-
-  if (Array.isArray(releaseNotes)) {
-    const sections = [];
-    for (const entry of releaseNotes) {
-      if (!entry) continue;
-      if (typeof entry === 'string') {
-        const trimmed = entry.trim();
-        if (trimmed) sections.push(trimmed);
-        continue;
-      }
-      const note = typeof entry.note === 'string' ? entry.note.trim() : '';
-      if (!note) continue;
-      const version = typeof entry.version === 'string'
-        ? entry.version.trim().replace(/^v/, '')
-        : '';
-      if (version) {
-        sections.push(`## v${version}\n\n${note}`);
-      } else {
-        sections.push(note);
-      }
-    }
-    const joined = sections.join('\n\n').trim();
-    return joined || null;
-  }
-
-  const fallback = String(releaseNotes).trim();
-  return fallback || null;
 }
 
 function resolveTrustedUpdateUrl(url) {
@@ -387,6 +350,7 @@ function createUpdaterService(deps = {}) {
     availableVersion: null,
     releaseDate: null,
     releaseNotes: null,
+    releaseChanges: null,
     releaseUrl: null,
     downloadUrl: null,
     installerName: null,
@@ -579,13 +543,14 @@ function createUpdaterService(deps = {}) {
     addUpdaterListener('update-available', (info = {}) => {
       const version = normalizeSemverTag(info.version);
       const releaseDate = info.releaseDate ? String(info.releaseDate) : null;
-      const releaseNotes = normalizeReleaseNotes(info.releaseNotes);
+      const notes = readUpdateNotes(info, platform);
       const releaseUrl = buildReleaseTagUrl(version);
       emitState({
         status: 'available',
         availableVersion: version,
         releaseDate,
-        releaseNotes,
+        releaseNotes: notes.summary,
+        releaseChanges: notes.changes,
         releaseUrl,
         downloadUrl: null,
         installerName: null,
@@ -602,6 +567,7 @@ function createUpdaterService(deps = {}) {
         availableVersion: null,
         releaseDate: null,
         releaseNotes: null,
+        releaseChanges: null,
         releaseUrl: null,
         downloadUrl: null,
         installerName: null,
@@ -641,16 +607,17 @@ function createUpdaterService(deps = {}) {
       downloadCancelledByUser = false;
       const version = normalizeSemverTag(info.version) || state.availableVersion || null;
       const releaseDate = info.releaseDate ? String(info.releaseDate) : state.releaseDate;
-      const releaseNotes = info.releaseNotes !== undefined
-        ? normalizeReleaseNotes(info.releaseNotes)
-        : state.releaseNotes;
+      const notes = info.releaseNotes !== undefined
+        ? readUpdateNotes(info, platform)
+        : { summary: state.releaseNotes, changes: state.releaseChanges };
       const releaseUrl = version ? buildReleaseTagUrl(version) : (state.releaseUrl || DEFAULT_RELEASES_URL);
       const total = state.progress ? state.progress.total : 0;
       emitState({
         status: 'ready-to-install',
         availableVersion: version,
         releaseDate,
-        releaseNotes,
+        releaseNotes: notes.summary,
+        releaseChanges: notes.changes,
         releaseUrl,
         progress: {
           percent: 100,
@@ -790,6 +757,7 @@ function createUpdaterService(deps = {}) {
           const releaseUrl = resolveTrustedUpdateUrl(release.releaseUrl)
             || buildReleaseTagUrl(latestVersion);
           const downloadUrl = resolveTrustedUpdateUrl(release.downloadUrl) || releaseUrl;
+          const notes = readUpdateNotes(release, platform);
           const installerName = normalizeInstallerName(release.installerName);
           const manualInstallCommand = buildManualInstallCommand(installerName, state.manualPackageKind);
 
@@ -797,7 +765,8 @@ function createUpdaterService(deps = {}) {
             status: 'manual-required',
             availableVersion: latestVersion,
             releaseDate: release.releaseDate ? String(release.releaseDate) : null,
-            releaseNotes: normalizeReleaseNotes(release.releaseNotes),
+            releaseNotes: notes.summary,
+            releaseChanges: notes.changes,
             releaseUrl,
             downloadUrl,
             installerName,
@@ -813,6 +782,7 @@ function createUpdaterService(deps = {}) {
           availableVersion: null,
           releaseDate: null,
           releaseNotes: null,
+          releaseChanges: null,
           releaseUrl: null,
           downloadUrl: null,
           installerName: null,
@@ -1299,7 +1269,6 @@ module.exports = {
   isMacAppDeveloperIdSigned,
   resolveUpdateMode,
   buildManualInstallCommand,
-  normalizeReleaseNotes,
   resolveTrustedUpdateUrl,
   sanitizeUpdaterError,
   createUpdaterService,
