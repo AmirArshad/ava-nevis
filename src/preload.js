@@ -89,6 +89,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
       ? { transcriptionSelection: options.transcriptionSelection }
       : {}),
     ...(options.replacementStamp ? { replacementStamp: options.replacementStamp } : {}),
+    ...(typeof options.shownAttemptId === 'string' ? { shownAttemptId: options.shownAttemptId } : {}),
+    ...(options.isNewChoice === true ? { isNewChoice: true } : {}),
+    ...(options.isPartAccepted === true ? { isPartAccepted: true } : {}),
   }),
   finalizeRecordingTranscription: (options = {}) => ipcRenderer.invoke('finalize-recording-transcription', {
     ...options,

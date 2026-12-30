@@ -535,7 +535,7 @@ function createParakeetJob(context) {
       options,
     );
 
-    await refuseToReplaceWithPart({ meeting, audioFile, registerProcess, throwIfInterrupted });
+    await refuseToReplaceWithPart({ meeting, audioFile, isPartAccepted: parakeetJobState.isPartAccepted, registerProcess, throwIfInterrupted });
     const canSkipDirectProbe = !runParakeetProcessForJob;
     if (!canRunGuided) return runAttempt(null, { skipStandaloneProbe: canSkipDirectProbe });
 
@@ -761,10 +761,12 @@ function createParakeetJob(context) {
     epoch = getJobEpoch(meetingId),
     attemptToken = null,
     replacementStamp = null,
+    isPartAccepted = false,
   }) {
     const jobRequest = Object.freeze({ ...request });
     const parakeetJobState = {
       replacementStamp,
+      isPartAccepted,
       candidatePath: null,
       recordedAt: '',
       captionsCandidatePath: null,

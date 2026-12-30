@@ -30,9 +30,10 @@ function createError(message, code) {
   return Object.assign(new Error(message), { code });
 }
 
-function createAttemptState(replacementStamp) {
+function createAttemptState(replacementStamp, isPartAccepted = false) {
   return {
     replacementStamp,
+    isPartAccepted,
     candidatePath: null,
     captionsCandidatePath: null,
     completed: false,

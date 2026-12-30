@@ -126,7 +126,7 @@ function createTinyAsrJob(context) {
 
     return withJobTempDir({ attemptId: jobRequest.attemptId, activeTempDirs: activeEngineTempDirs }, async (jobTempDir) => {
       let files = await verify();
-      await refuseToReplaceWithPart({ meeting, audioFile, registerProcess, throwIfInterrupted });
+      await refuseToReplaceWithPart({ meeting, audioFile, isPartAccepted: attemptState.isPartAccepted, registerProcess, throwIfInterrupted });
       let turns = null;
       if (canFindSpeakers({ speakerState })) {
         const speakerAudioDir = path.join(jobTempDir, 'speakers');
@@ -200,10 +200,10 @@ function createTinyAsrJob(context) {
   }
 
   async function runTinyAsrMeetingJob({
-    meetingId, request, epoch = getJobEpoch(meetingId), attemptToken = null, replacementStamp = null,
+    meetingId, request, epoch = getJobEpoch(meetingId), attemptToken = null, replacementStamp = null, isPartAccepted = false,
   }) {
     const jobRequest = Object.freeze({ ...request });
-    const attemptState = createAttemptState(replacementStamp);
+    const attemptState = createAttemptState(replacementStamp, isPartAccepted);
     const speakerState = createSpeakerState();
     const countSpeakers = () => speakerState.updatedMeeting?.ai?.diarization?.speakerCount || 0;
     try {

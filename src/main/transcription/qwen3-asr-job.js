@@ -148,7 +148,7 @@ function createQwen3AsrJob(context) {
         throw signal.reason || new Error('Qwen3-ASR transcription deadline expired.');
       }
     };
-    await refuseToReplaceWithPart({ meeting, audioFile, registerProcess, throwIfInterrupted });
+    await refuseToReplaceWithPart({ meeting, audioFile, isPartAccepted: attemptState.isPartAccepted, registerProcess, throwIfInterrupted });
     const userDataDir = app.getPath('userData');
     const modelSpec = getQwen3AsrModelSpec(jobRequest.modelId);
     if (!modelSpec || modelSpec.revision !== jobRequest.artifactRevision) {
@@ -268,9 +268,10 @@ function createQwen3AsrJob(context) {
     epoch = getJobEpoch(meetingId),
     attemptToken = null,
     replacementStamp = null,
+    isPartAccepted = false,
   }) {
     const jobRequest = Object.freeze({ ...request });
-    const attemptState = createAttemptState(replacementStamp);
+    const attemptState = createAttemptState(replacementStamp, isPartAccepted);
     try {
       if (isStoreDistributionMode()) {
         throw createQwen3AsrStoreDisabledError();

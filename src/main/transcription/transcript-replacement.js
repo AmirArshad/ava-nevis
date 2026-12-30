@@ -7,6 +7,7 @@ const TRANSCRIPT_CHANGED = 'TRANSCRIPT_CHANGED_DURING_ATTEMPT';
 
 const TRANSCRIPT_CHANGED_MESSAGE = 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry to try again.';
 const TRANSCRIPT_NOT_READABLE_MESSAGE = 'Couldn’t read the saved transcript, so nothing was started. Close other apps using it and try again.';
+const TRANSCRIPT_IS_NEWER_MESSAGE = 'This recording got a new transcript meanwhile, so nothing was started. Look at it first, then try again.';
 const WAITS_FOR_USER_MESSAGE = 'Replacing the transcript could lose speaker names or text edits. Open the recording in Library to retry.';
 const MISSING_WAITS_FOR_USER_MESSAGE = 'The transcript file is missing. Open the recording in Library to retry.';
 
@@ -37,6 +38,17 @@ function replacementRefusal(meeting, acceptedStamp) {
   };
 }
 
+/**
+ * The reply that starts nothing, because the recording has another transcript than the one that the page shows.
+ * `shownAttemptId` is the attempt that made the transcript on the page, '' when it shows none. A caller that says
+ * nothing is not checked, and a yes to this very state counts more than what the page knew before.
+ */
+function newerTranscriptRefusal(meeting, { shownAttemptId, replacementStamp } = {}) {
+  if (typeof shownAttemptId !== 'string' || shownAttemptId === String(meeting.transcriptionResult?.attemptId || '')) return null;
+  if (replacementStamp && replacementStamp === meeting.transcriptReplacement?.stamp) return null;
+  return { success: false, code: 'TRANSCRIPT_IS_NEWER', error: TRANSCRIPT_IS_NEWER_MESSAGE };
+}
+
 /** Whether the record shows that the recording had a transcript, and not only the note that waits for one. */
 const hadTranscript = (meeting) => Boolean(meeting?.transcriptionResult || meeting?.ai?.diarization || meeting?.ai?.summary);
 
@@ -60,6 +72,7 @@ module.exports = {
   TRANSCRIPT_CHANGED,
   createTranscriptChangedError,
   isTranscriptChangedRefusal,
+  newerTranscriptRefusal,
   replacementRefusal,
   inspectReplacementForResume,
 };

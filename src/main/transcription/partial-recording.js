@@ -51,10 +51,14 @@ function createPartialRecordingCheck(context) {
     });
   }
 
-  /** Throws when the job would replace a transcript with one of a part of the recording. It comes before any model. */
-  async function refuseToReplaceWithPart({ meeting, audioFile, registerProcess, throwIfInterrupted }) {
+  /**
+   * Throws when the job would replace a transcript with one of a part of the recording. It comes before any model.
+   * `isPartAccepted` is the answer of a person who was told that words will be missing. It counts for this job only and
+   * is not saved, so a job that a restart takes up again keeps the older transcript.
+   */
+  async function refuseToReplaceWithPart({ meeting, audioFile, isPartAccepted, registerProcess, throwIfInterrupted }) {
     throwIfInterrupted();
-    if (!hasTranscriptToKeep(meeting)) return;
+    if (isPartAccepted === true || !hasTranscriptToKeep(meeting)) return;
     const { isPartlyReadable } = await measure(audioFile, readMeasuredSeconds(meeting, audioFile), registerProcess);
     throwIfInterrupted();
     if (isPartlyReadable) {

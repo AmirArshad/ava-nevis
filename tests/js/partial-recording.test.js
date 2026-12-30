@@ -98,6 +98,27 @@ for (const [engine, language, job] of ENGINES) {
     assert.deepEqual(app.ran, [...job, ...job], 'the engine ran after a restart');
   });
 
+  test(`${engine}: a part of the recording replaces the transcript once the person asked for it`, { skip }, async (t) => {
+    const app = openApp(t);
+    await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });
+    const { meeting } = await app.record(app.audio, { engine, language });
+    await app.settled(meeting.id);
+    const before = app.row(meeting.id);
+    damage(before.audioPath);
+    const ask = (more) => app.invoke('retry-transcription', { meetingId: meeting.id, transcriptionSelection: { engine, language }, ...more });
+    for (const isPartAccepted of ['true', 1, false]) await assert.rejects(ask({ isPartAccepted }), /Only a part of this recording/);
+    assert.deepEqual([app.row(meeting.id).transcriptPath, app.ran], [before.transcriptPath, job]);
+
+    await ask({ isPartAccepted: true });
+    const after = app.row(meeting.id);
+    assert.equal(after.transcriptionStatus, 'completed');
+    assert.notEqual(after.transcriptPath, before.transcriptPath);
+    assert.deepEqual(app.ran, [...job, ...job]);
+    // The yes counted for one transcription.
+    await assert.rejects(ask({}), /Only a part of this recording/);
+    assert.equal(app.row(meeting.id).transcriptPath, after.transcriptPath);
+  });
+
   test(`${engine}: without an older transcript the words of a part are saved`, { skip }, async (t) => {
     const app = openApp(t);
     await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });

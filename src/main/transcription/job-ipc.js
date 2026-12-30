@@ -34,7 +34,7 @@ const { ENGINE_QWEN3_ASR, QWEN3_ASR_SUPPORTED_LANGUAGES } = require('../qwen3-as
 const { ENGINE_TINYASR, findTinyAsrLanguage } = require('../tinyasr-catalog');
 const { getAdapterSpec } = require('../transcription-engine-catalog');
 const { getChosenLanguage } = require('./request-resolution');
-const { replacementRefusal } = require('./transcript-replacement');
+const { newerTranscriptRefusal, replacementRefusal } = require('./transcript-replacement');
 
 /** Whether a request names a GPU. An older Qwen3-ASR request can name no device. */
 function isGpuTranscriptionRequest(request) {
@@ -113,16 +113,17 @@ function registerJobIpc(ipcMain, context) {
   /**
    * The request of a Retry whose engine the renderer names. The renderer leaves the language out, because
    * main has the one that is saved with the recording. The saved request is only replaced when this one is staged.
-   * `allowCpu` says that the user chose another engine and was told that it runs on the CPU.
+   * `allowCpu` says that the user chose another engine and was told that it runs on the CPU. With `isNewChoice` the
+   * person chose the language and the model for this recording, so nothing that is known about it takes their place.
    */
-  async function resolveChosenRetryRequest(selection, savedRequest, meeting, { allowCpu = false } = {}) {
+  async function resolveChosenRetryRequest(selection, savedRequest, meeting, { allowCpu = false, isNewChoice = false } = {}) {
     const engine = String(selection.engine || '').trim().toLowerCase();
     const isQwen3 = engine === ENGINE_QWEN3_ASR;
     const targetOpts = isQwen3 ? await qwen3AsrTargetOptions() : newWorkTargetOptions();
     const resolved = resolveTranscriptionRequest({
       ...selection,
       // A language that is named with TinyASR is what the person just chose for this recording.
-      language: (engine === ENGINE_TINYASR && selection.language)
+      language: (isNewChoice && selection.language) || (engine === ENGINE_TINYASR && selection.language)
         || ((isQwen3 || engine === ENGINE_TINYASR) && getDetectedLanguageFor(engine, savedRequest, meeting))
         || selection.language || getChosenLanguage(meeting, savedRequest),
     }, targetOpts);
@@ -132,7 +133,7 @@ function registerJobIpc(ipcMain, context) {
     const isOtherEngine = String(savedRequest?.engine || '').trim().toLowerCase() !== resolved.request.engine;
     // TinyASR only has the processor, so whoever chooses it is not asked about the graphics card.
     if (engine !== ENGINE_TINYASR && savedRequestRunsOnGpu(savedRequest)
-      && !isGpuTranscriptionRequest(resolved.request) && !(allowCpu && isOtherEngine)) {
+      && !isGpuTranscriptionRequest(resolved.request) && !(allowCpu && (isOtherEngine || isNewChoice))) {
       throw Object.assign(
         new Error('This recording was saved to use a graphics card (GPU), while the chosen transcription setup runs on your processor (CPU).'),
         { code: 'TRANSCRIPTION_GPU_REQUIRED' },
@@ -489,13 +490,19 @@ function registerJobIpc(ipcMain, context) {
       const keptRequest = meeting.transcriptionRequest ? null : getKeptRequest(meeting);
       const savedRequest = meeting.transcriptionRequest || keptRequest;
       const selection = choiceSelection(options.transcriptionSelection);
+      const isNewChoice = options.isNewChoice === true;
+      if (isNewChoice && !(selection?.engine && selection.language)) {
+        throw Object.assign(new Error('Choose a language and a model.'), { code: 'TRANSCRIPTION_CHOICE_INCOMPLETE' });
+      }
       // A device without an engine only says how Parakeet v3 runs when nothing usable is saved with the recording.
       const parakeetChoice = selection && !selection.engine && (selection.adapterId || selection.device) ? selection : null;
       let explicitSelection = parakeetChoice ? null : selection;
       let requireReadyEngine = Boolean(explicitSelection);
       // The renderer cannot see a kept request, so naming its engine does not replace it. Another Qwen3-ASR
       // model does, with the vocabulary and the device that were chosen for the recording.
-      if (keptRequest?.engine === ENGINE_TINYASR && explicitSelection?.engine === ENGINE_TINYASR) {
+      if (isNewChoice) {
+        // What the person chose in the Retranscribe window stands as it is.
+      } else if (keptRequest?.engine === ENGINE_TINYASR && explicitSelection?.engine === ENGINE_TINYASR) {
         // Another language is another request. The same one, or none, is the request that was kept.
         const { language } = explicitSelection;
         if (!language || language === keptRequest.language) explicitSelection = null;
@@ -508,7 +515,7 @@ function registerJobIpc(ipcMain, context) {
       let nextRequest;
       if (explicitSelection) {
         nextRequest = await resolveChosenRetryRequest(explicitSelection, savedRequest, meeting, {
-          allowCpu: options.transcriptionSelection.allowCpu === true,
+          allowCpu: options.transcriptionSelection.allowCpu === true, isNewChoice,
         })
           .catch((error) => nameKeptEngine(error, keptRequest));
       } else {
@@ -600,7 +607,7 @@ function registerJobIpc(ipcMain, context) {
       // Python says `textMissing` only for a file that is certainly gone from the recordings folder. Then the user is
       // asked. Any other file that is not found is refused here.
       if (meeting.transcriptReplacement?.textMissing !== true) assertSafeExistingTranscriptPath(meeting.transcriptPath);
-      const refusal = replacementRefusal(meeting, options.replacementStamp);
+      const refusal = newerTranscriptRefusal(meeting, options) || replacementRefusal(meeting, options.replacementStamp);
       if (refusal) return { reply: refusal };
       await stageTranscriptionRequestForAttempt(meetingId, nextRequest, { requireReadyEngine })
         .catch((error) => nameKeptEngine(error, keptRequest));
@@ -630,6 +637,7 @@ function registerJobIpc(ipcMain, context) {
         durationSeconds: resolveMeetingDurationSeconds(meeting),
         jobLabel: 'Transcription retry',
         replacementStamp: meeting.transcriptReplacement?.stamp,
+        isPartAccepted: options.isPartAccepted === true,
       });
       return { reply: jobPromise };
     });

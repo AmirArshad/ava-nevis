@@ -104,10 +104,12 @@ function createHarness({
   return {
     row, service, staged, spawned,
     jobs: () => service.getTranscriptionQueueStatePayload().jobs.map((job) => job.meetingId),
+    /** The error of a Retry while another one runs. */
+    retryRaw: (transcriptionSelection, more) => handlers['retry-transcription']({}, { meetingId: 'm1', transcriptionSelection, ...more }).then(() => null, (error) => error),
     /** The saved request of an accepted Retry, or the error of a refused one. */
-    async retry(transcriptionSelection) {
-      const call = handlers['retry-transcription']({}, { meetingId: 'm1', ...(transcriptionSelection ? { transcriptionSelection } : {}) });
-      const refused = call.then(() => null, (error) => error);
+    async retry(transcriptionSelection, more = {}) {
+      const call = handlers['retry-transcription']({}, { meetingId: 'm1', ...(transcriptionSelection ? { transcriptionSelection } : {}), ...more });
+      const refused = call.then((answer) => answer, (error) => error);
       for (let tries = 0; tries < 200; tries += 1) {
         const error = await Promise.race([refused, new Promise((resolve) => { setTimeout(resolve, 5, 'waiting'); })]);
         if (error !== 'waiting') return { error };
@@ -582,6 +584,85 @@ test('what the renderer offers is what main does, and what it refuses main refus
   await Promise.all(checks);
   assert.equal(offered + refused, 16 * 16);
   assert.ok(offered > 100 && refused > 30, `${offered} offered, ${refused} refused`);
+});
+
+test('Retranscribe takes the language and the model as the person chose them', async () => {
+  const heard = { detectedLanguage: 'de', languageSource: 'parakeet-v3-auto' };
+  const auto = savedRequest({ engine: 'parakeet', language: 'auto' });
+  const persian = savedRequest({ engine: 'tinyasr', language: 'fa' });
+  for (const [options, selection] of [
+    [{ request: auto, meeting: heard }, { engine: QWEN, modelId: MODEL, language: 'zh' }],
+    [{ request: auto, meeting: heard, tiny: 'ready' }, { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' }],
+    [{ request: persian }, { engine: 'parakeet', language: 'auto' }],
+    [{ request: persian }, { engine: 'parakeet', language: 'el' }],
+    [{ request: savedRequest({ engine: QWEN, language: 'zh' }) }, { engine: QWEN, modelId: MODEL, language: 'ja', contextTerms: 'Kyoto' }],
+    // A request that was kept after a failed save does not win over the choice either.
+    [{ kept: savedRequest({ engine: 'parakeet', language: 'en' }) }, { engine: 'parakeet', language: 'de' }],
+    [{ kept: savedRequest({ engine: QWEN, language: 'zh', contextTerms: 'Kyoto' }) }, { engine: QWEN, modelId: MODEL, language: 'ja' }],
+  ]) {
+    const { request, error } = await createHarness(options).retry(selection, { isNewChoice: true });
+    const text = JSON.stringify([options.request, options.kept, selection]);
+    assert.equal(error, undefined, `${text} ${error?.message}`);
+    assert.deepEqual([request.engine, request.language, request.contextTerms], [selection.engine, selection.language, selection.contextTerms], text);
+  }
+});
+
+test('Retranscribe needs a language for a model that cannot find it out, and an engine', async () => {
+  const persian = savedRequest({ engine: 'tinyasr', language: 'fa' });
+  for (const [selection, code] of [
+    [{ engine: 'tinyasr', language: 'auto' }, 'TINYASR_LANGUAGE_REQUIRED'], [{ engine: 'tinyasr' }, 'TRANSCRIPTION_CHOICE_INCOMPLETE'],
+    [{ language: 'fa' }, 'TRANSCRIPTION_CHOICE_INCOMPLETE'], [{ engine: 'parakeet', language: 'fa' }, 'PARAKEET_UNSUPPORTED_LANGUAGE'], [null, 'TRANSCRIPTION_CHOICE_INCOMPLETE'],
+  ]) {
+    const h = createHarness({ request: persian, tiny: 'ready' });
+    assert.equal((await h.retry(selection, { isNewChoice: true })).error.code, code, JSON.stringify(selection));
+    assert.deepEqual([h.staged, h.jobs()], [[], []]);
+  }
+});
+
+test('Retranscribe moves to the processor only after the person was told, also with the same engine', async (t) => {
+  onPlatform(t, 'linux', 'x64');
+  const request = savedRequest({ engine: QWEN, language: 'zh', device: 'cuda' }, { hasCuda13: true });
+  const selection = { engine: QWEN, modelId: MODEL, language: 'ja', device: 'cpu' };
+  const refused = await createHarness({ request }).retry(selection, { isNewChoice: true });
+  assert.equal(refused.error.code, 'TRANSCRIPTION_GPU_REQUIRED');
+  const { request: accepted, error } = await createHarness({ request }).retry({ ...selection, allowCpu: true }, { isNewChoice: true });
+  assert.deepEqual([error, accepted?.device, accepted?.language], [undefined, 'cpu', 'ja']);
+});
+
+test('a recording that got another transcript since the page read it is not replaced', async () => {
+  const request = savedRequest({ engine: 'parakeet', language: 'en' });
+  const saved = { transcriptionStatus: 'completed', transcriptionResult: { engine: 'parakeet', attemptId: ATTEMPT } };
+  for (const isNewChoice of [true, false]) {
+    for (const [meeting, shownAttemptId, starts] of [[saved, '', false], [saved, 'another', false], [saved, ATTEMPT, true], [{}, '', true], [{}, ATTEMPT, false], [saved, undefined, true]]) {
+      const h = createHarness({ request, meeting });
+      const { request: staged, error: answer } = await h.retry({ engine: 'parakeet', language: 'en' }, { isNewChoice, shownAttemptId });
+      const text = JSON.stringify([isNewChoice, meeting, shownAttemptId]);
+      if (starts) {
+        assert.ok(staged, text);
+      } else {
+        assert.deepEqual([answer.success, answer.code, h.staged, h.jobs()], [false, 'TRANSCRIPT_IS_NEWER', [], []], text);
+      }
+    }
+  }
+});
+
+test('a yes to what a new transcript removes also counts when the page did not know that transcript', async () => {
+  const request = savedRequest({ engine: 'parakeet', language: 'en' });
+  const transcriptReplacement = { speakerNameCount: 2, textEdited: false, stamp: 'now' };
+  const meeting = { transcriptionResult: { engine: 'parakeet', attemptId: ATTEMPT }, transcriptReplacement };
+  const ask = (replacementStamp) => createHarness({ request, meeting }).retry({ engine: 'parakeet', language: 'en' }, { isNewChoice: true, shownAttemptId: '', replacementStamp });
+  assert.equal((await ask('')).error.code, 'TRANSCRIPT_IS_NEWER');
+  assert.equal((await ask('old')).error.code, 'TRANSCRIPT_IS_NEWER');
+  assert.ok((await ask('now')).request);
+});
+
+test('a recording that is queued takes no second transcription, whatever the choice', async () => {
+  const h = createHarness({ request: savedRequest({ engine: 'parakeet', language: 'en' }) });
+  await h.retry({ engine: 'parakeet', language: 'en' }, { isNewChoice: true });
+  const [first] = h.staged;
+  const again = await h.retryRaw({ engine: QWEN, modelId: MODEL, language: 'zh' }, { isNewChoice: true });
+  assert.equal(again.code, 'TRANSCRIPTION_ALREADY_IN_FLIGHT');
+  assert.deepEqual([h.staged, h.jobs()], [[first], ['m1']]);
 });
 
 test('both sides read the GPU of a saved request the same way, for every adapter', () => {
