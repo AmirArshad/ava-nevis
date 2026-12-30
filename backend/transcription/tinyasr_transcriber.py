@@ -42,8 +42,9 @@ LONGEST_WORD_SEC = 2.0
 # The end marks of the scripts that the models write, with those that the program knows (native/tinyasr-cli/src/text.rs).
 SENTENCE_END_RE = re.compile("[.!?…؟。｡？！।॥។።։۔။]$")
 
-# What the program says about a failure, as the code that main knows.
-_PROGRAM_CODES = {"audio": "TINYASR_AUDIO_INVALID", "model": "TINYASR_ARTIFACT_INVALID"}
+# What the program says about a failure, as the code that main knows. A model that does not load is no damaged file: main
+# has just compared its bytes, so a Repair would find nothing to do.
+_PROGRAM_CODES = {"audio": "TINYASR_AUDIO_INVALID"}
 
 
 class TinyAsrError(RuntimeError):

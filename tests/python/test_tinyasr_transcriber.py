@@ -147,7 +147,7 @@ def test_no_word_is_lost_or_doubled_when_speakers_are_given():
 
 @pytest.mark.parametrize(("answer", "code"), [
     ({"code": 3, "success": False, "error": "no sound"}, "TINYASR_PROCESS_FAILED"),
-    (("audio", 3), "TINYASR_AUDIO_INVALID"), (("model", 4), "TINYASR_ARTIFACT_INVALID"),
+    (("audio", 3), "TINYASR_AUDIO_INVALID"), (("model", 4), "TINYASR_PROCESS_FAILED"),
     (("language", 5), "TINYASR_PROCESS_FAILED"), (("engine", 6), "TINYASR_PROCESS_FAILED"),
     ("not json", "TINYASR_PROCESS_FAILED"), ("", "TINYASR_PROCESS_FAILED"), ("[]", "TINYASR_PROCESS_FAILED"),
     ({"language": "ar"}, "TINYASR_INVALID_OUTPUT"), ({"duration": None}, "TINYASR_INVALID_OUTPUT"),
@@ -180,7 +180,7 @@ def test_the_check_loads_the_model_with_silence(job, capsys):
     assert result == {"ok": True, "engine": "tinyasr", "modelId": "tinyasr-fa"}
     assert not (job.folder / "ffmpeg.pid").exists()
     job.raw(json.dumps({"success": False, "code": "model", "error": "x"}), 4)
-    assert "ERROR: TINYASR_ARTIFACT_INVALID" in run(job, capsys, mode="validate")[1]
+    assert "ERROR: TINYASR_PROCESS_FAILED" in run(job, capsys, mode="validate")[1]
 
 
 @needs_scripts
