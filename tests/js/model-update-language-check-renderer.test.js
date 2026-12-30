@@ -42,13 +42,14 @@ test('the language check alone in "Update your models"', { timeout: 300000, conc
       assert.match(first.total, /5\.8 MB\s+15 MB free space needed · 50 GB free on this device/);
       assert.match(details, /Language check: 5,800,000 bytes, 1 file/);
       assert.deepEqual(seen.widths, { 1280: [], 800: [], narrow: [], 'text-125': [], 'narrow-125': [] });
-      assert.match(unticked.rows[0].words, /The download will be offered again\./);
+      assert.match(unticked.rows[0].words, /Not offered again\. It comes with the next model that you download or repair\./);
       assert.deepEqual(unticked.buttons.at(-1), ['Update selected', true]);
       assert.deepEqual([seen.done.title, labels(seen.done), seen.done.calls], ['Updates complete', ['Done'], ['install language-detector']]);
       for (const view of [seen.after, seen.second]) assert.deepEqual([view.open, view.line, view.settings.modelUpdateReview], [false, '', '']);
 
       for (const view of [seen.later, seen.laterAgain]) assert.deepEqual([view.open, view.line, view.settings.declinedLanguageModels], [false, HOME, undefined]);
       assert.deepEqual(keys(seen.nextUpdate), [CHECK]);
+      for (const view of [seen.declined, seen.updateAfter]) assert.deepEqual([view.open, view.line, view.settings.declinedLanguageCheck], [false, '', true]);
       assert.deepEqual([seen.broughtAlong.line, seen.broughtAlong.calls], ['', ['repair cpu']], 'a set-up in Settings brings the files too');
 
       assert.match(seen.running.rows[0].words, /Downloading the language check · 43%/);

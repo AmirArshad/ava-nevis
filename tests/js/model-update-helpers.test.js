@@ -235,14 +235,27 @@ test('the row of the language check comes and goes with the tick of a row that b
   const alone = at([`repair:${BIG}`]);
   assert.deepEqual([alone.map((row) => row.key), total(alone), alone.map((row) => row.countedBytes)], [[`repair:${BIG}`, CHECK], 5.8e6, [45.8e6, 5.8e6]]);
   const none = at([`repair:${BIG}`, CHECK]);
-  assert.deepEqual([none[1].checked, none[1].result, total(none)], [false, 'The download will be offered again.', 0]);
-  assert.equal(updates.declineRows(english, none), null, 'nothing is stored');
+  assert.deepEqual([none[1].checked, none[1].result, total(none)], [false, 'Not offered again. It comes with the next model that you download or repair.', 0]);
+  assert.deepEqual(updates.declineRows(english, none), { declinedLanguageCheck: true }, 'the unticked Repair is not stored');
   // Speaker Identification does not bring them, and a better model that is there already brings nothing.
   const speakers = { key: 'speakers', engine: 'speakers', kind: 'repair', name: 'Speaker Identification', sizeBytes: 1e6 };
   assert.deepEqual(plan(english, { [PARAKEET]: 'installed' }, { languageCheck: needed(), parts: [speakers] }).rows.map((row) => row.key), ['speakers', CHECK]);
   const persian = plan(oldPersian(), { [BIG]: 'installed', 'tinyasr-fa': 'installed' }, { languageCheck: needed() });
   assert.deepEqual(persian.rows.map((row) => row.key), ['better:tinyasr-fa', CHECK]);
   assert.deepEqual(plan(oldPersian(), { [BIG]: 'installed' }, { languageCheck: needed() }).rows.map((row) => row.key), ['better:tinyasr-fa']);
+});
+
+test('a language check that was unticked is turned down for good, but not the repair of damaged files', () => {
+  const at = (settings, status, unticked = []) => plan(settings, { [PARAKEET]: 'installed' }, { languageCheck: needed(status), unticked: new Set(unticked) });
+  assert.equal(updates.declineRows(english, at(english, 'not-installed').rows), null, '"Later" with the tick turns nothing down');
+  const declined = { ...english, ...updates.declineRows(english, at(english, 'not-installed', [CHECK]).rows) };
+  assert.deepEqual([at(declined, 'not-installed').rows, at(declined, 'unknown').unknown], [[], []]);
+  const [damaged] = at(declined, 'repair-required', [CHECK]).rows;
+  assert.deepEqual([damaged.operation, damaged.result], ['repair', 'The download will be offered again.']);
+  assert.equal(updates.declineRows(english, [damaged]), null);
+  // Together with a better model that is turned down, both are stored.
+  const persian = plan(oldPersian(), { [BIG]: 'installed' }, { languageCheck: needed(), unticked: new Set(['better:tinyasr-fa', CHECK]) });
+  assert.deepEqual(updates.declineRows(oldPersian(), persian.rows), { declinedLanguageCheck: true, declinedLanguageModels: { fa: 'tinyasr-fa' } });
 });
 
 test('the line on Home says what is wrong with a model only when something is', () => {

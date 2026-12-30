@@ -4,7 +4,8 @@
  *
  * Settings: `lastAppVersion`, the version that ran last. `modelUpdateReview`: 'waiting' while the window is still to be
  * shown or was cut off, 'later' when it was closed with something left, '' when all is done. `declinedLanguageModels`
- * (language -> recommended model that was turned down). `modelUpdateRemovals`: old models that go because a better one
+ * (language -> recommended model that was turned down). `declinedLanguageCheck`: the files of the language check were
+ * turned down; they still come with the next set-up of a model. `modelUpdateRemovals`: old models that go because a better one
  * took their languages. An entry is written together with that choice, so a removal that was cut off is found again.
  */
 (function initModelUpdateHelpers(root, factory) {
@@ -101,12 +102,13 @@
     return isLeft ? `Your custom vocabulary is not used with ${pageHelpers.getShortModelName(modelId)}.` : '';
   }
 
-  /** The declined better models to store, or null. An unticked Repair is offered again, so it is not stored. */
+  /** What was turned down, to store, or null. An unticked Repair is offered again, so it is not stored. */
   function declineRows(settings, rows) {
+    const check = rows.some((row) => isDeclinableCheck(row) && !row.checked) ? { declinedLanguageCheck: true } : null;
     const declined = rows.filter((row) => row.kind === 'better' && !row.checked);
-    if (declined.length === 0) return null;
+    if (declined.length === 0) return check;
     const entries = declined.flatMap((row) => row.languages.map((language) => [language, row.modelId]));
-    return { declinedLanguageModels: { ...readObject(settings?.declinedLanguageModels), ...Object.fromEntries(entries) } };
+    return { ...check, declinedLanguageModels: { ...readObject(settings?.declinedLanguageModels), ...Object.fromEntries(entries) } };
   }
 
   function describeRepairReason(modelId, settings, context) {
@@ -134,10 +136,13 @@
 
   /** The small files that tell which language is spoken. They come with every model, so a ticked row for one brings them. */
   const LANGUAGE_CHECK = 'language-check';
+  /** Files that are damaged were wanted once: their Repair is offered again like any other. */
+  const isDeclinableCheck = (row) => row.key === LANGUAGE_CHECK && row.operation === 'install';
   const bringsLanguageCheck = (row) => row.checked && !row.ready && Boolean(row.modelId || row.target);
 
   /** The row for these files alone, or null. `check` is main's `languageCheck`. */
-  function createLanguageCheckRow(check, rows) {
+  function createLanguageCheckRow(settings, check, rows) {
+    if (settings?.declinedLanguageCheck === true && check?.status === 'not-installed') return null;
     if (!['not-installed', 'repair-required'].includes(check?.status) || rows.some(bringsLanguageCheck)) return null;
     return {
       key: LANGUAGE_CHECK, kind: 'missing', engine: models.ENGINE_TINYASR, modelId: 'language-detector', languages: [], name: 'Language check',
@@ -201,13 +206,17 @@
     }
     rows.push(...parts);
 
+    const describeUnticked = (row) => {
+      if (isDeclinableCheck(row)) return 'Not offered again. It comes with the next model that you download or repair.';
+      return `${row.kind === 'missing' ? 'The download' : 'Repair'} will be offered again.`;
+    };
     const tick = (row) => {
       const checked = !unticked.has(row.key);
-      return { startNote: '', ...row, checked, result: row.kind === 'better' || checked ? row.result || '' : `${row.kind === 'missing' ? 'The download' : 'Repair'} will be offered again.` };
+      return { startNote: '', ...row, checked, result: row.kind === 'better' || checked ? row.result || '' : describeUnticked(row) };
     };
     const ticked = rows.map(tick);
     const hasModel = hasOtherModel || known.some(isReady);
-    const languageRow = hasModel ? createLanguageCheckRow(languageCheck, ticked) : null;
+    const languageRow = hasModel ? createLanguageCheckRow(settings, languageCheck, ticked) : null;
     if (languageRow) ticked.push(tick(languageRow));
     const counted = countEach(ticked);
     const states = [...offered.map((item) => item.modelId), ...known].map((id) => ({ id, state: getRow(id).state }));
@@ -219,7 +228,7 @@
       isChecking: states.some((item) => item.state === 'checking'),
       unknown: [...new Set([
         ...states.filter((item) => item.state === 'unknown').map((item) => item.id),
-        ...(hasModel && (languageCheck?.status ?? 'unknown') === 'unknown' ? [LANGUAGE_CHECK] : []),
+        ...(hasModel && settings?.declinedLanguageCheck !== true && (languageCheck?.status ?? 'unknown') === 'unknown' ? [LANGUAGE_CHECK] : []),
       ])],
       after,
     };

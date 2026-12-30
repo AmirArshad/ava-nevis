@@ -315,7 +315,9 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   `''`. Nothing is downloaded or removed without the press.
   The files of the language check have a row of their own (key `language-check`) only when a
   model is ready and no ticked row downloads a model, which would bring them. An unknown state is
-  no row and keeps the review open. It is never stored as turned down, and alone it changes the
+  no row and keeps the review open. Unticked, missing files are turned down for good
+  (`declinedLanguageCheck: true`); they still come with the next set-up or Repair of a model, and
+  damaged ones are offered again. Alone the row changes the
   line on Home to "The language check can be downloaded."
   *Order for a better model:* downloaded and checked, then the choice of its languages together
   with the note of the old model (`modelUpdateRemovals`) in one write, then

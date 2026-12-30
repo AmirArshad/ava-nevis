@@ -266,6 +266,13 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await picture('language-check-home');
       seen.laterAgain = await again();
       seen.nextUpdate = await again({ version: '0.5.7' });
+      await tick('language-check');
+      await press('Later');
+      seen.declined = await look();
+      seen.updateAfter = await again({ version: '0.5.8' });
+
+      await start(only());
+      await opened();
       // A set-up in Settings brings the files too.
       await press('Later');
       await js(`setupParakeetEngine('repair', { skipConfirm: true })`);
