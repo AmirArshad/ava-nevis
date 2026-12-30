@@ -28,6 +28,10 @@ const ENGINE_CODES = {
     'LOCK_URL', 'PATH_UNSAFE', 'PROCESS_FAILED', 'REMOVE_REFUSED', 'REPAIR_NEEDED', 'RUNTIME_INVALID', 'SELECTION_UNAVAILABLE', 'SETUP_BUSY',
     'SETUP_CANCELLED', 'SETUP_INVALID', 'UNSUPPORTED_LANGUAGE', 'UNSUPPORTED_TARGET', 'URL_DISALLOWED',
   ],
+  TINYASR: [
+    'ARTIFACT_INVALID', 'AUDIO_INVALID', 'INVALID_OUTPUT', 'LANGUAGE_REQUIRED', 'PATH_UNSAFE', 'PROCESS_FAILED', 'PROGRAM_INVALID',
+    'REMOVE_REFUSED', 'RUNTIME_INVALID', 'SELECTION_UNAVAILABLE', 'SETUP_BUSY', 'SETUP_INVALID', 'UNSUPPORTED_LANGUAGE',
+  ],
 };
 
 test('every text that main throws gets the sentence of its code, because the code is lost on the way to the page', () => {
@@ -35,7 +39,7 @@ test('every text that main throws gets the sentence of its code, because the cod
   // A new text in main raises this number, and one that drops out of the scan lowers it. The scan reads a text only where
   // it stands next to its code. It does not see a text or a code that comes from a constant, a variable or a function,
   // a ternary other than the one that picks both by the device, an Error without a code, or what Python prints.
-  assert.equal(thrown.length, 107);
+  assert.equal(thrown.length, 118);
   for (const text of ['The Parakeet GPU is unavailable for this attempt.', 'Saved Qwen3-ASR selection is unavailable.',
     'The exact saved Parakeet runtime or model is unavailable.', 'Parakeet runtime file hash does not match the pinned lock.']) {
     assert.ok(thrown.some((entry) => entry.text === text), text);
@@ -44,14 +48,14 @@ test('every text that main throws gets the sentence of its code, because the cod
     NO_SUCH_JOB: 'the answer to a cancel', LINUX_CUDA_RESOLVER_UNAVAILABLE: 'Speaker Identification on its own',
     UNKNOWN_ENGINE: 'the page only sends engines that main knows',
   };
-  // Both engines throw this text, so only the stored code tells which one it was.
-  const shared = 'Invalid candidate transcript path.';
-  for (const { code, text } of thrown.filter((entry) => !elsewhere[entry.code] && entry.text !== shared)) {
+  // More than one engine throws these texts, so only the stored code tells which one it was.
+  const shared = ['Invalid candidate transcript path.', 'Invalid candidate captions path.'];
+  for (const { code, text } of thrown.filter((entry) => !elsewhere[entry.code] && !shared.includes(entry.text))) {
     const view = describeTranscriptionError(received(text), { runLabel: 'Parakeet v3' });
     const sameAs = { UNSUPPORTED_MODEL: 'WHISPER_RETIRED', TRANSCRIPTION_QUIT_SKIPPED: 'Python was terminated because the app is quitting.' }[code] || code;
     assert.deepEqual([view.known, view.message], [true, describeTranscriptionError(sameAs, { runLabel: 'Parakeet v3' }).message], `${code}: ${text}`);
   }
-  assert.equal(describeTranscriptionError(received(shared)).message, GENERAL);
+  for (const text of shared) assert.equal(describeTranscriptionError(received(text)).message, GENERAL);
   const [, storeRefusal] = /QWEN3_ASR_STORE_DISABLED_REASON = '([^']+)'/.exec(readUtf8(`${ROOT}/src/main/transcription-service.js`));
   assert.equal(describeTranscriptionError(received(storeRefusal)).message, describeTranscriptionError('STORE_RUNTIME_DOWNLOAD_DISABLED').message);
 });
@@ -103,7 +107,9 @@ test('every engine code has a sentence without a code in it, and stays readable 
       assert.equal(view.known, true, code);
       assert.equal(view.details, code);
       assert.match(view.message, /^Transcription failed\. .+\.$/);
-      assert.match(view.message, engine === 'PARAKEET' ? /Parakeet/ : /Qwen3-ASR/, `${code} names its engine`);
+      // The program of TinyASR is a part of the app, not of a set-up.
+      const named = code === 'TINYASR_PROGRAM_INVALID' ? 'AvaNevis' : { PARAKEET: 'Parakeet', QWEN3_ASR: 'Qwen3-ASR', TINYASR: 'TinyASR' }[engine];
+      assert.ok(view.message.includes(named), `${code} names its engine`);
     }
   }
   for (const [code, sentence] of Object.entries(TRANSCRIPTION_ERROR_SENTENCES)) {
@@ -112,7 +118,8 @@ test('every engine code has a sentence without a code in it, and stays readable 
 });
 
 test('damaged files say Repair', () => {
-  for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID']) {
+  for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID',
+    'TINYASR_ARTIFACT_INVALID', 'TINYASR_RUNTIME_INVALID']) {
     assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, select Repair, then retry the transcription\.$/);
   }
 });

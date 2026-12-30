@@ -31,12 +31,14 @@ const {
   resolveSpawnDiarizationEngine,
 } = require('../../ai-addon/manifest-store');
 const { ENGINE_QWEN3_ASR, QWEN3_ASR_SUPPORTED_LANGUAGES } = require('../qwen3-asr-catalog');
+const { ENGINE_TINYASR, findTinyAsrLanguage } = require('../tinyasr-catalog');
 const { getAdapterSpec } = require('../transcription-engine-catalog');
 const { getChosenLanguage } = require('./request-resolution');
 const { replacementRefusal } = require('./transcript-replacement');
 
 /** Whether a request names a GPU. An older Qwen3-ASR request can name no device. */
 function isGpuTranscriptionRequest(request) {
+  if (request?.engine === ENGINE_TINYASR) return false;
   const device = request?.engine === ENGINE_QWEN3_ASR ? request.device : getAdapterSpec(request.adapterId).device;
   return Boolean(device) && device !== 'cpu';
 }
@@ -53,28 +55,30 @@ function savedRequestRunsOnGpu(request) {
 }
 
 /**
- * Parakeet v3 only keeps the chosen language as a label and detects the spoken one, but Qwen3-ASR transcribes in
- * the language it is told. So a Retry that moves to Qwen3-ASR uses the language Parakeet v3 detected before.
- * Empty when there is none that Qwen3-ASR supports. src/renderer/transcription-retry-helpers.js names the same one.
+ * Parakeet v3 only keeps the chosen language as a label and detects the spoken one, but Qwen3-ASR and TinyASR
+ * transcribe in the language they are told. So a Retry that moves to one of them uses the language Parakeet v3
+ * detected before. Empty when there is none that the engine has. src/renderer/transcription-retry-helpers.js names
+ * the same one for Qwen3-ASR.
  */
-function getDetectedLanguageForQwen3(savedRequest, meeting) {
+function getDetectedLanguageFor(engine, savedRequest, meeting) {
   const detected = String(meeting.detectedLanguage || '').trim().toLowerCase();
-  return String(savedRequest?.engine || '').trim().toLowerCase() !== ENGINE_QWEN3_ASR
-    && meeting.languageSource === 'parakeet-v3-auto' && QWEN3_ASR_SUPPORTED_LANGUAGES.includes(detected)
+  const hasLanguage = engine === ENGINE_TINYASR ? findTinyAsrLanguage(detected) : QWEN3_ASR_SUPPORTED_LANGUAGES.includes(detected);
+  return String(savedRequest?.engine || '').trim().toLowerCase() !== engine
+    && meeting.languageSource === 'parakeet-v3-auto' && hasLanguage
     ? detected
     : '';
 }
 
 const CHOSEN_ENGINE_REFUSALS = new Set([
   'TRANSCRIPTION_SETUP_REQUIRED', 'TRANSCRIPTION_GPU_REQUIRED', 'PARAKEET_UNSUPPORTED_LANGUAGE', 'QWEN3_ASR_UNSUPPORTED_LANGUAGE',
+  'TINYASR_UNSUPPORTED_LANGUAGE', 'TINYASR_LANGUAGE_REQUIRED',
 ]);
 
 /** Only main knows a request that was kept after a failed save, so its refusal names the engine that takes the recording. */
 function nameKeptEngine(error, keptRequest) {
   if (keptRequest && CHOSEN_ENGINE_REFUSALS.has(error.code)) {
-    const label = keptRequest.engine === ENGINE_QWEN3_ASR
-      ? `Qwen3-ASR ${keptRequest.modelId.replace('qwen3-asr-', '').toUpperCase()}`
-      : 'Parakeet v3';
+    const label = { [ENGINE_TINYASR]: 'TinyASR', [ENGINE_QWEN3_ASR]: `Qwen3-ASR ${keptRequest.modelId.replace('qwen3-asr-', '').toUpperCase()}` }[keptRequest.engine]
+      || 'Parakeet v3';
     error.message += ` This recording was made for ${label}. To use it, choose ${label} in Settings > Transcription, then retry.`;
   }
   throw error;
@@ -112,18 +116,23 @@ function registerJobIpc(ipcMain, context) {
    * `allowCpu` says that the user chose another engine and was told that it runs on the CPU.
    */
   async function resolveChosenRetryRequest(selection, savedRequest, meeting, { allowCpu = false } = {}) {
-    const isQwen3 = String(selection.engine || '').trim().toLowerCase() === ENGINE_QWEN3_ASR;
+    const engine = String(selection.engine || '').trim().toLowerCase();
+    const isQwen3 = engine === ENGINE_QWEN3_ASR;
     const targetOpts = isQwen3 ? await qwen3AsrTargetOptions() : newWorkTargetOptions();
     const resolved = resolveTranscriptionRequest({
       ...selection,
-      language: (isQwen3 && getDetectedLanguageForQwen3(savedRequest, meeting))
+      // A language that is named with TinyASR is what the person just chose for this recording.
+      language: (engine === ENGINE_TINYASR && selection.language)
+        || ((isQwen3 || engine === ENGINE_TINYASR) && getDetectedLanguageFor(engine, savedRequest, meeting))
         || selection.language || getChosenLanguage(meeting, savedRequest),
     }, targetOpts);
     if (!resolved.ok) {
       throw Object.assign(new Error(resolved.message), { code: resolved.code });
     }
     const isOtherEngine = String(savedRequest?.engine || '').trim().toLowerCase() !== resolved.request.engine;
-    if (savedRequestRunsOnGpu(savedRequest) && !isGpuTranscriptionRequest(resolved.request) && !(allowCpu && isOtherEngine)) {
+    // TinyASR only has the processor, so whoever chooses it is not asked about the graphics card.
+    if (engine !== ENGINE_TINYASR && savedRequestRunsOnGpu(savedRequest)
+      && !isGpuTranscriptionRequest(resolved.request) && !(allowCpu && isOtherEngine)) {
       throw Object.assign(
         new Error('This recording was saved to use a graphics card (GPU), while the chosen transcription setup runs on your processor (CPU).'),
         { code: 'TRANSCRIPTION_GPU_REQUIRED' },
@@ -535,6 +544,16 @@ function registerJobIpc(ipcMain, context) {
             }
             nextRequest = { ...refreshed.request };
           }
+        } else if (savedEngine === ENGINE_TINYASR) {
+          const options = transcriptionTargetOptions();
+          const stored = validateStoredRequest(savedRequest, options);
+          const usable = stored.ok ? stored : resolveTranscriptionRequest({ engine: ENGINE_TINYASR, language: savedRequest.language }, options);
+          if (!usable.ok) {
+            throw Object.assign(new Error(usable.message), { code: usable.code });
+          }
+          nextRequest = { ...usable.request };
+          // The page does not know its models, so what is missing is said before anything changes.
+          requireReadyEngine = true;
         } else if (savedEngine === 'parakeet') {
           const stored = validateStoredRequest(savedRequest, transcriptionTargetOptions());
           if (stored.ok) {

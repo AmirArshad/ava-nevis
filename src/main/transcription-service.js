@@ -49,6 +49,8 @@ const { createQwen3AsrDevice } = require('./transcription/qwen3-asr-device');
 const { createQueueJobs } = require('./transcription/queue-jobs');
 const { createParakeetJob } = require('./transcription/parakeet-job');
 const { createQwen3AsrJob } = require('./transcription/qwen3-asr-job');
+const { createTinyAsrJob } = require('./transcription/tinyasr-job');
+const { getStatus: getTinyAsrStatus, removeTinyAsrModel, setupTinyAsr, verifyTinyAsrForJob } = require('./tinyasr-setup');
 const { createRequestResolution } = require('./transcription/request-resolution');
 
 const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not available in Microsoft Store builds.';
@@ -158,6 +160,9 @@ function createTranscriptionService(deps) {
     detectCpuAvx2SupportImplementation = null,
     detectQwen3AsrCuda13 = null,
     runQwen3AsrProcessForJob = null,
+    setupTinyAsrImplementation = setupTinyAsr,
+    removeTinyAsrImplementation = removeTinyAsrModel,
+    verifyTinyAsrImplementation = verifyTinyAsrForJob,
   } = deps;
 
   const {
@@ -176,6 +181,12 @@ function createTranscriptionService(deps) {
     cleanupGuidedTranscriptTempFiles,
   } = createTempDirs({
     app, path, fs, os, getRecordingsDir,
+  });
+
+  /** The folder of the program that ships with the app. In development it is the one that the build makes. */
+  const getTinyAsrResourcesPath = () => (app.isPackaged ? resourcesPath : path.join(__dirname, '..', '..', 'build', 'resources'));
+  const getTinyAsrEngineStatus = async ({ includeStorage = true } = {}) => getTinyAsrStatus({
+    userDataDir: app.getPath('userData'), resourcesPath: getTinyAsrResourcesPath(), includeStorage, fsModule: fs,
   });
 
   // Service-scoped so the storage busy gate (hasActiveDownloadsOrSetup) and
@@ -213,6 +224,7 @@ function createTranscriptionService(deps) {
     waitForLibraryCommands, isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction,
     runParakeetMeetingJob: (options) => runParakeetMeetingJob(options),
     runQwen3AsrMeetingJob: (options) => runQwen3AsrMeetingJob(options),
+    runTinyAsrMeetingJob: (options) => runTinyAsrMeetingJob(options),
     snapshotTranscriptionRequest: (request) => snapshotTranscriptionRequest(request),
     createRetiredWhisperError: () => createRetiredWhisperError(),
     resumePendingTranscriptions: (options) => resumePendingTranscriptions(options),
@@ -251,7 +263,7 @@ function createTranscriptionService(deps) {
     distributionMode, isStoreDistributionMode, transcriptionQueueState, inFlightJobsByMeetingId,
     enqueueMeetingControl, admitMeetingTranscriptionJob, createQwen3AsrStoreDisabledError,
     transcriptionTargetOptions, getQwen3AsrEngineStatus, newWorkTargetOptions, qwen3AsrTargetOptions,
-    lookupMeetingById, publishTranscriptionQueueState,
+    lookupMeetingById, publishTranscriptionQueueState, getTinyAsrEngineStatus,
   });
 
   const { resolveParakeetBundledSitePackages, runParakeetMeetingJob } = createParakeetJob({
@@ -287,6 +299,20 @@ function createTranscriptionService(deps) {
     requestsHaveSameIdentity,
   });
 
+  const { runTinyAsrCheck, runTinyAsrMeetingJob } = createTinyAsrJob({
+    app, path, fs, pythonConfig, spawnTrackedPython, getBackendModuleArgs, enqueueAiComputeAction,
+    collectPythonProcessOutput, sendToRenderer, getRecordingsDir, assertSafeExistingRecordingAudioPath,
+    terminateProcessBestEffort, summarizeDiarizationError, sanitizeTranscriptionError, commitTranscriptionAttempt,
+    failTranscriptionAttempt, isQuitCommitted, runWallClockComputeAction, verifyTinyAsrImplementation,
+    getTinyAsrResourcesPath, activeEngineTempDirs: activeQwen3AsrTempDirs, transcriptionQueueState,
+    inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch, throwIfJobBlocked,
+    lookupMeetingById, runMeetingManagerAction, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar,
+    transcriptionTargetOptions, requestsHaveSameIdentity, runParakeetDiarizationProcessForJob,
+    getGuidedDiarizationStatusForJob, buildDiarizationChildEnv, buildManagedDiarizationGuidedTranscriptionArgs,
+    resolveValidatedPreparedAudioPath, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
+    persistDiarizationFailureArtifacts,
+  });
+
   function registerIpc(ipcMain) {
     registerEngineSetupIpc(ipcMain, {
       QWEN3_ASR_STORE_DISABLED_REASON, app, path, fs, os, pythonConfig, getBackendModuleArgs,
@@ -300,7 +326,8 @@ function createTranscriptionService(deps) {
       invalidateParakeetProbeCache, resolveParakeetBundledSitePackages,
       createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
       getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
-      parakeetTargetOptions,
+      parakeetTargetOptions, setupTinyAsrImplementation, removeTinyAsrImplementation, verifyTinyAsrImplementation,
+      getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck,
     });
 
     registerJobIpc(ipcMain, {

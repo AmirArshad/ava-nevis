@@ -16,6 +16,52 @@
   const FILE_IN_USE = 'AvaNevis could not open or save one of the files it needs. Close other programs that may use it, then retry the transcription.';
   const CATALOG_DAMAGED = 'The list of Qwen3-ASR downloads that comes with AvaNevis is damaged. Update AvaNevis, then try again.';
 
+  /** The sentences of TinyASR: `job` and `setup` by code, `texts` for what main throws without one, `engine` for a set-up. */
+  function buildTinyAsrErrorTexts() {
+    const job = {
+      TINYASR_ARTIFACT_INVALID: `TinyASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
+      TINYASR_RUNTIME_INVALID: `TinyASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
+      TINYASR_PROGRAM_INVALID: 'A part of AvaNevis is missing or damaged. {repairApp} Then retry the transcription.',
+      TINYASR_SELECTION_UNAVAILABLE: 'The TinyASR model chosen for this recording is not in this version of AvaNevis. Retry the transcription to use the current one.',
+      TINYASR_UNSUPPORTED_LANGUAGE: 'TinyASR can’t transcribe the language saved with this recording. Choose another engine in Settings > Transcription, then retry the transcription.',
+      TINYASR_LANGUAGE_REQUIRED: 'TinyASR can’t detect the language, and none is saved with this recording. Choose another engine in Settings > Transcription, then retry the transcription.',
+      TINYASR_AUDIO_INVALID: 'TinyASR could not read the audio of this recording. Check that the disk has free space and that the recording plays, then retry the transcription.',
+      TINYASR_PATH_UNSAFE: `TinyASR did not start, because its folder for temporary files did not pass a safety check. ${RETRY_OR_CHANGE}`,
+      TINYASR_PROCESS_FAILED: 'TinyASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
+      TINYASR_INVALID_OUTPUT: `TinyASR did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
+    };
+    return {
+      job,
+      setup: {
+        TINYASR_REMOVE_REFUSED: 'TinyASR could not be removed. Close other programs that may use its files, then try again.',
+        TINYASR_SETUP_BUSY: 'TinyASR is in use or being set up. Wait until that has finished, then try again.',
+        TINYASR_SETUP_INVALID: 'TinyASR could not be set up, because its files or its folder did not pass a check. Run Repair in Settings > Transcription.',
+      },
+      engine: {
+        TINYASR_AUDIO_INVALID: 'Its test did not give a result that can be used. Try again.',
+        TINYASR_INVALID_OUTPUT: 'Its test did not give a result that can be used. Try again.',
+        TINYASR_PATH_UNSAFE: 'Its folder for temporary files did not pass a safety check. Restart the computer, then try again.',
+        TINYASR_PROCESS_FAILED: 'Its test stopped early. Close other programs to free memory, then try again.',
+        TINYASR_PROGRAM_INVALID: 'A part of AvaNevis is missing or damaged. {repairApp}',
+        TINYASR_REMOVE_REFUSED: 'Close other programs that may use its files, then try again.',
+        TINYASR_SELECTION_UNAVAILABLE: 'This version of AvaNevis does not have this model. Update AvaNevis, then try again.',
+        TINYASR_SETUP_INVALID: 'Its folder or its files did not pass a check. Restart AvaNevis, then try again.',
+      },
+      texts: [
+        [/^TinyASR does not support the requested language\.$/, job.TINYASR_UNSUPPORTED_LANGUAGE],
+        [/^TinyASR cannot detect the language, /, job.TINYASR_LANGUAGE_REQUIRED],
+        [/^(?:Exact saved|Saved|Unknown) TinyASR /, job.TINYASR_SELECTION_UNAVAILABLE],
+        [/^The TinyASR program that ships with AvaNevis /, job.TINYASR_PROGRAM_INVALID],
+        [/^TinyASR model /, job.TINYASR_ARTIFACT_INVALID],
+        [/^TinyASR (?:runtime |validation returned )/, job.TINYASR_RUNTIME_INVALID],
+        [/^TinyASR (?:job )?temp directory /, job.TINYASR_PATH_UNSAFE],
+        [/^TinyASR returned invalid /, job.TINYASR_INVALID_OUTPUT],
+      ],
+    };
+  }
+
+  const TINYASR = buildTinyAsrErrorTexts();
+
   /** Codes that a job can leave on a recording. Each sentence follows "Transcription failed." */
   const JOB_SENTENCES = {
     PARAKEET_ARTIFACT_INVALID: `Parakeet v3 files are missing or damaged. ${REPAIR_AND_RETRY}`,
@@ -42,6 +88,8 @@
     QWEN3_ASR_PATH_UNSAFE: `Qwen3-ASR did not start, because its folder for temporary files did not pass a safety check. ${RETRY_OR_CHANGE}`,
     QWEN3_ASR_PROCESS_FAILED: 'Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, choose another engine in Settings > Transcription.',
     QWEN3_ASR_INVALID_OUTPUT: `Qwen3-ASR did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
+
+    ...TINYASR.job,
 
     WHISPER_RETIRED: 'Whisper is no longer included, so transcribe this recording with {engine} instead. Existing transcripts stay readable.',
     STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t use this engine. Choose Parakeet v3 in Settings > Transcription, then retry the transcription.',
@@ -79,6 +127,7 @@
     QWEN3_ASR_SETUP_BUSY: 'Qwen3-ASR is in use or being set up. Wait until that has finished, then try again.',
     QWEN3_ASR_SETUP_CANCELLED: 'Qwen3-ASR setup was cancelled. Start it again in Settings > Transcription.',
     QWEN3_ASR_SETUP_INVALID: 'Qwen3-ASR could not be set up, because its files or its folder did not pass a check. Run Repair in Settings > Transcription.',
+    ...TINYASR.setup,
     QWEN3_ASR_URL_DISALLOWED: CATALOG_DAMAGED,
     ...Object.fromEntries(['ARCHIVE', 'FILES', 'HASH', 'LICENSE', 'MODELS', 'PATH', 'REVISION', 'RUNTIMES', 'SCHEMA', 'SIZE', 'TARGET', 'URL']
       .map((part) => [`QWEN3_ASR_LOCK_${part}`, CATALOG_DAMAGED])),
@@ -105,6 +154,7 @@
     [/^Parakeet ran out of memory\. /, JOB_SENTENCES.PARAKEET_OUT_OF_MEMORY],
     [/^Speaker names or the transcript changed during transcription/, 'Speaker names or the transcript changed during transcription, so nothing was replaced. Select Retry.'],
     [/^Set up (?:Parakeet v3|Qwen3-ASR) in Settings > Transcription first\./],
+    [/^(?:Set up|Repair) TinyASR .+ in Settings > Transcription first\./],
     [/^Parakeet v3 is not ready on the NVIDIA graphics card\. /],
     [/^This recording was saved to use a graphics card \(GPU\), /],
     [/\bThis recording was made for /],
@@ -122,7 +172,7 @@
 
     // The first pattern that fits counts, so a mismatch stands before the damaged files of the same engine.
     [/^(?:Whisper has been replaced by |Saved Whisper selection )/, JOB_SENTENCES.WHISPER_RETIRED],
-    [/^(?:Parakeet|Qwen3-ASR) (?:setup|verification|validation) was cancelled\.$/, JOB_SENTENCES.AI_ADDON_SETUP_CANCELLED],
+    [/^(?:Parakeet|Qwen3-ASR|TinyASR) (?:setup|verification|validation) was cancelled\.$/, JOB_SENTENCES.AI_ADDON_SETUP_CANCELLED],
     [/^Parakeet (?:requires (?:Apple Silicon|macOS|Windows|Linux) |is not available on )/, JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET],
     [/^Parakeet v3 transcribes 25 European languages /, JOB_SENTENCES.PARAKEET_UNSUPPORTED_LANGUAGE],
     [/^Set up Parakeet before transcribing\.$/, JOB_SENTENCES.PARAKEET_NOT_INSTALLED],
@@ -143,7 +193,8 @@
     [/^Qwen3-ASR model /, JOB_SENTENCES.QWEN3_ASR_ARTIFACT_INVALID],
     [/^Qwen3-ASR (?:runtime |validation returned )/, JOB_SENTENCES.QWEN3_ASR_RUNTIME_INVALID],
     [/^Qwen3-ASR (?:job )?temp directory /, JOB_SENTENCES.QWEN3_ASR_PATH_UNSAFE],
-    [/^(?:Qwen3-ASR (?:returned invalid |candidate transcript )|Invalid candidate captions path\.$)/, JOB_SENTENCES.QWEN3_ASR_INVALID_OUTPUT],
+    [/^Qwen3-ASR (?:returned invalid |candidate transcript )/, JOB_SENTENCES.QWEN3_ASR_INVALID_OUTPUT],
+    ...TINYASR.texts,
   ];
   const KNOWN_WHOLE_TEXTS = [
     [/^(?:Cancelled by user\.?|Parakeet transcription was cancelled\.)$/, CANCELLED],
@@ -177,7 +228,8 @@
     const said = (platform === 'darwin' && MAC_SENTENCES.get(view.message))
       || (isStoreBuild && STORE_SENTENCES.get(view.message)) || view.message;
     const shown = said.replace(MADE_FOR_ENGINE_RE, '$1, then retry the transcription.');
-    const sentence = shown.replace('{engine}', runLabel || 'a current transcription model');
+    const sentence = shown.replace('{engine}', runLabel || 'a current transcription model')
+      .replace('{repairApp}', () => getAppRepairAdvice());
     const isOwnText = OWN_TEXTS.some(([pattern]) => pattern.test(rawErrorText(error)));
     return {
       code: view.code,
@@ -190,7 +242,7 @@
   }
 
   const ENGINE_CANCEL_CODES = ['AI_ADDON_SETUP_CANCELLED', 'PARAKEET_SETUP_CANCELLED', 'QWEN3_ASR_SETUP_CANCELLED'];
-  const ENGINE_LABELS = { parakeet: 'Parakeet v3', 'qwen3-asr': 'Qwen3-ASR' };
+  const ENGINE_LABELS = { parakeet: 'Parakeet v3', 'qwen3-asr': 'Qwen3-ASR', tinyasr: 'TinyASR' };
   /** What did not happen. An action that is not listed has no such sentence, for a place that already says it. */
   const ENGINE_LEADS = {
     install: '{engine} was not set up.',
@@ -215,7 +267,7 @@
     [/^An earlier Parakeet (?:model|runtime) is installed\./, 'AvaNevis was updated, so {engine} needs a one-time repair. Select Repair.'],
     [/is not in the pinned catalog|^Unknown transcription engine/, 'This version of AvaNevis does not know it. Update AvaNevis, then try again.'],
     [/^Wait for active transcription or setup work to finish /, 'It is in use or being set up. Wait until that has finished, then try again.'],
-    [/^(?:The Parakeet runtime that ships with AvaNevis |The Qwen3-ASR runtime that ships )/, 'A part of AvaNevis is missing or damaged. {repairApp}'],
+    [/^(?:The Parakeet runtime that ships with AvaNevis |The Qwen3-ASR runtime that ships |The TinyASR program that ships )/, 'A part of AvaNevis is missing or damaged. {repairApp}'],
   ];
 
   const BUSY = 'A transcription engine is in use or being set up. Wait until that has finished, then try again.';
@@ -235,6 +287,8 @@
     QWEN3_ASR_SELECTION_UNAVAILABLE: 'This version of it is not available for this device. Choose another one in Settings > Transcription.',
     QWEN3_ASR_SETUP_BUSY: BUSY,
     QWEN3_ASR_SETUP_INVALID: 'Its folder or its files did not pass a check. Restart AvaNevis, then try again.',
+    ...TINYASR.engine,
+    TINYASR_SETUP_BUSY: BUSY,
     STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t download this engine. Use Parakeet v3 instead.',
     STORE_BUNDLED_RUNTIME_MISSING: 'A part of AvaNevis is missing or damaged. {repairApp}',
     QUIT_IN_PROGRESS: 'AvaNevis was closing. Open it again, then try again.',
@@ -252,12 +306,16 @@
     QWEN3_ASR_ARTIFACT_INVALID: REPAIR_FILES,
     QWEN3_ASR_REPAIR_NEEDED: 'AvaNevis was updated, so {engine} needs a one-time repair. Select Repair.',
     QWEN3_ASR_RUNTIME_INVALID: 'It is damaged or could not start. Select Repair.',
+    TINYASR_ARTIFACT_INVALID: REPAIR_FILES,
+    TINYASR_RUNTIME_INVALID: 'It is damaged or could not start. Select Repair.',
   };
   const SETUP_CODES = {
     PARAKEET_ARTIFACT_INVALID: DOWNLOAD_AGAIN,
     PARAKEET_RUNTIME_INVALID: NOT_STARTED,
     QWEN3_ASR_ARTIFACT_INVALID: DOWNLOAD_AGAIN,
     QWEN3_ASR_RUNTIME_INVALID: NOT_STARTED,
+    TINYASR_ARTIFACT_INVALID: DOWNLOAD_AGAIN,
+    TINYASR_RUNTIME_INVALID: NOT_STARTED,
   };
 
   function describeGpuFault(engine, { platform, isStoreBuild }) {
@@ -308,7 +366,7 @@
       known: view.known,
       message: fill(text),
       details: view.details,
-      isCancelled: ENGINE_CANCEL_CODES.includes(view.code) || /^(?:Parakeet|Qwen3-ASR) \w+ was cancelled\.$/.test(rawErrorText(error)),
+      isCancelled: ENGINE_CANCEL_CODES.includes(view.code) || /^(?:Parakeet|Qwen3-ASR|TinyASR) \w+ was cancelled\.$/.test(rawErrorText(error)),
     };
   }
 

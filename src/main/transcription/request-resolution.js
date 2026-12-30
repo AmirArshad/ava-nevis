@@ -23,6 +23,7 @@ const { NVIDIA_NOT_READY_MESSAGE } = require('../../renderer/transcription-engin
 const { AUDIO_ONLY_TRANSCRIPTION_ERROR } = require('../../main-process/transcription-placeholder');
 const { writeTranscriptNote } = require('../transcript-note');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
+const { ENGINE_TINYASR } = require('../tinyasr-catalog');
 const { inspectReplacementForResume } = require('./transcript-replacement');
 
 /**
@@ -48,7 +49,7 @@ function createRequestResolution(context) {
     distributionMode, isStoreDistributionMode, transcriptionQueueState, inFlightJobsByMeetingId,
     enqueueMeetingControl, admitMeetingTranscriptionJob, createQwen3AsrStoreDisabledError,
     transcriptionTargetOptions, getQwen3AsrEngineStatus, newWorkTargetOptions, qwen3AsrTargetOptions,
-    lookupMeetingById, publishTranscriptionQueueState,
+    lookupMeetingById, publishTranscriptionQueueState, getTinyAsrEngineStatus,
   } = context;
 
   function createRetiredWhisperError() {
@@ -71,7 +72,7 @@ function createRequestResolution(context) {
   }
 
   function requestModelLabel(request) {
-    if (request && (request.engine === 'parakeet' || request.engine === ENGINE_QWEN3_ASR)) {
+    if (request && ['parakeet', ENGINE_QWEN3_ASR, ENGINE_TINYASR].includes(request.engine)) {
       return request.modelId;
     }
     return request && request.modelSize;
@@ -146,6 +147,18 @@ function createRequestResolution(context) {
         : null;
       if (!status || status.status !== 'ready' || !modelEntry || modelEntry.status !== 'ready') {
         throw createSetupRefusal('Set up Qwen3-ASR in Settings > Transcription first.', setupCode);
+      }
+      return;
+    }
+    if (request.engine === ENGINE_TINYASR) {
+      const status = await getTinyAsrEngineStatus({ includeStorage: false });
+      const model = status.models.find((entry) => entry.id === request.modelId);
+      if (!status.supported) {
+        throw createSetupRefusal(status.message, status.code);
+      }
+      if (!model.ready) {
+        const step = model.needsRepair ? 'Repair' : 'Set up';
+        throw createSetupRefusal(`${step} ${model.displayName} in Settings > Transcription first.`, setupCode);
       }
       return;
     }
@@ -580,14 +593,14 @@ function createRequestResolution(context) {
             return { waitsForUser: true, error: resumeReplacement.message };
           }
 
-          // Resume uses a persisted Parakeet or Qwen3-ASR request exactly, and after a failed save
+          // Resume uses a persisted Parakeet, Qwen3-ASR or TinyASR request exactly, and after a failed save
           // the one that was kept. A pending Whisper request or an older row without one gets a
           // durable Parakeet request (H-1); a language Parakeet cannot transcribe is refused. With only
           // Qwen3-ASR installed the row stays as it is until the user transcribes it.
           const storedEngine = meeting.transcriptionRequest
             ? String(meeting.transcriptionRequest.engine || '').trim().toLowerCase()
             : '';
-          const storedRequest = (storedEngine === 'parakeet' || storedEngine === ENGINE_QWEN3_ASR)
+          const storedRequest = ['parakeet', ENGINE_QWEN3_ASR, ENGINE_TINYASR].includes(storedEngine)
             ? await canonicalStoredRequest(meeting)
             : null;
           const chosenRequest = storedRequest || getKeptRequest(meeting);
@@ -669,6 +682,9 @@ function createRequestResolution(context) {
           || admitError.code === 'QWEN3_ASR_UNSUPPORTED_LANGUAGE'
           || admitError.code === 'QWEN3_ASR_UNSUPPORTED_TARGET'
           || admitError.code === 'QWEN3_ASR_GPU_UNAVAILABLE'
+          || admitError.code === 'TINYASR_SELECTION_UNAVAILABLE'
+          || admitError.code === 'TINYASR_UNSUPPORTED_LANGUAGE'
+          || admitError.code === 'TINYASR_LANGUAGE_REQUIRED'
           || admitError.code === 'WHISPER_RETIRED'
         )) {
           // Persisted values outside even legacy compat: surface the reason

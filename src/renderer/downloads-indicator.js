@@ -177,6 +177,11 @@ async function cancelDownloadFromIndicator(id) {
       return;
     }
 
+    if (entry.source === 'tinyasr') {
+      await window.electronAPI.cancelTranscriptionEngineSetup({ engine: 'tinyasr', operationId: entry.operationId });
+      return;
+    }
+
     if (entry.source === 'diarization' || entry.source === 'summary') {
       const requestCancel = entry.source === 'summary'
         ? () => window.electronAPI.cancelSummaryModelSetup()

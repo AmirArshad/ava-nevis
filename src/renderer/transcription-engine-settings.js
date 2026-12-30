@@ -921,6 +921,10 @@ function handleParakeetSetupProgress(event) {
     }
     return;
   }
+  if (event.engine === 'tinyasr') {
+    setDownloadsIndicatorState(window.downloadsIndicatorHelpers.applyTinyAsrProgress(downloadsIndicatorState, event));
+    return;
+  }
   const wasUntracked = Boolean(getUntrackedParakeetSetup());
   if (typeof handleDownloadsIndicatorParakeetProgress === 'function') {
     handleDownloadsIndicatorParakeetProgress(event);

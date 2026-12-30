@@ -4,6 +4,7 @@ const crypto = require('crypto');
 
 const catalog = require('./transcription-engine-catalog');
 const qwen3Catalog = require('./qwen3-asr-catalog');
+const tinyAsrCatalog = require('./tinyasr-catalog');
 
 // Whisper selections a stored request may still carry (Whisper was removed in
 // H-3). They are only validated so an old record can be read and moved to
@@ -260,6 +261,39 @@ function resolveQwen3Asr(input, options, attemptId) {
   };
 }
 
+/**
+ * TinyASR runs on the processor of every system, so a request has no device. The language decides the model: a model
+ * writes whatever it is told to hear, so nothing is guessed, and there is no Auto.
+ */
+function resolveTinyAsr(input, attemptId) {
+  const authority = rejectClientAuthority(input, 'TINYASR_SELECTION_UNAVAILABLE');
+  if (authority) {
+    return authority;
+  }
+  if (!present(input, 'language') || normalizeToken(input.language) === 'auto') {
+    return failure('TINYASR_LANGUAGE_REQUIRED', 'TinyASR cannot detect the language, and none was chosen.');
+  }
+  const entry = tinyAsrCatalog.findTinyAsrLanguage(input.language);
+  if (!entry) {
+    return failure('TINYASR_UNSUPPORTED_LANGUAGE', 'TinyASR does not support the requested language.');
+  }
+  const request = {
+    schemaVersion: 1,
+    attemptId,
+    engine: tinyAsrCatalog.ENGINE_TINYASR,
+    modelId: entry.modelId,
+    variant: tinyAsrCatalog.describeTinyAsrVariant(entry),
+    artifactRevision: tinyAsrCatalog.getTinyAsrModelSpec(entry.modelId).revision,
+    language: entry.language,
+  };
+  for (const key of ['modelId', 'variant', 'artifactRevision']) {
+    if (present(input, key) && String(input[key]).trim() !== request[key]) {
+      return failure('TINYASR_SELECTION_UNAVAILABLE', 'Exact saved TinyASR model or revision is unavailable.');
+    }
+  }
+  return { ok: true, legacy: false, request };
+}
+
 function resolveTranscriptionRequest(input, options = {}) {
   const source = input || {};
   const attemptId = createAttemptId(options.generateAttemptId);
@@ -294,6 +328,9 @@ function resolveTranscriptionRequest(input, options = {}) {
   }
   if (engine === catalog.ENGINE_QWEN3_ASR) {
     return resolveQwen3Asr(source, options, attemptId);
+  }
+  if (engine === tinyAsrCatalog.ENGINE_TINYASR) {
+    return resolveTinyAsr(source, attemptId);
   }
   return failure('UNKNOWN_ENGINE', 'Unknown transcription engine.');
 }
@@ -408,6 +445,12 @@ function validateStoredRequest(input, options = {}) {
         ...(contextTerms ? { contextTerms } : {}),
       },
     };
+  }
+  if (engine === tinyAsrCatalog.ENGINE_TINYASR) {
+    if (!['modelId', 'variant', 'artifactRevision'].every((key) => present(source, key))) {
+      return failure('TINYASR_SELECTION_UNAVAILABLE', 'Exact saved TinyASR model or revision is unavailable.');
+    }
+    return resolveTinyAsr(source, source.attemptId || null);
   }
   if (engine !== catalog.ENGINE_PARAKEET) {
     return failure('UNKNOWN_ENGINE', 'Unknown transcription engine.');

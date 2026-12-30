@@ -563,6 +563,39 @@
     });
   }
 
+  /** One entry for each TinyASR model, from a progress event of main or a row of its snapshot. A check is not listed. */
+  function applyTinyAsrProgress(state, event, options = {}) {
+    const currentState = state && state.entries ? state : createDownloadsIndicatorState();
+    if (!event || !event.modelId || isCheckOnly(event.operation)) return currentState;
+    const id = `tinyasr:${event.modelId}`;
+    const phase = String(event.phase || '').toLowerCase();
+    const existing = currentState.entries[id];
+    // The answer to a cancel takes a moment, and the download still reports until then.
+    const isCancelling = existing?.status === 'cancelling' && existing.operationId === event.operationId;
+    const running = isCancelling || event.status === 'cancelling' ? 'cancelling' : 'active';
+    return upsertCustomDownloadEntry(currentState, {
+      id,
+      source: 'tinyasr',
+      engine: 'tinyasr',
+      label: `${event.label || 'TinyASR'}${event.operation === 'repair' ? ' (Repair)' : ''}`,
+      modelId: event.modelId,
+      operationId: event.operationId,
+      operation: event.operation,
+      phase,
+      status: ['completed', 'error'].includes(phase) ? phase : running,
+      percent: event.percent,
+      // After the download its message says what happens.
+      ...(phase.startsWith('downloading') ? {
+        downloadedBytes: event.downloadedBytes, totalBytes: event.totalBytes, speedBytesPerSec: event.speedBytesPerSec, etaSeconds: event.etaSeconds,
+      } : {}),
+      message: isCancelling ? existing.message : event.message,
+      code: event.code,
+      cancellable: event.cancellable,
+      startedAt: event.startedAt,
+      settingsTarget: 'transcription',
+    }, options);
+  }
+
   function removeCustomDownloadEntry(state, id) {
     return clearDownloadEntry(state, id);
   }
@@ -574,7 +607,7 @@
     }
 
     const now = Number.isFinite(options.now) ? options.now : Date.now();
-    const managedSources = new Set(['parakeet', 'qwen3-asr', 'diarization', 'summary']);
+    const managedSources = new Set(['parakeet', 'qwen3-asr', 'tinyasr', 'diarization', 'summary']);
     const nextEntries = {};
 
     // Preserve error entries and custom (non-managed) entries; managed active entries are reconciled from main's authoritative snapshot.
@@ -642,6 +675,8 @@
           startedAt: Number.isFinite(item.startedAt) ? item.startedAt : now,
           updatedAt: now,
         });
+      } else if (source === 'tinyasr') {
+        nextState = applyTinyAsrProgress(nextState, item, { now });
       } else if (source === 'parakeet') {
         const phase = String(item.phase || 'downloading').trim().toLowerCase();
         nextState = applyParakeetSetupProgress(nextState, {
@@ -693,7 +728,7 @@
 
   /** What a failed row says, and the technical text for its Details. The entry keeps the text of main. */
   function describeEntryFailure(entry) {
-    if (entry.source === 'parakeet' || entry.source === 'qwen3-asr') {
+    if (['parakeet', 'qwen3-asr', 'tinyasr'].includes(entry.source)) {
       return getTranscriptionErrorHelpers().describeEngineError(entry, {
         engine: entry.source, action: entry.operation === 'repair' ? 'repair' : 'install',
       });
@@ -879,6 +914,7 @@
     createDownloadsIndicatorState,
     applyAiAddonProgress,
     applyParakeetSetupProgress,
+    applyTinyAsrProgress,
     markDownloadCancelling,
     markDownloadFailed,
     clearDownloadEntry,

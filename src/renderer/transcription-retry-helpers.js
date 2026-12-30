@@ -13,6 +13,7 @@
   const {
     ENGINE_PARAKEET,
     ENGINE_QWEN3_ASR,
+    ENGINE_TINYASR,
     describeQwen3AsrModel,
     getChosenNvidiaVersion,
     getTranscriptionLanguageLabel,
@@ -81,6 +82,7 @@
   }
 
   function getEngineLabel(engine, modelId) {
+    if (engine === ENGINE_TINYASR) return 'TinyASR';
     return engine === ENGINE_QWEN3_ASR ? `Qwen3-ASR ${describeQwen3AsrModel(modelId).shortLabel}` : 'Parakeet v3';
   }
 
@@ -136,6 +138,10 @@
   function describeSavedCandidate(meeting, context) {
     const request = getSavedRequest(meeting);
     const engine = lower(request && request.engine);
+    if (engine === ENGINE_TINYASR) {
+      // Only main knows its models. It says what is missing before anything changes.
+      return { engine, modelId: request.modelId, language: request.language, state: 'ready', isSaved: true, selection: null, note: '', leavesGpu: false };
+    }
     if (engine !== ENGINE_PARAKEET && engine !== ENGINE_QWEN3_ASR) return null;
     const modelId = engine === ENGINE_QWEN3_ASR ? normalizeQwenModelId(request.modelId) : '';
     return {
@@ -201,6 +207,8 @@
   function listCandidates(meeting, context) {
     const chosenEngine = getChosenEngine(context);
     const saved = describeSavedCandidate(meeting, context);
+    // Settings cannot choose TinyASR, so the engine there is no wish to leave it.
+    if (saved?.engine === ENGINE_TINYASR) return [saved];
     // A recording that has its transcript only needs new subtitle timings, so what made it comes first.
     const isFinished = meeting.transcriptionStatus === 'completed';
     if (!saved) {
@@ -279,7 +287,7 @@
       return { available: false, code: null, reason: '', selection: null, needsCheck: false, uncheckedEngines: [] };
     }
     const candidates = listCandidates(meeting, context);
-    const isUsable = (entry) => isSupportedTranscriptionLanguage(entry.language, entry.engine) && !entry.leavesGpu;
+    const isUsable = (entry) => (entry.engine === ENGINE_TINYASR || isSupportedTranscriptionLanguage(entry.language, entry.engine)) && !entry.leavesGpu;
     const isUndetermined = (entry) => entry.state === 'checking' || entry.state === 'unknown';
     const usable = candidates.filter(isUsable);
     const [first] = candidates;
@@ -345,7 +353,7 @@
     if (waitsForReplacementAnswer(meeting, context)) return true;
     const { parakeetStatus, qwenStatus } = context;
     const engine = lower(getSavedRequest(meeting)?.engine);
-    return meeting?.transcriptionStatus === 'pending' && engine !== ENGINE_PARAKEET && engine !== ENGINE_QWEN3_ASR
+    return meeting?.transcriptionStatus === 'pending' && ![ENGINE_PARAKEET, ENGINE_QWEN3_ASR, ENGINE_TINYASR].includes(engine)
       && ['not-installed', 'unsupported'].includes(lower(parakeetStatus?.status))
       && ['ready', 'repair-required'].includes(lower(qwenStatus?.status)) && qwenStatus.supported !== false;
   }

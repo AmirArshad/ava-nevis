@@ -21,13 +21,14 @@ const {
   shouldTerminateComputeJobsForMeeting,
 } = require('../../main-process-helpers');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
+const { ENGINE_TINYASR } = require('../tinyasr-catalog');
 
 function createQueueJobs(context) {
   const {
     pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, sendToRenderer,
     getRecordingsDir, terminateProcessBestEffort, sanitizeTranscriptionError, updateMeetingAiMetadata,
     isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction, runParakeetMeetingJob,
-    runQwen3AsrMeetingJob, createRetiredWhisperError, snapshotTranscriptionRequest,
+    runQwen3AsrMeetingJob, runTinyAsrMeetingJob, createRetiredWhisperError, snapshotTranscriptionRequest,
     waitForLibraryCommands = async () => {}, resumePendingTranscriptions = async () => {},
   } = context;
 
@@ -42,6 +43,10 @@ function createQueueJobs(context) {
     meetingControlTailById.set(id, run.catch(() => {}));
     return run;
   }
+
+  const runners = new Map([
+    ['parakeet', runParakeetMeetingJob], [ENGINE_QWEN3_ASR, runQwen3AsrMeetingJob], [ENGINE_TINYASR, runTinyAsrMeetingJob],
+  ]);
 
   const transcriptionQueueState = createTranscriptionQueueState();
   // meetingId → in-flight job promise (admission lock; reject duplicate retry/resume).
@@ -275,8 +280,9 @@ function createQueueJobs(context) {
    */
   function admitMeetingTranscriptionJob(options = {}) {
     const request = snapshotTranscriptionRequest(options.request);
-    if (!request || (request.engine !== 'parakeet' && request.engine !== ENGINE_QWEN3_ASR)) {
-      // Whisper was removed in H-3; only Parakeet v3 or Qwen3-ASR requests can be queued.
+    const runMeetingJob = request ? runners.get(request.engine) : null;
+    if (!runMeetingJob) {
+      // Whisper was removed in H-3; only requests for an engine that runs here can be queued.
       throw createRetiredWhisperError();
     }
     const jobOptions = { ...options, request };
@@ -314,9 +320,6 @@ function createQueueJobs(context) {
     const epoch = getJobEpoch(meetingId);
     const attemptToken = {};
     inFlightAttemptTokenByMeetingId.set(meetingId, attemptToken);
-    const runMeetingJob = request.engine === ENGINE_QWEN3_ASR
-      ? runQwen3AsrMeetingJob
-      : runParakeetMeetingJob;
     const promise = runMeetingJob({ ...jobOptions, meetingId, epoch, attemptToken })
       .finally(() => {
         const isCurrentInFlight = inFlightJobsByMeetingId.get(meetingId) === promise;

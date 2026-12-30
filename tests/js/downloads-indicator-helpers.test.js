@@ -1543,3 +1543,28 @@ test('a failed row says in plain words what happened, and keeps the text of main
   assert.deepEqual(rowFor('TypeError: x is undefined'), [unknown, 'TypeError: x is undefined']);
   assert.deepEqual(rowFor(''), [unknown, ''], 'without a text there is nothing to open');
 });
+
+test('each TinyASR model has its own row, from its events and from the snapshot of main', () => {
+  const event = (modelId, more) => ({ engine: 'tinyasr', modelId, operationId: `op-${modelId}`, operation: 'install', label: 'TinyASR Persian', phase: 'downloading-model', percent: 40, downloadedBytes: 40, totalBytes: 100, message: 'Downloading TinyASR Persian…', ...more });
+  const { applyTinyAsrProgress } = downloadsHelpers;
+  const rowOf = (state) => buildDownloadsIndicatorView(state).items[0];
+  let state = applyTinyAsrProgress(null, event('tinyasr-fa'));
+  assert.deepEqual([rowOf(state).id, rowOf(state).label, rowOf(state).percentLabel, rowOf(state).canCancel, rowOf(state).settingsTarget], ['tinyasr:tinyasr-fa', 'TinyASR Persian', '40%', true, 'transcription']);
+  assert.equal(applyTinyAsrProgress(null, event('tinyasr-fa', { operation: 'validate' })).entries['tinyasr:tinyasr-fa'], undefined);
+
+  const testing = applyTinyAsrProgress(state, event('tinyasr-fa', { phase: 'validating', percent: 96, downloadedBytes: 100, message: 'Testing TinyASR Persian…' }));
+  assert.equal(rowOf(testing).detailText, 'Testing TinyASR Persian…');
+
+  state = applyTinyAsrProgress(markDownloadCancelling(state, 'tinyasr:tinyasr-fa'), event('tinyasr-fa', { percent: 50 }));
+  assert.equal(rowOf(state).isCancelling, true, 'a late event brought the cancelled download back');
+  assert.deepEqual(applyTinyAsrProgress(state, event('tinyasr-fa', { phase: 'cancelled' })).entries, {});
+
+  const failed = applyTinyAsrProgress(null, event('tinyasr-fa', { phase: 'error', operation: 'repair', code: 'TINYASR_ARTIFACT_INVALID', message: 'raw' }));
+  assert.deepEqual([rowOf(failed).label, rowOf(failed).detailText, rowOf(failed).errorDetails],
+    ['TinyASR Persian (Repair)', 'TinyASR was not repaired. The downloaded files did not pass a check, so they were not used. Try again.', 'raw']);
+  assert.deepEqual(applyTinyAsrProgress(failed, event('tinyasr-fa', { phase: 'completed' })).entries, {});
+
+  const snapshot = { items: [{ ...event('tinyasr-ar'), id: 'tinyasr:tinyasr-ar', source: 'tinyasr', status: 'active' }] };
+  const restored = hydrateActiveDownloadsSnapshot(applyTinyAsrProgress(null, event('tinyasr-fa')), snapshot);
+  assert.deepEqual(Object.keys(restored.entries), ['tinyasr:tinyasr-ar'], 'a download that main does not have any more stayed');
+});

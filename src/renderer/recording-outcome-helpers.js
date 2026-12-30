@@ -93,6 +93,7 @@
   /** The engine of a saved request, or '' when it is not one that this version knows. */
   function getRequestEngineLabel(request) {
     if (request?.engine === ENGINE_PARAKEET) return 'Parakeet v3';
+    if (request?.engine === 'tinyasr') return 'TinyASR';
     if (request?.engine !== ENGINE_QWEN3_ASR) return '';
     // An unknown model would get the name of the default one.
     return normalizeQwenModelId(request.modelId) === request.modelId

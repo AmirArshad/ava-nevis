@@ -10,23 +10,24 @@ const { TRANSCRIPTION_ERROR_SENTENCES, describeEngineError, describeTranscriptio
 
 const GENERAL = 'Try again. If it still fails, restart AvaNevis.';
 const TECHNICAL = /[A-Z0-9]+_[A-Z0-9_]+|SHA|checksum|\bRuntime(?:Error)|remote method|\/home\/|allowlist|adapter|Please|!|undefined|\{/;
+const engineOf = (text) => { if (/tinyasr/i.test(text)) return 'tinyasr'; return /qwen/i.test(text) ? 'qwen3-asr' : 'parakeet'; };
 const describe = (error, options = {}) => describeEngineError(error, { platform: 'linux', isStoreBuild: false, ...options });
 
 test('no text of main about an engine reaches the sentence, and each stays in the details', () => {
   for (const { code, text } of readThrownTranscriptionErrors().map((entry) => (typeof entry === 'string' ? { text: entry } : entry))) {
     for (const action of ['install', 'repair', 'validate', 'remove', 'status']) {
-      const engine = /^Qwen/.test(text) || /^QWEN/.test(code || '') ? 'qwen3-asr' : 'parakeet';
+      const engine = engineOf(`${text} ${code}`);
       const view = describe({ ok: false, code, message: text }, { engine, action });
       assert.doesNotMatch(view.message, TECHNICAL, `${code} ${text}`);
-      assert.match(view.message, /^(?:Parakeet v3|Qwen3-ASR|The check of|AvaNevis could not check) /);
+      assert.match(view.message, /^(?:Parakeet v3|Qwen3-ASR|TinyASR|The check of|AvaNevis could not check) /);
       assert.equal(view.details, text);
     }
   }
 });
 
 test('every code of an engine has a sentence of its own in a set-up', () => {
-  for (const code of Object.keys(TRANSCRIPTION_ERROR_SENTENCES).filter((name) => /^(?:PARAKEET|QWEN3_ASR)_(?!GUIDED|UNSUPPORTED_LANGUAGE|SETUP_CANCELLED|CPU_)/.test(name))) {
-    const engine = code.startsWith('QWEN') ? 'qwen3-asr' : 'parakeet';
+  for (const code of Object.keys(TRANSCRIPTION_ERROR_SENTENCES).filter((name) => /^(?:PARAKEET|QWEN3_ASR|TINYASR)_(?!GUIDED|UNSUPPORTED_LANGUAGE|LANGUAGE_REQUIRED|SETUP_CANCELLED|CPU_)/.test(name))) {
+    const engine = engineOf(code);
     const view = describe({ code, message: 'raw' }, { engine });
     assert.ok(!view.message.endsWith(GENERAL), code);
     assert.doesNotMatch(view.message, TECHNICAL, code);
@@ -87,7 +88,7 @@ test('a Mac hears nothing about NVIDIA, CUDA or Windows, and no other computer a
   for (const error of errors) {
     for (const [platform, foreign] of [['darwin', /NVIDIA|CUDA|driver|GTX|Windows|Linux|CPU option/], ['win32', /\bMac\b|macOS|Apple/], ['linux', /\bMac\b|macOS|Apple/]]) {
       if (platform === 'darwin' && error.code === 'PARAKEET_PATH_TOO_LONG') continue; // Only Windows has that limit.
-      const engine = /^Qwen/i.test(error.code || error.message) ? 'qwen3-asr' : 'parakeet';
+      const engine = engineOf(error.code || error.message);
       const views = ['install', 'validate', 'remove', ''].map((action) => describe(error, { engine, action, platform }));
       // A text that is already plain stands as main wrote it.
       const told = describeTranscriptionError(error, { platform, isStoreBuild: false });

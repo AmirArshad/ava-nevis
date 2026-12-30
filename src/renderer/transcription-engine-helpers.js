@@ -22,7 +22,9 @@
     };
     const ENGINE_PARAKEET = 'parakeet';
     const ENGINE_QWEN3_ASR = 'qwen3-asr';
-    const ENGINE_NAMES = Object.freeze(['whisper', ENGINE_PARAKEET, ENGINE_QWEN3_ASR]);
+    // Main knows its languages and its models (src/main/tinyasr-catalog.js). No setting of the page chooses it.
+    const ENGINE_TINYASR = 'tinyasr';
+    const ENGINE_NAMES = Object.freeze(['whisper', ENGINE_PARAKEET, ENGINE_QWEN3_ASR, ENGINE_TINYASR]);
     // Parakeet v3 is the default engine; Qwen3-ASR is selectable after setup.
     // Saved Whisper preferences stay readable but no longer select an engine.
     const ACTIVE_ENGINE = ENGINE_PARAKEET;
@@ -526,6 +528,9 @@
         ? meeting.transcriptionRequest
         : null;
       const requestEngine = request ? normalizeTranscriptionLanguage(request.engine) : '';
+      if (requestEngine === ENGINE_TINYASR) {
+        return { available: true, code: null, reason: '', language: request.language };
+      }
       const isSaved = requestEngine === ENGINE_QWEN3_ASR || requestEngine === ENGINE_PARAKEET;
       const engine = isSaved ? requestEngine : ENGINE_PARAKEET;
       const language = normalizeTranscriptionLanguage(isSaved
@@ -1270,6 +1275,7 @@
       ENGINE_PARAKEET,
       NVIDIA_NOT_READY_MESSAGE,
       ENGINE_QWEN3_ASR,
+      ENGINE_TINYASR,
       ENGINE_NAMES,
       AUTO_DETECT_LANGUAGE,
       PARAKEET_SUPPORTED_LANGUAGES,

@@ -18,6 +18,7 @@ const {
   assertSpeakrsOnlyEngine,
 } = require('../../ai-addon/manifest-store');
 const { ENGINE_QWEN3_ASR } = require('../qwen3-asr-catalog');
+const { ENGINE_TINYASR } = require('../tinyasr-catalog');
 const { hashTranscriptTextLF } = require('../transcript-hashes');
 
 function createDiarizationArtifacts(context) {
@@ -355,9 +356,7 @@ function createDiarizationArtifacts(context) {
     return writeCaptionsSidecarFile({
       targetPath,
       sourceMarkdown: markdown,
-      engine: transcriptionResult && transcriptionResult.engine === ENGINE_QWEN3_ASR
-        ? ENGINE_QWEN3_ASR
-        : 'parakeet',
+      engine: [ENGINE_QWEN3_ASR, ENGINE_TINYASR].includes(transcriptionResult.engine) ? transcriptionResult.engine : 'parakeet',
       timingPrecision: (transcriptionResult && transcriptionResult.captionTimingPrecision) || 'segment',
       cues,
     });

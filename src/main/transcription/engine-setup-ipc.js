@@ -1,6 +1,7 @@
 'use strict';
 
-// Status, set-up, cancel, validate and remove handlers of the Parakeet and Qwen3-ASR engines.
+// Status, set-up, cancel, validate and remove handlers of the transcription engines. Those of TinyASR are in
+// tinyasr-setup-ipc.js.
 
 const { AI_COMPUTE_TIMEOUT_MS } = require('../../main-process-helpers');
 const crypto = require('crypto');
@@ -27,6 +28,8 @@ const {
   QWEN3_ASR_DEFAULT_MODEL_ID,
   getQwen3AsrModelSpec,
 } = require('../qwen3-asr-catalog');
+const { ENGINE_TINYASR } = require('../tinyasr-catalog');
+const { createTinyAsrSetupHandlers } = require('./tinyasr-setup-ipc');
 
 function registerEngineSetupIpc(ipcMain, context) {
   const {
@@ -324,7 +327,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     return Math.max(0, Math.min(100, Math.round(Number(value))));
   }
 
-  function sendQwen3AsrProgress(operationId, phase, extra = {}) {
+  function sendEngineProgress(operationId, phase, extra = {}) {
     const existing = parakeetSetupSnapshots.get(operationId);
     const isTerminal = phase === 'completed' || phase === 'cancelled' || phase === 'error';
     const downloadedBytes = extra.downloadedBytes || 0;
@@ -340,7 +343,8 @@ function registerEngineSetupIpc(ipcMain, context) {
       }
     }
     const payload = {
-      engine: ENGINE_QWEN3_ASR,
+      engine: existing?.engine || ENGINE_QWEN3_ASR,
+      ...(existing?.label ? { label: existing.label } : {}),
       ...(extra.modelId || existing?.modelId ? { modelId: extra.modelId || existing.modelId } : {}),
       operationId,
       ...(existing?.operation ? { operation: existing.operation } : {}),
@@ -398,11 +402,18 @@ function registerEngineSetupIpc(ipcMain, context) {
     }
   }
 
+  const tinyAsr = createTinyAsrSetupHandlers(context, {
+    busyMessage: SPEECH_ENGINE_BUSY_MESSAGE, describeSetupFailure, runInGpuSlot, sendEngineProgress,
+  });
+
   ipcMain.handle('get-transcription-engine-status', async (event, options = {}) => {
     assertTrustedRendererSender(event);
     const opts = options && typeof options === 'object' ? options : {};
     if (opts.engine === ENGINE_QWEN3_ASR) {
       return getQwen3AsrEngineStatus(opts);
+    }
+    if (opts.engine === ENGINE_TINYASR) {
+      return tinyAsr.getStatus(opts);
     }
     const rejected = requireParakeetEngine(opts);
     if (rejected) {
@@ -508,7 +519,7 @@ function registerEngineSetupIpc(ipcMain, context) {
           if (!progress || progress.phase === 'ready') {
             return;
           }
-          sendQwen3AsrProgress(operationId, progress.phase || 'downloading', {
+          sendEngineProgress(operationId, progress.phase || 'downloading', {
             modelId: progress.modelId || modelId,
             downloadedBytes: progress.downloadedBytes || 0,
             totalBytes: progress.totalBytes || 0,
@@ -524,7 +535,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         device: setupResult?.device || device,
         includeStorage: true,
       });
-      sendQwen3AsrProgress(operationId, 'completed', {
+      sendEngineProgress(operationId, 'completed', {
         modelId: setupResult?.modelId || modelId,
         percent: 100,
         status: updatedStatus.status || 'ready',
@@ -539,7 +550,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       };
     } catch (error) {
       const { isCancelled, code } = describeSetupFailure(error, controller, 'QWEN3_ASR_ARTIFACT_INVALID');
-      sendQwen3AsrProgress(operationId, isCancelled ? 'cancelled' : 'error', {
+      sendEngineProgress(operationId, isCancelled ? 'cancelled' : 'error', {
         modelId,
         code,
         message: error.message,
@@ -645,6 +656,9 @@ function registerEngineSetupIpc(ipcMain, context) {
     if (opts.engine === ENGINE_QWEN3_ASR) {
       return await setupQwen3AsrEngine(opts);
     }
+    if (opts.engine === ENGINE_TINYASR) {
+      return await tinyAsr.setUp(opts);
+    }
     const rejected = requireParakeetEngine(opts);
     if (rejected) {
       return rejected;
@@ -737,13 +751,13 @@ function registerEngineSetupIpc(ipcMain, context) {
       startedAt,
       updatedAt: startedAt,
     });
-    sendQwen3AsrProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 });
+    sendEngineProgress(operationId, 'waiting-for-validation', { modelId, percent: 0 });
     try {
       const validationResult = await runInGpuSlot({
         cancelSignal: controller.signal,
         assertAllowed: () => assertQwen3AsrOperationAllowed(controller.signal, 'validation'),
         action: async () => {
-          sendQwen3AsrProgress(operationId, 'validating', { modelId, percent: 50 });
+          sendEngineProgress(operationId, 'validating', { modelId, percent: 50 });
           const hasCuda13 = await detectHasCuda13({ allowLiveProbe: true, cancelSignal: controller.signal });
           const cpuSupportsAvx2 = await resolveCpuAvx2Support();
           const fileCheck = await validateQwen3AsrImplementation({
@@ -789,7 +803,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         device: validationResult.fileCheck.device || device,
         includeStorage: true,
       });
-      sendQwen3AsrProgress(operationId, 'completed', {
+      sendEngineProgress(operationId, 'completed', {
         modelId: validationResult.fileCheck.modelId || modelId,
         status: updatedStatus.status || 'ready',
       });
@@ -801,7 +815,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       };
     } catch (error) {
       const { isCancelled, code } = describeSetupFailure(error, controller, 'QWEN3_ASR_RUNTIME_INVALID');
-      sendQwen3AsrProgress(operationId, isCancelled ? 'cancelled' : 'error', {
+      sendEngineProgress(operationId, isCancelled ? 'cancelled' : 'error', {
         modelId,
         code,
         message: error.message,
@@ -894,6 +908,9 @@ function registerEngineSetupIpc(ipcMain, context) {
     if (opts.engine === ENGINE_QWEN3_ASR) {
       return await validateQwen3AsrEngine(opts);
     }
+    if (opts.engine === ENGINE_TINYASR) {
+      return await tinyAsr.validate(opts);
+    }
     const rejected = requireParakeetEngine(opts);
     if (rejected) {
       return rejected;
@@ -904,6 +921,9 @@ function registerEngineSetupIpc(ipcMain, context) {
   ipcMain.handle('remove-transcription-engine', async (event, options = {}) => {
     assertTrustedRendererSender(event);
     const opts = options && typeof options === 'object' ? options : {};
+    if (opts.engine === ENGINE_TINYASR) {
+      return await tinyAsr.remove(opts);
+    }
     if (opts.engine === ENGINE_QWEN3_ASR) {
       if (isQuitCommitted()) {
         return {

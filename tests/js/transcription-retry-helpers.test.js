@@ -388,3 +388,13 @@ test('a waiting recording counts as transcribable while the resume at start-up o
   assert.equal(check(pending('bg'), 'qwen3-asr', 'setup', 'ready'), true);
   assert.equal(check(recording(null, { language: 'bg' }), 'qwen3-asr', 'setup', 'ready'), false);
 });
+
+test('a recording made for TinyASR is transcribed again with it, whatever Settings chooses', () => {
+  const meeting = { id: 'm1', transcriptionStatus: 'failed', language: 'el', transcriptionRequest: { engine: 'tinyasr', modelId: 'tinyasr-el', language: 'el' } };
+  const context = { ...CONTEXTS.parakeet.ready, ...CONTEXTS['qwen3-asr'].ready, preferences: { activeEngine: 'parakeet' } };
+  const retry = resolveTranscriptionRetryAvailability(meeting, context);
+  assert.deepEqual([retry.available, retry.engine, retry.selection, retry.needsCheck, describeRetryUse(retry)], [true, 'tinyasr', null, false, 'Uses TinyASR.']);
+  const waiting = { ...meeting, transcriptionStatus: 'pending' };
+  assert.equal(waitsForTranscribe(waiting, { ...CONTEXTS.parakeet.setup, ...CONTEXTS['qwen3-asr'].ready }), false);
+  assert.equal(canStillBeTranscribed(waiting, null), true);
+});

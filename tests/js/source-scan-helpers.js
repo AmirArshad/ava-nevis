@@ -205,7 +205,7 @@ function loadExtractedFunctions(appSource, functionNames) {
 
 // The steps that two engines share, as each of them runs them.
 const SHARED_STEPS = 'src/main/transcription/attempt-steps.js';
-const SHARED_STEP_ENGINES = [['Qwen3-ASR', 'QWEN3_ASR']];
+const SHARED_STEP_ENGINES = [['Qwen3-ASR', 'QWEN3_ASR'], ['TinyASR', 'TINYASR']];
 const asRunBy = ([label, codePrefix], source) => source.replaceAll('${label}', label).replace(/nameCode\('([A-Z_]+)'\)/g, `'${codePrefix}_$1'`);
 
 /** The files of main that can refuse or run the transcription of a recording. Set-up and removal belong to Settings. */
