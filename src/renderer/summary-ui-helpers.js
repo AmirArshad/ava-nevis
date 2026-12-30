@@ -17,6 +17,21 @@
     );
   }
 
+  /** `setupFor` is the language, when it says which model it has to be. */
+  function describeSetup(label, readyEngineLabel, setupFor) {
+    if (setupFor) {
+      const title = `Set up ${label} in Settings > Transcription to transcribe ${setupFor}`;
+      return { title, message: `${title}.` };
+    }
+    return readyEngineLabel ? {
+      title: `Set up ${label} or choose ${readyEngineLabel} in Settings > Transcription`,
+      message: `Set up ${label} or switch to ${readyEngineLabel} in Settings > Transcription.`,
+    } : {
+      title: 'Set up transcription in Settings > Transcription',
+      message: 'Set up transcription in Settings > Transcription to turn this recording into text.',
+    };
+  }
+
   // One History button covers every audio-only state. `action` is what a click
   // does; null means the button is disabled. `label` names the engine that would run, `name` its family,
   // `run` adds the language when the engine is told one, and `readyEngineLabel` is another engine that is ready.
@@ -45,14 +60,9 @@
       message: `${label} can’t run on this device.`,
       action: null,
     }),
-    setup: ({ label, readyEngineLabel }) => ({
+    setup: ({ label, readyEngineLabel, setupFor }) => ({
       label: 'Set up transcription',
-      title: readyEngineLabel
-        ? `Set up ${label} or choose ${readyEngineLabel} in Settings > Transcription`
-        : 'Set up transcription in Settings > Transcription',
-      message: readyEngineLabel
-        ? `Set up ${label} or switch to ${readyEngineLabel} in Settings > Transcription.`
-        : 'Set up transcription in Settings > Transcription to turn this recording into text.',
+      ...describeSetup(label, readyEngineLabel, setupFor),
       action: 'setup',
     }),
     'setting-up': ({ label }) => ({
@@ -98,10 +108,10 @@
     }),
   });
 
-  function getAudioOnlyCopy(state, { engineLabel = 'Parakeet v3', runLabel = '', readyEngineLabel = '' } = {}) {
+  function getAudioOnlyCopy(state, { engineLabel = 'Parakeet v3', runLabel = '', readyEngineLabel = '', setupFor = '' } = {}) {
     const known = Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state) ? state : 'setup';
     const describe = (engineLabel.startsWith('TinyASR') && TINYASR_COPY[known]) || AUDIO_ONLY_COPY[known];
-    return describe({ label: engineLabel, name: engineLabel.startsWith('Parakeet') ? 'Parakeet v3' : engineLabel.split(' ')[0], run: runLabel || engineLabel, readyEngineLabel });
+    return describe({ label: engineLabel, name: engineLabel.startsWith('Parakeet') ? 'Parakeet v3' : engineLabel.split(' ')[0], run: runLabel || engineLabel, readyEngineLabel, setupFor });
   }
 
   function isMeetingTranscriptionRetryable(meeting) {
@@ -171,14 +181,14 @@
    * `line` says what a recording that was never transcribed needs, under the sentence.
    */
   function getMeetingTranscriptionStatusView(meeting, {
-    audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, missingModel,
+    audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, setupFor, missingModel,
   } = {}) {
     const say = (message) => ({ message, details: '' });
     if (!meeting) {
       return say('');
     }
     if (isAudioOnlyMeeting(meeting)) {
-      return { ...say(NOT_TRANSCRIBED), line: getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel }).message };
+      return { ...say(NOT_TRANSCRIBED), line: getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel, setupFor }).message };
     }
     if (meeting.transcriptionStatus === 'failed') {
       const stored = String(meeting.transcriptionError || '').trim();
@@ -243,7 +253,7 @@
 
   /** `engineChange` describes the engine of a Retry that is not the expected one, or that needs something first. */
   function getHistoryRetryButtonView(meeting, {
-    retryAvailable = true, audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, engineChange = '',
+    retryAvailable = true, audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, setupFor, engineChange = '',
   } = {}) {
     const first = isFirstTranscription(meeting);
     const ordinaryView = {
@@ -262,7 +272,7 @@
     // Once main stages the job the recording reads as pending, so an audio-only
     // job in flight keeps its own view until it settles.
     if (isAudioOnlyMeeting(meeting) || audioOnlyState === 'transcribing') {
-      const { label, title, action } = getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel });
+      const { label, title, action } = getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel, setupFor });
       return {
         visible: true,
         disabled: !action,

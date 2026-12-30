@@ -82,6 +82,12 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     resolveParakeetRecordStatus,
     ENGINE_PARAKEET: 'parakeet',
     ENGINE_QWEN3_ASR: 'qwen3-asr',
+    ENGINE_TINYASR: 'tinyasr',
+    getLanguagePreferences: () => ({ activeEngine: 'parakeet' }),
+    getTranscriptionLanguageLabel: engineHelpers.getTranscriptionLanguageLabel,
+    tinyAsrEngineStatus: null,
+    tinyAsrOperations: new Map(),
+    offersRetryModel: () => false,
     resolveTranscriptionResumeAvailability: engineHelpers.resolveTranscriptionResumeAvailability,
     buildOrdinaryRetryOptions: engineHelpers.buildOrdinaryRetryOptions,
     console,
@@ -391,16 +397,14 @@ test('a job started from Activity also marks the open audio-only recording as tr
   assert.equal(h.button.disabled, true);
 });
 
-test('audio-only with a language Parakeet cannot transcribe keeps its reason when Parakeet changes', async () => {
-  const h = createHarness({ meetings: [{ ...audioOnly('m1'), language: 'zh' }], parakeetStatus: { status: 'not-installed' } });
+test('audio-only with a language that Parakeet does not have asks for the model that has it, also when Parakeet is ready', async () => {
+  const h = createHarness({ meetings: [{ ...audioOnly('m1'), language: 'zh' }], parakeetStatus: { status: 'ready' } });
   await h.context.refreshMeetingDetails('m1');
-  assert.equal(h.button.style.display, 'none');
-  assert.match(h.notice(), /^Can’t transcribe this recording\./);
-  await new Promise((resolve) => { setImmediate(resolve); });
-  assert.match(h.notice(), /Set up Qwen3-ASR in Settings > Transcription to transcribe this recording\./);
-  h.setStatus({ status: 'ready' });
-  assert.equal(h.button.style.display, 'none');
-  assert.match(h.notice(), /^Can’t transcribe this recording\./);
+  await settle();
+  assert.match(h.notice(), /Set up Qwen3-ASR 0\.6B in Settings > Transcription to transcribe Chinese\./);
+  void h.context.retryMeetingTranscription();
+  await settle();
+  assert.deepEqual([h.retries.length, h.settingsOpens.map(({ engine }) => engine)], [0, ['qwen3-asr']]);
 });
 
 test('other failed recordings, including saved Whisper requests, retry whatever the Parakeet state', async () => {

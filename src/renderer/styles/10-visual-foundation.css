@@ -899,6 +899,10 @@ select:dir(rtl),
 .import-audio-content .setting-description { margin-bottom: 0; }
 .import-audio-content .import-audio-tracks { color: var(--text-primary); }
 .import-audio-tracks-first { font-weight: 500; }
+#import-audio-download {
+  margin-top: 8px;
+}
+
 .import-audio-language-details {
   margin-top: 12px;
   border: 1px solid var(--hairline-soft);

@@ -636,6 +636,8 @@ function getAudioOnlyTexts(meeting, retry) {
     engineLabel: retry.engineLabel,
     runLabel: retry.runLabel,
     // A ready engine that cannot take this recording is no advice.
+    // Only the language says that it has to be this one.
+    setupFor: retry.setupNote && retry.language !== 'auto' ? getTranscriptionLanguageLabel(retry.language) : '',
     missingModel: retry.engine === ENGINE_TINYASR && retry.state === 'setup' ? describeRetryUse(retry) : '',
     readyEngineLabel: retry.setupNote ? '' : getParakeetRecordStatus()?.readyEngineLabel,
   };
@@ -1084,7 +1086,7 @@ async function retryMeetingTranscription() {
     const { action } = getHistoryRetryButtonView(meeting, { audioOnlyState });
     if (action === 'setup') {
       // Without a model that is set up, the user chooses one in Settings.
-      openSettingsAtTranscription({ focusRepair: audioOnlyState === 'repair', engine: audioOnlyState === 'setup' ? '' : retry.engine });
+      openSettingsAtTranscription({ focusRepair: audioOnlyState === 'repair', engine: audioOnlyState === 'setup' && !retry.setupNote ? '' : retry.engine });
       return;
     }
     if (action !== 'transcribe') {

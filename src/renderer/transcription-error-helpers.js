@@ -211,9 +211,8 @@
   const getHostFamily = () => getPlatformHelpers().inferRendererHostFamily(typeof navigator === 'undefined' ? '' : navigator.platform);
 
   /**
-   * `error` is what was stored or thrown. `lead` says what failed and stands before the sentence. `runLabel`
-   * names the engine that the next transcription would use, `platform` the system it runs on. `missingModel` says what the
-   * next one needs first, in place of the advice to repair a TinyASR model that is not there at all. Returns
+   * `error` is what was stored or thrown. `lead` stands before the sentence. `runLabel` names the engine that would run
+   * next, `missingModel` says what a TinyASR model that is not there needs, `platform` is the system it runs on. Returns
    * `{ code, known, message, details }` as describeError does, and `endedByPerson` when the person cancelled the
    * transcription or deleted the recording.
    */
