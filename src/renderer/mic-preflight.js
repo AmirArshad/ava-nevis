@@ -172,6 +172,10 @@ async function toggleMicPreflight(select) {
     selectedOption?.dataset?.isDefault === 'true'
     || (lastDefaultInputId !== null && selectedId === lastDefaultInputId),
   );
+  // Windows lists one microphone once for each host API, under the same name.
+  const otherMicLabels = Array.from(select.options || [])
+    .filter((option) => option !== selectedOption && option.dataset?.deviceName && option.dataset.hostApi === selectedOption?.dataset?.hostApi)
+    .map((option) => option.dataset.deviceName);
   await getMicPreflightController().start({
     captureMode: getDefaultCaptureMode(),
     isRecording: recordingState !== 'idle',
@@ -179,6 +183,7 @@ async function toggleMicPreflight(select) {
     isRecordingCancelling: recordingState === 'cancelling',
     selectedMicId: selectedId,
     selectedMicLabel: rawDeviceName,
+    otherMicLabels,
     isSystemDefault: isDefault,
   });
 }

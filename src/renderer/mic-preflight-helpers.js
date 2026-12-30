@@ -170,6 +170,11 @@
     return normalizeDeviceLabel(cleanMicDisplayName(label, ''));
   }
 
+  /** The name without what the browser (vendor and product) or the app (Hz) puts behind it. */
+  function plainDeviceLabel(label) {
+    return normalizeDeviceLabel(label).replace(/\s*\((?:[0-9a-f]{4}:[0-9a-f]{4}|\d+(?:\.\d+)?\s*k?hz)\)$/, '');
+  }
+
   function isSyntheticBrowserDeviceId(deviceId) {
     const id = String(deviceId || '').trim().toLowerCase();
     return id === 'default' || id === 'communications';
@@ -239,9 +244,11 @@
     return normalizeDeviceLabelForComparison(current) !== normalizeDeviceLabelForComparison(selectedMicLabel);
   }
 
+  /** `otherMicLabels` are the names of the other microphones in the app's list: none of them is the chosen one. */
   function resolveMicPreflightTarget({
     selectedMicId = '',
     selectedMicLabel = '',
+    otherMicLabels = [],
     isSystemDefault = false,
     browserAudioInputs = [],
   } = {}) {
@@ -290,9 +297,13 @@
     const rawNormalizedLabel = normalizeDeviceLabel(selectedMicLabel);
     const strippedLabel = normalizeDeviceLabelForComparison(selectedMicLabel);
     if (rawNormalizedLabel || strippedLabel) {
+      const others = new Set(otherMicLabels.map(plainDeviceLabel));
+      const candidates = realInputs.filter((device) => !others.has(plainDeviceLabel(device.label)));
       const exactRawMatches = rawNormalizedLabel
         ? realInputs.filter((device) => normalizeDeviceLabel(device.label) === rawNormalizedLabel)
         : [];
+      // One of two with the same name may have gone. Nothing tells which.
+      if (exactRawMatches.length > 0 && others.has(plainDeviceLabel(selectedMicLabel))) return withoutTarget(MIC_PREFLIGHT_MATCH.SEVERAL);
       if (exactRawMatches.length === 1) {
         return {
           constraints: buildAudioConstraints(exactRawMatches[0].deviceId),
@@ -302,7 +313,7 @@
       }
 
       const exactStrippedMatches = strippedLabel
-        ? realInputs.filter((device) => normalizeDeviceLabelForComparison(device.label) === strippedLabel)
+        ? candidates.filter((device) => normalizeDeviceLabelForComparison(device.label) === strippedLabel)
         : [];
       if (exactStrippedMatches.length === 1) {
         return {
@@ -316,7 +327,7 @@
 
       // A partial label match is only trusted when exactly one real browser input fits.
       if (strippedLabel) {
-        const partialLabelMatches = realInputs.filter((device) => {
+        const partialLabelMatches = candidates.filter((device) => {
           const candidate = normalizeDeviceLabelForComparison(device.label);
           return candidate && (candidate.includes(strippedLabel) || strippedLabel.includes(candidate));
         });
@@ -348,7 +359,7 @@
   function formatMicPreflightError(error, micName) {
     const describe = MIC_PROBLEMS[error?.problem];
     if (describe && micName) {
-      const [message, detailMessage] = describe(cleanMicDisplayName(micName));
+      const [message, detailMessage] = describe(String(micName).trim());
       return { message, detailMessage };
     }
     const name = String((error && error.name) || '').trim();
@@ -890,6 +901,7 @@
       isRecordingCancelling = false,
       selectedMicId = '',
       selectedMicLabel = '',
+      otherMicLabels = [],
       isSystemDefault = false,
     } = {}) {
       if (!isMicPreflightAvailable({ captureMode, isRecording, isRecordingStopping, isRecordingCancelling })) {
@@ -914,7 +926,9 @@
         return { started: false, reason: 'cancelled' };
       }
 
-      const selection = { selectedMicId: trimmedSelectedId, selectedMicLabel, isSystemDefault: Boolean(isSystemDefault) };
+      const selection = {
+        selectedMicId: trimmedSelectedId, selectedMicLabel, otherMicLabels, isSystemDefault: Boolean(isSystemDefault),
+      };
       const browserAudioInputs = await listInputs() || [];
       if (currentRunId !== runId) {
         return { started: false, reason: 'cancelled' };

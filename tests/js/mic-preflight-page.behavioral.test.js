@@ -122,3 +122,17 @@ test('Test mic opens none of two microphones with the chosen name, and says why'
   assert.deepEqual(text(), Array(2).fill('Several with this name · Echo-Cancelled Microphone'));
   assert.equal(state().detailMessage, 'Several microphones are named Echo-Cancelled Microphone, so the test can’t tell which one you chose.');
 });
+
+test('Test mic does not take another listed microphone for the chosen one that is gone', async () => {
+  const input = (deviceId, label) => ({ kind: 'audioinput', deviceId, label });
+  for (const [title, chosen, other, now, message, asked] of [
+    ['a longer name', 'USB Audio', 'USB Audio Front', [input('front-1', 'USB Audio Front')], 'Not found · USB Audio', []],
+    ['another kind behind the name', 'Microphone (USB)', 'Microphone (Built-in)', [input('in-1', 'Microphone (Built-in) (046d:0825)')], 'Not found · Microphone (USB)', []],
+    ['one of two with the same name', 'USB Audio', 'USB Audio', [input('usb-1', 'USB Audio')], 'Several with this name · USB Audio', []],
+    ['both are there', 'USB Audio', 'USB Audio Front', [input('front-1', 'USB Audio Front'), input('usb-1', 'USB Audio (046d:0825)')], 'Listening · USB Audio', ['usb-1']],
+  ]) {
+    const { opened, testMic, text } = openPage({ inputs: [DEFAULT, ...now] }, { listed: [{ label: chosen }, { label: other }], defaultName: other });
+    await testMic('Home', chosen);
+    assert.deepEqual([opened, text()], [asked, Array(2).fill(message)], title);
+  }
+});
