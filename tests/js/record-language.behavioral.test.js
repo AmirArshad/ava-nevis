@@ -172,7 +172,11 @@ test('an upgrade goes on as before, and the first change of the languages ends i
 
 test('"Use" on an engine card counts for the chosen languages, and a first start has no earlier engine', async () => {
   const view = await open({ settings: { ...CHOSEN, transcriptionLanguage: 'fa' } });
+  const writes = [];
+  const { saveSettings } = view.page;
+  view.page.saveSettings = (change) => { writes.push(plain(change)); saveSettings(change); };
   view.page.useTranscriptionEngine('qwen3-asr', SMALL);
+  assert.deepEqual([writes[0].activeEngine, writes[0].qwen3Asr, writes[0].transcriptionLanguage], ['qwen3-asr', { modelId: SMALL }, 'fa'], 'the first write has all of it');
   assert.deepEqual(plain(view.page.loadSettings().languageModels), { en: SMALL, fa: SMALL });
   assert.deepEqual(plain(view.page.snapshotTranscriptionSelection()), { engine: 'qwen3-asr', modelId: SMALL, language: 'fa' });
 

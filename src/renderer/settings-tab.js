@@ -63,12 +63,11 @@ function saveLanguageChange(change) {
 
 /** "Use" on an engine card: this engine for every chosen language that it knows. */
 function useTranscriptionEngine(engine, modelId = '') {
-  const updates = { activeEngine: engine, ...(modelId ? { qwen3Asr: { modelId } } : {}) };
   const settings = getLanguagePreferences();
-  const change = setEngineForLanguages({
-    ...settings, ...(modelId ? { qwen3Asr: { ...settings.qwen3Asr, modelId } } : {}),
-  }, engine, getLanguageContext());
-  if (change) saveSettings({ ...change, activeEngine: engine });
+  const updates = { activeEngine: engine, ...(modelId ? { qwen3Asr: { ...settings.qwen3Asr, modelId } } : {}) };
+  const change = setEngineForLanguages({ ...settings, ...updates, activeEngine: settings.activeEngine }, engine, getLanguageContext());
+  // One write, so that an app that stops here has either all of the choice or none of it.
+  if (change) saveSettings({ ...change, ...updates });
   persistTranscriptionEnginePreferences({ ...updates, ...(change ? { transcriptionLanguage: change.transcriptionLanguage } : {}) });
   updateHomeAiAddonCTA(aiAddonStatusSnapshot);
 }
