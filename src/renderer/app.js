@@ -42,6 +42,7 @@ const {
 const {
   ENGINE_PARAKEET = 'parakeet',
   ENGINE_QWEN3_ASR = 'qwen3-asr',
+  ENGINE_TINYASR = 'tinyasr',
   QWEN3_ASR_MAX_CONTEXT_CHARS = 1000,
   normalizeActiveEngine,
   normalizeQwenModelId,
@@ -71,12 +72,16 @@ const {
   describeRetryEngine,
   describeRetryRun,
   describeRetryUse,
+  getChoiceContext,
   getProcessorMoveKey,
   isUnsupportedLanguageCode,
   resolveTranscriptionRetryAvailability,
   waitsForTranscribe,
 } = window.transcriptionRetryHelpers;
-const { needsFirstRecordingLanguages, buildFirstRecordingLanguages } = window.recordingLanguageHelpers;
+const { needsFirstRecordingLanguages, buildFirstRecordingLanguages, getComputerRecordingLanguage } = window.recordingLanguageHelpers;
+const {
+  convertEarlierChoices, hasLanguageChoices, resolveTranscriptionModel, setChosenLanguages, setEngineForLanguages,
+} = window.languageChoiceHelpers;
 const {
   getRecoveryPromptView,
   getRecoveryBannerView,
@@ -478,24 +483,29 @@ function runCleanup() {
   }
 }
 
-// Fills in "Your languages" once, for people who used the app before that setting existed. The recordings are
-// read here: when that fails nothing is saved, and the next start tries again. Record keeps its language.
+// Fills in "Your languages" once, for people who used the app before that setting existed, and turns the engine that
+// an earlier version stored into choices of languages. The recordings are read here: when that fails nothing is
+// saved, and the next start tries again. Everything is stored in one step, so until then the old settings hold.
 async function fillRecordingLanguagesOnce() {
-  if (!needsFirstRecordingLanguages(loadSettings())) return;
+  if (!needsFirstRecordingLanguages(loadSettings()) && hasLanguageChoices(loadSettings())) return;
   try {
+    await getCachedDistributionMode();
     const [recordings, systemInfo] = await Promise.all([
-      window.electronAPI.listMeetings(),
+      needsFirstRecordingLanguages(loadSettings()) ? window.electronAPI.listMeetings() : [],
       window.electronAPI.getSystemInfo(),
     ]);
     // The settings are read again, because the user may have picked languages meanwhile.
-    const recordingLanguages = buildFirstRecordingLanguages({
-      settings: loadSettings(), recordings, systemLanguages: systemInfo?.systemLanguages, pageLocale: navigator.language,
-    });
-    if (recordingLanguages) {
-      saveSettings({ recordingLanguages });
-      syncTranscriptionLanguageControls();
-      syncLanguageSettings();
+    const settings = getLanguagePreferences();
+    const computer = { systemLanguages: systemInfo?.systemLanguages, pageLocale: navigator.language };
+    const filled = buildFirstRecordingLanguages({ settings: loadSettings(), recordings, ...computer });
+    if (filled && hasLanguageChoices(settings)) {
+      saveLanguageChange(setChosenLanguages(settings, filled, getLanguageContext()));
+      return;
     }
+    const change = convertEarlierChoices({ ...settings, ...(filled ? { recordingLanguages: filled } : {}) }, {
+      ...getLanguageContext(), computerLanguage: getComputerRecordingLanguage(computer),
+    });
+    if (change || filled) saveLanguageChange(change || { recordingLanguages: filled });
   } catch (error) {
     console.warn('Could not fill in the recording languages:', error);
   }
@@ -521,6 +531,8 @@ async function init() {
     if (typeof getCachedDistributionMode === 'function') {
       void getCachedDistributionMode().then((mode) => {
         applySponsorsLinkVisibility(mode);
+        // The Microsoft Store build has other models for some languages.
+        syncTranscriptionLanguageControls();
       });
     }
     startupCudaCheckPromise = checkGPUStatus().catch((error) => {

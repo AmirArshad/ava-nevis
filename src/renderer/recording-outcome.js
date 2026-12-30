@@ -265,7 +265,7 @@ function getRecordingEndReason() {
  */
 function canSetUpChosenEngine(status) {
   if (status?.engine !== ENGINE_QWEN3_ASR) return true;
-  const modelId = normalizeQwenModelId(transcriptionEnginePreferences?.qwen3Asr?.modelId);
+  const modelId = normalizeQwenModelId(status.modelId);
   return !getQwen3AsrSettingsView().models.find((model) => model.id === modelId)?.hardBlocked;
 }
 

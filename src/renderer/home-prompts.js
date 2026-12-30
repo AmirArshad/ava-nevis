@@ -194,20 +194,26 @@ function getParakeetOperation() {
 }
 
 /**
- * At start-up: Record, History and the import window name what is missing, so they need the status of
- * Qwen3-ASR when it is chosen, and when Parakeet is not ready. This only reads.
+ * At start-up: Record, History and the import window name what is missing, so they need the status of TinyASR, and
+ * that of Qwen3-ASR when a language uses it, or when Parakeet is not ready. This only reads.
  */
 function readQwenStatusForPrompts() {
-  if (normalizeActiveEngine(transcriptionEnginePreferences.activeEngine) === ENGINE_QWEN3_ASR || parakeetEngineStatus?.status !== 'ready') {
+  const used = window.languageChoiceHelpers.listUsedModels(getLanguagePreferences(), getLanguageContext());
+  if (used.some(({ engine }) => engine === ENGINE_QWEN3_ASR) || getTranscriptionModel().engine === ENGINE_QWEN3_ASR || parakeetEngineStatus?.status !== 'ready') {
     void refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null });
   }
+  void refreshTinyAsrEngineStatus();
 }
 
-/** The one state of the engine chosen in Settings, behind the Record banner, the Start prompt and the import window. */
-function getParakeetRecordStatus() {
+/**
+ * The one state of the model that transcribes the language on Record, or `language`, behind the Record banner, the Start
+ * prompt and the import window.
+ */
+function getParakeetRecordStatus(language = undefined) {
   return describeChosenEngineStatus(
     getTranscriptionRetryContext(),
     resolveParakeetRecordStatus(parakeetEngineStatus, getParakeetOperation()),
+    language,
   );
 }
 
@@ -385,6 +391,11 @@ function setupHomeAiAddonCTA() {
   if (parakeetBannerBtn) {
     parakeetBannerBtn.addEventListener('click', () => {
       const banner = document.getElementById('parakeet-setup-banner');
+      if (banner?.dataset?.engine === ENGINE_TINYASR) {
+        const { modelId, languageLabel } = getParakeetRecordStatus();
+        void offerTinyAsrModel(modelId, { language: languageLabel });
+        return;
+      }
       if (typeof openSettingsAtTranscription === 'function') {
         openSettingsAtTranscription({ focusRepair: banner?.dataset?.focusRepair === 'true', engine: banner?.dataset?.engine });
       }

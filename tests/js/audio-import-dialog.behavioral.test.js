@@ -91,7 +91,8 @@ test('the import dialog says what is missing before an import can start', async 
     ['Parakeet could not be checked', { status: { status: 'unknown' } }, 'Couldn’t check Parakeet v3. Close this window, check Settings > Transcription, then import again.', true],
     ['no engine runs here', { status: { status: 'unsupported' } }, 'Transcription isn’t available on this device.', true],
     ['Parakeet is ready', {}, '', false],
-    ['Parakeet does not know the language', { language: 'zh' }, 'Choose Auto-detect or a language Parakeet v3 can transcribe.', true],
+    ['the language needs Qwen3-ASR', { language: 'zh', values: { qwenEngineStatus: { status: 'not-installed', models: [] } } }, 'Qwen3-ASR 0.6B isn’t set up. Close this window, set it up in Settings > Transcription to transcribe Chinese, then import again.', true],
+    ['the language needs Qwen3-ASR, which nobody asked for yet', { language: 'zh' }, 'Checking transcription setup…', true],
     ['Qwen is checked', { engine: 'qwen3-asr', status: null }, 'Checking transcription setup…', true],
     ['Qwen has no models', { engine: 'qwen3-asr', status: {} }, MISSING, true],
     ['Qwen needs repair', { engine: 'qwen3-asr', status: { models: [{ id: SMALL, needsRepair: true }] } }, repair('Qwen3-ASR 0.6B'), true],
@@ -104,10 +105,6 @@ test('the import dialog says what is missing before an import can start', async 
     part('language').fire('change');
     assert.deepEqual([part('guidance').textContent, part('submit').disabled], [text, disabled], name);
   }
-  const { part } = await open({ engine: 'qwen3-asr', status: { models } });
-  part('language').value = 'xx';
-  part('language').fire('change');
-  assert.deepEqual([part('guidance').textContent, part('submit').disabled], ['Choose Auto-detect or a language Qwen3-ASR can transcribe.', true]);
   const fallback = await open({ engine: 'qwen3-asr', status: { models: [{ id: 'qwen3-asr-0.6b', ready: true }] }, values: { transcriptionEnginePreferences: { activeEngine: 'qwen3-asr', transcriptionLanguage: 'auto' } } });
   assert.equal(fallback.part('submit').disabled, false, 'without a chosen model the smaller one counts');
 });
@@ -139,10 +136,10 @@ test('the import dialog says that Parakeet runs on the processor until NVIDIA is
   const status = { status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
   const guidance = ({ part }) => [part('guidance').textContent, part('submit').disabled];
   assert.deepEqual(guidance(await open({ status })), [line, false]);
-  const otherLanguage = await open({ status, language: 'zh' });
+  const otherLanguage = await open({ status, language: 'zh', values: { qwenEngineStatus: { status: 'ready', models: [{ id: SMALL, ready: true }] } } });
   otherLanguage.part('language').value = 'zh';
   otherLanguage.part('language').fire('change');
-  assert.deepEqual(guidance(otherLanguage), ['Choose Auto-detect or a language Parakeet v3 can transcribe.', true]);
+  assert.deepEqual(guidance(otherLanguage), ['', false], 'another model takes this language');
   assert.deepEqual(guidance(await open({ status: { ...status, nvidiaNeedsRepair: undefined } })), ['', false]);
   assert.deepEqual(guidance(await open({ status, values: { transcriptionEnginePreferences: { activeEngine: 'parakeet', transcriptionLanguage: 'auto', parakeet: { device: 'cpu' } } } })), ['', false]);
   assert.deepEqual(guidance(await open({ engine: 'qwen3-asr', status: { models: [{ id: SMALL, ready: true }] }, values: { parakeetEngineStatus: status } })), ['', false]);

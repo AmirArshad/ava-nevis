@@ -1,11 +1,11 @@
 (function initSettingsPreferencesHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(() => require('./formatters'));
+    module.exports = factory(() => require('./formatters'), () => require('./language-model-helpers'));
     return;
   }
 
-  root.settingsPreferencesHelpers = factory(() => root.formatters);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSettingsPreferencesHelpers(getFormatters) {
+  root.settingsPreferencesHelpers = factory(() => root.formatters, () => root.languageModelHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildSettingsPreferencesHelpers(getFormatters, getLanguageModels) {
   'use strict';
 
   const ONBOARDING_VERSION = 1;
@@ -44,6 +44,8 @@
   const SENSITIVE_OR_PATH_KEY_RE = /(?:token|secret|password|passwd|credential|auth|apikey|api_key|path|dir|directory|folder|filepath|file_path|filename|file_name|home|appdata|userdata)/i;
 
   const LANGUAGE_CODE_RE = /^[a-z]{2,3}$/;
+  // A recording can also be in a language with its script, such as `sr-Latn`.
+  const RECORDING_LANGUAGE_RE = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?$/;
 
   function normalizeCaptureModePreference(value) {
     const normalized = String(value == null ? '' : value).trim().toLowerCase();
@@ -88,8 +90,8 @@
   // "Your languages". A missing list was never filled in; an empty one was emptied by the user.
   function normalizeRecordingLanguagesPreference(value) {
     if (!Array.isArray(value)) return undefined;
-    const codes = value.map((code) => (typeof code === 'string' ? code.trim().toLowerCase() : ''));
-    return [...new Set(codes)].filter((code) => LANGUAGE_CODE_RE.test(code));
+    const codes = value.map((code) => (typeof code === 'string' ? getLanguageModels().normalizeLanguageCode(code) : ''));
+    return [...new Set(codes)].filter((code) => RECORDING_LANGUAGE_RE.test(code));
   }
 
   function normalizeBooleanPreference(value, fallback) {

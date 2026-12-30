@@ -610,6 +610,7 @@ async function retryActivityTranscription(meetingId) {
     reportUnavailableTranscription(retry.reason, meeting.title);
     return;
   }
+  if (offersRetryModel(retry)) return;
   addLog(`Transcribing ${meeting?.title || id}${first ? '' : ' again'}${describeRetryRun(retry)}`);
   try {
     // This answers when the transcription ends. The queue state drives the row until then,

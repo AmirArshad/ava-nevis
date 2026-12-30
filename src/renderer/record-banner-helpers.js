@@ -173,6 +173,7 @@
       name: label.startsWith('Parakeet') ? 'Parakeet v3' : label.split(' ')[0],
       engine: (engineStatus && engineStatus.engine) || 'parakeet',
       readyLabel: (engineStatus && engineStatus.readyEngineLabel) || '',
+      language: (engineStatus && engineStatus.languageLabel) || '',
     };
   }
 
@@ -181,8 +182,9 @@
    * `saysNextStop`: the banner says that a recording can be made now and transcribed later.
    */
   function buildParakeetSetupBanner(parakeetStatus) {
-    const { label, name, engine, readyLabel } = getEngineNames(parakeetStatus);
+    const { label, name, engine, readyLabel, language } = getEngineNames(parakeetStatus);
     const status = String((parakeetStatus && parakeetStatus.status) || '').trim();
+    const isTinyAsr = engine === 'tinyasr';
     // The banner has no Details. Its button opens the card of the engine, which has them.
     const reason = parakeetStatus?.message ? getTranscriptionErrorHelpers().describeEngineError(parakeetStatus, { engine, action: '' }) : null;
     const statusMessage = reason?.known ? reason.message : '';
@@ -206,7 +208,9 @@
         focusRepair: true,
         saysNextStop: true,
         title: `${label} needs repair`,
-        message: `Repair ${label} in Settings > Transcription. You can still record audio now.`,
+        message: isTinyAsr
+          ? `Repair it to transcribe ${language}. You can still record audio now.`
+          : `Repair ${label} in Settings > Transcription. You can still record audio now.`,
         buttonLabel: `Repair ${name}`,
       };
     }
@@ -225,6 +229,25 @@
         isError: true,
         title: `${label} setup needs attention`,
         message: statusMessage || `Check ${label} or set it up again in Settings > Transcription.`,
+        buttonLabel: 'Open Transcription settings',
+      };
+    }
+    // Its button starts the download here, after a question. The others open their card in Settings.
+    if (isTinyAsr) {
+      return {
+        ...base,
+        saysNextStop: true,
+        title: `${label} isn’t set up`,
+        message: `Download it to transcribe ${language}. You can still record audio now.`,
+        buttonLabel: 'Download',
+      };
+    }
+    if (!readyLabel && language) {
+      return {
+        ...base,
+        saysNextStop: true,
+        title: `${label} isn’t set up`,
+        message: `Set it up in Settings > Transcription to transcribe ${language}. You can still record audio now.`,
         buttonLabel: 'Open Transcription settings',
       };
     }
@@ -452,7 +475,7 @@
   }
 
   function buildPreRecordParakeetPrompt(parakeetStatus) {
-    const { label, name, engine, readyLabel } = getEngineNames(parakeetStatus);
+    const { label, name, engine, readyLabel, language } = getEngineNames(parakeetStatus);
     const status = String((parakeetStatus && parakeetStatus.status) || 'not-installed').trim();
     const base = { recordAudioOnlyLabel: 'Record audio only', showSetupAction: true, focusRepair: false, engine };
     if (status === 'unsupported') {
@@ -495,6 +518,15 @@
         title: `${label} setup needs attention`,
         description: `Record audio now and transcribe it later in Library after finishing ${label} setup. Nothing downloads automatically.`,
         setupLabel: 'Open Transcription settings',
+      };
+    }
+    if (engine === 'tinyasr' || (!readyLabel && language)) {
+      const isTinyAsr = engine === 'tinyasr';
+      return {
+        ...base,
+        title: `${label} isn’t set up`,
+        description: `${isTinyAsr ? 'Download it' : 'Set it up in Settings > Transcription'} to transcribe ${language}. You can also record audio now and transcribe it later in Library. Nothing downloads automatically.`,
+        setupLabel: isTinyAsr ? 'Download' : 'Open Transcription settings',
       };
     }
     if (readyLabel) {

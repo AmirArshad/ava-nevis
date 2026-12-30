@@ -89,19 +89,29 @@ function createSelect() {
   return node;
 }
 
-test('startup loads the language preference once, migrating an unsupported language to Auto-detect (H-2)', () => {
-  let saved = { schemaVersion: 1, activeEngine: 'parakeet', whisper: { language: 'zh', modelSize: 'medium' } };
+test('startup loads the language preference once, migrating a language that no engine has to Auto-detect (H-2)', () => {
+  let saved = { schemaVersion: 1, activeEngine: 'parakeet', whisper: { language: 'xx', modelSize: 'medium' } };
   const writes = [];
   const logs = [];
   const recordSelect = createSelect();
   const settingsSelect = createSelect();
   const context = {
-    window: { recordingLanguageHelpers: require('../../src/renderer/recording-language-helpers') },
+    window: {
+      recordingLanguageHelpers: require('../../src/renderer/recording-language-helpers'),
+      languageChoiceHelpers: require('../../src/renderer/language-choice-helpers'),
+      languageModelHelpers: require('../../src/renderer/language-model-helpers'),
+    },
+    ENGINE_PARAKEET: 'parakeet',
+    ENGINE_QWEN3_ASR: 'qwen3-asr',
+    ENGINE_TINYASR: 'tinyasr',
+    cachedDistributionMode: null,
+    qwenEngineStatus: null,
+    getChoiceContext: retryHelpers.getChoiceContext,
+    resolveTranscriptionModel: require('../../src/renderer/language-choice-helpers').resolveTranscriptionModel,
     loadSettings: () => saved,
     saveTranscriptionEnginePreferences: (next) => { writes.push(next); saved = { ...saved, ...next }; },
     normalizeTranscriptionEnginePreferences: engineHelpers.normalizeTranscriptionEnginePreferences,
     updateTranscriptionEnginePreferences: engineHelpers.updateTranscriptionEnginePreferences,
-    buildTranscriptionLanguageOptions: engineHelpers.buildTranscriptionLanguageOptions,
     isSupportedTranscriptionLanguage: engineHelpers.isSupportedTranscriptionLanguage,
     getTranscriptionLanguageLabel: engineHelpers.getTranscriptionLanguageLabel,
     transcriptionEnginePreferences: null,
@@ -116,6 +126,10 @@ test('startup loads the language preference once, migrating an unsupported langu
   vm.createContext(context);
   vm.runInContext([
     extractBalancedSource(appSource, 'function fillLanguageGroups('),
+    extractBalancedSource(appSource, 'function getLanguagePreferences() {'),
+    extractBalancedSource(appSource, 'function getLanguageContext() {'),
+    extractBalancedSource(appSource, 'function getTranscriptionModel('),
+    extractBalancedSource(appSource, 'function describeLanguageModel('),
     extractBalancedSource(appSource, 'function populateTranscriptionLanguageSelect('),
     extractBalancedSource(appSource, 'function syncTranscriptionLanguageControls() {'),
     extractBalancedSource(appSource, 'function persistTranscriptionEnginePreferences('),
@@ -125,13 +139,13 @@ test('startup loads the language preference once, migrating an unsupported langu
   context.loadTranscriptionPreferences();
   assert.equal(writes.length, 1);
   assert.equal(saved.transcriptionLanguage, 'auto');
-  assert.deepEqual(saved.whisper, { language: 'zh', modelSize: 'medium' });
+  assert.deepEqual(saved.whisper, { language: 'xx', modelSize: 'medium' });
   assert.equal(recordSelect.value, 'auto');
   assert.equal(settingsSelect.value, 'auto');
-  assert.equal(recordSelect.options.length, 26);
-  assert.equal(settingsSelect.options.length, 26);
+  assert.equal(recordSelect.options.length, 72);
+  assert.equal(settingsSelect.options.length, 72);
   assert.equal(logs.length, 1);
-  assert.match(logs[0].message, /^Parakeet v3 can’t transcribe Chinese\. Recording language was set to Auto-detect\.$/);
+  assert.match(logs[0].message, /^AvaNevis can’t transcribe XX\. Recording language was set to Auto-detect\.$/);
 
   // Restart: nothing to migrate, nothing written, no notice.
   context.loadTranscriptionPreferences();
@@ -219,7 +233,7 @@ test('renderTranscriptionEngineSettings shows engine status, adapter and storage
   }
 });
 
-test('History Retry is hidden with a plain reason when Parakeet v3 cannot transcribe the saved language (H-2)', () => {
+test('Library offers Retry for every language that a model has, and hides it for one that none has (H-2)', () => {
   const context = {
     isMeetingTranscriptionRetryable,
     getMeetingRetry: (meeting) => retryHelpers.resolveTranscriptionRetryAvailability(meeting),
@@ -231,8 +245,9 @@ test('History Retry is hidden with a plain reason when Parakeet v3 cannot transc
   vm.runInContext(extractBalancedSource(appSource, 'function applyHistoryRetryButtonState('), context);
   const cases = [
     [{ transcriptionStatus: 'failed', language: 'en' }, 'inline-flex'],
-    [{ transcriptionStatus: 'failed', language: 'zh' }, 'none'],
-    [{ transcriptionStatus: 'pending', transcriptionRequest: { engine: 'whisper', language: 'ko' } }, 'none'],
+    [{ transcriptionStatus: 'failed', language: 'zh' }, 'inline-flex'],
+    [{ transcriptionStatus: 'failed', language: 'xx' }, 'none'],
+    [{ transcriptionStatus: 'pending', transcriptionRequest: { engine: 'whisper', language: 'xx' } }, 'none'],
     [{ transcriptionStatus: 'pending', transcriptionRequest: { engine: 'parakeet', language: 'auto' } }, 'inline-flex'],
     [{ transcriptionStatus: 'completed', language: 'zh' }, 'none'],
   ];

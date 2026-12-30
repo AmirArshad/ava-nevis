@@ -149,7 +149,7 @@ test('Prepare summary follows the recording and cleans up on cancellation', asyn
   const pending = context.prepareRecordingSummary({ textLanguage: 'es' }, policy);
   const select = elements['summary-transcript-language'];
   assert.equal(select.value, 'recording');
-  assert.deepEqual(Array.from(select.children.flatMap(o => o.value || o.children.map(c => c.value))), ['recording', ...LANGUAGE_ORDER]);
+  assert.deepEqual(Array.from(select.children.flatMap(o => o.value || o.children.map(c => c.value))), ['recording', ...LANGUAGE_ORDER.filter((code) => policy.languages.includes(code))]);
   assert.equal(elements['summary-language-confirm'].disabled, false);
   assert.equal(elements['summary-language-message'].textContent, 'Written in Spanish.');
   elements['summary-language-modal'].dispatch('keydown', { key: 'Escape' });
@@ -934,4 +934,32 @@ test('Prepare summary reuses saved template on regeneration unless recording tag
   assert.equal(elements['summary-format-preview'].textContent, context.getTagMeta('appointment').formatPreview);
   await elements['summary-language-form'].dispatch('submit');
   assert.deepEqual({ ...await pending }, { summaryLanguage: 'en', summaryLanguageSource: 'recording', modelId: null, template: 'appointment' });
+});
+
+test('the list of summary languages is the one of the policy, and shorter than what can be transcribed', () => {
+  const { SUMMARY_LANGUAGES } = require('../../src/renderer/summary-language-helpers');
+  const { SUMMARY_LANGUAGE_NAMES } = require('../../src/summary-language-policy');
+  assert.deepEqual([...SUMMARY_LANGUAGES].sort(), Object.keys(SUMMARY_LANGUAGE_NAMES).sort());
+});
+
+test('a language has the same name in the summary texts as in the lists of the app', () => {
+  const { resolveLanguageDisplayName } = require('../../src/renderer/summary-language-helpers');
+  const { getLanguageName, listOfferedLanguages } = require('../../src/renderer/language-model-helpers');
+  for (const code of listOfferedLanguages()) assert.equal(resolveLanguageDisplayName(code), getLanguageName(code), code);
+});
+
+test('a recording in a language that no summary can be written in says which language the summary gets', () => {
+  const { getSummaryChoiceMessages, getUnofferedRecordingLanguage, resolveSummaryChoice } = require('../../src/renderer/summary-language-helpers');
+  const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
+  const all = getSummaryLanguagePolicy('gemma-4-12b', 'win32', 'x64');
+  for (const [language, name] of [['bn', 'Bengali'], ['sr-Latn', 'Serbian (Latin)'], ['ckb', 'Central Kurdish']]) {
+    const meeting = { language };
+    assert.deepEqual(resolveSummaryChoice(meeting, 'recording', all), { language: 'en', source: 'recording', recordingLanguage: null });
+    const [message] = getSummaryChoiceMessages(meeting, 'recording', all);
+    assert.equal(message.text, `AvaNevis can’t write summaries in ${name}. This one will be written in English.`);
+    assert.equal(getSummaryChoiceMessages(meeting, 'fa', all)[0].key, 'differentLanguageUnknownRecording');
+  }
+  for (const meeting of [{ language: 'fa' }, { language: 'auto' }, { language: 'unknown' }, {}, { language: 'bn', textLanguage: 'hi' }]) {
+    assert.equal(getUnofferedRecordingLanguage(meeting, all.languages), null, JSON.stringify(meeting));
+  }
 });

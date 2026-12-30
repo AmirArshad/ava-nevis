@@ -110,16 +110,17 @@ test('a click asks only for the statuses that decide', () => {
   assert.deepEqual(ask('parakeet', 'checking', 'checking'), [false, ['parakeet']]);
 });
 
-test('a language that the ready engine cannot transcribe gives its reason and never becomes Auto-detect', () => {
+test('a language that the ready engine does not have goes to the model that has it, and never becomes Auto-detect', () => {
   const both = (chosen, parakeet, qwen) => ({ ...settings(chosen), ...CONTEXTS.parakeet[parakeet], ...CONTEXTS['qwen3-asr'][qwen] });
   for (const [meeting, context, expected] of [
-    // Persian: only Qwen3-ASR. Bulgarian: only Parakeet v3.
+    // Nothing is saved, so the language says which model it is.
     [recording(null, { language: 'fa' }), both('qwen3-asr', 'setup', 'ready'), 'qwen3-asr'],
-    [recording(null, { language: 'fa' }), both('parakeet', 'ready', 'ready'), /^Parakeet v3 only transcribes 25 European languages, not Persian\./],
-    [recording(null, { language: 'bg' }), both('qwen3-asr', 'setup', 'ready'), /^Qwen3-ASR doesn’t transcribe Bulgarian\./],
+    [recording(null, { language: 'fa' }), both('parakeet', 'ready', 'ready'), 'tinyasr'],
+    [recording(null, { language: 'bg' }), both('qwen3-asr', 'setup', 'ready'), 'tinyasr'],
+    [recording(null, { language: 'xx' }), both('parakeet', 'ready', 'ready'), /^Parakeet v3 only transcribes 25 European languages, not XX\./],
     [recording(null, { language: 'bg' }), both('qwen3-asr', 'ready', 'ready'), 'parakeet'],
     [recording({ engine: 'whisper', language: 'zh' }), both('qwen3-asr', 'ready', 'ready'), 'qwen3-asr'],
-    [recording({ engine: 'whisper', language: 'zh' }), both('parakeet', 'ready', 'ready'), /^Parakeet v3 only transcribes 25 European languages, not Chinese\./],
+    [recording({ engine: 'whisper', language: 'zh' }), both('parakeet', 'ready', 'ready'), 'qwen3-asr'],
     [recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }), both('parakeet', 'ready', 'ready'), 'qwen3-asr'],
     // The saved engine could take these, so they keep their Retry (see the next test).
     [recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'fa' }), both('parakeet', 'ready', 'setup'), 'qwen3-asr'],
@@ -131,7 +132,8 @@ test('a language that the ready engine cannot transcribe gives its reason and ne
     assert.equal(retry.available, typeof expected === 'string', label);
     if (typeof expected === 'string') {
       assert.equal(retry.engine, expected, label);
-      assert.equal('language' in (retry.selection || {}), false, label);
+      // Main has the language of the recording. TinyASR is always told it.
+      assert.equal(retry.selection?.language, expected === 'tinyasr' ? meeting.language : undefined, label);
     } else {
       assert.match(retry.reason, expected, label);
       assert.equal(isUnsupportedLanguageCode(retry.code), true, label);
@@ -304,50 +306,17 @@ test('a finished recording is transcribed again with the engine of its transcrip
   assert.equal(describeRetryEngine(resolveTranscriptionRetryAvailability(old, { ...both, ...CONTEXTS.parakeet.repair })), 'Uses Qwen3-ASR 0.6B in English.');
 });
 
-test('a refused language names the other engine when that one can transcribe it', () => {
-  const store = { qwenStatus: { status: 'unsupported', supported: false, models: [] } };
-  const parakeetStates = {
-    setup: ' Set up Parakeet v3 in Settings > Transcription to transcribe this recording.',
-    'setting-up': ' Parakeet v3 is still setting up. You can transcribe this recording once it finishes.',
-    repair: ' Repair Parakeet v3 in Settings > Transcription to transcribe this recording.',
-    'device-unavailable': '',
-  };
-  for (const [state, text] of Object.entries(parakeetStates)) {
-    const retry = resolveTranscriptionRetryAvailability(recording(null, { language: 'bg', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }), {
-      ...settings('qwen3-asr'), ...CONTEXTS['qwen3-asr'].ready, ...CONTEXTS.parakeet[state],
-    });
-    assert.equal(retry.available, false, state);
-    assert.equal(retry.reason, `Qwen3-ASR doesn’t transcribe Bulgarian.${text}`, state);
-  }
-  for (const [language, qwen, text, needsCheck] of [
-    ['fa', CONTEXTS['qwen3-asr'].setup, ' Set up Qwen3-ASR in Settings > Transcription to transcribe this recording.', false],
-    ['fa', CONTEXTS['qwen3-asr'].repair, ' Repair Qwen3-ASR in Settings > Transcription to transcribe this recording.', false],
-    ['fa', CONTEXTS['qwen3-asr'].ready, ' Switch to Qwen3-ASR in Settings > Transcription to transcribe this recording.', false],
-    ['fa', { qwenStatus: { ...CONTEXTS['qwen3-asr'].setup.qwenStatus, models: [{ id: LARGE, status: 'ready', ready: true }] } }, ' Switch to Qwen3-ASR in Settings > Transcription to transcribe this recording.', false],
-    // Not every build has Qwen3-ASR, so nothing is said before its status is known.
-    ['fa', CONTEXTS['qwen3-asr'].checking, '', true],
-    ['fa', store, '', false],
-    ['xx', CONTEXTS['qwen3-asr'].ready, '', false],
-  ]) {
-    const retry = resolveTranscriptionRetryAvailability(recording(null, { language }), { ...settings('parakeet'), ...CONTEXTS.parakeet.ready, ...qwen });
-    const label = JSON.stringify([language, qwen]);
-    assert.equal(retry.reason.replace(/^Parakeet v3 only transcribes 25 European languages, not [^.]+\./, ''), text, label);
-    assert.deepEqual([retry.available, retry.needsCheck, retry.uncheckedEngines], [false, needsCheck, needsCheck ? ['qwen3-asr'] : []], label);
-  }
-});
-
 test('a build without Qwen3-ASR, and a call without any status, keep the rule from before', () => {
   const store = { qwenStatus: { status: 'unsupported', supported: false, models: [] } };
   for (const context of [{}, { ...settings('qwen3-asr'), ...store, ...CONTEXTS.parakeet.setup }, { ...settings('parakeet'), ...store }]) {
     for (const [meeting, available] of [
       [recording(null), true],
-      [recording(null, { language: 'zh' }), false],
+      [recording(null, { language: 'xx' }), false],
       [recording({ engine: 'whisper', language: 'fr' }), true],
       [recording({ engine: 'parakeet', language: 'auto' }, { language: 'ko' }), true],
     ]) {
       const retry = resolveTranscriptionRetryAvailability(meeting, context);
-      // Without a status it is not known whether this build has the engine that can transcribe a refused language.
-      const needsCheck = !available && !context.qwenStatus;
+      const needsCheck = !available && retry.uncheckedEngines.length > 0;
       assert.deepEqual([retry.available, retry.engine, retry.selection, retry.needsCheck], [available, 'parakeet', null, needsCheck], JSON.stringify([meeting, context]));
       assert.doesNotMatch(retry.reason, /Qwen3-ASR/);
     }
@@ -383,18 +352,84 @@ test('a waiting recording counts as transcribable while the resume at start-up o
     ...settings(chosen), ...CONTEXTS.parakeet[parakeet], ...CONTEXTS['qwen3-asr'][qwen],
   }));
   const pending = (language) => recording(null, { transcriptionStatus: 'pending', language });
-  assert.equal(check(pending('zh'), 'parakeet', 'ready', 'setup'), false);
+  assert.equal(check(pending('xx'), 'parakeet', 'ready', 'setup'), false);
+  assert.equal(check(pending('zh'), 'parakeet', 'ready', 'setup'), true);
   assert.equal(check(pending('zh'), 'qwen3-asr', 'setup', 'ready'), true);
   assert.equal(check(pending('bg'), 'qwen3-asr', 'setup', 'ready'), true);
-  assert.equal(check(recording(null, { language: 'bg' }), 'qwen3-asr', 'setup', 'ready'), false);
+  assert.equal(check(recording(null, { language: 'xx' }), 'qwen3-asr', 'setup', 'ready'), false);
 });
 
-test('a recording made for TinyASR is transcribed again with it, whatever Settings chooses', () => {
+test('a recording made for TinyASR is transcribed again with it, whatever the engine cards choose', () => {
   const meeting = { id: 'm1', transcriptionStatus: 'failed', language: 'el', transcriptionRequest: { engine: 'tinyasr', modelId: 'tinyasr-el', language: 'el' } };
-  const context = { ...CONTEXTS.parakeet.ready, ...CONTEXTS['qwen3-asr'].ready, preferences: { activeEngine: 'parakeet' } };
+  const context = {
+    ...CONTEXTS.parakeet.ready, ...CONTEXTS['qwen3-asr'].ready, preferences: { activeEngine: 'parakeet' },
+    tinyAsrStatus: { status: 'ready', supported: true, models: [{ id: 'tinyasr-el', ready: true }] },
+  };
   const retry = resolveTranscriptionRetryAvailability(meeting, context);
   assert.deepEqual([retry.available, retry.engine, retry.selection, retry.needsCheck, describeRetryUse(retry)], [true, 'tinyasr', null, false, 'Uses TinyASR.']);
   const waiting = { ...meeting, transcriptionStatus: 'pending' };
   assert.equal(waitsForTranscribe(waiting, { ...CONTEXTS.parakeet.setup, ...CONTEXTS['qwen3-asr'].ready }), false);
   assert.equal(canStillBeTranscribed(waiting, null), true);
+});
+
+// --- Choices of languages ---
+
+const TINY = (states = {}) => ({
+  tinyAsrStatus: {
+    status: Object.values(states).includes('ready') ? 'ready' : 'not-installed', supported: true,
+    models: ['tinyasr-fa', 'tinyasr-pl-cs-sk', 'tinyasr-el'].map((id) => ({ id, ready: states[id] === 'ready', needsRepair: states[id] === 'repair' })),
+  },
+});
+const chosen = (recordingLanguages, languageModels = {}, more = {}) => ({
+  ...CONTEXTS.parakeet.ready, ...CONTEXTS['qwen3-asr'].ready, ...TINY(),
+  preferences: { activeEngine: 'parakeet', recordingLanguages, usualLanguage: recordingLanguages[0], languageModels, qwen3Asr: { modelId: SMALL }, ...more },
+});
+
+test('without a saved engine a Retry takes the model of the recording’s language, and no other one that is ready', () => {
+  const ask = (meeting, context) => {
+    const { available, engine, modelId, state, selection } = resolveTranscriptionRetryAvailability(meeting, context);
+    return [available, engine, modelId, state, selection];
+  };
+  assert.deepEqual(ask(recording(null, { language: 'fa' }), chosen(['fa'])),
+    [true, 'tinyasr', 'tinyasr-fa', 'setup', { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' }]);
+  assert.deepEqual(ask(recording(null, { language: 'cs' }), chosen(['cs'])).slice(1, 4), ['tinyasr', 'tinyasr-pl-cs-sk', 'setup'], 'Parakeet is ready and has it, and is not used in silence');
+  assert.deepEqual(ask(recording(null, { language: 'cs' }), chosen(['cs'], { cs: 'parakeet-tdt-0.6b-v3' })).slice(1, 2), ['parakeet']);
+  assert.deepEqual(ask(recording(null, { language: 'fa' }), chosen(['fa'], { fa: SMALL })).slice(1, 4), ['qwen3-asr', SMALL, 'ready']);
+  // Nothing is known about the language, so it is the start choice.
+  assert.deepEqual(ask(recording(null, { language: 'auto' }), chosen(['fa', 'en']))[4], { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' });
+  assert.deepEqual(ask(recording(null, { language: 'auto' }), chosen(['zh', 'en']))[4], { engine: 'qwen3-asr', modelId: SMALL, language: 'zh' });
+  assert.deepEqual(ask(recording(null, { language: 'auto' }), chosen(['en', 'de']))[4], { engine: 'parakeet' });
+  const store = resolveTranscriptionRetryAvailability(recording(null, { language: 'fil' }), { ...chosen(['en']), isStoreBuild: true });
+  assert.deepEqual([store.available, store.reason], [false, 'This version of AvaNevis can’t transcribe Filipino.']);
+});
+
+test('a missing TinyASR model is named with what it needs', () => {
+  const say = (state) => describeRetryUse(resolveTranscriptionRetryAvailability(recording(null, { language: 'fa' }), { ...chosen(['fa']), ...TINY({ 'tinyasr-fa': state }) }));
+  assert.equal(say('setup'), 'Download TinyASR Persian to transcribe this recording.');
+  assert.equal(say('repair'), 'Repair TinyASR Persian to transcribe this recording.');
+  assert.equal(say('ready'), 'Uses TinyASR in Persian.');
+  const waiting = resolveTranscriptionRetryAvailability(recording(null, { language: 'fa' }), { ...chosen(['fa']), tinyAsrOperations: new Map([['tinyasr-fa', 'install']]) });
+  assert.deepEqual([waiting.state, describeRetryUse(waiting)], ['setting-up', 'TinyASR Persian is still being set up.']);
+});
+
+test('a saved engine stays for a language that nobody chose, and for one without a start with Auto-detect', () => {
+  const qwen = (language) => recording({ engine: 'qwen3-asr', modelId: SMALL, language });
+  const engineOf = (meeting, context) => { const { engine, selection } = resolveTranscriptionRetryAvailability(meeting, context); return [engine, selection]; };
+  const ready = TINY({ 'tinyasr-fa': 'ready' });
+  assert.deepEqual(engineOf(qwen('fa'), { ...chosen(['en']), ...ready }), ['qwen3-asr', null]);
+  assert.deepEqual(engineOf(qwen('auto'), { ...chosen(['fa']), ...ready }), ['qwen3-asr', null]);
+  assert.deepEqual(engineOf(qwen('fa'), chosen(['fa'])), ['qwen3-asr', null], 'the chosen model is not there');
+  assert.equal(engineOf(qwen('fa'), { ...chosen(['fa']), ...ready })[0], 'tinyasr', 'Settings has another model for Persian, and it is ready');
+  const tiny = recording({ engine: 'tinyasr', modelId: 'tinyasr-el', language: 'el' });
+  assert.deepEqual(engineOf(tiny, { ...chosen(['en']), ...TINY({ 'tinyasr-el': 'ready' }) }), ['tinyasr', null]);
+});
+
+test('a waiting recording waits for the user when Parakeet has no such language, or when only another engine is installed', () => {
+  const waiting = (language, request = null) => recording(request, { transcriptionStatus: 'pending', language });
+  assert.equal(waitsForTranscribe(waiting('fa'), chosen(['fa'])), true);
+  assert.equal(waitsForTranscribe(waiting('xx'), chosen(['fa'])), false, 'main refuses a code that nothing has');
+  const onlyTiny = { ...CONTEXTS.parakeet.setup, ...CONTEXTS['qwen3-asr'].setup, ...TINY({ 'tinyasr-fa': 'ready' }) };
+  assert.equal(waitsForTranscribe(waiting('fr'), onlyTiny), true);
+  assert.equal(waitsForTranscribe(waiting('fr'), { ...onlyTiny, ...TINY() }), false);
+  assert.equal(waitsForTranscribe(waiting('fr', { engine: 'parakeet', language: 'fr' }), onlyTiny), false);
 });

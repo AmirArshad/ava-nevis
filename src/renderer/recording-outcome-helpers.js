@@ -214,8 +214,11 @@
     return `After you stop, the recording is saved without a transcript. ${describeMissingEngine(status, label, canSetUp)}`;
   }
 
-  function describeMissingEngine({ status, readyEngineLabel }, label, canSetUp) {
+  function describeMissingEngine({ status, engine, readyEngineLabel, languageLabel }, label, canSetUp) {
     if (SETTING_UP_STATES.has(status)) return `${label} is still being set up.`;
+    if (engine === 'tinyasr' && ['not-installed', 'repair-required'].includes(status)) {
+      return `${status === 'not-installed' ? 'Download' : 'Repair'} ${label} to transcribe ${languageLabel}.`;
+    }
     if (status === 'repair-required' || status === 'corrupt') return `Repair ${label} in Settings to transcribe it.`;
     if (status === 'device-unavailable' || status === 'error') return `Check ${label} in Settings to transcribe it.`;
     if (!canSetUp || status === 'unsupported') return `${readyEngineLabel ? `Switch to ${readyEngineLabel}` : 'Choose another transcription engine'} in Settings to transcribe it.`;

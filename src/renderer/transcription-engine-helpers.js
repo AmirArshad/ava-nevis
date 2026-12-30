@@ -9,6 +9,11 @@
   function buildTranscriptionEngineHelpers() {
     'use strict';
 
+    const languageModels = root.languageModelHelpers || require('./language-model-helpers');
+    const {
+      ENGINE_PARAKEET, ENGINE_QWEN3_ASR, ENGINE_TINYASR, LANGUAGE_ORDER, PARAKEET_SUPPORTED_LANGUAGES, QWEN3_ASR_DEFAULT_MODEL_ID,
+      QWEN3_ASR_MODELS, QWEN3_ASR_SUPPORTED_LANGUAGES, getLanguageName, sortLanguages,
+    } = languageModels;
     // Read when used: in Node it is a module, on the page a script that may load later.
     const downloadFactsHelpers = () => root.downloadFactsHelpers || require('./download-facts-helpers');
     const formatters = () => root.formatters || require('./formatters');
@@ -20,96 +25,14 @@
       // The state has its own sentence, so a text that nobody knows only gives its details.
       return { message: view.known ? view.message : '', details: view.details };
     };
-    const ENGINE_PARAKEET = 'parakeet';
-    const ENGINE_QWEN3_ASR = 'qwen3-asr';
-    // Main knows its languages and its models (src/main/tinyasr-catalog.js). No setting of the page chooses it.
-    const ENGINE_TINYASR = 'tinyasr';
     const ENGINE_NAMES = Object.freeze(['whisper', ENGINE_PARAKEET, ENGINE_QWEN3_ASR, ENGINE_TINYASR]);
     // Parakeet v3 is the default engine; Qwen3-ASR is selectable after setup.
     // Saved Whisper preferences stay readable but no longer select an engine.
     const ACTIVE_ENGINE = ENGINE_PARAKEET;
-    const QWEN3_ASR_MODELS = Object.freeze(['qwen3-asr-0.6b', 'qwen3-asr-1.7b']);
-    const QWEN3_ASR_DEFAULT_MODEL_ID = 'qwen3-asr-0.6b';
     const QWEN3_ASR_MAX_CONTEXT_CHARS = 1000;
-    // Decision T2 (H-2): Parakeet v3's 25 languages plus Auto-detect. This list
-    // must match PARAKEET_SUPPORTED_LANGUAGES in
-    // src/main/transcription-engine-catalog.js (tests/js pins them together).
     const AUTO_DETECT_LANGUAGE = 'auto';
     // Main refuses with this sentence too: a request for the graphics card never moves to the processor.
     const NVIDIA_NOT_READY_MESSAGE = 'Parakeet v3 is not ready on the NVIDIA graphics card. Check it in Settings > Transcription, or choose CPU (int8) there.';
-    const PARAKEET_LANGUAGE_NAMES = Object.freeze({
-      bg: 'Bulgarian',
-      hr: 'Croatian',
-      cs: 'Czech',
-      da: 'Danish',
-      nl: 'Dutch',
-      en: 'English',
-      et: 'Estonian',
-      fi: 'Finnish',
-      fr: 'French',
-      de: 'German',
-      el: 'Greek',
-      hu: 'Hungarian',
-      it: 'Italian',
-      lv: 'Latvian',
-      lt: 'Lithuanian',
-      mt: 'Maltese',
-      pl: 'Polish',
-      pt: 'Portuguese',
-      ro: 'Romanian',
-      sk: 'Slovak',
-      sl: 'Slovenian',
-      es: 'Spanish',
-      sv: 'Swedish',
-      ru: 'Russian',
-      uk: 'Ukrainian',
-    });
-    const PARAKEET_SUPPORTED_LANGUAGES = Object.freeze(Object.keys(PARAKEET_LANGUAGE_NAMES));
-    // 30 base ISO language codes supported by Qwen3-ASR (30 languages + 22
-    // Chinese dialects, including Persian/Farsi `fa`). Must match
-    // QWEN3_ASR_SUPPORTED_LANGUAGES in src/main/qwen3-asr-catalog.js.
-    const QWEN3_ASR_LANGUAGE_NAMES = Object.freeze({
-      ar: 'Arabic',
-      cs: 'Czech',
-      da: 'Danish',
-      de: 'German',
-      el: 'Greek',
-      en: 'English',
-      es: 'Spanish',
-      fa: 'Persian',
-      fi: 'Finnish',
-      fil: 'Filipino',
-      fr: 'French',
-      hi: 'Hindi',
-      hu: 'Hungarian',
-      id: 'Indonesian',
-      it: 'Italian',
-      ja: 'Japanese',
-      ko: 'Korean',
-      mk: 'Macedonian',
-      ms: 'Malay',
-      nl: 'Dutch',
-      pl: 'Polish',
-      pt: 'Portuguese',
-      ro: 'Romanian',
-      ru: 'Russian',
-      sv: 'Swedish',
-      th: 'Thai',
-      tr: 'Turkish',
-      vi: 'Vietnamese',
-      yue: 'Cantonese',
-      zh: 'Chinese',
-    });
-    const QWEN3_ASR_SUPPORTED_LANGUAGES = Object.freeze(Object.keys(QWEN3_ASR_LANGUAGE_NAMES));
-    // The one order of every language list in the app. English comes first, then the other languages of
-    // Parakeet v3, the best first: by the word error rate for the FLEURS test set on its maker's model card
-    // (nvidia/parakeet-tdt-0.6b-v3, read 2026-12-24). The languages that Parakeet v3 does not transcribe follow
-    // by their English name, because no published figure compares them with each other.
-    const LANGUAGE_ORDER = Object.freeze([
-      'en', 'it', 'es', 'pt', 'de', 'fr', 'ru', 'uk', 'pl', 'nl', 'sk', 'cs', 'ro',
-      'hr', 'bg', 'fi', 'sv', 'hu', 'et', 'da', 'lt', 'mt', 'el', 'lv', 'sl',
-      'ar', 'yue', 'zh', 'fil', 'hi', 'id', 'ja', 'ko', 'mk', 'ms', 'fa', 'pa', 'th', 'tr', 'vi',
-    ]);
     const QWEN3_ASR_MODEL_METADATA = Object.freeze({
       'qwen3-asr-0.6b': Object.freeze({
         id: 'qwen3-asr-0.6b',
@@ -125,15 +48,6 @@
         title: '1.7B — More accurate',
         description: 'Best with a graphics card or 16 GB+ memory',
       }),
-    });
-    // Names for languages saved by older versions that Parakeet v3 cannot transcribe.
-    const RETIRED_LANGUAGE_NAMES = Object.freeze({
-      zh: 'Chinese',
-      ja: 'Japanese',
-      pa: 'Punjabi',
-      hi: 'Hindi',
-      ko: 'Korean',
-      fa: 'Persian',
     });
     const ACTIVE_SETUP_STATES = new Set([
       'checking-device',
@@ -192,7 +106,8 @@
         : '';
       if (!modelId && !contextTerms && !device) return null;
       return {
-        modelId: modelId || QWEN3_ASR_DEFAULT_MODEL_ID,
+        // Without a chosen size the installed one can count, so none is written.
+        ...(modelId ? { modelId } : {}),
         ...(contextTerms ? { contextTerms } : {}),
         ...(device ? { device } : {}),
       };
@@ -328,9 +243,7 @@
           nextEngineLanguages[previousEngine] = AUTO_DETECT_LANGUAGE;
         }
         if (requestedLanguage !== null) {
-          transcriptionLanguage = requestedLanguage && isSupportedTranscriptionLanguage(requestedLanguage, activeEngine)
-            ? requestedLanguage
-            : AUTO_DETECT_LANGUAGE;
+          transcriptionLanguage = isUsableLanguage(requestedLanguage, activeEngine) ? requestedLanguage : AUTO_DETECT_LANGUAGE;
         } else if (
           nextEngineLanguages[activeEngine]
           && isSupportedTranscriptionLanguage(nextEngineLanguages[activeEngine], activeEngine)
@@ -341,13 +254,11 @@
         }
         nextEngineLanguages[activeEngine] = transcriptionLanguage;
       } else if (requestedLanguage !== null) {
-        transcriptionLanguage = requestedLanguage && isSupportedTranscriptionLanguage(requestedLanguage, activeEngine)
-          ? requestedLanguage
-          : AUTO_DETECT_LANGUAGE;
+        transcriptionLanguage = isUsableLanguage(requestedLanguage, activeEngine) ? requestedLanguage : AUTO_DETECT_LANGUAGE;
         if (Object.keys(nextEngineLanguages).length > 0 || activeEngine === ENGINE_QWEN3_ASR) {
           nextEngineLanguages[activeEngine] = transcriptionLanguage;
         }
-      } else if (currentLanguage && isSupportedTranscriptionLanguage(currentLanguage, activeEngine)) {
+      } else if (isUsableLanguage(currentLanguage, activeEngine)) {
         transcriptionLanguage = currentLanguage;
       }
 
@@ -370,24 +281,34 @@
       };
     }
 
-    function snapshotTranscriptionSelection(preferences = {}) {
-      const activeEngine = normalizeActiveEngine(preferences.activeEngine);
+    /** The engine and the size that an earlier version, or an engine card, stored. */
+    function readActiveModel(preferences) {
+      const engine = normalizeActiveEngine(preferences.activeEngine);
       const language = normalizeTranscriptionLanguage(preferences.transcriptionLanguage);
-      if (activeEngine === ENGINE_QWEN3_ASR) {
-        const qwen = preferences.qwen3Asr && typeof preferences.qwen3Asr === 'object'
-          ? preferences.qwen3Asr
-          : {};
-        const modelId = normalizeQwenModelId(qwen.modelId);
+      return {
+        engine,
+        modelId: engine === ENGINE_QWEN3_ASR ? normalizeQwenModelId(preferences.qwen3Asr?.modelId) : '',
+        language: language && isSupportedTranscriptionLanguage(language, engine) ? language : AUTO_DETECT_LANGUAGE,
+      };
+    }
+
+    /**
+     * What is sent to main for a recording: the model with the device and the vocabulary of Settings. `model` is
+     * `{ engine, modelId, language }`, as languageChoiceHelpers.resolveTranscriptionModel gives it.
+     */
+    function snapshotTranscriptionSelection(preferences = {}, model = readActiveModel(preferences)) {
+      const { engine, modelId, language } = model;
+      if (engine === ENGINE_TINYASR) return { engine, modelId, language };
+      if (engine === ENGINE_QWEN3_ASR) {
+        const qwen = preferences.qwen3Asr && typeof preferences.qwen3Asr === 'object' ? preferences.qwen3Asr : {};
         const contextTerms = sanitizeQwenContextTermsForRequest(qwen.contextTerms);
         const device = typeof qwen.device === 'string' && qwen.device.trim()
           ? qwen.device.trim().toLowerCase()
           : '';
         return {
-          engine: ENGINE_QWEN3_ASR,
+          engine,
           modelId,
-          language: isSupportedTranscriptionLanguage(language, ENGINE_QWEN3_ASR) && language
-            ? language
-            : AUTO_DETECT_LANGUAGE,
+          language,
           ...(contextTerms ? { contextTerms } : {}),
           ...(device ? { device } : {}),
         };
@@ -398,9 +319,7 @@
         : {};
       return {
         engine: ENGINE_PARAKEET,
-        language: isSupportedTranscriptionLanguage(language, ENGINE_PARAKEET) && language
-          ? language
-          : AUTO_DETECT_LANGUAGE,
+        language,
         ...(parakeet.adapterId ? { adapterId: String(parakeet.adapterId) } : {}),
         ...(parakeet.device ? { device: String(parakeet.device) } : {}),
       };
@@ -425,17 +344,24 @@
     }
 
     function normalizeTranscriptionLanguage(value) {
-      return String(value == null ? '' : value).trim().toLowerCase();
+      return languageModels.normalizeLanguageCode(value);
     }
 
     // '' is accepted like main does: an empty stored language means Auto-detect.
     function isSupportedTranscriptionLanguage(value, engine = ENGINE_PARAKEET) {
       const language = normalizeTranscriptionLanguage(value);
+      // TinyASR cannot find out the language.
+      if (engine === ENGINE_TINYASR) return Boolean(languageModels.findTinyAsrLanguage(language));
       if (language === '' || language === AUTO_DETECT_LANGUAGE) return true;
       if (normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR) {
         return QWEN3_ASR_SUPPORTED_LANGUAGES.includes(language);
       }
       return PARAKEET_SUPPORTED_LANGUAGES.includes(language);
+    }
+
+    /** Whether a choice of language can be kept: its model does not have to be one of the active engine. */
+    function isUsableLanguage(language, engine) {
+      return Boolean(language) && (isSupportedTranscriptionLanguage(language, engine) || Boolean(getLanguageName(language)));
     }
 
     let languageDisplayNames = null;
@@ -456,34 +382,14 @@
     function getTranscriptionLanguageLabel(value) {
       const language = normalizeTranscriptionLanguage(value);
       if (!language || language === AUTO_DETECT_LANGUAGE) return 'Auto-detect';
-      return PARAKEET_LANGUAGE_NAMES[language]
-        || QWEN3_ASR_LANGUAGE_NAMES[language]
-        || RETIRED_LANGUAGE_NAMES[language]
+      return getLanguageName(language)
         || lookupDisplayLanguageName(language)
         || language.toUpperCase();
     }
 
-    // Engine-aware language picker for recording defaults, import, onboarding, and Settings.
-    function buildTranscriptionLanguageOptions(engine = ENGINE_PARAKEET) {
-      const isQwen = normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR;
-      const languages = sortLanguages(isQwen ? QWEN3_ASR_SUPPORTED_LANGUAGES : PARAKEET_SUPPORTED_LANGUAGES);
-      return [
-        { value: AUTO_DETECT_LANGUAGE, label: 'Auto-detect' },
-        ...languages.map((code) => ({
-          value: code,
-          label: getTranscriptionLanguageLabel(code),
-        })),
-      ];
-    }
-
-    /** Language codes in the order of LANGUAGE_ORDER. A code that is missing there comes last. */
-    function sortLanguages(codes) {
-      return [...LANGUAGE_ORDER.filter((code) => codes.includes(code)), ...codes.filter((code) => !LANGUAGE_ORDER.includes(code))];
-    }
-
     // Reads the saved language preference. A missing preference is derived
-    // once from the legacy Whisper language; a language the active engine cannot
-    // transcribe becomes Auto-detect. Only transcriptionLanguage is written;
+    // once from the legacy Whisper language; one that no engine has becomes
+    // Auto-detect. Only transcriptionLanguage is written;
     // the legacy Whisper fields are left as they are.
     function resolveTranscriptionLanguagePreference(savedSettings = {}, engine = null) {
       const settings = savedSettings && typeof savedSettings === 'object' ? savedSettings : {};
@@ -499,7 +405,7 @@
         source = settings.language;
       }
       const raw = normalizeTranscriptionLanguage(source);
-      const supported = Boolean(raw) && isSupportedTranscriptionLanguage(raw, activeEngine);
+      const supported = isUsableLanguage(raw, activeEngine);
       const language = supported ? raw : AUTO_DETECT_LANGUAGE;
       return {
         language,
@@ -510,6 +416,7 @@
     }
 
     function unsupportedLanguageReason(language, engine = ENGINE_PARAKEET) {
+      if (engine === ENGINE_TINYASR) return `TinyASR doesn’t transcribe ${getTranscriptionLanguageLabel(language)}.`;
       if (normalizeActiveEngine(engine) === ENGINE_QWEN3_ASR) {
         return `Qwen3-ASR doesn’t transcribe ${getTranscriptionLanguageLabel(language)}.`;
       }
@@ -1295,7 +1202,6 @@
       normalizeTranscriptionLanguage,
       isSupportedTranscriptionLanguage,
       getTranscriptionLanguageLabel,
-      buildTranscriptionLanguageOptions,
       resolveTranscriptionLanguagePreference,
       resolveTranscriptionResumeAvailability,
       unsupportedLanguageReason,

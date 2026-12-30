@@ -81,10 +81,26 @@
     }),
   });
 
+  // TinyASR is set up where it is missing, not in Settings.
+  const TINYASR_COPY = Object.freeze({
+    setup: ({ label }) => ({
+      label: 'Download',
+      title: `Download ${label} to transcribe this recording`,
+      message: `Download ${label} to transcribe this recording.`,
+      action: 'setup',
+    }),
+    'setting-up': ({ label }) => ({ ...AUDIO_ONLY_COPY['setting-up']({ label }), title: `View the download of ${label}` }),
+    repair: ({ label }) => ({
+      label: 'Repair TinyASR',
+      title: `Repair ${label} to transcribe this recording`,
+      message: `Repair ${label} to transcribe this recording.`,
+      action: 'setup',
+    }),
+  });
+
   function getAudioOnlyCopy(state, { engineLabel = 'Parakeet v3', runLabel = '', readyEngineLabel = '' } = {}) {
-    const describe = Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state)
-      ? AUDIO_ONLY_COPY[state]
-      : AUDIO_ONLY_COPY.setup;
+    const known = Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state) ? state : 'setup';
+    const describe = (engineLabel.startsWith('TinyASR') && TINYASR_COPY[known]) || AUDIO_ONLY_COPY[known];
     return describe({ label: engineLabel, name: engineLabel.startsWith('Parakeet') ? 'Parakeet v3' : engineLabel.split(' ')[0], run: runLabel || engineLabel, readyEngineLabel });
   }
 

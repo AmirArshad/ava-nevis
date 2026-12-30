@@ -3,6 +3,7 @@
 // Import runs in main; the renderer only keeps the display name and per-file draft.
 let triggerAudioImportFromUi = null;
 
+const CHECKING_SETUP = 'Checking transcription setup…';
 const IMPORT_SETUP_GUIDANCE = Object.freeze({
   downloading: ({ engineLabel }) => `${engineLabel} is still setting up. Close this window and import again once setup finishes.`,
   'repair-required': ({ engineLabel }) => `${engineLabel} needs repair. Close this window, repair it in Settings > Transcription, then import again.`,
@@ -14,30 +15,47 @@ const IMPORT_SETUP_GUIDANCE = Object.freeze({
 /** Why an import has to wait for the engine chosen in Settings. Only a model that nobody set up has no name. */
 function getImportSetupGuidance(engineStatus) {
   const status = engineStatus.status === 'corrupt' ? 'repair-required' : engineStatus.status;
+  if (engineStatus.engine === ENGINE_TINYASR && status === 'repair-required') {
+    return `${engineStatus.engineLabel} needs repair. Repair it here to transcribe ${engineStatus.languageLabel}.`;
+  }
+  if (engineStatus.engine === ENGINE_TINYASR && status === 'downloading') {
+    return `${engineStatus.engineLabel} is being set up. You can import once it has finished.`;
+  }
   if (Object.prototype.hasOwnProperty.call(IMPORT_SETUP_GUIDANCE, status)) return IMPORT_SETUP_GUIDANCE[status](engineStatus);
+  if (engineStatus.engine === ENGINE_TINYASR) {
+    return `${engineStatus.engineLabel} isn’t set up. Download it here to transcribe ${engineStatus.languageLabel}.`;
+  }
   const { getChosenNvidiaVersion, NVIDIA_NOT_READY_MESSAGE } = window.transcriptionEngineHelpers;
   if (engineStatus.engine === ENGINE_PARAKEET && getChosenNvidiaVersion(transcriptionEnginePreferences)) return NVIDIA_NOT_READY_MESSAGE;
+  if (!engineStatus.readyEngineLabel && engineStatus.languageLabel) {
+    return `${engineStatus.engineLabel} isn’t set up. Close this window, set it up in Settings > Transcription to transcribe ${engineStatus.languageLabel}, then import again.`;
+  }
   return engineStatus.readyEngineLabel
     ? `${engineStatus.engineLabel} isn’t set up. Close this window to set it up or switch to ${engineStatus.readyEngineLabel} in Settings > Transcription, then import again.`
     : 'Set up transcription in Settings > Transcription first. Close this window to set it up, then import again.';
 }
 
-/** What the dialog says about the chosen engine and language, and whether an import has to wait. */
+/**
+ * What the dialog says about the model of the chosen language, and whether an import has to wait. `download` is the
+ * button for a TinyASR model that is missing or needs a repair.
+ */
 function getImportGuidance(languageValue) {
-  const activeEngine = normalizeActiveEngine(transcriptionEnginePreferences?.activeEngine);
-  const isQwen = activeEngine === ENGINE_QWEN3_ASR;
-  if ((isQwen ? qwenEngineStatus : parakeetEngineStatus) == null) {
-    return { text: 'Checking transcription setup…', blocked: true };
+  const { engine } = getTranscriptionModel(languageValue);
+  const status = { [ENGINE_QWEN3_ASR]: qwenEngineStatus, [ENGINE_TINYASR]: tinyAsrEngineStatus }[engine];
+  if ((engine === ENGINE_PARAKEET ? parakeetEngineStatus : status) == null) {
+    return { text: CHECKING_SETUP, blocked: true };
   }
-  const engineStatus = getParakeetRecordStatus();
-  if (engineStatus.status !== 'ready') return { text: getImportSetupGuidance(engineStatus), blocked: true };
-  if (isSupportedTranscriptionLanguage(languageValue, activeEngine)) {
-    return { text: window.recordBannerHelpers.describeProcessorStandIn(engineStatus, transcriptionEnginePreferences), blocked: false };
+  const engineStatus = getParakeetRecordStatus(languageValue);
+  if (engineStatus.status !== 'ready') {
+    const actions = engine === ENGINE_TINYASR ? { 'not-installed': 'Download', 'repair-required': 'Repair' } : {};
+    const action = actions[engineStatus.status];
+    return {
+      text: getImportSetupGuidance(engineStatus),
+      blocked: true,
+      ...(action ? { download: { label: `${action} ${engineStatus.engineLabel}`, modelId: engineStatus.modelId, language: engineStatus.languageLabel } } : {}),
+    };
   }
-  return {
-    text: getLanguageSelectionHint(activeEngine),
-    blocked: true,
-  };
+  return { text: window.recordBannerHelpers.describeProcessorStandIn(engineStatus, transcriptionEnginePreferences), blocked: false };
 }
 
 function createImportTagOptions() {
@@ -262,9 +280,36 @@ function setupAudioImport() {
     if (invoker?.isConnected) invoker.focus();
   }
   function updateFields() {
-    const { text, blocked } = getImportGuidance(language.value);
+    const { text, blocked, download } = getImportGuidance(language.value);
+    const button = byId('download');
+    const hadFocus = document.activeElement === button;
+    byId('language-shown').textContent = `Language: ${getTranscriptionLanguageLabel(language.value)}`;
     byId('guidance').textContent = text;
     submit.disabled = blocked;
+    button.hidden = !download;
+    if (download) button.textContent = download.label;
+    else if (hadFocus) (blocked ? cancel : submit).focus();
+  }
+  /** Reads the status that the chosen language needs and nothing has asked for yet. */
+  async function checkLanguageModel() {
+    const { engine } = getTranscriptionModel(language.value);
+    if (engine === ENGINE_QWEN3_ASR) {
+      // After a start, nothing has asked for the state of Qwen3-ASR yet, not even while a set-up runs.
+      await refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null });
+    } else if (engine === ENGINE_TINYASR) {
+      await refreshTinyAsrEngineStatus();
+    } else {
+      await refreshTranscriptionEngineStatus();
+    }
+    if (phase === 'confirm') updateFields();
+  }
+  async function downloadModel() {
+    const { download } = getImportGuidance(language.value);
+    if (!download) return;
+    const run = offerTinyAsrModel(download.modelId, { language: download.language });
+    updateFields();
+    await run;
+    if (phase === 'confirm') updateFields();
   }
   async function chooseFile() {
     const previousDraft = phase === 'error'
@@ -318,13 +363,7 @@ function setupAudioImport() {
     updateFields();
     (tagSelect || language).focus();
     if (typeof window.electronAPI.getTranscriptionEngineStatus === 'function') {
-      // After a start, nothing has asked for the state of Qwen3-ASR yet, not even while a set-up runs.
-      if (transcriptionEnginePreferences?.activeEngine === 'qwen3-asr') {
-        await refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null });
-      } else {
-        await refreshTranscriptionEngineStatus();
-      }
-      if (phase === 'confirm') updateFields();
+      await checkLanguageModel();
     }
   }
   async function start() {
@@ -332,10 +371,7 @@ function setupAudioImport() {
     if (submit.disabled) return;
     // The language chosen here applies to this import only; Settings keeps
     // the default.
-    const selection = snapshotEngineSelection({
-      ...transcriptionEnginePreferences,
-      transcriptionLanguage: language.value,
-    });
+    const selection = snapshotTranscriptionSelection(language.value);
     phase = 'preparing';
     view.reset();
     byId('fields').hidden = true;
@@ -417,7 +453,11 @@ function setupAudioImport() {
       void chooseFile();
     });
   });
-  language.addEventListener('change', updateFields);
+  language.addEventListener('change', () => {
+    updateFields();
+    if (byId('guidance').textContent === CHECKING_SETUP) void checkLanguageModel();
+  });
+  byId('download').addEventListener('click', () => { void downloadModel(); });
   form.addEventListener('submit', (event) => { event.preventDefault(); void start(); });
   cancel.addEventListener('click', close);
   if (closeBtn) closeBtn.addEventListener('click', close);

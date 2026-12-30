@@ -96,6 +96,7 @@ test('L8: caption re-transcribe and the names of Prepare summary clear in-flight
     activeTranscriptExportContext: null,
     captionRetranscriptionIds: new Set(),
     retriesAwaitingAnswer: new Set(),
+    offersRetryModel: () => false,
     renderTranscriptExportRetranscribeState() {},
     addLog() {},
     setPlaceholder() {},

@@ -26,10 +26,11 @@ function fillLanguageGroups(select, groups, value) {
 }
 
 function fillSummaryLanguages(select, settings, policy, recordingLanguage, value) {
-  const { LANGUAGE_ORDER, getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
+  const { getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
+  const { SUMMARY_LANGUAGES } = window.summaryLanguageHelpers;
   const catalog = policy || {
-    languages: LANGUAGE_ORDER,
-    names: Object.fromEntries(LANGUAGE_ORDER.map(code => [code, label(code)])),
+    languages: SUMMARY_LANGUAGES,
+    names: Object.fromEntries(SUMMARY_LANGUAGES.map(code => [code, label(code)])),
   };
   const groups = window.recordingLanguageHelpers.buildSummaryLanguageGroups(catalog, settings.recordingLanguages, recordingLanguage);
   fillLanguageGroups(select, groups, value || 'recording');
@@ -53,11 +54,7 @@ function fillSummaryLanguages(select, settings, policy, recordingLanguage, value
 }
 
 function saveRecordingLanguages(next) {
-  const change = window.recordingLanguageHelpers.buildRecordingLanguagesChange(loadSettings(), next);
-  saveSettings(change.settings);
-  if (change.preferences) persistTranscriptionEnginePreferences(change.preferences);
-  else syncTranscriptionLanguageControls();
-  syncLanguageSettings();
+  saveLanguageChange(setChosenLanguages(getLanguagePreferences(), next, getLanguageContext()));
 }
 
 function syncLanguageSettings() {
@@ -68,21 +65,22 @@ function syncLanguageSettings() {
   if (output) fillSummaryLanguages(output, settings, null, null, settings.summaryLanguage);
   const summary = document.getElementById('settings-picked-languages');
   if (summary) {
-    const { sortLanguages, getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
-    summary.textContent = sortLanguages(settings.recordingLanguages || []).map(label).join(', ') || 'No languages picked.';
+    const { getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
+    summary.textContent = window.languageChoiceHelpers.getChosenLanguages(settings, getLanguageContext()).map(label).join(', ') || 'No languages picked.';
   }
 }
 
 function renderRecordingPicker(host, initial, onChange, wizard) {
   const { buildRecordingLanguageGroups } = window.recordingLanguageHelpers;
-  const { getTranscriptionLanguageLabel: label, sortLanguages } = window.transcriptionEngineHelpers;
+  const { getTranscriptionLanguageLabel: label } = window.transcriptionEngineHelpers;
+  const { getLanguageSearchNames, sortLanguages } = window.languageModelHelpers;
   const selected = new Set(initial);
   const search = host.querySelector('input[type="search"]');
   const list = host.querySelector('.language-list');
   const clear = host.querySelector('.language-clear');
   const count = host.querySelector('.language-count');
   const chips = host.querySelector('.language-chips');
-  const options = buildRecordingLanguageGroups(initial).flatMap(group => group.options);
+  const options = buildRecordingLanguageGroups(initial, getLanguageContext()).flatMap(group => group.options);
   const rows = options.map(({ value, label: name }) => {
     const row = document.createElement('label');
     const box = document.createElement('input');
@@ -103,8 +101,9 @@ function renderRecordingPicker(host, initial, onChange, wizard) {
       : codes.length === 1 ? `1 language picked: ${label(codes[0])}` : `${codes.length} languages picked`;
     if (wizard) {
       // Without a pick Record keeps its language, which is not always Auto-detect when the set-up runs again.
-      host.querySelector('.language-start').textContent = codes.length
-        ? `Record will start with ${codes.length === 1 ? label(codes[0]) : 'Auto-detect'}.` : '';
+      const change = setChosenLanguages(getLanguagePreferences(), codes, getLanguageContext());
+      const start = change ? change.transcriptionLanguage : getTranscriptionModel().language;
+      host.querySelector('.language-start').textContent = codes.length ? `Record will start with ${label(start)}.` : '';
     }
     chips.replaceChildren(...codes.map(code => {
       const button = document.createElement('button');
@@ -126,7 +125,7 @@ function renderRecordingPicker(host, initial, onChange, wizard) {
     const query = search.value.trim().toLowerCase();
     const matches = rows.filter((_, i) => {
       const { value, label: name } = options[i];
-      return [name, label(value), value === 'fa' ? 'Farsi' : ''].some(text => text.toLowerCase().includes(query));
+      return [name, ...getLanguageSearchNames(value)].some(text => text.toLowerCase().includes(query));
     });
     clear.hidden = !search.value;
     list.replaceChildren(...matches);
@@ -144,7 +143,8 @@ function setupLanguageSettings() {
   const toggle = document.getElementById('settings-languages-toggle');
   const host = document.getElementById('settings-language-picker');
   if (!toggle || !host) return;
-  const { PARAKEET_SUPPORTED_LANGUAGES, sortLanguages, getTranscriptionLanguageLabel } = window.transcriptionEngineHelpers;
+  const { PARAKEET_SUPPORTED_LANGUAGES, getTranscriptionLanguageLabel } = window.transcriptionEngineHelpers;
+  const { sortLanguages } = window.languageModelHelpers;
   const names = sortLanguages(PARAKEET_SUPPORTED_LANGUAGES).map(getTranscriptionLanguageLabel);
   document.getElementById('parakeet-language-names').textContent = new Intl.ListFormat('en').format(names);
   syncLanguageSettings();
@@ -153,7 +153,7 @@ function setupLanguageSettings() {
     document.getElementById('settings-languages-closed').hidden = open;
     toggle.setAttribute('aria-expanded', String(open));
     if (open) {
-      renderRecordingPicker(host, normalizeSettingsPreferences(loadSettings()).recordingLanguages || [], saveRecordingLanguages, false);
+      renderRecordingPicker(host, window.languageChoiceHelpers.getChosenLanguages(loadSettings(), getLanguageContext()), saveRecordingLanguages, false);
       host.querySelector('input').focus();
     } else toggle.focus();
   };
@@ -172,7 +172,7 @@ function beginSetupLanguages() {
   const host = document.getElementById('onboarding-language-picker');
   if (!host) return;
   const settings = normalizeSettingsPreferences(loadSettings());
-  const draft = { codes: settings.recordingLanguages || [], edited: false };
+  const draft = { codes: window.languageChoiceHelpers.getChosenLanguages(settings, getLanguageContext()), edited: false };
   setupLanguageDraft = draft;
   const draw = () => renderRecordingPicker(host, draft.codes, codes => {
     draft.codes = codes;

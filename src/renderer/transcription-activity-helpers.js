@@ -438,7 +438,7 @@
     } = getRetryHelpers();
     const retry = resolveTranscriptionRetryAvailability(meeting, retryContext);
     const isResumable = status === 'pending' && getEngineHelpers().resolveTranscriptionResumeAvailability(meeting).available;
-    const waitsForUser = isResumable && waitsForTranscribe(meeting, retryContext);
+    const waitsForUser = status === 'pending' && waitsForTranscribe(meeting, retryContext);
     if (!canStillBeTranscribed(meeting, retry) || (waitsForUser && !retry.available)) {
       // Never silently "Queued": main refuses this language on every resume.
       return savedRecordingRow(meeting, {

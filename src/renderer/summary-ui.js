@@ -478,7 +478,9 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
     }
   }
   const previousFocus = document.activeElement;
-  fillSummaryLanguages(select, settings, policy, helpers.resolveRecordingLanguage(meeting, policy.languages), choice);
+  const recordingLanguage = helpers.getUnofferedRecordingLanguage(meeting, policy.languages)
+    ? null : helpers.resolveRecordingLanguage(meeting, policy.languages);
+  fillSummaryLanguages(select, settings, policy, recordingLanguage, choice);
   let saving = false;
   let switched = '';
   const modelNote = document.getElementById('summary-model-note');

@@ -140,7 +140,7 @@ test('Start asks for the status of the chosen engine only', async () => {
   }
 });
 
-test('start-up reads the Qwen3-ASR status when a text can depend on it, and starts nothing', async () => {
+test('start-up reads the status of TinyASR, and that of Qwen3-ASR when a text can depend on it, and starts nothing', async () => {
   for (const [activeEngine, parakeet, expected] of [
     ['parakeet', READY, []], ['parakeet', NONE, ['qwen3-asr']], ['parakeet', null, ['qwen3-asr']], ['qwen3-asr', READY, ['qwen3-asr']],
   ]) {
@@ -151,6 +151,6 @@ test('start-up reads the Qwen3-ASR status when a text can depend on it, and star
     } });
     view.page.readQwenStatusForPrompts();
     await settle();
-    assert.deepEqual(calls, expected, JSON.stringify([activeEngine, parakeet]));
+    assert.deepEqual(calls, [...expected, 'tinyasr'], JSON.stringify([activeEngine, parakeet]));
   }
 });

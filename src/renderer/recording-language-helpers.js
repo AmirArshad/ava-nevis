@@ -1,16 +1,21 @@
 /**
- * The rules of "Your languages" (the setting `recordingLanguages`): which engine and which summary model
- * fit them, what Record starts with, the order of every language list, and the first fill for people who
- * used the app before the setting existed. No page access.
+ * The lists of languages on the page, what the engine cards say about "Your languages" (the setting
+ * `recordingLanguages`), the summary model for them, and the first fill for people who used the app before the setting
+ * existed. Which model takes a language is in language-model-helpers.js. No page access.
  */
 (function initRecordingLanguageHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./transcription-engine-helpers'), require('./summary-language-helpers'));
+    module.exports = factory(
+      require('./transcription-engine-helpers'), require('./summary-language-helpers'), require('./language-model-helpers'),
+      require('./language-choice-helpers'),
+    );
     return;
   }
 
-  root.recordingLanguageHelpers = factory(root.transcriptionEngineHelpers, root.summaryLanguageHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingLanguageHelpers(engineHelpers, summaryHelpers) {
+  root.recordingLanguageHelpers = factory(
+    root.transcriptionEngineHelpers, root.summaryLanguageHelpers, root.languageModelHelpers, root.languageChoiceHelpers,
+  );
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingLanguageHelpers(engineHelpers, summaryHelpers, languageModels, languageChoices) {
   'use strict';
 
   const {
@@ -19,11 +24,9 @@
     PARAKEET_SUPPORTED_LANGUAGES,
     QWEN3_ASR_SUPPORTED_LANGUAGES,
     buildQwen3AsrSettingsView,
-    buildTranscriptionLanguageOptions,
     getTranscriptionLanguageLabel,
-    isSupportedTranscriptionLanguage,
-    sortLanguages,
   } = engineHelpers;
+  const { listOfferedLanguages, normalizeLanguageCode, sortLanguages } = languageModels;
   const { SAME_AS_RECORDING, buildMessage, getWeakLanguageNote } = summaryHelpers;
 
   const AUTO_DETECT = 'auto';
@@ -39,6 +42,8 @@
     needsEngineOne: '{languages} needs {engine}.',
     needsEngineSeveral: '{languages} need {engine}.',
     setUpBoth: 'You can set up both and switch in Settings.',
+    needsTinyAsrOne: '{languages} needs TinyASR. You can download it from Record.',
+    needsTinyAsrSeveral: '{languages} need TinyASR. You can download it from Record.',
     notInThisBuildOne: '{languages} needs {engine}, which isn’t in this version of AvaNevis.',
     notInThisBuildSeveral: '{languages} need {engine}, which isn’t in this version of AvaNevis.',
     notOnThisComputerOne: '{languages} needs {engine}, which can’t run on this device.',
@@ -50,8 +55,8 @@
     { engine: ENGINE_PARAKEET, name: 'Parakeet v3', languages: PARAKEET_SUPPORTED_LANGUAGES },
     { engine: ENGINE_QWEN3_ASR, name: 'Qwen3-ASR', languages: QWEN3_ASR_SUPPORTED_LANGUAGES },
   ]);
-  // In the one order of every language list (LANGUAGE_ORDER), which the functions below keep.
-  const RECORDING_LANGUAGES = Object.freeze(sortLanguages([...new Set(ENGINES.flatMap(({ languages }) => languages))]));
+  // Every language that the app offers, in the one order of every language list, which the functions below keep.
+  const RECORDING_LANGUAGES = Object.freeze(listOfferedLanguages());
 
   const lower = (value) => String(value == null ? '' : value).trim().toLowerCase();
   const message = (key, values) => buildMessage(RECORDING_LANGUAGE_TEXTS, key, values);
@@ -60,7 +65,7 @@
 
   /** The languages of a list that the app can transcribe, each once, in the one order of every list. */
   function cleanRecordingLanguages(languages) {
-    const codes = Array.isArray(languages) ? languages.map(lower) : [];
+    const codes = Array.isArray(languages) ? languages.map(normalizeLanguageCode) : [];
     return RECORDING_LANGUAGES.filter((code) => codes.includes(code));
   }
 
@@ -116,7 +121,7 @@
     }
 
     const available = engines.filter(({ availability }) => availability === 'available');
-    const hasPicked = engines.some(({ covered }) => covered.length > 0);
+    const hasPicked = engines.some(({ covered, missing }) => covered.length + missing.length > 0);
     const best = available.reduce((found, entry) => (
       !found || entry.covered.length > found.covered.length ? entry : found
     ), null);
@@ -130,8 +135,9 @@
   }
 
   function describeEngineNeeds(engines) {
-    // What only one engine covers is what the other one misses.
-    const needs = engines.map((entry, index) => ({ ...entry, only: engines[1 - index].missing }))
+    // What only one engine covers is what the other one misses. What both miss has no card here.
+    const neither = engines[0].missing.filter((code) => engines[1].missing.includes(code));
+    const needs = engines.map((entry, index) => ({ ...entry, only: engines[1 - index].missing.filter((code) => !neither.includes(code)) }))
       .filter(({ only }) => only.length > 0);
     const isAvailable = ({ availability }) => availability === 'available';
     const canSetUpBoth = needs.length === 2 && needs.every(isAvailable);
@@ -141,30 +147,11 @@
         const key = { available: 'needsEngine', 'not-in-build': 'notInThisBuild', 'not-on-computer': 'notOnThisComputer' }[availability];
         return message(`${key}${only.length === 1 ? 'One' : 'Several'}`, { languages: nameLanguages(only), engine: name });
       });
-    return canSetUpBoth ? [...messages, message('setUpBoth')] : messages;
-  }
-
-  // --- The start value of Record --------------------------------------------------------------------------
-
-  /**
-   * What to save when the set-up finishes or the list in Settings changes: `settings` for `saveSettings` and
-   * `preferences` for `persistTranscriptionEnginePreferences`. One language makes Record start with it,
-   * several or none make it start with Auto-detect. `preferences` is null when the list has the same languages
-   * as before, so a language chosen on Record later stays. Waiting recordings keep their own saved language.
-   */
-  function buildRecordingLanguagesChange(settings, nextLanguages) {
-    const next = cleanRecordingLanguages(nextLanguages);
-    const previous = cleanRecordingLanguages(settings && settings.recordingLanguages);
-    const isSame = next.length === previous.length && next.every((code) => previous.includes(code));
-    const language = next.length === 1 ? next[0] : AUTO_DETECT;
-    // Each engine keeps its own language, so Persian is still there after a later switch to Qwen3-ASR.
-    const engineLanguages = Object.fromEntries(ENGINES.map(({ engine }) => (
-      [engine, isSupportedTranscriptionLanguage(language, engine) ? language : AUTO_DETECT]
-    )));
-    return {
-      settings: { recordingLanguages: next },
-      preferences: isSame ? null : { transcriptionLanguage: language, engineLanguages },
-    };
+    if (canSetUpBoth) messages.push(message('setUpBoth'));
+    if (neither.length > 0) {
+      messages.push(message(neither.length === 1 ? 'needsTinyAsrOne' : 'needsTinyAsrSeveral', { languages: nameLanguages(neither) }));
+    }
+    return messages;
   }
 
   // --- Lists ----------------------------------------------------------------------------------------------
@@ -184,20 +171,22 @@
     ].filter((group) => group.options.length > 0);
   }
 
-  /** The list on Record, in the import window and for the default language in Settings. */
-  function buildTranscriptionLanguageGroups(engine, recordingLanguages) {
-    const options = buildTranscriptionLanguageOptions(engine);
+  const listLanguageOptions = (context) => listOfferedLanguages(context)
+    .map((value) => ({ value, label: getTranscriptionLanguageLabel(value) }));
+
+  /** The list on Record, in the import window and for the default language in Settings. Auto-detect only where it is allowed. */
+  function buildTranscriptionLanguageGroups(settings, context) {
+    const isAutoAllowed = languageChoices.allowsAutoDetect(settings, context);
     return groupLanguageOptions(
-      options.filter(({ value }) => value === AUTO_DETECT),
-      options.filter(({ value }) => value !== AUTO_DETECT),
-      recordingLanguages,
+      isAutoAllowed ? [{ value: AUTO_DETECT, label: getTranscriptionLanguageLabel(AUTO_DETECT) }] : [],
+      listLanguageOptions(context),
+      settings && settings.recordingLanguages,
     );
   }
 
-  /** The list in which "Your languages" are picked: everything that one of the engines can transcribe. */
-  function buildRecordingLanguageGroups(recordingLanguages) {
-    const options = RECORDING_LANGUAGES.map((value) => ({ value, label: getTranscriptionLanguageLabel(value) }));
-    return groupLanguageOptions([], options, recordingLanguages);
+  /** The list in which "Your languages" are picked: everything that this build can transcribe. */
+  function buildRecordingLanguageGroups(recordingLanguages, context) {
+    return groupLanguageOptions([], listLanguageOptions(context), recordingLanguages);
   }
 
   /**
@@ -266,21 +255,30 @@
 
   // --- The first fill -------------------------------------------------------------------------------------
 
+  // Codes that a system still writes for a language with another one here. `no` is the Norwegian that most people write.
+  const SYSTEM_CODES = Object.freeze({ tl: 'fil', no: 'nb', iw: 'he', in: 'id' });
+  // The languages here whose other script is a language of its own.
+  const USUAL_SCRIPTS = Object.freeze({ sr: 'cyrl', uz: 'latn' });
+
   /**
    * The language of the computer, or null when the app cannot transcribe it. `systemLanguages` is the list of
    * `getSystemInfo()`, the preferred one first. The locale of the page is only used when that list is missing.
    */
   function getComputerRecordingLanguage({ systemLanguages, pageLocale } = {}) {
     const locale = (Array.isArray(systemLanguages) && systemLanguages[0]) || pageLocale;
-    const primary = lower(locale).split(/[-_.]/)[0];
-    const code = primary === 'tl' ? 'fil' : primary;
+    const [primary, ...rest] = lower(locale).split(/[.@]/)[0].split(/[-_]/);
+    const base = Object.hasOwn(SYSTEM_CODES, primary) ? SYSTEM_CODES[primary] : primary;
+    // Another script is another language here: its text could not be read by whoever uses this computer.
+    const script = rest.find((part) => /^[a-z]{4}$/.test(part));
+    const isOtherScript = script && Object.hasOwn(USUAL_SCRIPTS, base) && USUAL_SCRIPTS[base] !== script;
+    const code = isOtherScript ? normalizeLanguageCode(`${base}-${script}`) : base;
     return RECORDING_LANGUAGES.includes(code) ? code : null;
   }
 
   // The scan adds a recording it finds with the model 'unknown' and a guessed language, which says nothing.
   function getLanguageOfRecording(recording) {
     if (!recording || recording.model === 'unknown') return '';
-    return lower(recording.detectedLanguage) || lower(recording.language);
+    return normalizeLanguageCode(recording.detectedLanguage) || normalizeLanguageCode(recording.language);
   }
 
   /** Whether "Your languages" was never filled in. A list that the user emptied counts as filled in. */
@@ -316,7 +314,6 @@
     RECORDING_LANGUAGE_TEXTS,
     getEngineCoverage,
     suggestTranscriptionEngine,
-    buildRecordingLanguagesChange,
     buildTranscriptionLanguageGroups,
     buildRecordingLanguageGroups,
     buildSummaryLanguageGroups,

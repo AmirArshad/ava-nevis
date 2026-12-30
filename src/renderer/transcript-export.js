@@ -329,6 +329,11 @@ async function retranscribeMeetingForCaptions(meetingId) {
     else reportUnavailableTranscription(retry.reason, contextMeeting.title);
     return;
   }
+  if (offersRetryModel(retry)) {
+    captionRetranscriptionIds.delete(id);
+    renderTranscriptExportRetranscribeState();
+    return;
+  }
   if (isShown()) showTranscriptExportError('');
   addLog(`Transcribing recording ${id} again to make subtitle timings${describeRetryRun(retry)}`);
   try {

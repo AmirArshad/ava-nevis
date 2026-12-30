@@ -37,14 +37,14 @@ test('the first step suggests a system language, preserves changes during a late
     await settle();
     assert.deepEqual(plain(run('setupLanguageDraft.codes')), [edited ? 'en' : 'it']);
     const start = host.querySelector('.language-start');
-    assert.equal(start.textContent, `Record will start with ${edited ? 'English' : 'Italian'}.`);
+    assert.equal(start.textContent, 'Record will start with Auto-detect.');
     host.querySelectorAll('button').find((item) => /^Remove /.test(item.getAttribute('aria-label') || '')).onclick();
     assert.equal(start.textContent, '', 'without a pick Record keeps its own language');
     check(edited ? 'en' : 'it');
     filter('Farsi');
     assert.equal(list.textContent, 'Persian');
     check('fa');
-    assert.equal(host.querySelector('.language-start').textContent, 'Record will start with Auto-detect.');
+    assert.equal(host.querySelector('.language-start').textContent, `Record will start with ${edited ? 'English' : 'Italian'}.`, 'the usual language, because Parakeet does not take Persian');
     filter('zzzzz');
     assert.equal(list.hidden, true);
     assert.match(host.querySelector('.language-empty').textContent, /zzzzz/);
@@ -57,7 +57,7 @@ test('the first step suggests a system language, preserves changes during a late
   }
 });
 
-test('Settings saves picks, keeps each engine’s language and puts available picks before other options', () => {
+test('Settings saves picks with the usual language, and puts them before the other options', () => {
   const loaded = loadRendererPage();
   const { page, set, byId } = loaded;
   const { check, host } = picker(loaded, 'settings-language-picker');
@@ -68,16 +68,15 @@ test('Settings saves picks, keeps each engine’s language and puts available pi
   const toggle = byId('settings-languages-toggle');
   toggle.onclick();
   check('fa');
-  assert.equal(page.loadSettings().engineLanguages['qwen3-asr'], 'fa');
-  assert.equal(page.loadSettings().transcriptionLanguage, 'auto');
+  assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage, byId('settings-default-language').value], ['fa', 'fa', 'fa']);
   check('it');
-  assert.equal(page.loadSettings().engineLanguages['qwen3-asr'], 'auto');
+  assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage], ['fa', 'fa'], 'the usual one stays');
   assert.deepEqual(plain(page.loadSettings().recordingLanguages), ['it', 'fa']);
   const groups = byId('settings-summary-language').children;
   assert.equal(groups[0].value, 'recording');
   assert.equal(groups[1].label, 'Your languages');
   assert.deepEqual(groups[1].children.map(item => item.value), ['it', 'fa']);
-  assert.equal(byId('settings-default-language').children[1].textContent, 'Italian');
+  assert.equal(byId('settings-default-language').children[0].children[0].textContent, 'Italian');
   byId('settings-languages-done').onclick();
   assert.equal(byId('settings-picked-languages').textContent, 'Italian, Persian');
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
@@ -251,10 +250,10 @@ test('removing the last picked language in Settings starts Record with Auto-dete
   toggle.onclick();
   assert.equal(byId('settings-languages-closed').hidden, true);
   check('it');
-  assert.equal(page.loadSettings().engineLanguages['qwen3-asr'], 'it');
+  assert.equal(page.loadSettings().usualLanguage, 'it');
   host.querySelectorAll('button').find((item) => item.getAttribute('aria-label') === 'Remove Italian').onclick();
   assert.deepEqual(plain(page.loadSettings().recordingLanguages), []);
-  assert.equal(page.loadSettings().engineLanguages['qwen3-asr'], 'auto');
+  assert.deepEqual([page.loadSettings().usualLanguage, page.loadSettings().transcriptionLanguage], [undefined, 'auto']);
   assert.equal(host.fire('keydown', { key: 'Escape' }).stopped, true);
   assert.deepEqual([host.hidden, byId('settings-languages-closed').hidden, toggle.getAttribute('aria-expanded')], [true, false, 'false']);
   assert.equal(page.document.activeElement, toggle);

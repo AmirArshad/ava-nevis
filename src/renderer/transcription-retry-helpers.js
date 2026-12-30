@@ -4,31 +4,35 @@
  */
 (function initTranscriptionRetryHelpers(root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./transcription-engine-helpers'));
+    module.exports = factory(
+      require('./transcription-engine-helpers'), require('./language-choice-helpers'), require('./language-model-helpers'),
+    );
     return;
   }
 
-  root.transcriptionRetryHelpers = factory(root.transcriptionEngineHelpers);
-}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionRetryHelpers(engineHelpers) {
+  root.transcriptionRetryHelpers = factory(root.transcriptionEngineHelpers, root.languageChoiceHelpers, root.languageModelHelpers);
+}(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionRetryHelpers(engineHelpers, languageChoices, { getLanguageName, getModelName, getRecommendedModel }) {
   const {
     ENGINE_PARAKEET,
     ENGINE_QWEN3_ASR,
     ENGINE_TINYASR,
-    describeQwen3AsrModel,
     getChosenNvidiaVersion,
     getTranscriptionLanguageLabel,
     isSupportedTranscriptionLanguage,
-    normalizeActiveEngine,
     normalizeQwenModelId,
     normalizeTranscriptionLanguage,
     resolveTranscriptionResumeAvailability,
     snapshotTranscriptionSelection,
     unsupportedLanguageReason,
   } = engineHelpers;
+  const {
+    allowsAutoDetect, getChosenLanguages, getLanguageModel, hasLanguageChoices, resolveTranscriptionModel,
+  } = languageChoices;
 
   const LANGUAGE_CODES = Object.freeze({
     [ENGINE_PARAKEET]: 'PARAKEET_UNSUPPORTED_LANGUAGE',
     [ENGINE_QWEN3_ASR]: 'QWEN3_ASR_UNSUPPORTED_LANGUAGE',
+    [ENGINE_TINYASR]: 'TINYASR_UNSUPPORTED_LANGUAGE',
   });
 
   const lower = (value) => String(value == null ? '' : value).trim().toLowerCase();
@@ -50,10 +54,42 @@
     return engine === ENGINE_PARAKEET && /cuda|metal/.test(lower(request.adapterId));
   }
 
-  /** A Retry in a build without Qwen3-ASR works as if Parakeet were chosen. */
-  function getChosenEngine({ preferences, qwenStatus } = {}) {
-    const isQwenLeftOut = qwenStatus && (qwenStatus.supported === false || lower(qwenStatus.status) === 'unsupported');
-    return isQwenLeftOut ? ENGINE_PARAKEET : normalizeActiveEngine(preferences && preferences.activeEngine);
+  /** What languageChoiceHelpers needs to know about this build and this computer. */
+  function getChoiceContext({ isStoreBuild, qwenStatus } = {}) {
+    const installed = (Array.isArray(qwenStatus?.models) ? qwenStatus.models : []).filter((model) => model?.installed || model?.ready);
+    return { isStoreBuild: isStoreBuild === true, installedQwenModels: installed.map(({ id }) => id) };
+  }
+
+  /**
+   * The model that Settings has for a recording: `{ engine, modelId, language }`, where `language` is only set when the
+   * recording itself has none. Null when Settings says nothing about it: then only the saved engine is left. A language
+   * that is not one of the chosen ones is no wish to leave the engine that the recording was saved with.
+   */
+  function getChosenModel(meeting, context, { isSaved = false } = {}) {
+    const preferences = context.preferences || {};
+    const choice = getChoiceContext(context);
+    const code = getRecordingLanguage(meeting);
+    const isAuto = !code || code === 'auto';
+    if (!hasLanguageChoices(preferences)) {
+      const saved = lower(getSavedRequest(meeting)?.engine);
+      // The engine cards of an earlier version know no TinyASR, so they are no wish to leave it.
+      if (isSaved && saved === ENGINE_TINYASR) return null;
+      const model = isAuto || isSaved ? null : getLanguageModel(preferences, code, choice);
+      const { engine, modelId } = model || resolveTranscriptionModel(preferences, 'auto', choice);
+      // A Retry in a build without Qwen3-ASR works as if Parakeet were chosen.
+      const isLeftOut = engine === ENGINE_QWEN3_ASR && context.qwenStatus
+        && (context.qwenStatus.supported === false || lower(context.qwenStatus.status) === 'unsupported');
+      if (!isLeftOut) return { engine, modelId, language: 'auto' };
+      const instead = isSaved || isAuto || isSupportedTranscriptionLanguage(code, ENGINE_PARAKEET)
+        ? null : getRecommendedModel(code, { isStoreBuild: true });
+      return { engine: ENGINE_PARAKEET, language: 'auto', ...instead, standsIn: true };
+    }
+    if (isAuto) {
+      if (isSaved && !allowsAutoDetect(preferences, choice)) return null;
+      return resolveTranscriptionModel(preferences, 'auto', choice);
+    }
+    if (isSaved && !getChosenLanguages(preferences, choice).includes(code)) return null;
+    return getLanguageModel(preferences, code, choice);
   }
 
   // Only 'ready' counts as set up. A missing status is still being checked, which is not the same as
@@ -81,9 +117,21 @@
     return model && (model.needsRepair || lower(model.status) === 'repair-required') ? 'repair' : 'setup';
   }
 
+  /** `operations` are the models that this window sets up now: model id -> 'install', 'repair' or 'remove'. */
+  function getTinyAsrEngineState({ tinyAsrStatus, tinyAsrOperations } = {}, modelId) {
+    const operation = tinyAsrOperations?.get(modelId);
+    const model = (Array.isArray(tinyAsrStatus?.models) ? tinyAsrStatus.models : []).find((entry) => entry && entry.id === modelId);
+    if (operation === 'install' || (operation === 'repair' && !model?.ready)) return 'setting-up';
+    if (!tinyAsrStatus) return 'checking';
+    if (tinyAsrStatus.supported === false) return 'unsupported';
+    if (isUnchecked(tinyAsrStatus)) return lower(tinyAsrStatus.status);
+    if (model?.ready) return 'ready';
+    return model?.needsRepair ? 'repair' : 'setup';
+  }
+
   function getEngineLabel(engine, modelId) {
     if (engine === ENGINE_TINYASR) return 'TinyASR';
-    return engine === ENGINE_QWEN3_ASR ? `Qwen3-ASR ${describeQwen3AsrModel(modelId).shortLabel}` : 'Parakeet v3';
+    return engine === ENGINE_QWEN3_ASR ? getModelName(normalizeQwenModelId(modelId)) : 'Parakeet v3';
   }
 
   // New recordings and imports use the chosen engine as it is saved, so one that this build leaves out is missing.
@@ -92,36 +140,53 @@
   });
 
   /**
-   * The status of the engine chosen in Settings, with its name, for Record, History and the import window.
-   * `parakeetStatus` is the Parakeet status as Record reads it. `readyEngineLabel` names another engine
-   * that is ready: without one, nothing is installed and the texts name no engine.
+   * The status of the model that transcribes `language`, with its name, for Record, Library and the import window.
+   * Without `language` it is the choice on Record. `parakeetStatus` is the Parakeet status as Record reads it.
+   * `languageLabel` is the language it is for, or '' with Auto-detect. `readyEngineLabel` names another engine that is
+   * ready and has the language: without one the texts name no other engine.
    */
-  function describeChosenEngineStatus(context, parakeetStatus) {
+  function describeChosenEngineStatus(context, parakeetStatus, language = undefined) {
     const { qwenStatus, qwenOperation } = context;
-    const engine = normalizeActiveEngine(context.preferences?.activeEngine);
-    const modelId = engine === ENGINE_QWEN3_ASR ? normalizeQwenModelId(context.preferences?.qwen3Asr?.modelId) : '';
-    const readyModel = (Array.isArray(qwenStatus?.models) ? qwenStatus.models : []).find((entry) => entry?.ready && entry.id !== modelId);
+    const preferences = context.preferences || {};
+    const model = resolveTranscriptionModel(preferences, language ?? preferences.transcriptionLanguage, getChoiceContext(context));
+    const { engine } = model;
+    const modelId = engine === ENGINE_PARAKEET ? '' : model.modelId;
+    const readyModel = isSupportedTranscriptionLanguage(model.language, ENGINE_QWEN3_ASR)
+      && (Array.isArray(qwenStatus?.models) ? qwenStatus.models : []).find((entry) => entry?.ready && entry.id !== modelId);
     const readyModelLabel = readyModel ? getEngineLabel(ENGINE_QWEN3_ASR, readyModel.id) : '';
+    const names = {
+      engine,
+      modelId: model.modelId,
+      language: model.language,
+      languageLabel: model.language === 'auto' ? '' : getTranscriptionLanguageLabel(model.language),
+      engineLabel: engine === ENGINE_TINYASR ? getModelName(modelId) : getEngineLabel(engine, modelId),
+    };
     if (engine === ENGINE_PARAKEET) {
-      return parakeetStatus && { ...parakeetStatus, engine, engineLabel: getEngineLabel(engine), readyEngineLabel: readyModelLabel };
+      return parakeetStatus && { ...parakeetStatus, ...names, readyEngineLabel: readyModelLabel };
+    }
+    const isParakeetReady = lower(context.parakeetStatus?.status) === 'ready' && isSupportedTranscriptionLanguage(model.language, ENGINE_PARAKEET);
+    const readyEngineLabel = isParakeetReady ? getEngineLabel(ENGINE_PARAKEET) : readyModelLabel;
+    if (engine === ENGINE_TINYASR) {
+      const state = getTinyAsrEngineState(context, modelId);
+      return { status: state === 'unsupported' ? state : (RECORD_STATUS[state] || 'unknown'), ...names, readyEngineLabel };
     }
     // As for Parakeet: a model that works keeps transcribing while it is repaired.
     const withoutOperation = getQwenEngineState({ qwenStatus }, modelId);
     const state = withoutOperation === 'ready' || (qwenOperation === 'repair' && isUnchecked(qwenStatus))
       ? withoutOperation
       : getQwenEngineState(context, modelId);
-    return {
-      status: RECORD_STATUS[state] || 'unknown',
-      engine,
-      engineLabel: getEngineLabel(engine, modelId),
-      readyEngineLabel: lower(context.parakeetStatus?.status) === 'ready' ? getEngineLabel(ENGINE_PARAKEET) : readyModelLabel,
-    };
+    return { status: RECORD_STATUS[state] || 'unknown', ...names, readyEngineLabel };
+  }
+
+  /** The language saved with a recording. The model 'unknown' marks one that the scan added with a guessed language. */
+  function getRecordingLanguage(meeting) {
+    const request = getSavedRequest(meeting);
+    return normalizeTranscriptionLanguage((request && request.language) || (meeting.model === 'unknown' ? 'auto' : meeting.language));
   }
 
   /**
    * Parakeet v3 only keeps the saved language as a label and detects the spoken one, but Qwen3-ASR transcribes
-   * in the language it is told. So Qwen3-ASR gets the detected one when it takes over. The model 'unknown' marks a
-   * recording that the scan added with a guessed language, which becomes Auto-detect. Main decides the same way.
+   * in the language it is told. So Qwen3-ASR gets the detected one when it takes over. Main decides the same way.
    */
   function getRetryLanguage(meeting, engine) {
     const request = getSavedRequest(meeting);
@@ -131,7 +196,7 @@
       && detected && detected !== 'auto' && isSupportedTranscriptionLanguage(detected, engine)) {
       return detected;
     }
-    return normalizeTranscriptionLanguage((request && request.language) || (meeting.model === 'unknown' ? 'auto' : meeting.language));
+    return getRecordingLanguage(meeting);
   }
 
   /** The engine saved with the recording, which Retry uses without a selection. Null when none is usable. */
@@ -139,8 +204,8 @@
     const request = getSavedRequest(meeting);
     const engine = lower(request && request.engine);
     if (engine === ENGINE_TINYASR) {
-      // Only main knows its models. It says what is missing before anything changes.
-      return { engine, modelId: request.modelId, language: request.language, state: 'ready', isSaved: true, selection: null, note: '', leavesGpu: false };
+      const state = getTinyAsrEngineState(context, request.modelId);
+      return { engine, modelId: request.modelId, language: request.language, state, isSaved: true, selection: null, note: '', leavesGpu: false };
     }
     if (engine !== ENGINE_PARAKEET && engine !== ENGINE_QWEN3_ASR) return null;
     const modelId = engine === ENGINE_QWEN3_ASR ? normalizeQwenModelId(request.modelId) : '';
@@ -170,20 +235,39 @@
     };
   }
 
-  /** An engine as it is set up in Settings. */
-  function describeSettingsCandidate(meeting, context, engine) {
+  /** A model as it is set up in Settings. `standsIn` marks one that nobody chose. */
+  function describeSettingsCandidate(meeting, context, model) {
+    const { engine } = model;
+    const isChosen = !model.standsIn;
     const request = getSavedRequest(meeting);
-    // Main adds the language of the recording, so the one in Settings is left out.
-    const { language: _settingsLanguage, ...selection } = snapshotTranscriptionSelection({ ...context.preferences, activeEngine: engine });
+    const known = getRecordingLanguage(meeting);
+    // The start choice, for a recording that says nothing about its language.
+    const startLanguage = (!known || known === 'auto') && model.language !== 'auto' ? model.language : '';
+    if (engine === ENGINE_TINYASR) {
+      const language = startLanguage || known;
+      return {
+        engine,
+        modelId: model.modelId,
+        language,
+        languageText: ` in ${getTranscriptionLanguageLabel(language)}`,
+        state: getTinyAsrEngineState(context, model.modelId),
+        isSaved: false,
+        selection: { engine, modelId: model.modelId, language },
+        note: request?.contextTerms ? 'Custom vocabulary saved with this recording won’t be used.' : '',
+        leavesGpu: false,
+      };
+    }
+    // Main adds the language of the recording, so only a start choice goes along.
+    const { language: _language, ...rest } = snapshotTranscriptionSelection(context.preferences || {}, model);
+    const selection = { ...rest, ...(startLanguage ? { language: startLanguage } : {}) };
     const isQwen = engine === ENGINE_QWEN3_ASR;
     const status = isQwen ? context.qwenStatus : context.parakeetStatus;
     const [adapterDevice = ''] = lower(selection.adapterId).match(/cpu|cuda|metal/) || [];
     const device = selection.device || adapterDevice || (status && status.device);
-    const language = getRetryLanguage(meeting, engine);
+    const language = startLanguage || getRetryLanguage(meeting, engine);
     // A request saved for the GPU runs on the CPU only because the user chose this engine in Settings. Main asks
     // for `allowCpu`, which goes along when the note below says it. An engine that only stands in never does.
     const movesToCpu = savedRequestRunsOnGpu(request) && lower(device) === 'cpu';
-    const isChosenByUser = normalizeActiveEngine(context.preferences?.activeEngine) === engine;
     const notes = [
       movesToCpu ? 'Runs on your processor (CPU) instead of the graphics card (GPU) this recording was saved for.' : '',
       request && request.contextTerms && !isQwen ? 'Custom vocabulary saved with this recording won’t be used.' : '',
@@ -197,35 +281,41 @@
         ? getQwenEngineState(context, selection.modelId, selection.device)
         : getParakeetEngineState(context, selection.adapterId),
       isSaved: false,
-      selection: movesToCpu && isChosenByUser ? { ...selection, allowCpu: true } : selection,
+      selection: movesToCpu && isChosen ? { ...selection, allowCpu: true } : selection,
       note: notes.filter(Boolean).join(' '),
-      leavesGpu: movesToCpu && !isChosenByUser,
+      leavesGpu: movesToCpu && !isChosen,
     };
   }
 
-  /** The engines that a Retry can use, the preferred one first. */
+  /** The engines that a Retry can use, the preferred one first. Empty for a language that this build does not have. */
   function listCandidates(meeting, context) {
-    const chosenEngine = getChosenEngine(context);
     const saved = describeSavedCandidate(meeting, context);
-    // Settings cannot choose TinyASR, so the engine there is no wish to leave it.
-    if (saved?.engine === ENGINE_TINYASR) return [saved];
+    const model = getChosenModel(meeting, context, { isSaved: Boolean(saved) });
     // A recording that has its transcript only needs new subtitle timings, so what made it comes first.
     const isFinished = meeting.transcriptionStatus === 'completed';
     if (!saved) {
-      // Without a selection main uses the request it kept after a failed save, otherwise Parakeet v3. History does
+      // Without a selection main uses the request it kept after a failed save, otherwise Parakeet v3. The page does
       // not show a kept request, so an engine that is ready is always named to main.
-      const parakeet = describeSettingsCandidate(meeting, context, ENGINE_PARAKEET);
-      if (parakeet.state !== 'ready') Object.assign(parakeet, { selection: null, parakeetChoice: getChosenNvidiaVersion(context.preferences) });
-      if (chosenEngine === ENGINE_PARAKEET) return [parakeet];
-      const chosen = describeSettingsCandidate(meeting, context, chosenEngine);
+      const describeParakeet = (parakeetModel) => {
+        const parakeet = describeSettingsCandidate(meeting, context, parakeetModel);
+        if (parakeet.state !== 'ready') Object.assign(parakeet, { selection: null, parakeetChoice: getChosenNvidiaVersion(context.preferences) });
+        return parakeet;
+      };
+      if (!model) return [];
+      if (model.engine === ENGINE_PARAKEET) return [describeParakeet(model)];
+      const chosen = describeSettingsCandidate(meeting, context, model);
+      // The language says which model it is. Only the engine choice of an earlier version has a stand-in.
+      const language = getRecordingLanguage(meeting);
+      if (hasLanguageChoices(context.preferences)
+        || (model.engine === ENGINE_TINYASR && !isSupportedTranscriptionLanguage(language, ENGINE_PARAKEET))) return [chosen];
+      const parakeet = describeParakeet({ engine: ENGINE_PARAKEET, language: 'auto', standsIn: true });
       return isFinished ? [parakeet, chosen] : [chosen, parakeet];
     }
     let chosen = null;
-    if (chosenEngine !== saved.engine) {
-      chosen = describeSettingsCandidate(meeting, context, chosenEngine);
-    } else if (chosenEngine === ENGINE_QWEN3_ASR) {
-      const modelId = normalizeQwenModelId(context.preferences?.qwen3Asr?.modelId);
-      if (modelId !== saved.modelId) chosen = describeOtherQwenModel(meeting, context, saved, modelId);
+    if (model && model.engine !== saved.engine) {
+      chosen = describeSettingsCandidate(meeting, context, model);
+    } else if (model?.engine === ENGINE_QWEN3_ASR && model.modelId !== saved.modelId) {
+      chosen = describeOtherQwenModel(meeting, context, saved, model.modelId);
     }
     if (!chosen) return [saved];
     return isFinished ? [saved, chosen] : [chosen, saved];
@@ -236,36 +326,11 @@
       return {
         code: LANGUAGE_CODES[engine],
         reason: unsupportedLanguageReason(language, engine),
-        shortReason: `${engine === ENGINE_QWEN3_ASR ? 'Qwen3-ASR' : 'Parakeet v3'} can’t transcribe ${getTranscriptionLanguageLabel(language)}.`,
+        shortReason: `${{ [ENGINE_QWEN3_ASR]: 'Qwen3-ASR', [ENGINE_TINYASR]: 'TinyASR' }[engine] || 'Parakeet v3'} can’t transcribe ${getTranscriptionLanguageLabel(language)}.`,
       };
     }
     const reason = `This recording was saved to use a graphics card (GPU), while ${getEngineLabel(engine, modelId)} runs on your processor (CPU).`;
     return { code: 'TRANSCRIPTION_GPU_REQUIRED', reason, shortReason: reason };
-  }
-
-  // What the other engine needs before it can take a recording in a language that this one cannot transcribe.
-  const OTHER_ENGINE_HINTS = Object.freeze({
-    ready: model => `Switch to ${model} in Settings > Transcription to transcribe this recording.`,
-    setup: model => `Set up ${model} in Settings > Transcription to transcribe this recording.`,
-    'setting-up': model => `${model} is still setting up. You can transcribe this recording once it finishes.`,
-    repair: model => `Repair ${model} in Settings > Transcription to transcribe this recording.`,
-  });
-
-  /** The engine that a refused language leaves, if it has that language: its state, and what the user can do. */
-  function describeOtherEngine(meeting, context, refused) {
-    const isQwen = refused.engine === ENGINE_PARAKEET;
-    const engine = isQwen ? ENGINE_QWEN3_ASR : ENGINE_PARAKEET;
-    if (isSupportedTranscriptionLanguage(refused.language, refused.engine)
-      || !isSupportedTranscriptionLanguage(getRetryLanguage(meeting, engine), engine)) {
-      return { engine, state: '', hint: '' };
-    }
-    const { qwenStatus, preferences } = context;
-    const hasReadyModel = isQwen && Array.isArray(qwenStatus?.models) && qwenStatus.models.some((model) => model?.ready);
-    const state = isQwen
-      ? (hasReadyModel ? 'ready' : getQwenEngineState(context, normalizeQwenModelId(preferences?.qwen3Asr?.modelId)))
-      : getParakeetEngineState(context);
-    const hint = OTHER_ENGINE_HINTS[state];
-    return { engine, state, hint: hint ? ' ' + hint(isQwen ? 'Qwen3-ASR' : 'Parakeet v3') : '' };
   }
 
   // What an engine needs when another one is ready but cannot take the recording.
@@ -274,6 +339,29 @@
     setup: '. Set it up in Settings > Transcription first.',
     'setting-up': ', which is still setting up.',
     'device-unavailable': ', but its device isn’t available. Check it in Settings > Transcription.',
+  });
+
+  /** What the engine of a Retry needs first, when another one is ready but refuses, or when the language names just this one. */
+  function describeSetupNote(picked, readyButRefused, isByLanguage) {
+    const needs = picked && picked.engine !== ENGINE_TINYASR && ENGINE_NEEDS[picked.state];
+    if (!needs) return '';
+    if (readyButRefused) return `${needs} ${describeRefusal(readyButRefused).shortReason}`;
+    return isByLanguage && picked.selection && !picked.isSaved ? needs : '';
+  }
+
+  /** For a language that no engine of this build takes. */
+  function describeUnofferedLanguage(language) {
+    const name = getLanguageName(language) || getTranscriptionLanguageLabel(language);
+    return {
+      available: false, code: 'TRANSCRIPTION_LANGUAGE_NOT_OFFERED', reason: `This version of AvaNevis can’t transcribe ${name}.`,
+      language, selection: null, needsCheck: false, uncheckedEngines: [],
+    };
+  }
+
+  const TINYASR_NEEDS = Object.freeze({
+    setup: (name) => `Download ${name} to transcribe this recording.`,
+    repair: (name) => `Repair ${name} to transcribe this recording.`,
+    'setting-up': (name) => `${name} is still being set up.`,
   });
 
   /**
@@ -287,7 +375,8 @@
       return { available: false, code: null, reason: '', selection: null, needsCheck: false, uncheckedEngines: [] };
     }
     const candidates = listCandidates(meeting, context);
-    const isUsable = (entry) => (entry.engine === ENGINE_TINYASR || isSupportedTranscriptionLanguage(entry.language, entry.engine)) && !entry.leavesGpu;
+    if (candidates.length === 0) return describeUnofferedLanguage(getRecordingLanguage(meeting));
+    const isUsable = (entry) => isSupportedTranscriptionLanguage(entry.language, entry.engine) && !entry.leavesGpu;
     const isUndetermined = (entry) => entry.state === 'checking' || entry.state === 'unknown';
     const usable = candidates.filter(isUsable);
     const [first] = candidates;
@@ -302,36 +391,38 @@
       || usable.find(isWorthRetry)
       || null;
     const refusal = picked ? null : describeRefusal(first);
-    const other = picked ? null : describeOtherEngine(meeting, context, first);
     const shown = picked || first;
     const before = ready ? usable.slice(0, usable.indexOf(ready)) : usable;
     const undeterminedEngines = before.filter(isUndetermined).map((entry) => entry.engine);
-    if (other && isUndetermined(other)) undeterminedEngines.push(other.engine);
     const uncheckedEngines = [...new Set(undeterminedEngines)]
-      .filter((engine) => isUnchecked(engine === ENGINE_QWEN3_ASR ? context.qwenStatus : context.parakeetStatus));
+      .filter((engine) => isUnchecked({
+        [ENGINE_QWEN3_ASR]: context.qwenStatus, [ENGINE_TINYASR]: context.tinyAsrStatus,
+      }[engine] || (engine === ENGINE_PARAKEET ? context.parakeetStatus : null)));
     // Parakeet v3 is no surprise when it is the chosen engine and nothing usable is saved.
     const isExpected = !candidates.some((entry) => entry.isSaved) && shown.engine === ENGINE_PARAKEET
-      && normalizeActiveEngine(context.preferences?.activeEngine) === ENGINE_PARAKEET;
+      && getChosenModel(meeting, context)?.engine === ENGINE_PARAKEET;
     // A move to the processor that the user was asked about stays named, also while the saved engine is unread.
     const wasAsked = Boolean(shown.selection && shown.selection.allowCpu)
       && context.askedProcessorMoves?.get(String(meeting.id)) === getProcessorMoveKey(shown);
     const isStillChecking = shown !== first && first.state === 'checking' && !wasAsked;
-    const engineLabel = getEngineLabel(shown.engine, shown.modelId);
+    const runName = getEngineLabel(shown.engine, shown.modelId);
+    // A TinyASR model that is missing is named, because there is one for a few languages each.
+    const isMissing = shown.engine === ENGINE_TINYASR && Object.hasOwn(TINYASR_NEEDS, shown.state);
+    const engineLabel = isMissing ? getModelName(shown.modelId) : runName;
     return {
       available: Boolean(picked),
       code: refusal ? refusal.code : null,
-      reason: refusal ? `${refusal.reason}${other.hint}` : '',
+      reason: refusal ? refusal.reason : '',
       language: shown.language,
       state: isUsable(first) && first.state === 'checking' ? 'checking' : shown.state,
       engine: shown.engine,
+      modelId: shown.modelId,
       engineLabel,
-      runLabel: shown.selection || getSavedRequest(meeting) ? `${engineLabel}${shown.languageText || ''}` : '',
+      runLabel: shown.selection || getSavedRequest(meeting) ? `${runName}${shown.languageText || ''}` : '',
       isStillChecking,
       engineChanged: Boolean(picked && picked.selection) && !isExpected && !isStillChecking,
       note: picked ? picked.note : '',
-      setupNote: picked && readyButRefused && ENGINE_NEEDS[picked.state]
-        ? `${ENGINE_NEEDS[picked.state]} ${describeRefusal(readyButRefused).shortReason}`
-        : '',
+      setupNote: describeSetupNote(picked, readyButRefused, hasLanguageChoices(context.preferences)),
       selection: picked ? picked.selection : null,
       parakeetChoice: picked?.parakeetChoice || null,
       needsCheck: (candidates.length > 1 || !picked) && uncheckedEngines.length > 0,
@@ -345,17 +436,22 @@
     return meeting?.transcriptionStatus === 'pending' && waitingForUser.includes(String(meeting.id));
   }
 
+  const isInstalled = (status) => ['ready', 'repair-required'].includes(lower(status?.status)) && status.supported !== false;
+
   /**
    * Whether the resume at start-up leaves a waiting recording for the user: it asks first, or nothing usable is saved
-   * with it and of the two engines only Qwen3-ASR is installed. Main decides the same way (request-resolution.js).
+   * with it and Parakeet v3 cannot take it, because it does not have the language, or because it is not installed while
+   * another engine is. Main decides the same way (request-resolution.js).
    */
   function waitsForTranscribe(meeting, context = {}) {
     if (waitsForReplacementAnswer(meeting, context)) return true;
-    const { parakeetStatus, qwenStatus } = context;
+    if (meeting?.transcriptionStatus !== 'pending') return false;
     const engine = lower(getSavedRequest(meeting)?.engine);
-    return meeting?.transcriptionStatus === 'pending' && ![ENGINE_PARAKEET, ENGINE_QWEN3_ASR, ENGINE_TINYASR].includes(engine)
-      && ['not-installed', 'unsupported'].includes(lower(parakeetStatus?.status))
-      && ['ready', 'repair-required'].includes(lower(qwenStatus?.status)) && qwenStatus.supported !== false;
+    if ([ENGINE_PARAKEET, ENGINE_QWEN3_ASR, ENGINE_TINYASR].includes(engine)) return false;
+    const { parakeetStatus, qwenStatus, tinyAsrStatus } = context;
+    const language = getRecordingLanguage(meeting);
+    if (!isSupportedTranscriptionLanguage(language, ENGINE_PARAKEET)) return Boolean(getLanguageName(language));
+    return ['not-installed', 'unsupported'].includes(lower(parakeetStatus?.status)) && (isInstalled(qwenStatus) || isInstalled(tinyAsrStatus));
   }
 
   /** Whether a waiting or failed recording can still get a transcript: by Retry, or by the resume at start-up. */
@@ -371,6 +467,7 @@
   /** Names the engine of a Retry that is not the expected one, or that needs something first. Empty otherwise. */
   function describeRetryEngine(retry) {
     if (!retry || !retry.available) return '';
+    if (retry.engine === ENGINE_TINYASR && Object.hasOwn(TINYASR_NEEDS, retry.state)) return TINYASR_NEEDS[retry.state](retry.engineLabel);
     if (retry.setupNote) return `Uses ${retry.engineLabel}${retry.setupNote}`;
     return retry.engineChanged ? [`Uses ${retry.runLabel}.`, retry.note].filter(Boolean).join(' ') : '';
   }
@@ -437,7 +534,9 @@
     describeRetryUse,
     getProcessorMoveKey,
     getParakeetEngineState,
+    getChoiceContext,
     getQwenEngineState,
+    getTinyAsrEngineState,
     isUnsupportedLanguageCode,
     resolveTranscriptionRetryAvailability,
     savedRequestRunsOnGpu,

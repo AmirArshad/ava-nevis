@@ -1,0 +1,167 @@
+// Setting up the models that languages need: one after the other, and the offer of a model that is missing.
+
+/** The status of TinyASR as main gave it, or null before the first answer. */
+let tinyAsrEngineStatus = null;
+/** Models of TinyASR that this window sets up now, also while they wait: model id -> 'install' or 'repair'. */
+const tinyAsrOperations = new Map();
+
+async function refreshTinyAsrEngineStatus() {
+  refreshTinyAsrEngineStatus._epoch = (refreshTinyAsrEngineStatus._epoch || 0) + 1;
+  const epoch = refreshTinyAsrEngineStatus._epoch;
+  let status = null;
+  try {
+    status = await window.electronAPI.getTranscriptionEngineStatus({ engine: ENGINE_TINYASR, includeStorage: false });
+  } catch (error) {
+    console.warn('Could not read the status of TinyASR:', error);
+  }
+  if (epoch !== refreshTinyAsrEngineStatus._epoch) return tinyAsrEngineStatus;
+  tinyAsrEngineStatus = Array.isArray(status?.models) ? status : { engine: ENGINE_TINYASR, status: 'unknown', models: [] };
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+  return tinyAsrEngineStatus;
+}
+
+/** Runs one set-up and answers `{ state: 'done' | 'failed' | 'cancelled', message, details }`. */
+async function setUpLanguageModel({ engine, modelId, operation = 'install' }) {
+  if (engine === ENGINE_PARAKEET) {
+    await setupParakeetEngine(operation, { skipConfirm: true });
+    const { message, details } = window.errorMessageHelpers.shownError(parakeetEngineOperationError);
+    return { state: parakeetEngineStatus?.status === 'ready' ? 'done' : (message ? 'failed' : 'cancelled'), message, details };
+  }
+  if (engine === ENGINE_QWEN3_ASR) {
+    await setupQwen3AsrModel(modelId, { repair: operation === 'repair' });
+    const { message, details } = window.errorMessageHelpers.shownError(qwenEngineOperationError);
+    const isReady = qwenEngineStatus?.models?.some((model) => model.id === modelId && model.ready);
+    return { state: isReady ? 'done' : (message ? 'failed' : 'cancelled'), message, details };
+  }
+  ensureParakeetSetupProgressListener();
+  let failure = null;
+  try {
+    const result = await window.electronAPI.setupTranscriptionEngine({ engine, modelId, operation });
+    if (result?.ok === false) failure = result;
+  } catch (error) {
+    failure = error;
+  }
+  await refreshTinyAsrEngineStatus();
+  if (!failure) return { state: 'done', message: '', details: '' };
+  const { isCancelled, message, details } = window.transcriptionErrorHelpers.describeEngineError(failure, { engine, action: operation });
+  return { state: isCancelled ? 'cancelled' : 'failed', message, details };
+}
+
+async function cancelLanguageModelSetup({ engine }) {
+  if (engine === ENGINE_PARAKEET) await cancelParakeetSetup();
+  else if (engine === ENGINE_QWEN3_ASR) await cancelQwen3AsrSetup();
+  else await window.electronAPI.cancelTranscriptionEngineSetup({ engine });
+}
+
+/**
+ * Sets up models one after the other, because main runs one set-up at a time. A failure or a cancel does not stop the
+ * rest. An item is `{ engine, modelId, operation }`; `onChange(item, result)` gets its state: 'waiting', 'running',
+ * then the one of `setUp`. `add` resolves with that last result, and joins a set-up of the same model.
+ */
+function createModelSetupRunner({ setUp, cancel, onChange = () => {} }) {
+  const items = new Map();
+  let tail = Promise.resolve();
+
+  function add(item) {
+    const known = items.get(item.modelId);
+    if (known) return known.promise;
+    const entry = { item, state: 'waiting' };
+    items.set(item.modelId, entry);
+    const run = async () => {
+      let result = { state: 'cancelled', message: '', details: '' };
+      if (entry.state !== 'cancelled') {
+        entry.state = 'running';
+        onChange(item, { state: 'running' });
+        try {
+          result = await setUp(item);
+        } catch (error) {
+          result = { state: 'failed', message: '', details: window.errorMessageHelpers.rawErrorText(error) };
+        }
+      }
+      items.delete(item.modelId);
+      onChange(item, result);
+      return result;
+    };
+    entry.promise = tail.then(run);
+    tail = entry.promise;
+    onChange(item, { state: 'waiting' });
+    return entry.promise;
+  }
+
+  return {
+    add,
+    /** Stops a running set-up, or takes a waiting one out of the list. */
+    async cancel(modelId) {
+      const entry = items.get(modelId);
+      if (!entry) return;
+      if (entry.state === 'running') await cancel(entry.item);
+      else entry.state = 'cancelled';
+    },
+    list: () => [...items.values()].map(({ item, state }) => ({ ...item, state })),
+  };
+}
+
+const modelSetupRunner = createModelSetupRunner({
+  setUp: setUpLanguageModel,
+  cancel: cancelLanguageModelSetup,
+  onChange({ engine, modelId, operation }, { state }) {
+    if (engine === ENGINE_TINYASR) {
+      if (state === 'waiting' || state === 'running') tinyAsrOperations.set(modelId, operation);
+      else tinyAsrOperations.delete(modelId);
+    }
+    updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+  },
+});
+
+/** The question before a download of TinyASR. It names the size and the source. */
+function getTinyAsrConsentMessage(model, operation) {
+  const view = window.downloadFactsHelpers.describeDownloadFacts(model.downloadFacts);
+  const isRepair = operation === 'repair';
+  return [
+    `${isRepair ? 'Repair' : 'Download'} ${model.displayName}${isRepair ? '' : ' to this device'}?`,
+    '',
+    view.total.text,
+    ...view.sources,
+    ...(model.requiredFreeBytes ? [`Free disk space needed: ${window.formatters.formatBytesRoundedUp(model.requiredFreeBytes)}`] : []),
+    'Audio stays on this device.',
+    'You can cancel at any time in Downloads. Saved recordings are kept.',
+  ].join('\n');
+}
+
+/**
+ * Offers a TinyASR model that a recording needs, and sets it up when the person agrees. It resolves when the set-up
+ * has ended, with whether the model is ready. `language` is the name of the language for the news at the end.
+ */
+async function offerTinyAsrModel(modelId, { language = '' } = {}) {
+  if (tinyAsrOperations.has(modelId)) {
+    openDownloadsPopover();
+    return false;
+  }
+  if (!tinyAsrEngineStatus || tinyAsrEngineStatus.status === 'unknown') await refreshTinyAsrEngineStatus();
+  const model = tinyAsrEngineStatus.models.find((entry) => entry.id === modelId);
+  if (model?.ready) return true;
+  if (!model || tinyAsrEngineStatus.supported === false) {
+    const { message, details } = window.transcriptionErrorHelpers.describeEngineError(tinyAsrEngineStatus, { engine: ENGINE_TINYASR, action: '' });
+    showAppToast(message, 'error', undefined, { details });
+    return false;
+  }
+  const operation = model.needsRepair ? 'repair' : 'install';
+  if (tinyAsrOperations.has(modelId) || !confirm(getTinyAsrConsentMessage(model, operation))) return false;
+  const { state, message, details } = await modelSetupRunner.add({ engine: ENGINE_TINYASR, modelId, operation });
+  if (state === 'done') {
+    const news = `${model.displayName} is ready.${language ? ` You can now transcribe ${language}.` : ''}`;
+    addLog(news);
+    showAppToast(news, 'success');
+  } else if (state === 'failed') {
+    addLog([message, details].filter(Boolean).join(' '), 'error');
+    showAppToast(message || `${model.displayName} could not be set up. Try again.`, 'error', undefined, { details });
+  }
+  return state === 'done';
+}
+
+/** For a Retry whose TinyASR model is missing: offers the model and says that nothing was started. */
+function offersRetryModel(retry) {
+  if (retry?.engine !== ENGINE_TINYASR || !['setup', 'repair', 'setting-up'].includes(retry.state)) return false;
+  void offerTinyAsrModel(retry.modelId, { language: getTranscriptionLanguageLabel(retry.language) });
+  return true;
+}

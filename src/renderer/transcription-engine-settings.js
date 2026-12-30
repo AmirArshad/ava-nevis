@@ -711,10 +711,7 @@ async function setupQwen3AsrModel(modelId, { repair = false, activateOnSuccess =
       const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
       addLog(`Qwen3-ASR ${meta.shortLabel} is ready on this device.`);
       if (activateOnSuccess) {
-        persistTranscriptionEnginePreferences({
-          activeEngine: 'qwen3-asr',
-          qwen3Asr: { modelId: normalizedModelId },
-        });
+        useTranscriptionEngine(ENGINE_QWEN3_ASR, normalizedModelId);
       }
     } else {
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'cancelled' });
@@ -923,6 +920,8 @@ function handleParakeetSetupProgress(event) {
   }
   if (event.engine === 'tinyasr') {
     setDownloadsIndicatorState(window.downloadsIndicatorHelpers.applyTinyAsrProgress(downloadsIndicatorState, event));
+    // A set-up that this window started reads the status itself.
+    if (event.phase === 'completed' && !tinyAsrOperations.has(event.modelId)) void refreshTinyAsrEngineStatus();
     return;
   }
   const wasUntracked = Boolean(getUntrackedParakeetSetup());
@@ -1206,10 +1205,7 @@ function setupTranscriptionEngineSettings() {
 
   document.getElementById('parakeet-use-btn')?.addEventListener('click', () => {
     if (isParakeetActionBlocked()) return;
-    persistTranscriptionEnginePreferences({ activeEngine: 'parakeet' });
-    if (typeof updateHomeAiAddonCTA === 'function') {
-      updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
-    }
+    useTranscriptionEngine(ENGINE_PARAKEET);
   });
   document.getElementById('qwen-model-list')?.addEventListener('click', (event) => {
     const btn = event.target?.closest?.('button[data-qwen-action]');
@@ -1225,13 +1221,7 @@ function setupTranscriptionEngineSettings() {
     } else if (action === 'cancel') {
       void cancelQwen3AsrSetup();
     } else if (action === 'use') {
-      persistTranscriptionEnginePreferences({
-        activeEngine: 'qwen3-asr',
-        qwen3Asr: { modelId },
-      });
-      if (typeof updateHomeAiAddonCTA === 'function') {
-        updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
-      }
+      useTranscriptionEngine(ENGINE_QWEN3_ASR, modelId);
     } else if (action === 'remove') {
       void removeQwen3AsrModel(modelId);
     }

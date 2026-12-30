@@ -7,8 +7,14 @@
   const PRIMARY_LANGUAGE_NAMES = Object.freeze({
     en: 'English', es: 'Spanish', fr: 'French', de: 'German',
     zh: 'Chinese', ja: 'Japanese', it: 'Italian', pa: 'Punjabi',
-    hi: 'Hindi', ko: 'Korean', pt: 'Portuguese',
+    hi: 'Hindi', ko: 'Korean', pt: 'Portuguese', bn: 'Bengali',
   });
+  // What a summary can be written in, for a list that is shown before a model says so. It is the list of
+  // src/summary-language-policy.js (a test compares them), and shorter than what the app can transcribe.
+  const SUMMARY_LANGUAGES = Object.freeze([
+    'ar', 'bg', 'yue', 'zh', 'hr', 'cs', 'da', 'nl', 'en', 'et', 'fil', 'fi', 'fr', 'de', 'el', 'hi', 'hu', 'id', 'it', 'ja',
+    'ko', 'lv', 'lt', 'mk', 'ms', 'mt', 'fa', 'pl', 'pt', 'pa', 'ro', 'ru', 'sk', 'sl', 'es', 'sv', 'th', 'tr', 'uk', 'vi',
+  ]);
   const UNIDENTIFIED_LANGUAGE = /^(?:auto|und|undetermined|unknown|zxx|mul|mis|none|null|na|n\/a)$/i;
   const SUMMARY_RECORD_FIELDS = [
     'markdownPath', 'jsonPath', 'language', 'languageSource', 'status',
@@ -26,6 +32,7 @@
     replacesSummary: 'This replaces the existing {oldLanguage} summary.',
     differentLanguage: 'The summary will be written in {language}. The transcript stays in {recordingLanguage}.',
     differentLanguageUnknownRecording: 'The summary will be written in {language}. The transcript stays as it is.',
+    differentLanguageNotOffered: 'AvaNevis can’t write summaries in {recordingLanguage}. This one will be written in {language}.',
     modelBestInEnglish: '{model} works best in English. Summaries in {language} may be less accurate or mix in English.',
     modelBestInEnglishBetter: '{model} works best in English. {betterModel} may write better {language}.',
     modelMayVary: 'Summaries in {language} with {model} may be less accurate or mix in English.',
@@ -64,6 +71,12 @@
   /** The same without the fallback: null when nothing says which language it is. */
   function findRecordingLanguage(meeting, languages) {
     return findSummaryLanguage(meeting?.textLanguage, languages) || findSummaryLanguage(meeting?.language, languages);
+  }
+
+  /** The name of a recording's language when no summary can be written in it, or null. */
+  function getUnofferedRecordingLanguage(meeting, languages) {
+    if (findRecordingLanguage(meeting, languages)) return null;
+    return resolveLanguageDisplayName(meeting?.language);
   }
 
   /**
@@ -107,6 +120,10 @@
     if (recordingLanguage && language !== recordingLanguage) {
       messages.push(summaryMessage('differentLanguage', {
         language: languageName(language), recordingLanguage: languageName(recordingLanguage),
+      }));
+    } else if (source === SAME_AS_RECORDING && getUnofferedRecordingLanguage(meeting, policy?.languages)) {
+      messages.push(summaryMessage('differentLanguageNotOffered', {
+        language: languageName(language), recordingLanguage: getUnofferedRecordingLanguage(meeting, policy?.languages),
       }));
     } else if (!recordingLanguage && source === 'chosen') {
       messages.push(summaryMessage('differentLanguageUnknownRecording', { language: languageName(language) }));
@@ -240,7 +257,9 @@
 
   return {
     SAME_AS_RECORDING,
+    SUMMARY_LANGUAGES,
     SUMMARY_LANGUAGE_TEXTS,
+    getUnofferedRecordingLanguage,
     buildMessage,
     getStartingSummaryChoice,
     resolveSummaryChoice,

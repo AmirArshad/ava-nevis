@@ -447,45 +447,21 @@ test('renderer language list cannot drift from main and backend Parakeet v3 lang
   assert.deepEqual(pythonLanguages.sort(), [...mainLanguages].sort());
 });
 
-test('one order for every language list: English, then Parakeet v3 best first, then the others by name', () => {
-  const {
-    LANGUAGE_ORDER, PARAKEET_SUPPORTED_LANGUAGES, QWEN3_ASR_SUPPORTED_LANGUAGES, getTranscriptionLanguageLabel, sortLanguages,
-  } = requireHelpers();
-  const { SUMMARY_LANGUAGE_NAMES } = require('../../src/summary-language-policy');
-  assert.equal(
-    LANGUAGE_ORDER.join(' '),
-    'en it es pt de fr ru uk pl nl sk cs ro hr bg fi sv hu et da lt mt el lv sl ar yue zh fil hi id ja ko mk ms fa pa th tr vi',
-  );
-  const known = new Set([...PARAKEET_SUPPORTED_LANGUAGES, ...QWEN3_ASR_SUPPORTED_LANGUAGES, ...Object.keys(SUMMARY_LANGUAGE_NAMES)]);
-  assert.deepEqual([...LANGUAGE_ORDER].sort(), [...known].sort(), 'every language stands in it once');
-  assert.deepEqual([...LANGUAGE_ORDER.slice(0, 25)].sort(), [...PARAKEET_SUPPORTED_LANGUAGES].sort());
-  const others = LANGUAGE_ORDER.slice(25).map(getTranscriptionLanguageLabel);
-  assert.deepEqual(others, [...others].sort((left, right) => left.localeCompare(right, 'en')));
-
+test('language codes are sorted in the one order of the app', () => {
+  const { sortLanguages } = require('../../src/renderer/language-model-helpers');
   const codes = ['vi', 'xx', 'sl', 'en'];
   assert.deepEqual(sortLanguages(codes), ['en', 'sl', 'vi', 'xx'], 'an unknown code is kept, at the end');
   assert.deepEqual(codes, ['vi', 'xx', 'sl', 'en'], 'the given list stays as it is');
 });
 
-test('one language picker: Auto-detect first, then the 25 languages in the one order of the app (H-2)', () => {
-  const { LANGUAGE_ORDER, buildTranscriptionLanguageOptions, getTranscriptionLanguageLabel } = requireHelpers();
-  const options = buildTranscriptionLanguageOptions();
-  assert.equal(options.length, 26);
-  assert.deepEqual(options[0], { value: 'auto', label: 'Auto-detect' });
-  assert.deepEqual(options.slice(1).map((option) => option.value), LANGUAGE_ORDER.slice(0, 25));
-  assert.ok(options.some((option) => option.value === 'uk' && option.label === 'Ukrainian'));
-  for (const retired of ['zh', 'ja', 'pa', 'hi', 'ko', 'fa']) {
-    assert.ok(!options.some((option) => option.value === retired), `${retired} is not offered`);
-  }
+test('a language is shown by its name, and an unknown code as it is', () => {
+  const { getTranscriptionLanguageLabel } = requireHelpers();
   assert.equal(getTranscriptionLanguageLabel('zh'), 'Chinese');
   assert.equal(getTranscriptionLanguageLabel(''), 'Auto-detect');
   assert.equal(getTranscriptionLanguageLabel('xx'), 'XX');
-  // Fresh copies: callers cannot mutate the shared list.
-  options[0].label = 'changed';
-  assert.equal(buildTranscriptionLanguageOptions()[0].label, 'Auto-detect');
 });
 
-test('saved language preference migrates once; unsupported values become Auto-detect (H-2)', () => {
+test('saved language preference migrates once; a language that no engine has becomes Auto-detect (H-2)', () => {
   const {
     normalizeTranscriptionEnginePreferences,
     resolveTranscriptionLanguagePreference,
@@ -495,11 +471,11 @@ test('saved language preference migrates once; unsupported values become Auto-de
   const cases = [
     [{}, 'auto', false],
     [{ whisper: { language: 'de', modelSize: 'small' } }, 'de', false],
-    [{ whisper: { language: 'ZH', modelSize: 'small' } }, 'auto', true],
-    [{ whisper: { language: 'ja', modelSize: 'medium' } }, 'auto', true],
-    [{ language: 'ko' }, 'auto', true],
+    [{ whisper: { language: 'ZH', modelSize: 'small' } }, 'zh', false],
+    [{ whisper: { language: 'ja', modelSize: 'medium' } }, 'ja', false],
+    [{ language: 'xx' }, 'auto', true],
     [{ whisper: { language: '', modelSize: 'small' } }, 'auto', false],
-    [{ transcriptionLanguage: 'pa', whisper: { language: 'en' } }, 'auto', true],
+    [{ transcriptionLanguage: 'x1', whisper: { language: 'en' } }, 'auto', true],
     [{ transcriptionLanguage: 'auto', whisper: { language: 'zh' } }, 'auto', false],
     [{ transcriptionLanguage: 'fr', whisper: { language: 'zh' } }, 'fr', false],
   ];
@@ -509,27 +485,28 @@ test('saved language preference migrates once; unsupported values become Auto-de
     assert.equal(resolved.migrated, migrated, JSON.stringify(settings));
   }
 
-  // A saved Whisper-era Chinese preference: persisted once as Auto-detect, the
+  // A saved Whisper-era language that nothing here has: persisted once as Auto-detect, the
   // legacy Whisper fields are kept as they were (non-destructive).
-  const saved = { schemaVersion: 1, activeEngine: 'parakeet', whisper: { language: 'zh', modelSize: 'medium' } };
+  const saved = { schemaVersion: 1, activeEngine: 'parakeet', whisper: { language: 'xx', modelSize: 'medium' } };
   const first = normalizeTranscriptionEnginePreferences(saved);
   assert.equal(first.shouldPersist, true);
   assert.equal(first.languageMigrated, true);
-  assert.equal(first.previousLanguage, 'zh');
+  assert.equal(first.previousLanguage, 'xx');
   assert.equal(first.preferences.transcriptionLanguage, 'auto');
-  assert.equal(first.preferences.whisper.language, 'zh');
-  assert.deepEqual(saved.whisper, { language: 'zh', modelSize: 'medium' });
+  assert.equal(first.preferences.whisper.language, 'xx');
+  assert.deepEqual(saved.whisper, { language: 'xx', modelSize: 'medium' });
   const restart = normalizeTranscriptionEnginePreferences({ ...saved, ...first.preferences });
   assert.equal(restart.shouldPersist, false);
   assert.equal(restart.languageMigrated, false);
   assert.deepEqual(snapshotTranscriptionSelection(restart.preferences), { engine: 'parakeet', language: 'auto' });
 
-  // Picker updates: supported values stick, empty or unsupported values become Auto-detect (never '').
+  // Picker updates: every language of the app sticks, whatever its engine; empty or unknown values become Auto-detect (never '').
   const german = updateTranscriptionEnginePreferences(restart.preferences, { transcriptionLanguage: 'de' });
   assert.equal(german.transcriptionLanguage, 'de');
   assert.deepEqual(snapshotTranscriptionSelection(german), { engine: 'parakeet', language: 'de' });
   assert.equal(updateTranscriptionEnginePreferences(german, { whisper: { modelSize: 'small' } }).transcriptionLanguage, 'de');
-  assert.equal(updateTranscriptionEnginePreferences(german, { transcriptionLanguage: 'zh' }).transcriptionLanguage, 'auto');
+  assert.equal(updateTranscriptionEnginePreferences(german, { transcriptionLanguage: 'zh' }).transcriptionLanguage, 'zh');
+  assert.equal(updateTranscriptionEnginePreferences(german, { transcriptionLanguage: 'xx' }).transcriptionLanguage, 'auto');
   assert.equal(updateTranscriptionEnginePreferences(german, { transcriptionLanguage: '' }).transcriptionLanguage, 'auto');
   assert.equal(updateTranscriptionEnginePreferences({}, { parakeet: { adapterId: 'parakeet-onnx-linux-cpu-v1', device: 'cpu' } }).transcriptionLanguage, 'auto');
   assert.deepEqual(
@@ -579,13 +556,11 @@ test('normalizeTranscriptionEnginePreferences preserves legacy whisper modelSize
   assert.equal(normalized.shouldPersist, false);
 });
 
-test('Qwen3-ASR language catalog matches main, keeps the one order of the app, and aligns 1000-char vocabulary cap', () => {
+test('Qwen3-ASR language catalog matches main and aligns 1000-char vocabulary cap', () => {
   const mainCatalog = require('../../src/main/qwen3-asr-catalog');
   const {
     QWEN3_ASR_SUPPORTED_LANGUAGES,
     QWEN3_ASR_MAX_CONTEXT_CHARS,
-    LANGUAGE_ORDER,
-    buildTranscriptionLanguageOptions,
     isSupportedTranscriptionLanguage,
   } = requireHelpers();
 
@@ -593,16 +568,6 @@ test('Qwen3-ASR language catalog matches main, keeps the one order of the app, a
   assert.equal(QWEN3_ASR_SUPPORTED_LANGUAGES.length, 30);
   assert.equal(QWEN3_ASR_MAX_CONTEXT_CHARS, mainCatalog.QWEN3_ASR_MAX_CONTEXT_CHARS);
   assert.equal(QWEN3_ASR_MAX_CONTEXT_CHARS, 1000);
-
-  const qwenOptions = buildTranscriptionLanguageOptions('qwen3-asr');
-  assert.equal(qwenOptions.length, 31);
-  assert.deepEqual(qwenOptions[0], { value: 'auto', label: 'Auto-detect' });
-  assert.deepEqual(
-    qwenOptions.slice(1).map((option) => option.value),
-    LANGUAGE_ORDER.filter((code) => QWEN3_ASR_SUPPORTED_LANGUAGES.includes(code)),
-  );
-  // Typing in the list finds it by either name.
-  assert.equal(qwenOptions.find((option) => option.value === 'fa').label, 'Persian');
 
   assert.equal(isSupportedTranscriptionLanguage('fa', 'qwen3-asr'), true);
   assert.equal(isSupportedTranscriptionLanguage('fa', 'parakeet'), false);

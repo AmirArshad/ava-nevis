@@ -6,7 +6,8 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
 const helpers = require('../../src/renderer/recording-language-helpers');
-const engineHelpers = require('../../src/renderer/transcription-engine-helpers');
+const choiceHelpers = require('../../src/renderer/language-choice-helpers');
+const { LANGUAGE_ORDER } = require('../../src/renderer/language-model-helpers');
 const { buildMessage } = require('../../src/renderer/summary-language-helpers');
 const { getSummaryLanguagePolicy } = require('../../src/summary-language-policy');
 const { AI_MODEL_CATALOG } = require('../../src/ai-addon/catalog/model-catalog');
@@ -15,10 +16,9 @@ const { readAppSource } = require('./renderer-source-helpers');
 
 const {
   RECORDING_LANGUAGES, RECORDING_LANGUAGE_TEXTS, buildFirstRecordingLanguages, buildRecordingLanguageGroups,
-  buildRecordingLanguagesChange, buildSummaryLanguageGroups, buildTranscriptionLanguageGroups, getComputerRecordingLanguage,
+  buildSummaryLanguageGroups, buildTranscriptionLanguageGroups, getComputerRecordingLanguage,
   getEngineCoverage, needsFirstRecordingLanguages, suggestSummaryModel, suggestTranscriptionEngine,
 } = helpers;
-const { updateTranscriptionEnginePreferences } = engineHelpers;
 
 const parakeetStatus = { status: 'not-installed' };
 const qwenStatus = { status: 'not-installed', supported: true, models: [] };
@@ -34,7 +34,7 @@ test('every placeholder of a sentence is filled in', () => {
 // --- Engines ---
 
 test('each engine says which of the picked languages it covers', () => {
-  assert.equal(RECORDING_LANGUAGES.length, 39);
+  assert.equal(RECORDING_LANGUAGES.length, 71);
   const [parakeet, qwen] = getEngineCoverage(['fa', 'it', 'BG', 'it', 'xx']);
   assert.deepEqual([parakeet.engine, parakeet.covered, parakeet.missing, parakeet.coversAll], ['parakeet', ['it', 'bg'], ['fa'], false]);
   assert.deepEqual([qwen.engine, qwen.covered, qwen.missing, qwen.coversAll], ['qwen3-asr', ['it', 'fa'], ['bg'], false]);
@@ -92,35 +92,13 @@ test('nothing is suggested while the status that decides is still read', () => {
   }
 });
 
-// --- The start value of Record ---
-
-const change = (previous, next) => buildRecordingLanguagesChange({ recordingLanguages: previous }, next);
-
-test('one picked language makes Record start with it, several or none with Auto-detect', () => {
-  assert.deepEqual(change(undefined, ['it']), {
-    settings: { recordingLanguages: ['it'] },
-    preferences: { transcriptionLanguage: 'it', engineLanguages: { parakeet: 'it', 'qwen3-asr': 'it' } },
-  });
-  assert.equal(change(['it'], ['it', 'en']).preferences.transcriptionLanguage, 'auto');
-  assert.equal(change(['it'], []).preferences.transcriptionLanguage, 'auto', 'an emptied list');
-  assert.deepEqual(change(undefined, []), { settings: { recordingLanguages: [] }, preferences: null }, 'still nothing picked');
-});
-
-test('the same languages again never change a language chosen on Record afterwards', () => {
-  assert.equal(change(['it'], ['it']).preferences, null);
-  assert.equal(change(['it', 'en'], ['en', 'it']).preferences, null, 'another order is no other list');
-  assert.deepEqual(change(['it', 'en'], ['en', 'it']).settings, { recordingLanguages: ['en', 'it'] });
-});
-
-test('a language that only the other engine covers is there after switching to it', () => {
-  const { preferences } = change(undefined, ['fa']);
-  const saved = { activeEngine: 'parakeet', transcriptionLanguage: 'de', engineLanguages: { parakeet: 'de', 'qwen3-asr': 'ja' } };
-  const onParakeet = updateTranscriptionEnginePreferences(saved, preferences);
-  assert.equal(onParakeet.transcriptionLanguage, 'auto');
-  assert.equal(updateTranscriptionEnginePreferences(onParakeet, { activeEngine: 'qwen3-asr' }).transcriptionLanguage, 'fa');
-  const onQwen = updateTranscriptionEnginePreferences({ ...saved, activeEngine: 'qwen3-asr' }, preferences);
-  assert.equal(onQwen.transcriptionLanguage, 'fa');
-  assert.equal(onQwen.activeEngine, 'qwen3-asr', 'the engine is never switched');
+test('a language that neither card has is named with TinyASR, and never as a language of the other card', () => {
+  const alone = suggest(['bn']);
+  assert.deepEqual([alone.suggestedEngine, summarize(alone.messages)], [null, [['needsTinyAsrOne', { languages: 'Bengali' }]]]);
+  const mixed = suggest(['bg', 'fa', 'bn', 'ur']);
+  assert.deepEqual(mixed.messages.map(({ key, values }) => [key, values.languages]), [
+    ['needsEngineOne', 'Bulgarian'], ['needsEngineOne', 'Persian'], ['setUpBoth', undefined], ['needsTinyAsrSeveral', 'Bengali and Urdu'],
+  ]);
 });
 
 // --- Lists ---
@@ -128,29 +106,28 @@ test('a language that only the other engine covers is there after switching to i
 const shape = (groups) => groups.map(({ key, options }) => [key, options.map(({ value }) => value)]);
 
 test('every language list shows the first choice, then "Your languages", then the others, in the one order of the app', () => {
-  for (const engine of ['parakeet', 'qwen3-asr']) {
-    const all = engineHelpers.buildTranscriptionLanguageOptions(engine).map(({ value }) => value);
-    const groups = buildTranscriptionLanguageGroups(engine, ['it', 'en']);
-    assert.deepEqual(groups.map(({ key }) => key), ['first', 'yourLanguages', 'otherLanguages']);
-    assert.deepEqual(shape(groups).slice(0, 2), [['first', ['auto']], ['yourLanguages', ['en', 'it']]]);
-    const rest = groups[2].options.map(({ value }) => value);
-    assert.deepEqual(rest, engineHelpers.LANGUAGE_ORDER.filter((code) => rest.includes(code)));
-    assert.equal(buildTranscriptionLanguageGroups(engine, [])[1].options[0].value, 'en', 'English first when nothing is picked');
-    assert.equal(buildTranscriptionLanguageGroups(engine, ['it'])[2].options[0].value, 'en', 'and first of the rest when it is not picked');
-    assert.deepEqual(groups.flatMap(({ options }) => options.map(({ value }) => value)).sort(), all.sort(), 'each language once');
-  }
+  const show = (recordingLanguages, more) => buildTranscriptionLanguageGroups({ recordingLanguages, languageModels: {}, ...more });
+  const groups = show(['it', 'en']);
+  assert.deepEqual(groups.map(({ key }) => key), ['first', 'yourLanguages', 'otherLanguages']);
+  assert.deepEqual(shape(groups).slice(0, 2), [['first', ['auto']], ['yourLanguages', ['en', 'it']]]);
+  assert.deepEqual(groups[2].options.map(({ value }) => value), LANGUAGE_ORDER.filter((code) => !['en', 'it'].includes(code)));
+  assert.equal(show([])[1].options[0].value, 'en', 'English first when nothing is picked');
+  assert.equal(show(['it'])[2].options[0].value, 'en', 'and first of the rest when it is not picked');
 });
 
-test('a language the engine cannot transcribe is not in its list', () => {
-  assert.deepEqual(shape(buildTranscriptionLanguageGroups('parakeet', ['fa', 'it']))[1], ['yourLanguages', ['it']]);
-  assert.deepEqual(buildTranscriptionLanguageGroups('parakeet', ['fa']).map(({ key }) => key), ['first', 'allLanguages']);
+test('Auto-detect is in the list only where it is allowed, and the Store build has no Filipino', () => {
+  const keys = (settings, context) => buildTranscriptionLanguageGroups(settings, context).map(({ key }) => key);
+  assert.deepEqual(keys({ recordingLanguages: ['fa', 'it'], languageModels: {} }), ['yourLanguages', 'otherLanguages']);
+  assert.deepEqual(keys({ recordingLanguages: ['fa', 'it'], languageModels: {}, keptAuto: 'parakeet' })[0], 'first');
+  const [all] = buildRecordingLanguageGroups([], { isStoreBuild: true });
+  assert.deepEqual([all.options.length, all.options.some(({ value }) => value === 'fil')], [70, false]);
 });
 
 test('"Your languages" are picked from everything that an engine can transcribe', () => {
   const [all] = buildRecordingLanguageGroups([]);
-  assert.deepEqual([all.key, all.options.length], ['allLanguages', 39]);
+  assert.deepEqual([all.key, all.options.length], ['allLanguages', 71]);
   const [yours, others] = buildRecordingLanguageGroups(['fa', 'bg']);
-  assert.deepEqual([yours.options.map(({ value }) => value), others.options.length], [['bg', 'fa'], 37]);
+  assert.deepEqual([yours.options.map(({ value }) => value), others.options.length], [['bg', 'fa'], 69]);
   // Typing in the list keeps its order, and finds Persian by name.
   const search = (text) => all.options.filter(({ label }) => label.toLowerCase().includes(text)).map(({ value }) => value);
   assert.deepEqual([search('persian'), search('ian').slice(0, 3)], [['fa'], ['it', 'ru', 'uk']]);
@@ -162,7 +139,7 @@ test('the summary list starts with "Same as the recording", with its language in
   assert.deepEqual(first.options.map(({ value }) => value), ['recording']);
   assert.match(first.options[0].label, /Italian/);
   assert.deepEqual([yours.options, others.options.length], [[{ value: 'it', label: 'Italian' }], 39]);
-  assert.deepEqual(others.options.map(({ value }) => value), engineHelpers.LANGUAGE_ORDER.filter((code) => code !== 'it'));
+  assert.deepEqual(others.options.map(({ value }) => value), LANGUAGE_ORDER.filter((code) => code !== 'it' && policy.languages.includes(code)));
   assert.doesNotMatch(buildSummaryLanguageGroups(policy, ['it'])[0].options[0].label, /Italian|[{}]/);
 });
 
@@ -231,7 +208,8 @@ test('the first fill takes the languages of two recordings and the default langu
   assert.deepEqual(fill({ ...used, transcriptionLanguage: 'fr' }, recordings('it', 'it')), ['it', 'fr']);
   assert.deepEqual(fill({ ...used, transcriptionLanguage: 'it' }, recordings('it', 'it')), ['it']);
   assert.deepEqual(fill(used, recordings('auto', 'auto', 'fr')), ['de'], 'both say nothing: the computer');
-  assert.deepEqual(fill(used, [], 'he-IL'), [], 'a language that no engine covers');
+  assert.deepEqual(fill(used, [], 'mi-NZ'), [], 'a language that no engine covers');
+  assert.deepEqual(fill(used, recordings('sr-Latn', 'sr-Latn')), ['sr-Latn']);
 });
 
 test('the detected language counts before the one on Record, and a guess of the scan does not count', () => {
@@ -253,21 +231,24 @@ test('the first fill leaves an existing list alone, also an empty one, and leave
 });
 
 test('the language of the computer is the preferred one of the system, and the page locale only without that list', () => {
-  for (const [locale, code] of [['it-IT', 'it'], ['pt_BR', 'pt'], ['tl-PH', 'fil'], ['fil', 'fil'], ['it.UTF-8', 'it'], ['zh-Hans-CN', 'zh'], ['he', null], ['', null], [undefined, null]]) {
+  for (const [locale, code] of [['it-IT', 'it'], ['pt_BR', 'pt'], ['tl-PH', 'fil'], ['fil', 'fil'], ['it.UTF-8', 'it'], ['zh-Hans-CN', 'zh'], ['he', 'he'], ['iw-IL', 'he'], ['no', 'nb'], ['sr-Latn-RS', 'sr-Latn'], ['sr_RS', 'sr'], ['uz-Cyrl', null], ['mi', null], ['', null], [undefined, null]]) {
     assert.equal(getComputerRecordingLanguage({ systemLanguages: [locale, 'en-US'].slice(0, locale ? 2 : 0), pageLocale: '' }), code);
     assert.equal(getComputerRecordingLanguage({ pageLocale: locale }), code);
   }
   assert.equal(getComputerRecordingLanguage({ systemLanguages: ['it-IT', 'en-US'], pageLocale: 'en-US' }), 'it');
-  assert.equal(getComputerRecordingLanguage({ systemLanguages: ['he-IL'], pageLocale: 'en-US' }), null, 'a known language is not replaced by the locale');
+  assert.equal(getComputerRecordingLanguage({ systemLanguages: ['mi-NZ'], pageLocale: 'en-US' }), null, 'a known language is not replaced by the locale');
   assert.equal(getComputerRecordingLanguage(), null);
 });
 
 function createFirstFill({ settings, listMeetings, getSystemInfo = async () => ({ systemLanguages: ['it-IT', 'en-US'] }) }) {
   const store = { settings, saves: [], lists: 0, warnings: [] };
   const context = vm.createContext({
-    needsFirstRecordingLanguages, buildFirstRecordingLanguages,
+    needsFirstRecordingLanguages, buildFirstRecordingLanguages, getComputerRecordingLanguage, ...choiceHelpers,
+    getCachedDistributionMode: async () => ({}),
+    getLanguageContext: () => ({}),
+    getLanguagePreferences: () => store.settings,
+    saveLanguageChange: (patch) => { store.saves.push(patch); store.settings = JSON.parse(JSON.stringify({ ...store.settings, ...patch })); },
     loadSettings: () => store.settings,
-    saveSettings: (patch) => { store.saves.push(patch); store.settings = { ...store.settings, ...patch }; },
     navigator: { language: 'en-US' },
     window: { electronAPI: { listMeetings: () => { store.lists += 1; return listMeetings(store); }, getSystemInfo } },
     console: { warn: (...args) => store.warnings.push(args) },
@@ -276,11 +257,11 @@ function createFirstFill({ settings, listMeetings, getSystemInfo = async () => (
   return { store, run: () => context.fillRecordingLanguagesOnce() };
 }
 
-test('at start-up the list is filled in once and only the list is saved', async () => {
+test('at start-up the list is filled in once and the choices of before are turned into languages in the same step', async () => {
   const { store, run } = createFirstFill({ settings: { ...used, transcriptionLanguage: 'de' }, listMeetings: async () => recordings('en', 'en') });
   await run();
   await run();
-  assert.equal(JSON.stringify(store.saves), JSON.stringify([{ recordingLanguages: ['en', 'de'] }]));
+  assert.deepEqual(JSON.parse(JSON.stringify(store.saves)), [{ recordingLanguages: ['en', 'de'], usualLanguage: 'de', languageModels: {}, transcriptionLanguage: 'de' }]);
   assert.equal(store.lists, 1);
 
   store.settings = { ...store.settings, recordingLanguages: [] };
@@ -292,10 +273,12 @@ test('at start-up the language of the system is used, and the page locale when m
   const fill = async (getSystemInfo) => {
     const { store, run } = createFirstFill({ settings: used, listMeetings: async () => [], ...(getSystemInfo ? { getSystemInfo } : {}) });
     await run();
-    return JSON.stringify(store.saves);
+    assert.equal(store.saves.length, 1);
+    const { recordingLanguages, usualLanguage, keptAuto, transcriptionLanguage } = store.settings;
+    return [...recordingLanguages, usualLanguage, keptAuto, transcriptionLanguage].join();
   };
-  assert.equal(await fill(), '[{"recordingLanguages":["it"]}]', 'and nothing else is saved');
-  assert.equal(await fill(async () => ({ app: '0.5.4' })), '[{"recordingLanguages":["en"]}]');
+  assert.equal(await fill(), 'it,it,parakeet,auto');
+  assert.equal(await fill(async () => ({ app: '0.5.4' })), 'en,en,parakeet,auto');
 });
 
 test('at start-up a failed list saves nothing, and languages picked meanwhile win', async () => {
@@ -308,5 +291,20 @@ test('at start-up a failed list saves nothing, and languages picked meanwhile wi
     listMeetings: async (store) => { store.settings = { ...store.settings, recordingLanguages: ['fa'] }; return recordings('it', 'it'); },
   });
   await picking.run();
-  assert.equal(picking.store.saves.length, 0);
+  assert.deepEqual(JSON.parse(JSON.stringify(picking.store.settings.recordingLanguages)), ['fa']);
+});
+
+test('at start-up a list from the version before is turned into choices once, without reading the library', async () => {
+  const { store, run } = createFirstFill({
+    settings: { ...used, activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-1.7b' }, recordingLanguages: ['en', 'fa', 'it'] }, listMeetings: async () => [],
+  });
+  await run();
+  await run();
+  assert.deepEqual([store.saves.length, store.lists, store.settings.usualLanguage, store.settings.keptAuto], [1, 0, 'it', 'qwen3-asr'], 'the computer speaks Italian');
+  assert.deepEqual(store.settings.languageModels, { en: 'qwen3-asr-1.7b', it: 'qwen3-asr-1.7b', fa: 'qwen3-asr-1.7b' });
+
+  // A new person who skipped the set-up: no earlier version chose an engine.
+  const fresh = createFirstFill({ settings: { onboardingCompleted: true, languageModels: {} }, listMeetings: async () => [], getSystemInfo: async () => ({ systemLanguages: ['cs-CZ'] }) });
+  await fresh.run();
+  assert.deepEqual([fresh.store.settings.recordingLanguages, fresh.store.settings.languageModels, fresh.store.settings.keptAuto], [['cs'], {}, undefined]);
 });

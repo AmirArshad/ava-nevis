@@ -328,25 +328,26 @@ test('CPU pacing helpers surface calm, honest progress without alarming non-GPU 
   assert.equal(parakeetRows[0].pacingDetail, '');
 });
 
-test('a recording in a language Parakeet v3 cannot transcribe is shown as unavailable, not queued (H-2)', () => {
+test('a recording that Parakeet v3 cannot take waits for the user, and only one that no model can take is unavailable (H-2)', () => {
   const meetings = [
     { id: 'zh-pending', title: 'Weekly sync', transcriptionStatus: 'pending', transcriptionRequest: { engine: 'whisper', language: 'zh' } },
     { id: 'ja-failed', title: 'Review', transcriptionStatus: 'failed', language: 'ja' },
+    { id: 'xx-pending', title: 'Unknown', transcriptionStatus: 'pending', transcriptionRequest: { engine: 'whisper', language: 'xx' } },
     { id: 'fr-pending', title: 'Planning', transcriptionStatus: 'pending', transcriptionRequest: { engine: 'whisper', language: 'fr' } },
   ];
-  // Startup resume skips the Chinese row, so it is not offered as resumable.
+  // Startup resume leaves the Chinese row alone, so it is not offered as resumable.
   assert.equal(countResumablePendingMeetings(meetings, { jobs: [] }), 1);
 
   const rows = buildActivityRows({ queueState: { jobs: [] }, meetings, nowMs: 0 });
   const byId = new Map(rows.map((row) => [row.meetingId, row]));
-  for (const id of ['zh-pending', 'ja-failed']) {
-    const row = byId.get(id);
-    assert.equal(row.chip, 'Can’t transcribe', id);
-    assert.equal(row.status, 'failed', id);
-    assert.equal(row.unavailableCode, 'PARAKEET_UNSUPPORTED_LANGUAGE', id);
-    assert.deepEqual(row.actions, [], id);
-    assert.match(row.pacingDetail, /Parakeet v3/);
+  for (const [id, chip] of [['zh-pending', 'Not transcribed'], ['ja-failed', 'Failed']]) {
+    assert.equal(byId.get(id).chip, chip, id);
+    assert.ok(byId.get(id).actions.includes('retry'), id);
   }
+  const unavailable = byId.get('xx-pending');
+  assert.deepEqual([unavailable.chip, unavailable.status, unavailable.unavailableCode, unavailable.actions],
+    ['Can’t transcribe', 'failed', 'PARAKEET_UNSUPPORTED_LANGUAGE', []]);
+  assert.match(unavailable.pacingDetail, /Parakeet v3/);
   assert.equal(byId.get('fr-pending').chip, 'Queued');
   assert.ok(byId.get('fr-pending').actions.includes('cancel'));
 });

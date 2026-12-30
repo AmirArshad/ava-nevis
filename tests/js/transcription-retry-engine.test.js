@@ -20,6 +20,12 @@ const MODEL = 'qwen3-asr-0.6b';
 const LARGE = 'qwen3-asr-1.7b';
 const ATTEMPT = '00000000-0000-4000-8000-000000000001';
 
+const TINY_MODELS = ['tinyasr-fa', 'tinyasr-bg-sr-hr-bs-sl-mk'];
+const tinyStatus = (status) => ({
+  status, supported: true,
+  models: TINY_MODELS.map((id) => ({ id, displayName: 'TinyASR Test', status, ready: status === 'ready', needsRepair: status === 'repair-required' })),
+});
+
 /** Runs the test as another system, because the choice of CPU or GPU depends on it. */
 function onPlatform(t, platform, arch) {
   for (const [key, value] of Object.entries({ platform, arch })) {
@@ -37,7 +43,7 @@ function savedRequest(selection, { platform = process.platform, arch = process.a
 }
 
 function createHarness({
-  request = null, meeting = {}, kept = null, parakeet = 'ready', parakeetDevice, qwen = 'ready', models = [MODEL], cuda = false, onStatus = () => {},
+  request = null, meeting = {}, kept = null, parakeet = 'ready', parakeetDevice, qwen = 'ready', models = [MODEL], tiny = 'not-installed', cuda = false, onStatus = () => {},
 } = {}) {
   const row = {
     id: 'm1', title: 'Weekly', audioPath: '/rec/a.opus', transcriptPath: '/rec/a.md',
@@ -90,6 +96,7 @@ function createHarness({
         models: models.map((id) => ({ id, status: qwen, ready: qwen === 'ready', installed: true })),
       };
     },
+    getTinyAsrStatusImplementation: () => tinyStatus(tiny),
     setupQwen3AsrImplementation: async () => { throw new Error('Retry must not start a download'); },
     setupParakeetImplementation: async () => { throw new Error('Retry must not start a download'); },
   });
@@ -458,6 +465,19 @@ test('the resume of any other waiting recording is as before', async () => {
 
 test('the page and main agree on which recording waits for the user', async () => {
   const pending = { transcriptionStatus: 'pending', language: 'fr', model: 'small' };
+  for (const language of ['fr', 'fa', 'sr-Latn', 'xx']) {
+    for (const parakeet of ['ready', 'not-installed']) {
+      for (const tiny of ['ready', 'not-installed', 'repair-required']) {
+        const h = createHarness({ meeting: { ...pending, language }, parakeet, qwen: 'not-installed', tiny });
+        const resumed = await h.service.resumePendingTranscriptions({});
+        const waits = waitsForTranscribe(h.row, { parakeetStatus: { status: parakeet }, qwenStatus: { status: 'not-installed' }, tinyAsrStatus: tinyStatus(tiny) });
+        const label = JSON.stringify([language, parakeet, tiny]);
+        assert.equal(waits, resumed.skipped[0]?.code === 'TRANSCRIPTION_WAITS_FOR_USER', label);
+        assert.equal(waits, language === 'fa' || language === 'sr-Latn' || (language === 'fr' && parakeet === 'not-installed' && tiny !== 'not-installed'), label);
+        assert.equal(h.staged.length, waits || language === 'xx' ? 0 : 1, label);
+      }
+    }
+  }
   for (const parakeet of ['ready', 'not-installed', 'repair-required', 'device-unavailable']) {
     for (const qwen of ['ready', 'not-installed', 'repair-required']) {
       for (const request of [null, savedRequest({ engine: 'parakeet', language: 'fr' }), savedRequest({ engine: QWEN, language: 'fr' })]) {
@@ -521,6 +541,7 @@ test('what the renderer offers is what main does, and what it refuses main refus
                 preferences: { activeEngine, transcriptionLanguage: 'fr', parakeet: { adapterId, device }, qwen3Asr: { modelId: MODEL } },
                 parakeetStatus: { status: parakeet, adapterId, device },
                 qwenStatus: { status: qwen, supported: true, device, models: [model(qwen)] },
+                tinyAsrStatus: tinyStatus('not-installed'),
               });
               checks.push((async () => {
                 if (!retry.available) {

@@ -271,8 +271,7 @@ function switchOnboardingToParakeet() {
     goToOnboardingStep(onboardingWizardSteps.findIndex((step) => step.id === 'transcription'));
     return;
   }
-  persistTranscriptionEnginePreferences({ activeEngine: 'parakeet' });
-  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+  useTranscriptionEngine(ENGINE_PARAKEET);
   renderOnboardingWizard();
   // The button is gone, so the changed row takes the focus and is read out.
   const row = document.querySelector('#onboarding-finish-summary-list [data-finish-item="transcription"]');
@@ -301,6 +300,10 @@ async function startOnboardingParakeetSetup() {
     ensureParakeetSetupProgressListener();
   }
   await setupParakeetEngine(operation, { skipConfirm: true, shownFacts });
+  // Another engine in use stays. Parakeet is the one that the set-up starts with.
+  if (operation === 'install' && parakeetEngineStatus?.status === 'ready' && transcriptionEnginePreferences.activeEngine === ENGINE_PARAKEET) {
+    useTranscriptionEngine(ENGINE_PARAKEET);
+  }
 }
 
 async function startOnboardingQwenSetup() {

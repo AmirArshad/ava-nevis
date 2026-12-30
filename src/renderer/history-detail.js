@@ -542,7 +542,10 @@ const askedProcessorMoves = new Map();
 function getTranscriptionRetryContext() {
   return {
     askedProcessorMoves,
-    preferences: transcriptionEnginePreferences,
+    preferences: getLanguagePreferences(),
+    isStoreBuild: Boolean(cachedDistributionMode?.isStoreBuild),
+    tinyAsrStatus: tinyAsrEngineStatus,
+    tinyAsrOperations,
     parakeetStatus: parakeetEngineStatus,
     parakeetOperation: getParakeetOperation(),
     qwenStatus: qwenEngineStatus,
@@ -562,10 +565,14 @@ let shownRetryEngineKey = '';
 /** Draws the engine of every shown Retry again after an engine status or the choice in Settings changed. */
 function refreshRetryEngineUI() {
   refreshCurrentMeetingAudioOnlyUI();
-  const { preferences, parakeetStatus, parakeetOperation, qwenStatus, qwenOperation, qwenOperationModelId } = getTranscriptionRetryContext();
+  const {
+    preferences, isStoreBuild, parakeetStatus, parakeetOperation, qwenStatus, qwenOperation, qwenOperationModelId, tinyAsrStatus,
+  } = getTranscriptionRetryContext();
   const key = JSON.stringify([
     preferences?.activeEngine, preferences?.qwen3Asr?.modelId, parakeetStatus?.status, parakeetStatus?.adapterId, parakeetOperation,
     qwenStatus?.status, qwenStatus?.models?.map((model) => model.status), qwenOperation, qwenOperationModelId,
+    preferences?.recordingLanguages, preferences?.languageModels, preferences?.keptAuto, isStoreBuild,
+    tinyAsrStatus?.status, tinyAsrStatus?.models?.map((model) => model.status), [...tinyAsrOperations],
   ]);
   if (key === shownRetryEngineKey || !meetings.length) return;
   shownRetryEngineKey = key;
@@ -579,6 +586,7 @@ async function checkRetryEngines(engines = []) {
   await Promise.all([
     engines.includes(ENGINE_PARAKEET) && !parakeetEngineSettingsBusy ? checkParakeetForRetry() : null,
     engines.includes(ENGINE_QWEN3_ASR) && !qwenEngineSettingsBusy ? refreshQwen3AsrEngineStatus({ includeStorage: false }) : null,
+    engines.includes(ENGINE_TINYASR) ? refreshTinyAsrEngineStatus() : null,
   ]);
   refreshCurrentMeetingAudioOnlyUI();
 }
@@ -1069,6 +1077,7 @@ async function retryMeetingTranscription() {
     addLog(retry.reason, 'warning');
     return;
   }
+  if (offersRetryModel(retry)) return;
   if (audioOnly) {
     const audioOnlyState = getAudioOnlyTranscriptionState(meeting);
     const { action } = getHistoryRetryButtonView(meeting, { audioOnlyState });

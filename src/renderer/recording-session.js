@@ -235,13 +235,14 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       parakeetPreRecordCheckInFlight = true;
       try {
         // A failed or slow check leaves the status unknown and never blocks recording.
-        const isQwen = normalizeActiveEngine(transcriptionEnginePreferences.activeEngine) === ENGINE_QWEN3_ASR;
-        const fetched = await readPreRecordParakeetStatus(() => (isQwen
-          ? refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null })
-          : window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false }))
-        ));
+        const { engine } = getTranscriptionModel();
+        const readStatus = {
+          [ENGINE_QWEN3_ASR]: () => refreshQwen3AsrEngineStatus({ includeStorage: false, allowWhileBusy: qwenEngineStatus === null }),
+          [ENGINE_TINYASR]: refreshTinyAsrEngineStatus,
+        }[engine] || (() => window.electronAPI.getTranscriptionEngineStatus(buildParakeetIpcOptions({ includeStorage: false })));
+        const fetched = await readPreRecordParakeetStatus(readStatus);
         if (fetched) {
-          if (!isQwen) parakeetEngineStatus = fetched;
+          if (engine === ENGINE_PARAKEET) parakeetEngineStatus = fetched;
           if (typeof updateHomeAiAddonCTA === 'function') {
             updateHomeAiAddonCTA(aiAddonStatusSnapshot);
           }
@@ -267,7 +268,8 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       startControl = document.activeElement;
       const { decision, focusRepair, engine } = await promptParakeetBeforeRecording(currentParakeetStatus);
       if (decision === 'setup') {
-        openSettingsAtTranscription({ focusRepair, engine });
+        if (engine === ENGINE_TINYASR) void offerTinyAsrModel(currentParakeetStatus.modelId, { language: currentParakeetStatus.languageLabel });
+        else openSettingsAtTranscription({ focusRepair, engine });
         return;
       }
       if (decision !== 'record-audio-only' || recordingState !== 'idle') {
@@ -1003,9 +1005,7 @@ async function transcribeAudio(options = {}) {
     || snapshotTranscriptionSelection();
   const language = capturedSelection?.language || 'auto';
   const capturedEngine = capturedSelection?.engine || 'parakeet';
-  const modelSize = capturedEngine === 'qwen3-asr'
-    ? (capturedSelection?.modelId === 'qwen3-asr-1.7b' ? 'Qwen3-ASR 1.7B' : 'Qwen3-ASR 0.6B')
-    : 'Parakeet v3';
+  const modelSize = capturedEngine === ENGINE_PARAKEET ? 'Parakeet v3' : window.languageModelHelpers.getModelName(capturedSelection.modelId);
   const stopErrorNote = typeof options.stopErrorNote === 'string' ? options.stopErrorNote : '';
   const { endReason, stopError = null } = options;
 

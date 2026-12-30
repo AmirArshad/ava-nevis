@@ -183,6 +183,7 @@ test('recording finalization preserves a cleared active tag and resets selection
     languageSelect: { value: 'auto' },
     snapshotTranscriptionSelection: () => ({ engine: 'parakeet', language: 'auto' }),
     isSupportedTranscriptionLanguage: () => true,
+    ENGINE_PARAKEET: 'parakeet',
     window: {
       recordingOutcomeHelpers: require('../../src/renderer/recording-outcome-helpers'),
       electronAPI: { async finalizeRecordingTranscription(options) {

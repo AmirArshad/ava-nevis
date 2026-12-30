@@ -30,8 +30,47 @@ function saveTranscriptionEnginePreferences(preferences) {
   saveSettings({ ...preferences, language: undefined, modelSize: undefined });
 }
 
-function snapshotTranscriptionSelection() {
-  return snapshotEngineSelection(transcriptionEnginePreferences);
+/** The settings that languageChoiceHelpers reads. What Record shows now is in transcriptionEnginePreferences. */
+function getLanguagePreferences() {
+  return { ...loadSettings(), ...transcriptionEnginePreferences };
+}
+
+function getLanguageContext() {
+  return getChoiceContext({ isStoreBuild: Boolean(cachedDistributionMode?.isStoreBuild), qwenStatus: qwenEngineStatus });
+}
+
+/** What transcribes a language, or without one the choice on Record: `{ language, engine, modelId }`. */
+function getTranscriptionModel(language = undefined) {
+  return resolveTranscriptionModel(getLanguagePreferences(), language, getLanguageContext());
+}
+
+function snapshotTranscriptionSelection(language = undefined) {
+  return snapshotEngineSelection(transcriptionEnginePreferences, getTranscriptionModel(language));
+}
+
+/** Stores a change that languageChoiceHelpers returned, in one step, and shows it. Null is no change. */
+function saveLanguageChange(change) {
+  if (change) {
+    saveSettings(change);
+    if (change.transcriptionLanguage) {
+      persistTranscriptionEnginePreferences({ transcriptionLanguage: change.transcriptionLanguage });
+    }
+  }
+  syncTranscriptionLanguageControls();
+  syncLanguageSettings();
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+}
+
+/** "Use" on an engine card: this engine for every chosen language that it knows. */
+function useTranscriptionEngine(engine, modelId = '') {
+  const updates = { activeEngine: engine, ...(modelId ? { qwen3Asr: { modelId } } : {}) };
+  const settings = getLanguagePreferences();
+  const change = setEngineForLanguages({
+    ...settings, ...(modelId ? { qwen3Asr: { ...settings.qwen3Asr, modelId } } : {}),
+  }, engine, getLanguageContext());
+  if (change) saveSettings({ ...change, activeEngine: engine });
+  persistTranscriptionEnginePreferences({ ...updates, ...(change ? { transcriptionLanguage: change.transcriptionLanguage } : {}) });
+  updateHomeAiAddonCTA(aiAddonStatusSnapshot);
 }
 
 function getLanguageSelectionHint(engine) {
@@ -56,42 +95,57 @@ function persistTranscriptionEnginePreferences(updates = {}) {
   return transcriptionEnginePreferences;
 }
 
-// Fill a <select> with Auto-detect + the active engine's supported languages
-// (one list for Record, import and Settings) and select the value.
-function populateTranscriptionLanguageSelect(select, value, engine = null) {
+// Fill a <select> with every language of this build (one list for Record, import and Settings), and Auto-detect
+// where it is allowed. A value that cannot be used becomes the start choice.
+function populateTranscriptionLanguageSelect(select, value) {
   if (!select) return;
-  const activeEngine = engine
-    || (typeof transcriptionEnginePreferences !== 'undefined' && transcriptionEnginePreferences?.activeEngine)
-    || 'parakeet';
-  const groups = window.recordingLanguageHelpers.buildTranscriptionLanguageGroups(activeEngine, loadSettings().recordingLanguages);
-  fillLanguageGroups(select, groups, isSupportedTranscriptionLanguage(value, activeEngine) && value ? value : 'auto');
+  const settings = getLanguagePreferences();
+  const context = getLanguageContext();
+  const groups = window.recordingLanguageHelpers.buildTranscriptionLanguageGroups(settings, context);
+  fillLanguageGroups(select, groups, window.languageChoiceHelpers.resolveLanguageChoice(settings, value, context));
+}
+
+/** What Record and Settings say about the model of the shown language. */
+function describeLanguageModel({ language, engine, modelId }) {
+  const name = window.languageModelHelpers.getModelName(modelId);
+  if (engine === ENGINE_PARAKEET) {
+    const title = 'Parakeet v3 detects the language automatically.';
+    return { title, hint: `Used on the Record page. ${title}` };
+  }
+  if (language === 'auto') {
+    return {
+      title: 'Choose the spoken language, or use Auto-detect.',
+      hint: 'Qwen3-ASR transcribes in the language you pick here, or uses Auto-detect. Record uses the same choice.',
+    };
+  }
+  const family = engine === ENGINE_TINYASR ? 'TinyASR' : 'Qwen3-ASR';
+  return {
+    title: `Transcribed with ${name}.`,
+    hint: `${family} transcribes in the language you pick here. Record uses the same choice.`,
+  };
 }
 
 function syncTranscriptionLanguageControls() {
-  const activeEngine = transcriptionEnginePreferences?.activeEngine || 'parakeet';
   const language = transcriptionEnginePreferences.transcriptionLanguage || 'auto';
-  populateTranscriptionLanguageSelect(languageSelect, language, activeEngine);
-  if (languageSelect) {
-    languageSelect.title = activeEngine === 'qwen3-asr'
-      ? 'Choose the spoken language, or use Auto-detect.'
-      : 'Parakeet v3 detects the language automatically.';
-  }
+  const model = getTranscriptionModel();
+  const texts = describeLanguageModel(model);
+  populateTranscriptionLanguageSelect(languageSelect, language);
+  if (languageSelect) languageSelect.title = texts.title;
   const hasDoc = typeof document !== 'undefined' && typeof document.getElementById === 'function';
   const settingsLangSelect = hasDoc ? document.getElementById('settings-default-language') : null;
-  populateTranscriptionLanguageSelect(settingsLangSelect, language, activeEngine);
+  populateTranscriptionLanguageSelect(settingsLangSelect, language);
   const settingsLangHint = hasDoc ? document.getElementById('settings-default-language-hint') : null;
   if (settingsLangHint) {
-    settingsLangHint.textContent = activeEngine === 'qwen3-asr'
-      ? 'Qwen3-ASR transcribes in the language you pick here, or uses Auto-detect. Record uses the same choice.'
-      : 'Used on the Record page. Parakeet v3 detects the language automatically.';
+    settingsLangHint.textContent = texts.hint;
   }
   const importLangSelect = hasDoc ? document.getElementById('import-audio-language') : null;
   if (importLangSelect) {
-    populateTranscriptionLanguageSelect(importLangSelect, importLangSelect.value || language, activeEngine);
+    populateTranscriptionLanguageSelect(importLangSelect, importLangSelect.value || language);
   }
   const vocabField = hasDoc ? document.getElementById('qwen-vocabulary-field') : null;
   if (vocabField) {
-    vocabField.hidden = activeEngine !== 'qwen3-asr';
+    vocabField.hidden = model.engine !== ENGINE_QWEN3_ASR
+      && !window.languageChoiceHelpers.listUsedModels(getLanguagePreferences(), getLanguageContext()).some(({ engine }) => engine === ENGINE_QWEN3_ASR);
   }
   const vocabInput = hasDoc ? document.getElementById('qwen-custom-vocabulary') : null;
   const vocabCount = hasDoc ? document.getElementById('qwen-vocabulary-count') : null;
@@ -110,16 +164,18 @@ function syncTranscriptionLanguageControls() {
 // Load the saved transcription preferences once at startup, migrating them
 // when needed, and show them in the Record and Settings language pickers.
 function loadTranscriptionPreferences() {
+  // A first start: no earlier version chose an engine, so the languages decide from the beginning.
+  if (Object.keys(loadSettings()).length === 0) saveSettings({ languageModels: {} });
   const enginePreferences = normalizeTranscriptionEnginePreferences(loadSettings());
   transcriptionEnginePreferences = enginePreferences.preferences;
   if (enginePreferences.shouldPersist) {
     saveTranscriptionEnginePreferences(transcriptionEnginePreferences);
   }
   if (enginePreferences.languageMigrated) {
-    // Decision T2: a saved language Parakeet v3 cannot transcribe becomes
-    // Auto-detect once; the legacy Whisper fields are left as they are.
+    // Decision T2: a saved language that no engine has becomes Auto-detect once;
+    // the legacy Whisper fields are left as they are.
     addLog(
-      `Parakeet v3 can’t transcribe ${getTranscriptionLanguageLabel(enginePreferences.previousLanguage)}. Recording language was set to Auto-detect.`,
+      `AvaNevis can’t transcribe ${getTranscriptionLanguageLabel(enginePreferences.previousLanguage)}. Recording language was set to Auto-detect.`,
       'warning',
     );
   }
