@@ -757,7 +757,9 @@ test('transcription service busy gate reports in-flight Parakeet setup (and neve
   let releaseSetup;
   const handlers = new Map();
   const service = createTranscriptionService({
-    app: { getPath: () => os.tmpdir() },
+    // Without the programs of a build, so that the set-up does not go on with the files of the language check.
+    app: { getPath: () => os.tmpdir(), isPackaged: true },
+    resourcesPath: path.join(os.tmpdir(), 'no-programs-here'),
     path,
     fs,
     os,

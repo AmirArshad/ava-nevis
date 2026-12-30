@@ -107,7 +107,9 @@ function createHarness(overrides = {}) {
   const spawnedCalls = [];
 
   const service = createTranscriptionService({
-    app: { getPath: () => root, isPackaged: false },
+    // A folder without the programs of a build, so that no set-up goes on with the files of the language check.
+    app: { getPath: () => root, isPackaged: true },
+    resourcesPath: path.join(root, 'resources'),
     path,
     fs,
     os,
