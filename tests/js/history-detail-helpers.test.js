@@ -949,6 +949,24 @@ test('History tells a recording without speakers from a failed Speaker Identific
   assert.equal(guidance(spoken, none, { transcriptionStatus: 'pending' }), null);
 });
 
+test('History says that Qwen3-ASR adds no speaker names, and offers no setup for its transcripts', () => {
+  const guidance = (engine, { status = 'notConfigured', ...meeting } = {}) => buildRecordingSpeakerSetupGuidance({
+    meeting: { transcriptionStatus: 'completed', transcript: '**[00:00 - 00:04]** Hello.', transcriptionResult: engine && { engine }, ...meeting },
+    diarization: { status, setupComplete: status === 'ready', availability: { supported: true, acceleration: 'cuda' } },
+    platform: 'win32', hasNvidiaGpu: true,
+  });
+  for (const status of ['ready', 'notConfigured']) {
+    assert.deepEqual(guidance('qwen3-asr', { status }), { kind: 'notice', message: 'Qwen3-ASR does not add speaker names.' }, status);
+  }
+  for (const engine of ['parakeet', 'unknown', undefined]) {
+    assert.equal(guidance(engine)?.kind, 'setup-hint', String(engine));
+    assert.equal(guidance(engine, { status: 'ready' }), null, String(engine));
+  }
+  assert.equal(guidance('qwen3-asr', { transcriptionStatus: 'pending' }), null);
+  assert.equal(guidance('qwen3-asr', { transcript: '' }), null);
+  assert.equal(guidance('qwen3-asr', { transcript: '**[00:00 - 00:04]** **Speaker 1:** Hello.' }), null, 'names that a person wrote in');
+});
+
 test('the Speaker Identification size comes from the download facts and is never a typed estimate', () => {
   const { getDiarizationDownloadSizeLabel } = require('../../src/renderer/history-detail-helpers');
   const label = (storage, options) => getDiarizationDownloadSizeLabel({ storage }, { platform: 'darwin', ...options });

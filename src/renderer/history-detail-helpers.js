@@ -1097,6 +1097,11 @@
       return null;
     }
 
+    // The set-up would change nothing for this engine.
+    if (meeting.transcriptionResult?.engine === 'qwen3-asr') {
+      return { kind: 'notice', message: 'Qwen3-ASR does not add speaker names.' };
+    }
+
     if (!shouldShowSpeakerSetupPrompt({ diarization, platform, hasNvidiaGpu })) {
       return null;
     }
