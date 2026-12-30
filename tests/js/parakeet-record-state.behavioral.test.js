@@ -80,6 +80,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     askedProcessorMoves: new Map(),
     onboardingParakeetShownFacts: null,
     askWaitingRecoveryQuestion() {},
+    lockBehindWindow: () => () => {},
     transcriptionQueueState: { jobs: [], waitingForUser: [] },
     ...aiAddonUiHelpers,
     ...downloadsHelpers,
