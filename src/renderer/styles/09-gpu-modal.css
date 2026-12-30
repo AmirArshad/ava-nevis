@@ -277,7 +277,9 @@
 .modal-actions .btn {
   max-width: 100%;
   min-height: 36px;
-  padding: 6px 14px 8px;
+  padding: 10px 14px;
+  /* Centre the capitals: a system font's own line box can set its letters low. */
+  text-box: trim-both cap alphabetic;
   line-height: 1.25;
   white-space: normal;
   overflow-wrap: anywhere;

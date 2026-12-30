@@ -289,6 +289,11 @@
   color: var(--accent-strong);
 }
 
+.onboarding-wizard-footer #onboarding-wizard-back-btn {
+  /* Its padding and border: the word starts on the edge of the text above. */
+  margin-inline-start: -15px;
+}
+
 .onboarding-wizard-footer .btn-quiet:hover:not(:disabled),
 .onboarding-wizard-header .btn-quiet:hover:not(:disabled) {
   background: var(--surface-3);
@@ -601,6 +606,7 @@
   .onboarding-wizard-footer,
   .onboarding-wizard-nav-actions { flex-direction: column; align-items: stretch; gap: var(--space-2); }
   .onboarding-wizard-nav-actions { margin-left: 0; }
+  .onboarding-wizard-footer #onboarding-wizard-back-btn { margin-inline-start: 0; }
   /* The size stays beside the name; the state goes below them. */
   .setup-model-head .language-mark { order: 1; flex-basis: 100%; }
 }

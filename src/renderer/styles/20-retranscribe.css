@@ -138,7 +138,8 @@
 
 .retranscribe-notes > p {
   margin: var(--space-2) 0 0;
-  padding: 10px 12px;
+  padding: calc(10px + (1lh - 1cap) / 2) 12px;
+  text-box: trim-both cap alphabetic;
   border-left: 2px solid var(--amber);
   border-radius: var(--r-xs);
   background: var(--surface-2);

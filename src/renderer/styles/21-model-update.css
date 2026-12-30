@@ -38,6 +38,8 @@
 .model-update-total { display: flex; flex-direction: column; gap: var(--space-1); flex: 1 1 280px; min-width: 0; overflow-wrap: anywhere; }
 .model-update-total > p { margin: 0; }
 .model-update-total-line { display: flex; align-items: center; gap: var(--space-3); font-size: 13px; font-weight: 600; line-height: 20px; }
+/* Beside its label: at the far end of the narrower column it looked like the buttons' own number. */
+.model-update-total-line > .setup-model-size { margin-inline-start: 0; }
 .model-update-window .modal-actions { align-items: center; gap: var(--space-3); }
 .model-update-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); max-width: 100%; }
 @media (max-width: 520px) {
