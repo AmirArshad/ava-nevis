@@ -140,10 +140,10 @@ function createModelCardFacts(card) {
   const lines = [
     // What is on the device is no download. Sources and licenses stand in the lines below.
     facts && !row.installed ? view.total.label : '',
-    row.installed && row.sizeText ? `${row.sizeText} on this device` : '',
+    row.installedText ? `${row.installedText} on this device` : '',
     parakeet?.runsOn ? `Runs on: ${parakeet.runsOn}` : '',
     // The line above already says it when both are the same number.
-    parakeet?.storage && !(row.installed && parakeet.storage === `${row.sizeText} on this device`) ? `Storage used: ${parakeet.storage}` : '',
+    parakeet?.storage && !(row.installed && parakeet.storage === `${row.installedText} on this device`) ? `Storage used: ${parakeet.storage}` : '',
     describeSharedFiles(row.modelId),
     parakeet ? 'Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU on Windows and Linux, and on Apple Silicon Macs. Existing transcripts in other languages stay readable, searchable and exportable.' : '',
     `Languages: ${new Intl.ListFormat('en').format(languages.map((code) => window.languageModelHelpers.getLanguageName(code)))}.`,
@@ -613,7 +613,7 @@ async function askLanguageRemoval(code) {
     box.checked = true;
     box.addEventListener('change', () => { isTicked = box.checked; });
     const label = question.offersStop ? `Also stop the download of ${row.name}`
-      : [`Also remove ${describeRemovedWithModel(row)} from this device`, row.sizeText].filter(Boolean).join(' · ');
+      : [`Also remove ${describeRemovedWithModel(row)} from this device`, row.installedText].filter(Boolean).join(' · ');
     body.append(box, createLanguageElement('span', '', label));
   }
   const answer = await showQuestionDialog({

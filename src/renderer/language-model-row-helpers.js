@@ -167,6 +167,8 @@
       details: ['failed', 'no-space', 'unavailable'].includes(state) ? details : '',
       note: model.note || '',
       sizeBytes,
+      installedBytes: model.installed ? model.installedBytes || 0 : 0,
+      installedText: (model.installed && downloadFacts().formatDownloadSize(model.installedBytes || null)) || '',
       sizeText: downloadFacts().formatDownloadSize(sizeBytes) || '',
       requiredFreeBytes: model.requiredFreeBytes || 0,
       percent,

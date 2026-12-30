@@ -27,6 +27,12 @@ test('an installed model has Repair and Remove, and only Parakeet v3 has Check s
   assert.deepEqual([parakeet.sizeText, ids(parakeet)], ['669 MB', ['check:Check setup', 'repair:Repair', 'remove:Remove']]);
 });
 
+test('a model that needs repair keeps two sizes apart: what the Repair fetches and what a removal frees', () => {
+  const view = row({ status: tiny({ ...NEW, installed: true, needsRepair: true, modelBytes: 1010000000 }) });
+  assert.deepEqual([view.sizeText, view.installedText, view.installedBytes], ['36 MB', '1.01 GB', 1010000000]);
+  assert.deepEqual([row({ status: tiny(NEW) }).installedText, row({ status: tiny(NEW) }).installedBytes], ['', 0]);
+});
+
 test('a damaged model needs repair, and can be removed', () => {
   const view = row({ status: tiny({ ...NEW, installed: true, needsRepair: true }) });
   assert.deepEqual([view.state, view.mark, ids(view)], ['needs-repair', 'Needs repair', ['repair:Repair', 'remove:Remove']]);
