@@ -9,7 +9,17 @@
 //!
 //! A word has `"join":true` when it is written without a space before it. The library gives no certainty for
 //! a word, so there is none here. The exit code says what was wrong: see `Failure`.
+//!
+//!     tinyasr-cli detect <16 kHz mono s16le WAV> <tinylid.bin> <silero_vad.onnx>
+//!
+//! Says which languages it hears, the likeliest first, with the detector's own codes ("other" is one of them):
+//!
+//!     {"success":true,"duration":12.4,"speech":8.05,"languages":[{"language":"fa","certainty":0.9812}]}
+//!
+//! `speech`: the seconds of speech it listened to, at most about two minutes. Without any, `languages` is empty. It
+//! decides nothing: what certainty is enough, and for which languages, is for the caller to say.
 
+mod detect;
 mod text;
 mod wav;
 
@@ -72,6 +82,12 @@ fn main() -> ExitCode {
 }
 
 fn run(arguments: Vec<OsString>) -> Outcome<String> {
+    if arguments.first().is_some_and(|first| first == "detect") {
+        let [_, audio, detector, voice_activity] = arguments.as_slice() else {
+            return Err((Failure::Usage, "usage: tinyasr-cli detect <wav> <tinylid.bin> <silero_vad.onnx>".to_string()));
+        };
+        return detect::run(Path::new(audio), Path::new(detector), Path::new(voice_activity));
+    }
     let [audio, model, voice_activity, language] = arguments.as_slice() else {
         return Err((Failure::Usage, "usage: tinyasr-cli <wav> <model.tzf> <silero_vad.onnx> <language>".to_string()));
     };
@@ -82,10 +98,14 @@ fn run(arguments: Vec<OsString>) -> Outcome<String> {
     if !models.langs().contains(&language) {
         return Err((Failure::Language, format!("this model has no language {language:?}, only: {}", models.langs().join(", "))));
     }
-    // Half of the logical processors are about the real, fast ones.
-    models.set_threads((std::thread::available_parallelism().map_or(1, |n| n.get()) / 2).clamp(1, MOST_THREADS));
+    models.set_threads(threads());
     let words = transcribe(&models, &mut wav, language)?;
     Ok(success_json(language, wav.len as f64 / RATE as f64, &words))
+}
+
+/// Half of the logical processors are about the real, fast ones.
+fn threads() -> usize {
+    (std::thread::available_parallelism().map_or(1, |n| n.get()) / 2).clamp(1, MOST_THREADS)
 }
 
 /// One pass over the whole recording, which the library cuts at pauses itself. It drops the sound it has read, so a
@@ -209,6 +229,12 @@ mod tests {
         assert_eq!(failure(&[&text, &text, &text, Path::new("fa")]).0, Failure::Audio);
         assert_eq!(failure(&[&sound, missing, &text, Path::new("fa")]).0, Failure::Model);
         assert_eq!(failure(&[&sound, &text, &text, Path::new("fa")]).0, Failure::Model);
+        let detect = Path::new("detect");
+        assert_eq!(failure(&[detect]).0, Failure::Usage);
+        assert_eq!(failure(&[detect, &sound, &text]).0, Failure::Usage);
+        assert_eq!(failure(&[detect, missing, &text, &text]).0, Failure::Audio);
+        assert_eq!(failure(&[detect, &sound, missing, &text]).0, Failure::Model);
+        assert_eq!(failure(&[detect, &sound, &text, &text]).0, Failure::Model);
         std::fs::remove_file(sound).unwrap();
         std::fs::remove_file(text).unwrap();
     }
