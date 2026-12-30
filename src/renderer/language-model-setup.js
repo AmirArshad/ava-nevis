@@ -174,7 +174,12 @@ async function removeLanguageModel(modelId) {
   else if (engine === ENGINE_QWEN3_ASR) result = await removeQwen3AsrModel(modelId);
   else result = await removeTinyAsrModel(modelId);
   if (result === 'blocked') return { ok: false, message: SETUP_BLOCKED_MESSAGE, details: '' };
-  if (result.ok) modelSetupFailures.delete(modelId);
+  if (result.ok) {
+    modelSetupFailures.delete(modelId);
+    // The note that an update left about an old model. Kept, it would offer a later download of the same model for removal.
+    const left = window.modelUpdateHelpers.readRemovals(loadSettings());
+    if (left.includes(modelId)) saveSettings({ modelUpdateRemovals: left.filter((id) => id !== modelId) });
+  }
   return result;
 }
 

@@ -129,5 +129,16 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await tick(`better:${TINY}`);
       return [first, await look()];
     },
+    /** The status of the add-ons fails, so not every state is known. */
+    async downloadedAgain() {
+      await start(leftOver({ installed: [BIG, TINY], rejects: ['ai'] }));
+      await quiet();
+      await js(`removeLanguageModel('${BIG}')`);
+      const removed = (await state()).settings.modelUpdateRemovals;
+      await js(`setupQwen3AsrModel('${BIG}')`);
+      await start({}, { keep: true });
+      await quiet();
+      return { removed, next: await look() };
+    },
   };
 };

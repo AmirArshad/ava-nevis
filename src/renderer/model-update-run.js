@@ -196,9 +196,7 @@ async function removeOldModel(modelId) {
   const missing = window.modelUpdateHelpers.listNotReady(getLanguagePreferences(), getLanguageContext(), modelId, (id) => getModelUpdateRow(id).ready);
   if (missing.length) return `${name} was kept. ${window.modelUpdateHelpers.describeReady(missing, 'not ready')}.`;
   const { ok, message } = await removeLanguageModel(modelId);
-  if (!ok) return message || `${name} was kept. It could not be removed.`;
-  saveSettings({ modelUpdateRemovals: window.modelUpdateHelpers.readRemovals(loadSettings()).filter((id) => id !== modelId) });
-  return '';
+  return ok ? '' : message || `${name} was kept. It could not be removed.`;
 }
 
 /** The last step of a run. The old models of an update that did not finish stay, and its row says why. */

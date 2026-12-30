@@ -82,4 +82,9 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     const [first, unticked] = result.vocabulary.map((view) => wordsOf(view, `better:${TINY}`).includes('Your custom vocabulary is not used with TinyASR.'));
     assert.deepEqual([first, unticked], [true, false]);
   });
+
+  await t.test('an old model that was removed and downloaded again is not offered for removal', () => {
+    const { removed, next } = result.downloadedAgain;
+    assert.deepEqual([removed, next.open, next.line, next.installed], [[], false, '', [TINY, BIG]]);
+  });
 });
