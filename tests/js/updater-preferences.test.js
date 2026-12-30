@@ -51,6 +51,25 @@ test('both keys are written each time, atomically, and read back', () => {
   assert.deepEqual(fs.readdirSync(userDataPath), ['updater-preferences.json']);
 });
 
+test('a save that fails leaves the earlier file and nothing beside it', () => {
+  const content = '{ "autoCheck": false }';
+  for (const method of ['writeFileSync', 'renameSync']) {
+    const { userDataPath, file } = folder(content);
+    const failing = {
+      ...fs,
+      [method](...args) {
+        // A full disk can end a write in the middle; a rename that is refused has done nothing.
+        if (method === 'writeFileSync') fs.writeFileSync(args[0], '{');
+        throw Object.assign(new Error('refused'), { code: 'EPERM' });
+      },
+    };
+    const preferences = createUpdaterPreferences({ userDataPath, fs: failing });
+    assert.throws(() => preferences.write(onWithDownload), /refused/, method);
+    assert.deepEqual(fs.readdirSync(userDataPath), ['updater-preferences.json'], method);
+    assert.equal(fs.readFileSync(file, 'utf8'), content, method);
+  }
+});
+
 test('without a user data folder the defaults are read and nothing is written', () => {
   const untouchable = new Proxy({}, { get: () => () => assert.fail('the file system was used') });
   const preferences = createUpdaterPreferences({ userDataPath: '', fs: untouchable });

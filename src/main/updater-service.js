@@ -334,7 +334,7 @@ function createUpdaterService(deps = {}) {
     ? (resolvedMode.storeChannel || 'unknown-store')
     : null;
 
-  const preferences = createUpdaterPreferences({ userDataPath, fs: fsImpl, now });
+  const preferences = createUpdaterPreferences({ userDataPath, fs: fsImpl });
   // A store build never checks or downloads, and its preference file is left alone.
   const initialPrefs = mode === 'store-managed'
     ? { autoCheck: false, autoDownload: false }

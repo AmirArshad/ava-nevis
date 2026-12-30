@@ -6,6 +6,7 @@
  */
 
 const path = require('path');
+const { writeFileAtomicSync } = require('../../ai-addon/manifest-store');
 
 const PREFERENCES_FILENAME = 'updater-preferences.json';
 
@@ -29,7 +30,7 @@ function changeUpdatePreferences({ autoCheck, autoDownload }, change) {
   return normalizeUpdatePreferences({ autoCheck, autoDownload, ...change });
 }
 
-function createUpdaterPreferences({ userDataPath, fs, now = Date.now }) {
+function createUpdaterPreferences({ userDataPath, fs }) {
   const prefsPath = userDataPath ? path.join(userDataPath, PREFERENCES_FILENAME) : null;
 
   function read() {
@@ -48,17 +49,10 @@ function createUpdaterPreferences({ userDataPath, fs, now = Date.now }) {
     if (!prefsPath) {
       return;
     }
-    const dir = path.dirname(prefsPath);
     if (typeof fs.mkdirSync === 'function') {
-      fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(userDataPath, { recursive: true });
     }
-    const tmpPath = path.join(
-      dir,
-      `${PREFERENCES_FILENAME}.tmp.${process.pid}.${now()}.${Math.random().toString(36).slice(2, 8)}`,
-    );
-    const payload = JSON.stringify(normalizeUpdatePreferences(preferences), null, 2);
-    fs.writeFileSync(tmpPath, payload, 'utf8');
-    fs.renameSync(tmpPath, prefsPath);
+    writeFileAtomicSync(fs, prefsPath, JSON.stringify(normalizeUpdatePreferences(preferences), null, 2));
   }
 
   return { read, write };
