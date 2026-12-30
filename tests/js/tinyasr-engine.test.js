@@ -65,7 +65,7 @@ test('the handlers set up, check, list, and remove one model', { skip }, async (
   assert.deepEqual(app.children.map(({ args }) => args[3]), ['validate', 'validate']);
   assert.deepEqual(app.service.getActiveDownloadsSnapshot(), []);
   const removed = await app.invoke('remove-transcription-engine', { engine: TINY, modelId: 'tinyasr-fa' });
-  assert.deepEqual([removed.ok, removed.removedModels, removed.removedDetector, removed.status], [true, ['tinyasr-fa'], true, 'not-installed']);
+  assert.deepEqual([removed.ok, removed.removedModels, removed.removedShared, removed.status], [true, ['tinyasr-fa'], ['silero-vad'], 'not-installed']);
   for (const channel of ['setup-transcription-engine', 'validate-transcription-engine', 'remove-transcription-engine']) {
     assert.equal((await app.invoke(channel, { engine: TINY })).code, 'TINYASR_SELECTION_UNAVAILABLE', channel);
   }

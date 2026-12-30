@@ -38,7 +38,7 @@ if name == "tinyasr-cli":
     sys.exit(int((here / "exit").read_text()))
 """
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are scripts with a first line")
+needs_scripts = pytest.mark.skipif(sys.platform == "win32", reason="the stand-ins are scripts with a first line")
 
 
 def word(text, start, end, **extra):
@@ -81,6 +81,8 @@ class Job:
 
 @pytest.fixture
 def job(tmp_path, monkeypatch):
+    if sys.platform == "win32":
+        pytest.skip("the stand-ins are scripts with a first line")
     monkeypatch.setattr(tinyasr.signal, "signal", lambda *_args: None)
     return Job(tmp_path)
 
@@ -181,6 +183,7 @@ def test_the_check_loads_the_model_with_silence(job, capsys):
     assert "ERROR: TINYASR_ARTIFACT_INVALID" in run(job, capsys, mode="validate")[1]
 
 
+@needs_scripts
 @pytest.mark.parametrize("step", ["ffmpeg", "tinyasr-cli"])
 def test_a_cancel_stops_the_program_at_once_and_leaves_no_transcript(tmp_path, step):
     job = Job(tmp_path)

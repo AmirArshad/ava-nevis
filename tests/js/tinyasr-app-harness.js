@@ -12,6 +12,7 @@ const path = require('node:path');
 const { createTranscriptionService } = require('../../src/main/transcription-service');
 const { createMeetingManagerClient } = require('../../src/main/meeting-manager-client');
 const { createRecordingPathGuards } = require('../../src/main/recording-path-guards');
+const { terminateProcessBestEffort } = require('../../src/main/process-termination');
 const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
 const { buildTranscriptionPlaceholderMarkdown } = require('../../src/main-process/transcription-placeholder');
 
@@ -41,6 +42,8 @@ function createTinyAsrApp({ userDataDir, resourcesPath }, { ffmpegPath = 'ffmpeg
     const child = args.includes('transcription.tinyasr_transcriber') && spawnTranscriber
       ? spawnTranscriber(args.slice(2))
       : spawn(pythonExe, args, { detached: process.platform !== 'win32', ...options });
+    // As src/main/python-runtime.js starts them, so a cancel reaches the programs that Python runs.
+    child.avanevisProcessGroup = process.platform !== 'win32' && !(args.includes('transcription.tinyasr_transcriber') && spawnTranscriber);
     if (args[1] !== 'meeting_manager') children.push({ module: args[1], child, args });
     return child;
   };
@@ -73,7 +76,7 @@ function createTinyAsrApp({ userDataDir, resourcesPath }, { ffmpegPath = 'ffmpeg
     hasPendingAiComputeWork: () => computeQueue.hasPendingWork(),
     getCachedCudaStatus: () => ({ available: false }),
     sendToRenderer: (channel, payload) => events.push([channel, payload]),
-    terminateProcessBestEffort: async (child) => { child?.kill('SIGTERM'); },
+    terminateProcessBestEffort,
     summarizeDiarizationError: (message) => String(message || ''),
     getGuidedDiarizationStatusForJob: async () => null,
     buildTranscriptionPlaceholderMarkdown,

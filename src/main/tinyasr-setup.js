@@ -1,7 +1,7 @@
 'use strict';
 
 // The model files of TinyASR in userData: status, set-up and Repair of one model, its removal, and the check before a
-// job. Each model has a folder of its own, `<model id>/`, and all of them share the detector of speech beside them.
+// job. Each model has a folder of its own, `<model id>/`, and all of them use the shared files beside them.
 // The program comes with the app, so everything here is data, which the Microsoft Store version may download too.
 
 const crypto = require('crypto');
@@ -9,13 +9,13 @@ const fs = require('fs');
 const path = require('path');
 
 const { assertEnoughDiskSpace, downloadFile, isAllowedDownloadUrl } = require('../ai-addon/download-helpers');
-const { downloadFromSources } = require('../ai-addon/model-mirrors');
+const { downloadFromSources, modelFileUrls } = require('../ai-addon/model-mirrors');
 const { describeDownload } = require('../ai-addon/download-facts');
 const { inspectPackagedTinyAsrCli } = require('../ai-addon/tinyasr-cli-integrity');
 const { directorySizeBytes } = require('./parakeet/target');
 const { INSTALL_RECORD, assertSafePathInsideRoot, verifyQwen3AsrModelFiles } = require('./qwen3-asr-runtime');
-const { promoteStagedDirectory, resolveModelFileUrls, writeJsonAtomic } = require('./qwen3-asr-setup');
-const { DETECTOR, ENGINE_TINYASR, getTinyAsrModelSpec, listTinyAsrModelSpecs } = require('./tinyasr-catalog');
+const { promoteStagedDirectory, writeJsonAtomic } = require('./qwen3-asr-setup');
+const { DETECTOR, ENGINE_TINYASR, SHARED_PARTS, getTinyAsrModelSpec, listTinyAsrModelSpecs } = require('./tinyasr-catalog');
 const { LOCK, unpackModelFile } = require('./tinyasr-model-files');
 
 const LABEL = 'TinyASR';
@@ -95,7 +95,7 @@ async function verifyFolder(userDataDir, spec, options = {}) {
 async function verifyTinyAsrForJob({ userDataDir, resourcesPath, modelId, cancelSignal = null, fsModule = fs, reuseVerifiedHashes = false }) {
   const spec = requireModelSpec(modelId);
   const programPath = requireTinyAsrProgram({ resourcesPath, fsModule });
-  for (const part of [spec, DETECTOR]) {
+  for (const part of [spec, ...SHARED_PARTS]) {
     await verifyFolder(userDataDir, part, { fsModule, cancelSignal, reuseVerifiedHashes });
   }
   return {
@@ -133,15 +133,15 @@ const sumBytes = (files, sizeOf) => files.reduce((total, file) => total + sizeOf
  */
 function downloadPlan(parts = null) {
   const files = parts
-    ? parts.flatMap((part) => part.files.map((file) => ({ file, kind: part === DETECTOR ? 'vad' : 'model' })))
-    : [...LOCK.models.map(({ file }) => ({ file, kind: 'model' })), { file: LOCK.voiceActivity, kind: 'vad' }];
+    ? parts.flatMap((part) => part.files.map((file) => ({ file, kind: SHARED_PARTS.includes(part) ? 'vad' : 'model' })))
+    : [...LOCK.models.map(({ file }) => ({ file, kind: 'model' })), ...[LOCK.voiceActivity, LOCK.languageDetector].filter(Boolean).map((file) => ({ file, kind: 'vad' }))];
   return files.map(({ file, kind }) => ({
     kind,
     repository: LOCK.repository,
     revision: LOCK.revision,
     license: kind === 'vad' ? 'MIT' : 'Apache-2.0',
     relativePath: file.packed.path,
-    urls: resolveModelFileUrls(LOCK.repository, LOCK.revision, file.packed.path),
+    urls: modelFileUrls(LOCK.repository, LOCK.revision, file.packed.path),
     sizeBytes: file.packed.sizeBytes,
     sha256: file.packed.sha256,
     file,
@@ -153,9 +153,9 @@ function estimateFreeBytes(parts) {
   return Math.ceil(sumBytes(parts.flatMap((part) => part.files), (file) => file.sizeBytes + file.packed.sizeBytes) * 1.15);
 }
 
-function describeModel(userDataDir, spec, detector, { programReady, fsModule }) {
+function describeModel(userDataDir, spec, missingShared, { programReady, fsModule }) {
   const { installed, valid } = inspectFolder(userDataDir, spec, fsModule);
-  const missing = [...(valid ? [] : [spec]), ...(detector.valid ? [] : [DETECTOR])];
+  const missing = [...(valid ? [] : [spec]), ...missingShared];
   const ready = programReady && missing.length === 0;
   let status = installed ? 'repair-required' : 'not-installed';
   if (ready) status = 'ready';
@@ -169,8 +169,8 @@ function describeModel(userDataDir, spec, detector, { programReady, fsModule }) 
     ready,
     needsRepair: status === 'repair-required',
     status,
-    // What a person sees as the size of a model has the detector in it, which every model needs.
-    modelBytes: sumBytes([...spec.files, ...DETECTOR.files], (file) => file.sizeBytes),
+    // What a person sees as the size of a model has the shared files in it, which every model needs.
+    modelBytes: sumBytes([spec, ...SHARED_PARTS].flatMap((part) => part.files), (file) => file.sizeBytes),
     downloadBytes: ready ? 0 : sumBytes(downloadPlan(missing), (file) => file.sizeBytes),
     requiredFreeBytes: ready ? 0 : estimateFreeBytes(missing),
     downloadFacts: ready || !programReady ? null : describeDownload(() => downloadPlan(missing)),
@@ -186,8 +186,8 @@ function getStatus({ userDataDir, resourcesPath, platform = process.platform, in
     problem = { code: error.code, message: error.message };
   }
   const programReady = !problem;
-  const detector = inspectFolder(userDataDir, DETECTOR, fsModule);
-  const models = listTinyAsrModelSpecs().map((spec) => describeModel(userDataDir, spec, detector, { programReady, fsModule }));
+  const missingShared = SHARED_PARTS.filter((part) => !inspectFolder(userDataDir, part, fsModule).valid);
+  const models = listTinyAsrModelSpecs().map((spec) => describeModel(userDataDir, spec, missingShared, { programReady, fsModule }));
   const installedModels = models.filter((model) => model.ready).map((model) => model.id);
   const needsRepair = models.some((model) => model.needsRepair);
   let status = 'not-installed';
@@ -278,7 +278,7 @@ async function setupTinyAsr({
   // Without the program a model is of no use, so nothing is downloaded for it.
   const programPath = requireTinyAsrProgram({ resourcesPath, fsModule });
   const missing = [];
-  for (const part of [spec, DETECTOR]) {
+  for (const part of [spec, ...SHARED_PARTS]) {
     const dir = getTinyAsrDir(userDataDir, part);
     const jail = { fsModule, code: 'TINYASR_SETUP_INVALID', expectDirectory: true };
     if (assertSafePathInsideRoot(userDataDir, dir, jail).exists) {
@@ -356,13 +356,13 @@ async function setupTinyAsr({
 
 const isBackupOf = (name, id) => name.startsWith(`${id}.backup-`);
 
-/** Removes one model, and the detector with the last one. Nothing is followed out of userData. */
+/** Removes one model, and the shared files with the last one. Nothing is followed out of userData. */
 function removeTinyAsrModel({ userDataDir, modelId, fsModule = fs }) {
   const spec = requireModelSpec(modelId);
   const root = getTinyAsrModelsRoot(userDataDir);
   const jail = { fsModule, code: 'TINYASR_REMOVE_REFUSED', expectDirectory: true };
   if (!assertSafePathInsideRoot(userDataDir, root, jail).exists) {
-    return { ok: true, removedModels: [], removedDetector: false };
+    return { ok: true, removedModels: [], removedShared: [] };
   }
   const removeFolder = (id) => {
     const names = fsModule.readdirSync(root).filter((name) => name === id || isBackupOf(name, id));
@@ -374,11 +374,11 @@ function removeTinyAsrModel({ userDataDir, modelId, fsModule = fs }) {
     return names.length > 0;
   };
   const removed = removeFolder(spec.id);
-  // The folder of a model that only another version of the app knows needs the detector too.
+  // The folder of a model that only another version of the app knows needs the shared files too.
   const isLast = !fsModule.readdirSync(root).some((name) => name.startsWith('tinyasr-'));
-  const removedDetector = isLast && removeFolder(DETECTOR.id);
+  const removedShared = isLast ? SHARED_PARTS.filter((part) => removeFolder(part.id)).map((part) => part.id) : [];
   if (fsModule.readdirSync(root).length === 0) fsModule.rmdirSync(root);
-  return { ok: true, removedModels: removed ? [spec.id] : [], removedDetector };
+  return { ok: true, removedModels: removed ? [spec.id] : [], removedShared };
 }
 
 module.exports = {

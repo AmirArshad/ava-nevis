@@ -63,7 +63,7 @@ CancelCheck = Callable[[], None]
 def prepare_sound(audio_path: str, temp_dir: str, *, ffmpeg_path: str, cancel_check: CancelCheck) -> Path:
     """The one place where the sound for TinyASR is made: 16 kHz, mono, 16 bit, in the folder of the job.
 
-    The recording itself is only read. What should change the sound before the program hears it belongs here.
+    The recording itself is only read, and the sound stays as it was recorded: the program evens out quiet speech itself.
     """
     try:
         return decode_wav_chunk(

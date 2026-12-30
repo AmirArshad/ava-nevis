@@ -15,7 +15,7 @@ const { stageTinyAsrFixture } = require('./tinyasr-cli-fixture');
 const pin = (bytes) => ({ sizeBytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') });
 /** The unpacked bytes and the archive of each pinned file, by the file name. */
 const FILES = new Map();
-for (const file of [LOCK.voiceActivity, ...LOCK.models.map((model) => model.file)]) {
+for (const file of [LOCK.voiceActivity, LOCK.languageDetector, ...LOCK.models.map((model) => model.file)].filter(Boolean)) {
   const bytes = crypto.createHash('sha512').update(file.path).digest();
   const packed = gzipSync(bytes);
   FILES.set(file.path, { bytes, packed });

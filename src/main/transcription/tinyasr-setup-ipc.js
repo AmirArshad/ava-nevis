@@ -136,11 +136,11 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
       return refuse('TINYASR_SETUP_BUSY', 'Wait for active transcription or setup work to finish before removing TinyASR.', modelId);
     }
     try {
-      const { removedModels, removedDetector } = await enqueueAiComputeAction(async () => {
+      const { removedModels, removedShared } = await enqueueAiComputeAction(async () => {
         assertAllowed({ aborted: false }, 'removal');
         return removeTinyAsrImplementation({ ...describeInstall(), modelId });
       });
-      return { ...await getTinyAsrEngineStatus(), ok: true, removedModels, removedDetector };
+      return { ...await getTinyAsrEngineStatus(), ok: true, removedModels, removedShared };
     } catch (error) {
       return refuse(error.code || 'TINYASR_REMOVE_REFUSED', error.message, modelId);
     }

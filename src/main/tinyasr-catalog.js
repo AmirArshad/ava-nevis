@@ -70,6 +70,8 @@ const MODELS = Object.freeze(LOCK.models.map(describeModel).filter(({ languages 
 const DETECTOR = Object.freeze({
   id: DETECTOR_ID, revision: LOCK.revision, files: Object.freeze([LOCK.voiceActivity]),
 });
+/** What the models share, each in a folder of its own: installed with the first model, removed with the last. */
+const SHARED_PARTS = Object.freeze([DETECTOR]);
 
 function getTinyAsrModelSpec(modelId) {
   return MODELS.find((model) => model.id === modelId) || null;
@@ -78,6 +80,7 @@ function getTinyAsrModelSpec(modelId) {
 module.exports = {
   DETECTOR,
   ENGINE_TINYASR,
+  SHARED_PARTS,
   TINYASR_LANGUAGES,
   TINYASR_PRECISION,
   describeTinyAsrVariant,

@@ -10,6 +10,7 @@ const test = require('node:test');
 const { FILES, LOCK, createDownloader, createTinyAsrHome } = require('./tinyasr-install-fixture');
 const { downloadPlan, getStatus, removeTinyAsrModel, setupTinyAsr, verifyTinyAsrForJob } = require('../../src/main/tinyasr-setup');
 const { cleanupEngineSetupLeftovers } = require('../../src/main/transcription/engine-setup-leftovers');
+const { modelFileUrls } = require('../../src/ai-addon/model-mirrors');
 const { isAllowedDownloadUrl } = require('../../src/ai-addon/download-helpers');
 
 const OPERATION = '2f0d6b1e-9a4c-4f21-8b77-1c3d5e7f9a01';
@@ -39,7 +40,7 @@ test('a set-up downloads the model and the detector, tries them, and puts each i
       for (const file of [options.modelPath, options.detectorPath]) assert.ok(fs.readFileSync(file).equals(FILES.get(path.basename(file)).bytes));
     },
   });
-  assert.deepEqual(downloader.asked, ['fa.tzf', 'silero_vad.onnx'].map((name) => `https://huggingface.co/${LOCK.repository}/resolve/${LOCK.revision}/models/${name}.gz`));
+  assert.deepEqual(downloader.asked, ['fa.tzf', 'silero_vad.onnx'].map((name) => modelFileUrls(LOCK.repository, LOCK.revision, `models/${name}.gz`)[0]));
   assert.deepEqual([tried.length, tried[0].programPath, tried[0].modelId], [1, home.cliPath, 'tinyasr-fa']);
   assert.deepEqual(fs.readdirSync(home.modelsRoot).sort(), ['silero-vad', 'tinyasr-fa']);
   assert.deepEqual(fs.readdirSync(path.join(home.modelsRoot, 'tinyasr-fa')).sort(), ['fa.tzf', 'install.json']);
@@ -74,11 +75,11 @@ test('the detector goes with the last model only', async (t) => {
   const home = createTinyAsrHome(t);
   await setUp(home, 'tinyasr-fa');
   await setUp(home, 'tinyasr-ja');
-  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-fa' }), { ok: true, removedModels: ['tinyasr-fa'], removedDetector: false });
+  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-fa' }), { ok: true, removedModels: ['tinyasr-fa'], removedShared: [] });
   await verify(home, 'tinyasr-ja');
-  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-ja' }), { ok: true, removedModels: ['tinyasr-ja'], removedDetector: true });
+  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-ja' }), { ok: true, removedModels: ['tinyasr-ja'], removedShared: ['silero-vad'] });
   assert.equal(fs.existsSync(home.modelsRoot), false);
-  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-ja' }), { ok: true, removedModels: [], removedDetector: false });
+  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-ja' }), { ok: true, removedModels: [], removedShared: [] });
   assert.throws(() => removeTinyAsrModel({ ...home, modelId: '../..' }), { code: 'TINYASR_SELECTION_UNAVAILABLE' });
 });
 
@@ -133,7 +134,7 @@ test('a missing or changed program refuses the job and the set-up, which downloa
   assert.deepEqual(downloader.asked, []);
   const status = statusOf(home);
   assert.deepEqual([status.status, status.supported, status.code, status.installed, status.installedModels], ['unsupported', false, 'TINYASR_PROGRAM_INVALID', true, []]);
-  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-fa' }).removedDetector, true);
+  assert.deepEqual(removeTinyAsrModel({ ...home, modelId: 'tinyasr-fa' }).removedShared, ['silero-vad']);
 });
 
 test('a model that the program cannot load is not put in place, and a Repair keeps the older one', async (t) => {
@@ -210,7 +211,9 @@ test('the next start puts back an only copy, and removes what an interrupted set
 });
 
 test('the check of the pinned downloads knows every file of the lock, each at an approved address', () => {
+  const files = [...LOCK.models.map((model) => model.file), LOCK.voiceActivity, LOCK.languageDetector].filter(Boolean);
   const plan = downloadPlan();
-  assert.equal(plan.length, LOCK.models.length + 1);
-  for (const { urls } of plan) assert.ok(urls.length > 0 && urls.every((url) => isAllowedDownloadUrl(url)));
+  // From every source: our own copy, once there is one, and the original.
+  assert.deepEqual(plan.map(({ urls }) => urls), files.map((file) => modelFileUrls(LOCK.repository, LOCK.revision, file.packed.path)));
+  for (const { urls } of plan) assert.ok(urls.every((url) => isAllowedDownloadUrl(url)));
 });
