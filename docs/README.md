@@ -4,7 +4,8 @@ This directory separates current guides, maintainer references, completed implem
 
 ## Current release
 
-- [v0.5.5 release notes](releases/v0.5.5.md) — latest release ([status](../todo.md#v055--parity-with-the-iphone-and-ipad-app), [qualification](development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29))
+- [v0.5.6 release notes](releases/v0.5.6.md) — latest release ([status](../todo.md#v056--languages-and-what-was-left-from-v055), [qualification](development/V0_5_QUALIFICATION.md#v056-checks-on-four-computers-2026-12-30))
+- [v0.5.5 release notes](releases/v0.5.5.md) ([status](../todo.md#v055--parity-with-the-iphone-and-ipad-app), [qualification](development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29))
 - [v0.5.4 release notes](releases/v0.5.4.md) ([status](../todo.md#v054--runtime-upgrades-and-recorder-timing), [qualification](development/V0_5_QUALIFICATION.md#v054-phase-5-check-of-the-signed-build-on-macos-2026-12-25))
 - [v0.5.3 release notes](releases/v0.5.3.md) ([status](../todo.md#released-v053--summary-fixes-code-health--bug-fixes), [qualification](development/V0_5_QUALIFICATION.md#v053-phase-6-qualification), [code audit](development/V0_5_3_AUDIT.md), [code map](development/V0_5_3_CODE_HEALTH.md))
 - [v0.5.2 release notes](releases/v0.5.2.md) ([status](../todo.md#released-v052--multilingual-asr-farsi-focus), [Persian accuracy record](development/qwen3-asr-accuracy.md)).
@@ -12,7 +13,7 @@ This directory separates current guides, maintainer references, completed implem
 - [v0.5.0 release notes](releases/v0.5.0.md)
 - [v0.4.1 release notes](releases/v0.4.1.md)
 - [v0.4.0 release notes](releases/v0.4.0.md)
-- [v0.5.0–v0.5.5 qualification record and open gates](development/V0_5_QUALIFICATION.md)
+- [v0.5.0–v0.5.6 qualification record and open gates](development/V0_5_QUALIFICATION.md)
 - [H-11 tracked documentation inventory](development/H11_TRACKED_DOC_INVENTORY.md)
 - [v0.4.0 qualification record](development/V0_4_QUALIFICATION.md)
 - [v0.3.2 release notes](releases/v0.3.2.md) — first public release. Install manually from internal 3.x builds.

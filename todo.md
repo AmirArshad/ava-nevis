@@ -1,8 +1,8 @@
 # AvaNevis roadmap and status
 
-## Current release: v0.5.5
+## Current release: v0.5.6
 
-[v0.5.5](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.5) was published on `2026-12-29` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.5.md), [status](#v055--parity-with-the-iphone-and-ipad-app)). Next planned release: [`v0.5.6`](#v056--languages-and-what-was-left-from-v055), languages, small fixes and dependency updates, then [`v0.5.7`](#v057--speed-memory-and-the-larger-updates), then `v0.6.0`, private sync (see the milestones below), then [`v0.6.1`](#v061--storage-location-and-importrestore).
+[v0.5.6](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.6) was published on `2026-12-31` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.6.md), [status](#v056--languages-and-what-was-left-from-v055)). Next planned release: [`v0.5.7`](#v057--speed-memory-and-the-larger-updates), then `v0.6.0`, private sync (see the milestones below), then [`v0.6.1`](#v061--storage-location-and-importrestore).
 
 ### v0.5.2 transcription
 
@@ -857,13 +857,15 @@ Decided by the owner on `2026-12-25`: before sync, the desktop takes what the iP
 
 ### v0.5.6 — Languages, and what was left from v0.5.5
 
+**Released on `2026-12-31`** ([notes](docs/releases/v0.5.6.md)), after a check on Windows, macOS, CachyOS and an Omarchy laptop ([record](docs/development/V0_5_QUALIFICATION.md#v056-checks-on-four-computers-2026-12-30)). What was not tested by a person is in the notes.
+
 Moved here by the owner on `2026-12-29`. **Started on `2026-12-30`** on the branch `release/0.5.6`; first the updates, the TinyASR program on all three systems, the mock-ups of the new screens and two trials on the Mac.
 
 **Decided by the owner on `2026-12-30`:** this release is about languages. People choose the languages they record in and the app picks the transcription models. It also holds the security update, the feedback on `v0.5.5` and the small faults below, and comes before private sync (`v0.6.0`). This replaces the decisions of `2026-12-29` where they differ.
 
 **Languages**
 
-- [ ] **TinyASR as a third transcription engine,** on Windows, macOS and Linux, on the processor, with speaker names. It takes the languages where it was better or equal in the test, Persian, Japanese and Korean among them, and adds 31 new ones, eight of them with a note that more mistakes are likely. Parakeet v3 keeps English and 15 others; Qwen3-ASR keeps Mandarin, Cantonese and Filipino. Built `2026-12-30`: set-up, jobs, captions, speaker names, and the table of languages. Open: checks on Windows, a Mac and a laptop without NVIDIA.
+- [x] **TinyASR as a third transcription engine,** on Windows, macOS and Linux, on the processor, with speaker names. It takes the languages where it was better or equal in the test, Persian, Japanese and Korean among them, and adds 31 new ones, eight of them with a note that more mistakes are likely. Parakeet v3 keeps English and 15 others; Qwen3-ASR keeps Mandarin, Cantonese and Filipino. Built `2026-12-30`: set-up, jobs, captions, speaker names, and the table of languages. Checked on Windows, a Mac, CachyOS and a laptop without NVIDIA.
 - [x] **Quiet speech is raised before an engine listens** (`2026-12-30`), with TinyASR, Parakeet (processor, NVIDIA, Apple Silicon) and Qwen3-ASR. The saved recording, playback and speaker names keep the original sound. When a loud and a very quiet voice take turns, wrong words fell from 17.8 to 11.4% with TinyASR and from 38.9 to 22.8% with Parakeet on NVIDIA; normal speech stayed the same and silence, room noise and a tone gave no words. Not better with noise louder than the quiet voice. Qwen3-ASR was not measured, by the owner's decision, and no natural conversation was tested.
 - [x] **The app picks the model for each language.** Settings lists the languages with the model behind each; it can be changed there. All other models are in a closed list. Removing a language offers to remove a model that nothing uses any more. Done `2026-12-30`: the rules, the upgrade of saved settings and the page in Settings > Transcription, which replaces the engine cards. "Recording language" stays only where "Make usual" does not set the start.
 - [x] **Auto-detect only when Parakeet covers every chosen language.** Otherwise a recording starts on the usual language, which can be changed until Stop. A line above the transcript says when the recording may not be in the chosen language. Done `2026-12-30`. Measured with read speech in 18 languages: no false alarm in 90 right recordings, 85 of 108 wrong ones noticed; Czech speech never, Lao and Burmese once in six. Open: real meetings.
@@ -934,6 +936,15 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Not planned yet.
 - [ ] **Maybe: memory right after the start on Linux.** On the same laptop 914 MiB (RSS), against 762 MiB on `2026-12-13`; the main process alone holds 316 to 318 MiB. The app and Electron both changed in between. On the Mac `v0.5.5` uses only 10 to 20 MB more than `v0.5.4`.
 - [ ] **Compare Speakrs with a newer speaker model** on the same recordings, one to three people first. Published figures disagree about which is better.
 - [ ] **Echo removal for recordings made with speakers** ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)), put here by the owner on `2026-12-30`. Look for a gentler method first: the one that was tried (`pywebrtc-audio`) lost near words when both people talked at once (970 of 1,677 in the microphone track, 583 without it). **It ships only if the near voice does not get worse;** otherwise it stays out. It touches stored sound, so it needs its own plan and review.
+- [ ] **Small faults seen in the checks of `v0.5.6`,** none loses data:
+  - A recording whose Retranscribe was cancelled says "Cancelled" in the list, and "Failed" after a restart.
+  - After a failed or cancelled Retranscribe no summary can be made, although the old transcript is kept. The code does this on purpose; the owner decides.
+  - The old `.md` file stays beside the new one when the old transcript was held open.
+  - The recovery window says "about 1 min" for a recording of 10 seconds.
+  - Update panel at 150 % text: text shows below "Show all changes".
+  - The words of buttons outside windows stand a little low.
+  - Microsoft Store: the licence text calls Qwen3-ASR "optional", which that version does not have, and Speaker Identification says "not supported on this platform" on a computer without NVIDIA.
+  - Four tests of `retranscribe-keeps-transcript.test.js` ask for Qwen3-ASR on the processor, which macOS does not have. They fail on a Mac; the hosted macOS job does not run them.
 
 ### v0.6.1 — Storage location and Import/Restore
 
@@ -955,13 +966,13 @@ Moved from `v0.5.5` to `v0.6.1` by the owner on `2026-12-25`: it now comes after
 See the [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) and delivery plan. These proposals leave the current release and store gates unchanged.
 
 - [x] **v0.5.5** — [parity with the iPhone and iPad app](#v055--parity-with-the-iphone-and-ipad-app). Released on `2026-12-29`.
-- [ ] **v0.5.6** — [people choose languages, the app picks the models; updates and small faults](#v056--languages-and-what-was-left-from-v055). Before `v0.6.0`.
+- [x] **v0.5.6** — [people choose languages, the app picks the models; updates and small faults](#v056--languages-and-what-was-left-from-v055). Released on `2026-12-31`.
 - [ ] **v0.6.0** — private sync between a person's own devices, and reading what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`; the Audio Centre moved from `v0.6.0` to `v0.6.5` to make room. Sync had no release before this.
   - [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with the 30-day Recently Deleted of `v0.5.5` on every device. The iPhone and iPad app is released together with it. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
   - [ ] **Edit the text of a transcript.** Decided by the owner on `2026-12-26`. The original is kept and can be restored, and times, speakers and subtitles stay true.
   - [x] *Done in `v0.5.5` on `2026-12-26` (`6aa72014`).* Accept the engine name `apple-speech` in caption files, in the three places that list the engines: `backend/transcription/captions.py`, `src/renderer/subtitle-export-helpers.js` and `src/main/meetings/normalize-records.js`. Today subtitle export fails with `CAPTIONS_INVALID` for a recording that the mobile app transcribed with Apple's engine.
   - [ ] **After sync, no version yet: a statistics page** on the desktop and in the iPhone and iPad app. Recordings, hours, transcripts, summaries and chats, by model and by device, shown in a strong visual way. Decided by the owner on `2026-12-26`: it counts what is in the library now, so a delete lowers the numbers; there is no lifetime tally and nothing is tracked. Synced devices agree because they hold the same library. "By device" needs the installation ID that sync brings, and older recordings count as "device not known". Chat threads do not sync in the first version, so each device counts its own.
-  - [ ] **Library instead of History:** decided by the owner on `2026-12-30` and moved to `v0.5.6`.
+  - [x] **Library instead of History:** decided by the owner on `2026-12-30`, shipped in `v0.5.6`.
 - [ ] **v0.6.5** — the Audio Centre with bookmarks, trim, split, audio export and isolated clip transcription (plus optional `v0.6.x` native tray quick-controls & device picker).
   - [x] **Upgrade all components after an app update:** moved to `v0.5.6` and done there on `2026-12-30`.
 - [ ] **v0.7** — recoverable replacement, speech cleanup previews, opt-in defaults and cross-platform [toolbar mini controller](docs/initiatives/FEATURE_TOOLBAR_MINI_CONTROLLER.md).

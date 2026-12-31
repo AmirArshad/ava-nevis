@@ -4,6 +4,19 @@
 
 This document records platform qualification results on `release/0.5.0` prior to the final `0.5.0` version cut (`package.json` remains `0.4.1` until cross-platform release cut).
 
+## v0.5.6 checks on four computers (`2026-12-30`)
+
+Signed builds of the release workflow, driven by script on test profiles; never the installed app or a real library. No fault was found that loses a recording, a transcript or a setting. macOS, CachyOS and the laptop ran `24770e96`, Windows `97089191`; the small faults found were fixed in between and after. The changed windows of `6b7b8114` (run `52867105887`) were looked at again on Windows and macOS. After that commit only the release notes changed.
+
+| System | Passed | Not tested |
+|---|---|---|
+| Windows 11, RTX 4070 | Update from a `v0.5.5` profile with a forced end, Repair from `v0.5.4`, record, discard, recover, Test mic, Persian with speaker names, Retranscribe, Qwen3-ASR on the graphics card, a damaged file, summary, Chat, Store package on a computer without NVIDIA | Blocked microphone access, Store package with CUDA 13, WACK, a real unplug |
+| macOS 26.7.4, M4 Pro | The same main path, desktop audio with a pause of 40 s in both ways of capture, signature and notarization | First permission question, a real microphone |
+| CachyOS, RTX 4070 | Recording and transcription during "Update your models", Pause and Remove in a real download, update from the real `v0.5.5` AppImage with a local feed | Installed package, real microphone |
+| Omarchy laptop, i5-4308U, no NVIDIA | Processor use after the start (1.8 % of a core, before 37 to 44 %), set-up, too little space, TinyASR and Parakeet on the processor (21:53 of Persian in 103 s) | Update panel in the installed package |
+
+The owner took the Persian conversation as passed from the iPhone app. No one did checks by hand: a headset in call mode, refusing desktop audio on the Mac, Chat with VoiceOver.
+
 ## v0.5.5 Phase 6: macOS (`2026-12-29`)
 
 Run by script on the packaged app with test profiles of its own and made-up speech from a system voice. The checks on `d8473e11` used no microphone; the short check of the `0.5.5` build at the end did. The installed app and its data were not used, and nothing was installed over it. Each check ran once.
