@@ -31,6 +31,14 @@ function measure() {
   return measured;
 }
 
+test('the words of a button stand in its middle, also in a font whose letters stand low in their line', { timeout: 60_000 }, async () => {
+  const { buttons } = await measure();
+  for (const [name, { low }] of Object.entries(buttons)) assert.ok(Math.abs(low) <= 0.75, `${name}: ${low.toFixed(2)} px below the middle`);
+  // As high as the line and the padding were before: 16.25 + 2 x 7, 14.4 + 2 x 6 and the borders.
+  const heights = { normal: 32.25, small: 28.4, primary: 28.4, kept: 34, attention: 28.4, manageModels: 18.4 };
+  for (const [name, height] of Object.entries(heights)) assert.ok(Math.abs(buttons[name].height - height) <= 0.6, `${name}: ${buttons[name].height} px high`);
+});
+
 test('no text shows below the pinned "Show all changes" row, whatever the text size', { timeout: 60_000 }, async () => {
   const { notes } = await measure();
   assert.equal(notes.length, SIZES.length);

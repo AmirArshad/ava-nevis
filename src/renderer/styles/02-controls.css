@@ -336,6 +336,18 @@ select.device-select:disabled {
   border-radius: var(--r-xs);
 }
 
+/* Only words: centred on the capitals, because a system font's own line box can set its letters low.
+   The trim does nothing in a flex box, and the padding gives back the height that it takes. */
+.btn:not(:has(> *)) {
+  display: inline-block;
+  padding-block: calc(7px + (1lh - 1cap) / 2);
+  text-box: trim-both cap alphabetic;
+}
+
+.btn-small:not(:has(> *)) {
+  padding-block: calc(6px + (1lh - 1cap) / 2);
+}
+
 .btn-primary {
   background: var(--accent);
   color: #fff;

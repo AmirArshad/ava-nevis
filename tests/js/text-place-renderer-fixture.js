@@ -1,6 +1,6 @@
 'use strict';
 
-// Measures the page itself: what shows below a pinned row at several text sizes.
+// Measures the page itself: where the words of buttons stand, and what shows below a pinned row at several text sizes.
 
 const { app, BrowserWindow } = require('electron');
 const path = require('node:path');
@@ -14,6 +14,36 @@ const LOW_FONT = `@font-face { font-family: "Low"; src: url("${FONT}"); font-wei
 const NOTES = '#update-popover-notes';
 
 const settle = (win) => win.webContents.executeJavaScript('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))');
+
+/** How far the middle of the capitals is below the middle of each button, and the height that its padding and line give. */
+const measureButtons = () => {
+  const context = document.createElement('canvas').getContext('2d');
+  const place = document.createElement('div');
+  place.style.cssText = 'display: block !important';
+  document.getElementById('record-tab').append(place);
+  const measure = (className, id, parentClass = '') => {
+    place.className = parentClass;
+    const button = Object.assign(document.createElement('button'), { className, textContent: 'HELD' });
+    if (id) { document.getElementById(id).id = ''; button.id = id; }
+    place.replaceChildren(button);
+    const box = button.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(button);
+    const text = range.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    context.font = `${style.fontWeight} ${style.fontSize} "Low"`;
+    const { actualBoundingBoxAscent: capital } = context.measureText('H');
+    const baseline = text.top + (text.height * 120) / 130;
+    return { low: baseline - capital / 2 - (box.top + box.height / 2), height: box.height };
+  };
+  const measured = {
+    normal: measure('btn btn-secondary'), small: measure('btn btn-small'), primary: measure('btn btn-small btn-primary'),
+    kept: measure('btn btn-small btn-secondary', '', 'transcript-retry'), attention: measure('btn btn-secondary btn-small history-attention-recover'),
+    manageModels: measure('btn btn-small btn-link-subtle', 'summary-manage-models'),
+  };
+  place.remove();
+  return measured;
+};
 
 /** The rows of the picture below the pinned "Show all changes" row that show the scrolled notes, which are painted red. */
 async function findNotesBelowRow(win, zoom, height) {
@@ -55,6 +85,7 @@ app.whenReady().then(async () => {
     await win.webContents.insertCSS(`${LOW_FONT} .update-popover { animation: none !important; }
       #update-popover-notes-summary * { color: #f00 !important; background: #f00 !important; }`);
     await win.webContents.executeJavaScript("document.fonts.load('13px Low').then(() => { document.getElementById('loading-screen')?.remove(); })");
+    result.buttons = await win.webContents.executeJavaScript(`(${measureButtons})()`);
     await win.webContents.executeJavaScript(`updateUiState = {
       mode: 'in-app', currentVersion: '1.0.0', availableVersion: '2.0.0', status: 'available',
       releaseNotes: ${JSON.stringify(`- ${'word '.repeat(60)}\n`.repeat(6))}, releaseChanges: 'Everything',

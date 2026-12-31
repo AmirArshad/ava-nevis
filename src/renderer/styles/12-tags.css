@@ -875,7 +875,7 @@
 #summary-manage-models {
   width: auto;
   flex-shrink: 0;
-  padding: 2px 4px;
+  padding: calc(2px + (1lh - 1cap) / 2) 4px;
   min-height: 0;
   border: none;
   background: transparent;
