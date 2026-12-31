@@ -51,8 +51,15 @@ const { renameWithRetry } = require('../main-process/rename-retry');
 const { getSummarySlotCoordinator } = require('./summary-process-slot');
 const { hashTranscriptTextLF } = require('./transcript-hashes');
 const { isTranscriptWithoutSpeech } = require('../main-process/transcript-speech');
+const { hasMeetingTranscript } = require('../renderer/summary-ui-helpers');
+const { splitTranscriptHeader } = require('../renderer/transcript-header-helpers');
 
 const TRANSCRIPT_CHANGED_MESSAGE = 'The transcript changed. Open Prepare summary and try again.';
+
+/** Whether the recording kept a finished transcript when a new transcription of it failed or was cancelled, and not only a note. */
+function hasKeptTranscript(meeting) {
+  return meeting.transcriptionStatus === 'failed' && hasMeetingTranscript(meeting) && !splitTranscriptHeader(meeting.transcript).isNote;
+}
 
 const SUMMARY_JOB_TEMP_DIR_NAME_RE = /^avanevis-summary-[A-Za-z0-9._-]+$/;
 
@@ -232,6 +239,7 @@ function createSummaryService(deps) {
     resourcesPath = process.resourcesPath,
     getTempBaseDir = () => os.tmpdir(),
     onSummaryCommitted = () => {},
+    isTranscriptionWaitingOrRunning = () => false,
   } = deps;
 
   async function removeSummarySidecarFiles(filePaths = []) {
@@ -451,7 +459,9 @@ function createSummaryService(deps) {
         clearActiveSummaryGeneration();
         throw new Error('Meeting transcript is not available for summary generation.');
       }
-      if (meeting.transcriptionStatus && meeting.transcriptionStatus !== 'completed') {
+      // The hash below then shows that it is the transcript that the person was shown.
+      const isTranscribed = !meeting.transcriptionStatus || meeting.transcriptionStatus === 'completed' || hasKeptTranscript(meeting);
+      if (!isTranscribed || isTranscriptionWaitingOrRunning(normalizedMeetingId)) {
         clearActiveSummaryGeneration();
         throw new Error('The transcription of this recording has not finished. Wait for it to finish, or transcribe the recording in Library first.');
       }

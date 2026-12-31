@@ -799,6 +799,8 @@ appState.summaryService = createSummaryService({
   isQuitCommitted,
   distributionMode,
   getSystemCudaDllDirs,
+  isTranscriptionWaitingOrRunning: (meetingId) => Boolean(appState.transcriptionService?.getTranscriptionQueueStatePayload()
+    .jobs.some((job) => String(job.meetingId) === meetingId && ['queued', 'active'].includes(job.status))),
   onSummaryCommitted: () => {
     historySearchService.triggerBackgroundSync();
   },

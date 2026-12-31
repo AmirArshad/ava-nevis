@@ -562,3 +562,9 @@ test('the note about an uninstall stands over the open recording or the list, wi
     without: 0, looks: { nothingOpen: right, open: right, openNarrow: right, listNarrow: right }, listStartsAtTheTop: true, closed: [false, 0],
   });
 });
+
+test('a kept transcript can be summarized once the new transcription has failed, and not while it waits or runs', () => {
+  const { before, waits, runs, after } = journey('summaryOfAKeptTranscript');
+  const blocked = [false, 'You can make a summary after transcription finishes.', false];
+  assert.deepEqual([before[0], waits, runs, after], [true, blocked, blocked, before]);
+});

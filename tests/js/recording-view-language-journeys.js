@@ -134,6 +134,27 @@ async function missingWordsAreShown() {
   return { home, isAbove, library, whole, missing, again, afterAWholeOne: look()[1] };
 }
 
+/** "Generate summary" over a kept transcript: while the new transcription waits and runs, and after it failed. */
+async function summaryOfAKeptTranscript() {
+  await openOnHome('r2');
+  activateHistoryDetailTab('summary');
+  const button = document.getElementById('generate-summary-btn');
+  const look = () => [button.checkVisibility() && !button.disabled, document.getElementById('meeting-summary').textContent.trim(), document.getElementById('ask-meeting-in-chat-btn').disabled];
+  const before = look();
+  const job = (status) => ({ meetingId: 'r2', title: 'Recording 2', status, percent: null });
+  Object.assign(window.__recordingView.library.get('r2'), { transcriptionStatus: 'pending' });
+  queue([job('queued')]);
+  await pause(80);
+  const waits = look();
+  queue([job('active')]);
+  await pause(80);
+  const runs = look();
+  Object.assign(window.__recordingView.library.get('r2'), { transcriptionStatus: 'failed', transcriptionError: 'boom' });
+  queue([job('failed')]);
+  await until(() => look()[0], 'the button after the failure');
+  return { before, waits, runs, after: look() };
+}
+
 /** The note of the Microsoft Store version stands over the open recording, or over the list, and takes no room when it is closed. */
 async function libraryCopyNoteStandsAbove() {
   const box = document.querySelector('.library-copy-note');
@@ -160,5 +181,5 @@ async function libraryCopyNoteStandsAbove() {
   return { without, looks, listStartsAtTheTop, closed: [box.checkVisibility(), place('.home-nothing-open').top - place('.home-recent').top] };
 }
 
-module.exports = { libraryCopyNoteStandsAbove, missingWordsAreShown, languageDoubtIsShown, languageDoubtByKeyboard, languageDoubtNotClosed, languageDoubtNarrowAndRightToLeft };
+module.exports = { summaryOfAKeptTranscript, libraryCopyNoteStandsAbove, missingWordsAreShown, languageDoubtIsShown, languageDoubtByKeyboard, languageDoubtNotClosed, languageDoubtNarrowAndRightToLeft };
 Object.defineProperty(module.exports, 'tools', { value: tools });

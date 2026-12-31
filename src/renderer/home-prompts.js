@@ -88,7 +88,9 @@ function getSummaryHardwareContext(aiStatus = typeof aiAddonStatusSnapshot !== '
 }
 
 // Whether the open recording has a transcript for Summary, Chat, Copy and Export to use.
-let currentMeetingTranscriptGate = { available: true, state: 'available', reason: '', summaryMessage: '' };
+let currentMeetingTranscriptGate = {
+  available: true, state: 'available', reason: '', summaryAvailable: true, summaryReason: '', summaryMessage: '',
+};
 
 function updateTranscriptActions(meeting, { loaded = true, held = false } = {}) {
   const audioOnly = isAudioOnlyMeeting(meeting) || audioOnlyTranscriptionsInFlight.has(String(meeting?.id || ''));

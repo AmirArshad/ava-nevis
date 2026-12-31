@@ -276,6 +276,25 @@ test('summary, Chat, copy and export wait for a transcript and say why', () => {
   }
 });
 
+test('a kept transcript can be summarized, but not while a new transcription waits or runs', () => {
+  const kept = { transcriptionStatus: 'failed', transcript: '# Recording\n\nHello.' };
+  const summary = (meeting, options) => {
+    const { available, summaryAvailable, summaryReason, summaryMessage } = getTranscriptActionGate(meeting, options);
+    return [available, summaryAvailable, summaryReason, summaryMessage];
+  };
+  const free = [true, true, '', ''];
+  // Chat, Copy and Export go on with the kept text, as search does.
+  const waits = [true, false, 'Available after transcription finishes.', 'You can make a summary after transcription finishes.'];
+  assert.deepEqual(summary(kept), free);
+  assert.deepEqual(summary({ ...kept, transcriptionError: 'Cancelled by user' }), free);
+  assert.deepEqual(summary({ ...kept, transcriptionStatus: 'completed' }), free);
+  assert.deepEqual(summary(kept, { running: true }), waits);
+  assert.deepEqual(summary({ ...kept, transcriptionStatus: 'completed' }, { running: true }), waits);
+  assert.deepEqual(summary({ ...kept, transcriptionStatus: 'pending' }), waits, 'it waits for the person');
+  const never = summary({ transcriptionStatus: 'failed', transcriptionError: 'boom' });
+  assert.deepEqual(never, [false, false, 'Transcribe this recording first.', 'To make a summary, transcribe this recording first.']);
+});
+
 test('recordings that are not audio-only keep the ordinary Retry transcription button', () => {
   const ordinaryFailedView = getHistoryRetryButtonView(
     { transcriptionStatus: 'failed', transcriptionError: 'boom' },

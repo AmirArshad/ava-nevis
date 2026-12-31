@@ -666,6 +666,11 @@ function refreshCurrentMeetingAudioOnlyUI() {
   if (!currentMeetingTranscriptGate.available) {
     updateTranscriptActions(meeting, { held: heldTranscriptId === String(meeting.id) });
     refreshCurrentMeetingEmptySummaryPlaceholder();
+  } else if (transcriptEl.dataset.markdown
+    && currentMeetingTranscriptGate.summaryAvailable === (isTranscriptionRunning(meeting) || meeting.transcriptionStatus === 'pending')) {
+    // The text that is shown is a kept one from now on, or no longer. A row of the list comes without it.
+    updateTranscriptActions({ ...meeting, transcript: transcriptEl.dataset.markdown });
+    refreshCurrentMeetingEmptySummaryPlaceholder();
   }
   keepTranscriptFocus(() => {
     // While a press waits for an engine, its button stays as the press left it.

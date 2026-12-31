@@ -156,6 +156,7 @@
    * only the list row is known: a row that is not transcribed yet stays blocked until then.
    * `running` marks one that is being transcribed or stands in the queue.
    * `held` marks one whose finished transcript is not shown yet.
+   * A summary has an answer of its own: over a kept transcript it waits for the transcription that waits or runs.
    */
   function getTranscriptActionGate(meeting, { loaded = true, retryAvailable = true, audioOnlyState = '', running = false, held = false } = {}) {
     let state = 'none';
@@ -170,7 +171,10 @@
     } else if (isMeetingTranscriptionRetryable(meeting)) {
       state = 'transcribe';
     }
-    return { state, ...TRANSCRIPT_GATES[state] };
+    const gate = TRANSCRIPT_GATES[state];
+    const waits = gate.available && (running || meeting?.transcriptionStatus === 'pending');
+    const { available, reason, summaryMessage } = waits ? TRANSCRIPT_GATES.pending : gate;
+    return { state, ...gate, summaryAvailable: available, summaryReason: reason, summaryMessage };
   }
 
   const NOT_TRANSCRIBED = 'No transcript yet.';

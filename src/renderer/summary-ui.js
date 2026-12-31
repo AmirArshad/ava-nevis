@@ -221,7 +221,7 @@ function updateSummaryButtonPlaces() {
   if (!summaryEl || !generate || !regenerate) return;
   const hasSummary = Boolean(summaryEl.dataset?.markdown?.trim());
   const runningHere = Boolean(summaryGenerationMeetingId) && String(summaryGenerationMeetingId) === String(currentMeetingId);
-  const transcript = typeof currentMeetingTranscriptGate === 'undefined' || currentMeetingTranscriptGate.available;
+  const transcript = typeof currentMeetingTranscriptGate === 'undefined' || currentMeetingTranscriptGate.summaryAvailable;
   const hidden = !runningHere && (hasSummary || !transcript || Boolean(summaryEl.dataset?.unreadable));
   showSummaryRunning(generate, runningHere);
   if (hidden && !generate.hidden && document.activeElement === generate) {
@@ -286,13 +286,13 @@ function applySummaryActionAvailability() {
     platformSupportsSummaries: platform === 'win32' || platform === 'darwin',
   });
   if (aiAddonStatusSnapshot?.summaryLibrary && usableSummaryModels().length) { control.enabled = true; control.title = ''; }
-  const transcriptGate = typeof currentMeetingTranscriptGate !== 'undefined' ? currentMeetingTranscriptGate : { available: true };
-  if (control.enabled && !transcriptGate.available) { control.enabled = false; control.title = transcriptGate.reason; }
+  const transcriptGate = typeof currentMeetingTranscriptGate !== 'undefined' ? currentMeetingTranscriptGate : { summaryAvailable: true };
+  if (control.enabled && !transcriptGate.summaryAvailable) { control.enabled = false; control.title = transcriptGate.summaryReason; }
   const mismatchButton = document.getElementById('summary-tag-mismatch-regenerate');
   if (mismatchButton) mismatchButton.disabled = !control.enabled || Boolean(summaryGenerationMeetingId);
   for (const button of getSummaryGenerationButtons()) {
     button.disabled = !control.enabled;
-    button.classList?.toggle('btn-primary', transcriptGate.available);
+    button.classList?.toggle('btn-primary', transcriptGate.summaryAvailable);
     if (control.title) {
       button.title = control.title;
     } else {

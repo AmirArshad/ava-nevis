@@ -11,6 +11,7 @@ const { spawnSync } = require('node:child_process');
 
 const { confirmedHash, confirmedOptions, createHarness, createProcess } = require('./summary-service-harness');
 const { makeTempDir } = require('./temp-dir');
+const { buildTranscriptionPlaceholderMarkdown } = require('../../src/main-process/transcription-placeholder');
 const { createSummaryService } = require('../../src/main/summary-service');
 const { createAiAddonCancelErrorStandalone } = require('../../src/main/ai-addon-ipc');
 const { AI_ADDON_CANCEL_CODE } = require('../../src/ai-addon-setup');
@@ -204,18 +205,43 @@ test('Linux legacy CUDA 12 summary install keeps the managed CUDA 12 gate until 
 });
 
 test('a recording whose transcription has not finished is refused with what to do first, and nothing is written', async () => {
-  for (const meetingFields of [
-    { transcriptionStatus: 'pending' },
-    { transcriptionStatus: 'failed' },
-    // A "Retry transcription" that failed keeps the earlier transcript.
-    { transcriptionStatus: 'failed', transcript: '# Meeting\n\nHello.' },
+  const kept = { transcript: '# Meeting\n\nHello.' };
+  const note = (options) => ({ transcript: buildTranscriptionPlaceholderMarkdown({ audioPath: 'meeting.opus', duration: 5, ...options }) });
+  const busy = { isTranscriptionWaitingOrRunning: (id) => id === 'meeting_1' };
+  for (const [meetingFields, deps] of [
+    [{ transcriptionStatus: 'pending' }],
+    [{ transcriptionStatus: 'failed' }],
+    // A first transcription that failed or was cancelled, and a recording without one: the note is no transcript.
+    [{ transcriptionStatus: 'failed', ...note({ errorMessage: 'boom' }) }],
+    [{ transcriptionStatus: 'failed', transcriptionError: 'Cancelled by user', ...note({ status: 'pending' }) }],
+    [{ transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED', ...note({ audioOnly: true }) }],
+    [{ transcriptionStatus: 'failed', transcript: note({}).transcript.replace('a transcript is not available yet', 'transcription failed') }],
+    // A new transcription waits or runs, also before the library knows of it.
+    [{ transcriptionStatus: 'pending', ...kept }],
+    [{ transcriptionStatus: 'failed', ...kept }, busy],
+    [{ transcriptionStatus: 'completed', ...kept }, busy],
   ]) {
-    const { handlers, getSpawnedArgs } = createHarness({ meetingFields });
+    const { handlers, getSpawnedArgs } = createHarness({ meetingFields, ...deps });
     await assert.rejects(handlers['generate-summary']({ sender: {} }, confirmedOptions), {
       message: 'The transcription of this recording has not finished. Wait for it to finish, or transcribe the recording in Library first.',
     });
     // Only the read of the recording ran: no summary, and no change of the library.
     assert.equal(getSpawnedArgs().length, 1, JSON.stringify(meetingFields));
+  }
+});
+
+test('the transcript that a failed or cancelled Retranscribe kept can be summarized, when it is the one that was shown', async () => {
+  for (const transcriptionError of ['boom', 'Cancelled by user', 'RECORDING_PARTLY_READABLE']) {
+    const meetingFields = { transcriptionStatus: 'failed', transcriptionError, transcript: '# Meeting\n\nHello.' };
+    const { handlers, getSpawnedArgs } = createHarness({ meetingFields, isTranscriptionWaitingOrRunning: () => false });
+    await handlers['generate-summary']({ sender: {} }, confirmedOptions);
+    assert.ok(getSpawnedArgs().length > 1, transcriptionError);
+
+    const other = createHarness({ meetingFields });
+    await assert.rejects(
+      other.handlers['generate-summary']({ sender: {} }, { ...confirmedOptions, sourceTranscriptHash: `sha256:${'0'.repeat(64)}` }),
+      /The transcript changed\. Open Prepare summary and try again\./,
+    );
   }
 });
 
