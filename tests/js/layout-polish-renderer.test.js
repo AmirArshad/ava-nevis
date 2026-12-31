@@ -136,6 +136,9 @@ test('top settings bar, footer alignment, and About support email render cleanly
   assert.equal(result.aboutSupport.labelAfterRejected, 'Copy failed');
   assert.equal(result.aboutSupport.copiedText, 'support@avanevis.com');
   assert.equal(result.aboutSupport.dismissDisplayWhenHidden, 'none');
+  assert.match(result.aboutCredits.direct, /25 European languages\), TinyASR \(Apache-2\.0, one small model for each language or a few related ones\) or optional Qwen3-ASR \(.*\) via CrispASR \(MIT\)\. Optional speaker labels/);
+  assert.match(result.aboutCredits.store, /25 European languages\) or TinyASR \(Apache-2\.0, one small model for each language or a few related ones\)\. Optional speaker labels/);
+  assert.doesNotMatch(result.aboutCredits.store, /Qwen3-ASR|CrispASR/);
 
   assert.equal(result.historySearch.placeholder, 'Search recordings…');
   assert.ok(

@@ -529,6 +529,7 @@ async function init() {
     if (typeof getCachedDistributionMode === 'function') {
       void getCachedDistributionMode().then((mode) => {
         applySponsorsLinkVisibility(mode);
+        applyAboutCredits(mode);
         // The Microsoft Store build has other models for some languages.
         syncTranscriptionLanguageControls();
       });

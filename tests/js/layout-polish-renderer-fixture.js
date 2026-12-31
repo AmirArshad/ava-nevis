@@ -261,6 +261,15 @@ async function runMeasurements(win) {
     };
   })()`);
 
+  // The Store version has no Qwen3-ASR, so its licence line does not name it.
+  const aboutCredits = {};
+  for (const { name, mode } of modes) {
+    aboutCredits[name] = await win.webContents.executeJavaScript(`(() => {
+      if (typeof applyAboutCredits === 'function') applyAboutCredits(${JSON.stringify(mode)});
+      return document.querySelector('.about-credits').innerText.replace(/\\s+/g, ' ');
+    })()`);
+  }
+
   // Verify History sidebar search placeholder fits cleanly without colliding with the shortcut hint badge
   await setViewport(1272, 760, 1);
   const historySearch = await win.webContents.executeJavaScript(`(() => {
@@ -371,7 +380,7 @@ async function runMeasurements(win) {
     return result;
   })()`);
 
-  return { error: null, topSettingsByMotion, footer, aboutSupport, historySearch, chatShortViewport, chatListFocus, chatScopeWindow, chatScopeSelect };
+  return { error: null, topSettingsByMotion, footer, aboutSupport, aboutCredits, historySearch, chatShortViewport, chatListFocus, chatScopeWindow, chatScopeSelect };
 }
 
 app.whenReady().then(async () => {

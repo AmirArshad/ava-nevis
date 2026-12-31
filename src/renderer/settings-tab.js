@@ -315,6 +315,13 @@ function applySponsorsLinkVisibility(distributionMode) {
   container.hidden = !visible;
 }
 
+/** The Microsoft Store version has no Qwen3-ASR, so About does not name it there. */
+function applyAboutCredits(distributionMode) {
+  const isStoreBuild = distributionMode?.isStoreBuild === true;
+  document.getElementById('about-credits-joint').textContent = isStoreBuild ? ' or' : ',';
+  document.getElementById('about-credits-qwen').hidden = isStoreBuild;
+}
+
 async function getCachedDistributionMode() {
   if (cachedDistributionMode) {
     return cachedDistributionMode;
