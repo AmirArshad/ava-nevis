@@ -555,3 +555,10 @@ test('a transcript of a part of the recording says over the text that words may 
     isAbove: true, library: true, whole: false, missing: false, again: true, afterAWholeOne: false,
   });
 });
+
+test('the note about an uninstall stands over the open recording or the list, wide and narrow, and leaves no gap', () => {
+  const right = [true, true, true, true];
+  assert.deepEqual(journey('libraryCopyNoteStandsAbove'), {
+    without: 0, looks: { nothingOpen: right, open: right, openNarrow: right, listNarrow: right }, listStartsAtTheTop: true, closed: [false, 0],
+  });
+});

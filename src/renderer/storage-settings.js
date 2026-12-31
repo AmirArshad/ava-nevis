@@ -6,6 +6,8 @@
 let storageUsageRequest = 0;
 let dataExportInProgress = false;
 let dataExportTriggerElement = null;
+/** Of a caller outside Settings, for the open window: runs when an export begins and returns what takes the focus then. */
+let dataExportOnStarted = null;
 
 const STORAGE_USAGE_FAULTS = {
   full: 'The disk is full. Free some space, then try again.',
@@ -286,7 +288,7 @@ function updateDataExportProgressUi(progress) {
   }
 }
 
-function openDataExportZipModal(triggerElement = null) {
+function openDataExportZipModal(triggerElement = null, { onStarted = null } = {}) {
   const modal = document.getElementById('data-export-zip-modal');
   const progressEl = document.getElementById('data-export-zip-progress');
   const cancelBtn = document.getElementById('data-export-zip-cancel-btn');
@@ -295,6 +297,7 @@ function openDataExportZipModal(triggerElement = null) {
   if (!modal) return;
 
   dataExportTriggerElement = triggerElement || document.activeElement;
+  dataExportOnStarted = onStarted;
   dataExportInProgress = false;
   if (progressEl) progressEl.hidden = true;
   setDataExportError('');
@@ -437,6 +440,8 @@ function setupStorageAndZipExportSettings() {
     if (window.electronAPI && typeof window.electronAPI.onDataExportProgress === 'function') {
       registerCleanup(window.electronAPI.onDataExportProgress((progress) => {
         if (dataExportInProgress) {
+          // The first message comes once a file was chosen.
+          if (progress?.phase === 'scanning' && dataExportOnStarted) dataExportTriggerElement = dataExportOnStarted();
           updateDataExportProgressUi(progress);
         }
       }));
@@ -497,7 +502,10 @@ function setupStorageAndZipExportSettings() {
             : '';
           const destination = result.filePath || result.path || 'ZIP archive';
           const notes = (result.warnings || []).map((warning) => warning.message);
-          setStorageActionStatus([`Exported ${count} files${size} to ${destination}.`, ...notes].join(' '));
+          const said = [`Exported ${count} files${size} to ${destination}.`, ...notes].join(' ');
+          setStorageActionStatus(said);
+          // That line stands in Settings.
+          if (dataExportOnStarted) showAppToast(said, 'success', 10000);
           return;
         }
         showDataExportFailure(result);

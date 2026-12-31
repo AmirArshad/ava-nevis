@@ -134,5 +134,31 @@ async function missingWordsAreShown() {
   return { home, isAbove, library, whole, missing, again, afterAWholeOne: look()[1] };
 }
 
-module.exports = { missingWordsAreShown, languageDoubtIsShown, languageDoubtByKeyboard, languageDoubtNotClosed, languageDoubtNarrowAndRightToLeft };
+/** The note of the Microsoft Store version stands over the open recording, or over the list, and takes no room when it is closed. */
+async function libraryCopyNoteStandsAbove() {
+  const box = document.querySelector('.library-copy-note');
+  const place = (selector) => document.querySelector(selector).getBoundingClientRect();
+  const without = place('.home-nothing-open').top - place('.home-recent').top;
+  libraryCopyNote.isOffered = true;
+  drawLibraryCopyNote();
+  const looks = {};
+  const look = (name, below) => {
+    const own = box.getBoundingClientRect();
+    const target = place(below);
+    looks[name] = [box.checkVisibility(), own.bottom <= target.top + 1, own.left >= target.left && own.right <= target.right, box.scrollWidth <= box.clientWidth];
+  };
+  look('nothingOpen', '.home-nothing-open');
+  await openOnHome('r2');
+  look('open', '.home-recording');
+  const listStartsAtTheTop = place('.home-list').top === place('.home-recent').top;
+  await resize(800, 600);
+  look('openNarrow', '.home-recording');
+  await closeRecording();
+  look('listNarrow', '.home-list');
+  await resize(1280, 900);
+  [...box.querySelectorAll('button')].at(-1).click();
+  return { without, looks, listStartsAtTheTop, closed: [box.checkVisibility(), place('.home-nothing-open').top - place('.home-recent').top] };
+}
+
+module.exports = { libraryCopyNoteStandsAbove, missingWordsAreShown, languageDoubtIsShown, languageDoubtByKeyboard, languageDoubtNotClosed, languageDoubtNarrowAndRightToLeft };
 Object.defineProperty(module.exports, 'tools', { value: tools });

@@ -200,6 +200,7 @@
     delete cleaned.modelUpdateRemovals;
     delete cleaned.recordingReminderSeen;
     delete cleaned.savedFileGoneTold;
+    delete cleaned.libraryCopyNoteSeen;
     return {
       ...cleaned,
       defaultCaptureMode: normalized.defaultCaptureMode,

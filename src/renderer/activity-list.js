@@ -285,6 +285,7 @@ function renderActivityList() {
   markOpenActivityRow();
 
   updateResumePendingBanner();
+  drawLibraryCopyNote();
   refreshIdleStatusPill();
   updateSoftQueueDepthWarning();
   updateBackgroundTranscriptionTip();

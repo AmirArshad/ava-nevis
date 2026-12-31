@@ -35,7 +35,7 @@ function setupRecordingView() {
   const text = document.createElement('p');
   text.textContent = 'Pick a recording to open it';
   empty.append(logo, text);
-  split.append(column, pane, empty);
+  split.append(column, createLibraryCopyNote(), pane, empty);
 
   const link = document.createElement('button');
   link.type = 'button';
