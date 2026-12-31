@@ -158,12 +158,15 @@ async function writeSettingsToDisk() {
 
 /** Downloads and checks a better model, and only then gives it the languages. */
 async function takeBetterModel(row, oldModels) {
+  const change = () => window.modelUpdateHelpers.changeToBetter(getLanguagePreferences(), row, getLanguageContext(), oldModels);
+  const isUsed = () => window.languageChoiceHelpers.listUsedModels(getLanguagePreferences(), getLanguageContext()).some(({ modelId }) => modelId === row.modelId);
+  // The language can have been removed, or got its old model back, while an earlier row was downloaded.
+  if (!change() && !isUsed()) return { state: 'done', message: 'Not needed any more, so it was not downloaded.', details: '' };
   if (!getModelUpdateRow(row.modelId).ready) {
     const setup = await modelSetupRunner.add({ engine: row.engine, modelId: row.modelId, operation: row.operation });
     if (setup.state !== 'done') return setup;
   }
   if (!getModelUpdateRow(row.modelId).ready) return { state: 'failed', message: `${row.name} could not be checked. Try again.`, details: '' };
-  const change = () => window.modelUpdateHelpers.changeToBetter(getLanguagePreferences(), row, getLanguageContext(), oldModels);
   // Null: the person chose another model for the language, or removed it, while this one was downloaded.
   const wanted = change();
   // The person did not choose this now, so a language that they picked on Record stays.

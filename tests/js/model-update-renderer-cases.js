@@ -122,6 +122,29 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       await ended();
       return look();
     },
+    /** Persian goes, or gets its old model back by hand, while the model for English is downloaded. */
+    async notNeededMeanwhile() {
+      const seen = {};
+      const changes = {
+        removed: () => js(`saveLanguageChange(window.languageChoiceHelpers.setChosenLanguages(getLanguagePreferences(), ['en'], getLanguageContext()))`),
+        keptOld: () => chooseModel('fa', BIG),
+        chosen: () => chooseModel('fa', TINY),
+      };
+      for (const [name, change] of Object.entries(changes)) {
+        await start({ ...englishAndPersian({ transcriptionLanguage: 'en' }), installed: [BIG], broken: ['speakers'], hang: ['cpu', 'speakers'] });
+        await opened();
+        await press('start');
+        await downloading();
+        await change();
+        await release();
+        await until(`window.electronAPI.fake.disk().calls.includes('repair speakers')`);
+        const during = await look();
+        await release();
+        await ended();
+        seen[name] = { during, end: await look() };
+      }
+      return seen;
+    },
     /** Another model chosen on the languages page, then the next update. */
     async chosenByHand() {
       await start({ settings: old(SMALL, { recordingLanguages: ['zh'], transcriptionLanguage: 'zh', lastAppVersion: '0.5.6' }), installed: [SMALL, BIG] });

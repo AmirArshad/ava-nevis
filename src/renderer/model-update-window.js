@@ -229,7 +229,8 @@ function onModelUpdateStep() {
   if (live) {
     const { rows, results } = modelUpdate.run;
     const words = { running: 'Updating', done: 'Finished', failed: 'Failed' };
-    live.textContent = rows.map((row) => [words[results.get(row.key).state], row.name]).filter(([word]) => word).map((item) => item.join(': ')).join('. ');
+    const say = ({ state, message }) => (state === 'done' && message ? 'Not needed' : words[state]);
+    live.textContent = rows.map((row) => [say(results.get(row.key)), row.name]).filter(([word]) => word).map((item) => item.join(': ')).join('. ');
   }
   // Also draws the line and the window of the update.
   updateHomeAiAddonCTA(aiAddonStatusSnapshot);
@@ -340,7 +341,7 @@ function createModelUpdateResult(row, result) {
   if (!result) return row.result ? [createLanguageElement('p', 'setup-model-reason', row.result)] : [];
   // Stopped before its turn: nothing waits any more.
   if (result.state === 'waiting') return [createLanguageElement('p', 'setup-model-reason', isModelUpdateRunning() ? 'Waiting' : 'Not started')];
-  if (result.state === 'done') return [createLanguageElement('p', 'model-update-done', '✓ Finished')];
+  if (result.state === 'done') return [createLanguageElement('p', result.message ? 'setup-model-reason' : 'model-update-done', result.message || '✓ Finished')];
   if (result.state === 'cancelled') return [createLanguageElement('p', 'language-status-line is-warning', 'Cancelled. Your current setup is unchanged.')];
   if (result.state === 'failed') return [createLanguageElement('p', 'language-status-line is-error', result.message || 'Download failed. Check your connection and try again.')];
   const line = createLanguageElement('p', 'setup-model-reason model-update-progress-text');

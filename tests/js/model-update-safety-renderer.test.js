@@ -67,6 +67,20 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     assert.deepEqual([settings.transcriptionLanguage, settings.languageModels, settings.keptAuto], ['fa', {}, undefined]);
   });
 
+  await t.test('a model that no language needs any more is not downloaded, and one that was chosen by hand is', () => {
+    const { removed, keptOld, chosen } = result.notNeededMeanwhile;
+    for (const { during, end } of [removed, keptOld]) {
+      assert.deepEqual(end.calls.filter((call) => call.startsWith('install')), ['install cpu']);
+      assert.match(wordsOf(during, `better:${TINY}`), /Not needed any more, so it was not downloaded\./);
+      assert.doesNotMatch(wordsOf(during, `better:${TINY}`), /Finished|Failed|Cancelled/);
+      assert.match(during.live, /Not needed: TinyASR Persian/);
+    }
+    assert.deepEqual([removed.end.installed, removed.end.title], [['cpu', 'speakers'], 'Updates complete'], 'the old model goes, because nothing uses it');
+    assert.ok(keptOld.end.installed.includes(BIG), 'a language uses it');
+    assert.deepEqual(chosen.end.calls.filter((call) => call.startsWith('install')), ['install cpu', `install ${TINY}`]);
+    assert.match(wordsOf(chosen.during, `better:${TINY}`), /Finished/);
+  });
+
   await t.test('a model chosen by hand is not offered to be replaced at the next update', () => {
     const { stored, next } = result.chosenByHand;
     assert.deepEqual([stored.languageModels, stored.declinedLanguageModels], [{ zh: BIG }, { zh: SMALL }]);
