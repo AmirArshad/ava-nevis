@@ -25,7 +25,7 @@ def _make(path, *codec, late=0):
 ])
 def test_a_whole_file_is_never_called_damaged(tmp_path, name, codec, late):
     found = measure(str(_make(tmp_path / name, *codec, late=late)), FFMPEG)
-    assert not found["isPartlyReadable"], found
+    assert not found["isPartlyReadable"] and found["missingSeconds"] is None, found
     assert abs(found["readableSeconds"] - 30) < 0.1
 
 
@@ -40,6 +40,7 @@ def test_a_missing_piece_counts_wherever_it_is(tmp_path, name, start, end):
     path.write_bytes(data)
     found = measure(str(path), FFMPEG)
     assert found["isPartlyReadable"] and abs(found["statedSeconds"] - 30) < 0.1, found
+    assert abs(found["missingSeconds"] - (30 - found["readableSeconds"])) < 0.2, found
 
 
 @pytest.mark.parametrize(("report", "seconds"), [
@@ -66,7 +67,7 @@ def test_an_opus_file_that_states_no_length_is_damaged_unless_its_saved_length_i
     first = int(len(data) * 0.6)
     whole.write_bytes(data[:first] + bytes(len(data) - first))
     found = measure(str(whole), FFMPEG)
-    assert found["statedSeconds"] is None and found["isPartlyReadable"], found
+    assert found["statedSeconds"] is None and found["isPartlyReadable"] and found["missingSeconds"] is None, found
     assert measure(str(whole), FFMPEG, 30.0)["isPartlyReadable"]
     assert not measure(str(whole), FFMPEG, found["readableSeconds"])["isPartlyReadable"]
 

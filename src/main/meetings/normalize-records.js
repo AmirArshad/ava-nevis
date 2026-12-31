@@ -214,10 +214,19 @@ function normalizeTranscriptionRequest(value) {
   return request;
 }
 
-/** `languageDoubt` says that the transcript may be in another language than the chosen one. Anything but true is none. */
+/**
+ * `languageDoubt` says that the transcript may be in another language than the chosen one, `partlyReadable` that a part
+ * of the recording could not be read for it. Anything but true is none. `unreadableSeconds` is how much that was, and is
+ * there only beside `partlyReadable` and only when it is known.
+ */
 function normalizeTranscriptionResult(value) {
   const result = normalizeEngineResult(value);
-  if (result && result.engine !== 'unknown' && value.languageDoubt === true) result.languageDoubt = true;
+  for (const field of ['languageDoubt', 'partlyReadable']) {
+    if (result && result.engine !== 'unknown' && value[field] === true) result[field] = true;
+  }
+  if (result?.partlyReadable && Number.isFinite(value.unreadableSeconds) && value.unreadableSeconds > 0) {
+    result.unreadableSeconds = value.unreadableSeconds;
+  }
   return result;
 }
 

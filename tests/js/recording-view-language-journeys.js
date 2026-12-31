@@ -113,5 +113,26 @@ async function languageDoubtNarrowAndRightToLeft() {
   return { wide, narrow: measure(), direction: getComputedStyle([...document.querySelectorAll('.history-transcript-segment [dir="auto"]')].at(-1)).direction };
 }
 
-module.exports = { languageDoubtIsShown, languageDoubtByKeyboard, languageDoubtNotClosed, languageDoubtNarrowAndRightToLeft };
+/** The sentence over a transcript of a part of the recording, on both pages, and none over a whole or a missing one. */
+async function missingWordsAreShown() {
+  for (const id of ['r2', 'r3']) window.__recordingView.library.get(id).transcriptionResult.partlyReadable = true;
+  await openOnHome('r2');
+  const note = document.getElementById('missing-words-note');
+  const look = () => [note.textContent, note.checkVisibility()];
+  const home = look();
+  const isAbove = note.getBoundingClientRect().bottom <= document.getElementById('meeting-transcript').getBoundingClientRect().top + 1;
+  activateTab('history');
+  const library = look()[1];
+  await selectMeeting('r4');
+  const whole = look()[1];
+  await selectMeeting('r3');
+  const missing = look()[1];
+  await selectMeeting('r2');
+  const again = look()[1];
+  delete window.__recordingView.library.get('r2').transcriptionResult.partlyReadable;
+  await refreshMeetingDetails('r2');
+  return { home, isAbove, library, whole, missing, again, afterAWholeOne: look()[1] };
+}
+
+module.exports = { missingWordsAreShown, languageDoubtIsShown, languageDoubtByKeyboard, languageDoubtNotClosed, languageDoubtNarrowAndRightToLeft };
 Object.defineProperty(module.exports, 'tools', { value: tools });

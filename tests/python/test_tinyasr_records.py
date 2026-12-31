@@ -57,15 +57,26 @@ def test_a_request_that_cannot_be_read_is_not_taken_for_none(request_, is_unread
     assert ("transcriptionRequest" in shown) is (request_ is REQUEST)
 
 
+@pytest.mark.parametrize("field", ["languageDoubt", "partlyReadable"])
 @pytest.mark.parametrize("engine", ["tinyasr", "whisper", "unknown"])
-def test_a_doubt_about_the_language_is_true_or_nothing(engine):
+def test_what_is_said_about_a_transcript_is_true_or_nothing(engine, field):
     result = {
         "tinyasr": RESULT, "unknown": {"schemaVersion": 1, "engine": "unknown"},
         "whisper": {"schemaVersion": 1, "attemptId": ATTEMPT, "engine": "whisper", "language": "en", "modelSize": "small", "device": "cpu", "computeType": "int8"},
     }[engine]
     for value, kept in ((True, engine != "unknown"), (False, False), ("yes", False), (1, False), (None, False), ({}, False)):
-        assert normalize_transcription_result({**result, "languageDoubt": value}).get("languageDoubt", False) is kept
-    assert "languageDoubt" not in normalize_transcription_result(result)
+        assert normalize_transcription_result({**result, field: value}).get(field, False) is kept
+    assert field not in normalize_transcription_result(result)
+
+
+@pytest.mark.parametrize(("fields", "kept"), [
+    ({"partlyReadable": True, "unreadableSeconds": 12.5}, 12.5), ({"partlyReadable": True, "unreadableSeconds": 3}, 3),
+    ({"partlyReadable": True}, None), ({"unreadableSeconds": 12.5}, None), ({"partlyReadable": False, "unreadableSeconds": 12.5}, None),
+    *(({"partlyReadable": True, "unreadableSeconds": value}, None) for value in (0, -1, True, "12", None, float("nan"), float("inf"), [])),
+])
+def test_the_time_that_could_not_be_read_is_a_number_beside_the_fact(fields, kept):
+    result = normalize_transcription_result({**RESULT, **fields})
+    assert result.get("unreadableSeconds") == kept and ("unreadableSeconds" in result) is (kept is not None)
 
 
 def test_only_the_transcript_that_was_checked_gets_or_loses_the_doubt(tmp_path):

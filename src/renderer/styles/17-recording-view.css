@@ -499,6 +499,23 @@
   margin: 0;
 }
 
+/* A part of the recording could not be read. */
+.missing-words-note {
+  flex: none;
+  margin: var(--space-4) calc(var(--space-5) + var(--reading-side)) 0;
+  padding: var(--space-2) 12px;
+  border-inline-start: 2px solid var(--amber);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  color: var(--amber);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.is-missing-transcript > .missing-words-note {
+  display: none;
+}
+
 /* "This may not be Persian." It stays in the page while it is empty, so that a screen reader hears it come. */
 .language-doubt {
   display: flex;
@@ -606,6 +623,10 @@
 
 /* A narrow pane: less space around, so that each line stays one line. */
 @container history-detail (max-width: 519px) {
+  .missing-words-note {
+    margin-inline: var(--space-3);
+  }
+
   .language-doubt {
     column-gap: 0;
     margin-inline: var(--space-3);

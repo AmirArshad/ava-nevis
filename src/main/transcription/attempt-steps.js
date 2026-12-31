@@ -284,6 +284,7 @@ function createAttemptSteps(context, { engine, label, codePrefix, describeFailed
             transcriptionDevice: normalizedDevice,
             computeType: childResult.computeType,
             transcriptionComputeType: childResult.computeType,
+            ...attemptState.unreadPart,
           },
           cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
           deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),

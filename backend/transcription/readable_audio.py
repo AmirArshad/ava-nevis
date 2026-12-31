@@ -81,6 +81,8 @@ def measure(audio_path: str, ffmpeg_path: str, saved_seconds: Optional[float] = 
     states only what it still has, or nothing. A whole Ogg file states its length, because its last page has it. Two joined
     ones, or one with foreign bytes after its end, state none and count as damaged here; the app writes no such file.
 
+    ``missingSeconds`` is None for a whole file, and for one that lost its end when nobody knows how long it was.
+
     Raises OSError when the file could not be opened, for example while another program holds it. It is then neither whole
     nor damaged.
     """
@@ -91,10 +93,12 @@ def measure(audio_path: str, ffmpeg_path: str, saved_seconds: Optional[float] = 
     whole = max(stated or 0.0, saved_seconds or 0.0)
     missing = max(0.0, whole - readable)
     lost_its_end = saved_seconds is None and _OGG_WITHOUT_LENGTH_RE.search(report) is not None
+    is_partly_readable = lost_its_end or missing > max(LEAST_MISSING_SECONDS, whole * LEAST_MISSING_SHARE)
     return {
         "statedSeconds": stated,
         "readableSeconds": readable,
-        "isPartlyReadable": lost_its_end or missing > max(LEAST_MISSING_SECONDS, whole * LEAST_MISSING_SHARE),
+        "missingSeconds": missing if is_partly_readable and not lost_its_end else None,
+        "isPartlyReadable": is_partly_readable,
     }
 
 

@@ -18,8 +18,8 @@ const { skip: withoutPython } = require('./tinyasr-app-harness');
 const skip = withoutPython || (spawnSync('ffmpeg', ['-version']).error ? 'needs ffmpeg' : false);
 const KEPT = 'Transcription failed. Damaged audio would leave gaps, so the existing transcript was kept.';
 
-function openApp(t) {
-  const app = openThreeEngineApp(t);
+function openApp(t, deps) {
+  const app = openThreeEngineApp(t, deps);
   const audio = path.join(app.home.root, 'talk.flac');
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=30:a=0.3:r=16000', audio]);
   return { ...app, audio };
@@ -116,6 +116,44 @@ for (const [engine, language, job] of ENGINES) {
     const { meeting } = await app.record(app.audio, { engine, language });
     assert.equal((await app.settled(meeting.id)).status, 'ready');
     assert.deepEqual(app.ran, job);
+    // The page says so over the text, also after a restart: it is stored with the transcript.
+    assert.equal(app.row(meeting.id).transcriptionResult.partlyReadable, true);
+    assert.equal((await app.client.getMeeting(meeting.id)).transcriptionResult.partlyReadable, true);
+    assert.equal((await app.client.listMeetings())[0].transcriptionResult.partlyReadable, true);
+    // Half of the 30 seconds, to the nearest tenth.
+    const { unreadableSeconds } = app.row(meeting.id).transcriptionResult;
+    assert.ok(unreadableSeconds > 10 && unreadableSeconds < 20 && Number.isInteger(Math.round(unreadableSeconds * 1e6) / 1e5), String(unreadableSeconds));
+    assert.equal((await app.client.getMeeting(meeting.id)).transcriptionResult.unreadableSeconds, unreadableSeconds);
+  });
+
+  test(`${engine}: a new transcript of the whole recording is not marked as one of a part`, { skip }, async (t) => {
+    const app = openApp(t);
+    await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });
+    const { meeting } = await app.record(app.audio, { engine, language });
+    await app.settled(meeting.id);
+    const isMarked = () => {
+      const result = app.row(meeting.id).transcriptionResult;
+      assert.equal('partlyReadable' in result, 'unreadableSeconds' in result);
+      return 'partlyReadable' in result;
+    };
+    assert.equal(isMarked(), false, 'a whole recording');
+    const { audioPath } = app.row(meeting.id);
+    const whole = fs.readFileSync(audioPath);
+    const ask = () => app.invoke('retry-transcription', { meetingId: meeting.id, transcriptionSelection: { engine, language }, isPartAccepted: true });
+    damage(audioPath);
+    await ask();
+    assert.equal(isMarked(), true, 'the person accepted a part');
+    fs.writeFileSync(audioPath, whole);
+    await ask();
+    assert.equal(isMarked(), false, 'the file is whole again');
+  });
+
+  test(`${engine}: a first transcription goes on when nobody can tell how much can be read`, { skip }, async (t) => {
+    const app = openApp(t, { ffmpegPath: 'no-such-program' });
+    await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });
+    const { meeting } = await app.record(app.audio, { engine, language });
+    assert.equal((await app.settled(meeting.id)).status, 'ready', app.row(meeting.id).transcriptionError);
+    assert.deepEqual([app.ran, 'partlyReadable' in app.row(meeting.id).transcriptionResult], [job, false]);
   });
 }
 
@@ -138,6 +176,19 @@ for (const [name, seconds, ...codec] of [['talk.opus', 30.5, '-c:a', 'libopus'],
     assert.deepEqual([app.row(meeting.id).transcriptPath, fs.existsSync(before.transcriptPath), app.ran.length], [before.transcriptPath, true, 2]);
   });
 }
+
+test('a lost end of unknown length is stored without a number', { skip }, async (t) => {
+  const app = openApp(t);
+  await app.invoke('setup-transcription-engine', { engine: 'tinyasr', modelId: 'tinyasr-lt-lv' });
+  const audio = path.join(app.home.root, 'found.opus');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anoisesrc=d=30:a=0.3:r=48000', '-c:a', 'libopus', audio]);
+  // The last page states the length and is gone, and the library did not count one.
+  damage(audio);
+  const { meeting } = await app.record(audio, { engine: 'tinyasr', language: 'lt' }, 'found.opus', 0);
+  await app.settled(meeting.id);
+  const { partlyReadable, ...rest } = app.row(meeting.id).transcriptionResult;
+  assert.deepEqual([partlyReadable, 'unreadableSeconds' in rest], [true, false]);
+});
 
 test('only a length that the app counted itself is compared', () => {
   const read = (durationSeconds, name = 'meeting_20261230_101112.opus') => readMeasuredSeconds({ durationSeconds }, path.join('recordings', name));

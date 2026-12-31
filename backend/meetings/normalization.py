@@ -477,11 +477,17 @@ def normalize_transcription_request(value: object, *, require_explicit: bool = F
 def normalize_transcription_result(value: object, *, attempt_id: Optional[str] = None) -> Optional[Dict]:
     """Return bounded execution provenance. Imported unknown output stays unknown.
 
-    ``languageDoubt`` says that the transcript may be in another language than the chosen one. Anything but true is none.
+    ``languageDoubt`` says that the transcript may be in another language than the chosen one, ``partlyReadable`` that a
+    part of the recording could not be read for it. Anything but true is none. ``unreadableSeconds`` is how much that was,
+    and is there only beside ``partlyReadable`` and only when it is known.
     """
     result = _normalize_engine_result(value, attempt_id=attempt_id)
-    if result is not None and result["engine"] != "unknown" and value.get("languageDoubt") is True:
-        result["languageDoubt"] = True
+    for field in ("languageDoubt", "partlyReadable"):
+        if result is not None and result["engine"] != "unknown" and value.get(field) is True:
+            result[field] = True
+    seconds = value.get("unreadableSeconds") if isinstance(value, dict) else None
+    if result is not None and result.get("partlyReadable") and type(seconds) in (int, float) and 0 < seconds < float("inf"):
+        result["unreadableSeconds"] = seconds
     return result
 
 

@@ -104,9 +104,23 @@ function createEngineFact({ label, value, code, isMissing, isTyped }) {
   return pair;
 }
 
+/** The sentence over a transcript for which only a part of the recording could be read. Main stores that with it. */
+function drawMissingWords(meeting) {
+  let note = document.getElementById('missing-words-note');
+  if (!note) {
+    note = document.createElement('p');
+    note.id = 'missing-words-note';
+    note.className = 'missing-words-note';
+    note.textContent = 'AvaNevis couldn’t read part of the recording, so some words may be missing. Play the recording to check what was said.';
+    document.querySelector('#history-transcript-panel > .history-panel-title').after(note);
+  }
+  note.hidden = meeting?.transcriptionResult?.partlyReadable !== true || !hasMeetingTranscript(meeting);
+}
+
 /** Draws the facts. The engine facts stay as they are when the same recording is only read again. */
 function renderRecordingFacts(meeting) {
   drawLanguageDoubt(meeting);
+  drawMissingWords(meeting);
   const view = getRecordingFactsView();
   if (!view || !meeting) return;
   const isSame = view.meeting !== null && String(view.meeting.id) === String(meeting.id);

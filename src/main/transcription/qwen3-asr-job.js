@@ -53,7 +53,7 @@ function createQwen3AsrJob(context) {
       ? createQwen3AsrError(GPU_NOT_USED_MESSAGE, 'QWEN3_ASR_GPU_UNAVAILABLE')
       : null),
   });
-  const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
+  const { describeUnreadPart, refuseToReplaceWithPart } = createPartialRecordingCheck(context);
   const { checkLanguage } = createLanguageCheck(context);
 
   function resolveQwen3AsrModelFilePath(modelDir, modelSpec) {
@@ -247,11 +247,15 @@ function createQwen3AsrJob(context) {
       label: 'Transcription',
       meetingId,
       terminateProcess: terminateProcessBestEffort,
-      action: (registerProcess, options) => runQwen3AsrCompute(
-        { meetingId, epoch, jobRequest, meeting, audioFile, attemptState },
-        registerProcess,
-        options,
-      ),
+      action: async (registerProcess, options) => {
+        const result = await runQwen3AsrCompute(
+          { meetingId, epoch, jobRequest, meeting, audioFile, attemptState },
+          registerProcess,
+          options,
+        );
+        attemptState.unreadPart = await describeUnreadPart({ meeting, audioFile, isPartAccepted: attemptState.isPartAccepted, registerProcess });
+        return result;
+      },
     });
 
     throwIfJobBlocked(meetingId, epoch);

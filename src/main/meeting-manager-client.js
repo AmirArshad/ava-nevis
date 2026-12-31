@@ -1013,6 +1013,9 @@ function createMeetingManagerClient(deps) {
     // Parakeet v3 auto-detection provenance; meeting_manager validates both.
     'detectedLanguage',
     'languageSource',
+    // Only a part of the recording could be read for this transcript.
+    'partlyReadable',
+    'unreadableSeconds',
   ];
 
   function boundedRecord(value, keys) {

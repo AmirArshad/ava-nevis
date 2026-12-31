@@ -548,3 +548,10 @@ test('the line about the language is whole over a transcript from right to left,
   const right = { isInside: true, isWhole: true, readsFromLeft: true, above: true };
   assert.deepEqual(journey('languageDoubtNarrowAndRightToLeft'), { wide: right, narrow: right, direction: 'rtl' });
 });
+
+test('a transcript of a part of the recording says over the text that words may be missing, until a whole one comes', () => {
+  assert.deepEqual(journey('missingWordsAreShown'), {
+    home: ['AvaNevis couldn’t read part of the recording, so some words may be missing. Play the recording to check what was said.', true],
+    isAbove: true, library: true, whole: false, missing: false, again: true, afterAWholeOne: false,
+  });
+});

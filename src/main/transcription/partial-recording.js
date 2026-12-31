@@ -73,7 +73,24 @@ function createPartialRecordingCheck(context) {
     }
   }
 
-  return { refuseToReplaceWithPart };
+  /**
+   * What is stored with a new transcript when only a part of the recording could be read for it, else nothing:
+   * `partlyReadable`, and `unreadableSeconds` when the length of the whole recording is known. It comes after the
+   * engine, for the jobs that `refuseToReplaceWithPart` let pass without a look. A check that fails never costs the transcript.
+   */
+  async function describeUnreadPart({ meeting, audioFile, isPartAccepted, registerProcess }) {
+    if (isPartAccepted !== true && hasTranscriptToKeep(meeting)) return {};
+    try {
+      const { isPartlyReadable, missingSeconds } = await measure(audioFile, readMeasuredSeconds(meeting, audioFile), registerProcess);
+      if (isPartlyReadable !== true) return {};
+      return { partlyReadable: true, ...(missingSeconds > 0 ? { unreadableSeconds: Math.round(missingSeconds * 10) / 10 } : {}) };
+    } catch (_error) {
+      // The person was told that it is so.
+      return isPartAccepted === true ? { partlyReadable: true } : {};
+    }
+  }
+
+  return { describeUnreadPart, refuseToReplaceWithPart };
 }
 
 module.exports = { createPartialRecordingCheck, readMeasuredSeconds };

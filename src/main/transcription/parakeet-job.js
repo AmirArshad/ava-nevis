@@ -67,7 +67,7 @@ function createParakeetJob(context) {
   const {
     canFindSpeakers, describeSpeakerFailure, findSpeakers, resolveSpeakerStatus, saveSpeakerOutcome,
   } = createSpeakerStep(context);
-  const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
+  const { describeUnreadPart, refuseToReplaceWithPart } = createPartialRecordingCheck(context);
   const { checkLanguage } = createLanguageCheck(context);
 
   function resolveParakeetBundledSitePackages(adapterId) {
@@ -625,6 +625,7 @@ function createParakeetJob(context) {
             ...(childResult.languageSource ? { languageSource: childResult.languageSource } : {}),
             device: childResult.device === 'metal' ? 'mps' : childResult.device,
             computeType: childResult.computeType,
+            ...parakeetJobState.unreadPart,
           },
           cancelGeneration: getTranscriptionCancelGuardGeneration(transcriptionQueueState, meetingId),
           deleteGeneration: getTranscriptionDeleteGuardGeneration(transcriptionQueueState, meetingId),
@@ -663,11 +664,15 @@ function createParakeetJob(context) {
       label: canRunGuided ? 'Speaker-guided transcription' : 'Transcription',
       meetingId,
       terminateProcess: terminateProcessBestEffort,
-      action: (registerProcess, options) => runParakeetCompute(
-        { meetingId, epoch, jobRequest, meeting, audioFile, canRunGuided, parakeetJobState, speakerState },
-        registerProcess,
-        options,
-      ),
+      action: async (registerProcess, options) => {
+        const result = await runParakeetCompute(
+          { meetingId, epoch, jobRequest, meeting, audioFile, canRunGuided, parakeetJobState, speakerState },
+          registerProcess,
+          options,
+        );
+        parakeetJobState.unreadPart = await describeUnreadPart({ meeting, audioFile, isPartAccepted: parakeetJobState.isPartAccepted, registerProcess });
+        return result;
+      },
     });
 
     throwIfJobBlocked(meetingId, epoch);

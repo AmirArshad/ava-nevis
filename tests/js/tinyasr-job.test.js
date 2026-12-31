@@ -62,6 +62,10 @@ function createHarness(t, { language = 'fa', points = {}, speakers = null, turns
         fs.writeFileSync(path.join(args.preparedAudioDir, 'prepared.wav'), 'pcm');
         return start(points['speaker pass']?.(harness.control) || { stdout: JSON.stringify(turns) });
       }
+      if (args[0] === 'transcription.readable_audio') {
+        log.push('measure');
+        return start({ stdout: JSON.stringify({ isPartlyReadable: false }) });
+      }
       log.push('child');
       calls.child = args;
       calls.turns = args.includes('--speaker-turns-json') ? JSON.parse(fs.readFileSync(valueOf(args, '--speaker-turns-json'), 'utf8')) : null;
@@ -99,8 +103,8 @@ test('a job without speakers checks the files, transcribes, and saves through th
   harness.meeting.date = '2026-12-18T10:30:00';
   const { result, ...ended } = await harness.runJob();
   assert.deepEqual(ended, { files: OWN_FILES, row: 'ready/completed', running: null, cancelFlag: false });
-  assert.deepEqual(harness.log.filter((entry) => ['verify', 'child', 'commit', 'speaker pass', 'run Transcription, 60 min'].includes(entry)),
-    ['run Transcription, 60 min', 'verify', 'child', 'commit']);
+  assert.deepEqual(harness.log.filter((entry) => ['verify', 'child', 'measure', 'commit', 'speaker pass', 'run Transcription, 60 min'].includes(entry)),
+    ['run Transcription, 60 min', 'verify', 'child', 'measure', 'commit']);
   const { reuseVerifiedHashes, modelId, userDataDir, resourcesPath } = harness.calls.verify[0];
   assert.deepEqual([reuseVerifiedHashes, modelId, userDataDir, resourcesPath], [true, 'tinyasr-fa', harness.userDataDir, 'resources']);
   const args = harness.calls.child;
@@ -127,9 +131,9 @@ test('the code of the model file goes to the program, and the code of the app is
 test('the speaker program ends first, then the files are checked again, and the names are saved after the transcript', async (t) => {
   const harness = createHarness(t, { speakers: SPEAKER_STATUS });
   const ended = await harness.runJob();
-  assert.deepEqual(harness.log.filter((entry) => /^(?:verify|speaker pass|child|commit|save speakers|run Transcription|row active|row ready)/.test(entry)), [
+  assert.deepEqual(harness.log.filter((entry) => /^(?:verify|speaker pass|child|measure|commit|save speakers|run Transcription|row active|row ready)/.test(entry)), [
     'row active/waiting_resource, running', 'row active/identifying_speakers, running', 'run Transcription, 90 min', 'verify', 'speaker pass',
-    'row active/transcribing, running', 'verify', 'child', 'row active/persisting, running', 'commit', 'save speakers', 'row ready/completed 2 speakers',
+    'row active/transcribing, running', 'verify', 'child', 'measure', 'row active/persisting, running', 'commit', 'save speakers', 'row ready/completed 2 speakers',
   ]);
   assert.deepEqual(harness.calls.turns, TURNS);
   assert.equal(harness.calls.speakerCopyLeft, false, 'the copy of the sound was kept');

@@ -50,7 +50,7 @@ function createTinyAsrJob(context) {
   const {
     canFindSpeakers, describeSpeakerFailure, findSpeakers, resolveSpeakerStatus, saveSpeakerOutcome,
   } = createSpeakerStep(context);
-  const { refuseToReplaceWithPart } = createPartialRecordingCheck(context);
+  const { describeUnreadPart, refuseToReplaceWithPart } = createPartialRecordingCheck(context);
   const { checkLanguage } = createLanguageCheck(context);
 
   function buildChildArgs(mode, { programPath, modelPath, detectorPath, modelId, code, jobTempDir }, more = []) {
@@ -181,11 +181,15 @@ function createTinyAsrJob(context) {
       label: 'Transcription',
       meetingId,
       terminateProcess: terminateProcessBestEffort,
-      action: (registerProcess, options) => runTinyAsrCompute(
-        { meetingId, epoch, jobRequest, meeting, audioFile, attemptState, speakerState },
-        registerProcess,
-        options,
-      ),
+      action: async (registerProcess, options) => {
+        const result = await runTinyAsrCompute(
+          { meetingId, epoch, jobRequest, meeting, audioFile, attemptState, speakerState },
+          registerProcess,
+          options,
+        );
+        attemptState.unreadPart = await describeUnreadPart({ meeting, audioFile, isPartAccepted: attemptState.isPartAccepted, registerProcess });
+        return result;
+      },
     });
 
     throwIfJobBlocked(meetingId, epoch);
