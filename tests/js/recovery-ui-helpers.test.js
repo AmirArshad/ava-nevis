@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  formatApproxDuration,
   getRecoveryPromptView,
   getRecoveryBannerView,
   mergeClaimedPromptIntoState,
@@ -45,6 +46,11 @@ test('prompt visible only when available and promptEligible', () => {
 
   const discovering = getRecoveryPromptView({ status: 'discovering', promptEligible: true, totals: { count: 1 } }, formatBytes);
   assert.equal(discovering.visible, false);
+});
+
+test('a recording of less than a minute is told in seconds', () => {
+  const lengths = [[10, 'about 10 s'], [59.4, 'about 59 s'], [59.6, 'about 1 min'], [89, 'about 1 min'], [3600, 'about 1 h'], [25 / 48000, 'about 1 s'], [null, null]];
+  for (const [seconds, text] of lengths) assert.equal(formatApproxDuration(seconds), text);
 });
 
 test('prompt plural copy uses totals.count', () => {

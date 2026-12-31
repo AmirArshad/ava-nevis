@@ -6,7 +6,11 @@
     if (!Number.isFinite(seconds) || seconds < 0) {
       return null;
     }
-    const totalMinutes = Math.max(1, Math.round(seconds / 60));
+    const totalSeconds = Math.max(1, Math.round(seconds));
+    if (totalSeconds < 60) {
+      return `about ${totalSeconds} s`;
+    }
+    const totalMinutes = Math.round(totalSeconds / 60);
     if (totalMinutes < 60) {
       return `about ${totalMinutes} min`;
     }
