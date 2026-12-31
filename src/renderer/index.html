@@ -305,7 +305,7 @@
       </div>
     </div>
 
-    <div id="data-export-zip-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="data-export-zip-title" aria-describedby="data-export-zip-warning">
+    <div id="data-export-zip-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="data-export-zip-title" aria-describedby="data-export-zip-warning data-export-zip-once">
       <div class="modal-content data-export-zip-modal-content">
         <div class="modal-header"><h2 id="data-export-zip-title" tabindex="-1">Export data as ZIP</h2></div>
         <div class="modal-body">
@@ -315,7 +315,7 @@
           <p class="setting-description data-export-scope-note">
             <strong>Included:</strong> recordings, transcripts, summaries, speaker data, chat history, and portable settings.
             <br />
-            <strong>Excluded:</strong> AI models and runtimes, the search index, and stored credentials.
+            <strong>Excluded:</strong> AI models and runtimes, the search index, and stored credentials.<br /><strong>Not automatic:</strong> <span id="data-export-zip-once">this is a copy of your library as it is now. Export again to include new recordings and changes.</span>
           </p>
           <div id="data-export-zip-progress" class="data-export-progress" hidden>
             <div class="progress-bar-container" id="data-export-zip-progress-track" role="progressbar" aria-label="Data export progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">

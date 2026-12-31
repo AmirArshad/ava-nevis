@@ -326,7 +326,7 @@ The app does not currently expose a per-recording `Show in Folder` action in the
 2. If that does not help, check the Microsoft Store for AvaNevis updates.
 3. If the problem continues, email `support@avanevis.com` before you uninstall.
 
-**Before you uninstall:** open **Settings → Storage & Data → Export data as ZIP…** in AvaNevis and save the file outside the AvaNevis folder. The ZIP holds the recordings, transcripts, summaries and chats as files that other programs can open. AvaNevis cannot read the ZIP back in yet; that is planned for `v0.6.1`.
+**Before you uninstall:** open **Settings → Storage & Data → Export data as ZIP…** in AvaNevis and save the file outside the AvaNevis folder. The export is not automatic: it holds your library as it is at that moment, so export again after new recordings or changes. The ZIP holds the recordings, transcripts, summaries and chats as files that other programs can open. AvaNevis cannot read the ZIP back in yet; that is planned for `v0.6.1`.
 
 The direct Windows, macOS and Linux versions keep the data folder when you uninstall them.
 

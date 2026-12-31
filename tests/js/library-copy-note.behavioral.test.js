@@ -40,7 +40,7 @@ test('the note comes with the first saved recording and says what an uninstall d
   set({ recordingState: 'idle' });
   page.notifyRecordingStateChange('idle', 'recording');
   assert.equal(isShown(), true);
-  assert.equal(box.querySelector('[role="status"]').textContent, 'Keep a copy of your libraryUninstalling AvaNevis deletes your library. Export it first to keep your recordings and transcripts.');
+  assert.equal(box.querySelector('[role="status"]').textContent, 'Uninstalling AvaNevis deletes your recordings and transcripts.');
   assert.deepEqual(box.querySelectorAll('button').map((button) => button.textContent), ['Export', 'Close']);
   set({ recordingState: 'recording' });
   page.drawLibraryCopyNote();

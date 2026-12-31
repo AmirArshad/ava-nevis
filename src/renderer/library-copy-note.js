@@ -41,11 +41,7 @@ function drawLibraryCopyNote() {
     text.replaceChildren();
     return;
   }
-  const title = document.createElement('strong');
-  title.textContent = 'Keep a copy of your library';
-  const line = document.createElement('p');
-  line.textContent = 'Uninstalling AvaNevis deletes your library. Export it first to keep your recordings and transcripts.';
-  text.replaceChildren(title, line);
+  text.textContent = 'Uninstalling AvaNevis deletes your recordings and transcripts.';
 }
 
 /** For good. Returns the button that takes the focus, because those of the note are gone. */
