@@ -96,7 +96,7 @@ function assertStoreRuntimePinsInArchive(entriesByPath, pins = STORE_RUNTIME_PIN
   throwStoreRuntimePinProblems(Object.keys(pins).flatMap((name) => {
     const prefix = `app/resources/runtimes/${name}/`;
     const files = [...entriesByPath]
-      .filter(([file]) => file.startsWith(prefix))
+      .filter(([file]) => file.toLowerCase().startsWith(prefix)) // Windows does not tell case apart
       .map(([file, entry]) => [file.slice(prefix.length), () => entry.getData()]);
     return findStoreRuntimePinProblems(name, files, pins);
   }));

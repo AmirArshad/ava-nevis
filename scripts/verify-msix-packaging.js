@@ -96,6 +96,15 @@ function normalizeZipEntryPath(rawName) {
     .replace(/^\/+/, '');
 }
 
+/** An MSIX stores names percent-encoded. Every check looks at the name that Windows will write. */
+function decodeMsixEntryName(name) {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    throw createError('MSIX_ARCHIVE_INVALID_ENTRY', `Entry name in MSIX cannot be decoded: ${name}`);
+  }
+}
+
 function validateZipEntryPath(rawName, { isDirectory = false } = {}) {
   if (typeof rawName !== 'string' || !rawName || rawName.includes('\0')) {
     throw createError('MSIX_ARCHIVE_INVALID_ENTRY', `Unsafe ZIP entry path in MSIX: ${String(rawName || '')}`);
@@ -1113,7 +1122,7 @@ function verifyMsixArchive(msixPath, {
     if (mode === 0o120000) {
       throw createError('MSIX_ARCHIVE_SYMLINK_ENTRY', `MSIX archive must not contain symlink entry: ${rawName}`);
     }
-    const normalized = validateZipEntryPath(rawName, { isDirectory: Boolean(entry.isDirectory) });
+    const normalized = validateZipEntryPath(decodeMsixEntryName(rawName), { isDirectory: Boolean(entry.isDirectory) });
     if (entry.isDirectory) {
       continue;
     }

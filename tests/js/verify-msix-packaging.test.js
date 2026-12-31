@@ -521,6 +521,8 @@ test('verifyMsixArchive rejects unsafe ZIP paths, case-colliding duplicates, sym
       '/app/extra.txt',
       'C:extra.txt',
       'C:/app/extra.txt',
+      'app/%2e%2e/evil.txt',
+      'app/bad%zz.txt',
     ]) {
       const zip = new AdmZip();
       zip.addFile('placeholder-unsafe-entry.txt', Buffer.from('bad'));
@@ -928,4 +930,28 @@ test('the Store checks refuse a package without a program or with other app code
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test('a runtime or NVIDIA file is found under every spelling that Windows writes to the same place', (t) => {
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-msix-spelling-'));
+  t.after(() => fs.rmSync(rootDir, { recursive: true, force: true }));
+  const cleanEntries = createCleanMsixEntries(rootDir);
+  const refusal = (name) => {
+    const file = path.join(rootDir, 'spelling.msix');
+    const entries = new Map(cleanEntries);
+    entries.set(name, entries.get('app/resources/runtimes/llama-cpp/llama-server.exe'));
+    writeMsixFromEntries(file, entries);
+    try {
+      verifyMsixArchive(file, { runtimePins: { 'llama-cpp': new Map() } });
+    } catch (error) {
+      return error;
+    }
+    return null;
+  };
+  for (const name of ['Runtimes/llama-cpp/version.dll', 'runtimes/Llama-Cpp/version.dll', '%72untimes/llama-cpp/version.dll']) {
+    const error = refusal(`app/resources/${name}`);
+    assert.equal(error?.code, 'MSIX_RUNTIME_PIN_MISMATCH', name);
+    assert.ok(error.problems.includes('not pinned: llama-cpp/version.dll'), name);
+  }
+  assert.equal(refusal('app/resources/%63udnn64_9.dll')?.code, 'MSIX_FORBIDDEN_NVIDIA_PAYLOAD');
 });
