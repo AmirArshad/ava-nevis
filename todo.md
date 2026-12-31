@@ -22,18 +22,8 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 - [ ] **The finished Electron 46,** when it is out. `v0.5.6` ships `46.0.0-beta.8`.
 - [ ] **Downloads that go on** after Pause or a restart, instead of starting again.
 - [ ] **The line about missing words** after a first transcription, designed together with the phone app.
-- [ ] **`glob` 15.0.14 or newer** (Dependabot 9 and 10, low and medium, published on the day of the release). Only build tools use it, the app does not. Dependabot could not update it, because `@electron/asar` asks for version 14 and our override holds it at 14.0.9.
 - [ ] **Small faults seen in the checks of `v0.5.6`,** none loses data:
-  - A recording whose Retranscribe was cancelled says "Cancelled" in the list, and "Failed" after a restart.
   - After a failed or cancelled Retranscribe no summary can be made, although the old transcript is kept. The code does this on purpose; the owner decides.
-  - The old `.md` file stays beside the new one when the old transcript was held open.
-  - The recovery window says "about 1 min" for a recording of 10 seconds.
-  - Update panel at 150 % text: text shows below "Show all changes".
-  - The words of buttons outside windows stand a little low.
-  - Microsoft Store: the licence text calls Qwen3-ASR "optional", which that version does not have, and Speaker Identification says "not supported on this platform" on a computer without NVIDIA.
-  - "Update your models" still downloads a model whose language was removed meanwhile.
-  - A cancel in the last seconds of a Qwen3-ASR setup says "Cancelled", although the model is installed.
-  - Four tests of `retranscribe-keeps-transcript.test.js` ask for Qwen3-ASR on the processor, which macOS does not have. They fail on a Mac; the hosted macOS job does not run them.
 
 ## v0.5.8 — Flathub and the Mac App Store
 
