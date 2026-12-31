@@ -22,10 +22,10 @@ The test for v1.0 is whether someone can record a long conversation, isolate the
 
 ### How it fits together
 
-- **Record and Import** show the selected inputs, cleanup choice and what happens next. Keep one primary action. A bookmark during capture saves a timestamp without running a model. Summaries stay on demand. The [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) brings Start, Stop, live Mute, Bookmark and device selection to the macOS menu bar, Windows system tray and Linux panel/HUD without exposing History during screen shares.
-- **History** opens Audio Centre beside the transcript. Select text or drag across the waveform, loop it, then choose **Save as new recording** by default. **Replace recording** shows what will change and how to undo it. Splitting previews each output before saving.
+- **Record and Import** show the selected inputs, cleanup choice and what happens next. Keep one primary action. A bookmark during capture saves a timestamp without running a model. Summaries stay on demand. The [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) brings Start, Stop, live Mute, Bookmark and device selection to the macOS menu bar, Windows system tray and Linux panel/HUD without exposing the Library during screen shares.
+- **Library** opens Audio Centre beside the transcript. Select text or drag across the waveform, loop it, then choose **Save as new recording** by default. **Replace recording** shows what will change and how to undo it. Splitting previews each output before saving.
 - **Activity** shows progress and retry for each clip. Open a clip to listen, transcribe, ask in Chat or create a document using only that clip. Return to the source at the right timestamp when it still exists.
-- **Settings** holds cleanup defaults and connected apps. Start a share from History, see exactly what is included and stop sharing in one place. A connected client may forward text to its model provider. Pairing and revoking the optional [Chromium browser extension](FEATURE_CHROMIUM_EXTENSION.md) uses the same explicit opt-in consent model, with the local bridge disabled by default.
+- **Settings** holds cleanup defaults and connected apps. Start a share from Library, see exactly what is included and stop sharing in one place. A connected client may forward text to its model provider. Pairing and revoking the optional [Chromium browser extension](FEATURE_CHROMIUM_EXTENSION.md) uses the same explicit opt-in consent model, with the local bridge disabled by default.
 - **Discovery** starts with a short fictional recording on the website and in first-run help. Show the actual transcript, a timestamped answer and, as they ship, a clip and a brief. Label model requirements, supported platforms and which steps run locally.
 
 Local MCP should be free and work on one computer without sign-in, a storage provider or a running network service. [Private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) addresses a different need, moving selected recordings between devices. It stays optional and is planned for v0.6.0.
@@ -163,7 +163,7 @@ claimed. The [v2.9 notes](../releases/v2.9.0.md) and
 [compatibility matrix](../development/V2_9_DEPENDENCY_COMPATIBILITY.md) remain
 historical evidence.
 
-## In progress
+## The v0.5 releases in detail
 
 ### v0.5.1 — Onboarding, UX polish & runtime upgrades (released `2026-12-17`)
 
@@ -227,6 +227,12 @@ Shipped on `2026-12-29` ([release notes](../releases/v0.5.5.md), [qualification 
 - **Choice and care.** A switch for the automatic update check (on by default), and a one-time note that other people may need to agree to being recorded.
 - **Files from the mobile app.** Subtitles export for recordings transcribed with Apple's on-device engine.
 
+## Planned
+
+### v0.5.7 — Speed, memory and larger updates
+
+The list is in [`todo.md`](../../todo.md).
+
 ### v0.6.1 — Storage location & backup restore
 
 Moved out of an earlier v0.5.5 plan on 2026-12-25. It follows private sync (v0.6.0) and works with it: the storage location is for the local library, and the sync folder is separate.
@@ -242,7 +248,7 @@ Continue qualification alongside the product milestones. Additional models and s
 ### Summaries & Chat
 
 - **24+ GiB CUDA Inkling 2 Mini & high-capability host qualification.** Inkling 2 Mini, Gemma 4 26B-A4B, and Qwen 3.8 27B passed Apple Silicon Metal 32k qualification on `b12631`; complete native 24+ GiB Windows/Linux CUDA host checks.
-- **Summary language checks.** Since v0.4.0 (`summary-language-v5`), every catalog model can summarize in all 11 supported languages. Quality still needs checking per language and platform.
+- **Summary language checks.** Since v0.5.4 (`summary-language-v6`) a summary can be written in any of 40 languages with every catalog model. Quality still needs checking per language and platform.
 
 ### Packaging & Distribution (`v0.5.0` / `v0.5.1` Direct → post-`v0.5.1` App Stores)
 
@@ -269,8 +275,7 @@ Revisit after the core workflow is dependable:
 - **Library instead of History:** decided on 2026-12-30 and shipped in `v0.5.6`. The sentences with "AvaNevis History" in saved transcripts stay, because both apps read them.
 - **Companion mobile apps** (iOS / Android) for remote review.
 - **Localized UI** (Spanish, French, etc.).
-- **Translating a whole transcript** into another language, line by line. A summary in another language than the recording comes first, in `v0.5.4`.
-- **Switching the transcription engine by itself** from the language chosen on Record, when the chosen engine does not have that language. Until then the app says which engine fits and the user switches.
+- **Translating a whole transcript** into another language, line by line. A summary in another language than the recording came first, in `v0.5.4`.
 - **Semantic search** across transcripts.
 - **Device and model presets** beyond audio cleanup defaults.
 

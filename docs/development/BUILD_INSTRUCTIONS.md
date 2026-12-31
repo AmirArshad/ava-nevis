@@ -6,7 +6,7 @@ This document explains how to build AvaNevis from source for the supported packa
 
 - Node.js 24 or newer installed; CI uses 24
 - Internet connection (for downloading Python and ffmpeg during build)
-- Rust/`cargo` with the toolchain in `native/speakrs-cli/rust-toolchain.toml` for the bundled `speakrs-cli` on Windows, macOS, and Linux
+- Rust/`cargo` with the toolchain in `native/speakrs-cli/rust-toolchain.toml` for the bundled `speakrs-cli` and `tinyasr-cli` on Windows, macOS, and Linux
 - Windows 10/11 (64-bit) for Windows builds
 - macOS 15+ on Apple Silicon for packaged macOS builds
 - Linux x86_64 for AppImage, pacman, and experimental deb builds (cannot cross-compile AppImages)
@@ -53,6 +53,7 @@ This step downloads and prepares the packaged runtime resources for the current 
 - Python dependencies from the platform-specific requirements file
 - ffmpeg binary
 - Bundled `speakrs-cli` (built from `native/speakrs-cli`, Speakrs 0.8.1) plus its validation fixture WAV and integrity manifest (Windows, macOS, and Linux)
+- Bundled `tinyasr-cli` (built from `native/tinyasr-cli`) plus its integrity manifest
 - macOS Swift `audiocapture-helper` binary when building on macOS
 
 ```bash
@@ -68,7 +69,7 @@ The script will:
 2. Verify checksums for runtime downloads and the pinned pip bootstrap wheel
 3. Extract Python, bootstrap pip from the pinned wheel, and install platform-specific dependencies
 4. Download and verify ffmpeg
-5. Build and stage `speakrs-cli` (fails the build if the binary is missing or fails integrity checks)
+5. Build and stage `speakrs-cli` and `tinyasr-cli` (fails the build if a binary is missing or fails integrity checks)
 6. Build and stage the Swift helper on macOS
 
 All resources are stored in `build/resources/` and then bundled via `electron-builder`.
@@ -156,12 +157,15 @@ The installer includes:
 - ✅ Platform Python stack from `requirements-*-build.txt` and bundled Parakeet v3 base runtime (ONNX CPU on Windows and Linux, MLX/Metal on Apple Silicon)
 - ✅ ffmpeg binary
 - ✅ `speakrs-cli` (Speakrs 0.8.1; Windows and Linux x64 CUDA, macOS arm64 CoreML). Setup downloads the pinned model files separately.
+- ✅ `tinyasr-cli` (processor only)
 - ✅ Backend Python scripts
 - ✅ Third-party notices under `resources/legal/`
 
 **Direct-build artifacts downloaded through explicit setup (Settings or first-launch setup)**
 
 - Parakeet v3 model weights, Silero VAD for ONNX, and optional GPU runtime wheels
+- TinyASR models and the language check
+- Qwen3-ASR models and the CrispASR runtime
 - CUDA/GPU libraries (optional, user opt-in)
 - Speakrs pinned native model files
 - Summaries & Chat GGUF models ([catalog](LOCAL_AI_MODEL_CATALOG.md)) and `llama.cpp` runtimes

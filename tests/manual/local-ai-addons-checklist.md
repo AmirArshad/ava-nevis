@@ -21,8 +21,8 @@ Use this checklist when validating speaker identification or local summaries on 
 - [ ] Validate setup from Settings and confirm status becomes Ready.
 - [ ] Record and transcribe a meeting with 2-4 speakers and confirm speaker-guided transcription uses `cuda` (Windows) or `coreml` (macOS) with no CPU fallback.
 - [ ] Confirm normal transcript remains saved if diarization fails, and `*.speakers.json` is written when diarization succeeds without any token values.
-- [ ] Confirm History shows a per-recording speaker-identification failure message if guided transcription falls back to normal transcription.
-- [ ] Confirm current transcript and History transcript show speaker labels.
+- [ ] Confirm Library shows a per-recording speaker-identification failure message if guided transcription falls back to normal transcription.
+- [ ] Confirm current transcript and Library transcript show speaker labels.
 - [ ] Attempt a second diarization/summary run while one local AI backend is active and confirm the app serializes work instead of launching concurrent GPU-heavy processes.
 
 ## Summary Setup And Generation
@@ -38,7 +38,7 @@ Use this checklist when validating speaker identification or local summaries on 
 - [ ] Confirm the pinned GGUF model downloads through Hugging Face `huggingface_hub` HTTP with Xet disabled on Hugging Face-hosted artifacts and checksum-verifies before Ready.
 - [ ] Confirm Hugging Face model downloads write temporary files only under the managed summary cache and checksum-verify before moving into place.
 - [ ] Cancel summary setup during the Hugging Face model download and confirm the downloader subprocess exits, partial files are removed, and no Hugging Face token is used.
-- [ ] Generate and regenerate a summary from History.
+- [ ] Generate and regenerate a summary from Library.
 - [ ] Confirm `*.summary.json` and `*.summary.md` are written and referenced in meeting metadata.
 - [ ] Confirm Summary tab reopens the saved summary after app restart.
 - [ ] Confirm Copy and Save actions export the saved Markdown summary.
@@ -78,7 +78,7 @@ deferral.
 - [x] **Phase 4:** Settings cards are visually greyed; Set Up / Install Model / Validate / Remove / Switch / token fields disabled from initial HTML and guarded again after status; Home AI add-on CTA starts disabled and does not offer setup; History Generate Summary stays disabled after startup status refresh; unsupported footprints show `Runtime: disabled`; Linux-specific future-version copy is shown. Evidence 2026-08-27: exact copy pinned in `linux-platform-selection.test.js`; `.ai-addon-card.is-unsupported` in `styles.css`; token/speaker-count hidden (`shouldOfferDiarizationSetupFields`); initial and status-driven gates covered in `ai-addon-ui-helpers.test.js` / `history-detail-helpers.test.js`; `generate-summary` rejects unsupported before spawning meeting-manager preflight. Live Settings chrome was not screenshot this session.
 - [x] **Phase 5 packaged fail-closed (2026-08-28):** AppImage and pacman `AVANEVIS_SAFESTORAGE_SMOKE=1` payloads report `diarization.supported: false` and `summary.supported: false` with the Linux future-version reason strings. Setup/generate cannot start from those main-process gates. **Note (v0.5.3):** the smoke hook was removed with the unused token storage, so this row cannot be re-run.
 - [x] **Phase 5 packaged Settings UI (Omarchy AppImage, 2026-08-28):** Speaker Identification and Meeting Summaries cards are `.is-unsupported` with **Unsupported** badges and the decision-12 status strings. Set Up / Install Model / Validate / Remove / engine radios / Home Set Up / History Generate Summary are `disabled`. Force-clicking Setup does not start a download. `generate-summary` IPC rejects with `Local summaries are not available on Linux in this version. They will return in a future Linux update.` Home add-on CTA stays `display: none`.
-- [ ] **Windows/macOS regression row (pre-merge review 2026-08-28):** **Generate summary** in History starts `disabled` in the HTML and is enabled from add-on status. Confirm on Windows and macOS that it becomes clickable on a normal launch, **and** that it is still clickable when the status probe fails (temporarily break `getAiAddonStatus`, e.g. by pointing the add-on root at an unreadable path): clicking must show the setup message with an **Open AI Add-ons in Settings** button rather than doing nothing, and must not open Settings by itself. An authoritative `unsupported` status must still leave it disabled with the platform copy.
+- [ ] **Windows/macOS regression row (pre-merge review 2026-08-28):** **Generate summary** in Library starts `disabled` in the HTML and is enabled from add-on status. Confirm on Windows and macOS that it becomes clickable on a normal launch, **and** that it is still clickable when the status probe fails (temporarily break `getAiAddonStatus`, e.g. by pointing the add-on root at an unreadable path): clicking must show the setup message with an **Open AI Add-ons** button rather than doing nothing, and must not open Settings by itself. An authoritative `unsupported` status must still leave it disabled with the platform copy.
 - [ ] **Historical v2.9 scope:** Linux summaries were initially deferred and later qualified separately under Task 6. Use the current H-9 rows above for v0.5.0.
 
 ## Linux v2.9 Speakrs (CachyOS x86_64 + RTX 4070 — Task 5)
@@ -119,13 +119,13 @@ ambient `LD_LIBRARY_PATH` behavior.
 ### v2.9 renderer refresh regression
 
 - [ ] At desktop and narrow widths, Speaker Identification and Summaries & Chat retain their full unsupported reason copy without truncation.
-- [ ] Unsupported badges, cards, engine radios, setup/validate/remove actions, and **Generate summary** in History retain disabled styling with a visible disabled state.
+- [ ] Unsupported badges, cards, engine radios, setup/validate/remove actions, and **Generate summary** in Library retain disabled styling with a visible disabled state.
 - [ ] Keyboard focus never lands on disabled Linux add-on controls; enabled navigation and Settings controls retain a visible focus ring.
 - [ ] Reduced-motion mode does not alter unsupported visibility or enable any add-on control.
 
 ## Failure Modes
 
-- [ ] With no summary model, **Generate summary** shows a setup message with an **Open AI Add-ons in Settings** button, stays on the recording and does not start generation.
+- [ ] With no summary model, **Generate summary** shows a setup message with an **Set up Summaries & Chat** button, stays on the recording and does not start generation.
 - [ ] Runtime missing `llama-cli` keeps summary setup out of Ready.
 - [ ] Checksum mismatch keeps summary setup out of Ready and explains the mismatch.
 - [ ] Untrusted summary/runtime download host keeps setup out of Ready.
@@ -140,19 +140,19 @@ ambient `LD_LIBRARY_PATH` behavior.
 
 ## Historical v3.1 Summaries & Chat Model Library, Tags, Speaker Naming & Streaming Chat
 
-- [ ] **Model library (Settings → AI Add-ons → Summaries & Chat):** Download Qwen3.5 9B and a second model (e.g., Qwen3.5 4B or Gemma 4 E4B on Apple Silicon), confirm shared runtime reuse, switch **Default** with **Set as default**, and confirm **Inkling 2 Mini** stays gated (`Unavailable`).
+- [ ] **Model library (Settings → AI Add-ons → Summaries & Chat):** Download Qwen3.5 9B and a second model (e.g., Qwen3.5 4B or Gemma 4 E4B on Apple Silicon), confirm shared runtime reuse, switch **Default** with **Use as main model**, and confirm **Inkling 2 Mini** stays gated (`Unavailable`).
 - [ ] **Memory fit & single-slot switching:** Verify memory fit guidance displays cleanly, switch models between chats and **Prepare summary**, confirm the prior model process releases memory before the next loads, and confirm **Free memory** / Chat **Unload** release the resident server.
 - [ ] **Model removal:** Remove a non-default model and then the default model (choosing a replacement when 2+ remain); confirm saved summaries and chats remain readable and disk space is reclaimed.
-- [ ] **Recording tags & templates:** Assign tags from Record, Import, an open recording on Home and in History, and Prepare summary; filter History and Chat by tag; generate a summary and verify the tag-specific sections and non-blocking tag-mismatch **Regenerate** banner after changing tags.
-- [ ] **Speaker naming:** Use **Name speakers** in the message on Home, or the speakers button (**3 speakers**) above the transcript on Home and in History, with timestamped voice previews; verify names propagate to History, FTS5 search, Chat citations, summaries, and `.md`/`.txt`/`.srt`/`.vtt` exports without modifying the raw `.md` transcript on disk.
+- [ ] **Recording tags & templates:** Assign tags from Record, Import, an open recording on Home and in Library, and Prepare summary; filter Library and Chat by tag; generate a summary and verify the tag-specific sections and non-blocking tag-mismatch **Regenerate** banner after changing tags.
+- [ ] **Speaker naming:** Use **Name speakers** in the message on Home, or the speakers button (**3 speakers**) above the transcript on Home and in Library, with timestamped voice previews; verify names propagate to Library, FTS5 search, Chat citations, summaries, and `.md`/`.txt`/`.srt`/`.vtt` exports without modifying the raw `.md` transcript on disk.
 - [ ] **Streaming Chat & honest recovery:** Ask a question with live streaming (`Stop` cancels cleanly), verify clickable `[Title · MM:SS]` citations seek playback, and verify date-filter / `no_matching_excerpts` / `insufficient_evidence` notices offer actionable recovery buttons (**Search all recordings**, **Reset filters**, **Retry**).
 
 ## v3.2 Model Compatibility, General Chat, Format Picker & Structured JSON Export
 
-- [ ] **Compact installed-first 11-model catalog & device fit:** Run **Check this device** in **Settings → AI Add-ons → Summaries & Chat**; confirm **Installed** (default first), **In progress** / **Needs attention** (when applicable), **Available**, and a collapsed memory-restricted disclosure render with plain fit badges (**Verified fit**, **Compatible**, **Tight fit**, **Needs more memory**) across all 11 curated models (including `Qwen4-35B-A3B`), 12 GB GPUs (`12,282 MiB`) classify `gemma-4-12b` and `bonsai-2.5-27b-q2-0` as **Compatible** while hard-blocking `qwen4-35b-a3b`, and the legacy hidden footprint element stays hidden.
-- [ ] **Unload-before-download & check prompt:** While a Chat model is loaded in memory, trigger **Download**, **Check setup**, or **Set as default** on another model; confirm the **Unload loaded model?** modal appears, **Cancel** preserves focus without tearing down the list, and **Unload & Continue** releases VRAM before proceeding.
-- [ ] **3-tier Chat router, `Title · Summary` citations & General chat:** Verify full-transcript fit on a 1–3 recording scope, conversational follow-up resolution (`"Go deeper..."`), `Title · Summary` citation pills opening the History Summary tab, and **No recordings (General chat)** / **Clear recording context** / **Ask without recordings** answering locally with zero citations and mode-switch history isolation.
-- [ ] **Compact adaptive Speakers drawer (≥5 s voice samples) & Summary format picker:** Verify History **Speakers** renders compact single-line rows (timestamp preview button without a stacked `Sample` sub-label, using a ≥5 s speech segment when available), opens by default only for 1–2 speakers when at least one is unnamed, auto-collapses for 3+ speakers with named chips + `+N` overflow + `N unnamed`, preserves manual expand/collapse per recording attempt (resetting on re-transcription), and confirm **Prepare summary** always shows **Summary format** for both tagged and untagged recordings without modifying the recording's saved tag.
+- [ ] **Compact installed-first catalog & device fit:** Run **Check this device** in **Settings → AI Add-ons → Summaries & Chat**; confirm **Installed** (default first), **In progress** / **Needs attention** (when applicable), **Available**, and a collapsed memory-restricted disclosure render with plain fit badges (**Fits**, **Likely fits**, **Tight fit**, **Needs more memory**) across all curated models (including `Qwen4-35B-A3B`), 12 GB GPUs (`12,282 MiB`) classify `gemma-4-12b` and `bonsai-2.5-27b-q2-0` as **Likely fits** while hard-blocking `qwen4-35b-a3b`, and the legacy hidden footprint element stays hidden.
+- [ ] **Unload-before-download & check prompt:** While a Chat model is loaded in memory, trigger **Download**, **Check setup**, or **Use as main model** on another model; confirm the **Unload model in memory?** modal appears, **Cancel** preserves focus without tearing down the list, and **Unload and continue** releases VRAM before proceeding.
+- [ ] **3-tier Chat router, `Title · Summary` citations & General chat:** Verify full-transcript fit on a 1–3 recording scope, conversational follow-up resolution (`"Go deeper..."`), `Title · Summary` citation pills opening the Library Summary tab, and **No recordings (General chat)** / **Ask without recordings** answering locally with zero citations and mode-switch history isolation.
+- [ ] **Compact adaptive Speakers drawer (≥5 s voice samples) & Summary format picker:** Verify Library **Speakers** renders compact single-line rows (timestamp preview button without a stacked `Sample` sub-label, using a ≥5 s speech segment when available), opens by default only for 1–2 speakers when at least one is unnamed, auto-collapses for 3+ speakers with named chips + `+N` overflow + `N unnamed`, preserves manual expand/collapse per recording attempt (resetting on re-transcription), and confirm **Prepare summary** always shows **Summary format** for both tagged and untagged recordings without modifying the recording's saved tag.
 - [ ] **Structured JSON (`.json`) export:** Export a recording via **Export transcript → Structured JSON (`.json`)** with **Include speaker labels** both checked and unchecked; confirm `schemaVersion: 1` (`avanevis-transcript`), valid caption cues (or graceful `missing`/`stale` degradation), completed summary data, speaker-hash omission when speakers are excluded, and zero host filesystem paths.
 
 ## v0.5.3 second half of Phase 3: transcription, set-up, search, Chat, export and installer
@@ -205,17 +205,17 @@ Use a disposable profile for each first-launch row. Run the shared rows on packa
 
 ### First-launch setup
 
-- [ ] **Fresh profile:** First launch opens setup. Steps are **Set up local transcription**, **Audio & capture defaults**, **Optional local AI add-ons** and **You're ready to record**, with a matching “Step N of M”. On some Windows and Linux systems **Check NVIDIA GPU & CUDA setup** comes first (see below). No download starts before a setup button is pressed.
-- [ ] **Skip:** On separate fresh profiles, leave setup from each step with **Skip setup**, the close button, Esc and a click outside the dialog. The app is usable at once, nothing downloads, and setup does not return at the next launch.
+- [ ] **Fresh profile:** First launch opens setup. Steps are **Languages**, **What we’ll download and why**, **Audio**, **Add-ons** and **Ready to record**, with a matching “Step N of 5”. No download starts before a download button is pressed.
+- [ ] **Set up later:** On separate fresh profiles, leave setup from each step with **Set up later** and with Esc. The app is usable at once, nothing downloads, and setup does not return at the next launch.
 - [ ] **Existing users:** With Parakeet installed, a saved or earlier recording (even one since deleted), Speaker Identification ready or a summary model installed, setup does not open after the update.
-- [ ] **Run again:** **Settings → About → Run setup again** opens setup, including the transcription step when Parakeet is ready. Closing it returns focus to the button.
-- [ ] **Sizes and adapters:** The transcription step shows the download size and free disk space needed for the selected adapter. A new install defaults to CPU on Windows and Linux, and offers NVIDIA GPU only when the GPU and driver qualify. An existing install that needs repair keeps its own adapter.
+- [ ] **Run again:** **Settings → About → Run setup again** opens setup, also when every model is installed. Closing it returns focus to the button.
+- [ ] **Sizes and adapters:** The downloads step shows each model with its size and the total. For Parakeet v3 a new install defaults to the processor on Windows and Linux, and **Runs on** offers the NVIDIA card only when the GPU and driver qualify. An existing install that needs repair keeps its own adapter.
 - [ ] **Microphone test:** **Test mic** shows a live level. It stops when you change step or close setup. On macOS, also check the microphone permission prompt.
-- [ ] **Add-ons:** Speaker Identification and Summaries & Chat start only from their own buttons and show their size first. Unsupported hardware shows the requirement and no setup button.
+- [ ] **Add-ons:** Speaker Identification and Summaries & Chat are unticked at first, show their size and start only when they are ticked. Unsupported hardware shows the requirement and cannot be ticked.
 - [ ] **Close during a download:** Close setup while Parakeet downloads. The download continues in the Downloads indicator and finishes as Ready.
-- [ ] **NVIDIA & CUDA step (Windows/Linux):** It appears for a pre-Turing GPU, a driver too old for CUDA 13 or a leftover CUDA 12 install. It does not appear with no NVIDIA GPU or with a GPU that is ready.
-- [ ] **Windows Store MSIX:** With a compatible GPU but no CUDA 13 Toolkit or cuDNN 9, the CUDA step explains what to install and **Re-check system CUDA** updates it. Setup downloads model weights only.
-- [ ] **macOS:** No CUDA step, adapter choice or CUDA wording appears.
+- [ ] **NVIDIA & CUDA box in the downloads step (Windows/Linux):** It appears for a pre-Turing GPU, a driver too old for CUDA 13 or a leftover CUDA 12 install. It does not appear with no NVIDIA GPU or with a GPU that is ready.
+- [ ] **Windows Store MSIX:** With a compatible GPU but no CUDA 13 Toolkit or cuDNN 9, the CUDA box explains what to install and **Re-check system CUDA** updates it. Setup downloads model weights only.
+- [ ] **macOS:** No CUDA box, adapter choice or CUDA wording appears.
 - [ ] **Keyboard and screen reader:** Focus stays inside setup and moves to each step title, and the step change is announced.
 
 ### Downloads indicator
@@ -230,7 +230,7 @@ Use a disposable profile for each first-launch row. Run the shared rows on packa
 
 - [ ] **Compatible hardware:** Chat shows a **Set up Summaries & Chat** card, and the composer and starter prompts are disabled. Settings opens only when you select the button. While the model downloads, the button reads **View progress**.
 - [ ] **Damaged install:** With the summary model's files missing, the card reads **Repair Summaries & Chat**.
-- [ ] **Unsupported hardware:** Chat states the requirement and offers **Search History**. There is no setup button and **New chat** is disabled.
+- [ ] **Unsupported hardware:** Chat states the requirement and offers **Search Library**. There is no setup button and **New chat** is disabled.
 - [ ] **After setup:** Chat becomes usable without a restart.
 
 ### Parakeet model update

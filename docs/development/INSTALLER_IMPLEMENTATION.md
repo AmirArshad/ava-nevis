@@ -54,6 +54,7 @@ This avoids shipping stale prepared resources after build-time changes.
 - installs Windows runtime requirements (`requirements-windows-build.txt`)
 - stages `ffmpeg.exe`
 - builds and stages `speakrs-cli.exe` plus its validation fixture WAV and `speakrs-integrity.json` under `build/resources/bin`
+- builds and stages `tinyasr-cli.exe` and `tinyasr-integrity.json` in the same folder
 - stages legal notices
 
 ### macOS
@@ -66,6 +67,7 @@ This avoids shipping stale prepared resources after build-time changes.
 - downloads and stages ffmpeg
 - builds and stages the Swift `audiocapture-helper` under `build/resources/bin`
 - builds and stages `speakrs-cli` plus its validation fixture WAV and `speakrs-integrity.json` under `build/resources/bin`
+- builds and stages `tinyasr-cli` and `tinyasr-integrity.json` in the same folder
 - stages legal notices
 
 ### Linux
@@ -77,6 +79,7 @@ This avoids shipping stale prepared resources after build-time changes.
 - installs Linux runtime requirements (`requirements-linux-build.txt`)
 - downloads and stages ffmpeg
 - builds and stages `speakrs-cli` plus its validation fixture WAV and `speakrs-integrity.json` under `build/resources/bin`
+- builds and stages `tinyasr-cli` and `tinyasr-integrity.json` in the same folder
 - stages legal notices
 
 ## Packaged Layout
@@ -99,7 +102,9 @@ resources/
 ├── bin/
 │   ├── speakrs-cli.exe
 │   ├── speakrs-integrity.json
-│   └── speakrs-two-speaker-16k.wav
+│   ├── speakrs-two-speaker-16k.wav
+│   ├── tinyasr-cli.exe
+│   └── tinyasr-integrity.json
 ├── legal/
 │   └── THIRD_PARTY_NOTICES.md
 ├── icon.ico
@@ -121,7 +126,9 @@ AvaNevis.app/
     │   ├── audiocapture-helper
     │   ├── speakrs-cli
     │   ├── speakrs-integrity.json
-    │   └── speakrs-two-speaker-16k.wav
+    │   ├── speakrs-two-speaker-16k.wav
+    │   ├── tinyasr-cli
+    │   └── tinyasr-integrity.json
     ├── legal/
     │   └── THIRD_PARTY_NOTICES.md
     ├── iconTemplate.png
@@ -143,7 +150,9 @@ resources/
 ├── bin/
 │   ├── speakrs-cli
 │   ├── speakrs-integrity.json
-│   └── speakrs-two-speaker-16k.wav
+│   ├── speakrs-two-speaker-16k.wav
+│   ├── tinyasr-cli
+│   └── tinyasr-integrity.json
 ├── legal/
 │   └── THIRD_PARTY_NOTICES.md
 ├── iconTrayLinux.png
@@ -152,7 +161,7 @@ resources/
 └── requirements-linux-build.txt
 ```
 
-Direct installers bundle the Parakeet base runtime under `runtimes/parakeet-base`. Model weights, optional Parakeet GPU wheels and Direct `llama.cpp` runtimes download to Electron `userData` through explicit setup. MSIX supplies trimmed runtimes under `runtimes/parakeet` and `runtimes/llama-cpp` and downloads model data only.
+Direct installers bundle the Parakeet base runtime under `runtimes/parakeet-base`. Model weights, optional Parakeet GPU wheels and Direct CrispASR and `llama.cpp` runtimes download to Electron `userData` through explicit setup. MSIX supplies trimmed runtimes under `runtimes/parakeet` and `runtimes/llama-cpp` and downloads model data only.
 
 Pacman installs the same tree under `/opt/AvaNevis/`.
 
@@ -187,9 +196,9 @@ The main process launches `transcription.parakeet_transcriber` with `python -m`.
 
 The current CI workflow validates packaging more directly than before:
 
-- Windows packaging job (`package-windows`, path-gated to Windows/shared packaging changes or `workflow_dispatch`) runs `npm run build:dir`, the JavaScript tests that need the prepared Python, Speakrs CLI tests/smoke, Windows Python trim verification, and `verify-parakeet-base-runtime.js` (plus NSIS install/uninstall when `qualify_installers=true`)
-- macOS packaging job (`package-macos`, path-gated to macOS/shared packaging changes or `workflow_dispatch`) builds the Swift helper, runs Speakrs CLI tests/smoke, runs `npm run build:mac:dir` (or `npm run build:mac` when `qualify_installers=true`), and verifies helper, `speakrs-cli`, Python unchecked-hash bytecode, `runtimes/parakeet-base`, ffmpeg, and DMG payload
-- Ubuntu packaging job (`package-linux` on `ubuntu-24.04`, path-gated to Linux/shared packaging changes or `workflow_dispatch`) runs Speakrs CLI tests/smoke, `prepare-build`, electron-builder `dir` + AppImage + pacman + deb, and `scripts/verify-linux-packaging.js`
+- Windows packaging job (`package-windows`, path-gated to Windows/shared packaging changes or `workflow_dispatch`) runs `npm run build:dir`, the JavaScript tests that need the prepared Python, Speakrs and TinyASR CLI tests/smoke, Windows Python trim verification, and `verify-parakeet-base-runtime.js` (plus NSIS install/uninstall when `qualify_installers=true`)
+- macOS packaging job (`package-macos`, path-gated to macOS/shared packaging changes or `workflow_dispatch`) builds the Swift helper, runs Speakrs and TinyASR CLI tests/smoke, runs `npm run build:mac:dir` (or `npm run build:mac` when `qualify_installers=true`), and verifies helper, `speakrs-cli`, Python unchecked-hash bytecode, `runtimes/parakeet-base`, ffmpeg, and DMG payload
+- Ubuntu packaging job (`package-linux` on `ubuntu-24.04`, path-gated to Linux/shared packaging changes or `workflow_dispatch`) runs Speakrs and TinyASR CLI tests/smoke, `prepare-build`, electron-builder `dir` + AppImage + pacman + deb, and `scripts/verify-linux-packaging.js`
 - GitHub Release workflow builds Windows, macOS (`dmg` + `zip`), Linux AppImage, Linux pacman, and experimental Linux `.deb` artifacts plus `latest*.yml`, `*.blockmap`, and staged legal/FFmpeg source assets
 
 This is still not a substitute for hardware recording tests, but it catches many packaging regressions before release tags.

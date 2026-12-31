@@ -19,6 +19,12 @@ size and hash, then validates the staged replacement before swapping the
 directory. A failed validation leaves the old files in place. No model is
 downloaded automatically. Previously saved transcript metadata stays intact.
 
+## TinyASR transcription
+
+The [TinyASR lock](../../build/tinyasr/tinyasr-models.lock.json) holds the revision, sizes and digests of
+every model, of the speech detector and of the language check. Which model a language uses is in
+`src/renderer/language-model-helpers.js`.
+
 ## Rules
 
 ### Summary language policy

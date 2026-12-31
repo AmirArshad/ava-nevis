@@ -1,5 +1,7 @@
 # Windows 0.5 qualification in one pass
 
+> **Runbook of `v0.5.0`.** Versions and hashes below belong to that release.
+
 Use [Remaining Open Gates](V0_5_QUALIFICATION.md#remaining-open-gates-v050) as the evidence record.
 Run blocks in order from a clean checkout at the repo root in **PowerShell 7.4+** on x64 Windows.
 Use disposable Windows accounts or snapshots throughout. Upgrading and uninstalling
@@ -9,7 +11,7 @@ version, OS, driver, Toolkit, cuDNN, artifact hashes, timings, results and skips
 
 This runbook is for `release/0.5.0`, which ships Python 3.13 and llama.cpp
 b13023. On `release/0.5.1` use Python 3.14 and the llama.cpp archive and SHA-256
-in `src/ai-addon-state.js` instead; the wheel loop reads the current lock.
+in `src/ai-addon/catalog/summary-runtime-artifacts.js` instead; the wheel loop reads the current lock.
 
 ## 1. Prepare once on the RTX 4070
 

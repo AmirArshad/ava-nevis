@@ -12,13 +12,12 @@ Common issues and solutions for AvaNevis.
 
 **Cause:** This applies to earlier ad-hoc signed releases (`v0.4.1` and older) or local builds compiled without Developer ID signing credentials. Official notarized `v0.5.0+` releases pass Gatekeeper directly. On ad-hoc signed builds, macOS **Gatekeeper** displays a misleading "damaged" warning because the app is not notarized by Apple.
 
-**Solution 1: Right-Click Method (Recommended)**
-1. **Don't** double-click the app
-2. **Right-click** (or Ctrl+click) on "AvaNevis.app" in Applications
-3. Select **"Open"** from the context menu
-4. Click **"Open"** in the confirmation dialog
-5. The app will now launch
-6. Future launches work normally (just double-click)
+**Solution 1: System Settings (Recommended)**
+1. Try to open the app (you'll see the "damaged" error)
+2. Go to **System Settings** → **Privacy & Security**
+3. Scroll down to the "Security" section
+4. You should see a message about AvaNevis being blocked
+5. Click **"Open Anyway"** ([Apple's instructions](https://support.apple.com/en-us/102445))
 
 **Solution 2: Terminal Method**
 ```bash
@@ -28,13 +27,6 @@ xattr -d com.apple.quarantine /Applications/AvaNevis.app
 # Or for the DMG file before installing:
 xattr -d com.apple.quarantine ~/Downloads/AvaNevis-Setup-*.dmg
 ```
-
-**Solution 3: System Settings (macOS Ventura+)**
-1. Try to open the app (you'll see the "damaged" error)
-2. Go to **System Settings** → **Privacy & Security**
-3. Scroll down to the "Security" section
-4. You should see a message about AvaNevis being blocked
-5. Click **"Open Anyway"**
 
 **Why This Happens (ad-hoc / local builds):**
 - macOS requires apps to be **code-signed** with a Developer ID certificate and **notarized** by Apple to launch without a Gatekeeper override
@@ -126,7 +118,7 @@ Use the packaged app on an Apple Silicon Mac running macOS 15 or later.
 
 ### Parakeet is unavailable on Apple Silicon
 
-Open **Settings → Transcription** and use **Download model** or **Repair**, according to the status shown. The packaged app uses its read-only MLX runtime and stores downloaded weights in app data. If the bundled runtime is missing or damaged, reinstall the app from a trusted installer.
+Open **Settings → Transcription** and use **Download** or **Repair**, according to the status shown. The packaged app uses its read-only MLX runtime and stores downloaded weights in app data. If the bundled runtime is missing or damaged, reinstall the app from a trusted installer.
 
 ### Slow Or Cancelled Summaries & Chat Model Download
 
@@ -142,12 +134,12 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 
 ### Model Memory & Switching In Summaries & Chat
 
-**Symptom:** A model card shows **Needs more memory**, **Tight fit**, **Unload loaded model?**, **Chat only on this device**, or switching models pauses briefly before answering.
+**Symptom:** A model card shows **Needs more memory**, **Tight fit**, **Unload model in memory?**, **Chat only on this device**, or switching models pauses briefly before answering.
 
-**Cause:** AvaNevis keeps one local Summaries & Chat model loaded in memory at a time across Chat and summary generation. Before loading, validating, or downloading another model that needs graphics memory, it can prompt **Unload & Continue** and waits for the previous model process to exit and release memory. Some models may also be Chat-only on some platforms.
+**Cause:** AvaNevis keeps one local Summaries & Chat model loaded in memory at a time across Chat and summary generation. Before loading, validating, or downloading another model that needs graphics memory, it can prompt **Unload and continue** and waits for the previous model process to exit and release memory. Some models may also be Chat-only on some platforms.
 
 **What to do:**
-- Click **Unload & Continue** when prompted, or click **Unload** in the Chat header (or **Free memory** on the model card in Settings) to release memory right away.
+- Click **Unload and continue** when prompted, or click **Unload** in the Chat header (or **Free memory** on the model card in Settings) to release memory right away.
 - Choose a smaller **Compact** or **Balanced** model (such as **Bonsai 2 9B** or **Qwen3.5 9B**) if your GPU or unified memory is tight.
 - If a model is **Chat only on this device**, pick another installed model (such as **Qwen3.5 9B**) in **Prepare summary** to generate summaries.
 
@@ -161,7 +153,7 @@ Open **Settings → Transcription** and use **Download model** or **Repair**, ac
 
 **What to do:**
 - Click **Search all recordings** or **Reset filters** on the notice if a date, tag, or single-recording filter excluded the recording you meant.
-- Click **Ask without recordings** (or choose **No recordings (General chat)** / **Clear recording context** in the scope menu) if you want a general local AI answer without searching recordings or adding citations.
+- Click **Ask without recordings** (or choose **No recordings (General chat)** in the scope menu) if you want a general local AI answer without searching recordings or adding citations.
 - Confirm the recording has finished transcribing in **Library** (untranscribed audio is not indexed).
 - Click **Retry** if citation verification failed, or try naming a specific topic, speaker, or date from the recording.
 - From v0.5.4, when only the last part of an answer has no source, Chat shows the rest with the note "Part of this answer was left out because it was not found in your recordings." An answer with such a part in the middle is still refused.
@@ -178,17 +170,12 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 **Symptom:** Windows shows "Windows protected your PC" warning when installing.
 
-**Cause:** The installer isn't signed with an Extended Validation (EV) certificate.
+**Cause:** The installer is not signed with a Windows code-signing certificate, so SmartScreen warns about it.
 
 **Solution:**
 1. Click **"More info"**
 2. Click **"Run anyway"**
 3. Continue with installation
-
-**Why This Happens:**
-- EV code signing certificates cost $300-500/year
-- This is an open-source project without commercial funding
-- Windows SmartScreen blocks unsigned installers by default
 
 ---
 
@@ -226,7 +213,7 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 **Cause:** The recorder detected no usable mic audio and returned structured `success: false` on stdout (no bogus output path).
 
-**What to do:** Confirm the correct mic in Settings, speak during the test, check OS microphone permission, then record again.
+**What to do:** Confirm the correct microphone on Home, speak during the test, check OS microphone permission, then record again.
 
 ---
 
@@ -241,9 +228,9 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 **Solution:**
 1. Check Windows Event Viewer for error details
-2. Run app from Command Prompt to see Python errors:
+2. Run app from Command Prompt to see Python errors (this is the default folder; use yours if you chose another one):
    ```cmd
-   cd "C:\Program Files\AvaNevis"
+   cd "%LOCALAPPDATA%\Programs\AvaNevis"
    "AvaNevis.exe"
    ```
 3. Report issue on GitHub with error logs
@@ -371,7 +358,7 @@ Linux Core Beta is **Omarchy-first**. Other distros are experimental betas. See 
 
 ### ❌ Could not list audio devices / Pulse-compatible server
 
-**Symptom:** Preflight or Settings device list fails with a message about `pipewire-pulse` (or PulseAudio) and the user audio session.
+**Symptom:** The device list fails with a message about `pipewire-pulse` (or PulseAudio) and the user audio session.
 
 **Cause:** AvaNevis captures through a Pulse-compatible server in the logged-in session. `pipewire-pulse` may be missing, or the user service may not be running.
 

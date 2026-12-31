@@ -55,7 +55,7 @@ Ship static `build/iconRecording.png` (18×18) and `build/iconRecording@2x.png` 
 
 ## Recording presence — Release 1 manual checks
 
-- [ ] Recording pill visible on Record, History, and Settings tabs while recording; hidden when idle/transcribing
+- [ ] Recording pill visible on Record, Library, and Settings tabs while recording; hidden when idle/transcribing
 - [ ] Windows: minimized window keeps taskbar overlay; fully hidden window loses overlay (documents why recording close minimizes)
 - [ ] macOS: hidden window keeps static red menu-bar icon + `REC` (no pulse/animation)
 - [ ] Reminder with a test-overridden one-minute interval, then confirm production uses 60 minutes
@@ -143,7 +143,7 @@ If something fails on Windows, repeat that line on `7ba60526`, the last commit b
 - [ ] Press Discard while devices are starting, during the countdown, and right after it. Each time the app returns to Ready, no recording appears, and no recorder process is left in the task manager.
 - [ ] Quit the app at the same three moments. No recorder process is left, and the next launch offers nothing to recover.
 - [ ] Record two minutes with someone clapping near a speaker that plays the same sound. Microphone and desktop audio stay together at the start and at the end.
-- [ ] Stop, then quit at once. The recording is in History after the next launch, once.
+- [ ] Stop, then quit at once. The recording is in Library after the next launch, once.
 
 **Losing a source (all platforms)**
 
@@ -154,9 +154,9 @@ If something fails on Windows, repeat that line on `7ba60526`, the last commit b
 
 **Crash recovery (all platforms)**
 
-- [ ] Play a known sound, record one minute, then end only the app from the task manager. On the next launch the recording is in History or offered for recovery, and the desktop audio is in the file.
+- [ ] Play a known sound, record one minute, then end only the app from the task manager. On the next launch the recording is in Library or offered for recovery, and the desktop audio is in the file.
 - [ ] Repeat, but end the app and the recorder together. Recover the recording. The desktop audio is in the file and in step with the microphone.
-- [ ] Choose Qwen3-ASR, make the save to History fail (on a test profile, make `meetings.json` read-only or lock it), then select **Retry transcription**. The recording is transcribed with Qwen3-ASR.
+- [ ] Choose Qwen3-ASR, make the save to the library fail (on a test profile, make `meetings.json` read-only or lock it), then select **Retry transcription**. The recording is transcribed with Qwen3-ASR.
 - [ ] Discard a recording and relaunch. It is not offered.
 
 **Linux**
@@ -267,19 +267,19 @@ Not part of these runs, because they need a person at the PC: a real microphone 
 
 ## Cross-platform
 
-- [ ] On an isolated profile, confirm first launch opens setup and no transcription model download begins until you start one. After explicit setup, run a short English and a supported non-English fixture. Verify the language picker labels saved requests and Parakeet detects the actual spoken language. Check transcript and subtitle export. Record results against [H-9](../../docs/development/V0_5_QUALIFICATION.md).
+- [ ] On an isolated profile, confirm first launch opens setup and no transcription model download begins until you start one. After explicit setup, run a short English and a supported non-English fixture. Verify that Parakeet v3 detects the spoken language with **Auto-detect**, and that TinyASR writes in the language chosen on Record. Check transcript and subtitle export. Record results against [H-9](../../docs/development/V0_5_QUALIFICATION.md).
 
-- [ ] **Mandatory CPU-only release gate (Windows 11 x64 / Linux x86_64, no GPU):** On a clean CPU-only machine or VM with zero settings changes: clean install & first launch → select **Set up Parakeet** in first-launch setup (repeat on another clean profile with **Skip setup**, then **Settings → Transcription → Download model** and confirm) → record or import audio → confirm Parakeet v3 CPU `int8` transcription completes with calm CPU pacing UX (no alarming GPU warnings; elapsed/remaining guidance shown in Recent recordings while continuing to use the app or starting another recording remains available) → open completed transcript in History and export.
+- [ ] **Mandatory CPU-only release gate (Windows 11 x64 / Linux x86_64, no GPU):** On a clean CPU-only machine or VM with zero settings changes: clean install & first launch → choose a language that Parakeet v3 takes in first-launch setup and download its model (repeat on another clean profile with **Set up later**, then **Settings → Transcription → Download**) → record or import audio → confirm Parakeet v3 CPU `int8` transcription completes with calm CPU pacing UX (no alarming GPU warnings; elapsed/remaining guidance shown in Recent recordings while continuing to use the app or starting another recording remains available) → open completed transcript in Library and export.
 - [ ] Verify explicit Parakeet model download progress and readiness in Settings and the Downloads indicator.
 - [x] Verify meeting history save/delete/scan still behaves correctly.
 - [x] Verify the app can be launched, record, stop, transcribe, and save a meeting end to end.
 - [x] **Background transcription queue (PR2):** Stop Meeting 1 → Start unlocks as soon as the file is saved (status pill `Ready · 1 transcribing`); start Meeting 2 while Meeting 1 is still transcribing. Recent recordings shows Meeting 1 Transcribing / Meeting 2 Queued with correct titles. Include a **CPU transcription** run (no CUDA / force CPU) and confirm Meeting 2 capture is not obviously glitched.
 - [x] **Cancel recording / Discard (PR3):** While recording (and during countdown), **Discard** is visible and spaced away from Stop. After confirm: capture stops, no recording in History or Recent recordings, status returns to Ready. Discard is hidden once Stop is pressed. Discard mid-recording on Windows and macOS; relaunch after discard shows no recovered meeting for that session.
 - [ ] **Discard question:** While recording, select **Discard**. The page asks “Discard this recording?” with “The audio will be deleted. It cannot be recovered.” and the buttons **Keep recording** (has the focus) and **Discard recording**. The timer runs on. Escape and **Keep recording** keep the recording. Press the stop shortcut while the question is open: it closes and the recording is saved. During the countdown **Discard** ends the start at once, without a question.
-- [ ] **Live source mute (H-17):** During a dual-source recording, toggle `#mic-mute-btn` and `#desktop-mute-btn` independently (and both together) inside `#audio-visualizer`. Confirm: (1) only the muted track flattens to a quiet centerline while the other track stays live, (2) Record status pill, top-bar `#recording-presence` pill (visible across History/Chat/Settings tabs), and tray tooltip reflect the active mute state (with amber warning state when all active sources are muted), (3) saved `.opus` has zeroed audio during muted spans with intact A/V sync before and after, (4) transcript omits speech spoken while Mic was muted and includes speech spoken after unmuting, and (5) reloading the window mid-recording restores the muted button/visualizer/pill state.
+- [ ] **Live source mute (H-17):** During a dual-source recording, toggle `#mic-mute-btn` and `#desktop-mute-btn` independently (and both together) inside `#audio-visualizer`. Confirm: (1) only the muted track flattens to a quiet centerline while the other track stays live, (2) Record status pill, top-bar `#recording-presence` pill (visible across Library/Chat/Settings tabs), and tray tooltip reflect the active mute state (with amber warning state when all active sources are muted), (3) saved `.opus` has zeroed audio during muted spans with intact A/V sync before and after, (4) transcript omits speech spoken while Mic was muted and includes speech spoken after unmuting, and (5) reloading the window mid-recording restores the muted button/visualizer/pill state.
 - [ ] **Adversarial recorder races:** hold Start A's response, discard A, start B, then release A; B must remain recording. Suppress `recording_started` and confirm startup fails after 10s/15s. Make cancel ignore stdin/termination and confirm the timeout does not permanently latch cancel or block forced quit.
 - [ ] **Windows orphan sweep:** create an unlocked manifest-less `*.capture` directory and confirm scan/discovery removes it; hold `session.lock` from another process and confirm it is preserved until unlocked.
-- [ ] **Queue ordering:** delay the initial queue-state request until after a newer push and confirm the stale snapshot neither replaces Recent recordings nor triggers a History reload.
+- [ ] **Queue ordering:** delay the initial queue-state request until after a newer push and confirm the stale snapshot neither replaces Recent recordings nor triggers a Library reload.
 - [x] Resume banner: quit mid-transcription → relaunch shows “Resume N pending transcriptions” (no auto-resume); Resume enqueues; Cancel in Recent recordings marks failed “Cancelled by user” and drops from resume count.
 - [x] GPU install / model download while a job is queued: fail-fast with “N recordings are queued…” (no multi-minute wait).
 - [ ] With speaker identification ready, verify a new recording uses speaker-guided transcription and does not leave hidden `.*.guided.*.tmp.md` files after success, failure, or relaunch.
@@ -360,14 +360,14 @@ the same document (2026-09-04); Linux renderer smoke was recorded 2026-09-05
 
 Start each row without a transcription model installed unless it says otherwise. Run on packaged Windows, macOS and Linux builds. First-launch setup and the Downloads indicator are in the [add-ons checklist](local-ai-addons-checklist.md#v051-onboarding-downloads-chat-and-cuda-13-upgrade).
 
-- [ ] **Start without a transcription model:** Every start shows “No transcription model is set up” with **Cancel**, **Record audio only** and **Set up transcription**. Cancel starts nothing. **Set up transcription** opens **Settings → Transcription** without choosing an engine and does not record. With one engine chosen but not set up and another ready, the prompt names the chosen engine and offers **Open Transcription settings**.
+- [ ] **Start without a transcription model:** Every start shows “Transcription isn’t set up” with **Cancel**, **Record audio only** and **Set up transcription**. Cancel starts nothing. **Set up transcription** opens **Settings → Transcription** without choosing an engine and does not record. With one engine chosen but not set up and another ready, the prompt names the chosen engine and offers **Open Transcription settings**.
 - [ ] **Record audio only:** Record and stop. The recording is saved and plays, Recent recordings shows **Audio only**, and nothing is queued. Repeat for mic-only and desktop-only capture.
-- [ ] **Transcribe later:** In History, the recording offers **Set up transcription**, then **View progress** during setup, then **Transcribe** when Parakeet is ready. The transcript is correct, and Copy, Export and Summary become available.
+- [ ] **Transcribe later:** In Library, the recording offers **Set up transcription**, then **View progress** during setup, then **Transcribe** when Parakeet is ready. The transcript is correct, and Copy, Export and Summary become available.
 - [ ] **No automatic queueing:** Finish Parakeet setup and relaunch. Audio-only recordings stay untranscribed until you select **Transcribe**, and they are not counted in the resume banner.
 - [ ] **Start during setup:** While Parakeet downloads, Start says it is still being set up and offers **View progress** and **Record audio only**. The download continues while you record.
 - [ ] **Damaged Parakeet:** With model files missing, the prompt and banner offer **Repair Parakeet**. After a failed setup, or when the chosen device is unavailable, the prompt offers **Open Transcription settings**.
 - [ ] **Quit and crash:** Quit during an audio-only recording. On a second run, force-kill the app and recover at the next launch. Both recordings are saved as **Audio only** with no transcription queued.
-- [ ] **Discard:** Select **Discard** during an audio-only recording and confirm. Nothing appears in History.
+- [ ] **Discard:** Select **Discard** during an audio-only recording and confirm. Nothing appears in Library.
 - [ ] **Banner order:** The Record tab shows one banner at a time: Parakeet (no dismiss button), then **Label speakers automatically** once Parakeet is ready, then **Set up Summaries & Chat**. Dismissed banners stay dismissed after a relaunch. If an installed summary model is damaged, **Repair Summaries & Chat** replaces the setup banner and has no dismiss button. Add-ons the hardware cannot run are skipped.
 - [ ] **Parakeet ready:** Start records at once with no prompt, and the recording is transcribed as usual.
 

@@ -92,7 +92,7 @@ Once installed and opened successfully:
    - Microphone: Your built-in mic or external mic
    - Desktop audio: "System Audio" (CoreAudio tap on macOS 14.2+, ScreenCaptureKit fallback otherwise)
 3. **Start recording:** Click "Start recording"
-4. **First transcription:** In v0.5.0, or if you skipped Parakeet setup, open **Settings → Transcription → Download model** to install Parakeet v3 weights for the bundled Apple Silicon Metal runtime
+4. **First transcription:** If you chose **Set up later**, open **Settings → Transcription**, add the languages you record in and select **Download** for their models
 
 ---
 

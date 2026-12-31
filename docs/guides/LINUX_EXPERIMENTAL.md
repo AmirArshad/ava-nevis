@@ -2,7 +2,7 @@
 
 Omarchy 4 and CachyOS x86_64 on Hyprland/Wayland (PipeWire with `pipewire-pulse`) are **Supported**. Everything else in this guide is an **experimental beta**: the same Core Beta payload may run, but we have not proven it on that hardware.
 
-Linux Core Beta uses the bundled Parakeet v3 CPU `int8` runtime by default. Download model weights in **Settings → Transcription**, or in first-launch setup from v0.5.1. Optional Parakeet GPU setup downloads the pinned CUDA 13 runtime for that adapter.
+Transcription runs on the processor by default: Parakeet v3 with the bundled CPU `int8` runtime and TinyASR with the bundled `tinyasr-cli`. Qwen3-ASR downloads its own runtime. Download the models for your languages in first-launch setup or **Settings → Transcription**. Optional Parakeet GPU setup downloads the pinned CUDA 13 runtime for that adapter.
 
 Speakrs speaker identification uses the NVIDIA driver directly on Turing or newer with driver 525.60.13 or newer. Summaries & Chat uses its own pinned CUDA 13.5 runtime and requires Turing or newer with driver 580.65.06 or newer. Both add-ons require explicit setup. See [GPU setup](SETUP_GPU.md) for the separate feature requirements and [H-9 qualification](../development/V0_5_QUALIFICATION.md) for evidence and pending checks.
 
@@ -46,7 +46,7 @@ Capture is Pulse/PipeWire, not compositor-specific. Desktop differences are secr
 
 ## Install
 
-Release assets are `AvaNevis-Setup-<version>.AppImage`, `AvaNevis-Setup-<version>.pkg.tar.zst`, and `AvaNevis-Setup-<version>.deb` (plus `latest-linux.yml`). Linux packages bundle Python 3.14, ffmpeg, backend, and staged `speakrs-cli`. The installer also includes the Parakeet CPU runtime. Parakeet model/VAD weights, the optional Parakeet GPU runtime, Speakrs model files and Summaries & Chat artifacts are explicit setup downloads.
+Release assets are `AvaNevis-Setup-<version>.AppImage`, `AvaNevis-Setup-<version>.pkg.tar.zst`, and `AvaNevis-Setup-<version>.deb` (plus `latest-linux.yml`). Linux packages bundle Python 3.14, ffmpeg, backend, `speakrs-cli` and `tinyasr-cli`. The installer also includes the Parakeet CPU runtime. Parakeet model/VAD weights, TinyASR models, Qwen3-ASR models and runtime, the optional Parakeet GPU runtime, Speakrs model files and Summaries & Chat artifacts are explicit setup downloads.
 
 ### AppImage
 

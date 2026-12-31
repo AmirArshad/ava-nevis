@@ -21,7 +21,7 @@ Use this lightweight checklist for any future recording, transcription, or cross
 - [ ] Run the relevant items from `tests/manual/recording-smoke-checklist.md`.
 - [ ] Re-check quit during recording if start/stop/quit behavior changed.
 - [ ] Re-check no-permission and no-desktop-audio flows if macOS capture behavior changed.
-- [ ] Re-check explicit Parakeet model download, adapter readiness and transcript save flow if transcription behavior changed.
+- [ ] Re-check explicit model download, adapter readiness and transcript save flow if transcription behavior changed.
 - [ ] On macOS, verify desktop speech survives the saved stereo file and the MLX mono transcription path.
 
 ### Capture modes (v2.9)
@@ -47,11 +47,11 @@ Use this section for renderer-only visual changes. The existing recording and
 transcription behavior remains the source of truth; visual approval never
 replaces an interaction pass.
 
-- [ ] At 1440x900, 1024x768, 800x700, and 560x700, visit Record, History, and Settings; confirm no clipped controls or horizontal page overflow.
-- [ ] Start recording, confirm the rail and top-bar recording presence remain visible, then select **Stop** and repeat with **Cancel**.
-- [ ] In History, select a meeting and exercise audio play/seek/volume, Transcript/Summary tabs, inline rename (Enter/Escape), Copy, Save, **Retry transcription**, **Generate summary**, and Delete.
-- [ ] Navigate the rail, setup controls, recording controls, History, and Settings using the keyboard only; every interactive element has a visible focus indicator.
+- [ ] At 1440x900, 1024x768, 800x700, and 560x700, visit Record, Library, and Settings; confirm no clipped controls or horizontal page overflow.
+- [ ] Start recording, confirm the rail and top-bar recording presence remain visible, then select **Stop** and repeat with **Discard**.
+- [ ] In Library, select a recording and exercise audio play/seek/volume, Transcript/Summary tabs, inline rename (Enter/Escape), Copy, Save, **Retranscribe**, **Generate summary**, and Delete.
+- [ ] Navigate the rail, setup controls, recording controls, Library, and Settings using the keyboard only; every interactive element has a visible focus indicator.
 - [ ] Enable reduced motion in the OS and confirm pulsing, spinning, modal entrance, hover translation, and smooth scrolling no longer create sustained movement. Resize the window and expand or collapse panels: sizes change at once, with no animation.
 - [ ] Windows 10/11 smoke: system text is legible, native selects open, scrollbar/focus treatment remains visible, and no title-bar or DPI scaling collision appears at 100%, 150%, or 200%.
-- [ ] macOS 15+ smoke: system typography falls back cleanly, controls retain visible focus, and the narrow History split does not overlap window chrome.
-- [ ] Omarchy smoke: packaged AppImage/pacman/deb renders the same shell; Record/History/Settings remain usable; add-on cards match hardware eligibility (active on Turing+ NVIDIA GPUs with CUDA 13 / driver-only Speakrs, fail-closed with clear guidance on CPU-only or pre-Turing systems).
+- [ ] macOS 15+ smoke: system typography falls back cleanly, controls retain visible focus, and the narrow Library split does not overlap window chrome.
+- [ ] Omarchy smoke: packaged AppImage/pacman/deb renders the same shell; Record/Library/Settings remain usable; add-on cards match hardware eligibility (active on Turing+ NVIDIA GPUs with CUDA 13 / driver-only Speakrs, fail-closed with clear guidance on CPU-only or pre-Turing systems).

@@ -129,7 +129,7 @@ This runs:
 
 ### Python Regression Tests
 
-Use this for routine validation; it selects `py -3.14` on Windows and `python3` on macOS/Linux when available.
+Use this for routine validation; it selects the Python described under the setup above (`.venv` first).
 
 Cross-platform wrapper:
 
@@ -304,10 +304,10 @@ CI currently runs (`.github/workflows/ci.yml`). Every job has a timeout, which `
 - Linux tests in two jobs on every code push: syntax checks and JavaScript tests under `xvfb` (`test-frontend-linux`, split over two machines), Python tests and syntax checks (`test-backend-linux`). Both have Node and the Python packages, because some JavaScript tests start the real backend and some Python tests start Node, and tests skip themselves without them
 - Each system runs the slow tests with a recorder process for its own recorder only (`AVANEVIS_OWN_RECORDER_ONLY`, read by `tests/python/conftest.py`). The three systems together run all of them. A local run without that variable has every recorder
 - Windows JavaScript regression tests (`tests/js`) in two halves, which Node splits by file (`--test-shard`), and parallel syntax checks in the first one (`test-frontend`)
-- Path-gated Speakrs CLI tests + CPU smoke + packaged Windows dir smoke (`package-windows`). It also runs the two JavaScript tests that need the prepared Windows Python. They skip themselves everywhere else, so `scripts/required-tests-reporter.js` fails this job when one of them skips or no longer exists
-- Path-gated Swift helper build, Speakrs CLI tests + CPU smoke, and packaged macOS app/DMG verification including unchecked-hash Python bytecode verification (`package-macos`)
+- Path-gated Speakrs and TinyASR CLI tests + CPU smoke + packaged Windows dir smoke (`package-windows`). It also runs the two JavaScript tests that need the prepared Windows Python. They skip themselves everywhere else, so `scripts/required-tests-reporter.js` fails this job when one of them skips or no longer exists
+- Path-gated Swift helper build, Speakrs and TinyASR CLI tests + CPU smoke, and packaged macOS app/DMG verification including unchecked-hash Python bytecode verification (`package-macos`)
 - The Linux jobs install only the Ubuntu packages that GitHub's image lacks, and fail when a tool that they expect there is missing
-- Path-gated Linux packages (`package-linux`): Speakrs CLI tests/smoke with `tests/python/test_speakrs_cli_contract.py` on the built program (it fails there when the program is missing; elsewhere it skips), resource preparation, AppImage + pacman + experimental deb (compressed on all processors here, `XZ_DEFAULTS`, but not in a release), and `scripts/verify-linux-packaging.js` (bundled Python/ffmpeg/backend/`speakrs-cli`, static AppImage runtime, pacman `.PKGINFO`, Debian control)
+- Path-gated Linux packages (`package-linux`): TinyASR CLI tests, Speakrs CLI tests/smoke with `tests/python/test_speakrs_cli_contract.py` on the built program (it fails there when the program is missing; elsewhere it skips), resource preparation, AppImage + pacman + experimental deb (compressed on all processors here, `XZ_DEFAULTS`, but not in a release), and `scripts/verify-linux-packaging.js` (bundled Python/ffmpeg/backend/`speakrs-cli`, static AppImage runtime, pacman `.PKGINFO`, Debian control)
 - Security & dependency audits (`security-audit`, `optional-runtime-audit`, `cargo-audit`): `npm audit`, cross-platform build-requirements closure + strict `pip_audit_inventory.py` checks for Windows/macOS/Linux build pins on `ubuntu-latest`, `pip-audit` across all five Parakeet locks (`parakeet-linux-cpu`, `parakeet-linux-cuda`, `parakeet-macos-metal`, `parakeet-windows-cpu`, `parakeet-windows-cuda`) plus bootstrap `pip` with drift detection and canary, and `cargo audit --deny warnings`
 - Pinned download check (`check-pinned-downloads`, Mondays and manual runs): every model, runtime and wheel address is still available and unchanged
 - Documentation checks (`validate-docs`): markdownlint and link checks
@@ -321,7 +321,7 @@ Linux Core Beta hardware smoke (Omarchy/CachyOS Pulse/PipeWire recording, packag
 
 ## Packaged transcription and distribution checks
 
-Use the [recording](../../tests/manual/recording-smoke-checklist.md) and [local AI](../../tests/manual/local-ai-addons-checklist.md) checklists on the exact installer under qualification. Start from a fresh profile to check that startup leaves model downloads idle and that explicit Parakeet setup enables CPU `int8` on Windows and Linux or Metal on Apple Silicon. Verify automatic language detection and the label-only picker.
+Use the [recording](../../tests/manual/recording-smoke-checklist.md) and [local AI](../../tests/manual/local-ai-addons-checklist.md) checklists on the exact installer under qualification. Start from a fresh profile to check that startup leaves model downloads idle and that explicit Parakeet setup enables CPU `int8` on Windows and Linux or Metal on Apple Silicon. Verify automatic language detection with Parakeet v3, and that TinyASR and Qwen3-ASR write in the language chosen on Record.
 
 Check Parakeet CUDA 13, driver-only Speakrs and Summaries & Chat separately. Windows Direct downloads isolated runtimes. MSIX uses its bundled runtimes and the relevant NVIDIA system components. Check that an explicit GPU failure remains a failed GPU attempt. Compare Direct and Store updater behavior and **Support AvaNevis** visibility and capture at least five idle minutes for the spellcheck regression. Record evidence per artifact in [H-9 qualification](V0_5_QUALIFICATION.md).
 

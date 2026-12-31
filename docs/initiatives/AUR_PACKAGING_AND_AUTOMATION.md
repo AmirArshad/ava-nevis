@@ -1,6 +1,6 @@
 # Initiative: AUR Packaging and Release Automation
 
-- **Status:** Planned after `v0.5.1` is released. A package baseline is prepared; the AUR claim, live smoke and CI automation remain.
+- **Status:** Planned. A package baseline is prepared; the AUR claim, live smoke and CI automation remain.
 - **Target Package:** `avanevis-bin` on the Arch User Repository (AUR)
 - **Target Distros:** Arch Linux, Omarchy 4, CachyOS, Manjaro, EndeavourOS, and Arch-family distributions
 
