@@ -571,7 +571,7 @@ that fails too, and a cancel, a timeout or a full disk causes no second read. In
 long missing end each empty part costs about 7 s in a 3-hour file. A damaged Opus file can
 state no length: Qwen3-ASR and Parakeet then count it by decoding (`count_seconds`). Behind a
 hole in a damaged Opus or MP3 file seconds at its edge can be off, and in some damaged M4A files
-FFmpeg places what follows wrongly when it decodes the whole file. `refuseToReplaceWithPart` is the one place for all three engines. Its only way past is
+FFmpeg places what follows wrongly when it decodes the whole file. `refuseToReplaceWithPart` is the one place for all three engines. A first transcription, which it lets pass, is counted after the engine by `describeUnreadPart` in the same file; the answer goes into the result (`partlyReadable`), and a check that fails never costs the transcript. It reads the file once more: 2.8 seconds for an hour on a fast processor. Its only way past is
 `isPartAccepted`, after the page said that words will be missing. It counts for one job and is
 never saved, so a job that a restart takes up is refused again.
 
@@ -748,6 +748,8 @@ On Linux, `resolveCudaStatusForTranscription` gates only legacy pre-H-6 CUDA 12 
 - **Two-phase Python session:** `ask-history` spawns one `history_qa.qa_runner --two-phase` process that retrieves before the compute queue is taken and then answers inside it, so one question costs one Python start. Retrieval still runs under the History index lock, and a zero-hit question ends without loading a model, unless its recordings are in another language (see "Search in other languages"). The separate `history_qa.retrieval --stdin-json` and `qa_runner --stdin-json` calls remain for hosts without a writable stdin and for the `llama-cli` path.
 
 ### Summaries on the shared `llama-server`
+
+A `failed` recording that kept a real transcript, after a failed or cancelled Retranscribe, can be summarized (`v0.5.7`); a first transcription that failed cannot. `generate-summary` refuses while a transcription of that recording is queued or active.
 
 `generate-summary` borrows the same resident server as Chat when the pinned
 `llama-server` is available, so a summary after Chat, or a second summary, reuses the

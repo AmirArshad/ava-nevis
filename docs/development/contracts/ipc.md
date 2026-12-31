@@ -4,6 +4,8 @@ The channel ownership table below is canonical. A channel rename or payload chan
 
 ### Renderer conventions
 
+`libraryCopyNoteSeen` (page setting, not exported) hides the note of the Microsoft Store version that an uninstall deletes the library. **Close** sets it, and so does an export from the note once a file was chosen. The note shows only for `storeChannel: 'microsoft-store'`, with at least one recording and never while one runs. An action of `showQuestionDialog` with `onPress` keeps the window open. `getTranscriptActionGate` answers for a summary apart (`summaryAvailable`, `summaryReason`): over a kept transcript a summary waits for a transcription that waits or runs, Copy and Chat do not.
+
 A `.btn` without child elements is an inline block trimmed to its capitals. A rule that sets its vertical padding without a `min-height` must add `(1lh - 1cap) / 2`.
 
 The page that was called History until v0.5.5 is called **Library** wherever a person reads or hears it
@@ -87,6 +89,7 @@ Each service file wires its service and returns the public functions. The larger
 | `meeting-manager-client.js` | `list-meetings`, `get-meeting`, `delete-meeting`, `scan-recordings`, `update-meeting`, `get-library-attention`, `list-recently-deleted`, `restore-recently-deleted`, `delete-recently-deleted`, `delete-all-recently-deleted` |
 | `device-ipc.js` | `get-audio-devices`, `warm-up-audio-system`, `get-free-disk-space`, `write-settings-now` |
 | `file-export-ipc.js` | `save-transcript-as`, `open-legal-notices` |
+| `problem-report.js` | `open-problem-report` (`{ modelId }` → `{ opened }`): **Report** under a summary or a Chat answer. Main accepts only a model of the catalogue and writes the whole draft to support@avanevis.com, so no text of a recording can get into it; `isTrustedExternalUrl` still refuses a mail address with any text. Linux asks for a mail app first, because Electron never hears how `xdg-email` ended. `opened` does not say that the program has an account |
 | `storage-export-service.js` | `get-storage-usage`, `open-data-folder`, `clear-transient-caches`, `remove-retired-whisper-cache`, `export-user-data-zip`, `cancel-data-export`, plus `data-export-progress` (event) |
 | `gpu-runtime-service.js` | `check-gpu`, `check-cuda`, `recheck-system-cuda`, `install-gpu`, `ensure-compatible-gpu-runtime`, `uninstall-gpu` (direct Windows rejects install/ensure/uninstall with `unsupportedPlatform` since H-4; since H-7 Linux rejects install/ensure the same way and `uninstall-gpu` only removes a leftover Linux managed CUDA 12 tree; the `gpu-install-progress` push and `onGPUInstallProgress` are gone) |
 | `ai-addon-ipc.js` | `get-active-downloads-state` (trusted read-only reload snapshot across AI add-ons and Parakeet setups), `get-ai-addon-status`, `setup-diarization`, `cancel-diarization-setup`, `validate-diarization-setup`, `remove-diarization-setup`, `setup-summary-model`, `cancel-summary-model-setup`, `validate-summary-model`, `remove-summary-model`, `set-default-summary-model`, plus `ai-addon-progress` (event, `src/ai-addon/progress-events.js`) |

@@ -21,9 +21,6 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 - [ ] **Echo removal for recordings made with speakers** ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)), put here by the owner on `2026-12-30`. Look for a gentler method first: the one that was tried (`pywebrtc-audio`) lost near words when both people talked at once (970 of 1,677 in the microphone track, 583 without it). **It ships only if the near voice does not get worse;** otherwise it stays out. It touches stored sound, so it needs its own plan and review.
 - [ ] **The finished Electron 46,** when it is out. `v0.5.6` ships `46.0.0-beta.8`.
 - [ ] **Downloads that go on** after Pause or a restart, instead of starting again.
-- [ ] **The line about missing words** after a first transcription, designed together with the phone app.
-- [ ] **Small faults seen in the checks of `v0.5.6`,** none loses data:
-  - After a failed or cancelled Retranscribe no summary can be made, although the old transcript is kept. The code does this on purpose; the owner decides.
 
 ## v0.5.8 — Flathub and the Mac App Store
 
@@ -73,7 +70,7 @@ Store builds follow a **zero-nerf parity policy**: bundle trimmed non-NVIDIA run
 ### Microsoft Store
 
 - [x] **Account:** the individual Partner Center account is active and the name AvaNevis was reserved on `2026-12-31`.
-- [ ] **Changes the Store asks for, in `v0.5.7`:** a package number that does not start with 0 (`0.5.7` becomes `1.5.7.0`, for this store only); Windows 11 as the lowest version; a report link on summaries and Chat answers, in all versions; a warning after the first recording that uninstalling deletes the library, with an export button; and a listing that says that the app writes text with generative AI and starts with what needs an NVIDIA card.
+- [ ] **What the Store still asks for, in `v0.5.7`:** a listing that says that the app writes text with generative AI and starts with what needs an NVIDIA card.
 - [ ] **A Persian Store listing** beside the English one. The app itself stays in English.
 - [ ] **Accept the final Store package (`MS-4`).** The code and its automated checks are complete.
 - [ ] **NVIDIA in the Store version (`MS-5`):** test the final package on hosts with CUDA 13 and cuDNN 9, and repeat the clean check without a graphics card.
