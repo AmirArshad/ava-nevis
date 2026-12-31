@@ -6,11 +6,13 @@ Finished work is in the [archive of v0.5.0 to v0.5.6](docs/completed/todo-archiv
 
 [v0.5.6](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.6) was published on `2026-12-31` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.6.md), [checks](docs/development/V0_5_QUALIFICATION.md#v056-checks-on-four-computers-2026-12-30)).
 
-Next: [`v0.5.7`](#v057--speed-memory-and-the-larger-updates), then [`v0.6.0`](#v060--private-sync), private sync, then [`v0.6.1`](#v061--storage-location-and-importrestore), then the [later milestones](#later-milestones). The [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) has the whole path to v1.0.
+Next: [`v0.5.7`](#v057--speed-memory-and-the-larger-updates) with the first stores, then [`v0.5.8`](#v058--flathub-and-the-mac-app-store), then [`v0.6.0`](#v060--private-sync), private sync, then [`v0.6.1`](#v061--storage-location-and-importrestore), then the [later milestones](#later-milestones). The [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) has the whole path to v1.0.
 
 ## v0.5.7 — Speed, memory and the larger updates
 
 Moved here from `v0.5.6` by the owner on `2026-12-30`. Not planned yet.
+
+- [ ] **The first stores,** decided by the owner on `2026-12-31`: the AUR, the Microsoft Store and a Homebrew tap for the Mac. The points are under [Stores and packages](#stores-and-packages). **Submit to the Microsoft Store by about `2027-03-31`,** or the reserved name is lost.
 
 - [ ] **numpy, onnx-asr and llama.cpp:** compare old and new, then the owner decides each. numpy and onnx-asr touch audio and transcripts, llama.cpp summaries and Chat. All need a Repair.
 - [ ] **Transcription speed on a slow computer.** On the Omarchy laptop a clip of 14.22 s took 18.1 s and then 12.96 s, against 11.28 s with `release/0.5.0`; another program used the processor for part of it. The second reading of left out speech, new in `v0.5.5`, is a likely cause and not confirmed. Compare with `v0.5.4` on that laptop first. A recording of 3 min 5 s took 48.9 s, so perhaps about 10 s of each run is fixed cost (starting Python, loading the model); this comes from two clips that were timed in different ways. Measure the load time before designing anything: a model that stays loaded costs memory (peak about 1.8 GiB). Accepted for `v0.5.5`.
@@ -32,6 +34,13 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Not planned yet.
   - "Update your models" still downloads a model whose language was removed meanwhile.
   - A cancel in the last seconds of a Qwen3-ASR setup says "Cancelled", although the model is installed.
   - Four tests of `retranscribe-keeps-transcript.test.js` ask for Qwen3-ASR on the processor, which macOS does not have. They fail on a Mac; the hosted macOS job does not run them.
+
+## v0.5.8 — Flathub and the Mac App Store
+
+Decided by the owner on `2026-12-31`. Each store has a first step that can end it, and the release does not wait for a store's answer.
+
+- [ ] **Mac App Store:** first the sandbox trial (`MAC-3`), with a time limit. Only after a Go: FFmpeg without its GPL parts, llama.cpp in the package, the App Store build.
+- [ ] **Flathub:** first the owner asks the Flathub community whether the app has a chance under its [generative AI policy](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy). Agents do not write the manifest, the pull request or any reply.
 
 ## v0.6.0 — Private sync
 
@@ -73,7 +82,9 @@ Store builds follow a **zero-nerf parity policy**: bundle trimmed non-NVIDIA run
 
 ### Microsoft Store
 
-- [ ] **Account:** create a free individual Microsoft Partner Center account at `https://storedeveloper.microsoft.com`, reserve "AvaNevis" and note the [identity values](docs/store/microsoft-identity.md).
+- [x] **Account:** the individual Partner Center account is active and the name AvaNevis was reserved on `2026-12-31`.
+- [ ] **Changes the Store asks for, in `v0.5.7`:** a package number that does not start with 0 (`0.5.7` becomes `1.5.7.0`, for this store only); Windows 11 as the lowest version; a report link on summaries and Chat answers, in all versions; a warning after the first recording that uninstalling deletes the library, with an export button; and a listing that says that the app writes text with generative AI and starts with what needs an NVIDIA card.
+- [ ] **A Persian Store listing** beside the English one. The app itself stays in English.
 - [ ] **Accept the final Store package (`MS-4`).** The code and its automated checks are complete.
 - [ ] **NVIDIA in the Store version (`MS-5`):** test the final package on hosts with CUDA 13 and cuDNN 9, and repeat the clean check without a graphics card.
 - [ ] **Submit (`MS-6`, `MS-7`):** signed sideloading, the Windows App Certification Kit (it needs administrator rights), the clean-VM check of the exact package, the [submission draft](docs/store/microsoft-submission.md), and the Store badge in `README.md` and on the website once it is live.
@@ -84,12 +95,13 @@ Store builds follow a **zero-nerf parity policy**: bundle trimmed non-NVIDIA run
 
 ### Linux packages
 
-- [ ] **Publish AUR `avanevis-bin`** with the [AUR guide](docs/guides/AUR_PACKAGE_GUIDE.md), and decide who owns it and how publishing is automated.
+- [ ] **Publish AUR `avanevis-bin`** with the [AUR guide](docs/guides/AUR_PACKAGE_GUIDE.md), owned by AvaNevis. The recipe needs `options=('!strip' '!debug')`, or `makepkg` alters the bundled programs. One command updates it after each release and publishes only after a yes.
 - [ ] **Build and submit the Flathub Flatpak** (`com.avanevis.AvaNevis`, an ID for Flatpak only): offline reproducible manifest with minimal, justified `finish-args`, `.metainfo.xml` and `.desktop`; `flatpak-builder-lint` and `appstreamcli validate`; an honest local test of PipeWire, transcription, downloads and the graphics card in the sandbox; then the request to `flathub/flathub` (`new-pr`), the verification file on the website and the external data checker.
 - [ ] **Flathub submission notes** — Store mode rejects `uninstall-gpu`, so a user cannot remove a leftover CUDA 12 tree from inside the Flatpak. Check whether one can exist in the Flatpak data directory, and document manual removal if so. Check the setup and upgrade-card guidance in the sandbox, and current Flathub requirements before submission.
 
 ### Apple and signing
 
+- [ ] **Homebrew tap** with a cask for the notarized DMG, before the Mac App Store. The official Homebrew list needs 225 stars, 90 forks or 90 watchers for a project that its owner submits.
 - [ ] **Mac App Store sandbox trial (No-Nerf Go/No-Go gate, `MAC-3`)**, with a time limit: CoreAudio tap and ScreenCaptureKit, signed bundled Python and MLX without `disable-library-validation`, the signed helpers, container paths and Guideline 2.5.2. If the sandbox forces cutting core features, stop and keep the notarized DMG.
 - [ ] **Mac App Store submission notes** (only after a `MAC-3` Go) — confirm every setup path shows the download size before the user agrees, and that the sandbox entitlements and usage strings cover the setup microphone test. Check both against the current App Review Guidelines before submission.
 - [ ] **Windows Authenticode signing,** when signing credentials are available.
