@@ -538,6 +538,18 @@ function readResumeMetadata(destinationPath, expectedSanitizedUrl, expectedSizeB
   }
 }
 
+/**
+ * Whether an answer is about the file that the part came from. The big hosts ignore an If-Range that no longer fits
+ * and send the range of the new file, so the validators are compared here as well.
+ */
+function isSameVersion(resumeInfo, headers) {
+  if (resumeInfo.etag && isStrongEtag(headers.etag)) {
+    return headers.etag.trim() === resumeInfo.etag;
+  }
+  const lastModified = String(headers['last-modified'] || '').trim();
+  return !resumeInfo.lastModified || !lastModified || lastModified === resumeInfo.lastModified;
+}
+
 function writeResumeMetadata(destinationPath, metadata, fsModule = fs) {
   const writeFileSync = bindFsMethod(fsModule, 'writeFileSync');
   const metaPath = getDownloadMetaPath(destinationPath);
@@ -682,6 +694,11 @@ function createFileWriteError(cause) {
   );
 }
 
+/**
+ * Downloads one file. `keepPart` is for the parts of download-parts.js: a stop, a lost connection, a refusal or a full
+ * disk then leaves what is there. `onStartedAgain(reason)` hears that a part was given up: 'changed' when the source
+ * has another file now, otherwise 'unusable'.
+ */
 async function downloadFile({
   url,
   destinationPath,
@@ -692,6 +709,8 @@ async function downloadFile({
   timeoutMs = DOWNLOAD_TIMEOUT_MS,
   cancelSignal,
   fsModule = fs,
+  keepPart = false,
+  onStartedAgain = null,
   _originUrl = null,
   _rangeRetryCount = 0,
 }) {
@@ -796,7 +815,8 @@ async function downloadFile({
           file.destroy();
         } catch (_destroyError) {}
       }
-      setTimeout(finishClose, 250).unref?.();
+      // What still writes to a kept part must end before anything else continues it.
+      setTimeout(finishClose, keepPart ? 5000 : 250).unref?.();
     };
 
     const closeAndRemovePartialFile = (done = () => {}) => {
@@ -855,6 +875,8 @@ async function downloadFile({
       }
     };
 
+    const canKeepPart = () => keepPart && (preservePartialOnNetworkError || fileFinished);
+
     const cleanupCancel = onAiAddonCancel(cancelSignal, (cancelError) => {
       if (settled) {
         return;
@@ -862,6 +884,10 @@ async function downloadFile({
       settled = true;
       cleanupCancel?.();
       destroyActiveTransfer(cancelError);
+      if (canKeepPart()) {
+        closeStreamOnly(() => reject(cancelError));
+        return;
+      }
       closeAndRemovePartialFile(() => reject(cancelError));
     });
 
@@ -869,7 +895,8 @@ async function downloadFile({
       console.warn(`Download from ${host} failed:`, [cause.code, cause.message].filter(Boolean).join(' '));
     };
 
-    const fail = (error, { keepPartial = false } = {}) => {
+    // `badPart` says that the bytes themselves are of no use.
+    const fail = (error, { keepPartial = false, badPart = false } = {}) => {
       if (settled) {
         return;
       }
@@ -880,7 +907,7 @@ async function downloadFile({
       if (!isCancel) {
         logFailure(error);
       }
-      if (keepPartial && !isCancel) {
+      if ((keepPartial && !isCancel) || (!badPart && canKeepPart())) {
         closeStreamOnly(() => reject(error));
         return;
       }
@@ -949,10 +976,10 @@ async function downloadFile({
       });
     };
 
-    const restartFromZero = (fallbackError) => {
+    const restartFromZero = (fallbackError, reason = 'unusable') => {
       removePartialFile();
       if (_rangeRetryCount >= 1) {
-        fail(fallbackError, { keepPartial: false });
+        fail(fallbackError, { badPart: true });
         return;
       }
       if (settled) {
@@ -960,6 +987,7 @@ async function downloadFile({
       }
       settled = true;
       cleanupCancel?.();
+      onStartedAgain?.(reason);
       downloadFile({
         url: originUrl,
         destinationPath,
@@ -970,6 +998,8 @@ async function downloadFile({
         timeoutMs,
         cancelSignal,
         fsModule,
+        keepPart,
+        onStartedAgain,
         _originUrl: originUrl,
         _rangeRetryCount: _rangeRetryCount + 1,
       }).then(resolve, reject);
@@ -1030,6 +1060,8 @@ async function downloadFile({
           timeoutMs,
           cancelSignal,
           fsModule,
+          keepPart,
+          onStartedAgain,
           _originUrl: originUrl,
           _rangeRetryCount,
         }).then(resolve, reject);
@@ -1052,7 +1084,10 @@ async function downloadFile({
           finalizeAndVerify();
           return;
         }
-        restartFromZero(createResumeError('Server returned HTTP 416 for the resume range.'));
+        restartFromZero(
+          createResumeError('Server returned HTTP 416 for the resume range.'),
+          resumeInfo && parsedRange?.unsatisfied && resumeInfo.totalBytes > 0 && parsedRange.total !== resumeInfo.totalBytes ? 'changed' : 'unusable',
+        );
         return;
       }
 
@@ -1074,9 +1109,12 @@ async function downloadFile({
           restartFromZero(createResumeError('Server returned a mismatched Content-Range header.'));
           return;
         }
-        if (parsedRange.total !== null && resumeInfo.totalBytes > 0 && parsedRange.total !== resumeInfo.totalBytes) {
+        if (
+          !isSameVersion(resumeInfo, response.headers)
+          || (parsedRange.total !== null && resumeInfo.totalBytes > 0 && parsedRange.total !== resumeInfo.totalBytes)
+        ) {
           response.resume();
-          restartFromZero(createResumeError('Total size changed during resume.'));
+          restartFromZero(createResumeError('The file at the source changed.'), 'changed');
           return;
         }
         const contentLength = Number(response.headers['content-length']) || 0;
@@ -1085,7 +1123,7 @@ async function downloadFile({
           : (resumeInfo.totalBytes || (contentLength > 0 ? resumeInfo.existingSize + contentLength : 0) || Number(expectedSizeBytes) || 0);
         if (expectedSizeBytes && total && total > expectedSizeBytes * 1.1) {
           response.resume();
-          fail(createSizeError(`Server reported ${total} bytes, expected ${expectedSizeBytes}.`), { keepPartial: false });
+          fail(createSizeError(`Server reported ${total} bytes, expected ${expectedSizeBytes}.`), { badPart: true });
           return;
         }
         downloaded = resumeInfo.existingSize;
@@ -1105,12 +1143,13 @@ async function downloadFile({
         }, fsModule);
         preservePartialOnNetworkError = true;
       } else if (response.statusCode === 200) {
+        if (resumeInfo && resumeValidator) onStartedAgain?.(isSameVersion(resumeInfo, response.headers) ? 'unusable' : 'changed');
         downloaded = 0;
         speedTracker.reset(0, Date.now());
         total = Number(response.headers['content-length']) || Number(expectedSizeBytes) || 0;
         if (expectedSizeBytes && total && total > expectedSizeBytes * 1.1) {
           response.resume();
-          fail(createSizeError(`Server reported ${total} bytes, expected ${expectedSizeBytes}.`), { keepPartial: false });
+          fail(createSizeError(`Server reported ${total} bytes, expected ${expectedSizeBytes}.`), { badPart: true });
           return;
         }
         const responseEtag = isStrongEtag(response.headers.etag)
@@ -1179,7 +1218,8 @@ async function downloadFile({
         unlinkIfSymlink(destinationPath, fsModule);
       }
 
-      file = fsModule.createWriteStream(destinationPath, { flags: appendMode ? 'a' : 'w' });
+      // A finished part can be the second name of an installed file, so a kept part is never emptied in place.
+      file = fsModule.createWriteStream(destinationPath, { flags: appendMode ? 'a' : (keepPart ? 'wx' : 'w') });
 
       response.on('data', (chunk) => {
         if (settled) {
@@ -1187,7 +1227,7 @@ async function downloadFile({
         }
         downloaded += chunk.length;
         if (expectedSizeBytes && downloaded > expectedSizeBytes * 1.1) {
-          fail(createSizeError(`Received ${downloaded} bytes, expected ${expectedSizeBytes}.`), { keepPartial: false });
+          fail(createSizeError(`Received ${downloaded} bytes, expected ${expectedSizeBytes}.`), { badPart: true });
           return;
         }
         if (total > 0) {
@@ -1264,8 +1304,6 @@ async function downloadFile({
       if (completeAfterLateDownloadAbort(error)) {
         return;
       }
-      // shortcut: when no source can be reached, the last one removes an older part of the first too;
-      // staging folders last one attempt. Name parts per source when downloads resume across attempts.
       fail(
         createConnectionError(error, { responseStarted: Boolean(responseStream) }),
         { keepPartial: preservePartialOnNetworkError },
@@ -1286,6 +1324,10 @@ module.exports = {
   assertEnoughDiskSpace,
   getDownloadMetaPath,
   parseContentRangeHeader,
+  readResumeMetadata,
+  sanitizeResumeUrl,
+  removeDownloadMeta,
+  verifyDownloadedFileSha256,
   downloadResultVerifiedSha256,
   // Exported for characterization tests (host allowlist key filtering).
   collectConfiguredDownloadHosts,

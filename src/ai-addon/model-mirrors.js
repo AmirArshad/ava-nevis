@@ -67,11 +67,14 @@ function sourceOf(url) {
 /**
  * Run `downloader` against each URL in turn until one source serves the file. `unreachableSources` is
  * an empty Set that the caller makes for one set-up attempt and passes with every file: a source that
- * could not be reached is asked last for the remaining files. A new attempt needs a new Set.
+ * could not be reached is asked last for the remaining files. A new attempt needs a new Set. With `userDataDir`, for
+ * downloadKept, a source that has a part of the file here is asked before one that has less.
  */
 async function downloadFromSources(downloader, { urls: listed, unreachableSources = null, ...options }) {
   const isNoted = (url) => Boolean(unreachableSources) && unreachableSources.has(sourceOf(url));
-  const urls = [...listed.filter((url) => !isNoted(url)), ...listed.filter(isNoted)];
+  // Required here because the catalogs, which the downloader reads, are built with this file.
+  const ordered = require('./download-parts').orderBySavedBytes(listed, options);
+  const urls = [...ordered.filter((url) => !isNoted(url)), ...ordered.filter(isNoted)];
   for (let index = 0; ; index += 1) {
     try {
       return await downloader({ ...options, url: urls[index] });

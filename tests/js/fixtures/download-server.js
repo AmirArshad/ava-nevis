@@ -5,7 +5,7 @@ const https = require('node:https');
 
 /**
  * Answers every https.get() of a test from a local server, over real sockets. `handler` gets the
- * address that was asked for, as a URL. Returns the list of those addresses.
+ * address that was asked for, as a URL, the answer and the request. Returns the list of those addresses.
  *
  * The test runs without the download cache. Hosted jobs set one for the real build: it would answer
  * in place of the server, and made-up files would land in it.
@@ -21,7 +21,7 @@ async function serveHttpsLocally(t, handler) {
   const server = http.createServer((request, response) => {
     const url = new URL(decodeURIComponent(request.url.slice(1)));
     requested.push(url.href);
-    handler(url, response);
+    handler(url, response, request);
   });
   await new Promise((resolve) => { server.listen(0, '127.0.0.1', resolve); });
   const { port } = server.address();
