@@ -79,7 +79,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     assert.deepEqual([retried.disk.installed, retried.settings.languageModels], [['cpu', 'tinyasr-fa'], {}]);
     assert.deepEqual(result.titles, ['Update cancelled', 'Updates cancelled', 'One update failed', 'Model was kept']);
     assert.deepEqual([buttons(running), buttons(stopping), stopping.buttons[1][1]], [['Hide', 'Stop after this update'], ['Hide', 'Stopping after this update…'], true]);
-    assert.deepEqual([keys(stopped), stopped.disk.calls], [['repair:parakeet-tdt-0.6b-v3', `old:${BIG}`], ['install tinyasr-fa', 'settings written']]);
+    assert.deepEqual([keys(stopped), stopped.disk.calls], [['repair:parakeet-tdt-0.6b-v3', `old:${BIG}`], ['install tinyasr-fa', 'settings written', 'settings written']], 'what was started, then the choice');
   });
 
   await t.test('a job or a recording while the window is open, or before it', () => {

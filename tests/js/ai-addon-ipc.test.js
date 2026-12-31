@@ -486,6 +486,8 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   let setupShouldThrowLoadedOnce = false;
   const ctx = vm.createContext({
     document,
+    isDownloadStarted: () => false,
+    getStartedDownloadKey: (feature, modelId) => `${feature}:${modelId}`,
     aiAddonDownloadState: { summary: { active: false } },
     aiAddonStatusSnapshot: null,
     aiAddonStatusRefreshPromise: null,
