@@ -71,7 +71,7 @@ video only the first audio track is imported; the video stays where it is,
 unchanged. Confirm the recording language label, then start the import. AvaNevis
 creates a playable copy in its own storage and queues its transcription;
 the original file stays in place. You can cancel preparation before the copy is
-saved. After it is saved, use **Recent recordings** on Home to cancel or retry transcription without
+saved. After it is saved, use **Recent recordings** on the Record page to cancel or retry transcription without
 deleting the imported audio. Summaries remain a separate user-triggered action.
 
 ## Metadata Safety
@@ -103,15 +103,15 @@ Data**. The row in Library is there only while Recently Deleted holds a recordin
 Answers in Chat keep the words they quoted from a deleted recording. While the recording is in
 Recently Deleted, restore it to open it from Chat.
 
-## Recent Recordings On Home
+## Recent Recordings On The Record Page
 
-Home lists running work first and then your ten latest recordings. Select one to open it there, with everything
+The Record page lists running work first and then your ten latest recordings. Select one to open it there, with everything
 Library offers for a single recording: play it, read the transcript or summary, name speakers, copy, export, ask in
 Chat or delete it. **Show all in Library** leads to the rest. A new recording or an imported file opens there by itself when its transcript is ready, if nothing is open and the window is wide.
 
 ## Renaming Recordings
 
-Open a recording on Home or in Library to rename it:
+Open a recording on the Record page or in Library to rename it:
 
 - Click the pencil icon next to the title, or choose **Rename** in the **⋯** menu, edit, then press Enter, click Rename, or click away to save.
 - Esc cancels.
@@ -122,7 +122,7 @@ Open a recording on Home or in Library to rename it:
 
 Transcripts can be exported to disk via Electron's native save dialog:
 
-- Open a recording on Home or in Library and choose **Export transcript…** in the **⋯** menu. **Save summary…** is there too.
+- Open a recording on the Record page or in Library and choose **Export transcript…** in the **⋯** menu. **Save summary…** is there too.
 - The default filename is derived from the recording title with filesystem-unsafe characters sanitized.
 - Supported formats: Markdown (`.md`), Plain Text (`.txt`), Structured JSON (`.json`), SubRip Subtitles (`.srt`), and WebVTT Subtitles (`.vtt`).
 - Wired through the `save-transcript-as` IPC, which uses `dialog.showSaveDialog` and writes via `fs.promises.writeFile`. The raw `.md` content from disk is preserved as the export source so `.md` exports keep the original Markdown formatting, while `.json` bundles recording details, optional speaker overlays, Markdown and plain-text transcript with `sourceTranscriptHash`, validated caption cues when fresh, and completed summary data without exposing host file paths.
@@ -139,7 +139,7 @@ sidecars are not used as the source for new summaries.
 
 Recordings can carry an optional tag from 11 canonical types: **Meeting**, **Appointment**, **Phone / Support Call**, **Interview**, **Lecture / Study**, **Podcast**, **Video**, **Voice Note**, **Brainstorm**, **Music**, or **Other**.
 
-- Assign or change a tag from **Record**, **Import audio or video**, or an open recording on Home or in **Library**.
+- Assign or change a tag from **Record**, **Import audio or video**, or an open recording on the Record page or in **Library**.
 - Filter the **Library** list and **Chat** search scope by tag.
 - Changing a tag updates metadata only (`meetings.json`) and never renames files or marks transcripts stale.
 - **Prepare summary** always shows a **Summary format** selector (defaulting to the recording's tag, a previously matching format, or **General (Other)** when untagged) so you can pick any of the 11 formats for a summary run without changing the recording's saved tag. If a recording's tag later differs from its saved summary tag and format, the Summary panel offers a non-blocking **Regenerate** banner without overwriting the existing summary.
@@ -148,7 +148,7 @@ Recordings can carry an optional tag from 11 canonical types: **Meeting**, **App
 
 When speaker identification finds speakers (`Speaker 1`, `Speaker 2`, etc.):
 
-- Open the speakers button above the transcript, for example **3 speakers**, on Home or in Library—or the optional **Speaker names** section inside **Prepare summary**—to assign real names.
+- Open the speakers button above the transcript, for example **3 speakers**, on the Record page or in Library—or the optional **Speaker names** section inside **Prepare summary**—to assign real names.
 - Each speaker row prefers a ≥5-second speech segment (capped at 12 seconds of preview playback, falling back to the longest timed segment) and shows a 1-line transcript quote plus a timestamped play button labeled **Sample** so you can identify voices quickly before naming them.
 - Saving names updates `ai.diarization.speakerNames` in metadata, refreshing Library display, full-text search, Chat attribution, summaries, and `.md`/`.txt`/`.json`/`.srt`/`.vtt` exports while keeping the underlying `.md` transcript file untouched.
 

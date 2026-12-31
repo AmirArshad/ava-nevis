@@ -112,7 +112,7 @@ These were not tried, or not on every system. The steps are in the [v0.5.5 relea
 - [ ] **A failed start, stop and save on macOS and Linux** with the real recorders: the sentence belongs to the cause.
 - [ ] **The whole WAV copy on macOS and Linux** when Opus cannot be written.
 - [ ] **A silent desktop recording with Speaker Identification:** "No speech was heard" or "No speakers were found".
-- [ ] **Home and the open recording:** empty and filled library, wide and under 900 px, characters a line with the system fonts, and reading, playing and closing a recording while another one records. The Stop button and "Saving…" in every state.
+- [ ] **The Record page and the open recording:** empty and filled library, wide and under 900 px, characters a line with the system fonts, and reading, playing and closing a recording while another one records. The Stop button and "Saving…" in every state.
 - [ ] **The player on macOS and Linux:** Option+Up and Option+Down, scrollbar and touch against following, and whether a long transcript keeps up with real audio.
 - [ ] **The bundled typefaces with the network off** in each packaged app, with a Persian title and transcript.
 - [ ] **A screen reader** through the first-run setup, the Record page, the list with durations and "More actions", the player and transcript, the end of a transcription, Recently Deleted, Needs attention, the storage notice and the reminder. Names and roles are tested; nobody has listened.

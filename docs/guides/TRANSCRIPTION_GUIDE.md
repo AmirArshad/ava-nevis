@@ -38,7 +38,7 @@ When only a part of a damaged recording can be read, the app keeps the transcrip
 
 ## Improve the recording
 
-Keep speech audible, avoid clipping, and check that the selected microphone and desktop sources contain the audio you need. Turn-taking helps when several people share a microphone. Use **Recent recordings** on Home (the **Record** page) to follow transcription after saving. You can start another recording while transcription is queued or running.
+Keep speech audible, avoid clipping, and check that the selected microphone and desktop sources contain the audio you need. Turn-taking helps when several people share a microphone. Use **Recent recordings** on the **Record** page to follow transcription after saving. You can start another recording while transcription is queued or running.
 
 Speaker names need a Mac or a supported NVIDIA card. A transcript made with Qwen3-ASR has none. In Japanese, Korean, Chinese, Cantonese, Thai, Lao and Burmese they are less exact with TinyASR.
 

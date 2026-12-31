@@ -203,7 +203,7 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 **Cause:** AvaNevis allows only one recorder workflow at a time. If a recorder is still starting, recording, or finishing stop/post-processing, a new `start-recording` returns `RECORDER_BUSY`.
 
-**What to do:** Wait for stop to finish (including the post-recording mix step). If the UI looks stuck, quit and relaunch; open **Recorder & Transcriber Log** at the foot of Home for recorder errors.
+**What to do:** Wait for stop to finish (including the post-recording mix step). If the UI looks stuck, quit and relaunch; open **Recorder & Transcriber Log** at the foot of the Record page for recorder errors.
 
 ---
 
@@ -213,7 +213,7 @@ Open **Settings → AI Add-ons** and check the Speakrs status. Update the NVIDIA
 
 **Cause:** The recorder detected no usable mic audio and returned structured `success: false` on stdout (no bogus output path).
 
-**What to do:** Confirm the correct microphone on Home, speak during the test, check OS microphone permission, then record again.
+**What to do:** Confirm the correct microphone on the Record page, speak during the test, check OS microphone permission, then record again.
 
 ---
 
@@ -290,7 +290,7 @@ Open **Settings → Transcription** and check the error. Confirm you have the av
 
 ### Transcription is slow
 
-Long recordings can take time on CPU. Follow progress in Recent recordings on Home while you continue using the app. On Windows and Linux, compatible NVIDIA hardware can use the optional Parakeet GPU adapter. Apple Silicon uses Metal. See [GPU setup](SETUP_GPU.md).
+Long recordings can take time on CPU. Follow progress in Recent recordings on the Record page while you continue using the app. On Windows and Linux, compatible NVIDIA hardware can use the optional Parakeet GPU adapter. Apple Silicon uses Metal. See [GPU setup](SETUP_GPU.md).
 
 ### 📁 Where Are My Recordings Saved?
 
