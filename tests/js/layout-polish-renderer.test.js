@@ -128,6 +128,9 @@ test('top settings bar, footer alignment, and About support email render cleanly
     }
   }
 
+  assert.deepEqual(result.aboutPrivacy, {
+    label: 'Privacy', text: 'Privacy policy', href: 'https://avanevis.com/privacy.html', target: '_blank', isUnderSupport: true,
+  });
   assert.equal(result.aboutSupport.href, 'mailto:support@avanevis.com');
   assert.equal(result.aboutSupport.text, 'support@avanevis.com');
   assert.equal(result.aboutSupport.labelBefore, 'Copy');

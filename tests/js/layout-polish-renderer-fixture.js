@@ -380,7 +380,13 @@ async function runMeasurements(win) {
     return result;
   })()`);
 
-  return { error: null, topSettingsByMotion, footer, aboutSupport, aboutCredits, historySearch, chatShortViewport, chatListFocus, chatScopeWindow, chatScopeSelect };
+  const aboutPrivacy = await win.webContents.executeJavaScript(`(() => {
+    const link = document.getElementById('about-privacy-link');
+    const [row, support] = [link, document.getElementById('about-support-email-link')].map((element) => element?.closest('.info-row'));
+    return link && { label: row.querySelector('.info-label').textContent, text: link.textContent, href: link.href, target: link.target, isUnderSupport: support.nextElementSibling === row };
+  })()`);
+
+  return { error: null, aboutPrivacy, topSettingsByMotion, footer, aboutSupport, aboutCredits, historySearch, chatShortViewport, chatListFocus, chatScopeWindow, chatScopeSelect };
 }
 
 app.whenReady().then(async () => {

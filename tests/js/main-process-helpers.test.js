@@ -118,6 +118,11 @@ test('isTrustedExternalUrl only allows explicit external destinations', () => {
     'https://avanevis.com:8443/models.html#inkling-2-mini-rules', 'https://user@avanevis.com/models.html#inkling-2-mini-rules',
     'http://avanevis.com/models.html#inkling-2-mini-rules',
   ]) assert.equal(isTrustedExternalUrl(other), false, other);
+  const privacy = 'https://avanevis.com/privacy.html';
+  assert.equal(isTrustedExternalUrl(privacy), true);
+  for (const other of [`${privacy}#top`, `${privacy}?a=1`, `${privacy}?`, `${privacy}/`, `${privacy} x`, 'http://avanevis.com/privacy.html',
+    'https://avanevis.com/a/../privacy.html', 'https://www.avanevis.com/privacy.html', 'https://user@avanevis.com/privacy.html',
+    'https://avanevis.com/Privacy.html']) assert.equal(isTrustedExternalUrl(other), false, other);
   assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad'), true);
   assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad/'), false);
   assert.equal(isTrustedExternalUrl('https://github.com/sponsors/AmirArshad/button'), false);
