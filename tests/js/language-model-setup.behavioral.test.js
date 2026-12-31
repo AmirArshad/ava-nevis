@@ -64,6 +64,26 @@ test('a failed or cancelled Repair is not done, although the old files still wor
   }
 });
 
+test('a cancel that comes when Qwen3-ASR is already installed counts as a finished set-up, and any other as a cancel', async () => {
+  for (const [answer, states, state, phase] of [
+    [{ ok: true, status: 'ready' }, { [SMALL]: READY }, 'done', 'completed'],
+    [{ ok: false, code: 'QWEN3_ASR_SETUP_CANCELLED', message: 'Stopped.' }, {}, 'cancelled', 'cancelled'],
+  ]) {
+    let end = null;
+    const { page, run } = open({ qwenStatus: qwen(states), electronAPI: { setupTranscriptionEngine: () => new Promise((resolve) => { end = resolve; }) } });
+    const phases = [];
+    const update = page.updateQwenDownloadsIndicator;
+    page.updateQwenDownloadsIndicator = (event) => { phases.push(event.phase); return update(event); };
+    const running = page.setUpLanguageModel({ engine: 'qwen3-asr', modelId: SMALL });
+    await settled();
+    await page.cancelQwen3AsrSetup();
+    assert.equal(run('qwenSetupCancelRequested'), true);
+    end(answer);
+    const result = plain(await running);
+    assert.deepEqual([result.state, result.message, phases.at(-1)], [state, '', phase]);
+  }
+});
+
 test('a waiting set-up that is cancelled and asked for again runs, and the cancel is said at once', async () => {
   const { page } = open();
   const running = [];

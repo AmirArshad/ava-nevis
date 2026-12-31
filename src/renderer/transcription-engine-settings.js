@@ -250,7 +250,7 @@ async function setupQwen3AsrModel(modelId, { repair = false } = {}) {
       qwenEngineOperationError = failure;
       qwenEngineOperationErrorModelId = normalizedModelId;
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'error', code: result.code, message: result.message });
-    } else if (result && result.ok !== false && !qwenSetupCancelRequested) {
+    } else if (result && result.ok !== false) {
       finished = true;
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'completed' });
       const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
