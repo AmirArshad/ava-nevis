@@ -8,6 +8,9 @@ const { describeAddonError, describeGpuCheckError } = require('../../src/rendere
 
 const speaker = (error, action = 'setup', more = {}) => describeAddonError(error, { feature: 'diarization', action, isStoreBuild: false, platform: 'linux', ...more });
 const summary = (error, action = 'setup', more = {}) => describeAddonError(error, { feature: 'summary', action, isStoreBuild: false, platform: 'linux', ...more });
+const { buildAiAddonStatus } = require('../../src/ai-addon-state');
+const { evaluateWindowsSystemCudaBackends } = require('../../src/main-process/system-cuda-detector');
+const { getDiarizationSetupMessage, getSummarySetupMessage } = require('../../src/renderer/history-detail-helpers');
 
 test('a failed set-up says what happened and the next step, in the words of the feature', () => {
   for (const [raw, expected] of [
@@ -102,4 +105,28 @@ test('a GPU check that failed says what to do about the driver', () => {
   const other = describeGpuCheckError('NVIDIA-SMI has failed because it couldn’t communicate');
   assert.match(other.message, /did not answer as expected/);
   assert.match(other.details, /couldn’t communicate/);
+});
+
+test('the Store version says what Speaker Identification and Summaries & Chat need on a computer whose GPU cannot run them', () => {
+  const distributionMode = { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false };
+  const tooOld = (name) => `This NVIDIA GPU is too old. ${name} needs a GTX 16 or RTX 20 series GPU, or a newer one.`;
+  const noToolkit = 'Summaries & Chat needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.';
+  const oldDriver = 'The NVIDIA driver is too old. Update it, restart the computer, then select Re-check in Settings > GPU Acceleration.';
+  for (const [driver, speakers, summaries] of [
+    [{ available: false }, 'No NVIDIA GPU was found. Speaker Identification needs an NVIDIA GPU and its driver.', noToolkit],
+    [{ available: true, gpuName: 'NVIDIA GeForce GTX 1080', driverVersion: '580.10', maxCudaVersion: '13.0', maxCudaMajor: 13, computeCapability: 6.1 },
+      tooOld('Speaker Identification'), tooOld('Summaries & Chat')],
+    [{ available: true, gpuName: 'NVIDIA GeForce RTX 3060', driverVersion: '472.12', maxCudaVersion: '11.4', maxCudaMajor: 11, computeCapability: 8.6 }, oldDriver, oldDriver],
+  ]) {
+    const systemCuda = evaluateWindowsSystemCudaBackends({ driver, llamaCudaMajor: 13 });
+    const { features } = buildAiAddonStatus({
+      userDataDir: '/tmp/avanevis-no-gpu', platform: 'win32', arch: 'x64', manifest: {}, cudaStatus: { windowsCudaMode: 'system', systemCuda }, distributionMode,
+    });
+    const shown = { platform: 'win32', isStoreBuild: true };
+    assert.deepEqual([features.diarization.status, features.summary.status], ['unsupported', 'unsupported']);
+    assert.equal(getDiarizationSetupMessage(features.diarization, shown), speakers);
+    assert.equal(getSummarySetupMessage(features.summary, shown), summaries);
+  }
+  assert.equal(getDiarizationSetupMessage({ status: 'unsupported' }, { platform: 'win32' }),
+    'Speaker Identification needs an NVIDIA GPU and its driver, or a Mac with Apple Silicon.');
 });

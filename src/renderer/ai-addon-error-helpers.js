@@ -67,7 +67,7 @@
     [/nvidia-smi was not found/, NEEDS_GPU],
     [/could not be checked|not been (?:checked|verified) yet|nvidia-smi|probe|device check|live CUDA runtime resolver|did not end in time|System CUDA check worker/i, GPU_NOT_READ],
     [/No NVIDIA GPU (?:was found|or driver was detected)|^An NVIDIA GPU is required|requires? (?:a compatible|an) NVIDIA GPU and driver\.$/i, NO_GPU],
-    [/older than .* supports|not supported by CUDA 13/, OLD_GPU],
+    [/older than (?:Turing|.* supports)|not supported by CUDA 13/, OLD_GPU],
     [/NVIDIA driver .*(?:too old|does not support CUDA)|^Update your NVIDIA driver|requires a driver that supports CUDA/, OLD_DRIVER],
     [/CUDA (?:\d+ )?Toolkit|cuDNN|No system NVIDIA CUDA/, '{name} needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.'],
     [/^Speaker Identification on macOS requires Apple Silicon/, 'Speaker Identification needs a Mac with Apple Silicon. This Mac can still record audio.'],

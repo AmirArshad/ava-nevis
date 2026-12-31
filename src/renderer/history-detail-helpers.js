@@ -235,7 +235,7 @@
       return 'Speaker labels are added automatically to new transcripts, except with Qwen3-ASR.';
     }
     if (status === 'unsupported') {
-      return reason || 'Speaker Identification is not supported on this platform.';
+      return reason || 'Speaker Identification needs an NVIDIA GPU and its driver, or a Mac with Apple Silicon.';
     }
     if (status === 'notConfigured') {
       if (reason) {

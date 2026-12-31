@@ -610,6 +610,12 @@ function isLinuxGpuNotRead(arch, status) {
   return arch === 'x64' && (!status || ['probeError', 'noDevice', 'notChecked'].includes(status.statusCode));
 }
 
+// Without a GPU that can be used, the guidance only says what works without one. The reason says what is needed.
+function describeBackendNeed(backend) {
+  if (['NO_NVIDIA_DRIVER', 'UNSUPPORTED_GPU'].includes(backend?.code) && backend.reason) return backend.reason;
+  return backend?.guidance || backend?.reason;
+}
+
 function getDiarizationAvailability(platform, arch, options = {}) {
   if (platform === 'win32' && arch === 'x64') {
     const cudaStatus = options && options.cudaStatus;
@@ -632,7 +638,7 @@ function getDiarizationAvailability(platform, arch, options = {}) {
       if (!speakrsBackend || speakrsBackend.ready !== true) {
         return {
           supported: false,
-          reason: (speakrsBackend && (speakrsBackend.guidance || speakrsBackend.reason))
+          reason: describeBackendNeed(speakrsBackend)
             || 'Speaker Identification requires a compatible NVIDIA GPU and driver.',
           acceleration: 'unsupported',
           runtimeDevice: null,
@@ -743,7 +749,7 @@ function getSummaryAvailability(platform, arch, options = {}) {
       if (!llamaBackend || llamaBackend.ready !== true) {
         return {
           supported: false,
-          reason: (llamaBackend && (llamaBackend.guidance || llamaBackend.reason))
+          reason: describeBackendNeed(llamaBackend)
             || 'Summaries & Chat requires a compatible NVIDIA GPU, driver, and the CUDA 13 Toolkit in Microsoft Store builds.',
           runtime: 'unsupported',
           userTriggeredOnly: true,
