@@ -70,7 +70,8 @@ async function reuseExistingShard({
 }
 
 // The app's own downloader goes on where an earlier one stopped. The Python helper cannot, and is only asked when no
-// connection is possible without it, because it uses the proxy that is set in the system.
+// connection is possible without it, because it uses the proxy that is set in the system. A saved part shows that the
+// source was reached before: then the network is down, and the helper would only start the file from the beginning.
 function createShardDownload({ request, shardArtifact, tempPath, onStartedAgain }) {
   const {
     userDataDir, fsModule, downloader, huggingFaceDownloader, pythonExe, backendPath, cancelSignal,
@@ -81,7 +82,8 @@ function createShardDownload({ request, shardArtifact, tempPath, onStartedAgain 
       fsModule.rmSync?.(`${tempPath}.hf-download`, { recursive: true, force: true });
       return await downloader({ ...options, userDataDir, onStartedAgain });
     } catch (error) {
-      if (error.failureCode !== SOURCE_UNREACHABLE || cancelSignal?.aborted
+      const file = { urls: [options.url], sha256: options.expectedSha256, sizeBytes: options.expectedSizeBytes };
+      if (error.failureCode !== SOURCE_UNREACHABLE || cancelSignal?.aborted || getSavedBytes({ userDataDir, files: [file], fsModule }) > 0
         || !(isHuggingFaceSummaryArtifact(shardArtifact) && pythonExe && backendPath)) throw error;
       return huggingFaceDownloader({ ...options, artifact: shardArtifact, userDataDir, pythonExe, backendPath, fsModule });
     }

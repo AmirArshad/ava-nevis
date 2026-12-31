@@ -351,6 +351,14 @@ function handleDataExportKeydown(event) {
   if (action === 'focus' || focusables.length === 0) event.preventDefault();
 }
 
+/** "Clear temporary files" also takes what stopped downloads had saved, so no card may offer to go on with it. */
+async function refreshSavedDownloads() {
+  await Promise.allSettled([
+    refreshTinyAsrEngineStatus(), refreshTranscriptionEngineStatus(), refreshQwen3AsrEngineStatus({ includeStorage: false }), refreshAiAddonSettings(),
+  ]);
+  renderLanguagePage();
+}
+
 function setupStorageAndZipExportSettings() {
   const refreshBtn = document.getElementById('storage-refresh-btn');
   if (refreshBtn && refreshBtn.dataset.bound !== 'true') {
@@ -401,6 +409,7 @@ function setupStorageAndZipExportSettings() {
               : 'No temporary files to clear.',
           );
           await refreshStorageUsage();
+          if (count > 0) await refreshSavedDownloads();
         } else {
           showStorageFailure(result, {
             faults: STORAGE_CLEAR_CACHE_FAULTS,

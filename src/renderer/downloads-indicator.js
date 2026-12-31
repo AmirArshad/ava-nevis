@@ -75,6 +75,8 @@ function noteDownloadStep(id, engine, event) {
   if (phase.startsWith('downloading') && !isDownloadStarted(key)) {
     startedDownloads.add(key);
     saveSettings({ startedDownloads: [...startedDownloads] });
+    // The page stores its settings with a delay. After a crash the part would be there and nobody would offer it.
+    void writeSettingsToDisk().catch(() => {});
   } else if (['completed', 'ready'].includes(phase)) forgetStartedDownload(key);
   // The first set-up shows by itself what is paused.
   if (id !== downloadPausedInList || !['cancelled', 'canceled', 'completed', 'ready', 'error'].includes(phase)) return;

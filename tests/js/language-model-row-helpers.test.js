@@ -120,3 +120,8 @@ test('a failure with a saved part offers Resume, and a full disk says how much t
   assert.equal(full({ requiredBytes: 401000000, availableBytes: 301000000 }), 'Not enough space. Free up 200 MB on this computer, then resume.');
   assert.equal(full({}), 'Not enough space. Free up space on this computer, then resume.');
 });
+
+test('the total of a paused download is the one it showed while it ran, without the language check that follows', () => {
+  const joined = { ...facts({ totalBytes: 700000000 }), savedBytes: 268000000, parts: [{ kind: 'model', bytes: 669000000 }, { kind: 'language', bytes: 31000000 }] };
+  assert.deepEqual([paused({ status: tiny({ ...SAVED, downloadFacts: joined }) }).amountText], ['268 of 669 MB']);
+});

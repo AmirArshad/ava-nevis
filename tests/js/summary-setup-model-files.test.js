@@ -823,6 +823,18 @@ test('a paused setup goes on where it stopped: runtime, finished file and part',
   assert.deepEqual(listParts(f.userDataDir), []);
 });
 
+test('without a connection a saved part waits, and the helper does not start the file again', async (t) => {
+  const f = createSummaryFixture(t);
+  f.installRuntime();
+  const url = f.modelFiles[0].downloadUrl;
+  const server = await serveFiles(t, { [url]: f.weights[0] });
+  await f.run({ options: { downloader: downloadKept, cancelSignal: server.pauseAt(url, 3) } });
+  const helper = [];
+  const offline = async () => { throw Object.assign(new Error('no route'), { failureCode: 'SOURCE_UNREACHABLE' }); };
+  const run = await f.run({ options: { downloader: offline, pythonExe: 'python', backendPath: 'backend', huggingFaceDownloader: async () => helper.push('asked') } });
+  assert.deepEqual([helper, run.last.message, listParts(f.userDataDir).length], [[], 'no route', 2]);
+});
+
 test('removing a model that was paused removes its parts', async (t) => {
   const f = createSummaryFixture(t);
   f.installRuntime();

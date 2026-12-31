@@ -140,11 +140,14 @@
 
   const isTransfer = (setup) => /^(?:downloading.*)?$/.test(String(setup?.progress?.phase || '').toLowerCase());
 
+  /** The total that the running download shows: the files of the language check come after it. */
+  const getOwnTotal = ({ totalBytes, parts }) => totalBytes - (parts || []).reduce((sum, part) => sum + (part.kind === 'language' ? part.bytes || 0 : 0), 0);
+
   /** "268 of 669 MB" of a download that runs or can go on, or ''. */
   function describeAmount(state, model, setup) {
     if (state === 'downloading') return isTransfer(setup) ? formatters().formatSavedAmount(setup.progress?.downloadedBytes, setup.progress?.totalBytes) : '';
     return model.canResume && ['not-installed', 'needs-repair', 'failed', 'no-space'].includes(state)
-      ? formatters().formatSavedAmount(model.savedBytes, model.downloadFacts.totalBytes) : '';
+      ? formatters().formatSavedAmount(model.savedBytes, getOwnTotal(model.downloadFacts)) : '';
   }
 
   function describeText(state, name, model, setup, percent, wasPaused) {
@@ -182,7 +185,7 @@
     const isPaused = Boolean(model.canResume) && ['not-installed', 'needs-repair'].includes(state);
     const amountText = describeAmount(state, model, setup);
     let percent = state === 'downloading' ? getPercent(setup.progress) : null;
-    if (amountText && percent === null) percent = Math.min(100, Math.round((model.savedBytes / model.downloadFacts.totalBytes) * 100));
+    if (amountText && percent === null) percent = Math.min(100, Math.round((model.savedBytes / getOwnTotal(model.downloadFacts)) * 100));
     const sizeBytes = getSizeBytes(model);
     const text = describeText(state, model.engine === models().ENGINE_TINYASR ? 'TinyASR' : name, model, setup, percent, wasPaused);
     const isLoading = state === 'downloading' && !setup.cancelRequested && isTransfer(setup);

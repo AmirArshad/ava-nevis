@@ -81,12 +81,11 @@ function describeDownload(listFiles, { userDataDir = null, fsModule, ...options 
   }
 }
 
-/** `facts` with those of `more`, which is downloaded with it. An unknown size stays unknown. */
+/** `facts` with those of `more`, which is downloaded after it. An unknown size stays unknown, and `savedBytes` is of `facts` alone. */
 function joinDownloadFacts(facts, more) {
   if (!facts || !more) return facts || more;
   const known = facts.totalBytes !== null && more.totalBytes !== null;
-  const savedBytes = (facts.savedBytes || 0) + (more.savedBytes || 0);
-  return { ...facts, ...(savedBytes > 0 ? { savedBytes } : {}), totalBytes: known ? facts.totalBytes + more.totalBytes : null, parts: [...facts.parts, ...more.parts] };
+  return { ...facts, totalBytes: known ? facts.totalBytes + more.totalBytes : null, parts: [...facts.parts, ...more.parts] };
 }
 
 /** The free space that is still needed when a part of the download is here already. */

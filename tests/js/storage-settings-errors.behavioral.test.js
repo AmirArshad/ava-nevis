@@ -326,3 +326,17 @@ test('the keyboard stays in the export window: on Cancel export while it runs, o
   await settle();
   assert.ok(document.activeElement === opener, 'a closed window gives the focus back');
 });
+
+test('after the temporary files are cleared, the cards read again what is saved of stopped downloads', async () => {
+  const asked = [];
+  for (const removedCount of [0, 2]) {
+    const view = openStorage({
+      clearTransientCaches: async () => ({ success: true, removedCount, freedBytes: 5 }),
+      getTranscriptionEngineStatus: async ({ engine }) => { asked.push(engine); return { engine, status: 'not-installed', models: [] }; },
+    });
+    asked.length = 0;
+    view.byId('storage-clear-caches-btn').click();
+    await settle();
+    assert.deepEqual(asked.sort(), removedCount ? ['parakeet', 'qwen3-asr', 'tinyasr'] : []);
+  }
+});
