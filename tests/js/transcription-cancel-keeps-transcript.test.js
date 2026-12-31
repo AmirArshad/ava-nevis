@@ -9,6 +9,7 @@ const fs = require('node:fs');
 
 const { openLibrary, startRetry, skip, TEXT } = require('./transcription-library-harness');
 const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+const { buildActivityRows, buildRecordingRow } = require('../../src/renderer/transcription-activity-helpers');
 
 /** Everything of the earlier transcription is as before. Only the state of the new attempt is added. */
 function assertKept({ row, recordingsDir }, before) {
@@ -37,6 +38,19 @@ test('a cancel of a new transcription that waits in the queue keeps the earlier 
   await running;
   await ended;
   assertKept(h, before);
+
+  // The queue is empty after a restart: then the list has only what the library holds.
+  const meeting = h.row();
+  const queueState = h.service.getTranscriptionQueueStatePayload();
+  const endedJob = queueState.jobs.find((item) => item.meetingId === 'weekly');
+  const say = ({ chip, status, phase, actions }) => ({ chip, status, phase, actions });
+  const cancelled = { chip: 'Cancelled', status: 'failed', phase: 'cancelled', actions: ['retry'] };
+  assert.deepEqual(say(buildRecordingRow(meeting, endedJob)), cancelled, 'before a restart');
+  assert.deepEqual(say(buildRecordingRow(meeting, null)), cancelled, 'after it, in Library');
+  assert.deepEqual(buildActivityRows({ meetings: [meeting] }).map(say), [cancelled], 'after it, on Record');
+  for (const transcriptionError of ['PARAKEET_PROCESS_FAILED', 'Parakeet stopped: the text was cancelled in the middle.', '', null]) {
+    assert.equal(buildRecordingRow({ ...meeting, transcriptionError }, null).chip, 'Failed', String(transcriptionError));
+  }
 });
 
 test('a cancel of a waiting new transcription that no job runs keeps the earlier one', { skip }, async (t) => {

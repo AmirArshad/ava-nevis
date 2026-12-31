@@ -33,6 +33,12 @@
     return root.transcriptionRetryHelpers || require('./transcription-retry-helpers');
   }
 
+  /** A cancelled transcription is stored as failed, and only its text says that a person ended it. */
+  function wasCancelled(meeting) {
+    const helpers = root.transcriptionErrorHelpers || require('./transcription-error-helpers');
+    return meeting.transcriptionStatus === 'failed' && helpers.describeTranscriptionError(meeting.transcriptionError).endedByPerson;
+  }
+
   function isAudioOnly(meeting) {
     const summaryHelpers = root.summaryUiHelpers
       || (typeof require === 'function' ? require('./summary-ui-helpers') : null);
@@ -451,7 +457,9 @@
     }
     // Start-up resume skips a waiting recording that only the engine chosen in Settings can transcribe.
     const isWaiting = isResumable && !waitsForUser;
-    let chip = status === 'failed' ? ACTIVITY_CHIP_LABELS.failed : ACTIVITY_CHIP_LABELS.not_transcribed;
+    const isCancelled = wasCancelled(meeting);
+    const failedChip = isCancelled ? ACTIVITY_CHIP_LABELS.cancelled : ACTIVITY_CHIP_LABELS.failed;
+    let chip = status === 'failed' ? failedChip : ACTIVITY_CHIP_LABELS.not_transcribed;
     let rowStatus = 'failed';
     const waitsForAnswer = waitsForReplacementAnswer(meeting, retryContext);
     if (isWaiting) {
@@ -465,7 +473,7 @@
       chip,
       pacingDetail: isWaiting ? '' : describeRetryUse(retry),
       status: rowStatus,
-      phase: rowStatus,
+      phase: isCancelled ? 'cancelled' : rowStatus,
       ...(waitsForAnswer ? { hasTranscript: true } : {}),
       actions: [isWaiting ? 'cancel' : 'retry'],
     });
