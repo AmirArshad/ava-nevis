@@ -916,7 +916,7 @@ function appendChatSources(wrap, msg, notice, openSources) {
   }
 }
 
-/** The line under a turn: model, scope and the copy button. */
+/** The line under a turn: model, scope, Report and the copy button. */
 function appendChatTurnMeta(wrap, msg, { notice, answerProseEl }) {
   const metaText = formatAssistantTurnMeta(msg, summaryModelName);
   const showCopyBtn = Boolean(answerProseEl && !notice);
@@ -933,6 +933,7 @@ function appendChatTurnMeta(wrap, msg, { notice, answerProseEl }) {
       meta.appendChild(metaSpan);
     }
     if (showCopyBtn) {
+      meta.appendChild(createReportLink(msg.modelId));
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
       copyBtn.className = 'chat-copy-answer-btn';

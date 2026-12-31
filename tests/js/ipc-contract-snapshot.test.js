@@ -74,6 +74,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'list-recently-deleted',
   'open-data-folder',
   'open-legal-notices',
+  'open-problem-report',
   'open-system-settings',
   'open-update-release-page',
   'recheck-system-cuda',

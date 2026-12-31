@@ -499,6 +499,47 @@
   margin: 0;
 }
 
+/* "Report", under a summary and under an answer. */
+.report-link {
+  display: inline-block;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--accent-strong);
+  font: 500 12px/1.5 var(--font-sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.report-link:hover {
+  color: var(--text-primary);
+}
+
+.report-link:focus-visible {
+  outline: 2px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.summary-report {
+  margin: var(--space-4) 0 0 -3px;
+}
+
+.modal-body p > strong {
+  color: var(--text-primary);
+}
+
+.report-address {
+  font-family: var(--font-mono);
+}
+
+.report-copied {
+  align-self: center;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
 /* A part of the recording could not be read. */
 .missing-words-note {
   flex: none;

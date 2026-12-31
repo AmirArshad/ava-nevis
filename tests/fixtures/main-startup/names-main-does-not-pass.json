@@ -124,5 +124,8 @@
   "registerDeviceIpc.warmUpDeviceCacheTtlMs",
   "registerMeetingManagerClient.fs",
   "registerMeetingManagerClient.recordingsScanTimeoutMs",
-  "registerMeetingManagerClient.unrefRecordingsScanTimeout"
+  "registerMeetingManagerClient.unrefRecordingsScanTimeout",
+  "registerProblemReportIpc.arch",
+  "registerProblemReportIpc.getSystemVersion",
+  "registerProblemReportIpc.platform"
 ]

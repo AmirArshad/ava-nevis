@@ -201,6 +201,7 @@ function getLegalNoticesPath(options = {}) {
 }
 
 module.exports = {
+  TRUSTED_SUPPORT_EMAIL_URL,
   buildFileUrl,
   isTrustedExternalUrl,
   resolveExternalUrl,

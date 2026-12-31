@@ -177,6 +177,10 @@ function renderSummaryMarkdown(markdown, options = {}) {
       warning.textContent = 'The transcript changed after this summary was made. Generate it again for the latest version.';
       summaryEl.prepend(warning);
     }
+    const report = document.createElement('div');
+    report.className = 'summary-report';
+    report.append(createReportLink(options.meeting?.ai?.summary?.modelId));
+    summaryEl.append(report);
     updateSummaryActionState();
     return;
   }

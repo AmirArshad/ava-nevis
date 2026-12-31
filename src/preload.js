@@ -178,6 +178,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   ensureCompatibleGpuRuntime: (options) => ipcRenderer.invoke('ensure-compatible-gpu-runtime', options),
   uninstallGPU: () => ipcRenderer.invoke('uninstall-gpu'),
   getSystemInfo: () => ipcRenderer.invoke('get-system-info'),
+  /** @param {{ modelId: string | null }} request The model that wrote the text. Main writes the draft. */
+  openProblemReport: ({ modelId } = {}) => ipcRenderer.invoke('open-problem-report', { modelId }),
   openLegalNotices: () => ipcRenderer.invoke('open-legal-notices'),
 
   // Local storage & data export

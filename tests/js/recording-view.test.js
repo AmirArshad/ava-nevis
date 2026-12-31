@@ -62,7 +62,7 @@ test('an open recording offers everything that can be done with it, openly or in
   const openWithSummary = (...speakers) => [...top('Add tag'), summaryFacts, ...player, ...line(...speakers)];
   same('r1', {
     transcript: { open: openWithSummary('Retranscribe', '2 speakers'), menu: withSummary },
-    summary: { open: openWithSummary(), menu: withSummary },
+    summary: { open: [...openWithSummary(), 'Report'], menu: withSummary },
   });
   const without = ['Rename', 'Add tag', ...tail, 'Delete recording'];
   same('r2', {
@@ -277,7 +277,7 @@ test('a speaker name that is half typed when the person leaves is saved for the 
 });
 
 test('a summary goes on while the person is on another page and stands there afterwards', () => {
-  assert.deepEqual(journey('makingASummary'), { running: true, summary: 'The hedge comes first.', summaryOpen: true });
+  assert.deepEqual(journey('makingASummary'), { running: true, summary: 'The hedge comes first.Report', summaryOpen: true });
 });
 
 test('where no transcript stands there is one sentence, at most one line under it, and after a failure a way to another model beside Retry, in both places alike', () => {

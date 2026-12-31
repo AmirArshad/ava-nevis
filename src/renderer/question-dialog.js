@@ -39,7 +39,7 @@ function buildQuestionDialog({ title, subject, message, body: extra, actions }) 
   for (const [className, text] of [...(subject ? [['question-subject', subject]] : []), ...lines]) {
     const paragraph = document.createElement('p');
     paragraph.className = className;
-    paragraph.textContent = text;
+    paragraph.append(text);
     body.append(paragraph);
   }
   if (extra) body.append(extra);
@@ -65,7 +65,8 @@ function buildQuestionDialog({ title, subject, message, body: extra, actions }) 
  * Asks and resolves with the id of the chosen action. Escape, a click beside the dialog and
  * closeQuestionDialog() answer with `cancelId`, which must be the answer that loses nothing.
  * `actions` is `[{ id, label, kind }]` in the order shown; `kind` is 'secondary', 'primary' or
- * 'danger'. `message` is one text or a list of paragraphs. `subject` names what the question is
+ * 'danger'. An action with `onPress` keeps the question open and gets its button. `message` is one text or a list of
+ * paragraphs, each a text or an element. `subject` names what the question is
  * about, such as a recording, and stands above the message. `body` is an element of the caller below the
  * message, such as a box to tick. The focus starts on `focusId`. `closedId` is
  * for a caller that must tell closeQuestionDialog() from an answer of the person.
@@ -107,7 +108,8 @@ function showQuestionDialog({ title, subject, message, body, actions, cancelId, 
     openQuestionDialog = entry;
 
     buttons.forEach((button) => {
-      button.addEventListener('click', () => entry.finish(button.dataset.answer));
+      const { onPress } = actions.find((action) => action.id === button.dataset.answer);
+      button.addEventListener('click', () => (onPress ? onPress(button) : entry.finish(button.dataset.answer)));
     });
     overlay.addEventListener('click', (event) => {
       if (event.target === overlay) entry.finish(cancelId);

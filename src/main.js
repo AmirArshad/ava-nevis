@@ -83,6 +83,7 @@ const { createLibraryChanges } = require('./main/meetings/library-changes');
 const { registerMeetingManagerClient } = require('./main/meeting-manager-client');
 const { registerDeviceIpc } = require('./main/device-ipc');
 const { registerFileExportIpc } = require('./main/file-export-ipc');
+const { registerProblemReportIpc } = require('./main/problem-report');
 const {
   createGpuResourceQueue,
   createAiComputeQueue,
@@ -590,6 +591,8 @@ const {
   checkAudioOutputSupport,
   getMacOSPermissionStatus,
 } = deviceIpc;
+
+registerProblemReportIpc(ipcMain, { app, shell, assertTrustedRendererSender });
 
 registerFileExportIpc(ipcMain, {
   app,
