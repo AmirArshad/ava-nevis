@@ -45,6 +45,17 @@ const measureButtons = () => {
   return measured;
 };
 
+/** A computer without a graphics card can fail to draw a hidden window once ("UnknownVizError"), as a hosted one did. */
+async function takePicture(win, tries = 3) {
+  try {
+    return await win.webContents.capturePage();
+  } catch (error) {
+    if (tries <= 1) throw error;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return takePicture(win, tries - 1);
+  }
+}
+
 /** The rows of the picture below the pinned "Show all changes" row that show the scrolled notes, which are painted red. */
 async function findNotesBelowRow(win, zoom, height) {
   win.webContents.setZoomFactor(zoom);
@@ -57,7 +68,7 @@ async function findNotesBelowRow(win, zoom, height) {
     const row = document.getElementById('update-popover-changes').getBoundingClientRect();
     return { left: notes.left + 20, right: notes.right - 20, rowTop: row.top, bottom: notes.bottom, page: innerHeight };
   })()`);
-  const picture = await win.webContents.capturePage();
+  const picture = await takePicture(win);
   const size = picture.getSize();
   const pixels = picture.toBitmap();
   const scale = size.height / place.page;
