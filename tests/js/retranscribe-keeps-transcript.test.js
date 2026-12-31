@@ -14,7 +14,8 @@ const { getAdapterSpec } = require('../../src/main/transcription-engine-catalog'
 const { openThreeEngineApp } = require('./three-engine-app');
 
 const EDITED = '# Weekly\n\n## Transcript\n\n**Speaker 1:** Hello, as I wrote it.\n';
-const CHOICE = { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', language: 'zh', device: 'cpu' };
+// A Mac has Qwen3-ASR only for its own GPU. The device has to be one that the system has, or no job starts.
+const CHOICE = { engine: 'qwen3-asr', modelId: 'qwen3-asr-0.6b', language: 'zh', device: process.platform === 'darwin' ? 'metal' : 'cpu' };
 
 /** `run` stands in for the model. It gets the path that the new transcript would be written to. */
 async function openWithEngine(t, run) {
