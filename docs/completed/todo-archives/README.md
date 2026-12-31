@@ -6,3 +6,5 @@ Historical task lists live here for traceability. Active work is tracked in root
 - [2026-05-16 Electron upgrade archive](TODO_ARCHIVE_2026-05-16_ELECTRON_UPGRADE.md)
 - [2026-05-18 local AI add-ons archive](TODO_ARCHIVE_2026-05-18_LOCAL_AI_ADDONS.md)
 - [2026-05-20 code review remediation archive](TODO_ARCHIVE_2026-05-20_CODE_REVIEW_REMEDIATION.md)
+- [v0.5.0 to v0.5.6 archive, 2026-12-31](TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md)
+- [Pre-public launch status archive](pre-public-launch.md)

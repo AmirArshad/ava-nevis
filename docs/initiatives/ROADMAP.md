@@ -167,7 +167,7 @@ historical evidence.
 
 ### v0.5.1 — Onboarding, UX polish & runtime upgrades (released `2026-12-17`)
 
-Shipped as Direct installers on `2026-12-17` ([release notes](../releases/v0.5.1.md), [qualification](../../todo.md#released-v051--onboarding-ux-polish--runtime-upgrades)). Waves 2–4 App Store submissions are decoupled to run post-release from the published `v0.5.1` tag (or `v0.5.2`).
+Shipped as Direct installers on `2026-12-17` ([release notes](../releases/v0.5.1.md), [qualification](../completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#released-v051--onboarding-ux-polish--runtime-upgrades)). Waves 2–4 App Store submissions are decoupled to run post-release from the published `v0.5.1` tag (or `v0.5.2`).
 
 - **Guided first-time onboarding wizard (FTUE).** Short, skippable first-launch setup: an NVIDIA check when something needs attention, Parakeet v3, microphone and capture preferences, then optional hardware-gated add-ons (Speakrs speaker identification and Summaries & Chat). Store-safe: explicit download consent, skippable at any step, and model weights only in Store builds.
 - **Pre-recording Parakeet warning & Record banner priority.** Warn before starting a recording if Parakeet isn't installed yet (**Set up Parakeet** or **Record audio only** so audio capture is never blocked). Show one Record setup banner at a time in strict priority: non-dismissible **Parakeet** first, then the dismissible **Speaker Identification** and **Summaries & Chat** banners.
@@ -188,13 +188,13 @@ Shipped on `2026-12-18` ([release notes](../releases/v0.5.2.md)).
 
 Shipped on `2026-12-23` ([release notes](../releases/v0.5.3.md)). It holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore moved to [`v0.6.1`](#v061--storage-location--backup-restore) and the runtime upgrades to [`v0.5.4`](#v054--runtime-upgrades--recorder-timing) on `2026-12-22`.
 
-The work ran in six phases, including a code-health phase that splits the largest source files before the remaining fixes, each closed by a full test run and an independent review. See [todo.md](../../todo.md#released-v053--summary-fixes-code-health--bug-fixes) for status.
+The work ran in six phases, including a code-health phase that splits the largest source files before the remaining fixes, each closed by a full test run and an independent review. See [the archive](../completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#released-v053--summary-fixes-code-health--bug-fixes) for status.
 
 - **CRITICAL — Fix local summary HTTP 400 failures and opaque error reporting on `llama-server`.** Parse and surface `llama-server` HTTP 400 error bodies, fail fast with a clear Repair notice when a summary runtime needs Repair, and fix long diarised meeting chunk budgeting / token estimation so timestamped chunks never overflow `n_ctx`.
 - **Local AI LLM catalogue cleanup & new Mistral Nano / Lite models.** Trim superseded/redundant models of similar sizes from the Summaries & Chat catalogue and evaluate the new Mistral models. Four models are retired and keep working where they are installed. Mistral 5 Nano and Flash Preview were left out because they are too large for the device tiers.
 
 - **Fix legacy per-model Summaries & Chat runtime adoption during Repair** (found in the `v0.5.1` Windows live-update smoke): verify extracted Windows/macOS summary runtime files so stale per-model `models/summary/<id>/runtime/` folders (e.g. `b9173` CUDA 12) are never adopted as a current shared runtime (`b13171` CUDA 13.5) and always upgrade via Repair.
-- **Small fixes from the `v0.5.1` Windows smoke**, such as a dropped first word in a speaker turn, private paths left in the ZIP export, and the stale desktop / blank pinned taskbar icon after an upgrade. The full list is in [todo.md](../../todo.md#released-v053--summary-fixes-code-health--bug-fixes).
+- **Small fixes from the `v0.5.1` Windows smoke**, such as a dropped first word in a speaker turn, private paths left in the ZIP export, and the stale desktop / blank pinned taskbar icon after an upgrade. The full list is in [the archive](../completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#released-v053--summary-fixes-code-health--bug-fixes).
 - **Bug fixes from a full code audit**, in recording, recovery, History, export, Search, Chat, transcription and set-up.
 - **Deep hardware, summary & accessibility qualification** (Linux `tmpfs`/`ENOSPC` & GPU-hidden stress checks, macOS 25-language `bfloat16` WER & forced mic-stall check, `llama-server` vs `llama-cli` A/B summary quality, and formal HiDPI/focus accessibility pass).
 
@@ -216,7 +216,7 @@ Shipped on `2026-12-25` ([release notes](../releases/v0.5.4.md), [qualification 
 
 ### v0.5.5 — Parity with the iPhone and iPad app
 
-Shipped on `2026-12-29` ([release notes](../releases/v0.5.5.md), [qualification record](../development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29)). It was planned on 2026-12-25, before private sync. Where the two apps differ, the better design wins; the desktop keeps its own look. The task list is in [`todo.md`](../../todo.md#v055--parity-with-the-iphone-and-ipad-app).
+Shipped on `2026-12-29` ([release notes](../releases/v0.5.5.md), [qualification record](../development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29)). It was planned on 2026-12-25, before private sync. Where the two apps differ, the better design wins; the desktop keeps its own look. The task list is in [the archive](../completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#v055--parity-with-the-iphone-and-ipad-app).
 
 - **Nothing is lost silently.** Recently Deleted for 30 days, a question before a new transcript replaces speaker names or edited text, a "Needs attention" block in History, and limits on imported audio.
 - **An honest recording screen.** It says when no audio is arriving, how much recording time is left and what happened after Stop.

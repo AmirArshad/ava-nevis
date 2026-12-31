@@ -4,11 +4,11 @@ This directory separates current guides, maintainer references, completed implem
 
 ## Current release
 
-- [v0.5.6 release notes](releases/v0.5.6.md) — latest release ([status](../todo.md#v056--languages-and-what-was-left-from-v055), [qualification](development/V0_5_QUALIFICATION.md#v056-checks-on-four-computers-2026-12-30))
-- [v0.5.5 release notes](releases/v0.5.5.md) ([status](../todo.md#v055--parity-with-the-iphone-and-ipad-app), [qualification](development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29))
-- [v0.5.4 release notes](releases/v0.5.4.md) ([status](../todo.md#v054--runtime-upgrades-and-recorder-timing), [qualification](development/V0_5_QUALIFICATION.md#v054-phase-5-check-of-the-signed-build-on-macos-2026-12-25))
-- [v0.5.3 release notes](releases/v0.5.3.md) ([status](../todo.md#released-v053--summary-fixes-code-health--bug-fixes), [qualification](development/V0_5_QUALIFICATION.md#v053-phase-6-qualification), [code audit](development/V0_5_3_AUDIT.md), [code map](development/V0_5_3_CODE_HEALTH.md))
-- [v0.5.2 release notes](releases/v0.5.2.md) ([status](../todo.md#released-v052--multilingual-asr-farsi-focus), [Persian accuracy record](development/qwen3-asr-accuracy.md)).
+- [v0.5.6 release notes](releases/v0.5.6.md) — latest release ([status](completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#v056--languages-and-what-was-left-from-v055), [qualification](development/V0_5_QUALIFICATION.md#v056-checks-on-four-computers-2026-12-30))
+- [v0.5.5 release notes](releases/v0.5.5.md) ([status](completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#v055--parity-with-the-iphone-and-ipad-app), [qualification](development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29))
+- [v0.5.4 release notes](releases/v0.5.4.md) ([status](completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#v054--runtime-upgrades-and-recorder-timing), [qualification](development/V0_5_QUALIFICATION.md#v054-phase-5-check-of-the-signed-build-on-macos-2026-12-25))
+- [v0.5.3 release notes](releases/v0.5.3.md) ([status](completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#released-v053--summary-fixes-code-health--bug-fixes), [qualification](development/V0_5_QUALIFICATION.md#v053-phase-6-qualification), [code audit](development/V0_5_3_AUDIT.md), [code map](development/V0_5_3_CODE_HEALTH.md))
+- [v0.5.2 release notes](releases/v0.5.2.md) ([status](completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#released-v052--multilingual-asr-farsi-focus), [Persian accuracy record](development/qwen3-asr-accuracy.md)).
 - [v0.5.1 release notes](releases/v0.5.1.md) ([runtime upgrades](development/V0_5_1_RUNTIME_UPGRADES.md))
 - [v0.5.0 release notes](releases/v0.5.0.md)
 - [v0.4.1 release notes](releases/v0.4.1.md)
