@@ -936,6 +936,9 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Not planned yet.
 - [ ] **Maybe: memory right after the start on Linux.** On the same laptop 914 MiB (RSS), against 762 MiB on `2026-12-13`; the main process alone holds 316 to 318 MiB. The app and Electron both changed in between. On the Mac `v0.5.5` uses only 10 to 20 MB more than `v0.5.4`.
 - [ ] **Compare Speakrs with a newer speaker model** on the same recordings, one to three people first. Published figures disagree about which is better.
 - [ ] **Echo removal for recordings made with speakers** ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)), put here by the owner on `2026-12-30`. Look for a gentler method first: the one that was tried (`pywebrtc-audio`) lost near words when both people talked at once (970 of 1,677 in the microphone track, 583 without it). **It ships only if the near voice does not get worse;** otherwise it stays out. It touches stored sound, so it needs its own plan and review.
+- [ ] **The finished Electron 46,** when it is out. `v0.5.6` ships `46.0.0-beta.8`.
+- [ ] **Downloads that go on** after Pause or a restart, instead of starting again.
+- [ ] **The line about missing words** after a first transcription, designed together with the phone app.
 - [ ] **`glob` 15.0.14 or newer** (Dependabot 9 and 10, low and medium, published on the day of the release). Only build tools use it, the app does not. Dependabot could not update it, because `@electron/asar` asks for version 14 and our override holds it at 14.0.9.
 - [ ] **Small faults seen in the checks of `v0.5.6`,** none loses data:
   - A recording whose Retranscribe was cancelled says "Cancelled" in the list, and "Failed" after a restart.
@@ -945,6 +948,8 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Not planned yet.
   - Update panel at 150 % text: text shows below "Show all changes".
   - The words of buttons outside windows stand a little low.
   - Microsoft Store: the licence text calls Qwen3-ASR "optional", which that version does not have, and Speaker Identification says "not supported on this platform" on a computer without NVIDIA.
+  - "Update your models" still downloads a model whose language was removed meanwhile.
+  - A cancel in the last seconds of a Qwen3-ASR setup says "Cancelled", although the model is installed.
   - Four tests of `retranscribe-keeps-transcript.test.js` ask for Qwen3-ASR on the processor, which macOS does not have. They fail on a Mac; the hosted macOS job does not run them.
 
 ### v0.6.1 — Storage location and Import/Restore
