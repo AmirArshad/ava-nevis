@@ -25,6 +25,7 @@ from meetings import leftovers as meeting_leftovers
 from meetings import normalization as meeting_norm
 from meetings import paths as meeting_paths
 from meetings import recently_deleted as meeting_recently_deleted
+from meetings import replaced_transcripts as meeting_replaced
 from meetings import scan_import as meeting_scan
 from meetings import scan_sync as meeting_scan_sync
 from meetings import store as meeting_store
@@ -1146,7 +1147,9 @@ class MeetingManager:
             self._remove_obsolete_captions(previous_captions, meeting.get('captionsPath'), canonical_captions_target)
 
         if previous_transcript and not meeting_leftovers.is_referenced(still_used, Path(previous_transcript)):
-            self._remove_obsolete_transcript(previous_transcript, meeting['transcriptPath'])
+            held = self._remove_obsolete_transcript(previous_transcript, meeting['transcriptPath'])
+            if held:
+                meeting_replaced.remember(self, meeting_id, held, replaced['fileHash'])
         return meeting_norm.public_transcription_provenance(meeting)
 
     def _remove_obsolete_captions(
@@ -1177,9 +1180,10 @@ class MeetingManager:
             except OSError as exc:
                 print(f"Warning: Could not remove obsolete captions: {exc}", file=sys.stderr)
 
-    def _remove_obsolete_transcript(self, previous_path: Optional[str], committed_path: str) -> None:
+    def _remove_obsolete_transcript(self, previous_path: Optional[str], committed_path: str) -> Optional[Path]:
+        """The file when it is still there because something holds it, else None."""
         if not previous_path or _is_same_path(previous_path, committed_path):
-            return
+            return None
         try:
             obsolete = self._resolve_accessible_recordings_file(
                 Path(previous_path),
@@ -1188,13 +1192,15 @@ class MeetingManager:
                 label='previous transcript',
             )
         except Exception:
-            return
+            return None
         if obsolete is None:
-            return
+            return None
         try:
             obsolete.unlink()
         except OSError as exc:
             print(f"Warning: Could not remove obsolete transcript: {exc}", file=sys.stderr)
+            return obsolete
+        return None
 
     def update_meeting_ai(
         self,

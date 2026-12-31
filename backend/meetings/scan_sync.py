@@ -16,6 +16,7 @@ from transcription import captions as transcript_captions
 
 from . import normalization as meeting_norm
 from . import recently_deleted
+from . import replaced_transcripts
 from . import scan_import as meeting_scan
 from . import store as meeting_store
 from .paths import path_to_store
@@ -32,6 +33,7 @@ def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
         manager._settle_interrupted_deletes_unlocked()
         manager._reconcile_import_transactions_unlocked()
         snapshot_meetings = manager._list_meetings_locked()
+        replaced_transcripts.remove_left(manager, snapshot_meetings)
         snapshot_audio_names = {
             Path(m['audioPath']).name
             for m in snapshot_meetings

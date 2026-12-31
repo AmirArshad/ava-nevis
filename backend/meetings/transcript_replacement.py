@@ -24,7 +24,7 @@ _HASH = re.compile(r'sha256:[a-f0-9]{64}')
 _READ_RETRY_DELAYS = (0.05, 0.1, 0.2, 0.4)
 
 
-def _hash_bytes(data: bytes) -> str:
+def hash_bytes(data: bytes) -> str:
     return f'sha256:{hashlib.sha256(data).hexdigest()}'
 
 
@@ -125,10 +125,10 @@ def describe(manager, meeting: Dict, read: Optional[Tuple[Optional[bytes], str]]
     edited = may_be_edited = False
     if data is not None:
         lf_data = data.replace(b'\r\n', b'\n').replace(b'\r', b'\n')
-        text_hash = _hash_bytes(lf_data)
+        text_hash = hash_bytes(lf_data)
         known = _stored_hashes(manager, meeting)
         if missing_transcript_kind(lf_data.decode('utf-8', errors='replace')) is None:
-            edited = bool(known) and not known & {_hash_bytes(data), text_hash}
+            edited = bool(known) and not known & {hash_bytes(data), text_hash}
             may_be_edited = not known and bool(lf_data.strip())
     shown = [str(meeting.get('transcriptPath') or ''), text_hash, names, edited, may_be_edited]
     return {
@@ -137,7 +137,7 @@ def describe(manager, meeting: Dict, read: Optional[Tuple[Optional[bytes], str]]
         'textMayBeEdited': may_be_edited,
         'textReadable': state != 'unreadable',
         'textMissing': state == 'missing',
-        'stamp': _hash_bytes(json.dumps(shown, sort_keys=True).encode('utf-8')),
+        'stamp': hash_bytes(json.dumps(shown, sort_keys=True).encode('utf-8')),
     }
 
 
@@ -148,9 +148,11 @@ def require_accepted(manager, meeting: Dict, stamp: Optional[str]) -> Dict:
     state passes, also when the new one seems to lose nothing.
 
     A transcript that cannot be read is never treated as having nothing to lose. One that is missing has
-    nothing left to lose: only main, before a Retry, asks about it. Returns the state that was accepted.
+    nothing left to lose: only main, before a Retry, asks about it. Returns the state that was accepted, with
+    ``fileHash``, the hash of the bytes that this answer is about.
     """
-    current = describe(manager, meeting)
+    read = read_transcript(manager, meeting)
+    current = describe(manager, meeting, read)
     if stamp:
         accepted = current['stamp'] == stamp
     else:
@@ -158,4 +160,4 @@ def require_accepted(manager, meeting: Dict, stamp: Optional[str]) -> Dict:
             current['speakerNameCount'] or current['textEdited'] or current['textMayBeEdited'])
     if not accepted:
         raise meeting_norm.TranscriptionMetadataError('TRANSCRIPT_CHANGED_DURING_ATTEMPT')
-    return current
+    return {**current, 'fileHash': None if read[0] is None else hash_bytes(read[0])}
