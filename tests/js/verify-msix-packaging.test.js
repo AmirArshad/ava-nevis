@@ -117,10 +117,10 @@ function buildAppxManifestXml({
   name = 'ExampleOrg.AvaNevis',
   publisher = 'CN=11111111-2222-3333-4444-555555555555',
   publisherDisplayName = 'AvaNevis',
-  version = '0.5.0.0',
+  version = '1.5.0.0',
   arch = 'x64',
   capabilities = ['runFullTrust', 'microphone'],
-  targetDeviceFamily = '<TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />',
+  targetDeviceFamily = '<TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />',
   application = '<Application Id="AvaNevis" Executable="app\\AvaNevis.exe" EntryPoint="Windows.FullTrustApplication" />',
   extraXml = '',
 } = {}) {
@@ -278,16 +278,17 @@ test('verifyMsixArchive validates clean MSIX and rejects tampered Speakrs, leake
     const report = verifyMsixArchive(cleanMsix);
     assert.equal(report.ok, true);
     assert.equal(report.identityName, 'ExampleOrg.AvaNevis');
-    assert.equal(report.version, '0.5.0.0');
+    assert.equal(report.version, '1.5.0.0');
     assert.equal(report.isTestIdentity, false);
     assert.equal(report.visualAssetsVerified, 45);
 
-    // CLI --msix check on clean fixture
-    const cliOk = spawnSync(process.execPath, [VERIFY_SCRIPT, '--msix', cleanMsix], {
+    // The command compares with the version and the runtimes of this checkout, which the fixture has not.
+    const cliRefused = spawnSync(process.execPath, [VERIFY_SCRIPT, '--msix', cleanMsix], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
     });
-    assert.equal(cliOk.status, 0, cliOk.stderr);
+    assert.equal(cliRefused.status, 1);
+    assert.match(cliRefused.stderr, /MSIX_MANIFEST_VERSION_INVALID/);
 
     // 1. Test identity rejected by default and accepted only with --allow-test-identity
     const testEntries = new Map(cleanEntries);
@@ -303,15 +304,17 @@ test('verifyMsixArchive validates clean MSIX and rejects tampered Speakrs, leake
     assert.equal(allowedReport.ok, true);
     assert.equal(allowedReport.isTestIdentity, true);
 
-    const cliTestAllowed = spawnSync(
-      process.execPath,
-      [VERIFY_SCRIPT, '--msix', testMsix, '--allow-test-identity'],
-      { cwd: REPO_ROOT, encoding: 'utf8' },
+    const verifyBuilt = (options) => runMsixVerify({ argv: ['--msix', testMsix, '--allow-test-identity'], runtimePins: null, ...options });
+    assert.equal(verifyBuilt({ appVersion: '0.5.0' }).msix.isTestIdentity, true);
+    assert.throws(() => verifyBuilt({ appVersion: '0.5.1' }), { code: 'MSIX_MANIFEST_VERSION_INVALID' }, 'a package of another version');
+    assert.throws(
+      () => verifyBuilt({ appVersion: '0.5.0', runtimePins: undefined }),
+      { code: 'MSIX_RUNTIME_PIN_MISMATCH' },
+      'runtimes that are not the pinned ones',
     );
-    assert.equal(cliTestAllowed.status, 0, cliTestAllowed.stderr);
 
-    // 2. Bad 3-part version and non-.0 4-part version fail closed
-    for (const badVersion of ['0.5.0', '0.5.0.1']) {
+    // 2. Three parts, a last part other than 0 and a first part of 0 fail closed
+    for (const badVersion of ['1.5.0', '1.5.0.1', '0.5.0.0']) {
       const badVerEntries = new Map(cleanEntries);
       badVerEntries.set('AppxManifest.xml', Buffer.from(buildAppxManifestXml({ version: badVersion }), 'utf8'));
       const badVerMsix = path.join(rootDir, `bad-ver-${badVersion}.msix`);

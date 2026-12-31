@@ -21,6 +21,7 @@
     "legal:release-assets": "node scripts/stage-release-legal-assets.js",
     "build": "node scripts/check-win-signing-config.js --preflight && npm run prepare-build && node scripts/check-win-signing-config.js --run -- --win --publish never",
     "build:dir": "node scripts/check-win-signing-config.js --preflight && npm run prepare-build && node scripts/check-win-signing-config.js --run -- --win --dir",
+    "stage:store-runtimes": "node scripts/stage-store-runtimes.js",
     "build:msix": "node scripts/build-msix.js",
     "verify:msix": "node scripts/verify-msix-packaging.js",
     "build:mac": "node scripts/check-mac-signing-identity.js --preflight && npm run prepare-build && node scripts/check-mac-signing-identity.js --run -- --mac --publish never",

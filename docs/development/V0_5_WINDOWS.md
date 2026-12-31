@@ -9,9 +9,8 @@ affect shortcuts and registration outside the Electron profile. Keep raw capture
 paths, certificate details, transcripts and logs private. Record SHA, package
 version, OS, driver, Toolkit, cuDNN, artifact hashes, timings, results and skips.
 
-This runbook is for `release/0.5.0`, which ships Python 3.13 and llama.cpp
-b13023. On `release/0.5.1` use Python 3.14 and the llama.cpp archive and SHA-256
-in `src/ai-addon/catalog/summary-runtime-artifacts.js` instead; the wheel loop reads the current lock.
+Written for `release/0.5.0` and used since with the current Python and engines.
+Where a step names an old version, the pins in the repository hold.
 
 ## 1. Prepare once on the RTX 4070
 
@@ -90,29 +89,13 @@ start WASAPI, stop, run CPU int8 on the clip and quit fully before NSIS.
 
 ## 3. Build Store from the same prepared resources
 
-Download b13023 CUDA 13.5 and the 11 non-NVIDIA cp313 x64 wheels into
-scratch storage. Verify each archive before extraction. For existing verified
-trees, set the two directory variables and start at the MSIX build command.
+The script fetches llama.cpp and the Parakeet wheels without NVIDIA's from the
+current pins and checks every file.
 
 ```powershell
-$zip = "$q/llama.zip"
-Invoke-WebRequest 'https://github.com/ggml-org/llama.cpp/releases/download/b13023/llama-b13023-bin-win-cuda-13.5-x64.zip' -OutFile $zip
-if ((Get-FileHash $zip).Hash -ne 'ecf64a108432d582b4a448455a3e26db29e05a31391337c9b7c094dfa00f48cf') { throw 'Wrong b13023 archive' }
-Expand-Archive $zip "$q/full"
-$env:AVANEVIS_MSIX_LLAMA_CPP_DIR = "$q/llama"
-New-Item -ItemType Directory "$q/llama" | Out-Null
-$keep = 'llama-cli.exe','llama-server.exe','llama-cli-impl.dll','llama-server-impl.dll',
-  'llama-common.dll','llama.dll','mtmd.dll','libomp.dll','ggml*.dll','LICENSE-LLVM-OpenMP'
-Get-ChildItem "$q/full/*" -File -Include $keep | Copy-Item -Destination "$q/llama"
-if (@(Get-ChildItem "$q/llama").Count -ne 27) { throw 'Check llama staging' }
-$lock = Get-Content build/parakeet/windows-cuda.lock.json -Raw | ConvertFrom-Json
-$env:AVANEVIS_MSIX_PARAKEET_DIR = "$q/parakeet"
-foreach ($w in $lock.wheels | Where-Object packageName -NotLike 'nvidia-*') {
-  $file = Join-Path $q $w.fileName
-  Invoke-WebRequest $w.url -OutFile $file
-  if ((Get-FileHash $file).Hash -ne $w.sha256) { throw $w.fileName }
-  py -3.13 -m zipfile -e $file $env:AVANEVIS_MSIX_PARAKEET_DIR
-}
+npm run stage:store-runtimes -- --output "$q/runtimes"
+$env:AVANEVIS_MSIX_LLAMA_CPP_DIR = "$q/runtimes/llama-cpp"
+$env:AVANEVIS_MSIX_PARAKEET_DIR = "$q/runtimes/parakeet"
 npm run build:msix -- --test-identity --skip-prepare-build --llama-cpp-dir $env:AVANEVIS_MSIX_LLAMA_CPP_DIR --parakeet-dir $env:AVANEVIS_MSIX_PARAKEET_DIR *> "$q/store.log"
 Select-String "$q/store.log" -Pattern 'parakeetTrim' -Context 0,10
 npm run verify:msix -- --unpacked dist/msix/win-unpacked

@@ -19,15 +19,13 @@ Complete the current Partner Center questionnaire from the actual application an
 
 ## 4. Packages
 
-- Upload the exact verified **x64 MSIX** intended for release. The current build script targets x64 and sets minimum Windows version **10.0.19041.0** (Windows 10 build 19041); Windows 11 is also a target. Check the generated manifest, architecture and actual compatibility on Windows.
+- Upload the exact verified **x64 MSIX** intended for release. The lowest version is Windows 11 (**10.0.22000.0**); Windows 10 has the Direct installer. Check the generated manifest, architecture and actual compatibility on Windows.
 - Match the package identity, publisher and display name to Partner Center; use the mapping in [microsoft-identity.md](microsoft-identity.md). Confirm the four-part package version ends in `.0`, visual assets, capabilities, signing, package size and upload validation for the actual file.
 - Record an artifact digest with the MS-8 evidence so the package audited is the package uploaded. Resolve any audit or upload failures before submission.
 
-### Target version & qualification status (updated 2026-12-16)
+### Target version
 
-**Target submission version: `v0.5.1` or later.** The submission is decoupled from the `v0.5.1` Direct release and follows from its published tag, or from `v0.5.2` (`v0.5.0` ships as the Direct release; Microsoft Store MSIX submission is retargeted to `v0.5.1` so Store users receive the guided FTUE onboarding wizard, Chat empty state, global download indicator, and Record banner priority). Re-confirm the Electron pin and reviewer walkthrough against the exact `v0.5.6` MSIX before upload.
-
-Earlier `v0.5.0` pre-cut evidence (2026-12-13): Gate A2 approved `v0.5.0` on Electron `46.0.0-beta.3`. The [pre-cut artifact hashes and audit](../development/V0_5_QUALIFICATION.md#windows-qualification-follow-up-2026-12-13) cover test identity `0.4.1.0` only. The signed x64 archive passed structural verification (5,359 entries, 45 visual assets). Windows rejected the test certificate chain and WACK required elevation. No certification report exists. Keep MS-5, MS-6 and MS-8 open pending `v0.5.1` package build, system cuDNN 9, trusted AppX launch and uninstall, clean CPU-only testing and elevated WACK. Supply all three Partner Center identity variables locally and verify the final `v0.5.1` submission archive without either test switch.
+**First submission: `v0.5.7`, as package `1.5.7.0`, by about `2027-03-31`,** when the reserved name ends. Earlier test packages are in the [qualification record](../development/V0_5_QUALIFICATION.md); they passed the structural checks, and no Windows App Certification Kit report exists yet. Build the final package with all three Partner Center identity variables, without a test switch, and with runtimes from `npm run stage:store-runtimes`.
 
 The [2026-12-14 Sandbox retest](../development/V0_5_QUALIFICATION.md#store-cpu-sandbox-retest-2026-12-14) verified trusted test-package installation, CPU transcription, playback, search after reindexing, populated ZIP64 export and clean removal. Repeat on the final identity and retain the outstanding network, GPU and WACK checks.
 
@@ -41,7 +39,7 @@ Record or import audio and video, and transcribe it locally. Optional NVIDIA GPU
 
 **Long description**
 
-Record microphone or desktop audio, or import a file, and transcribe it on your Windows 10 or 11 x64 PC. AvaNevis imports WAV, MP3, Opus and M4A audio, and the first audio track of MP4, MOV, M4V, MKV, WebM and AVI videos. Choose the languages you record in, and AvaNevis picks the model for each one. Parakeet v3 and TinyASR transcribe on the CPU, in 69 languages together. Parakeet v3 also detects the language by itself, across 25 European languages. Optional GPU features require a compatible NVIDIA GPU and driver. Speakrs uses the driver directly. Summaries & Chat requires a matching CUDA 13 Toolkit. Parakeet GPU also requires cuDNN 9 for CUDA 13. Check per-feature readiness in Settings.
+Record microphone or desktop audio, or import a file, and transcribe it on your Windows 11 x64 PC. AvaNevis imports WAV, MP3, Opus and M4A audio, and the first audio track of MP4, MOV, M4V, MKV, WebM and AVI videos. Choose the languages you record in, and AvaNevis picks the model for each one. Parakeet v3 and TinyASR transcribe on the CPU, in 69 languages together. Parakeet v3 also detects the language by itself, across 25 European languages. Optional GPU features require a compatible NVIDIA GPU and driver. Speakrs uses the driver directly. Summaries & Chat requires a matching CUDA 13 Toolkit. Parakeet GPU also requires cuDNN 9 for CUDA 13. Check per-feature readiness in Settings.
 
 Transcription requires an initial model download and enough available storage and memory.
 
@@ -63,7 +61,7 @@ Startup downloads no model files until the user agrees. First-launch setup (`v0.
 
 **Candidate reviewer walkthrough (confirm each screen on the exact package):**
 
-1. On a clean Windows 10/11 x64 machine or VM with no NVIDIA GPU, install and launch the submitted MSIX. Have internet access, adequate storage, and a short, clear speech audio file available.
+1. On a clean Windows 11 x64 machine or VM with no NVIDIA GPU, install and launch the submitted MSIX. Have internet access, adequate storage, and a short, clear speech audio file available.
 2. Confirm first-launch setup opens without a model download. Choose English, check the sizes shown on the next step, start the download and wait for it to finish. Continue through the remaining steps without setting up add-ons, then select **Finish**. In a separate fresh profile, select **Set up later** and confirm no download starts, then open **Settings → Transcription**, select **Download** for a language and dismiss the question. Record the prompts, size and timing.
 3. Open **Import audio or video…** in the navigation rail, or **Import** in Library, and select the sample file. Leave the language at **Auto-detect**. Leave the optional recording tag unset.
 4. Select **Import and transcribe**. Wait for processing, then select **Open recording** and open **Transcript**. Confirm recognizable sample speech appears and the imported audio plays. Confirm the original file is unchanged. To remove the sample, delete it in Library, then choose **Delete now** in **Recently Deleted**.

@@ -33,6 +33,8 @@ const {
 const {
   verifyBundledParakeetRuntimeDir,
 } = require('../src/main/parakeet-runtime');
+const { toMsixFourPartVersion, writeStoreManifestVersion } = require('../build/store-version');
+const { STORE_RUNTIME_PINS, assertStoreRuntimePinsInDir } = require('../build/store-runtime-pins');
 const { assertNoRetiredWhisperArtifacts } = require('../build/check-packaged-transcription');
 const {
   isValidCapabilityName,
@@ -48,7 +50,7 @@ const MSIX_DEFAULT_DISPLAY_NAME = 'AvaNevis';
 const MSIX_DEFAULT_BACKGROUND_COLOR = '#101214';
 const MSIX_DEFAULT_LANGUAGES = Object.freeze(['en-US']);
 const MSIX_DEFAULT_CAPABILITIES = Object.freeze(['runFullTrust', 'microphone']);
-const MSIX_DEFAULT_MIN_VERSION = '10.0.19041.0';
+const MSIX_DEFAULT_MIN_VERSION = '10.0.22000.0'; // Windows 11
 const MSIX_DEFAULT_MAX_VERSION_TESTED = '10.0.26100.0';
 const MSIX_DEFAULT_ARTIFACT_NAME = '${productName}-Store-${version}-${arch}.msix';
 const MSIX_DEFAULT_OUTPUT_DIR = path.join('dist', 'msix');
@@ -220,44 +222,6 @@ function firstNonEmptyEnv(env, keys) {
     }
   }
   return null;
-}
-
-/**
- * Convert a package.json SemVer string (`X.Y.Z`, with optional `-prerelease`
- * and/or `+build` suffixes) into a strict Microsoft Store four-part MSIX
- * version (`X.Y.Z.0`), where each numeric part is in `0..65535`.
- *
- * @param {string} version
- * @returns {string}
- */
-function toMsixFourPartVersion(version) {
-  if (typeof version !== 'string' || !version.trim()) {
-    throw createError('MSIX_INVALID_VERSION', 'Package version must be a non-empty SemVer string.');
-  }
-  const trimmed = version.trim();
-  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/.exec(trimmed);
-  if (!match) {
-    throw createError(
-      'MSIX_INVALID_VERSION',
-      `Invalid SemVer version for MSIX conversion: "${trimmed}". Expected X.Y.Z (with optional SemVer prerelease/build metadata).`,
-    );
-  }
-  const parts = [Number(match[1]), Number(match[2]), Number(match[3])];
-  for (const part of parts) {
-    if (!Number.isInteger(part) || part < 0 || part > 65535) {
-      throw createError(
-        'MSIX_INVALID_VERSION',
-        `MSIX version segment out of valid uint16 range (0..65535) in "${trimmed}".`,
-      );
-    }
-  }
-  if (parts[0] === 0 && parts[1] === 0 && parts[2] === 0) {
-    throw createError(
-      'MSIX_INVALID_VERSION',
-      `MSIX version "${trimmed}" cannot resolve to 0.0.0.0.`,
-    );
-  }
-  return `${parts[0]}.${parts[1]}.${parts[2]}.0`;
 }
 
 function hasControlCharsOrPlaceholders(value) {
@@ -1010,6 +974,7 @@ function buildMsixElectronBuilderConfig({
     publish: null,
     compression: 'normal',
     afterPack: afterPackHook,
+    appxManifestCreated: (manifestPath) => writeStoreManifestVersion(manifestPath, msixVersion),
     directories: {
       ...baseDirectories,
       buildResources: 'build',
@@ -1307,6 +1272,7 @@ async function runMsixBuild({
   fsModule = fs,
   electronBuilder = null,
   runPrepareResources = null,
+  runtimePins = STORE_RUNTIME_PINS,
 } = {}) {
   const args = parseCliArgs(argv);
   if (args.help) {
@@ -1384,6 +1350,7 @@ async function runMsixBuild({
         parakeetSourceDir: path.resolve(parakeetSourceDir),
         fsModule,
       });
+      if (runtimePins) assertStoreRuntimePinsInDir(stagedRuntimes.runtimesRoot, runtimePins, { fsModule });
     }
 
     const msixConfig = buildMsixElectronBuilderConfig({

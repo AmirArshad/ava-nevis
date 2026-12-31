@@ -19,7 +19,7 @@
 
 ## Packaging Rules
 
-- **Version format:** Must be a four-part numeric version ending in `.0` (for example, `0.5.1.0` for AvaNevis `0.5.1`).
+- **Version format:** Four numbers; the first cannot be 0 and the last must be 0. The build counts one higher in the first place, for the Store only: AvaNevis `0.5.7` is `1.5.7.0` and `1.0.0` will be `2.0.0.0`.
 - **Application ID:** Keep stable once first published (e.g., `AvaNevis`).
 - **Privacy policy URL:** Enter `https://avanevis.com/privacy.html` under Partner Center’s privacy policy and support information. Verify it in the submission preview.
 - **Signing:** Microsoft Store re-signs submitted MSIX packages during certification. Local test-install builds may use a disposable local self-signed test certificate (never committed to Git).

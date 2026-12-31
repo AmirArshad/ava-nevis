@@ -9,7 +9,7 @@ This matrix documents feature parity, Store-policy compliance, update ownership,
 | Channel | Target & Format | `distributionMode` | `storeChannel` | Implementation Status |
 |---|---|---|---|---|
 | **Windows Direct** | Windows 10/11 x64 (NSIS) | `direct` | `null` | Released in `v0.5.0`. H-9 passed on an RTX 4070 host (2026-12-13) and in a CPU-only Windows Sandbox (2026-12-14). Windows 10 and Authenticode signing pending |
-| **Windows Microsoft Store** | Windows 10/11 x64 (MSIX) | `store` | `microsoft-store` | Test-identity MSIX passed CPU checks on an RTX 4070 host (2026-12-13) and in a CPU-only Windows Sandbox (2026-12-14). Final submission package, Parakeet GPU with cuDNN 9, Partner Center, WACK and MS-8 pending |
+| **Windows Microsoft Store** | Windows 11 x64 (MSIX) | `store` | `microsoft-store` | Test-identity MSIX passed CPU checks on an RTX 4070 host (2026-12-13) and in a CPU-only Windows Sandbox (2026-12-14). Final submission package, Parakeet GPU with cuDNN 9, Partner Center, WACK and MS-8 pending |
 | **macOS Direct** | Apple Silicon macOS 15+ (DMG / ZIP) | `direct` | `null` | Released in `v0.5.0`, signed and notarized. See the macOS H-9 evidence; a macOS 15 host check is pending |
 | **macOS Mac App Store** | Apple Silicon macOS 15+ (`MAS` `.pkg`) | `store` | `mac-app-store` | `process.mas` store-mode gating implemented; **No-Nerf Go/No-Go App Sandbox prototype (`MAC-3`) open** (not yet built) |
 | **Linux Direct** | Linux x86_64 (AppImage / pacman / experimental deb) | `direct` | `null` | Released in `v0.5.0`. H-9 passed on CachyOS with an RTX 4070 and on CPU-only Omarchy (2026-12-13). AUR and Ubuntu desktop checks pending |

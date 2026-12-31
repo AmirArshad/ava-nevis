@@ -16,7 +16,7 @@
    * Fail-closed Store rule for the quiet GitHub Sponsors link:
    * - Show in `direct` builds (when not flagged as a Store build and without a non-direct channel).
    * - Show in `flathub` builds (Flathub supports `<url type="donation">`).
-   * - Hide in `microsoft-store` (Policy 10.8.7), `mac-app-store` (Guideline 3.1.1 / 3.2.2),
+   * - Hide in `microsoft-store`, `mac-app-store` (Guideline 3.1.1 / 3.2.2),
    *   unknown store channels, or missing/unknown `distributionMode`.
    *
    * @param {object|null|undefined} distributionMode

@@ -209,7 +209,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Type:** Flatpak packaging implementation (`packaging/flathub/`)
 - **Research / Pre-flight:**
   1. Select current supported Freedesktop SDK + `org.electronjs.Electron2.BaseApp` runtime.
-  2. Audit complete runtime dependency inventory (Node/Electron, Python 3.14 + wheels, Rust `speakrs-cli`, trimmed `llama.cpp` / Parakeet runtimes, FFmpeg via `org.freedesktop.Platform.ffmpeg-full`). Use the Speakrs model-pack attribution and current runtime inventory.
+  2. Audit complete runtime dependency inventory (Node/Electron, Python 3.14 + wheels, Rust `speakrs-cli`, trimmed `llama.cpp` / Parakeet runtimes, FFmpeg via `org.freedesktop.Platform.codecs-extra`). Use the Speakrs model-pack attribution and current runtime inventory.
 - **Implementation:**
   1. Generate pinned offline build sources (`flatpak-node-generator`, `flatpak-pip-generator`, `flatpak-cargo-generator`) with SHA-256 hashes for every source.
   2. Author `com.avanevis.AvaNevis.yml` with minimal, commented `finish-args` (Wayland/X11/IPC, PulseAudio/PipeWire capture, `org.freedesktop.secrets`, XDG portals for recordings instead of broad `--filesystem=home`, `--share=network` for explicit model-weight downloads only, `--device=dri` + NVIDIA GL/CUDA testing).
@@ -292,6 +292,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
 - **Research / Pre-flight:**
   1. Audit `build/entitlements.mac.plist` and `build/entitlements.mac.inherit.plist`: MAS requires `com.apple.security.app-sandbox = true` and generally rejects `com.apple.security.cs.disable-library-validation`, `allow-unsigned-executable-memory`, and `allow-dyld-environment-variables`.
   2. Audit every bundled Mach-O binary and Python C-extension (`audiocapture-helper`, `speakrs-cli`, `ffmpeg`, bundled `llama-server`/`llama-cli` Metal [`~42.7 MB`], `mlx`, `scipy`, `numpy`, `soxr`, `numba`/`llvmlite`) for Mac App Distribution signing and sandbox inheritance (`com.apple.security.inherit`).
+  3. Settle before any submission: FFmpeg without its GPL parts, Python's own App Store patch (`itms-services` in `urllib`), and `com.apple.security.network.server` for the local `llama-server`.
 - **Implementation:**
   1. Add isolated `build/entitlements.mas.plist` and `build/entitlements.mas.inherit.plist` plus an experimental MAS prototype target (zero impact on direct DMG).
   2. Bundle `llama.cpp` Metal inside the MAS prototype (`distributionMode = 'store'`, updater disabled, zero runtime executable downloads; model weights only).

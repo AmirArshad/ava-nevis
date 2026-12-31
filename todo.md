@@ -10,7 +10,7 @@ Next: [`v0.5.7`](#v057--speed-memory-and-the-larger-updates) with the first stor
 
 ## v0.5.7 — Speed, memory and the larger updates
 
-Moved here from `v0.5.6` by the owner on `2026-12-30`. Not planned yet.
+Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` on `release/0.5.7`: first the measurements, the small faults and the Store package.
 
 - [ ] **The first stores,** decided by the owner on `2026-12-31`: the AUR, the Microsoft Store and a Homebrew tap for the Mac. The points are under [Stores and packages](#stores-and-packages). **Submit to the Microsoft Store by about `2027-03-31`,** or the reserved name is lost.
 

@@ -169,14 +169,14 @@ test('package.json preserves direct NSIS packaging untouched and wires isolated 
   assert.equal(packageJson.build.artifactName, '${productName}-Setup-${version}.${ext}');
 });
 
-test('toMsixFourPartVersion converts SemVer strictly to X.Y.Z.0 and fails closed on malformed versions', () => {
-  assert.equal(toMsixFourPartVersion('0.4.1'), '0.4.1.0');
-  assert.equal(toMsixFourPartVersion('0.5.0'), '0.5.0.0');
-  assert.equal(toMsixFourPartVersion('1.2.3-rc.1'), '1.2.3.0');
-  assert.equal(toMsixFourPartVersion('2.10.4+build.99'), '2.10.4.0');
-  assert.equal(toMsixFourPartVersion('65535.65535.65535'), '65535.65535.65535.0');
+test('the Store number counts one higher in the first place and refuses what the Store would refuse', () => {
+  assert.equal(toMsixFourPartVersion('0.5.7'), '1.5.7.0');
+  assert.equal(toMsixFourPartVersion('1.0.0'), '2.0.0.0');
+  assert.equal(toMsixFourPartVersion('1.2.3-rc.1'), '2.2.3.0');
+  assert.equal(toMsixFourPartVersion('2.10.4+build.99'), '3.10.4.0');
+  assert.equal(toMsixFourPartVersion('65534.65535.65535'), '65535.65535.65535.0');
 
-  for (const invalid of ['', ' ', '0.5', '0.5.0.0', '0.5.0.1', '01.2.3', '0.0.0', '65536.0.0', '-1.0.0', 'abc', null, undefined]) {
+  for (const invalid of ['', ' ', '0.5', '0.5.0.0', '0.5.0.1', '01.2.3', '0.0.0', '65535.0.0', '-1.0.0', 'abc', null, undefined]) {
     assert.throws(() => toMsixFourPartVersion(invalid), { code: 'MSIX_INVALID_VERSION' }, `expected invalid version: ${String(invalid)}`);
   }
 });
@@ -273,6 +273,7 @@ test('buildMsixElectronBuilderConfig emits schema-valid app-builder-lib MSIX con
   });
 
   assert.equal(result.msixVersion, toMsixFourPartVersion(packageJson.version));
+  assert.equal(result.builderConfig.appx.minVersion, '10.0.22000.0', 'Windows 11');
   assert.equal(result.privacyPolicyUrl, MSIX_PRIVACY_POLICY_URL);
   assert.deepEqual(result.builderConfig.win.target, [{ target: 'appx', arch: ['x64'] }]);
   assert.equal(result.builderConfig.publish, null);
@@ -311,7 +312,7 @@ test('buildMsixElectronBuilderConfig emits schema-valid app-builder-lib MSIX con
       stagingRoot: baseTmp,
       baseConfigPath,
     });
-    const configForPackager = structuredClone(fullResult.builderConfig);
+    const configForPackager = { ...fullResult.builderConfig };
     const configPath = configForPackager.extends;
     delete configForPackager.extends;
     merged = await getConfig(REPO_ROOT, configPath, configForPackager);
@@ -742,10 +743,19 @@ test('CLI --dry-run, --stage-only, and non-win32 live build guard behave cleanly
       ],
       env: {},
       platform: 'linux',
+      runtimePins: null,
     });
     assert.equal(result.ok, true);
     assert.equal(result.mode, 'stage-only');
     assert.equal(fs.existsSync(path.join(outStage, DISTRIBUTION_MODE_MARKER_FILENAME)), true);
+    await assert.rejects(
+      () => runMsixBuild({
+        argv: ['--dry-run', '--test-identity', '--llama-cpp-dir', llamaSrc, '--parakeet-dir', parakeetSrc],
+        env: {},
+      }),
+      { code: 'MSIX_RUNTIME_PIN_MISMATCH' },
+      'runtimes of another version are refused',
+    );
     assert.equal(fs.existsSync(path.join(outStage, 'runtimes', 'llama-cpp', 'llama-cli.exe')), true);
     assert.equal(fs.existsSync(path.join(outStage, 'runtimes', 'parakeet', 'onnx_asr', '__init__.py')), true);
     await assert.rejects(

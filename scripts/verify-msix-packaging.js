@@ -12,6 +12,7 @@ const {
   DEFAULT_APPX_ASSETS_DIR,
   FORBIDDEN_NVIDIA_DIR_SEGMENTS,
   MSIX_ALLOWED_FIRST_PARTY_PATHS,
+  MSIX_DEFAULT_MIN_VERSION,
   MSIX_REQUIRED_ASSETS,
   MSIX_TEST_IDENTITY,
   OTHER_ARCHIVE,
@@ -23,7 +24,6 @@ const {
   inspectPngBuffer,
   matchesForbiddenNvidiaName,
   sha256Buffer,
-  toMsixFourPartVersion,
   verifyAllowedFirstPartyFiles,
   verifyMsixVisualAssets,
   verifyStagedLlamaCppRuntimeDir,
@@ -53,6 +53,12 @@ const {
   matchWindowsPythonPrunablePath,
 } = require('../build/windows-python-trim');
 const { STORE_PARAKEET_LAUNCHER_FILES, matchStoreParakeetPrunablePath } = require('../build/store-parakeet-trim');
+const {
+  STORE_RUNTIME_PINS,
+  assertStoreRuntimePinsInArchive,
+  assertStoreRuntimePinsInDir,
+} = require('../build/store-runtime-pins');
+const { toMsixFourPartVersion } = require('../build/store-version');
 const { findMissingStoreLicenceTexts } = require('../build/store-licence-texts');
 const {
   describePackagedAppCodeProblems,
@@ -305,7 +311,7 @@ function hasPlaceholderOrControlChars(value) {
   return /[\x00-\x1f\x7f<>]/.test(value);
 }
 
-function verifyAppxManifestXml(xmlText, { allowTestIdentity = false } = {}) {
+function verifyAppxManifestXml(xmlText, { allowTestIdentity = false, appVersion = null } = {}) {
   const parsed = parseAppxManifestIdentity(xmlText);
 
   if (parsed.processorArchitecture !== 'x64') {
@@ -315,14 +321,18 @@ function verifyAppxManifestXml(xmlText, { allowTestIdentity = false } = {}) {
     );
   }
 
-  const versionMatch = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\.0$/.exec(parsed.version);
-  if (!versionMatch) {
+  if (!/^[1-9]\d*\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.0$/.test(parsed.version) || !isValidFourPartVersion(parsed.version)) {
     throw createError(
       'MSIX_MANIFEST_VERSION_INVALID',
-      `AppxManifest.xml Identity Version must be a 4-part version ending in ".0", got "${parsed.version || '(missing)'}".`,
+      `AppxManifest.xml Identity Version must have 4 parts, not start with 0 and end in ".0", got "${parsed.version || '(missing)'}".`,
     );
   }
-  toMsixFourPartVersion(`${versionMatch[1]}.${versionMatch[2]}.${versionMatch[3]}`);
+  if (appVersion && parsed.version !== toMsixFourPartVersion(appVersion)) {
+    throw createError(
+      'MSIX_MANIFEST_VERSION_INVALID',
+      `AppxManifest.xml Identity Version is ${parsed.version}, but app version ${appVersion} is ${toMsixFourPartVersion(appVersion)} in the Store.`,
+    );
+  }
 
   if (
     !parsed.name
@@ -376,6 +386,12 @@ function verifyAppxManifestXml(xmlText, { allowTestIdentity = false } = {}) {
     throw createError(
       'MSIX_MANIFEST_INVALID',
       `AppxManifest.xml TargetDeviceFamily has invalid MinVersion ("${desktopTarget.minVersion}") or MaxVersionTested ("${desktopTarget.maxVersionTested}").`,
+    );
+  }
+  if (desktopTarget.minVersion !== MSIX_DEFAULT_MIN_VERSION) {
+    throw createError(
+      'MSIX_MANIFEST_INVALID',
+      `AppxManifest.xml must ask for Windows 11 (MinVersion ${MSIX_DEFAULT_MIN_VERSION}), got ${desktopTarget.minVersion}.`,
     );
   }
 
@@ -1065,7 +1081,13 @@ function verifyMsixAppCode(entriesByPath, repoRoot) {
   }
 }
 
-function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs, repoRoot = REPO_ROOT } = {}) {
+function verifyMsixArchive(msixPath, {
+  allowTestIdentity = false,
+  appVersion = null,
+  runtimePins = null,
+  fsModule = fs,
+  repoRoot = REPO_ROOT,
+} = {}) {
   if (typeof msixPath !== 'string' || !msixPath.trim()) {
     throw createError('MSIX_VERIFY_CLI_INVALID', 'MSIX file path is required.');
   }
@@ -1107,7 +1129,7 @@ function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs,
   if (!manifestEntry) {
     throw createError('MSIX_MANIFEST_INVALID', 'MSIX archive is missing AppxManifest.xml.');
   }
-  const manifest = verifyAppxManifestXml(manifestEntry.getData().toString('utf8'), { allowTestIdentity });
+  const manifest = verifyAppxManifestXml(manifestEntry.getData().toString('utf8'), { allowTestIdentity, appVersion });
 
   const markerEntry = entriesByPath.get(`app/resources/${DISTRIBUTION_MODE_MARKER_FILENAME}`);
   if (!markerEntry) {
@@ -1124,6 +1146,7 @@ function verifyMsixArchive(msixPath, { allowTestIdentity = false, fsModule = fs,
   const pythonFiles = verifyMsixPythonTrimFromZip(entriesByPath);
   const visualAssetsCount = verifyMsixVisualAssetsFromZip(entriesByPath);
   const runtimes = verifyMsixBundledRuntimesFromZip(entriesByPath);
+  if (runtimePins) assertStoreRuntimePinsInArchive(entriesByPath, runtimePins);
   const sizes = new Map([...entriesByPath].map(([file, entry]) => [file.toLowerCase(), entry.header.size]));
   const sizeOf = (file) => sizes.get(file.toLowerCase()) || 0;
   verifyStoreLicenceTexts((file) => sizeOf(`app/resources/${file}`));
@@ -1218,6 +1241,8 @@ function runMsixVerify({
   argv = process.argv.slice(2),
   fsModule = fs,
   repoRoot = REPO_ROOT,
+  runtimePins = STORE_RUNTIME_PINS,
+  appVersion = require('../package.json').version,
 } = {}) {
   const args = parseVerifyCliArgs(argv);
   if (args.help) {
@@ -1238,10 +1263,15 @@ function runMsixVerify({
   }
   if (args.unpackedDir) {
     report.unpacked = verifyUnpackedStoreDir(args.unpackedDir, { fsModule, repoRoot });
+    if (runtimePins) {
+      assertStoreRuntimePinsInDir(path.join(path.resolve(args.unpackedDir), 'resources', 'runtimes'), runtimePins, { fsModule });
+    }
   }
   if (args.msixFile) {
     report.msix = verifyMsixArchive(args.msixFile, {
       allowTestIdentity: args.allowTestIdentity,
+      appVersion,
+      runtimePins,
       fsModule,
       repoRoot,
     });
