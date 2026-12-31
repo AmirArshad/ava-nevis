@@ -134,6 +134,19 @@
   overflow-wrap: anywhere;
 }
 
+.download-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.download-amount {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .language-status-line.is-warning {
   color: var(--amber);
 }

@@ -306,7 +306,7 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
     status: { status: 'not-installed', downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB },
   });
   assert.match(notInstalled.setupClarityText, /free disk space/i);
-  assert.match(notInstalled.setupClarityText, /Cancelling keeps saved recordings/);
+  assert.match(notInstalled.setupClarityText, /Saved recordings and any working Parakeet v3 setup are kept/);
 
   const consentDirect = getParakeetDownloadConsentMessage({
     status: { downloadBytes: 480 * MB, requiredFreeBytes: 960 * MB, downloadFacts: factsOf(671000000) },

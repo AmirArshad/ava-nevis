@@ -353,7 +353,7 @@ test('the vocabulary of Qwen3-ASR is typed in the details of its model and saved
   assert.equal(view.line('zh').querySelectorAll('textarea')[0], input, 'the field is not drawn again while typing');
 });
 
-test('a progress event of a TinyASR download moves the card by itself, and Cancel reaches main', async () => {
+test('a progress event of a TinyASR download moves the card by itself, and Pause reaches main', async () => {
   const cancelled = [];
   const view = await open({
     tiny: [],
@@ -361,8 +361,8 @@ test('a progress event of a TinyASR download moves the card by itself, and Cance
   });
   await view.press('fa', 'download');
   await view.answer('yes');
-  view.page.handleParakeetSetupProgress({ engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', label: 'TinyASR Persian', phase: 'downloading-model', percent: 43, cancellable: true });
-  assert.match(view.line('fa').textContent, /Downloading TinyASR · 43%/);
+  view.page.handleParakeetSetupProgress({ engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', label: 'TinyASR Persian', phase: 'downloading-model', percent: 43, downloadedBytes: 43, totalBytes: 100, cancellable: true });
+  assert.match(view.line('fa').textContent, /Downloading…43 of 100 B/);
   await view.press('fa', 'cancel');
   assert.deepEqual(cancelled, ['tinyasr']);
 });
@@ -427,4 +427,77 @@ test('Repair of a model that works says what it fetches when the files of the la
   const complete = await open();
   await complete.press('fa', 'repair');
   assert.deepEqual(complete.calls, [['setup', 'tinyasr-fa']]);
+});
+
+// ---- A download that was stopped ----
+
+const savedStatus = (ids, savedBytes = 14400000) => {
+  const status = tinyStatus([]);
+  for (const model of status.models) if (ids.includes(model.id)) model.downloadFacts = { ...modelFacts, savedBytes };
+  return status;
+};
+const openPaused = (options = {}) => {
+  const main = { status: savedStatus(['tinyasr-fa', 'tinyasr-he']) };
+  return open({
+    languages: ['en', 'fa', 'he'], settings: { startedDownloads: ['tinyasr:tinyasr-fa'] }, ...options,
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => ({ parakeet: PARAKEET_READY, 'qwen3-asr': qwenStatus(), tinyasr: main.status })[engine], ...options.electronAPI,
+    },
+  }).then((view) => ({ ...view, main }));
+};
+
+test('after a restart a stopped download says what is saved and goes on without another question', async () => {
+  const view = await openPaused();
+  assert.deepEqual(view.calls, [], 'nothing starts by itself');
+  assert.ok(view.actions('fa').includes('Resume'));
+  assert.match(view.line('fa').textContent, /Paused[\s\S]*Your progress was saved\. Resume where you left off\.14\.4 of 38 MB/);
+  assert.equal(view.line('fa').querySelector('.progress-bar').style.width, '38%');
+  assert.ok(view.actions('he').includes('Download'), 'a model that only shares a file with it was never started');
+  assert.doesNotMatch(view.line('he').textContent, /Paused|14\.4/);
+  await view.press('fa', 'download');
+  assert.equal(view.dialog(), undefined);
+  assert.deepEqual(view.calls, [['setup', 'tinyasr-fa']]);
+});
+
+test('Pause keeps the amount on the card, and what is finished is forgotten', async () => {
+  let end;
+  const view = await openPaused({
+    settings: {}, electronAPI: { setupTranscriptionEngine: () => new Promise((resolve) => { end = resolve; }), cancelTranscriptionEngineSetup: async () => ({ ok: true }) },
+  });
+  const event = { engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', phase: 'downloading-model', downloadedBytes: 14400000, totalBytes: 38000000, cancellable: true };
+  await view.press('fa', 'download');
+  await view.answer('yes');
+  view.page.handleParakeetSetupProgress({ ...event, continuedFromBytes: 9000000 });
+  assert.match(view.line('fa').textContent, /Continuing from 9 MB…14\.4 of 38 MB/);
+  view.page.handleParakeetSetupProgress({ ...event, startedAgain: 'changed' });
+  assert.match(view.line('fa').textContent, /The file changed, so the download started again\./);
+  assert.deepEqual(plain(view.page.loadSettings().startedDownloads), ['tinyasr:tinyasr-fa'], 'kept for the next start');
+  await view.press('fa', 'cancel');
+  view.page.handleParakeetSetupProgress({ ...event, phase: 'cancelled' });
+  end({ ok: false, code: 'AI_ADDON_SETUP_CANCELLED', message: 'Stopped.' });
+  await view.settled();
+  assert.match(view.line('fa').textContent, /Paused\. Resume where you left off\./);
+  view.page.handleParakeetSetupProgress({ ...event, phase: 'completed' });
+  assert.deepEqual(plain(view.page.loadSettings().startedDownloads), []);
+});
+
+test('Remove throws a saved part away after a question, and so does the removal of its language', async () => {
+  const view = await openPaused();
+  await view.click('remove', 'tinyasr-fa');
+  assert.match(await view.answer('remove'), /Remove the saved part of TinyASR Persian\?[\s\S]*The next download starts from the beginning\./);
+  assert.deepEqual([view.calls, plain(view.page.loadSettings().startedDownloads)], [[['remove', 'tinyasr-fa']], []]);
+
+  const other = await openPaused();
+  await other.press('fa', 'remove-language');
+  await other.answer('remove');
+  assert.deepEqual([other.calls, other.chosen()], [[['remove', 'tinyasr-fa']], ['en', 'he']]);
+});
+
+test('a pause in the downloads list says where the download goes on', async () => {
+  const view = await openPaused({ electronAPI: { setupTranscriptionEngine: () => new Promise(() => {}), cancelTranscriptionEngineSetup: async () => ({ ok: true }) } });
+  const event = { engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', phase: 'downloading-model', downloadedBytes: 1, totalBytes: 2, cancellable: true };
+  view.page.handleParakeetSetupProgress(event);
+  await view.page.cancelDownloadFromIndicator('tinyasr:tinyasr-fa');
+  view.page.handleParakeetSetupProgress({ ...event, phase: 'cancelled' });
+  assert.match(view.byId('app-toast').textContent, /Download paused\. Resume it in Settings\./);
 });

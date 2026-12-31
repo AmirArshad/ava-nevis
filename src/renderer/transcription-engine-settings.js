@@ -98,6 +98,7 @@ function updateQwenDownloadsIndicator(event) {
     ? describeQwen3AsrModel(event?.modelId || qwenEngineOperationModelId)
     : { shortLabel: '0.6B' };
   const phase = String(event?.phase || '').toLowerCase();
+  noteDownloadStep('qwen3-asr', ENGINE_QWEN3_ASR, { ...event, modelId: event?.modelId || qwenEngineOperationModelId });
   if (phase === 'completed' || phase === 'cancelled') {
     if (typeof removeGlobalDownloadEntry === 'function') {
       removeGlobalDownloadEntry('qwen3-asr');
@@ -121,6 +122,8 @@ function updateQwenDownloadsIndicator(event) {
     totalBytes: event?.totalBytes,
     speedBytesPerSec: event?.speedBytesPerSec,
     etaSeconds: event?.etaSeconds,
+    continuedFromBytes: event?.continuedFromBytes,
+    startedAgain: event?.startedAgain,
     code: event?.code,
     message: event?.message || (isError ? '' : `Downloading Qwen3-ASR ${modelMeta.shortLabel}…`),
     settingsTarget: 'transcription',
@@ -171,6 +174,8 @@ function handleQwen3AsrSetupProgress(event) {
     totalBytes: event.totalBytes,
     speedBytesPerSec: event.speedBytesPerSec,
     etaSeconds: event.etaSeconds,
+    continuedFromBytes: event.continuedFromBytes,
+    startedAgain: event.startedAgain,
     message: event.message,
   };
   if (qwenSetupCancelRequested) void sendQwen3AsrSetupCancellation();
@@ -438,6 +443,7 @@ function handleParakeetSetupProgress(event) {
     return;
   }
   if (event.engine === 'tinyasr') {
+    noteDownloadStep(`tinyasr:${event.modelId}`, ENGINE_TINYASR, event);
     setDownloadsIndicatorState(window.downloadsIndicatorHelpers.applyTinyAsrProgress(downloadsIndicatorState, event));
     if (typeof renderLanguagePage === 'function') renderLanguagePage();
     if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
@@ -471,6 +477,8 @@ function handleParakeetSetupProgress(event) {
     totalBytes: event.totalBytes,
     speedBytesPerSec: event.speedBytesPerSec,
     etaSeconds: event.etaSeconds,
+    continuedFromBytes: event.continuedFromBytes,
+    startedAgain: event.startedAgain,
   };
   if (parakeetSetupCancelRequested) void sendParakeetSetupCancellation();
   renderTranscriptionEngineSettings();

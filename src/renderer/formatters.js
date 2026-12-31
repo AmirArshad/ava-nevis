@@ -229,8 +229,33 @@
     return `${seconds}s left`;
   }
 
+  const PAUSED_TEXT = 'Paused. Resume where you left off.';
+  /** The same after a restart of the app, or when something else stopped the download. */
+  const SAVED_TEXT = 'Your progress was saved. Resume where you left off.';
+
+  /** "268 of 669 MB", with both units when they differ. '' without a total. */
+  function formatSavedAmount(savedBytes, totalBytes) {
+    if (!(totalBytes > 0) || !(savedBytes >= 0)) return '';
+    const [saved, savedUnit] = formatBytes(Math.min(savedBytes, totalBytes)).split(' ');
+    const [total, unit] = formatBytes(totalBytes).split(' ');
+    return `${saved}${savedUnit === unit ? '' : ` ${savedUnit}`} of ${total} ${unit}`;
+  }
+
+  /** What a running download says when it goes on, or had to start again. Otherwise ''. */
+  function describeContinuing({ continuedFromBytes = 0, startedAgain = '' } = {}) {
+    if (startedAgain === 'changed') return 'The file changed, so the download started again.';
+    if (startedAgain) return 'The saved part could not be used, so the download started again.';
+    return continuedFromBytes > 0 ? `Continuing from ${formatBytes(continuedFromBytes)}…` : '';
+  }
+
+  /** Too little space for a download of which a part is saved. */
+  function describeSavedShortage(neededBytes, availableBytes) {
+    const missing = neededBytes > availableBytes && availableBytes >= 0 ? formatBytesRoundedUp(neededBytes - availableBytes) : 'space';
+    return `Not enough space. Free up ${missing} on this computer, then resume.`;
+  }
+
   function formatAiAddonProgressText(progress) {
-    const message = progress && progress.message ? progress.message : 'Working…';
+    const message = describeContinuing(progress || {}) || (progress && progress.message ? progress.message : 'Working…');
     const percent = Number.isFinite(progress && progress.percent)
       ? Math.max(0, Math.min(100, progress.percent))
       : null;
@@ -267,6 +292,11 @@
   }
 
   return {
+    PAUSED_TEXT,
+    SAVED_TEXT,
+    describeContinuing,
+    describeSavedShortage,
+    formatSavedAmount,
     formatAiAddonProgressText,
     formatBytes,
     formatBytesRoundedUp,

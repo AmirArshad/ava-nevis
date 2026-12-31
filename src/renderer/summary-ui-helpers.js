@@ -305,7 +305,7 @@
   }
 
   function getSummarySetupClarityText() {
-    return 'You can cancel or retry a download without affecting saved recordings or installed models.';
+    return 'You can pause a download and resume it later. Saved recordings and installed models are not affected.';
   }
 
   const SUMMARY_RUNTIME_REPAIR_REQUIRED_MESSAGE = 'This model needs repair before it can run. Repair it in Settings > AI Add-ons.';

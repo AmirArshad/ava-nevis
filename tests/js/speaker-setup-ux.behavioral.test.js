@@ -171,6 +171,7 @@ function createSpeakerSetupContext({
   getAiAddonStatusImpl = null,
   initialCachedDistributionMode = undefined,
   initialDiarization = null,
+  startedDownload = false,
   meetings = [],
   currentMeetingId = null,
 } = {}) {
@@ -276,6 +277,7 @@ function createSpeakerSetupContext({
       summary: { active: false, cancelling: false, terminal: false, error: false, percent: 0, message: '' },
     },
     aiAddonStatusSnapshot: currentStatus,
+    isDownloadStarted: () => startedDownload,
     aiAddonStatusRefreshPromise: null,
     summaryDeviceCheckGeneration: 0,
     aiAddonSettingsListenersBound: false,
@@ -323,6 +325,7 @@ function createSpeakerSetupContext({
     createErrorDetails: (text) => (text ? Object.assign(makeFakeElement('div'), { textContent: text }) : null),
     setErrorDetailsAfter: (el, details) => { el.shownDetails = details; },
     window: {
+      formatters: require('../../src/renderer/formatters'),
       errorMessageHelpers: require('../../src/renderer/error-message-helpers'),
       aiAddonErrorHelpers: require('../../src/renderer/ai-addon-error-helpers'),
       electronAPI: {
@@ -1265,4 +1268,15 @@ test('one failed setup logs one error entry in each log whether sent by progress
   onProgress({ feature: 'diarization', phase: 'error', status: 'error', message: progressOnlyMessage });
   assert.deepEqual(activityLog, [{ msg: progressOnlyMessage, level: 'error' }]);
   assert.deepEqual(addonLog, [`ERROR: ${progressOnlyMessage}`]);
+});
+
+test('a speaker download that was stopped offers Resume with the amount, and asks nothing again', async () => {
+  const downloadFacts = { totalBytes: 31000000, savedBytes: 12000000, upperBound: false, parts: [] };
+  for (const [startedDownload, label, questions] of [[true, 'Resume', 0], [false, 'Set up Speaker Identification', 1]]) {
+    const ctx = createSpeakerSetupContext({ startedDownload, initialDiarization: { status: 'notConfigured', cliPresent: true, storage: { downloadFacts } } });
+    assert.equal(ctx.elements.get('setup-diarization-btn').textContent, label);
+    if (startedDownload) assert.equal(ctx.elements.get('diarization-status-text').textContent, 'Your progress was saved. Resume where you left off. 12 of 31 MB');
+    await ctx.elements.get('setup-diarization-btn').click();
+    assert.deepEqual([ctx.confirmCalls.length, ctx.setupCalls.length], [questions, 1], label);
+  }
 });

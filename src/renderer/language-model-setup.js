@@ -6,6 +6,8 @@ let tinyAsrEngineStatus = null;
 const tinyAsrOperations = new Map();
 /** What failed last for a model, until it is set up or removed again: model id -> `{ operation, failure }`. */
 const modelSetupFailures = new Map();
+/** Models whose set-up was stopped in this window: their saved part reads "Paused" and not as saved from before. */
+const pausedModelSetups = new Set();
 /** Models of TinyASR that are being removed now. */
 const tinyAsrRemovals = new Set();
 
@@ -123,6 +125,8 @@ const modelSetupRunner = createModelSetupRunner({
   setUp: setUpLanguageModel,
   cancel: cancelLanguageModelSetup,
   onChange({ engine, modelId, operation }, { state, ...failure }) {
+    if (state === 'cancelled') pausedModelSetups.add(modelId);
+    else pausedModelSetups.delete(modelId);
     if (state === 'failed') modelSetupFailures.set(modelId, { operation, failure });
     else if (state !== 'cancelled') modelSetupFailures.delete(modelId);
     if (engine === ENGINE_TINYASR) {
@@ -175,6 +179,7 @@ async function removeLanguageModel(modelId) {
   else result = await removeTinyAsrModel(modelId);
   if (result === 'blocked') return { ok: false, message: SETUP_BLOCKED_MESSAGE, details: '' };
   if (result.ok) {
+    forgetStartedDownload(getStartedDownloadKey(engine, modelId));
     modelSetupFailures.delete(modelId);
     // The note that an update left about an old model. Kept, it would offer a later download of the same model for removal.
     const left = window.modelUpdateHelpers.readRemovals(loadSettings());
@@ -215,7 +220,9 @@ function readModelSetupFailure(engine, modelId, status) {
 function getModelRow(modelId) {
   const engine = window.languageModelHelpers.getModelEngine(modelId);
   const status = { [ENGINE_PARAKEET]: parakeetEngineStatus, [ENGINE_QWEN3_ASR]: qwenEngineStatus }[engine] ?? (engine === ENGINE_TINYASR ? tinyAsrEngineStatus : null);
-  const describe = (setup) => window.languageModelRowHelpers.describeModelRow({ modelId, status, setup });
+  const describe = (setup) => window.languageModelRowHelpers.describeModelRow({
+    modelId, status, setup, isStarted: isDownloadStarted(getStartedDownloadKey(engine, modelId)), wasPaused: pausedModelSetups.has(modelId),
+  });
   const waiting = modelSetupRunner.list().find((item) => item.modelId === modelId);
   if (waiting?.state === 'waiting') return describe({ state: 'waiting', operation: waiting.operation });
   const running = readRunningModelSetup(engine, modelId) || (waiting ? { state: 'running', operation: waiting.operation } : null);
@@ -242,7 +249,7 @@ function getModelConsentMessage(model, operation) {
     ...view.sources,
     ...(model.requiredFreeBytes ? [`Free disk space needed: ${window.formatters.formatBytesRoundedUp(model.requiredFreeBytes)}`] : []),
     'Audio stays on this device.',
-    'You can cancel at any time in Downloads. Saved recordings are kept.',
+    'You can pause at any time and resume later. Saved recordings are kept.',
   ].join('\n');
 }
 

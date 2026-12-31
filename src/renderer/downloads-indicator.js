@@ -39,7 +39,51 @@ function setDownloadsIndicatorState(nextState) {
   }
 }
 
+/**
+ * The downloads that a person started and that did not finish, also before a restart: see getStartedDownloadKey. Some
+ * files belong to several models, so what main has saved does not say whose download was stopped.
+ */
+let startedDownloads = null;
+
+function readStartedDownloads() {
+  if (!startedDownloads) {
+    const stored = loadSettings().startedDownloads;
+    startedDownloads = new Set(Array.isArray(stored) ? stored : []);
+  }
+  return startedDownloads;
+}
+
+const isDownloadStarted = (key) => readStartedDownloads().has(key);
+
+function forgetStartedDownload(key) {
+  if (readStartedDownloads().delete(key)) saveSettings({ startedDownloads: [...startedDownloads] });
+}
+
+/** Each version of Parakeet v3 has files of its own. `engine` is one of the add-ons too. */
+function getStartedDownloadKey(engine, modelId) {
+  if (engine === ENGINE_PARAKEET) return `${ENGINE_PARAKEET}:${parakeetEngineStatus?.adapterId || ''}`;
+  return engine === 'diarization' ? engine : `${engine}:${modelId}`;
+}
+
+/** The entry whose "Pause" in the list was pressed last. */
+let downloadPausedInList = '';
+
+/** Each step of a set-up that main reports. A paused one leaves the list, so a message says where it goes on. */
+function noteDownloadStep(id, engine, event) {
+  const phase = String(event?.phase || '').toLowerCase();
+  const key = getStartedDownloadKey(engine, event?.modelId);
+  if (phase.startsWith('downloading') && !isDownloadStarted(key)) {
+    startedDownloads.add(key);
+    saveSettings({ startedDownloads: [...startedDownloads] });
+  } else if (['completed', 'ready'].includes(phase)) forgetStartedDownload(key);
+  // The first set-up shows by itself what is paused.
+  if (id !== downloadPausedInList || !['cancelled', 'canceled', 'completed', 'ready', 'error'].includes(phase)) return;
+  downloadPausedInList = '';
+  if (phase.startsWith('cancel') && !isWindowOpen()) showAppToast('Download paused. Resume it in Settings.', 'info');
+}
+
 function handleDownloadsIndicatorAiAddonProgress(progress) {
+  noteDownloadStep(progress?.feature, progress?.feature, progress);
   if (typeof applyDownloadsIndicatorAiAddonProgress !== 'function') return;
   setDownloadsIndicatorState(applyDownloadsIndicatorAiAddonProgress(downloadsIndicatorState, progress, {
     resolveModelLabel: resolveDownloadsIndicatorModelLabel,
@@ -47,6 +91,7 @@ function handleDownloadsIndicatorAiAddonProgress(progress) {
 }
 
 function handleDownloadsIndicatorParakeetProgress(event) {
+  noteDownloadStep('parakeet', ENGINE_PARAKEET, event);
   if (typeof applyDownloadsIndicatorParakeetProgress !== 'function') return;
   setDownloadsIndicatorState(applyDownloadsIndicatorParakeetProgress(downloadsIndicatorState, event));
 }
@@ -146,6 +191,7 @@ async function cancelDownloadFromIndicator(id) {
     return;
   }
 
+  if (window.downloadsIndicatorHelpers.canPauseDownload(entry)) downloadPausedInList = id;
   if (typeof markDownloadCancelling === 'function') {
     setDownloadsIndicatorState(markDownloadCancelling(downloadsIndicatorState, id));
   }
@@ -306,7 +352,7 @@ function updateDownloadsItemNode(row, item) {
     if (item.isError) {
       statusEl.textContent = 'Failed';
     } else if (item.isCancelling) {
-      statusEl.textContent = 'Cancelling…';
+      statusEl.textContent = item.canPause ? 'Stopping…' : 'Cancelling…';
     } else {
       statusEl.textContent = item.percentLabel || '';
     }
@@ -342,12 +388,12 @@ function updateDownloadsItemNode(row, item) {
       primaryBtn.hidden = false;
     } else if (item.isCancelling) {
       primaryBtn.dataset.downloadAction = 'cancel';
-      primaryBtn.textContent = 'Cancelling…';
+      primaryBtn.textContent = item.canPause ? 'Stopping…' : 'Cancelling…';
       primaryBtn.disabled = true;
       primaryBtn.hidden = false;
     } else if (item.canCancel) {
       primaryBtn.dataset.downloadAction = 'cancel';
-      primaryBtn.textContent = 'Cancel';
+      primaryBtn.textContent = item.canPause ? 'Pause' : 'Cancel';
       primaryBtn.disabled = false;
       primaryBtn.hidden = false;
     } else {

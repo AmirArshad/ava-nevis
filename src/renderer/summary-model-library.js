@@ -110,7 +110,7 @@ function summaryDownloadConfirmation(model, library) {
     shortfall ? `Free another ${window.formatters.formatBytesRoundedUp(shortfall)} before setup.` : '',
     '',
     'Summaries & Chat run on this device. Your recordings stay on this device.',
-    'You can cancel or retry at any time; existing recordings and any Ready models stay untouched.',
+    'You can pause at any time and resume later. Existing recordings and any Ready models stay untouched.',
   ].filter((line, index, arr) => line !== '' || index === 1 || (index < arr.length - 1 && arr[index + 1] !== '')).join('\n');
 }
 
@@ -183,12 +183,17 @@ function isSummaryRuntimeOnlyRepair(model, isStoreBuild = isStoreSummaryModel(mo
   return getRemainingSummaryModelDownloadBytes(model, isStoreBuild) === 0;
 }
 
+/** What is saved of the download of this model that somebody stopped. The software that models share says nothing about one. */
+function getSavedSummaryBytes(model) {
+  return isDownloadStarted(getStartedDownloadKey('summary', model.modelId)) ? model.downloadFacts?.savedBytes || 0 : 0;
+}
+
 function formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed }) {
   if (activeModel) {
-    if (progress.cancelling) return { text: 'Cancelling…', tone: 'working' };
+    if (progress.cancelling) return { text: 'Stopping…', tone: 'working' };
     if (progress.terminal && progress.error) return { text: 'Setup failed', tone: 'error' };
     if (progress.terminal && /ready/i.test(progress.message || '')) return { text: 'Ready', tone: 'ready' };
-    if (progress.terminal) return { text: 'Cancelled', tone: '' };
+    if (progress.terminal) return { text: progress.message === window.formatters.PAUSED_TEXT ? 'Paused' : 'Cancelled', tone: '' };
     if (/validat|check/i.test(progress.message || '')) return { text: 'Checking setup…', tone: 'working' };
     if (/extract/i.test(progress.message || '')) return { text: 'Installing…', tone: 'working' };
     if (/download/i.test(progress.message || '')) return { text: 'Downloading…', tone: 'working' };
@@ -207,6 +212,7 @@ function formatSummaryModelStateBadge(model, { activeModel, progress, removalInc
     return { text: 'Installed', tone: 'installed' };
   }
   if (model.status === 'error') return { text: 'Download failed', tone: 'error' };
+  if (getSavedSummaryBytes(model) > 0) return { text: 'Paused', tone: '' };
   const fitStatus = model.fit?.status;
   const fitTone = {
     fits: '',
@@ -226,7 +232,7 @@ function createSummaryCardCancelButton() {
   const cancel = document.createElement('button');
   cancel.type = 'button';
   cancel.className = 'btn btn-small btn-secondary summary-library-cancel-btn';
-  cancel.textContent = 'Cancel setup';
+  cancel.textContent = 'Pause';
   cancel.addEventListener('click', async () => {
     await cancelAiAddonSetup('summary', () => window.electronAPI.cancelSummaryModelSetup());
   });
@@ -235,7 +241,7 @@ function createSummaryCardCancelButton() {
 
 function formatSummaryCardProgressText(progress) {
   if (progress?.cancelling) {
-    return 'Cancelling and removing partial files…';
+    return 'Stopping…';
   }
   const base = progress?.message || 'Preparing setup…';
   if (!progress?.terminal && Number.isFinite(progress?.percent) && !/\b\d+%/.test(base)) {
@@ -301,7 +307,7 @@ function updateSummaryModelLibraryProgressInPlace(library) {
     const activeModel = Boolean(progress.active && progress.modelId === model.modelId);
     const stateBadgeInfo = typeof formatSummaryModelStateBadge === 'function'
       ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
-      : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
+      : { text: activeModel ? (progress.cancelling ? 'Stopping…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
     const stateBadge = card.querySelector('.summary-library-state-badge');
     if (stateBadge) paintSummaryStateBadge(stateBadge, stateBadgeInfo);
     const actions = card.querySelector('.ai-addon-actions');
@@ -342,7 +348,7 @@ function updateSummaryModelLibraryProgressInPlace(library) {
         }
         cancelBtn.hidden = false;
         cancelBtn.disabled = Boolean(progress.cancelling);
-        cancelBtn.textContent = progress.cancelling ? 'Cancelling…' : 'Cancel setup';
+        cancelBtn.textContent = progress.cancelling ? 'Stopping…' : 'Pause';
       } else if (cancelBtn) {
         if (typeof cancelBtn.remove === 'function') cancelBtn.remove();
         else cancelBtn.hidden = true;
@@ -888,7 +894,7 @@ function createSummaryModelActions(model, {
   if (activeModel && !progress.terminal) {
     const cancelBtn = createSummaryCardCancelButton();
     cancelBtn.disabled = Boolean(progress.cancelling);
-    cancelBtn.textContent = progress.cancelling ? 'Cancelling…' : 'Cancel setup';
+    cancelBtn.textContent = progress.cancelling ? 'Stopping…' : 'Pause';
     actions.appendChild(cancelBtn);
   }
   // A failed setup stays visible (`active` with `error`), but nothing runs any more.
@@ -928,8 +934,10 @@ function createSummaryModelActions(model, {
   const resolveLibraryModelName = (id) => (
     library?.models?.find((item) => item.modelId === id)?.modelName || id || 'A local model'
   );
+  const savedBytes = getSavedSummaryBytes(model);
   const confirmSetup = async () => {
-    if (!window.confirm(summaryDownloadConfirmation(model, library))) return false;
+    // A download that was paused was agreed to before.
+    if (!savedBytes && !window.confirm(summaryDownloadConfirmation(model, library))) return false;
     const runtimeOnlyRepair = isSummaryRuntimeOnlyRepair(model, isStoreBuild)
       || isRetiredSummaryRuntimeRepairOffered(model, isStoreBuild);
     let unloadLoadedModel = false;
@@ -1037,7 +1045,8 @@ function createSummaryModelActions(model, {
   const repairBlocked = repairFitBlocked || storageBlocked;
   // A retired model is never downloaded again: without its files it can only be removed.
   if (!installed && !isRestricted && !model.retired) {
-    addAction(model.status === 'error' ? 'Retry download' : 'Download', confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
+    const retryLabel = model.status === 'error' ? 'Retry download' : 'Download';
+    addAction(savedBytes ? 'Resume' : retryLabel, confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
   } else if (installed || model.retired) {
     if (!removalIncomplete && installed) {
       if (model.modelId !== library.defaultModelId) {
@@ -1188,7 +1197,7 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
   const activeModel = Boolean(progress.active && progress.modelId === model.modelId);
   const stateBadgeInfo = typeof formatSummaryModelStateBadge === 'function'
     ? formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed })
-    : { text: activeModel ? (progress.cancelling ? 'Cancelling…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
+    : { text: activeModel ? (progress.cancelling ? 'Stopping…' : (progress.message || 'Preparing setup…')) : removalIncomplete ? 'Removal incomplete' : model.status === 'ready' ? 'Ready' : model.status === 'error' ? 'Needs attention' : 'Available', tone: '' };
 
   const mainWrap = isAvailableRow ? document.createElement('div') : card;
   if (isAvailableRow) mainWrap.className = 'summary-library-row-main';

@@ -408,7 +408,7 @@
             <div id="onboarding-download-others" hidden></div>
             <div id="onboarding-download-total" class="setup-total"><span>Total download</span><span id="onboarding-download-total-size" class="setup-model-size"></span></div>
             <div id="onboarding-download-progress" class="onboarding-progress" hidden>
-              <p id="onboarding-download-progress-text" class="progress-text"></p>
+              <p class="progress-text download-line"><span id="onboarding-download-progress-text"></span><span id="onboarding-download-progress-amount" class="download-amount"></span></p>
               <div id="onboarding-download-progress-track" class="progress-bar-container" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100">
                 <div id="onboarding-download-progress-bar" class="progress-bar"></div>
               </div>
@@ -2057,7 +2057,7 @@
                         </div>
                         <span class="setting-badge" id="summary-status-badge">Checking&hellip;</span>
                       </div>
-                      <p class="ai-addon-clarity setting-description" id="summary-setup-clarity">You can cancel or retry a download without affecting saved recordings or installed models.</p>
+                      <p class="ai-addon-clarity setting-description" id="summary-setup-clarity">You can pause a download and resume it later. Saved recordings and installed models are not affected.</p>
                       <p class="setting-description" id="summary-ai-note">Any model can make mistakes, and quality varies by language. Check important details against the recording.</p>
                       <div class="ai-addon-field compact">
                         <label for="summary-profile-select">Summary style</label>

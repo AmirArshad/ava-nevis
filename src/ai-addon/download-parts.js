@@ -14,6 +14,7 @@ const path = require('path');
 
 const { assertSafePathInsideRoot } = require('../main/qwen3-asr-runtime');
 const { renameWithRetry } = require('../main-process/rename-retry');
+const { formatBytesRoundedUp } = require('../renderer/formatters');
 const {
   checkFreeDiskSpace,
   downloadFile,
@@ -164,6 +165,11 @@ function addSpaceNumbers(error, { partPath, expectedSizeBytes, fsModule }) {
   error.code = 'INSUFFICIENT_DISK_SPACE';
   error.requiredBytes = Math.max(0, expectedSizeBytes - have);
   error.availableBytes = checkFreeDiskSpace({ targetPath: path.dirname(partPath), requiredBytes: Number.MAX_SAFE_INTEGER, fsModule }).availableBytes;
+  const missing = error.requiredBytes - error.availableBytes;
+  if (error.availableBytes !== null && missing > 0) {
+    // In the words that the page knows.
+    error.message = `Not enough free disk space for this download. Free ${formatBytesRoundedUp(missing)} and retry.`;
+  }
   return error;
 }
 

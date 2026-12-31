@@ -28,15 +28,20 @@
 
   /**
    * What is still to arrive: what a press would download and what already runs or waits. Of the running download
-   * only the missing part counts, because its partial file has taken its room.
+   * only the missing part counts, because its partial file has taken its room. So does what an earlier download saved,
+   * which main has left out of `requiredFreeBytes` already.
    */
   function listRemaining(models) {
     return models.filter(({ row }) => WANTED.includes(row.state) || row.state === 'waiting' || row.state === 'downloading')
       .map((model) => {
-        const have = model.row.percent > 0 ? Math.round((model.row.sizeBytes || 0) * (model.row.percent / 100)) : 0;
-        if (!have) return model;
         const { row } = model;
-        return { ...model, row: { ...row, sizeBytes: Math.max(0, row.sizeBytes - have), requiredFreeBytes: Math.max(0, (row.requiredFreeBytes || 0) - have) } };
+        const saved = row.savedBytes || 0;
+        const isRunning = row.state === 'downloading' && row.percent > 0;
+        const have = isRunning ? Math.max(saved, Math.round((row.sizeBytes || 0) * (row.percent / 100))) : saved;
+        if (!have) return model;
+        return {
+          ...model, row: { ...row, sizeBytes: Math.max(0, row.sizeBytes - have), requiredFreeBytes: Math.max(0, (row.requiredFreeBytes || 0) - (have - saved)) },
+        };
       });
   }
 
@@ -76,9 +81,13 @@
     return sumDownload(models) + Math.max(0, ...extra);
   }
 
-  /** The sentence about too little space, with the numbers. `available` below 0 or unknown says nothing. */
-  function describeShortage(needed, available) {
+  /** Whether one of the downloads goes on where it was stopped. */
+  const hasSavedPart = (models) => models.some(({ row }) => row.savedBytes > 0 && row.actions?.some((item) => item.label === 'Resume'));
+
+  /** The sentence about too little space, with the numbers. `hasSaved` says that a download goes on. `available` below 0 or unknown says nothing. */
+  function describeShortage(needed, available, hasSaved = false) {
     if (!(available >= 0) || !(needed > available)) return '';
+    if (hasSaved) return formatters.describeSavedShortage(needed, available);
     return `Not enough free space on this device. ${formatters.formatBytesRoundedUp(needed)} needed · ${formatters.formatBytes(available)} free.`;
   }
 
@@ -86,9 +95,9 @@
   function describeDownload(wanted, shortage, isPaused) {
     if (wanted.length === 0) return '';
     const failed = wanted.filter(({ row }) => FAILED.includes(row.state));
-    if (shortage || failed.some(({ row }) => row.state === 'no-space')) return 'Try again';
+    if (shortage || failed.some(({ row }) => row.state === 'no-space')) return hasSavedPart(wanted) ? 'Resume' : 'Try again';
     if (failed.length) return failed.length === 1 ? `Retry ${failed[0].row.name}` : 'Retry downloads';
-    if (isPaused) return 'Resume download';
+    if (isPaused || hasSavedPart(wanted)) return 'Resume';
     return wanted.length === 1 ? 'Download' : 'Download all';
   }
 
@@ -110,14 +119,10 @@
     return { ...nothing, download: describeDownload(wanted, shortage, isPaused), without: true };
   }
 
-  /**
-   * What a pause costs, beside "Pause" and "Resume download", or ''. Main deletes the files of a set-up that is stopped or
-   * cut off by the end of the app, so an unfinished model starts at zero. A finished one is in its place by then.
-   */
-  function describePause({ download, pause }) {
-    if (pause) return 'If you pause, the current model starts again from the beginning.';
-    return download === 'Resume download'
-      ? 'Download paused. Finished models and your choices are saved. An unfinished model starts again from the beginning.' : '';
+  /** The line beside "Resume", or ''. `wasPaused`: the person paused in this run of the app. */
+  function describePause({ download, shortage = '', wasPaused = false }) {
+    if (download !== 'Resume' || shortage) return '';
+    return wasPaused ? formatters.PAUSED_TEXT : formatters.SAVED_TEXT;
   }
 
   return {
@@ -130,6 +135,7 @@
     sumDownload,
     neededBytes,
     describeShortage,
+    hasSavedPart,
     describeButtons,
     describePause,
   };

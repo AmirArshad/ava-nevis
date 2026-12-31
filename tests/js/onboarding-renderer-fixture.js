@@ -352,7 +352,6 @@ app.whenReady().then(async () => {
         return by && document.getElementById(by).textContent;
       })`);
       result.left.before = [await text('onboarding-download-paused'), ...await described()];
-      result.left.places = await pausePlaces();
       await click('onboarding-wizard-skip-btn');
       await wait(200);
       result.left.card = await js(`!document.getElementById('setup-resume-card').hidden`);
@@ -362,7 +361,7 @@ app.whenReady().then(async () => {
       await click('onboarding-download-pause-btn');
       await wait(500);
       result.left.paused = { step: await step(), line: await text('onboarding-download-paused'), described: await described() };
-      await pausePlaces('paused');
+      result.left.places = await pausePlaces('paused');
       await picture('2-downloads-paused');
       await click('onboarding-wizard-skip-btn');
 
@@ -441,7 +440,7 @@ app.whenReady().then(async () => {
       result.extra = await step();
       await click('onboarding-download-pause-btn');
       await wait(400);
-      // "Resume download" asks for what is left again, and the set-up is running again.
+      // "Resume" asks for what is left again, and the set-up is running again.
       await click('onboarding-download-btn');
       await wait(500);
       result.resumed = { step: await step(), setups: (await setups()).map((item) => item.id) };

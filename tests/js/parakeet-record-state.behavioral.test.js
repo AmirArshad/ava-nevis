@@ -103,7 +103,10 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
       body: { children: [] },
       activeElement: null,
     },
+    // What was started has tests on the whole page (language-page.behavioral.test.js).
+    noteDownloadStep() {},
     window: {
+      downloadsIndicatorHelpers: downloadsHelpers,
       historyDetailHelpers,
       recordBannerHelpers,
       errorMessageHelpers: require('../../src/renderer/error-message-helpers'),

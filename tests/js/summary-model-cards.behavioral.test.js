@@ -194,7 +194,7 @@ test('the sections, the storage line and the older controls follow the library',
   assert.deepEqual(layout(), ['summary-library-toolbar: ', 'installed: a/installed,z/installed', 'in-progress: p/in-progress', 'needs-attention: f/needs-attention', 'available: b/available', 'restricted: c/restricted']);
   assert.deepEqual(root.querySelectorAll('h4').map((item) => item.textContent), ['Installed (2)', 'In progress', 'Needs attention', 'Available to download (1)']);
   assert.equal(root.querySelector('.summary-library-storage-bar').textContent, '8.59 GB used by models · 1.07 GB shared files · 21.47 GB free');
-  assert.ok(root.querySelectorAll('button').filter((button) => button.id !== 'summary-check-device' && button.textContent !== 'Cancel setup').every((button) => button.disabled));
+  assert.ok(root.querySelectorAll('button').filter((button) => button.id !== 'summary-check-device' && button.textContent !== 'Pause').every((button) => button.disabled));
   assert.deepEqual(open({ models: [INSTALLED] }).root.children.map((section) => section.className), ['summary-library-toolbar', 'summary-library-section'], 'an empty section is left out');
   const older = ['summary-footprint', 'summary-status-text', 'setup-summary-btn', 'validate-summary-btn', 'remove-summary-btn', 'summary-progress', 'cancel-summary-btn'];
   const row = page.document.createElement('div');
@@ -211,8 +211,8 @@ test('the sections, the storage line and the older controls follow the library',
 test('a running setup shows its progress, and can be cancelled once and until it ends', () => {
   const model = { ...AVAILABLE };
   const buttons = (progress) => show(open({ models: [model], progress: { active: true, modelId: 'b', message: 'Downloading', ...progress } }).card()).buttons;
-  assert.deepEqual(buttons({}), ['Cancel setup|secondary cancel-btn', 'Download|primary|off']);
-  assert.deepEqual(buttons({ cancelling: true }), ['Cancelling…|secondary cancel-btn|off', 'Download|primary|off']);
+  assert.deepEqual(buttons({}), ['Pause|secondary cancel-btn', 'Download|primary|off']);
+  assert.deepEqual(buttons({ cancelling: true }), ['Stopping…|secondary cancel-btn|off', 'Download|primary|off']);
   assert.deepEqual(buttons({ terminal: true }), ['Download|primary|off']);
 });
 

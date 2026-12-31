@@ -63,6 +63,7 @@ function libraryContext(globals) {
     setErrorDetailsAfter() {},
     resolveDownloadsIndicatorModelLabel: () => '',
     describeFeatureReason: () => ({ message: '', details: '' }),
+    isDownloadStarted: () => false, getStartedDownloadKey: (engine, modelId) => `${engine}:${modelId}`,
     ...globals,
     window: {
       ...globals.window,
@@ -250,7 +251,7 @@ test('active setup card shows progress and cancellation only until terminal stat
   const library = { models: [{ modelId: 'a', modelName: 'A', status: 'notConfigured', fit: { status: 'unknown' } }] };
   ctx.renderSummaryModelLibrary(library);
   assert.ok(elements.some((el) => el.textContent === 'Downloading · 45%'));
-  const cancel = elements.find((el) => el.textContent === 'Cancel setup');
+  const cancel = elements.find((el) => el.textContent === 'Pause');
   assert.ok(cancel);
   await cancel.click();
   assert.equal(cancelled, 1);
@@ -258,7 +259,7 @@ test('active setup card shows progress and cancellation only until terminal stat
   elements.length = 0;
   Object.assign(state, { terminal: true, cancelling: false, message: 'Ready' });
   ctx.renderSummaryModelLibrary(library);
-  assert.equal(elements.some((el) => el.textContent === 'Cancel setup'), false);
+  assert.equal(elements.some((el) => el.textContent === 'Pause'), false);
 });
 
 test('incomplete removal offers retry and reports remaining bytes', () => {
@@ -1291,8 +1292,8 @@ test('late downloading progress after Cancel setup preserves cancelling state an
 
   assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
   assert.equal(cancelBtn.disabled, true);
-  assert.equal(cancelBtn.textContent, 'Cancelling…');
-  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Cancelling and removing partial files…');
+  assert.equal(cancelBtn.textContent, 'Stopping…');
+  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Stopping…');
 
   ctx.handleAiAddonProgress({
     feature: 'summary',
@@ -1306,8 +1307,8 @@ test('late downloading progress after Cancel setup preserves cancelling state an
 
   assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
   assert.equal(cancelBtn.disabled, true);
-  assert.equal(cancelBtn.textContent, 'Cancelling…');
-  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Cancelling and removing partial files…');
+  assert.equal(cancelBtn.textContent, 'Stopping…');
+  assert.equal(byId['summary-model-library'].querySelector('.progress-text').textContent, 'Stopping…');
 });
 
 test('Cancel setup followed by AI_ADDON_SETUP_CANCELLED rejection suppresses error toast and re-enables library buttons on timer fire', async () => {
@@ -1386,7 +1387,7 @@ test('a failed model download keeps its message and frees every button, and a re
   assert.equal(ctx.aiAddonDownloadState.summary.active, true, 'no timer of the failure ends the retry');
   ctx.renderSummaryModelLibrary(library);
   assert.ok(headings().includes('In progress'));
-  assert.ok(buttons().filter((btn) => btn.textContent !== 'Cancel setup').every((btn) => btn.disabled));
+  assert.ok(buttons().filter((btn) => btn.textContent !== 'Pause').every((btn) => btn.disabled));
   finishRetry();
   await retry;
 });
@@ -2085,7 +2086,7 @@ test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-
   const cancelBtn = elements.find((el) => String(el.className || '').includes('summary-library-cancel-btn'));
   assert.ok(cancelBtn, 'expected cancel button to remain rendered while cancelling');
   assert.equal(cancelBtn.disabled, true);
-  assert.equal(cancelBtn.textContent, 'Cancelling…');
+  assert.equal(cancelBtn.textContent, 'Stopping…');
 
   // Dismissing a confirm dialog while summary download is active keeps action button disabled.
   const dlBtn = elements.find((el) => el.textContent === 'Download');
@@ -2103,4 +2104,17 @@ test('a failed setup shows as failed, whatever words its download error contains
   const message = 'Download failed: the connection was interrupted. Check your connection and try again.';
   assert.equal(badge({ terminal: true, error: true, message }), 'Setup failed');
   assert.equal(badge({ message: 'Downloading the model…' }), 'Downloading…');
+});
+
+test('a summary model whose download was stopped says so and offers Resume', () => {
+  const { extractTopLevelFunctionSource } = require('./source-scan-helpers');
+  const appSource = readAppSource();
+  const ctx = libraryContext({ summaryFitLabel: () => 'Fits' });
+  vm.runInContext(['getSavedSummaryBytes', 'formatSummaryModelStateBadge'].map((name) => extractTopLevelFunctionSource(appSource, name)).join('\n'), ctx);
+  const model = { modelId: 'm', status: 'notConfigured', fit: { status: 'fits' }, downloadFacts: { totalBytes: 10, savedBytes: 4 } };
+  const badge = () => ctx.formatSummaryModelStateBadge(model, { activeModel: false, progress: {}, installed: false }).text;
+  assert.notEqual(badge(), 'Paused', 'software that models share says nothing about this one');
+  ctx.isDownloadStarted = (key) => key === 'summary:m';
+  assert.equal(badge(), 'Paused');
+  assert.equal(ctx.formatSummaryModelStateBadge(model, { activeModel: true, progress: { terminal: true, message: 'Paused. Resume where you left off.' }, installed: false }).text, 'Paused');
 });

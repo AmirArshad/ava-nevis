@@ -574,7 +574,7 @@ for (const [feature, method] of [['summary', 'cancelSummaryModelSetup'], ['diari
         const state = run(`aiAddonDownloadState.${feature}`);
         assert.equal(asked, 1, label);
         assert.equal(state.cancelling, outcome === 'accepted', label);
-        assert.equal(state.message, outcome === 'accepted' ? 'Cancelling and removing partial files…' : 'Downloading', label);
+        assert.equal(state.message, outcome === 'accepted' ? 'Stopping…' : 'Downloading', label);
         assert.equal(state.active, true, label);
       }
     }

@@ -342,7 +342,7 @@ function createModelUpdateResult(row, result) {
   // Stopped before its turn: nothing waits any more.
   if (result.state === 'waiting') return [createLanguageElement('p', 'setup-model-reason', isModelUpdateRunning() ? 'Waiting' : 'Not started')];
   if (result.state === 'done') return [createLanguageElement('p', result.message ? 'setup-model-reason' : 'model-update-done', result.message || '✓ Finished')];
-  if (result.state === 'cancelled') return [createLanguageElement('p', 'language-status-line is-warning', 'Cancelled. Your current setup is unchanged.')];
+  if (result.state === 'cancelled') return [createLanguageElement('p', 'language-status-line is-warning', 'Paused. Your current setup is unchanged.')];
   if (result.state === 'failed') return [createLanguageElement('p', 'language-status-line is-error', result.message || 'Download failed. Check your connection and try again.')];
   const line = createLanguageElement('p', 'setup-model-reason model-update-progress-text');
   const track = createLanguageElement('div', 'progress-bar-container');

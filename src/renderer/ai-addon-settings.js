@@ -56,12 +56,12 @@ function renderAiAddonProgress(feature) {
     el.style.display = state.active ? 'block' : 'none';
     el.setAttribute?.('aria-busy', state.active && !state.cancelling ? 'true' : 'false');
     bar.style.width = `${Math.max(0, Math.min(100, state.percent || 0))}%`;
-    textEl.textContent = state.cancelling ? 'Cancelling and removing partial files…' : (state.message || 'Starting…');
+    textEl.textContent = state.cancelling ? 'Stopping…' : (state.message || 'Starting…');
     setErrorDetailsAfter(textEl, state.error ? state.details : '');
     if (cancelEl) {
       cancelEl.style.display = showCancel ? 'inline-flex' : 'none';
       cancelEl.disabled = Boolean(state.cancelling);
-      cancelEl.textContent = state.cancelling ? 'Cancelling…' : 'Cancel Download';
+      cancelEl.textContent = state.cancelling ? 'Stopping…' : 'Pause';
       cancelEl.toggleAttribute?.('aria-busy', Boolean(state.cancelling));
     }
   };
@@ -612,6 +612,9 @@ function updateAiAddonSettings(status) {
 
   if (diarization) {
     setStatusBadge(document.getElementById('diarization-status-badge'), diarization.status);
+    const speakerFacts = diarization.storage?.downloadFacts;
+    const savedSpeakerBytes = isDownloadStarted('diarization') ? speakerFacts?.savedBytes || 0 : 0;
+    const isSpeakerPartWaiting = savedSpeakerBytes > 0 && diarization.status === 'notConfigured' && !diarizationSetupLocking;
     const diarizationControlState = buildAiAddonControlState({
       feature: diarization,
       type: 'diarization',
@@ -624,14 +627,18 @@ function updateAiAddonSettings(status) {
       validateButton: document.getElementById('validate-diarization-btn'),
       removeButton: document.getElementById('remove-diarization-btn'),
       controlState: diarizationControlState,
-      setupLabel: getDiarizationSetupButtonLabel(),
+      setupLabel: savedSpeakerBytes > 0 ? 'Resume' : getDiarizationSetupButtonLabel(),
       setupHidden: diarization.status === 'ready',
       validateLabel: getAiAddonValidateButtonLabel(),
       removeLabel: getAiAddonRemoveButtonLabel(),
     });
 
     const statusText = document.getElementById('diarization-status-text');
-    if (statusText) {
+    if (statusText && isSpeakerPartWaiting) {
+      statusText.textContent = `${window.formatters.SAVED_TEXT} ${window.formatters.formatSavedAmount(savedSpeakerBytes, speakerFacts.totalBytes)}`;
+      statusText.hidden = false;
+      setErrorDetailsAfter(statusText, '');
+    } else if (statusText) {
       const rendererPlatform = typeof getRendererPlatform === 'function' ? getRendererPlatform() : undefined;
       const isStoreBuild = Boolean(typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode && cachedDistributionMode.isStoreBuild);
       const missingDirectWinGpu = rendererPlatform === 'win32'
@@ -788,7 +795,7 @@ function updateAiAddonSettings(status) {
 /** Asks main to stop a set-up. When it is too late or fails, the card shows again what it showed before. */
 async function cancelAiAddonSetup(feature, requestCancel) {
   const previousMessage = aiAddonDownloadState[feature]?.message || '';
-  setAiAddonProgressState(feature, { cancelling: true, message: 'Cancelling and removing partial files…' });
+  setAiAddonProgressState(feature, { cancelling: true, message: 'Stopping…' });
   let canceled = false;
   try {
     canceled = Boolean((await requestCancel())?.canceled);
@@ -1114,7 +1121,8 @@ function setupAiAddonSettingsListeners() {
         )
       ),
     );
-    const needsDownloadConsent = !hasVerifiedLocalPack;
+    // A download that was paused was agreed to before.
+    const needsDownloadConsent = !hasVerifiedLocalPack && !(diarization?.storage?.downloadFacts?.savedBytes > 0 && isDownloadStarted('diarization'));
     if (needsDownloadConsent) {
       const distMode = (typeof cachedDistributionMode !== 'undefined' && cachedDistributionMode)
         ? cachedDistributionMode

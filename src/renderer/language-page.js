@@ -49,6 +49,7 @@ function createMarkIcon(name) {
 
 /** The mark of a model: its state, and for an installed or a missing one whether a chosen language needs it. */
 function describeModelMark(row, isUsed) {
+  if (row.isPaused) return { icon: 'needed', text: row.mark, tone: 'needed' };
   if (row.state === 'installed') return isUsed ? { icon: 'using', text: 'In use', tone: 'using' } : { icon: 'drive', text: 'Installed', tone: 'installed' };
   if (row.state === 'not-installed') return isUsed ? { icon: 'needed', text: 'Download needed', tone: 'needed' } : { icon: 'missing', text: row.mark, tone: 'missing' };
   if (['failed', 'no-space', 'needs-repair', 'unavailable', 'unknown'].includes(row.state)) return { icon: 'warning', text: row.mark, tone: 'warning' };
@@ -221,11 +222,16 @@ function createOtherModels(card) {
 function createCardStatus(card) {
   const { row } = card;
   const nodes = [];
-  if (row.text && row.state !== 'checking') {
+  if (row.amountText || row.state === 'downloading') {
+    const tone = { failed: ' is-error', 'no-space': ' is-warning' }[row.state] || '';
+    const line = createLanguageElement('p', `language-status-line download-line${tone}`);
+    line.append(createLanguageElement('span', 'download-line-text', row.lineText), createLanguageElement('span', 'download-amount', row.amountText));
+    nodes.push(line);
+  } else if (row.text && row.state !== 'checking') {
     const tone = { failed: 'error', 'no-space': 'warning', 'needs-repair': 'warning', unavailable: 'warning', unknown: 'warning' }[row.state] || '';
     nodes.push(createLanguageElement('p', `language-status-line${tone ? ` is-${tone}` : ''}`, row.text));
   }
-  if (row.state === 'downloading') {
+  if (row.state === 'downloading' || row.amountText) {
     const track = createLanguageElement('div', 'progress-bar-container');
     track.setAttribute('role', 'progressbar');
     track.setAttribute('aria-label', `${row.name} progress`);
@@ -243,9 +249,9 @@ function createCardStatus(card) {
 
 function setCardProgress(element, row) {
   const track = element.querySelector('.progress-bar-container');
-  const text = element.querySelector('.language-status-line');
-  if (!track || !text) return;
-  text.textContent = row.text;
+  if (!track) return;
+  element.querySelector('.download-line-text').textContent = row.lineText;
+  element.querySelector('.download-amount').textContent = row.amountText;
   const bar = track.querySelector('.progress-bar');
   bar.classList.toggle('is-indeterminate', row.percent === null);
   bar.style.width = row.percent === null ? '28%' : `${row.percent}%`;
@@ -258,7 +264,7 @@ function listCardActions(card) {
   const { row, line } = card;
   const own = row.actions.filter((item) => !line || item.id !== 'remove')
     // "All models" offers many downloads; none of them is the next step.
-    .map((item) => ({ ...item, variant: !line && item.id === 'download' ? 'secondary' : item.variant, run: () => runModelAction(item.id, row) }));
+    .map((item) => ({ ...item, variant: !line && item.id === 'download' && !row.isPaused ? 'secondary' : item.variant, run: () => runModelAction(item.id, row) }));
   if (['failed', 'no-space'].includes(row.state)) own.push({ id: 'skip', label: 'Skip for now', variant: 'quiet', run: () => runModelAction('skip', row) });
   if (!line) return own;
   return [
@@ -443,8 +449,9 @@ function describeModelSetupQuestion(modelId, operation) {
   return model?.downloadFacts ? getModelConsentMessage({ ...model, displayName }, operation) : null;
 }
 
-async function startModelSetup(modelId, operation) {
-  const question = describeModelSetupQuestion(modelId, operation);
+/** `isResumed`: nothing is asked again. */
+async function startModelSetup(modelId, operation, { isResumed = false } = {}) {
+  const question = isResumed ? null : describeModelSetupQuestion(modelId, operation);
   if (question) {
     const [title, ...lines] = question.split('\n').filter(Boolean);
     const label = operation === 'repair' ? 'Repair' : 'Download';
@@ -504,8 +511,10 @@ async function stopModelSetup(modelId) {
 
 function runModelAction(id, row) {
   const { modelId, engine } = row;
-  if (id === 'download') void startModelSetup(modelId, 'install');
-  else if (id === 'repair') void startModelSetup(modelId, 'repair');
+  // A download that goes on was agreed to before it stopped.
+  const isResumed = row.actions.some((item) => item.id === id && item.label === 'Resume');
+  if (id === 'download') void startModelSetup(modelId, 'install', { isResumed });
+  else if (id === 'repair') void startModelSetup(modelId, 'repair', { isResumed });
   else if (id === 'cancel') void stopModelSetup(modelId);
   else if (id === 'remove') void askModelRemoval(modelId);
   else if (id === 'check') void checkParakeetSetup();
@@ -537,7 +546,10 @@ async function removeModelOrSay(modelId) {
 }
 
 async function askModelRemoval(modelId) {
-  const question = window.languagePageHelpers.describeModelRemoval(getLanguagePreferences(), getLanguageContext(), modelId, {
+  const { name, installed } = getModelRow(modelId);
+  const question = !installed ? {
+    title: `Remove the saved part of ${name}?`, lines: ['The next download starts from the beginning.', 'Saved recordings and transcripts stay in Library.'],
+  } : window.languagePageHelpers.describeModelRemoval(getLanguagePreferences(), getLanguageContext(), modelId, {
     isStoreBuild: Boolean(cachedDistributionMode?.isStoreBuild || parakeetEngineStatus?.bundledRuntime), device: parakeetEngineStatus?.device,
   });
   const answer = await showQuestionDialog({
@@ -587,8 +599,15 @@ async function stopDownloadOrSay(modelId, code) {
     // A set-up that another window started leaves the old status here.
     if (!getModelRow(modelId).installed) await recheckModel(engine);
   }
+  await forgetSavedPart(modelId);
   if (getModelRow(modelId).installed) showAppToast(`${name} had already been downloaded. You can remove it under All models.`, 'info');
   return true;
+}
+
+/** Throws away what is saved of a model that no language uses any more. When main refuses, its age removes it. */
+async function forgetSavedPart(modelId) {
+  const { isPaused, installed } = getModelRow(modelId);
+  if (isPaused && !installed) await removeLanguageModel(modelId);
 }
 
 async function askLanguageRemoval(code) {
@@ -628,9 +647,12 @@ async function askLanguageRemoval(code) {
   if (question.offersStop && isTicked && !(await stopDownloadOrSay(question.modelId, code))) return;
   const latest = describe();
   if (!latest) return;
+  const pausedId = window.languageChoiceHelpers.getLanguageModel(getLanguagePreferences(), code, getLanguageContext())?.modelId;
   languagePageState.open = '';
   saveLanguageChange(latest.change);
   focusLineAt(index);
+  const isStillUsed = pausedId && window.languagePageHelpers.listLanguagesOfModel(getLanguagePreferences(), getLanguageContext(), pausedId).length > 0;
+  if (pausedId && !isStillUsed) await forgetSavedPart(pausedId);
 }
 
 function addLanguage(code) {

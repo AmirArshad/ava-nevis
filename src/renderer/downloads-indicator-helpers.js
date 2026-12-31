@@ -166,6 +166,13 @@
     return String(operation || '').trim().toLowerCase() === 'validate';
   }
 
+  // The set-ups that go on where they stopped. Another entry, such as a CUDA upgrade, can only be cancelled.
+  const PAUSABLE_SOURCES = new Set(['parakeet', 'qwen3-asr', 'tinyasr', 'diarization', 'summary']);
+  const canPauseDownload = (entry) => PAUSABLE_SOURCES.has(entry.source);
+  const readContinuing = ({ continuedFromBytes, startedAgain }) => ({
+    ...(continuedFromBytes > 0 ? { continuedFromBytes } : {}), ...(startedAgain ? { startedAgain } : {}),
+  });
+
   function isCancelledPhase(phase) {
     const normalized = String(phase || '').toLowerCase();
     return normalized === 'cancelled' || normalized === 'canceled';
@@ -327,6 +334,7 @@
       totalBytes,
       speedBytesPerSec,
       etaSeconds,
+      ...readContinuing(progress),
       message: keepCancelling
         ? (live.message || 'Cancelling…')
         : (String(progress.message || '').trim() || AI_ADDON_PHASE_MESSAGES[phase] || 'Working…'),
@@ -433,6 +441,7 @@
       totalBytes: phase === 'downloading' ? totalBytes : null,
       speedBytesPerSec: phase === 'downloading' ? speedBytesPerSec : null,
       etaSeconds: phase === 'downloading' ? etaSeconds : null,
+      ...(phase === 'downloading' ? readContinuing(event) : {}),
       message: keepCancelling
         ? (live.message || 'Cancelling…')
         : (String(event.message || '').trim() || PARAKEET_PHASE_MESSAGES[phase] || 'Working…'),
@@ -552,6 +561,7 @@
       totalBytes: isError ? null : totalBytes,
       speedBytesPerSec: isError ? null : speedBytesPerSec,
       etaSeconds: isError ? null : etaSeconds,
+      ...(isError ? {} : readContinuing(entry)),
       message: String(entry.message || (live && !isError ? live.message : '')).trim() || (isError ? (engine ? '' : 'Download failed.') : 'Working…'),
       cancellable: isError || isCancelling ? false : (entry.cancellable !== false),
       settingsTarget: String(entry.settingsTarget || (existing ? existing.settingsTarget : 'ai-addons')),
@@ -587,6 +597,7 @@
       // After the download its message says what happens.
       ...(phase.startsWith('downloading') ? {
         downloadedBytes: event.downloadedBytes, totalBytes: event.totalBytes, speedBytesPerSec: event.speedBytesPerSec, etaSeconds: event.etaSeconds,
+        ...readContinuing(event),
       } : {}),
       message: isCancelling ? existing.message : event.message,
       code: event.code,
@@ -667,6 +678,7 @@
           totalBytes,
           speedBytesPerSec,
           etaSeconds,
+          ...readContinuing(item),
           message: isCancelling
             ? (String(item.message || '').trim() || 'Cancelling…')
             : (String(item.message || '').trim() || `Downloading ${label}…`),
@@ -688,6 +700,7 @@
           percent: item.percent,
           speedBytesPerSec: item.speedBytesPerSec,
           etaSeconds: item.etaSeconds,
+          ...readContinuing(item),
           message: item.message,
           cancellable: item.cancellable,
         }, { ...options, now: Number.isFinite(item.startedAt) ? item.startedAt : now });
@@ -709,6 +722,7 @@
           totalBytes: item.totalBytes,
           speedBytesPerSec: item.speedBytesPerSec,
           etaSeconds: item.etaSeconds,
+          ...readContinuing(item),
           message: item.message,
           cancellable: item.cancellable,
         }, { ...options, now: Number.isFinite(item.startedAt) ? item.startedAt : now });
@@ -761,7 +775,8 @@
     const etaLabel = hasTotal ? fmtEta(entry.etaSeconds) : '';
 
     if (hasDownloaded || hasTotal || speedLabel || etaLabel) {
-      const parts = [];
+      // The amount says from where a download goes on; only a drop of it needs words.
+      const parts = entry.startedAgain ? [getFormatters().describeContinuing(entry)] : [];
       if (hasDownloaded && hasTotal) {
         parts.push(`${fmtBytes(entry.downloadedBytes)} / ${fmtBytes(entry.totalBytes)}`);
       } else if (hasDownloaded && entry.downloadedBytes > 0) {
@@ -886,6 +901,7 @@
         detailText: getDetailText(entry),
         errorDetails: isError ? describeEntryFailure(entry).details : '',
         canCancel: entry.status === 'active' && Boolean(entry.cancellable),
+        canPause: canPauseDownload(entry),
         isCancelling,
         isError,
       };
@@ -908,6 +924,7 @@
   }
 
   return {
+    canPauseDownload,
     AI_ADDON_ACTIVE_PHASES,
     PARAKEET_ACTIVE_PHASES,
     QWEN3_ASR_ACTIVE_PHASES,

@@ -45,13 +45,13 @@ test('before the first answer and after a check that failed, nothing is offered 
   assert.deepEqual([view.state, view.text, ids(view)], ['unknown', 'AvaNevis could not check TinyASR.', ['recheck:Re-check']]);
 });
 
-test('a waiting and a running set-up have Cancel, and a download says how far it is', () => {
+test('a set-up that waits can be cancelled and a running one paused, and a download says how far it is', () => {
   const waiting = row({ status: tiny(NEW), setup: { state: 'waiting' } });
   assert.deepEqual([waiting.state, waiting.mark, ids(waiting)], ['waiting', 'Waiting', ['cancel:Cancel']]);
   const view = row({ status: tiny(NEW), setup: { state: 'running', progress: { phase: 'downloading', downloadedBytes: 9, totalBytes: 36 } } });
-  assert.deepEqual([view.state, view.percent, view.text], ['downloading', 25, 'Downloading TinyASR · 25%']);
+  assert.deepEqual([view.state, view.percent, view.text, view.lineText, view.amountText, ids(view)], ['downloading', 25, 'Downloading TinyASR · 25%', 'Downloading…', '9 of 36 B', ['cancel:Pause']]);
   const starting = row({ status: tiny(NEW), setup: { state: 'running', cancelRequested: true } });
-  assert.deepEqual([starting.percent, starting.text, starting.actions], [null, 'Stopping…', [{ id: 'cancel', label: 'Cancelling…', disabled: true }]]);
+  assert.deepEqual([starting.percent, starting.text, starting.actions], [null, 'Stopping…', [{ id: 'cancel', label: 'Stopping…', disabled: true }]]);
   assert.deepEqual([starting.isStopping, view.isStopping], [true, false]);
   const checking = row({ status: tiny(NEW), setup: { state: 'running', progress: { phase: 'verifying' } } });
   assert.equal(checking.text, 'Checking files…');
@@ -82,4 +82,41 @@ test('a model that cannot run here says why; what is installed can still be remo
   const gone = describeModelRow({ modelId: PARAKEET, status: { status: 'device-unavailable', installed: true, code: 'PARAKEET_GPU_UNAVAILABLE' } });
   assert.deepEqual([gone.state, ids(gone)], ['unavailable', ['recheck:Re-check', 'repair:Repair', 'remove:Remove']]);
   assert.ok(gone.text.length > 20);
+});
+
+const SAVED = { ...NEW, downloadFacts: { ...facts({ totalBytes: 669000000 }), savedBytes: 268000000 }, requiredFreeBytes: 501000000 };
+
+const paused = (input) => row({ isStarted: true, ...input });
+
+test('a model with a saved part offers Resume with the amount, and Remove throws the part away', () => {
+  const view = paused({ status: tiny(SAVED), wasPaused: true });
+  assert.deepEqual([view.state, view.mark, view.lineText, view.amountText, view.percent], ['not-installed', 'Paused', 'Paused. Resume where you left off.', '268 of 669 MB', 40]);
+  assert.deepEqual([ids(view), view.isPaused], [['download:Resume', 'remove:Remove'], true]);
+  const restarted = paused({ status: tiny({ ...SAVED, installed: true, needsRepair: true }) });
+  assert.deepEqual([restarted.state, restarted.text, ids(restarted)], ['needs-repair', 'Your progress was saved. Resume where you left off.', ['repair:Resume', 'remove:Remove']]);
+  assert.equal(paused({ status: tiny({ ...SAVED, ready: true, installed: true }) }).isPaused, false);
+});
+
+test('a file that another model saved does not make this one a paused download', () => {
+  const view = row({ status: tiny(SAVED) });
+  assert.deepEqual([view.mark, view.text, view.amountText, ids(view), view.isPaused], ['Not downloaded', '', '', ['download:Download'], false]);
+  assert.equal(view.savedBytes, 268000000, 'its bytes are not counted again');
+});
+
+test('a download that goes on says from where, and one that had to start again says why', () => {
+  const says = (progress) => row({ status: tiny(SAVED), setup: { state: 'running', progress: { phase: 'downloading-model', downloadedBytes: 334000000, totalBytes: 669000000, ...progress } } });
+  assert.deepEqual([says({ continuedFromBytes: 268000000 }).lineText, says({}).amountText], ['Continuing from 268 MB…', '334 of 669 MB']);
+  assert.equal(says({ startedAgain: 'changed' }).lineText, 'The file changed, so the download started again.');
+  assert.equal(says({ startedAgain: 'unusable' }).lineText, 'The saved part could not be used, so the download started again.');
+  assert.deepEqual([says({ phase: 'verifying' }).lineText, says({ phase: 'verifying' }).amountText], ['Checking files…', '']);
+  const check = row({ status: tiny({ ready: true }), setup: { state: 'running', operation: 'validate', progress: { phase: 'validating' } } });
+  assert.deepEqual(ids(check), ['cancel:Cancel'], 'a check cannot be paused');
+});
+
+test('a failure with a saved part offers Resume, and a full disk says how much to free', () => {
+  const failed = paused({ status: tiny(SAVED), setup: { state: 'failed', operation: 'repair', failure: { message: 'No connection.' } } });
+  assert.deepEqual([failed.text, failed.amountText, ids(failed)], ['No connection.', '268 of 669 MB', ['repair:Resume', 'remove:Remove']]);
+  const full = (failure) => paused({ status: tiny(SAVED), setup: { state: 'failed', failure: { code: 'INSUFFICIENT_DISK_SPACE', ...failure } } }).text;
+  assert.equal(full({ requiredBytes: 401000000, availableBytes: 301000000 }), 'Not enough space. Free up 200 MB on this computer, then resume.');
+  assert.equal(full({}), 'Not enough space. Free up space on this computer, then resume.');
 });

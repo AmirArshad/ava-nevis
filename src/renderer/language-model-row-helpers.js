@@ -35,7 +35,7 @@
   const isBytes = (value) => Number.isFinite(value) && value >= 0;
 
   /** What main said about one model: `{ checking, unknown, ready, installed, needsRepair, unavailable, ... }`. */
-  function readModel(modelId, status) {
+  function readModel(modelId, status, isStarted) {
     const engine = models().getModelEngine(modelId);
     const state = String(status?.status || '').toLowerCase();
     if (!status || state === 'checking') return { engine, checking: true };
@@ -60,6 +60,9 @@
       unavailable: reason ? { message: reason.message || MARKS.unavailable, details: reason.details || '' } : null,
       note: own.fit?.status === 'tight' ? own.fit.reason || '' : '',
       downloadFacts: own.downloadFacts || null,
+      savedBytes: ready ? 0 : own.downloadFacts?.savedBytes || 0,
+      // Models share files, so only a download that was started here says that it is paused.
+      canResume: !ready && isStarted && own.downloadFacts?.savedBytes > 0,
       requiredFreeBytes: own.requiredFreeBytes,
       installedBytes: isParakeet ? status.storageBytes : own.modelBytes,
     };
@@ -71,8 +74,11 @@
     return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : null;
   }
 
-  /** "Not enough free space on this device. 1.21 GB needed · 8 MB free." */
+  /** "Not enough free space on this device. 1.21 GB needed · 8 MB free.", or what to free for a download that goes on. */
   function describeNoSpace(failure, model) {
+    if (model.canResume) {
+      return formatters().describeSavedShortage(Math.max(failure.requiredBytes || 0, model.requiredFreeBytes || 0), failure.availableBytes ?? -1);
+    }
     const needed = [failure.requiredBytes, model.requiredFreeBytes].find((bytes) => bytes > 0);
     const numbers = [
       needed ? `${formatters().formatBytesRoundedUp(needed)} needed` : '',
@@ -95,12 +101,18 @@
   function listActions(state, model, setup) {
     const remove = model.installed ? [action('remove', 'Remove', { variant: 'danger' })] : [];
     const repair = action('repair', 'Repair');
+    // A download that was stopped goes on with the same action. "Remove" throws its part away.
+    const operation = setup?.operation === 'repair' || (!setup && model.needsRepair) ? 'repair' : 'install';
+    const resume = [action(operation === 'repair' ? 'repair' : 'download', 'Resume', { variant: 'primary' }), action('remove', 'Remove', { variant: 'danger' })];
+    // Only a download can be paused: nothing is kept of a check, and nothing has started of what waits.
+    const stop = state === 'downloading' && setup.operation !== 'validate' ? 'Pause' : 'Cancel';
     switch (state) {
       case 'waiting':
       case 'downloading':
-        return [setup.cancelRequested ? action('cancel', 'Cancelling…', { disabled: true }) : action('cancel', 'Cancel')];
+        return [setup.cancelRequested ? action('cancel', 'Stopping…', { disabled: true }) : action('cancel', stop)];
       case 'failed':
       case 'no-space':
+        if (model.canResume) return resume;
         return [action(setup.operation === 'repair' ? 'repair' : 'download', 'Try again', { variant: 'primary' }), ...remove];
       case 'unknown':
         return [action('recheck', 'Re-check')];
@@ -109,8 +121,10 @@
       case 'installed':
         return [...(model.engine === models().ENGINE_PARAKEET ? [action('check', 'Check setup')] : []), repair, ...remove];
       case 'needs-repair':
+        if (model.canResume) return resume;
         return [action('repair', 'Repair', { variant: 'primary' }), ...remove];
       case 'not-installed':
+        if (model.canResume) return resume;
         return [action('download', 'Download', { variant: 'primary' })];
       default:
         return [];
@@ -124,7 +138,16 @@
     return sizes.find((bytes) => bytes > 0) ?? null;
   }
 
-  function describeText(state, name, model, setup, percent) {
+  const isTransfer = (setup) => /^(?:downloading.*)?$/.test(String(setup?.progress?.phase || '').toLowerCase());
+
+  /** "268 of 669 MB" of a download that runs or can go on, or ''. */
+  function describeAmount(state, model, setup) {
+    if (state === 'downloading') return isTransfer(setup) ? formatters().formatSavedAmount(setup.progress?.downloadedBytes, setup.progress?.totalBytes) : '';
+    return model.canResume && ['not-installed', 'needs-repair', 'failed', 'no-space'].includes(state)
+      ? formatters().formatSavedAmount(model.savedBytes, model.downloadFacts.totalBytes) : '';
+  }
+
+  function describeText(state, name, model, setup, percent, wasPaused) {
     const failure = setup?.failure || {};
     if (state === 'waiting') return 'Waiting for another download to finish.';
     if (state === 'downloading') {
@@ -135,6 +158,7 @@
     if (state === 'removing') return `Removing ${name}…`;
     if (state === 'failed') return failure.message || FAILED_TEXT;
     if (state === 'no-space') return describeNoSpace(failure, model);
+    if (model.canResume && ['not-installed', 'needs-repair'].includes(state)) return wasPaused ? formatters().PAUSED_TEXT : formatters().SAVED_TEXT;
     if (state === 'unavailable') return model.unavailable.message;
     if (state === 'unknown') return `AvaNevis could not check ${name}.`;
     if (state === 'needs-repair') return `${name} files are missing or damaged. Select Repair.`;
@@ -144,26 +168,36 @@
   /**
    * The row of one model. `status` is what main answered for its engine, or null before that. `setup` is what runs or
    * failed: `{ state: 'waiting' | 'running' | 'removing' | 'failed', operation, cancelRequested, progress: { phase,
-   * percent, downloadedBytes, totalBytes }, failure: { code, message, details, requiredBytes, availableBytes } }`.
-   * Returns `{ modelId, engine, name, state, mark, text, details, note, sizeBytes, sizeText, percent, installed, ready,
+   * percent, downloadedBytes, totalBytes, continuedFromBytes, startedAgain }, failure: { code, message, details, requiredBytes, availableBytes } }`.
+   * `isStarted` says that a person started this download and it did not finish, `wasPaused` that this window paused it.
+   * `lineText` is the text for a place that names the model and shows `amountText` beside it. Returns `{ modelId, engine, name, state, mark, text, lineText, amountText, isPaused, details, note, sizeBytes, sizeText, savedBytes, percent, installed, ready,
    * isStopping, actions: [{ id, label, variant?, disabled? }] }`. `percent` is null while the progress is not known, and
    * `isStopping` says that the set-up was asked to stop and has not ended yet.
    */
-  function describeModelRow({ modelId, status = null, setup = null }) {
-    const model = readModel(modelId, status);
+  function describeModelRow({ modelId, status = null, setup = null, isStarted = false, wasPaused = false }) {
+    const model = readModel(modelId, status, isStarted);
     // The files of the language check are set up like a model, and are none.
     const name = models().getModelName(modelId) || 'the language check';
     const state = getState(model, setup);
-    const percent = state === 'downloading' ? getPercent(setup.progress) : null;
+    const isPaused = Boolean(model.canResume) && ['not-installed', 'needs-repair'].includes(state);
+    const amountText = describeAmount(state, model, setup);
+    let percent = state === 'downloading' ? getPercent(setup.progress) : null;
+    if (amountText && percent === null) percent = Math.min(100, Math.round((model.savedBytes / model.downloadFacts.totalBytes) * 100));
     const sizeBytes = getSizeBytes(model);
+    const text = describeText(state, model.engine === models().ENGINE_TINYASR ? 'TinyASR' : name, model, setup, percent, wasPaused);
+    const isLoading = state === 'downloading' && !setup.cancelRequested && isTransfer(setup);
     const details = state === 'unavailable' ? model.unavailable.details : (setup?.failure?.details || '');
     return {
       modelId,
       engine: model.engine,
       name,
       state,
-      mark: MARKS[state],
-      text: describeText(state, model.engine === models().ENGINE_TINYASR ? 'TinyASR' : name, model, setup, percent),
+      mark: isPaused ? 'Paused' : MARKS[state],
+      isPaused,
+      text,
+      lineText: isLoading ? formatters().describeContinuing(setup.progress || {}) || 'Downloading…' : text,
+      amountText,
+      savedBytes: model.savedBytes || 0,
       details: ['failed', 'no-space', 'unavailable'].includes(state) ? details : '',
       note: model.note || '',
       sizeBytes,

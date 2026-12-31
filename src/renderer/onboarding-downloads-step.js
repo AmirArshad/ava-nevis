@@ -155,8 +155,8 @@ function createSetupModel({ modelId, row, languages, sizeText }, runsOn) {
     item.append(createLanguageElement('p', 'setup-model-languages', names.join(', ')));
   }
   item.append(createLanguageElement('p', 'setup-model-reason', window.languageModelHelpers.getModelReason(modelId)));
-  // The running download has its line under the total.
-  if (row.text && !['checking', 'waiting', 'downloading'].includes(row.state)) {
+  // The running download has its line under the total, and so has a paused one.
+  if (row.text && !row.isPaused && !['checking', 'waiting', 'downloading'].includes(row.state)) {
     const tone = row.state === 'failed' ? 'error' : 'warning';
     // This page has no "Repair" button: the download below does it.
     const text = row.state === 'needs-repair'
@@ -194,12 +194,14 @@ function createSetupOtherModels(optional) {
   return createSetupDisclosure('others', 'Add another model', '', choices);
 }
 
-/** The line and the bar of the running download. Only they change with each step of it. */
+/** The line, the amount and the bar of the running or paused download. Only they change with each step of it. */
 function renderSetupProgress(row) {
   const wrap = document.getElementById('onboarding-download-progress');
   wrap.hidden = !row;
   if (!row) return;
-  document.getElementById('onboarding-download-progress-text').textContent = row.text;
+  // What is paused says so in the line below, which is read out.
+  document.getElementById('onboarding-download-progress-text').textContent = row.state === 'downloading' ? `${row.name} · ${row.lineText}` : row.name;
+  document.getElementById('onboarding-download-progress-amount').textContent = row.amountText;
   const track = document.getElementById('onboarding-download-progress-track');
   const bar = document.getElementById('onboarding-download-progress-bar');
   bar.classList.toggle('is-indeterminate', row.percent === null);
@@ -246,7 +248,7 @@ function renderSetupDownloads(ctx) {
 
   const list = document.getElementById('onboarding-download-list');
   const signature = JSON.stringify([
-    models.map(({ row, languages, sizeText }) => [row.modelId, row.state, sizeText, row.note, row.details, row.installed, languages,
+    models.map(({ row, languages, sizeText }) => [row.modelId, row.state, row.mark, sizeText, row.note, row.details, row.installed, languages,
       row.state === 'downloading' ? '' : row.text]),
     runsOn, isBusy, optional.map((row) => [row.modelId, row.sizeText, setupDownloads.extras.has(row.modelId)]),
     [parakeetEngineStatus?.downloadFacts, qwenEngineStatus?.status, tinyAsrEngineStatus?.status],
@@ -264,7 +266,7 @@ function renderSetupDownloads(ctx) {
   const total = helpers.sumDownload(models);
   document.getElementById('onboarding-download-total').hidden = total === 0;
   document.getElementById('onboarding-download-total-size').textContent = window.downloadFactsHelpers.formatDownloadSize(total) || '';
-  renderSetupProgress(running?.row || null);
+  renderSetupProgress((running || models.find(({ row }) => row.amountText))?.row || null);
   renderSetupCardCheck(ctx, used);
 
   const wanted = helpers.listWanted(models);
@@ -274,7 +276,7 @@ function renderSetupDownloads(ctx) {
   shortage.textContent = setupDownloads.shortage;
   shortage.hidden = !setupDownloads.shortage;
   const pause = document.getElementById('onboarding-download-paused');
-  const pauseText = helpers.describePause(buttons);
+  const pauseText = helpers.describePause({ ...buttons, shortage: setupDownloads.shortage, wasPaused: setupDownloads.isPaused });
   // A live region: it is written only when it says something else.
   if (pause.textContent !== pauseText) pause.textContent = pauseText;
   pause.hidden = !pauseText;
@@ -286,7 +288,8 @@ function renderSetupDownloads(ctx) {
 /** Why all of them together do not fit, or ''. A free space that cannot be read stops nothing. */
 async function readSetupShortage(models) {
   const space = await window.electronAPI.getFreeDiskSpace().catch(() => null);
-  return window.onboardingDownloadsHelpers.describeShortage(window.onboardingDownloadsHelpers.neededBytes(models), space?.availableBytes);
+  const { describeShortage, hasSavedPart, neededBytes } = window.onboardingDownloadsHelpers;
+  return describeShortage(neededBytes(models), space?.availableBytes, hasSavedPart(models));
 }
 
 /** Downloads everything in the list that is missing. A failure does not stop the others. */
@@ -307,7 +310,7 @@ async function startSetupDownloads() {
     if (onboardingWizardMode === 'first-launch') saveSettings({ onboardingDownloadStarted: true });
     ensureParakeetSetupProgressListener();
     for (const { row } of wanted) {
-      const operation = row.state === 'needs-repair' ? 'repair' : 'install';
+      const operation = row.state === 'needs-repair' || row.actions.some((item) => item.id === 'repair') ? 'repair' : 'install';
       clearModelSetupFailure(row.modelId);
       void modelSetupRunner.add({ engine: row.engine, modelId: row.modelId, operation }).then(({ state }) => {
         if (state === 'done') {
@@ -323,7 +326,7 @@ async function startSetupDownloads() {
   }
 }
 
-/** Stops the downloads. What is downloaded stays; the stopped one starts again from the beginning. */
+/** Stops the downloads. What is downloaded stays, and "Resume" goes on from there. */
 async function pauseSetupDownloads() {
   setupDownloads.isPaused = true;
   const running = describeSetupDownloads().models

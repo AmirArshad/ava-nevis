@@ -198,6 +198,7 @@
     delete cleaned.lastAppVersion;
     delete cleaned.modelUpdateReview;
     delete cleaned.modelUpdateRemovals;
+    delete cleaned.startedDownloads;
     delete cleaned.recordingReminderSeen;
     delete cleaned.savedFileGoneTold;
     delete cleaned.libraryCopyNoteSeen;

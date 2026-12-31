@@ -1061,14 +1061,14 @@
         : '';
 
       if (ACTIVE_SETUP_STATES.has(state)) {
-        return 'Transcription runs on this device. Cancelling removes partial files and keeps saved recordings and any working Parakeet v3 setup.';
+        return 'Transcription runs on this device. You can pause and resume later. Saved recordings and any working Parakeet v3 setup are kept.';
       }
       if (state === 'not-installed' || state === 'repair-required') {
         const isCpuMode = sourceStatus.device === 'cpu';
         const scope = runtimeBundled
           ? 'model files'
           : (isCpuMode ? 'CPU (int8) model and runtime files' : 'model and runtime files');
-        return `${diskNote}Downloads ${scope}. Audio stays on this device. Cancelling keeps saved recordings and any working Parakeet v3 setup.`;
+        return `${diskNote}Downloads ${scope}. Audio stays on this device. Saved recordings and any working Parakeet v3 setup are kept.`;
       }
       if (state === 'ready') {
         return '';
@@ -1105,7 +1105,7 @@
         lines.push('Parakeet v2 files are removed after Parakeet v3 is ready.');
       }
       lines.push('Audio stays on this device.');
-      lines.push('You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.');
+      lines.push('You can pause at any time and resume later. Saved recordings and any working Parakeet v3 setup are kept.');
       return lines.join('\n');
     }
 
@@ -1125,7 +1125,7 @@
         '',
         'The model is kept. If a model or voice detection file needs to be downloaded again, AvaNevis will ask first.',
         'Audio stays on this device.',
-        'You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.',
+        'You can pause at any time and resume later. Saved recordings and any working Parakeet v3 setup are kept.',
       ].join('\n');
     }
 
@@ -1160,7 +1160,7 @@
       lines.push(
         '',
         'Audio stays on this device.',
-        'You can cancel at any time. Saved recordings and any working Parakeet v3 setup are kept.',
+        'You can pause at any time and resume later. Saved recordings and any working Parakeet v3 setup are kept.',
       );
       return lines.join('\n');
     }

@@ -289,11 +289,13 @@ test('after "Pause" the step says that the download is stopping, and offers no o
     const progress = { engine, ...(engine === 'tinyasr' ? { modelId } : {}), operationId: 'op', operation: 'install', phase: 'downloading', downloadedBytes: 43, totalBytes: 100, cancellable: true };
     view.page.handleParakeetSetupProgress(progress);
     assert.deepEqual(view.buttons(), ['', 'Pause'], engine);
-    assert.match(view.says(), /^Downloading .* · 43%$/);
+    assert.equal(view.byId('onboarding-download-progress-amount').textContent, '43 of 100 B');
+    assert.match(view.says(), /^(?:Parakeet v3|TinyASR \w+) · Downloading…$/);
     view.byId('onboarding-download-pause-btn').click();
     await view.wait();
     view.page.handleParakeetSetupProgress(progress);
-    assert.deepEqual([view.says(), view.buttons()], ['Stopping…', ['', 'Stopping…']], engine);
+    assert.match(view.says(), / · Stopping…/);
+    assert.deepEqual(view.buttons(), ['', 'Stopping…'], engine);
     assert.equal(view.byId('onboarding-download-pause-btn').getAttribute('aria-disabled'), 'true');
     view.byId('onboarding-download-pause-btn').click();
     await view.wait();
@@ -301,7 +303,7 @@ test('after "Pause" the step says that the download is stopping, and offers no o
     view.page.handleParakeetSetupProgress({ ...progress, phase: 'cancelled' });
     view.ends[engine]({ ok: false, code, message: 'Stopped.' });
     await view.wait();
-    assert.deepEqual(view.buttons(), ['Resume download', ''], engine);
+    assert.deepEqual(view.buttons(), ['Resume', ''], engine);
   }
 });
 
@@ -316,5 +318,5 @@ test('a "Pause" that main could not be asked for says so, and the download is sh
   view.byId('onboarding-download-pause-btn').click();
   await view.wait();
   assert.match(view.byId('app-toast').textContent, /The setup could not be cancelled and goes on\. Try again\./);
-  assert.deepEqual([view.says(), view.buttons()], ['Downloading TinyASR · 43%', ['', 'Pause']]);
+  assert.deepEqual([view.says(), view.buttons()], ['TinyASR Persian · Downloading…', ['', 'Pause']]);
 });

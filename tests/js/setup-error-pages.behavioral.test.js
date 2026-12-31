@@ -296,7 +296,7 @@ test('a set-up that is cancelled is no error, also when an earlier one had faile
   const { page, byId, run } = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => ADDONS_READY, onAiAddonProgress: (listener) => { send = listener; } } });
   page.setupAiAddonSettingsListeners();
   // Main sends the state from before the retry, which is the earlier failure.
-  const event = { feature: 'summary', modelId: 'm', phase: 'cancelled', status: 'error', percent: 0, message: 'Summaries & Chat setup was cancelled. Partial downloads were removed.' };
+  const event = { feature: 'summary', modelId: 'm', phase: 'cancelled', status: 'error', percent: 0, message: 'Summaries & Chat setup was cancelled.' };
   send(event);
   const { error, percent, message } = run('aiAddonDownloadState.summary');
   assert.deepEqual([error, percent, message], [false, 0, event.message]);

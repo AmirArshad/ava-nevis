@@ -780,7 +780,11 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
       },
       removeEventListener() {},
     },
+    // What was started has tests on the whole page (language-page.behavioral.test.js).
+    ENGINE_PARAKEET: 'parakeet',
+    noteDownloadStep() {},
     window: {
+      downloadsIndicatorHelpers: require('../../src/renderer/downloads-indicator-helpers'),
       electronAPI: {
         onTranscriptionEngineSetupProgress(cb) {
           parakeetListenerSubscriptions += 1;
@@ -1397,7 +1401,10 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
       addEventListener() {},
       removeEventListener() {},
     },
+    // What was started has tests on the whole page (language-page.behavioral.test.js).
+    noteDownloadStep() {},
     window: {
+      downloadsIndicatorHelpers: require('../../src/renderer/downloads-indicator-helpers'),
       electronAPI: {
         onTranscriptionEngineSetupProgress: () => () => {},
         getActiveDownloadsState: async () => ({
