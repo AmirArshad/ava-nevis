@@ -2,6 +2,7 @@
 
 // How a summary setup that does not finish leaves the disk and the saved record.
 
+const { getSavedBytes } = require('../download-parts');
 const { emitSafeProgress } = require('../progress-events');
 const {
   getSummaryArtifactFilePaths,
@@ -14,6 +15,7 @@ const {
 const {
   clearCanceledNewSummaryModelEntry,
   describeLegacySummaryRuntimeRepair,
+  listSummaryDownloads,
   readSetupStatus,
 } = require('./setup-helpers');
 const { renameWithRetrySync } = require('../../main-process/rename-retry');
@@ -98,7 +100,8 @@ function createSummarySetupCleanup({
       await runExclusiveMutation(async () => newPaths.forEach((filePath) => rmSync(filePath, { force: true })));
     }
     const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
-    let message = 'Summaries & Chat setup was cancelled. Partial downloads were removed.';
+    const savedBytes = getSavedBytes({ userDataDir, files: listSummaryDownloads(artifact, isStore ? null : runtimeArtifact), fsModule });
+    let message = savedBytes > 0 ? 'Paused. Resume where you left off.' : 'Summaries & Chat setup was cancelled.';
     if (hadValidModelBeforeSetup && repairingLegacyRuntime) {
       message = `Repair was cancelled. The model keeps using ${legacyLabel} until Repair finishes.`;
     } else if (hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup) {

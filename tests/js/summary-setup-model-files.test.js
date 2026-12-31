@@ -8,6 +8,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { downloadKept } = require('../../src/ai-addon/download-parts');
+const { removeSummaryModel } = require('../../src/ai-addon/summary-setup');
+const { listParts, serveFiles } = require('./fixtures/range-source');
 const { cancel, failWith, sha256, outcomeOf, createSummaryFixture } = require('./summary-setup-fixture');
 
 const ready = (f) => f.installRuntime();
@@ -91,7 +94,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'delete weights 0.download', 'delete weights 0.download.meta.json', 'delete runtime (locked)',
@@ -104,7 +107,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'new' },
       steps: ['show cancelled/notConfigured 0%', 'read memory'],
     },
@@ -114,7 +117,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'delete weights 0.download', 'delete runtime (locked)', 'runtime.backup -> runtime (locked)',
@@ -127,7 +130,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'delete weights 0.download', 'delete runtime (locked)',
@@ -192,7 +195,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'weights 0.download -> weights 0 (locked)', 'show validating 100%', 'smoke test',
@@ -230,7 +233,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'show cancelled/notConfigured 0%',
@@ -243,7 +246,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'delete weights 0.download', 'delete runtime (locked)',
@@ -277,7 +280,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'weights 0.download -> weights 0 (locked)', 'show validating 100%', 'smoke test',
@@ -363,7 +366,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: ['show cancelled/error 0%', 'read memory'],
     },
@@ -374,7 +377,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'new', 'weights 0': 'damaged' },
       steps: ['show cancelled/error 0%', 'read memory'],
     },
@@ -385,7 +388,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'shard one', runtime: 'damaged' },
       steps: [
         'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'show cancelled/error 0%', 'read memory',
@@ -398,7 +401,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'notConfigured, check notConfigured, error null',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: ['save notConfigured', 'show cancelled/notConfigured 0%', 'read memory'],
     },
@@ -408,7 +411,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'delete weights 1.download', 'delete weights 1.download.meta.json', 'delete runtime (locked)',
@@ -422,7 +425,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'new' },
       steps: [
         'delete weights 1.download', 'delete weights 0 (locked)', 'show cancelled/notConfigured 0%', 'read memory',
@@ -435,7 +438,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: ['show validating 100%', 'delete weights 1.download', 'show cancelled/error 0%', 'read memory'],
     },
@@ -519,7 +522,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: [
         'show validating 100%', 'weights 1.download -> weights 1 (locked)', 'show validating 100%', 'smoke test',
@@ -687,7 +690,7 @@ test('each downloader gets the pins of the file it fetches', async (t) => {
     const direct = [];
     const helper = [];
     const { signal } = new AbortController();
-    const seen = (list) => ({ onProgress, ...request }) => {
+    const seen = (list) => ({ onProgress, onStartedAgain, ...request }) => {
       assert.equal(typeof onProgress, 'function');
       list.push(request);
       fs.writeFileSync(request.destinationPath, f.weights[list.length - 1]);
@@ -696,17 +699,16 @@ test('each downloader gets the pins of the file it fetches', async (t) => {
     assert.equal((await f.run({ options })).status.features.summary.status, 'ready');
     const expected = f.modelFiles.map((file, index) => ({
       url: file.downloadUrl, destinationPath: `${file.filePath}.download`, expectedSizeBytes: f.weights[index].length,
-      expectedSha256: sha256(f.weights[index]), cancelSignal: signal,
+      expectedSha256: sha256(f.weights[index]), cancelSignal: signal, userDataDir: f.userDataDir,
     }));
     assert.deepEqual(direct, expected);
     assert.equal(helper.length, 0, 'the helper needs Python and the backend');
 
     f.modelFiles.forEach((file) => fs.rmSync(file.filePath));
-    direct.length = 0;
-    assert.equal((await f.run({ options: { ...options, ...python } })).status.features.summary.status, 'ready');
-    assert.equal(direct.length, 0);
+    const unreachable = async () => { throw Object.assign(new Error('no route'), { failureCode: 'SOURCE_UNREACHABLE' }); };
+    assert.equal((await f.run({ options: { ...options, ...python, downloader: unreachable } })).status.features.summary.status, 'ready');
     helper.forEach(({ artifact, fsModule, ...request }, index) => {
-      assert.deepEqual(request, { ...expected[index], userDataDir: f.userDataDir, ...python });
+      assert.deepEqual(request, { ...expected[index], ...python });
       assert.equal(typeof fsModule.existsSync, 'function');
       const file = f.modelFiles[index];
       assert.equal(artifact.modelId, f.modelId);
@@ -797,4 +799,37 @@ test('no saved or shown error holds a local path', async (t) => {
       assert.ok(!shown.includes(path.basename(os.homedir())), shown);
     }
   }
+});
+
+test('a paused setup goes on where it stopped: runtime, finished file and part', async (t) => {
+  const f = createSummaryFixture(t, { kind: 'sharded' });
+  const archives = f.runtime.artifacts.map((archive, index) => [archive.downloadUrl, `archive ${index}`]);
+  const [one, two] = f.modelFiles.map((file) => file.downloadUrl);
+  const server = await serveFiles(t, Object.fromEntries([...archives, [one, f.weights[0]], [two, f.weights[1]]]));
+  const options = (more) => ({ options: { downloader: downloadKept, ...more } });
+  const libraryRow = (status) => status.summaryLibrary.models.find((model) => model.modelId === f.modelId);
+  const paused = await f.run(options({ cancelSignal: server.pauseAt(two, 6) }));
+  assert.equal(paused.last.message, 'Paused. Resume where you left off.');
+  assert.deepEqual(server.ask(), [...archives.map(([url]) => url), one, two]);
+  const savedBytes = archives.map(([, text]) => text).join('').length + f.weights[0].length + 6;
+  assert.equal(libraryRow(paused.status).downloadFacts.savedBytes, savedBytes);
+  assert.equal(Object.keys(paused.files).some((name) => name.startsWith('weights')), false);
+
+  const resumed = await f.run(options());
+  assert.deepEqual(server.ask(), [`${two} from 6`]);
+  assert.equal(resumed.status.features.summary.status, 'ready');
+  const downloading = resumed.events.filter(({ phase, downloadedBytes }) => phase === 'downloading' && downloadedBytes >= 0);
+  assert.ok(downloading.length > 0 && downloading.every((event) => event.continuedFromBytes === f.weights[0].length + 6));
+  assert.deepEqual(listParts(f.userDataDir), []);
+});
+
+test('removing a model that was paused removes its parts', async (t) => {
+  const f = createSummaryFixture(t);
+  f.installRuntime();
+  const url = f.modelFiles[0].downloadUrl;
+  const server = await serveFiles(t, { [url]: f.weights[0] });
+  await f.run({ options: { downloader: downloadKept, cancelSignal: server.pauseAt(url, 3) } });
+  assert.equal(listParts(f.userDataDir).length, 2);
+  await removeSummaryModel({ userDataDir: f.userDataDir, platform: f.platform, arch: f.arch, modelId: f.modelId, catalog: f.catalog });
+  assert.deepEqual(listParts(f.userDataDir), []);
 });

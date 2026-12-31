@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 
+const { listParts, serveFiles } = require('./fixtures/range-source');
 const { FILES, LOCK, createDownloader, createTinyAsrHome } = require('./tinyasr-install-fixture');
 const { downloadPlan, getStatus, removeTinyAsrModel, setupTinyAsr, verifyTinyAsrForJob } = require('../../src/main/tinyasr-setup');
 const { cleanupEngineSetupLeftovers } = require('../../src/main/transcription/engine-setup-leftovers');
@@ -271,4 +272,38 @@ test('the check of the pinned downloads knows every file of the lock, each at an
   // From every source: our own copy, once there is one, and the original.
   assert.deepEqual(plan.map(({ urls }) => urls), files.map((file) => modelFileUrls(LOCK.repository, LOCK.revision, file.packed.path)));
   for (const { urls } of plan) assert.ok(urls.every((url) => isAllowedDownloadUrl(url)));
+});
+
+test('a paused set-up goes on in the file where it stopped, and says so in the status and the progress', async (t) => {
+  const home = createTinyAsrHome(t);
+  const { userDataDir } = home;
+  const packed = (name) => FILES.get(name).packed;
+  const server = await serveFiles(t, Object.fromEntries(['fa.tzf', 'silero_vad.onnx'].map((name) => [`${name}.gz`, packed(name)])));
+  const before = modelOf(home, 'tinyasr-fa');
+  assert.equal('savedBytes' in before.downloadFacts, false);
+  await assert.rejects(setUp(home, 'tinyasr-fa', { downloader: undefined, cancelSignal: server.pauseAt('silero_vad.onnx.gz', 30) }), { code: 'AI_ADDON_SETUP_CANCELLED' });
+  noLeftovers(home);
+  assert.deepEqual(server.ask(), ['fa.tzf.gz', 'silero_vad.onnx.gz']);
+  const savedBytes = packed('fa.tzf').length + 30;
+  const paused = modelOf(home, 'tinyasr-fa');
+  assert.deepEqual([paused.status, paused.downloadFacts.savedBytes, before.requiredFreeBytes - paused.requiredFreeBytes], ['not-installed', savedBytes, savedBytes]);
+
+  const progress = [];
+  await setUp(home, 'tinyasr-fa', { downloader: undefined, onProgress: (event) => progress.push(event) });
+  assert.deepEqual(server.ask(), ['silero_vad.onnx.gz from 30'], 'a finished file is not fetched again');
+  const downloading = progress.filter(({ phase }) => phase === 'downloading-model');
+  assert.ok(downloading.length > 0 && downloading.every((event) => event.continuedFromBytes === savedBytes && event.downloadedBytes >= savedBytes));
+  await verify(home, 'tinyasr-fa');
+  assert.deepEqual(listParts(userDataDir), []);
+});
+
+test('Remove also takes the part of a model that was never finished, and leaves that of another', async (t) => {
+  const home = createTinyAsrHome(t);
+  const server = await serveFiles(t, Object.fromEntries(['fa.tzf', 'ja.tzf', 'silero_vad.onnx'].map((name) => [`${name}.gz`, FILES.get(name).packed])));
+  for (const id of ['fa', 'ja']) {
+    await assert.rejects(setUp(home, `tinyasr-${id}`, { downloader: undefined, cancelSignal: server.pauseAt(`${id}.tzf.gz`, 20) }));
+    server.ask();
+  }
+  removeTinyAsrModel({ ...home, modelId: 'tinyasr-fa' });
+  assert.deepEqual(['fa', 'ja'].map((id) => modelOf(home, `tinyasr-${id}`).downloadFacts.savedBytes), [undefined, 20]);
 });

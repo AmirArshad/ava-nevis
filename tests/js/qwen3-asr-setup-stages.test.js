@@ -12,6 +12,8 @@ const path = require('node:path');
 const catalog = require('../../src/main/qwen3-asr-catalog');
 const runtime = require('../../src/main/qwen3-asr-runtime');
 const helpers = require('../../src/ai-addon/download-helpers');
+const { downloadKept } = require('../../src/ai-addon/download-parts');
+const { listParts, serveFiles } = require('./fixtures/range-source');
 
 const GIB = 1024 ** 3;
 const CANCELLED = 'AI_ADDON_SETUP_CANCELLED';
@@ -552,4 +554,33 @@ test('a folder that stays held ends the set-up, a cancel ends the wait, and both
     assert.equal(tries, cancelled ? 1 : 10);
     assert.deepEqual(setup.tree(), left(before));
   }
+});
+
+test('a paused set-up goes on where it stopped, in the model and in the runtime', async (t) => {
+  const f = createSetup(t, LINUX);
+  const server = await serveFiles(t, { 'weights.gguf': WEIGHTS, 'extra/tokens.txt': TOKENS, [f.spec.fileName]: ARCHIVE });
+  const run = (more) => f.run({ downloader: downloadKept, ...more });
+  await assert.rejects(run({ cancelSignal: server.pauseAt('extra/tokens.txt', 8) }), { code: CANCELLED });
+  assert.deepEqual(server.ask(), ['weights.gguf', 'extra/tokens.txt']);
+  await assert.rejects(run({ cancelSignal: server.pauseAt(f.spec.fileName, 9) }), { code: CANCELLED });
+  assert.deepEqual(server.ask(), ['extra/tokens.txt from 8', f.spec.fileName]);
+  f.progress.length = 0;
+  await run();
+  assert.deepEqual(server.ask(), [`${f.spec.fileName} from 9`]);
+  const downloading = f.progress.filter(({ phase }) => phase.startsWith('downloading'));
+  assert.ok(downloading.every(({ continuedFromBytes, downloadedBytes }) => continuedFromBytes === 89 && downloadedBytes >= 89));
+  assert.deepEqual(listParts(f.userDataDir), []);
+});
+
+test('the space that a set-up asks for leaves out what is saved', async (t) => {
+  const f = createSetup(t, LINUX);
+  const server = await serveFiles(t, { 'weights.gguf': WEIGHTS, 'extra/tokens.txt': TOKENS, [f.spec.fileName]: ARCHIVE });
+  await assert.rejects(f.run({ downloader: downloadKept, cancelSignal: server.pauseAt('weights.gguf', 40) }), { code: CANCELLED });
+  const needed = Math.ceil((80 + 50) * 1.15);
+  f.faked.free = needed - 41;
+  await assert.rejects(f.run(), { code: 'INSUFFICIENT_DISK_SPACE', requiredBytes: needed - 40, availableBytes: needed - 41 });
+  f.faked.free = needed - 40;
+  server.ask();
+  await f.run({ downloader: downloadKept });
+  assert.equal(server.ask()[0], 'weights.gguf from 40');
 });

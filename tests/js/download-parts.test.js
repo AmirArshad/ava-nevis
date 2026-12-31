@@ -417,3 +417,34 @@ test('the report of a set-up starts at what is saved and says why it began again
     { phase: 'downloading-model', downloadedBytes: 12, percent: 2, startedAgain: 'changed' },
   ]);
 });
+
+test('the pins that the clean-up keeps are those of every model and engine of this version', () => {
+  const { listKnownSha256s } = require('../../src/main-process/download-parts-cleanup');
+  const known = listKnownSha256s();
+  const { AI_MODEL_CATALOG } = require('../../src/ai-addon-state');
+  const catalog = require('../../src/main/transcription-engine-catalog');
+  const plans = [
+    ...Object.values(catalog.ADAPTERS).flatMap((id) => require('../../src/main/parakeet-setup').downloadPlan(catalog.getAdapterSpec(id).lock)),
+    ...require('../../src/main/qwen3-asr-setup').downloadPlan(),
+    ...require('../../src/main/tinyasr-setup').downloadPlan(),
+    ...AI_MODEL_CATALOG.summary.models.flatMap(({ artifact }) => artifact.files || [artifact]),
+    ...AI_MODEL_CATALOG.diarization.models.flatMap(({ packArtifacts }) => Object.values(packArtifacts).flat().flatMap(({ files }) => files || [])),
+  ];
+  assert.ok(plans.length > 40);
+  assert.deepEqual(plans.filter(({ sha256: pin }) => !known.has(pin)), []);
+});
+
+test('the storage figures count a part as a temporary file, and clearing those removes it', LIMIT, async (t) => {
+  const context = await setUp(t);
+  await context.breakOff();
+  const { createStorageExportService } = require('../../src/main/storage-export-service');
+  const service = createStorageExportService({
+    app: { getPath: () => context.userDataDir }, dialog: {}, shell: {}, homeDir: context.userDataDir,
+  });
+  const usage = await service.getStorageUsage();
+  assert.ok(usage.transientCaches.bytes >= FIRST_BYTES && usage.transientCaches.fileCount === 2);
+  await service.clearTransientCaches();
+  assert.deepEqual(context.names(), []);
+  await context.get();
+  context.assertGood();
+});

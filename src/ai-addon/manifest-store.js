@@ -27,6 +27,7 @@ const {
 } = require('./speakrs-cli-integrity');
 const { describeSpeakerDownload, describeSummaryDownload } = require('./download-facts');
 const { isAllowedDownloadUrl } = require('./download-helpers');
+const { getSavedBytes } = require('./download-parts');
 const { hideLocalPaths } = require('./progress-events');
 const { normalizeDistributionCapabilities } = require('../main/distribution-mode');
 const {
@@ -208,29 +209,8 @@ function getCommittedMultiShardBytes(artifactFiles, device, fsModule = fs) {
   return sumFileBytes(getCommittedShards(artifactFiles, device, fsModule));
 }
 
-// The unfinished parts of earlier Hugging Face downloads. The download helper deletes them before it
-// starts, in this one folder per file and never through a link (_remove_unfinished_downloads in
-// hf_model_downloader.py). A file that arrived in full has another name; the helper keeps and uses it.
-function listUnfinishedHuggingFaceParts(artifactFiles, fsModule = fs) {
-  const committed = new Set(getCommittedShards(artifactFiles, null, fsModule));
-  return artifactFiles.filter((file) => file.filePath && !committed.has(file)).flatMap((file) => {
-    let folder = path.dirname(file.filePath);
-    const subfolders = String(file.repoPath || file.fileName).split('/').slice(0, -1);
-    try {
-      for (const part of [`${path.basename(file.filePath)}.download.hf-download`, '.cache', 'huggingface', 'download', ...subfolders]) {
-        folder = path.join(folder, part);
-        if (fsModule.lstatSync(folder).isSymbolicLink()) return [];
-      }
-      return fsModule.readdirSync(folder).filter((name) => name.endsWith('.incomplete')).map((name) => path.join(folder, name))
-        .filter((part) => fsModule.lstatSync(part).isFile());
-    } catch (_) {
-      return [];
-    }
-  });
-}
-
-// Setup removes runtime staging before creating it again. Direct downloads
-// truncate their temporary file, and Hugging Face downloads delete their unfinished parts.
+// Setup removes runtime staging before creating it again. The temporary files are those of earlier
+// versions and go too. What the parts of a stopped download hold is not needed again (download-parts.js).
 function getSummaryStorageFit({
   userDataDir,
   artifact,
@@ -256,17 +236,19 @@ function getSummaryStorageFit({
   const directReclaimPaths = artifactFiles
     .map((file) => (file.filePath ? `${file.filePath}.download` : null))
     .filter(Boolean);
+  const saved = (files) => getSavedBytes({ userDataDir, fsModule, files: files.map((file) => ({ ...file, urls: [file.downloadUrl] })) });
   const parts = [
-    { target: path.dirname(modelPath), required: cache?.valid ? 0 : modelBytes,
+    { target: path.dirname(modelPath), required: cache?.valid ? 0 : modelBytes - saved(artifactFiles),
       committedShards: !cache?.valid && cache?.checksumStatus !== 'mismatch' && artifactFiles.length > 1 ? artifactFiles : null,
       reclaim: artifact.source?.provider === 'huggingface'
-        ? listUnfinishedHuggingFaceParts(artifactFiles, fsModule)
+        ? artifactFiles.filter((file) => file.filePath && !getCommittedShards(artifactFiles, null, fsModule).includes(file))
+          .map((file) => `${file.filePath}.download.hf-download`)
         : (!isStore && !runtimeReadyForInstall
           ? null
           : (directReclaimPaths.length > 0 ? directReclaimPaths : [`${modelPath}.download`])) },
     ...(isStore ? [] : [{
       target: path.dirname(runtimeDir),
-      required: runtimeReadyForInstall ? 0 : getSummaryRuntimePeakBytes(runtimeArtifact),
+      required: runtimeReadyForInstall ? 0 : getSummaryRuntimePeakBytes(runtimeArtifact) - saved(runtimeArtifact.artifacts || []),
       reclaim: [`${runtimeDir}.staging`],
     }]),
   ];
@@ -1088,6 +1070,8 @@ async function buildSummaryLibraryRow({
     runtimeArtifact: runtimeCurrent ? null : storageRuntimeArtifact,
     // The status knows that a file of several is damaged, not which one. A repair keeps the others.
     mayKeepFiles: cache.checksumStatus === 'mismatch' && pinnedFiles.length > 1,
+    userDataDir,
+    fsModule,
   });
   return {
     modelId: model.id,
@@ -1233,6 +1217,8 @@ async function checkAiAddonSetupStatus({
     downloadFacts: speakrsReady || speakersRefused ? null : describeSpeakerDownload({
       model: getModelById('diarization', speakrsPackCache.artifact.modelId, catalog),
       packCache: speakrsPackCache,
+      userDataDir,
+      fsModule,
     }),
     fsModule,
     includeSizes: includeStorageSizes,

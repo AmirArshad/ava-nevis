@@ -1,6 +1,9 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const { serveHttpsLocally } = require('./download-server');
 
 const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
@@ -46,4 +49,38 @@ function createRangeSource(body, changes = {}) {
   return state;
 }
 
-module.exports = { createRangeSource, sha256 };
+/**
+ * Serves the files of a set-up: `files` maps the end of an address to the bytes. `pauseAt(name, bytes)` answers a
+ * signal that is aborted when so much of that file has arrived; `ask()` gives what was asked since the last time, as
+ * "name" or "name from <byte>", and lets every file through again.
+ */
+async function serveFiles(t, files) {
+  const asked = [];
+  const sources = Object.entries(files).map(([name, body]) => [name, createRangeSource(Buffer.from(body))]);
+  await serveHttpsLocally(t, (url, response, request) => {
+    const [name, source] = sources.find(([ending]) => decodeURIComponent(url.href).endsWith(ending));
+    source.handler(url, response, request);
+    const from = source.requests.at(-1).range;
+    asked.push(from ? `${name} from ${/\d+/.exec(from)[0]}` : name);
+    if (source.holdAt !== null) setTimeout(() => source.controller.abort(), 60);
+  });
+  return {
+    pauseAt(name, bytes) {
+      const [, source] = sources.find(([ending]) => ending === name);
+      Object.assign(source, { holdAt: bytes, controller: new AbortController() });
+      return source.controller.signal;
+    },
+    ask() {
+      for (const [, source] of sources) source.holdAt = null;
+      return asked.splice(0);
+    },
+  };
+}
+
+/** The names in the folder of the parts. */
+function listParts(userDataDir) {
+  const folder = path.join(userDataDir, 'ai-addons', 'download-parts');
+  return fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+}
+
+module.exports = { createRangeSource, listParts, serveFiles, sha256 };

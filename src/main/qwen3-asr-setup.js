@@ -38,7 +38,6 @@ const {
 } = require('./distribution-mode');
 const {
   assertEnoughDiskSpace,
-  downloadFile,
   downloadResultVerifiedSha256,
   isAllowedDownloadUrl,
 } = require('../ai-addon/download-helpers');
@@ -48,7 +47,8 @@ const {
   huggingFaceFileUrl,
   modelFileUrls,
 } = require('../ai-addon/model-mirrors');
-const { describeDownload } = require('../ai-addon/download-facts');
+const { describeDownload, withoutSavedBytes } = require('../ai-addon/download-facts');
+const { createResumeReport, downloadKept, forgetParts, getSavedBytes } = require('../ai-addon/download-parts');
 const { extractRuntimeArchive } = require('../ai-addon/archive-install');
 const {
   isPathInsideDirectory,
@@ -183,9 +183,13 @@ function downloadPlan({
 }
 
 /** What the page says about this download before it starts. A model or an engine that is valid is not downloaded again. */
-function describeQwen3AsrDownload({ modelId, runtimeSpec, modelValid, runtimeValid }) {
-  return describeDownload(() => downloadPlan({ modelId, runtimeSpec, includeRuntime: !runtimeValid })
-    .filter((file) => file.kind !== 'model' || !modelValid));
+function describeQwen3AsrDownload({ userDataDir = null, fsModule, ...missing }) {
+  return describeDownload(() => listMissingDownloads(missing), { userDataDir, fsModule });
+}
+
+function listMissingDownloads({ modelId, runtimeSpec, modelValid, runtimeValid }) {
+  return downloadPlan({ modelId, runtimeSpec, includeRuntime: !runtimeValid })
+    .filter((file) => file.kind !== 'model' || !modelValid);
 }
 
 function sumBytes(entries) {
@@ -556,11 +560,6 @@ async function getStatus({
     const modelPayloadBytes = sumBytes(modelSpec.files);
     const modelDownloadBytes = modelValid ? 0 : modelPayloadBytes;
     const totalDownloadBytes = modelDownloadBytes + runtimeDownloadBytes;
-    const requiredFreeBytes = estimateRequiredFreeBytes({
-      modelDownloadBytes,
-      runtimeDownloadBytes,
-    });
-
     let modelStatus = 'not-installed';
     if (!supported) {
       modelStatus = 'unsupported';
@@ -573,6 +572,11 @@ async function getStatus({
         anyModelNeedsRepair = true;
       }
     }
+
+    const downloadFacts = supported && modelStatus !== 'ready'
+      ? describeQwen3AsrDownload({ userDataDir, fsModule, modelId: modelSpec.id, runtimeSpec, modelValid, runtimeValid })
+      : null;
+    const requiredFreeBytes = withoutSavedBytes(estimateRequiredFreeBytes({ modelDownloadBytes, runtimeDownloadBytes }), downloadFacts);
 
     models.push({
       id: modelSpec.id,
@@ -588,9 +592,7 @@ async function getStatus({
       modelBytes: modelPayloadBytes,
       modelDownloadBytes,
       downloadBytes: totalDownloadBytes,
-      downloadFacts: supported && modelStatus !== 'ready'
-        ? describeQwen3AsrDownload({ modelId: modelSpec.id, runtimeSpec, modelValid, runtimeValid })
-        : null,
+      downloadFacts,
       // Source, license and size of the model and its program, also once they are installed.
       modelFacts: describeQwen3AsrDownload({ modelId: modelSpec.id, runtimeSpec, modelValid: false, runtimeValid: false }),
       requiredFreeBytes,
@@ -727,7 +729,7 @@ function admitQwen3AsrSetup({
 /** Downloads and verifies the model files into staging. */
 async function stageQwen3AsrModel({
   modelSpec, stageModelDir, totalDownloadBytes, downloader, onProgress, cancelSignal, isQuitCommitted, fsModule,
-  qwen3AsrSetupState,
+  qwen3AsrSetupState, keep,
 }) {
   fsModule.mkdirSync(stageModelDir, { recursive: true });
   const stagedModelFiles = [];
@@ -756,6 +758,7 @@ async function stageQwen3AsrModel({
     });
 
     const result = await downloadFromSources(downloader, {
+      ...keep,
       urls,
       unreachableSources,
       destinationPath: destPath,
@@ -816,7 +819,7 @@ async function stageQwen3AsrModel({
 /** Downloads and verifies the runtime archive into staging. Returns its path. */
 async function downloadQwen3AsrRuntime({
   modelSpec, runtimeSpec, stageArchiveDir, stageExtractDir, totalDownloadBytes, downloader, onProgress,
-  cancelSignal, isQuitCommitted, fsModule, qwen3AsrSetupState,
+  cancelSignal, isQuitCommitted, fsModule, qwen3AsrSetupState, keep,
 }) {
   throwIfQuitCommitted(isQuitCommitted, 'setup');
   throwIfCanceled(cancelSignal);
@@ -841,6 +844,7 @@ async function downloadQwen3AsrRuntime({
   });
 
   const runtimeDownloadResult = await downloader({
+    ...keep,
     url: runtimeSpec.url,
     destinationPath: archivePath,
     expectedSizeBytes: runtimeSpec.sizeBytes,
@@ -1015,12 +1019,12 @@ async function setupQwen3Asr({
   cpuSupportsAvx2 = undefined,
   hasCuda13 = false,
   distributionMode = null,
-  onProgress = null,
+  onProgress: sendProgress = null,
   cancelSignal = null,
   isQuitCommitted = null,
   runPromotion = null,
   runSmokeValidation = null,
-  downloader = downloadFile,
+  downloader = downloadKept,
   extractor = extractRuntimeArchive,
   fsModule = fs,
   operationId = null,
@@ -1089,10 +1093,14 @@ async function setupQwen3Asr({
 
   const modelDownloadBytes = qwen3AsrSetupState.modelAlreadyValid ? 0 : sumBytes(modelSpec.files);
   const runtimeDownloadBytes = qwen3AsrSetupState.runtimeAlreadyValid ? 0 : runtimeSpec.sizeBytes;
-  const requiredFreeBytes = estimateRequiredFreeBytes({
-    modelDownloadBytes,
-    runtimeDownloadBytes,
+  const downloads = listMissingDownloads({
+    modelId: modelSpec.id, runtimeSpec, modelValid: qwen3AsrSetupState.modelAlreadyValid, runtimeValid: qwen3AsrSetupState.runtimeAlreadyValid,
   });
+  const savedBytes = getSavedBytes({ userDataDir, files: downloads, fsModule });
+  const requiredFreeBytes = estimateRequiredFreeBytes({ modelDownloadBytes, runtimeDownloadBytes }) - savedBytes;
+  const resume = createResumeReport({ savedBytes, emit: (event) => sendProgress?.(event) });
+  const onProgress = resume.emit;
+  const keep = { userDataDir, onStartedAgain: resume.onStartedAgain };
 
   if (requiredFreeBytes > 0) {
     assertEnoughDiskSpace({
@@ -1127,7 +1135,7 @@ async function setupQwen3Asr({
     if (!qwen3AsrSetupState.modelAlreadyValid) {
       await stageQwen3AsrModel({
         modelSpec, stageModelDir, totalDownloadBytes, downloader, onProgress, cancelSignal, isQuitCommitted, fsModule,
-        qwen3AsrSetupState,
+        qwen3AsrSetupState, keep,
       });
     }
 
@@ -1135,7 +1143,7 @@ async function setupQwen3Asr({
     if (!qwen3AsrSetupState.runtimeAlreadyValid) {
       const archivePath = await downloadQwen3AsrRuntime({
         modelSpec, runtimeSpec, stageArchiveDir, stageExtractDir, totalDownloadBytes, downloader, onProgress,
-        cancelSignal, isQuitCommitted, fsModule, qwen3AsrSetupState,
+        cancelSignal, isQuitCommitted, fsModule, qwen3AsrSetupState, keep,
       });
       await extractQwen3AsrRuntime({
         modelSpec, runtimeSpec, archivePath, stageRoot, stageRuntimeDir, stageArchiveDir, stageExtractDir, totalDownloadBytes,
@@ -1170,6 +1178,7 @@ async function setupQwen3Asr({
     } else {
       await executePromotion();
     }
+    forgetParts({ userDataDir, files: downloads, fsModule });
 
     emitSafeProgress(onProgress, {
       phase: 'ready',
@@ -1328,6 +1337,9 @@ function removeQwen3Asr({
 
   let removedModels = [];
   let removedRuntimes = false;
+  const forget = (kind, id) => forgetParts({
+    userDataDir, files: downloadPlan().filter((file) => file.kind === kind && (!id || file.modelId === id)), fsModule,
+  });
 
   if (modelId) {
     const modelSpec = getQwen3AsrModelSpec(modelId);
@@ -1335,12 +1347,14 @@ function removeQwen3Asr({
       throw fail('QWEN3_ASR_SELECTION_UNAVAILABLE', `Unknown Qwen3-ASR model "${modelId}".`);
     }
     const targetModelRoot = path.join(modelsRoot, modelSpec.id);
+    forget('model', modelSpec.id);
     const check = assertPathJailed(userDataDir, targetModelRoot, fsModule);
     if (check.exists) {
       fsModule.rmSync(check.resolvedTarget, { recursive: true, force: true });
       removedModels.push(modelSpec.id);
     }
   } else {
+    forget('model');
     const modelsCheck = assertPathJailed(userDataDir, modelsRoot, fsModule);
     if (modelsCheck.exists) {
       for (const id of QWEN3_ASR_MODELS) {
@@ -1354,6 +1368,7 @@ function removeQwen3Asr({
 
   // Only remove unreferenced runtimes when no Qwen3-ASR model remains installed.
   if (!hasAnyInstalledModel(userDataDir, fsModule)) {
+    forget('runtime');
     const runtimesCheck = assertPathJailed(userDataDir, runtimesRoot, fsModule);
     if (runtimesCheck.exists) {
       fsModule.rmSync(runtimesCheck.resolvedTarget, { recursive: true, force: true });

@@ -3,7 +3,9 @@
 // The last step of a summary setup: the full check of what is installed, and what is
 // saved when that check fails or is cancelled.
 
+const { forgetParts } = require('../download-parts');
 const { isAiAddonCancelError } = require('../progress-events');
+const { listSummaryDownloads } = require('./setup-helpers');
 const { loadManifest } = require('../manifest-store');
 const { validateSummaryModel } = require('./validate-model');
 
@@ -95,6 +97,7 @@ async function recordSummarySetupResult({
       return (await endFailedRepair(detail, { verifyChecksums: true, verifySelectedSummaryOnly: true })).result;
     }
     await keepNewRuntime();
+    forgetParts({ userDataDir, files: listSummaryDownloads(request.artifact, request.runtimeArtifact), fsModule });
     return validated;
   } catch (validationError) {
     if (isAiAddonCancelError(validationError)) return (await endCancelled()).result;

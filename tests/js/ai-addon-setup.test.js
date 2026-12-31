@@ -1326,7 +1326,7 @@ test('setup summary model downloads explicit runtime and model artifacts only wh
   assert.equal(fsModule.existsSync(getSummaryRuntimeExecutablePath('/tmp/AvaNevis', artifact, runtimeArtifact)), false);
 });
 
-test('setup summary model uses Hugging Face downloader for pinned Hugging Face model artifacts', async () => {
+test('setup summary model asks the Python helper only when the app itself cannot reach the source', async () => {
   const fsModule = createMemoryFs();
   const catalog = createCatalogWithPinnedSummaryArtifact({
     sha256: CHECKSUM_TARGET_SHA256,
@@ -1347,6 +1347,7 @@ test('setup summary model uses Hugging Face downloader for pinned Hugging Face m
     backendPath: '/app/backend',
     downloader: async ({ url, destinationPath }) => {
       calls.push({ type: 'generic', url });
+      if (new URL(url).host === 'huggingface.co') throw Object.assign(new Error('no route'), { failureCode: 'SOURCE_UNREACHABLE' });
       fsModule.writeFileSync(destinationPath, 'runtime archive\n');
     },
     huggingFaceDownloader: async ({ artifact: downloadedArtifact, destinationPath, userDataDir, pythonExe, backendPath, onProgress }) => {
@@ -1360,10 +1361,10 @@ test('setup summary model uses Hugging Face downloader for pinned Hugging Face m
     },
   });
 
-  assert.deepEqual(calls.map((call) => call.type), ['generic', 'huggingface']);
-  assert.equal(calls[1].artifact.source.repo, 'example/model');
-  assert.equal(calls[1].pythonExe, '/python/python.exe');
-  assert.equal(calls[1].backendPath, '/app/backend');
+  assert.deepEqual(calls.map((call) => call.type), ['generic', 'generic', 'huggingface']);
+  assert.equal(calls[2].artifact.source.repo, 'example/model');
+  assert.equal(calls[2].pythonExe, '/python/python.exe');
+  assert.equal(calls[2].backendPath, '/app/backend');
   assert.equal(status.features.summary.status, 'ready');
 });
 
@@ -1466,10 +1467,11 @@ test('setupSummaryModel keeps validating phase and avoids 100->95 percent regres
     pythonExe: '/python/python.exe',
     backendPath: '/app/backend',
     emitProgress: (event) => events.push(event),
-    downloader: async ({ destinationPath }) => {
-      fsModule.writeFileSync(destinationPath, 'runtime archive\n');
-    },
-    huggingFaceDownloader: async ({ destinationPath, onProgress }) => {
+    downloader: async ({ url, destinationPath, onProgress }) => {
+      if (new URL(url).host !== 'huggingface.co') {
+        fsModule.writeFileSync(destinationPath, 'runtime archive\n');
+        return;
+      }
       onProgress({ downloaded: 600, total: 1234, percent: 48.62, phase: 'downloading' });
       onProgress({ downloaded: 1234, total: 1234, percent: 100, phase: 'validating' });
       fsModule.writeFileSync(destinationPath, 'checksum target\n');
@@ -1604,11 +1606,12 @@ test('setupSummaryModel emits strictly non-decreasing percent across multi-archi
     backendPath: '/app/backend',
     emitProgress: (event) => events.push(event),
     downloader: async ({ url, destinationPath, expectedSizeBytes, onProgress }) => {
-      onProgress({ downloaded: Math.floor(expectedSizeBytes / 2), total: expectedSizeBytes, percent: 50 });
-      onProgress({ downloaded: expectedSizeBytes, total: expectedSizeBytes, percent: 100 });
-      fsModule.writeFileSync(destinationPath, url.includes('part1') ? archive1Bytes : archive2Bytes);
-    },
-    huggingFaceDownloader: async ({ destinationPath, onProgress }) => {
+      if (new URL(url).host !== 'huggingface.co') {
+        onProgress({ downloaded: Math.floor(expectedSizeBytes / 2), total: expectedSizeBytes, percent: 50 });
+        onProgress({ downloaded: expectedSizeBytes, total: expectedSizeBytes, percent: 100 });
+        fsModule.writeFileSync(destinationPath, url.includes('part1') ? archive1Bytes : archive2Bytes);
+        return;
+      }
       onProgress({ downloaded: 0, total: 1234, percent: 0, phase: 'downloading' });
       onProgress({ downloaded: 617, total: 1234, percent: 50, phase: 'downloading' });
       onProgress({ downloaded: 1234, total: 1234, percent: 100, phase: 'validating' });
@@ -6603,4 +6606,33 @@ test('multi-shard model with checksum-mismatched shard reports full remaining do
   assert.equal(entry.modelWeightsValid, false);
   assert.equal(entry.remainingModelDownloadBytes, totalBytes);
   assert.ok(entry.storageFit && entry.storageFit.requiredBytes >= totalBytes);
+});
+
+test('a paused speakrs setup keeps its finished file and goes on in the other', async (t) => {
+  const { listParts, serveFiles } = require('./fixtures/range-source');
+  const catalog = createSpeakrsTestCatalog();
+  const [artifact] = catalog.diarization.models[0].packArtifacts['win32-x64'];
+  const [file] = artifact.files;
+  const address = (name) => `https://huggingface.co/author/speakrs-models/resolve/pin/${name}`;
+  const other = Buffer.from('the bytes of the other speaker model');
+  artifact.files = [
+    { ...file, path: 'one.bin', downloadUrl: address('one.bin') },
+    { ...file, path: 'two.bin', downloadUrl: address('two.bin'), sizeBytes: other.length, sha256: crypto.createHash('sha256').update(other).digest('hex') },
+  ].map((item) => ({ ...item, downloadUrls: [item.downloadUrl] }));
+  artifact.requiredFiles = artifact.files;
+  artifact.sizeBytes = file.sizeBytes + other.length;
+  const userDataDir = createSpeakrsUserData(t);
+  const events = [];
+  const server = await serveFiles(t, { 'one.bin': SPEAKRS_TEST_BYTES, 'two.bin': other });
+  const run = (more) => setupDiarizationAddon({
+    userDataDir, platform: 'win32', arch: 'x64', engine: 'speakrs', catalog, env: { SPEAKRS_CLI_PATH: writeSpeakrsCli(fs, userDataDir) },
+    runtimeValidator: validateSpeakrsTestRuntime, emitProgress: (event) => events.push(event), ...more,
+  });
+  const paused = await run({ cancelSignal: server.pauseAt('two.bin', 10) });
+  assert.equal(events.at(-1).message, 'Paused. Resume where you left off.');
+  assert.equal(paused.features.diarization.storage.downloadFacts.savedBytes, file.sizeBytes + 10);
+  assert.deepEqual(server.ask(), ['one.bin', 'two.bin']);
+  assert.equal((await run()).features.diarization.status, 'ready');
+  assert.deepEqual(server.ask(), ['two.bin from 10']);
+  assert.deepEqual(listParts(userDataDir), []);
 });

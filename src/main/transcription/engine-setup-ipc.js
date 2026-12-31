@@ -21,7 +21,8 @@ const {
   resolveEmbeddedPythonPth,
   resolveParakeetPythonExecutable,
 } = require('../parakeet-runtime');
-const { downloadFile } = require('../../ai-addon/download-helpers');
+const { downloadKept } = require('../../ai-addon/download-parts');
+const { readResumeFields } = require('../../ai-addon/progress-events');
 const { resolveFeatureGpuRuntime } = require('../../main-process/gpu-runtime-resolver');
 const {
   ENGINE_QWEN3_ASR,
@@ -30,6 +31,9 @@ const {
 } = require('../qwen3-asr-catalog');
 const { ENGINE_TINYASR } = require('../tinyasr-catalog');
 const { createTinyAsrSetupHandlers, spaceNumbers } = require('./tinyasr-setup-ipc');
+
+/** A snapshot without what its last step said about a download that goes on. */
+const withoutResumeFields = ({ continuedFromBytes: _from, startedAgain: _again, ...snapshot }) => snapshot;
 
 function registerEngineSetupIpc(ipcMain, context) {
   const {
@@ -113,6 +117,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       ...(extra.status ? { status: extra.status } : {}),
       ...(extra.code ? { code: extra.code } : {}),
       ...(extra.message ? { message: extra.message } : {}),
+      ...readResumeFields(extra),
     };
     if (isTerminal) {
       parakeetSetupSnapshots.delete(operationId);
@@ -120,7 +125,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       const controller = parakeetSetupControllers.get(operationId);
       const isCancelling = existing.status === 'cancelling' || Boolean(controller?.signal?.aborted);
       parakeetSetupSnapshots.set(operationId, {
-        ...existing,
+        ...withoutResumeFields(existing),
         phase,
         status: isCancelling ? 'cancelling' : 'active',
         cancellable: !isCancelling,
@@ -129,6 +134,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         ...(percent !== null ? { percent } : {}),
         speedBytesPerSec: payload.speedBytesPerSec ?? null,
         etaSeconds: payload.etaSeconds ?? null,
+        ...readResumeFields(extra),
         updatedAt: Date.now(),
       });
     }
@@ -365,6 +371,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       ...(extra.status ? { status: extra.status } : {}),
       ...(extra.code ? { code: extra.code } : {}),
       ...(extra.message ? { message: extra.message } : {}),
+      ...readResumeFields(extra),
     };
     if (isTerminal) {
       parakeetSetupSnapshots.delete(operationId);
@@ -372,7 +379,7 @@ function registerEngineSetupIpc(ipcMain, context) {
       const controller = parakeetSetupControllers.get(operationId);
       const isCancelling = existing.status === 'cancelling' || Boolean(controller?.signal?.aborted);
       parakeetSetupSnapshots.set(operationId, {
-        ...existing,
+        ...withoutResumeFields(existing),
         phase,
         status: isCancelling ? 'cancelling' : 'active',
         cancellable: !isCancelling,
@@ -381,6 +388,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         ...(percent !== null ? { percent } : {}),
         speedBytesPerSec: payload.speedBytesPerSec ?? null,
         etaSeconds: payload.etaSeconds ?? null,
+        ...readResumeFields(extra),
         updatedAt: Date.now(),
       });
     }
@@ -531,7 +539,7 @@ function registerEngineSetupIpc(ipcMain, context) {
         runPromotion: ({ cancelSignal, onWaiting, action }) => runInGpuSlot({
           cancelSignal, onWaiting, action, assertAllowed: () => assertQwen3AsrOperationAllowed(cancelSignal, 'setup'),
         }),
-        downloader: downloadFile,
+        downloader: downloadKept,
         fsModule: fs,
         onProgress: (progress) => {
           if (!progress || progress.phase === 'ready') {
@@ -544,6 +552,7 @@ function registerEngineSetupIpc(ipcMain, context) {
             percent: progress.percent,
             speedBytesPerSec: progress.speedBytesPerSec,
             etaSeconds: progress.etaSeconds,
+            ...readResumeFields(progress),
             message: progress.message,
           });
         },
@@ -631,12 +640,13 @@ function registerEngineSetupIpc(ipcMain, context) {
           ? { acceptedDownload: { model: opts.acceptedDownload.model, vad: opts.acceptedDownload.vad } }
           : {}),
         cancelSignal: controller.signal,
-        downloader: downloadFile,
+        downloader: downloadKept,
         emitProgress: (progress) => sendParakeetProgress(operationId, progress.phase, {
           downloadedBytes: progress.downloadedBytes || 0,
           totalBytes: progress.totalBytes || 0,
           speedBytesPerSec: progress.speedBytesPerSec,
           etaSeconds: progress.etaSeconds,
+          ...readResumeFields(progress),
         }),
         materializeRuntime: materializeParakeetRuntime,
         probeDevice: probeParakeetDevice,

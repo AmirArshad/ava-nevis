@@ -8,9 +8,10 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const { assertEnoughDiskSpace, downloadFile, isAllowedDownloadUrl } = require('../ai-addon/download-helpers');
+const { assertEnoughDiskSpace, isAllowedDownloadUrl } = require('../ai-addon/download-helpers');
 const { downloadFromSources, modelFileUrls } = require('../ai-addon/model-mirrors');
-const { describeDownload } = require('../ai-addon/download-facts');
+const { describeDownload, withoutSavedBytes } = require('../ai-addon/download-facts');
+const { createResumeReport, downloadKept, forgetParts, getSavedBytes } = require('../ai-addon/download-parts');
 const { inspectPackagedTinyAsrCli } = require('../ai-addon/tinyasr-cli-integrity');
 const { directorySizeBytes } = require('./parakeet/target');
 const { INSTALL_RECORD, assertSafePathInsideRoot, verifyQwen3AsrModelFiles } = require('./qwen3-asr-runtime');
@@ -168,6 +169,7 @@ function describeModel(userDataDir, spec, missingShared, { programReady, fsModul
   let status = installed ? 'repair-required' : 'not-installed';
   if (ready) status = 'ready';
   if (!programReady) status = 'unsupported';
+  const downloadFacts = ready || !programReady ? null : describeDownload(() => downloadPlan(missing), { userDataDir, fsModule });
   return {
     id: spec.id,
     languages: [...spec.languages],
@@ -180,8 +182,8 @@ function describeModel(userDataDir, spec, missingShared, { programReady, fsModul
     // What a person sees as the size of a model has the shared files in it, which every model needs.
     modelBytes: sumBytes([spec, ...SHARED_PARTS].flatMap((part) => part.files), (file) => file.sizeBytes),
     downloadBytes: ready ? 0 : sumBytes(downloadPlan(missing), (file) => file.sizeBytes),
-    requiredFreeBytes: ready ? 0 : estimateFreeBytes(missing),
-    downloadFacts: ready || !programReady ? null : describeDownload(() => downloadPlan(missing)),
+    requiredFreeBytes: ready ? 0 : withoutSavedBytes(estimateFreeBytes(missing), downloadFacts),
+    downloadFacts,
     // Source, license and size of every file of the model, also once it is installed.
     modelFacts: describeDownload(() => downloadPlan([spec, ...SHARED_PARTS])),
   };
@@ -222,7 +224,7 @@ function getStatus({ userDataDir, resourcesPath, platform = process.platform, in
 
 /** Downloads one file, checks it, unpacks it into the staged folder and checks it again. */
 async function stageFile({ entry, stageDir, downloadDir, unreachableSources, setup, report }) {
-  const { downloader, cancelSignal, isQuitCommitted, fsModule } = setup;
+  const { downloader, userDataDir, cancelSignal, isQuitCommitted, fsModule } = setup;
   throwIfQuitCommitted(isQuitCommitted);
   throwIfCanceled(cancelSignal);
   for (const url of entry.urls) {
@@ -233,6 +235,8 @@ async function stageFile({ entry, stageDir, downloadDir, unreachableSources, set
   const packedPath = path.join(downloadDir, path.basename(entry.relativePath));
   report.downloading({ downloadedBytes: 0 });
   await downloadFromSources(downloader, {
+    userDataDir,
+    onStartedAgain: report.startedAgain,
     urls: entry.urls,
     unreachableSources,
     destinationPath: packedPath,
@@ -255,13 +259,15 @@ async function stageFile({ entry, stageDir, downloadDir, unreachableSources, set
   await fsModule.promises.rm(packedPath, { force: true });
 }
 
-function createReport({ onProgress, spec, totalBytes }) {
+function createReport({ onProgress, spec, totalBytes, savedBytes = 0 }) {
   let completedBytes = 0;
-  const emit = (phase, percent, message, extra = {}) => onProgress?.({
+  const resume = createResumeReport({ savedBytes, emit: (event) => onProgress?.(event) });
+  const emit = (phase, percent, message, extra = {}) => resume.emit({
     phase, percent, message, modelId: spec.id, downloadedBytes: completedBytes, totalBytes, ...extra,
   });
   return {
     emit,
+    startedAgain: resume.onStartedAgain,
     finished: (bytes) => { completedBytes += bytes; },
     downloading: ({ downloadedBytes, downloaded, speedBytesPerSec, etaSeconds }) => {
       const bytes = Math.min(totalBytes, completedBytes + Math.max(0, Number(downloadedBytes ?? downloaded) || 0));
@@ -328,7 +334,7 @@ const removeStageRoot = (stageRoot, fsModule) => fsModule.promises
  */
 async function setupTinyAsr({
   userDataDir, resourcesPath, modelId, onProgress = null, cancelSignal = null, isQuitCommitted = null,
-  runPromotion = ({ action }) => action(), runSmokeValidation, downloader = downloadFile, fsModule = fs,
+  runPromotion = ({ action }) => action(), runSmokeValidation, downloader = downloadKept, fsModule = fs,
   operationId = crypto.randomUUID(),
 }) {
   throwIfQuitCommitted(isQuitCommitted);
@@ -339,17 +345,18 @@ async function setupTinyAsr({
   const missing = await findMissingParts({ userDataDir, parts: [spec, ...SHARED_PARTS], cancelSignal, fsModule });
 
   const plan = downloadPlan(missing);
-  const report = createReport({ onProgress, spec, totalBytes: sumBytes(plan, (entry) => entry.sizeBytes) });
+  const savedBytes = getSavedBytes({ userDataDir, files: plan, fsModule });
+  const report = createReport({ onProgress, spec, totalBytes: sumBytes(plan, (entry) => entry.sizeBytes), savedBytes });
   const stageRoot = resolveStageRoot({ userDataDir, operationId, fsModule });
   if (missing.length > 0) {
     assertEnoughDiskSpace({
-      targetPath: userDataDir, requiredBytes: estimateFreeBytes(missing), label: `${spec.displayName} setup`, fsModule,
+      targetPath: userDataDir, requiredBytes: estimateFreeBytes(missing) - savedBytes, label: `${spec.displayName} setup`, fsModule,
     });
   }
 
   const stagedDir = (part) => path.join(stageRoot, part.id);
   const currentPath = (part) => path.join(missing.includes(part) ? stagedDir(part) : getTinyAsrDir(userDataDir, part), part.files[0].path);
-  const setup = { downloader, cancelSignal, isQuitCommitted, fsModule };
+  const setup = { downloader, userDataDir, cancelSignal, isQuitCommitted, fsModule };
   let promotions = [];
   try {
     await stageParts({ parts: missing, stageRoot, setup, report });
@@ -376,6 +383,7 @@ async function setupTinyAsr({
         for (const promotion of finished) promotion.commit();
       },
     });
+    forgetParts({ userDataDir, files: plan, fsModule });
     return { ok: true, engine: ENGINE_TINYASR, modelId: spec.id, revision: spec.revision };
   } catch (error) {
     for (const promotion of promotions.reverse()) await promotion.rollback();
@@ -393,6 +401,7 @@ function removeTinyAsrModel({ userDataDir, modelId, fsModule = fs }) {
   const spec = requireModelSpec(modelId);
   const root = getTinyAsrModelsRoot(userDataDir);
   const jail = { fsModule, code: 'TINYASR_REMOVE_REFUSED', expectDirectory: true };
+  forgetParts({ userDataDir, files: downloadPlan([spec]), fsModule });
   if (!assertSafePathInsideRoot(userDataDir, root, jail).exists) {
     return { ok: true, removedModels: [], removedShared: [] };
   }

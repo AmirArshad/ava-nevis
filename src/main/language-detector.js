@@ -7,8 +7,9 @@
 
 const path = require('path');
 
-const { assertEnoughDiskSpace, downloadFile } = require('../ai-addon/download-helpers');
-const { describeDownload, joinDownloadFacts } = require('../ai-addon/download-facts');
+const { assertEnoughDiskSpace } = require('../ai-addon/download-helpers');
+const { describeDownload, joinDownloadFacts, withoutSavedBytes } = require('../ai-addon/download-facts');
+const { downloadKept, forgetParts, getSavedBytes } = require('../ai-addon/download-parts');
 const { directorySizeBytes } = require('./parakeet/target');
 const { assertSafePathInsideRoot } = require('./qwen3-asr-runtime');
 const { promoteStagedDirectory } = require('./qwen3-asr-setup');
@@ -40,7 +41,8 @@ function hasTranscriptionModel(userDataDir, fsModule) {
   });
 }
 
-function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, downloader = downloadFile }) {
+function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, downloader = downloadKept }) {
+  const describeFiles = () => describeDownload(() => downloadPlan([LANGUAGE_DETECTOR]), { userDataDir: getUserDataDir(), fsModule });
   /** Whether the files are there with their sizes, and were not found damaged. */
   const isInstalled = () => inspectFolder(getUserDataDir(), LANGUAGE_DETECTOR, fsModule).valid;
 
@@ -63,13 +65,15 @@ function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, do
     requireTinyAsrProgram({ resourcesPath: getResourcesPath(), fsModule });
     const parts = await findMissingParts({ userDataDir, parts: [LANGUAGE_DETECTOR], cancelSignal, fsModule });
     if (parts.length === 0) return;
+    const files = downloadPlan(parts);
+    const savedBytes = getSavedBytes({ userDataDir, files, fsModule });
     assertEnoughDiskSpace({
-      targetPath: userDataDir, requiredBytes: estimateFreeBytes(parts), label: LANGUAGE_DETECTOR.displayName, fsModule,
+      targetPath: userDataDir, requiredBytes: estimateFreeBytes(parts) - savedBytes, label: LANGUAGE_DETECTOR.displayName, fsModule,
     });
     const stageRoot = resolveStageRoot({ userDataDir, operationId, fsModule });
     try {
-      const report = createReport({ onProgress, spec: LANGUAGE_DETECTOR, totalBytes: DOWNLOAD_BYTES });
-      await stageParts({ parts, stageRoot, setup: { downloader, cancelSignal, isQuitCommitted, fsModule }, report });
+      const report = createReport({ onProgress, spec: LANGUAGE_DETECTOR, totalBytes: DOWNLOAD_BYTES, savedBytes });
+      await stageParts({ parts, stageRoot, setup: { downloader, userDataDir, cancelSignal, isQuitCommitted, fsModule }, report });
       // After a model no slot is needed: a job never starts the program with files that are not in place and whole.
       await runPromotion({
         onWaiting: () => report.emit('waiting-for-validation', 94, 'Waiting for active AI work to finish…'),
@@ -82,6 +86,7 @@ function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, do
         },
       });
       await verifyFolder(userDataDir, LANGUAGE_DETECTOR, { fsModule });
+      forgetParts({ userDataDir, files, fsModule });
     } finally {
       await removeStageRoot(stageRoot, fsModule);
     }
@@ -109,6 +114,7 @@ function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, do
     try {
       const userDataDir = getUserDataDir();
       if (hasTranscriptionModel(userDataDir, fsModule)) return;
+      forgetParts({ userDataDir, files: downloadPlan([LANGUAGE_DETECTOR]), fsModule });
       const root = getTinyAsrModelsRoot(userDataDir);
       const jail = { fsModule, code: 'TINYASR_REMOVE_REFUSED', expectDirectory: true };
       if (!assertSafePathInsideRoot(userDataDir, root, jail).exists) return;
@@ -153,10 +159,11 @@ function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, do
   function describeOwn() {
     const status = readState();
     const isNeeded = ['not-installed', 'repair-required'].includes(status);
+    const downloadFacts = isNeeded ? describeFiles() : null;
     return {
       status,
-      downloadFacts: isNeeded ? describeDownload(() => downloadPlan([LANGUAGE_DETECTOR])) : null,
-      requiredFreeBytes: isNeeded ? estimateFreeBytes([LANGUAGE_DETECTOR]) : 0,
+      downloadFacts,
+      requiredFreeBytes: isNeeded ? withoutSavedBytes(estimateFreeBytes([LANGUAGE_DETECTOR]), downloadFacts) : 0,
     };
   }
 
@@ -170,8 +177,8 @@ function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, do
     const status = answer.engine === ENGINE_TINYASR && Array.isArray(answer.models) ? { ...answer, languageCheck: describeOwn() } : answer;
     const installed = isInstalled();
     if (!installed && !canComeAlong()) return status;
-    const facts = installed ? null : describeDownload(() => downloadPlan([LANGUAGE_DETECTOR]));
-    const freeBytes = installed ? 0 : estimateFreeBytes([LANGUAGE_DETECTOR]);
+    const facts = installed ? null : describeFiles();
+    const freeBytes = installed ? 0 : withoutSavedBytes(estimateFreeBytes([LANGUAGE_DETECTOR]), facts);
     const plus = (entry, key, bytes) => (entry[key] > 0 && bytes > 0 ? { [key]: entry[key] + bytes } : {});
     const describe = (entry) => {
       const isReady = entry.ready === true || entry.status === 'ready';

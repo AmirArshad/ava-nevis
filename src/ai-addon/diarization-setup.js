@@ -22,9 +22,9 @@ const {
 const { renameWithRetrySync } = require('../main-process/rename-retry');
 const { formatBytesRoundedUp } = require('../renderer/formatters');
 const {
-  downloadFile,
   downloadResultVerifiedSha256,
 } = require('./download-helpers');
+const { createResumeReport, downloadKept, forgetParts, getSavedBytes } = require('./download-parts');
 const { downloadFromSources } = require('./model-mirrors');
 
 const {
@@ -324,6 +324,14 @@ function ensureNativeSpeakrsDirectory(userDataDir, directory, fsModule) {
   }
 }
 
+const listSpeakrsDownloads = (artifact) => (artifact?.modelPack?.files || [])
+  .map((file) => ({ ...file, urls: file.downloadUrls || [file.downloadUrl] }));
+
+function describeCancelledSetup({ userDataDir, artifact, fsModule }) {
+  return getSavedBytes({ userDataDir, files: listSpeakrsDownloads(artifact), fsModule }) > 0
+    ? 'Paused. Resume where you left off.' : 'Speaker Identification setup was cancelled.';
+}
+
 async function setupNativeSpeakrs({
   userDataDir, platform, arch, fsModule, catalog, artifact, modelId,
   now, downloader, emitProgress, cancelSignal, runtimeValidator, requiredDevice,
@@ -342,6 +350,9 @@ async function setupNativeSpeakrs({
   const installId = active.valid ? previousDiarizationState.speakrsInstallId : randomUUID().replaceAll('-', '');
   const destination = getNativeSpeakrsModelDir(userDataDir, artifact.revision, installId);
   const staging = active.valid ? null : `${destination}.install`;
+  const downloads = listSpeakrsDownloads(artifact);
+  const savedBytes = staging ? getSavedBytes({ userDataDir, files: downloads, fsModule }) : 0;
+  const resume = createResumeReport({ savedBytes, emit: (event) => emitProgress?.(event) });
   let ownsStaging = false;
   let promoted = false;
   let activated = false;
@@ -378,7 +389,7 @@ async function setupNativeSpeakrs({
         ) {
           const blocks = statResult.bavail != null ? BigInt(statResult.bavail) : BigInt(statResult.bfree);
           const availableBytes = blocks * BigInt(statResult.bsize);
-          const requiredBytes = artifact.modelPack.files.reduce((total, file) => total + BigInt(file.sizeBytes), 0n) + 1048576n;
+          const requiredBytes = artifact.modelPack.files.reduce((total, file) => total + BigInt(file.sizeBytes), 0n) + 1048576n - BigInt(savedBytes);
           if (availableBytes < requiredBytes) {
             const shortfallBytes = Number(requiredBytes - availableBytes);
             const error = new Error(
@@ -404,7 +415,7 @@ async function setupNativeSpeakrs({
           const remaining = Math.max(0, totalBytes - bytes);
           etaSeconds = remaining === 0 ? 0 : Math.max(1, Math.ceil(remaining / speedBytesPerSec));
         }
-        return emitSafeProgress(emitProgress, {
+        return emitSafeProgress(resume.emit, {
           feature: 'diarization',
           phase: 'downloading',
           status: 'downloading',
@@ -423,6 +434,8 @@ async function setupNativeSpeakrs({
         ensureNativeSpeakrsDirectory(userDataDir, path.dirname(filePath), fsModule);
         emitDownload(completedBytes);
         const downloadResult = await downloadFromSources(downloader, {
+          userDataDir,
+          onStartedAgain: resume.onStartedAgain,
           urls: file.downloadUrls || [file.downloadUrl],
           unreachableSources,
           destinationPath: filePath,
@@ -473,6 +486,7 @@ async function setupNativeSpeakrs({
         },
       });
       activated = true;
+      forgetParts({ userDataDir, files: downloads, fsModule });
       onActivated?.();
       const previousDir = getNativeSpeakrsModelDir(userDataDir, artifact.revision, previousDiarizationState.speakrsInstallId);
       if (previousDir && previousDir !== destination) removePathBestEffort(previousDir, fsModule);
@@ -647,7 +661,7 @@ async function setupDiarizationAddon({
   now = () => new Date().toISOString(),
   emitProgress,
   runtimeValidator,
-  downloader = downloadFile,
+  downloader = downloadKept,
   cancelSignal,
   withExclusiveDiskMutation,
   onActivated,
@@ -741,7 +755,7 @@ async function setupDiarizationAddon({
     emitSafeProgress(emitProgress, {
       feature: 'diarization', phase: canceled ? 'cancelled' : 'error',
       status: canceled ? 'notConfigured' : 'error',
-      message: canceled ? 'Speaker Identification setup was cancelled. Partial downloads were removed.' : error.message,
+      message: canceled ? describeCancelledSetup({ userDataDir, artifact: nativeArtifact, fsModule }) : error.message,
       modelId: selectedModelId,
     });
     if (!canceled) throw error;
@@ -779,6 +793,7 @@ async function removeDiarizationSetup({
     modelId,
   });
 
+  forgetParts({ userDataDir, files: listSpeakrsDownloads(getSpeakrsSetupArtifactsForPlatform(platform, arch, catalog)), fsModule });
   await uninstallSpeakrsLocalState({ userDataDir, fsModule });
   await cleanupLegacyDiarizationArtifacts({ userDataDir, fsModule });
 

@@ -4,6 +4,7 @@
 // They are read from the same pinned files that the set-up downloads, and only describe the download.
 // A status puts them in `downloadFacts`; null means that there is no download to describe.
 
+const { getSavedBytes } = require('./download-parts');
 const { getModelMirror } = require('./model-mirrors');
 
 const PART_KINDS = { model: 'model', vad: 'vad', runtime: 'runtime', wheel: 'runtime', language: 'language' };
@@ -67,11 +68,14 @@ function buildDownloadFacts(files, { upperBound = false } = {}) {
  * The facts of the files that `listFiles` returns: { kind, sizeBytes, urls, license, repository, revision,
  * version }, with the addresses in the order the set-up asks them. `upperBound` says that files on the
  * device may be kept. A file with `licenseConfirmed: false` has a licence text that is not from a record
- * of its own. A fault gives null: a status never fails because of its facts.
+ * of its own. With `userDataDir`, `savedBytes` says how much of it an earlier download left here, when there is any.
+ * A fault gives null: a status never fails because of its facts.
  */
-function describeDownload(listFiles, options) {
+function describeDownload(listFiles, { userDataDir = null, fsModule, ...options } = {}) {
   try {
-    return buildDownloadFacts(listFiles(), options);
+    const files = listFiles();
+    const savedBytes = getSavedBytes({ userDataDir, files, fsModule });
+    return { ...buildDownloadFacts(files, options), ...(savedBytes > 0 ? { savedBytes } : {}) };
   } catch (_error) {
     return null;
   }
@@ -81,29 +85,37 @@ function describeDownload(listFiles, options) {
 function joinDownloadFacts(facts, more) {
   if (!facts || !more) return facts || more;
   const known = facts.totalBytes !== null && more.totalBytes !== null;
-  return { ...facts, totalBytes: known ? facts.totalBytes + more.totalBytes : null, parts: [...facts.parts, ...more.parts] };
+  const savedBytes = (facts.savedBytes || 0) + (more.savedBytes || 0);
+  return { ...facts, ...(savedBytes > 0 ? { savedBytes } : {}), totalBytes: known ? facts.totalBytes + more.totalBytes : null, parts: [...facts.parts, ...more.parts] };
+}
+
+/** The free space that is still needed when a part of the download is here already. */
+function withoutSavedBytes(requiredBytes, facts) {
+  return Math.max(0, requiredBytes - (facts?.savedBytes || 0));
 }
 
 /** The speaker models are one pack: a set-up keeps all of its files or downloads them all. */
-function describeSpeakerDownload({ model, packCache }) {
+function describeSpeakerDownload({ model, packCache, userDataDir = null, fsModule }) {
   const { modelPack, revision } = packCache.artifact;
   return describeDownload(() => modelPack.files.map((file) => ({
     kind: 'model',
+    sha256: file.sha256,
     sizeBytes: file.sizeBytes,
     urls: file.downloadUrls || [file.downloadUrl],
     repository: model.sourceRepo,
     revision,
     license: model.license,
-  })), { upperBound: packCache.valid });
+  })), { upperBound: packCache.valid, userDataDir, fsModule });
 }
 
 /** The model files that are still missing, and the runtime archives when `runtimeArtifact` is given. */
 function describeSummaryDownload({
-  source, modelFiles, runtimeArtifact = null, mayKeepFiles,
+  source, modelFiles, runtimeArtifact = null, mayKeepFiles, userDataDir = null, fsModule,
 }) {
   const facts = describeDownload(() => [
     ...modelFiles.map((file) => ({
       kind: 'model',
+      sha256: file.sha256,
       sizeBytes: file.sizeBytes,
       urls: [file.downloadUrl],
       repository: source.repo,
@@ -112,15 +124,18 @@ function describeSummaryDownload({
     })),
     ...(runtimeArtifact ? runtimeArtifact.artifacts : []).map((archive) => ({
       kind: 'runtime',
+      sha256: archive.sha256,
       sizeBytes: archive.sizeBytes,
       urls: [archive.downloadUrl],
       repository: runtimeArtifact.repository,
       version: runtimeArtifact.version,
       license: archive.license,
     })),
-  ], { upperBound: mayKeepFiles });
+  ], { upperBound: mayKeepFiles, userDataDir, fsModule });
   // Rules of the maker for the use of the model, which a person sees before the download.
   return facts && source.rulesUrl ? { ...facts, rulesUrl: source.rulesUrl } : facts;
 }
 
-module.exports = { describeDownload, describeSpeakerDownload, describeSummaryDownload, joinDownloadFacts };
+module.exports = {
+  describeDownload, describeSpeakerDownload, describeSummaryDownload, joinDownloadFacts, withoutSavedBytes,
+};

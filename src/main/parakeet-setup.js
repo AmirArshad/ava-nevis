@@ -19,6 +19,7 @@ const {
   isAllowedDownloadUrl,
 } = require('../ai-addon/download-helpers');
 const { describeDownload } = require('../ai-addon/download-facts');
+const { createResumeReport, forgetParts, getSavedBytes } = require('../ai-addon/download-parts');
 const { downloadFromSources } = require('../ai-addon/model-mirrors');
 const { createTransferSpeedTracker } = require('../ai-addon/progress-events');
 const {
@@ -171,6 +172,8 @@ function removeSupersededOnnxModel(userDataDir, target, fsModule = fs) {
 }
 
 async function receiveDownload({
+  userDataDir,
+  onStartedAgain,
   file,
   stagingRoot,
   unreachableSources,
@@ -186,6 +189,8 @@ async function receiveDownload({
   fsModule.mkdirSync(path.dirname(destination), { recursive: true });
   const partial = `${destination}.partial`;
   const result = await downloadFromSources(downloader, {
+    userDataDir,
+    onStartedAgain,
     urls: file.urls,
     unreachableSources,
     destinationPath: partial,
@@ -482,6 +487,7 @@ function needsDownloadConsent(plan, accepted) {
 
 // Downloads into staging every file that no installed copy can supply. Returns the download size.
 async function stageParakeetDownloads({
+  userDataDir,
   operationId,
   target,
   bundled,
@@ -493,7 +499,7 @@ async function stageParakeetDownloads({
   vadDestination,
   downloader,
   cancelSignal,
-  emitProgress,
+  emitProgress: sendProgress,
   assertSetupMayProceed,
   fsModule,
 }) {
@@ -522,6 +528,8 @@ async function stageParakeetDownloads({
     error.downloadFacts = describeDownload(() => plan, { upperBound: false });
     throw error;
   }
+  const resume = createResumeReport({ savedBytes: getSavedBytes({ userDataDir, files: plan, fsModule }), emit: sendProgress });
+  const emitProgress = resume.emit;
   let completed = 0;
   let highestEmittedBytes = 0;
   const total = plan.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0);
@@ -554,6 +562,11 @@ async function stageParakeetDownloads({
     });
     const expectedFileBytes = Math.max(0, Number(file.sizeBytes) || 0);
     await receiveDownload({
+      userDataDir,
+      onStartedAgain: (reason) => {
+        highestEmittedBytes = completed;
+        resume.onStartedAgain(reason);
+      },
       file,
       stagingRoot: stage,
       unreachableSources,
@@ -869,9 +882,10 @@ async function setupParakeet({
   if (!bundled) {
     assertWindowsRuntimePathLength(runtimeDestination, target.lock, { platform });
   }
+  const downloads = downloadPlan(target.lock, { allowsRuntimeCodeDownload: !bundled });
   const requiredDiskBytes = estimateParakeetRequiredDiskBytes(target.lock, {
     allowsRuntimeCodeDownload: !bundled,
-  });
+  }) - getSavedBytes({ userDataDir, files: downloads, fsModule });
   assertEnoughDiskSpace({
     targetPath: userDataDir,
     requiredBytes: requiredDiskBytes,
@@ -883,7 +897,7 @@ async function setupParakeet({
     removeTree(stage, fsModule);
     fsModule.mkdirSync(stage, { recursive: true });
     const total = await stageParakeetDownloads({
-      operationId, target, bundled, storeMode, asksBeforeModelDownload: operation === 'repair', acceptedDownload,
+      userDataDir, operationId, target, bundled, storeMode, asksBeforeModelDownload: operation === 'repair', acceptedDownload,
       stage, modelDestination, vadDestination,
       downloader, cancelSignal, emitProgress, assertSetupMayProceed, fsModule,
     });
@@ -908,7 +922,7 @@ async function setupParakeet({
     }
     assertSetupMayProceed();
 
-    return await runValidationAndPromotion({
+    const status = await runValidationAndPromotion({
       cancelSignal,
       onWaiting: () => emitProgress({
         operationId,
@@ -939,6 +953,8 @@ async function setupParakeet({
         return await promoteDownloadedParakeet({ ...promotion, runtimeStage, runtimeDestination });
       },
     });
+    forgetParts({ userDataDir, files: downloads, fsModule });
+    return status;
   } catch (error) {
     removeStageBestEffort(stage, fsModule);
     throwIfCanceled(cancelSignal);
@@ -1134,6 +1150,7 @@ async function removeParakeet({
       throw fail(target.code || 'PARAKEET_SELECTION_UNAVAILABLE', target.message);
     }
     const storeMode = isStoreDistribution(distributionMode);
+    forgetParts({ userDataDir, files: downloadPlan(target.lock), fsModule });
     const bundled = resolveBundledRuntime({
       distributionMode, adapterId: target.adapterId, lockDigest: target.lock.lockDigest, resourcesPath, packaged, fsModule,
     });

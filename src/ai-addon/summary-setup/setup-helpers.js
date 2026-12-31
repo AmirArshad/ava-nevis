@@ -19,6 +19,7 @@ const {
   loadManifest,
   saveAiAddonManifest,
   createValidation,
+  getSummaryArtifactFiles,
 } = require('../manifest-store');
 
 function formatTargetSummaryRuntimeLabel(targetRuntimeArtifact) {
@@ -234,7 +235,14 @@ async function readSetupStatus(request, extra = {}) {
   });
 }
 
+/** The pinned files of a model and the archives of a runtime, as download-parts.js knows them. Either can be null. */
+function listSummaryDownloads(artifact, runtimeArtifact) {
+  return [...getSummaryArtifactFiles(artifact), ...(runtimeArtifact?.artifacts || [])]
+    .map((file) => ({ ...file, urls: [file.downloadUrl] }));
+}
+
 module.exports = {
+  listSummaryDownloads,
   describeLegacySummaryRuntimeRepair,
   clearCanceledNewSummaryModelEntry,
   cleanupAdoptedLegacySummaryRuntimes,

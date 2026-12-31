@@ -181,7 +181,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'show downloading 0%', 'download archive 0', 'delete runtime.staging', 'show cancelled/notConfigured 0%',
@@ -194,7 +194,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { runtime: 'damaged' },
       steps: [
         'show downloading 0%', 'download archive 0', 'download archive 1', 'delete runtime.staging',
@@ -207,7 +207,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'ready, check notConfigured, error null (default)',
-      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights', runtime: 'damaged' },
       steps: [
         'show downloading 0%', 'download archive 0', 'delete runtime.staging', 'show cancelled/ready 0%', 'read memory',
@@ -220,7 +220,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'ready, check notConfigured, error null (default)',
-      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights' },
       steps: [
         'show downloading 0%', 'download archive 0', 'delete runtime.staging', 'show cancelled/ready 0%', 'read memory',
@@ -233,7 +233,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights' },
       steps: [
         'show downloading 0%', 'download archive 0', 'delete runtime.staging', 'show cancelled/error 0%', 'read memory',
@@ -245,7 +245,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights' },
       feature: 'notConfigured, check notConfigured, error null',
       steps: [
@@ -337,7 +337,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
       files: { 'private runtime': 'changed' },
       steps: [
         'show downloading 0%', 'download archive 0', 'delete runtime.staging', 'show cancelled/notConfigured 0%',
@@ -414,7 +414,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'ready, check notConfigured, error null (default)',
-      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights', 'old runtime': 'old', runtime: 'damaged' },
       steps: [
         'show downloading 0%', 'download archive 0', 'download archive 1', 'runtime -> runtime.backup (locked)',
@@ -482,7 +482,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'ready, check notConfigured, error null (default)',
-      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights', runtime: 'damaged' },
       steps: [
         'show downloading 0%', 'download archive 0', 'download archive 1', 'runtime -> runtime.backup (locked)',
@@ -497,7 +497,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights' },
       steps: [
         'show downloading 0%', 'download archive 0', 'download archive 1', 'runtime.staging -> runtime (locked)',
@@ -511,7 +511,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'ready, check notConfigured, error null (default)',
-      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights', runtime: 'damaged' },
       steps: [
         'show downloading 0%', 'download archive 0', 'download archive 1', 'runtime -> runtime.backup (locked)',
@@ -526,7 +526,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'ready, check notConfigured, error null (default)',
-      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled. Partial downloads were removed.',
+      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled.',
       files: { 'weights 0': 'weights', runtime: 'damaged' },
       steps: [
         'show downloading 0%', 'download archive 0', 'delete runtime.staging', 'show cancelled/ready 0%', 'read memory',

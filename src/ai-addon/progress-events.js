@@ -21,6 +21,14 @@ function sanitizeProgressMessage(message) {
     .slice(0, 600);
 }
 
+/** What a progress event says about a download that goes on: see createResumeReport in download-parts.js. */
+function readResumeFields({ continuedFromBytes, startedAgain } = {}) {
+  return {
+    ...(Number.isFinite(continuedFromBytes) && continuedFromBytes > 0 ? { continuedFromBytes: Math.floor(continuedFromBytes) } : {}),
+    ...(['changed', 'unusable'].includes(startedAgain) ? { startedAgain } : {}),
+  };
+}
+
 function createAiAddonProgressEvent(input = {}) {
   const event = {
     feature: input.feature === 'summary' ? 'summary' : 'diarization',
@@ -52,6 +60,8 @@ function createAiAddonProgressEvent(input = {}) {
   if (Number.isFinite(input.etaSeconds) && input.etaSeconds >= 0) {
     event.etaSeconds = Math.round(Number(input.etaSeconds));
   }
+
+  Object.assign(event, readResumeFields(input));
 
   for (const key of Object.keys(input)) {
     if (SENSITIVE_PROGRESS_KEY_SET.has(key)) {
@@ -200,6 +210,7 @@ module.exports = {
   AI_ADDON_PROGRESS_CHANNEL,
   AI_ADDON_CANCEL_CODE,
   createAiAddonProgressEvent,
+  readResumeFields,
   isAiAddonCancelError,
   // Private helpers used by setup flows / other ai-addon modules
   hideLocalPaths,

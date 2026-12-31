@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const catalog = require('../transcription-engine-catalog');
+const { withoutSavedBytes } = require('../../ai-addon/download-facts');
 const {
   STORE_BUNDLED_RUNTIME_MISSING,
   normalizeDistributionCapabilities,
@@ -208,7 +209,7 @@ function publicStatus(status, extra = {}) {
  * Adds what a set-up or repair would download now, or null when it would download nothing. A ready
  * install offers no download by itself: what its Repair button fetches is in `repairFacts`.
  */
-function withDownloadFacts(status, { lock, bundled, vadExists }) {
+function withDownloadFacts(status, { lock, bundled, vadExists, userDataDir, fsModule }) {
   // A set-up stops at a shipped runtime that is broken, before it downloads anything.
   const brokenShippedRuntime = Boolean(bundled && !status.runtimeDir);
   const downloadFacts = status.status === 'ready' || brokenShippedRuntime
@@ -216,11 +217,19 @@ function withDownloadFacts(status, { lock, bundled, vadExists }) {
     : describeParakeetDownload(lock, {
       allowsRuntimeCodeDownload: !bundled,
       mayKeepFiles: status.status !== 'not-installed' || vadExists,
+      userDataDir,
+      fsModule,
     });
-  const repairFacts = status.status === 'ready' && !bundled ? describeParakeetRuntimeRepair(lock) : null;
+  const repairFacts = status.status === 'ready' && !bundled ? describeParakeetRuntimeRepair(lock, { userDataDir, fsModule }) : null;
   // Source, license and size of every file, also once they are installed.
   const modelFacts = describeParakeetDownload(lock, { allowsRuntimeCodeDownload: !bundled, mayKeepFiles: false });
-  return { ...status, downloadFacts, repairFacts, modelFacts };
+  return {
+    ...status,
+    ...(status.requiredFreeBytes > 0 ? { requiredFreeBytes: withoutSavedBytes(status.requiredFreeBytes, downloadFacts) } : {}),
+    downloadFacts,
+    repairFacts,
+    modelFacts,
+  };
 }
 
 // NVIDIA's CUDA 12 wheels carry the major in their distribution name
@@ -702,12 +711,12 @@ function getStatus({
     return cacheAndReturn(withDownloadFacts(resolveBundledStatus({
       userDataDir, platform, fsModule, systemCuda, target, storeMode, targetIdentity, expectedPythonAbi, records,
       modelPath, vadPath, modelExists, vadExists, expectedDevice, bundled,
-    }), { lock: target.lock, bundled, vadExists }));
+    }), { lock: target.lock, bundled, vadExists, userDataDir, fsModule }));
   }
   return cacheAndReturn(withDownloadFacts(resolveDownloadedStatus({
     userDataDir, fsModule, target, targetIdentity, expectedPythonAbi, records,
     modelPath, vadPath, modelExists, vadExists, expectedDevice, _skipRuntimeTreeCheck,
-  }), { lock: target.lock, bundled, vadExists }));
+  }), { lock: target.lock, bundled, vadExists, userDataDir, fsModule }));
 }
 
 /**

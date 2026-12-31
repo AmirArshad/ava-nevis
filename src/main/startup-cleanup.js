@@ -135,6 +135,9 @@ function createStartupCleanup(context) {
       if (report.restored.length || report.removed.length || report.refused.length || report.errors.length || report.stopped) {
         console.log('Speech engine setup cleanup:', JSON.stringify(report));
       }
+      const { cleanUpDownloadParts } = require('../main-process/download-parts-cleanup');
+      const parts = await cleanUpDownloadParts({ userDataDir: app.getPath('userData'), shouldContinue: canContinueCleanup });
+      if (parts.length) console.log(`Removed ${parts.length} unfinished downloads that are no longer needed.`);
       // Up to v0.5.4, a forced quit could write this file. Nothing reads it any more.
       const oldNote = path.join(app.getPath('userData'), 'gpu-runtime-repair-recommended.json');
       await fs.promises.rm(oldNote, { force: true }).catch((error) => {

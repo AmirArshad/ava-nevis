@@ -162,7 +162,7 @@ test('multi-shard storage fit sums shard sizes and credits committed shards on r
   assert.equal(freshFit.requiredBytes, 2000);
   assert.equal(freshFit.blocked, true);
 
-  // A truncated shard 1 is not credited, nor a file outside the folder that the helper clears
+  // A truncated shard 1 is not credited. What the helper of an earlier version left goes before shard 2 comes.
   fs.writeFileSync(path.join(modelDir, 'model-00001-of-00002.gguf'), Buffer.alloc(600));
   const hfPartialDir = path.join(modelDir, 'model-00002-of-00002.gguf.download.hf-download');
   fs.mkdirSync(hfPartialDir, { recursive: true });
@@ -175,10 +175,10 @@ test('multi-shard storage fit sums shard sizes and credits committed shards on r
     runtimeCache: { valid: true },
     fsModule,
   });
-  assert.equal(truncatedFit.requiredBytes, 2000);
+  assert.equal(truncatedFit.requiredBytes, 1500);
   assert.equal(truncatedFit.blocked, true);
 
-  // Committed shard 1 with exact pinned sizeBytes credits 1200 -> only 800 needed for shard 2
+  // Committed shard 1 with exact pinned sizeBytes credits 1200 -> only 800 less the leftover for shard 2
   fs.writeFileSync(path.join(modelDir, 'model-00001-of-00002.gguf'), Buffer.alloc(1200));
   const resumeFit = getSummaryStorageFit({
     userDataDir,
@@ -188,7 +188,7 @@ test('multi-shard storage fit sums shard sizes and credits committed shards on r
     runtimeCache: { valid: true },
     fsModule,
   });
-  assert.equal(resumeFit.requiredBytes, 800);
+  assert.equal(resumeFit.requiredBytes, 300);
   assert.equal(resumeFit.blocked, false);
 });
 
@@ -219,12 +219,8 @@ test('the unfinished parts of an earlier Hugging Face download count as space th
     cache: { valid: false }, runtimeCache: { valid: true },
   });
   assert.deepEqual([fit().requiredBytes, fit().blocked], [30000, true]);
-  // The helper keeps a file that arrived in full, and never looks in another folder.
-  put(folderOf('two.gguf', 'weights', 'q4'), 'two.gguf.metadata', 3000);
-  put(folderOf('two.gguf'), 'other.incomplete', 3000);
-  // It deletes files. A folder with such a name, and all that is in it, stays.
-  put(folderOf('two.gguf', 'weights', 'q4', 'old.incomplete'), 'inside', 9000);
-  put(folderOf('two.gguf', 'weights', 'q4', 'old.incomplete'), 'inside.incomplete', 9000);
+  // The whole folder of the helper goes, and nothing beside it.
+  put(modelDir, 'two.gguf.other', 9000);
   assert.equal(fit().requiredBytes, 30000);
   put(folderOf('two.gguf', 'weights', 'q4'), 'a.incomplete', 15000);
   put(folderOf('two.gguf', 'weights', 'q4'), 'b.incomplete', 1000);

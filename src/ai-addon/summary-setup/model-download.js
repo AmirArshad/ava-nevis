@@ -20,7 +20,10 @@ const {
   bindFsMethod,
   hashFileSha256,
 } = require('../manifest-store');
+const { createResumeReport, getSavedBytes } = require('../download-parts');
+const { SOURCE_UNREACHABLE } = require('../download-request-failure');
 const { renameWithRetrySync } = require('../../main-process/rename-retry');
+const { listSummaryDownloads } = require('./setup-helpers');
 
 // Keeps a file from an earlier run when its full hash still matches, and removes it
 // when it does not. `done` ends the setup with the status promise in `result`.
@@ -66,15 +69,32 @@ async function reuseExistingShard({
   return { done: false, reused: false };
 }
 
+// The app's own downloader goes on where an earlier one stopped. The Python helper cannot, and is only asked when no
+// connection is possible without it, because it uses the proxy that is set in the system.
+function createShardDownload({ request, shardArtifact, tempPath, onStartedAgain }) {
+  const {
+    userDataDir, fsModule, downloader, huggingFaceDownloader, pythonExe, backendPath, cancelSignal,
+  } = request;
+  return async (options) => {
+    try {
+      // What the helper of an earlier version left. Nothing continues it.
+      fsModule.rmSync?.(`${tempPath}.hf-download`, { recursive: true, force: true });
+      return await downloader({ ...options, userDataDir, onStartedAgain });
+    } catch (error) {
+      if (error.failureCode !== SOURCE_UNREACHABLE || cancelSignal?.aborted
+        || !(isHuggingFaceSummaryArtifact(shardArtifact) && pythonExe && backendPath)) throw error;
+      return huggingFaceDownloader({ ...options, artifact: shardArtifact, userDataDir, pythonExe, backendPath, fsModule });
+    }
+  };
+}
+
 // Downloads one file next to its place. A download that can go on later keeps its part.
 async function fetchModelShard({
   request, isMultiShard, shard, artifactPath, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes,
-  summarySetupState, endCancelled, endFailedDownload,
+  summarySetupState, resume, endCancelled, endFailedDownload,
 }) {
-  const {
-    userDataDir, selectedModelId, artifact, fsModule, emitProgress, downloader, huggingFaceDownloader, pythonExe,
-    backendPath, cancelSignal,
-  } = request;
+  const { selectedModelId, artifact, fsModule, cancelSignal } = request;
+  const emitProgress = resume.emit;
   const shardArtifact = isMultiShard
     ? {
       ...artifact,
@@ -95,10 +115,8 @@ async function fetchModelShard({
 
   let modelDownloadResult;
   try {
-    const selectedDownloader = isHuggingFaceSummaryArtifact(shardArtifact) && pythonExe && backendPath
-      ? (options) => huggingFaceDownloader({ ...options, artifact: shardArtifact, userDataDir, pythonExe, backendPath, fsModule })
-      : downloader;
-    modelDownloadResult = await selectedDownloader({
+    const download = createShardDownload({ request, shardArtifact, tempPath, onStartedAgain: resume.onStartedAgain });
+    modelDownloadResult = await download({
       url: shard.downloadUrl,
       destinationPath: tempPath,
       expectedSizeBytes: shard.sizeBytes || artifact.estimatedSizeBytes,
@@ -234,6 +252,16 @@ async function downloadModelFiles({
   const totalModelBytes = artifactFiles.reduce((sum, file) => sum + (Number(file.sizeBytes) || 0), 0)
     || Math.max(0, Number(artifact.estimatedSizeBytes || artifact.source?.sizeBytes) || 0);
 
+  // The files that are in place already count as downloaded, so what is saved comes on top of them.
+  const committedBytes = isMultiShard
+    ? artifactFiles.reduce((sum, file) => sum + (existsSync?.(file.filePath) ? Number(file.sizeBytes) || 0 : 0), 0) : 0;
+  const files = listSummaryDownloads(artifact, null).filter((file) => !isMultiShard
+    || !existsSync?.(artifactFiles.find(({ fileName }) => fileName === file.fileName).filePath));
+  const savedBytes = getSavedBytes({ userDataDir, files, fsModule });
+  const resume = createResumeReport({
+    savedBytes: savedBytes > 0 ? committedBytes + savedBytes : 0, emit: (event) => request.emitProgress?.(event),
+  });
+
   for (let index = 0; index < artifactFiles.length; index += 1) {
     const shard = artifactFiles[index];
     const artifactPath = shard.filePath;
@@ -265,7 +293,7 @@ async function downloadModelFiles({
 
     const fetchStep = await fetchModelShard({
       request, isMultiShard, shard, artifactPath, tempPath, sliceStart, sliceSpan, shardBytes, totalModelBytes,
-      summarySetupState, endCancelled, endFailedDownload,
+      summarySetupState, resume, endCancelled, endFailedDownload,
     });
     if (fetchStep.done) return fetchStep;
 

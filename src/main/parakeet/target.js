@@ -17,7 +17,7 @@ const {
   verifyBundledParakeetRuntimeDir,
   verifyRuntimeTree,
 } = require('../parakeet-runtime');
-const { describeDownload } = require('../../ai-addon/download-facts');
+const { describeDownload, withoutSavedBytes } = require('../../ai-addon/download-facts');
 const { modelFileUrls } = require('../../ai-addon/model-mirrors');
 const { isPathInsideDirectory } = require('../../main-process/path-safety-helpers');
 
@@ -201,13 +201,13 @@ function downloadTotalBytes(lock, options) {
 }
 
 /** What the page says about this download before it starts. The set-up keeps a model or speech detector that matches. */
-function describeParakeetDownload(lock, { allowsRuntimeCodeDownload, mayKeepFiles }) {
-  return describeDownload(() => downloadPlan(lock, { allowsRuntimeCodeDownload }), { upperBound: mayKeepFiles });
+function describeParakeetDownload(lock, { allowsRuntimeCodeDownload, mayKeepFiles, userDataDir = null, fsModule }) {
+  return describeDownload(() => downloadPlan(lock, { allowsRuntimeCodeDownload }), { upperBound: mayKeepFiles, userDataDir, fsModule });
 }
 
 /** What a repair of a ready install downloads: always every runtime package, never a model file that matches. */
-function describeParakeetRuntimeRepair(lock) {
-  return describeDownload(() => downloadPlan(lock).filter((file) => file.kind === 'wheel'));
+function describeParakeetRuntimeRepair(lock, { userDataDir, fsModule }) {
+  return describeDownload(() => downloadPlan(lock).filter((file) => file.kind === 'wheel'), { userDataDir, fsModule });
 }
 
 function estimateParakeetRequiredDiskBytes(lock, { allowsRuntimeCodeDownload = true } = {}) {
@@ -362,17 +362,20 @@ function buildAvailableAdaptersSummary({
       : false;
     // The adapters of a computer share one speech detector.
     const vad = userDataDir && spec.lock.vad ? vadDir(userDataDir, spec.lock.vad.revision) : null;
+    const downloadFacts = describeParakeetDownload(spec.lock, {
+      allowsRuntimeCodeDownload: !bundled,
+      mayKeepFiles: installed || Boolean(vad && fsModule.existsSync(vad)),
+      userDataDir,
+      fsModule,
+    });
     return {
       adapterId: spec.adapterId,
       device: spec.device,
       executionPrecision: spec.executionPrecision,
       modelId: spec.modelId,
       downloadBytes: downloadTotalBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }),
-      requiredFreeBytes: estimateParakeetRequiredDiskBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }),
-      downloadFacts: describeParakeetDownload(spec.lock, {
-        allowsRuntimeCodeDownload: !bundled,
-        mayKeepFiles: installed || Boolean(vad && fsModule.existsSync(vad)),
-      }),
+      requiredFreeBytes: withoutSavedBytes(estimateParakeetRequiredDiskBytes(spec.lock, { allowsRuntimeCodeDownload: !bundled }), downloadFacts),
+      downloadFacts,
       ...(bundled ? { bundledRuntime: true } : {}),
       installed,
     };

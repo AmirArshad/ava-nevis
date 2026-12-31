@@ -8,7 +8,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { getStatus, modelDir, removeParakeet, runtimeDir, setupParakeet, stagingDir, storeDeviceRecordPath } = require('../../src/main/parakeet-setup');
+const { downloadKept } = require('../../src/ai-addon/download-parts');
 const catalog = require('../../src/main/transcription-engine-catalog');
+const { listParts, serveFiles } = require('./fixtures/range-source');
 const { BYTES, DIRECT, LINUX, RUNTIME_BYTES, STORE, TARGETS, install, makeLock, placesOf, tempRoot, write } = require('./parakeet-install-fixture');
 
 const KINDS = ['download', 'base', 'store'];
@@ -80,7 +82,7 @@ function createSetup(t, target, kind = 'download', { lock: extra, at = {}, probe
     },
     ...options, ...more,
   });
-  return { ...paths, device, lock, adapterId, places, log, progress, controller, state, run,
+  return { ...paths, shared, device, lock, adapterId, places, log, progress, controller, state, run,
     status: () => getStatus({ ...shared }),
     tree: () => treeOf(paths.userDataDir),
     /** An older install whose model file is damaged, so that a set-up replaces every part. */
@@ -498,4 +500,28 @@ test('Remove also removes a backup, so that the next start cannot bring the engi
   const { platform, arch, osRelease } = TARGETS[0];
   await removeParakeet({ userDataDir, platform, arch, osRelease, lock, adapterId, distributionMode: DIRECT });
   assert.deepEqual(Object.keys(setup.tree()).filter((name) => !name.endsWith('/')), []);
+});
+
+test('a paused set-up goes on where it stopped, also in its runtime package', async (t) => {
+  const f = createSetup(t, LINUX);
+  const server = await serveFiles(t, BYTES);
+  const { status } = f;
+  const before = status();
+  await assert.rejects(f.run({ downloader: downloadKept, cancelSignal: server.pauseAt('demo.whl', 4) }), { code: CANCELLED });
+  assert.deepEqual(server.ask(), ['config.json', 'silero_vad.onnx', 'demo.whl']);
+  const savedBytes = BYTES['config.json'].length + BYTES['silero_vad.onnx'].length + 4;
+  assert.equal(status().downloadFacts.savedBytes, savedBytes);
+  assert.equal(before.requiredFreeBytes - status().requiredFreeBytes, savedBytes);
+
+  f.progress.length = 0;
+  assert.equal((await f.run({ downloader: downloadKept })).status, 'ready');
+  assert.deepEqual(server.ask(), ['demo.whl from 4']);
+  const downloading = f.progress.filter(({ phase }) => phase === 'downloading');
+  assert.ok(downloading.every((event) => event.continuedFromBytes === savedBytes && event.downloadedBytes >= savedBytes));
+  assert.deepEqual(listParts(f.shared.userDataDir), []);
+
+  await assert.rejects(f.run({ downloader: downloadKept, operation: 'repair', cancelSignal: server.pauseAt('demo.whl', 5) }), { code: CANCELLED });
+  assert.equal(status().repairFacts.savedBytes, 5, 'a repair goes on too');
+  await removeParakeet({ ...f.shared, reserveMutation: () => () => {} });
+  assert.deepEqual(listParts(f.shared.userDataDir), []);
 });

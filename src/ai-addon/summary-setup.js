@@ -17,10 +17,8 @@ const {
   throwIfAiAddonCanceled,
 } = require('./progress-events');
 
-const {
-  downloadFile,
-  downloadHuggingFaceSummaryArtifact,
-} = require('./download-helpers');
+const { downloadHuggingFaceSummaryArtifact } = require('./download-helpers');
+const { downloadKept, forgetParts } = require('./download-parts');
 
 const {
   checkAiAddonSetupStatus,
@@ -40,6 +38,7 @@ const { renameWithRetrySync } = require('../main-process/rename-retry');
 const { isStoreSummaryDistribution, installSummaryRuntime } = require('./summary-runtime-install');
 const {
   cleanupAdoptedLegacySummaryRuntimes,
+  listSummaryDownloads,
 } = require('./summary-setup/setup-helpers');
 const { validateSummaryModel } = require('./summary-setup/validate-model');
 const {
@@ -66,7 +65,7 @@ async function setupSummaryModel({
   catalog = AI_MODEL_CATALOG,
   now = () => new Date().toISOString(),
   emitProgress,
-  downloader = downloadFile,
+  downloader = downloadKept,
   huggingFaceDownloader = downloadHuggingFaceSummaryArtifact,
   extractor = extractRuntimeArchive,
   runtimeValidator,
@@ -281,10 +280,11 @@ async function removeSummaryModel({
   try {
     await runExclusiveMutation(async () => {
       fsModule.rmSync(getSummaryModelCacheDir(userDataDir, selectedModelId), { recursive: true, force: true });
+      const artifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
+      forgetParts({ userDataDir, files: listSummaryDownloads(artifact, null), fsModule });
       if (isStore) {
         return;
       }
-      const artifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
       const primaryRuntime = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId);
       const candidateRuntimes = [
         primaryRuntime,
@@ -307,6 +307,7 @@ async function removeSummaryModel({
           catalog,
         });
         if (!otherReference) {
+          forgetParts({ userDataDir, files: listSummaryDownloads(null, candidateRuntime), fsModule });
           const shared = getSharedSummaryRuntimeDir(
             userDataDir,
             artifact ? { ...artifact, runtimeArtifactId: candidateRuntime.id } : null,

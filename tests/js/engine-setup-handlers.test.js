@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { registerEngineSetupIpc } = require('../../src/main/transcription/engine-setup-ipc');
-const { downloadFile } = require('../../src/ai-addon/download-helpers');
+const { downloadKept } = require('../../src/ai-addon/download-parts');
 const catalog = require('../../src/main/qwen3-asr-catalog');
 const { describeEngineError } = require('../../src/renderer/transcription-error-helpers');
 
@@ -130,7 +130,7 @@ test('Qwen3-ASR set-up passes the request on and reports the new status', async 
   assert.equal(harness.calls['GPU check'][0].allowLiveProbe, true);
   const [{ operationId, cancelSignal, isQuitCommitted, runSmokeValidation, runPromotion, onProgress, ...options }] = harness.calls['set up'];
   assert.deepEqual(options, { userDataDir: 'user-data', modelId: MODEL_ID, device: 'best of true/true', platform: process.platform, arch: process.arch,
-    totalRamBytes: 16, freeRamBytes: 8, cpuSupportsAvx2: true, hasCuda13: true, distributionMode: 'direct', downloader: downloadFile, fsModule: fs });
+    totalRamBytes: 16, freeRamBytes: 8, cpuSupportsAvx2: true, hasCuda13: true, distributionMode: 'direct', downloader: downloadKept, fsModule: fs });
   assert.equal(cancelSignal, harness.calls['GPU check'][0].cancelSignal);
   assert.deepEqual([operationId, isQuitCommitted, runSmokeValidation, runPromotion, onProgress].map((value) => typeof value),
     ['string', 'function', 'function', 'function', 'function']);
@@ -240,7 +240,7 @@ test('Parakeet set-up passes the request on, reports progress and forgets old pr
     { ...base, phase: 'completed', status: 'installed' }, 'forget probes']);
   assert.deepEqual(waited, ['waiting']);
   const { target, operation, downloader, cancelSignal, ...rest } = harness.calls['set up'][0];
-  assert.deepEqual([target, operation, downloader, cancelSignal.aborted], [asked, 'repair', downloadFile, false]);
+  assert.deepEqual([target, operation, downloader, cancelSignal.aborted], [asked, 'repair', downloadKept, false]);
   assert.deepEqual(Object.entries(rest).map(([name, value]) => [name, typeof value]), [['operationId', 'string'], ['emitProgress', 'function'],
     ['materializeRuntime', 'function'], ['probeDevice', 'function'], ['checkDeviceEligibility', 'function'], ['isQuitCommitted', 'function'],
     ['runValidationAndPromotion', 'function']]);

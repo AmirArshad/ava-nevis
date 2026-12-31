@@ -37,9 +37,8 @@ const MAX_DOWNLOAD_REDIRECTS = 5;
 const LATE_DOWNLOAD_ABORT_CODES = new Set(['ECONNABORTED', 'ECONNRESET']);
 const GITHUB_RELEASE_ASSET_PATH = /^\/repos\/[\w.-]+\/[\w.-]+\/releases\/assets\/[1-9]\d*$/;
 
-// Explicit redirect/CDN hosts for JS downloadFile fallbacks. HF summary models
-// normally use bundled Python huggingface_hub/hf_xet (bypassing this list) and
-// remain SHA-256 pinned. When HF/Xet rotates CDN subdomains, add the new host
+// Explicit redirect/CDN hosts of downloadFile, which fetches every model. Each file
+// is SHA-256 pinned as well. When HF/Xet rotates CDN subdomains, add the new host
 // here — do not reintroduce *.hf.co / *.huggingface.co wildcards.
 const DOWNLOAD_REDIRECT_HOSTS = new Set([
   'objects.githubusercontent.com',

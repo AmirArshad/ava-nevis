@@ -22,7 +22,7 @@ const {
   validateDiarizationSetup,
   validateSummaryModel,
 } = require('../ai-addon-setup');
-const { hideLocalPaths } = require('../ai-addon/progress-events');
+const { hideLocalPaths, readResumeFields } = require('../ai-addon/progress-events');
 const {
   validateSummaryModelRemovalRequest,
 } = require('../ai-addon/summary-setup');
@@ -221,6 +221,7 @@ function createAiAddonIpc(deps) {
           totalBytes: Number.isFinite(payload.totalBytes) && payload.totalBytes > 0 ? payload.totalBytes : (current ? current.totalBytes : null),
           speedBytesPerSec: Number.isFinite(payload.speedBytesPerSec) ? payload.speedBytesPerSec : null,
           etaSeconds: Number.isFinite(payload.etaSeconds) ? payload.etaSeconds : null,
+          ...readResumeFields(payload),
           message: typeof payload.message === 'string' && payload.message.trim()
             ? payload.message
             : (current ? current.message : ''),
@@ -336,6 +337,7 @@ function createAiAddonIpc(deps) {
         totalBytes: entry.totalBytes,
         speedBytesPerSec: entry.speedBytesPerSec,
         etaSeconds: entry.etaSeconds,
+        ...readResumeFields(entry),
         message: entry.message,
         cancellable: Boolean(entry.cancellable && !controller.committed),
         startedAt: entry.startedAt,

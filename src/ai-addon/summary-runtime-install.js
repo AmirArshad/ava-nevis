@@ -14,7 +14,8 @@ const {
   throwIfAiAddonCanceled,
   isAiAddonCancelError,
 } = require('./progress-events');
-const { downloadFile, downloadResultVerifiedSha256 } = require('./download-helpers');
+const { downloadResultVerifiedSha256 } = require('./download-helpers');
+const { createResumeReport, downloadKept, getSavedBytes } = require('./download-parts');
 const {
   checkSummaryRuntimeCache,
   getSummaryRuntimeArchivePath,
@@ -40,8 +41,8 @@ async function installSummaryRuntime({
   modelId,
   fsModule = fs,
   catalog = AI_MODEL_CATALOG,
-  emitProgress,
-  downloader = downloadFile,
+  emitProgress: sendProgress,
+  downloader = downloadKept,
   extractor = extractRuntimeArchive,
   cancelSignal,
   runtimeDirOverride = null,
@@ -107,6 +108,13 @@ async function installSummaryRuntime({
     mkdirSync(extractDir, { recursive: true });
   }
 
+  const resume = createResumeReport({
+    savedBytes: getSavedBytes({
+      userDataDir, fsModule, files: runtimeArtifact.artifacts.map((archive) => ({ ...archive, urls: [archive.downloadUrl] })),
+    }),
+    emit: (event) => sendProgress?.(event),
+  });
+  const emitProgress = resume.emit;
   for (let index = 0; index < runtimeArtifact.artifacts.length; index += 1) {
     const runtimeArchive = runtimeArtifact.artifacts[index];
     const archivePath = getSummaryRuntimeArchivePath(userDataDir, artifact, runtimeArchive, fsModule, catalog);
@@ -135,6 +143,8 @@ async function installSummaryRuntime({
     let runtimeDownloadResult;
     try {
       runtimeDownloadResult = await downloader({
+        userDataDir,
+        onStartedAgain: resume.onStartedAgain,
         url: runtimeArchive.downloadUrl,
         destinationPath: tempPath,
         expectedSizeBytes: runtimeArchive.sizeBytes,
