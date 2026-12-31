@@ -66,10 +66,12 @@ test('main uses the words of the version that runs', () => {
 
 test('no other file tells a person to install the app again', () => {
   // The helpers hold the two sentences. The rest is shown on a Mac or by the direct Windows and Linux versions only.
+  // library-copy-note.js advises nothing: it warns that an uninstall of the Store version deletes the library.
   const ALLOWED = {
     'src/main-process/recording-preflight-helpers.js': 1,
     'src/main/parakeet/target.js': 1,
     'src/renderer/app-repair-helpers.js': 2,
+    'src/renderer/library-copy-note.js': 1,
     'src/renderer/recording-controls.js': 2,
   };
   const found = {};

@@ -510,7 +510,8 @@ select:dir(rtl),
 .download-facts-code,
 .update-manual-cmd,
 .error-details-text,
-.retranscribe-model-name {
+.retranscribe-model-name,
+.report-address {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   letter-spacing: normal;

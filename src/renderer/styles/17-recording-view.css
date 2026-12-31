@@ -530,10 +530,6 @@
   color: var(--text-primary);
 }
 
-.report-address {
-  font-family: var(--font-mono);
-}
-
 .report-copied {
   align-self: center;
   color: var(--text-primary);
