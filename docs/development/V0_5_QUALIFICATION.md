@@ -15,6 +15,8 @@ Signed builds of the release workflow, driven by script on test profiles; never 
 | CachyOS, RTX 4070 | Recording and transcription during "Update your models", Pause and Remove in a real download, update from the real `v0.5.5` AppImage with a local feed | Installed package, real microphone |
 | Omarchy laptop, i5-4308U, no NVIDIA | Processor use after the start (1.8 % of a core, before 37 to 44 %), set-up, too little space, TinyASR and Parakeet on the processor (21:53 of Persian in 103 s) | Update panel in the installed package |
 
+**Update after the release (`2026-12-31`, macOS):** the published `v0.5.5` in a separate folder with a new profile found `v0.5.6` on GitHub, showed the short notes, downloaded it and installed it. The updated app has a valid signature and starts on the same profile. The app's own restart was held back, because it would have opened the real library. The profile had no recordings.
+
 The owner took the Persian conversation as passed from the iPhone app. No one did checks by hand: a headset in call mode, refusing desktop audio on the Mac, Chat with VoiceOver.
 
 ## v0.5.5 Phase 6: macOS (`2026-12-29`)
