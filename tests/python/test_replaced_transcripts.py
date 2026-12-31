@@ -188,3 +188,44 @@ def test_the_new_transcript_counts_when_the_note_about_the_old_one_cannot_be_sav
     new = library.replace()
     assert library.rows()[0]['transcriptPath'] == str(new)
     assert library.old.exists()
+
+
+def test_a_clean_up_that_cannot_be_saved_does_not_end_the_scan(library, monkeypatch, capsys):
+    library.held.add(library.old.name)
+    library.replace()
+    library.held.clear()
+
+    def full_disk(*_args, **_kwargs):
+        raise OSError(28, 'No space left on device')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(MeetingManager, '_save_meetings_unlocked', full_disk)
+        library.scan()
+    assert 'No space left on device' in capsys.readouterr().err
+    library.scan()
+    assert 'replacedTranscripts' not in library.rows()[0]
+
+
+def test_a_repeated_row_keeps_the_text_it_names(library):
+    library.held.add(library.old.name)
+    library.replace()
+    library.held.clear()
+    row = library.rows()[0]
+    library.write([row, {'id': row['id'], 'title': 'Repeated', 'transcriptPath': str(library.old)}])
+    library.scan()
+    library.scan()
+    assert library.old.exists()
+
+
+def test_a_text_that_an_added_file_would_take_stays(library):
+    library.held.add(library.old.name)
+    library.replace()
+    library.held.clear()
+    (library.folder / 'interview.opus').rename(library.folder / 'interview_1.opus')
+    rows = library.rows()
+    rows[0]['audioPath'] = str(library.folder / 'interview_1.opus')
+    library.write(rows)
+    (library.folder / 'interview.opus').write_bytes(b'other audio')
+    library.scan()
+    assert library.old.read_bytes() == TEXT.encode('utf-8')
+    assert all('replacedTranscripts' not in row for row in library.rows())

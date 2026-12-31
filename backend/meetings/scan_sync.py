@@ -29,11 +29,13 @@ def snapshot_known_meetings(manager) -> Tuple[Set[str], Set[str]]:
     manager.scan_left_out = []
     with manager._metadata_guard():
         meeting_store.remove_unfinished_saves(manager)
+        # Asked first: the steps below repair a damaged list.
+        was_damaged = bool(meeting_store.read_library(manager).problem)
         recently_deleted.settle_recently_deleted(manager, manager.recently_deleted_dir)
         manager._settle_interrupted_deletes_unlocked()
         manager._reconcile_import_transactions_unlocked()
         snapshot_meetings = manager._list_meetings_locked()
-        replaced_transcripts.remove_left(manager, snapshot_meetings)
+        replaced_transcripts.remove_left(manager, snapshot_meetings, was_damaged=was_damaged)
         snapshot_audio_names = {
             Path(m['audioPath']).name
             for m in snapshot_meetings
