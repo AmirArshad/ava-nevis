@@ -20,7 +20,7 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 - [ ] **Compare Speakrs with a newer speaker model** on the same recordings, one to three people first. Published figures disagree about which is better.
 - [ ] **Echo removal for recordings made with speakers** ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)), put here by the owner on `2026-12-30`. Look for a gentler method first: the one that was tried (`pywebrtc-audio`) lost near words when both people talked at once (970 of 1,677 in the microphone track, 583 without it). **It ships only if the near voice does not get worse;** otherwise it stays out. It touches stored sound, so it needs its own plan and review.
 - [ ] **The finished Electron 46,** when it is out. `v0.5.6` ships `46.0.0-beta.8`.
-- [ ] **Downloads that go on** after Pause or a restart, instead of starting again.
+- [x] **Downloads that go on** after Pause or a restart, instead of starting again. Cancel keeps the part too; it goes after 30 days, with Remove or with "Clear temporary files". Tried in the app on Linux, also after a hard kill. Still to check with a real download of gigabytes, on Windows and macOS, and behind a system proxy.
 
 ## v0.5.8 — Flathub and the Mac App Store
 

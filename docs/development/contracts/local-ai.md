@@ -18,7 +18,7 @@ No cloud transcription, diarization, summaries, telemetry, or background downloa
 
 Catalogs own model refs, URLs, names, checksums, and runtime pins. Downloads are HTTPS and explicitly host-allowlisted; archives are hash-checked and traversal-guarded. Setup/validate full-hash catalog pins, compute rehashes changed fingerprints, and neither trusts user-writable `install.json`. Parakeet compute checks model, VAD and runtime catalog hashes before its live runtime probe (and before the guided speaker pass), reusing only process-local evidence for unchanged absolute path, size, mtime and ctime. Runtime tree checks remain live on every admission. Qwen3-ASR jobs reuse process-local hash evidence under the same rule (see [Qwen3-ASR local runtime and temp cleanup](#transcription-model-cache-and-offline-runtime)). A successful device probe is reused within the process (see [Parakeet device probe reuse](#parakeet-device-probe-reuse)). Summary sidecars are never removed after metadata commit. When the save of a summary ends with an error, main reads the recording again: a summary that the library names counts as saved, and the new files are removed only when the library answered and does not name them. After a save the older summary files of the same transcript go, and those that the library named for this recording until then, also of an earlier transcript, when their names are made from its audio name.
 
-Summary models download through `huggingface_hub` (2.8.0) with `token=False` and Xet off, so no token is read, sent or written. A connection that breaks during a download continues with a range request. A download whose process ends starts again from the beginning: the library gives every attempt its own partial file and never reads an older one, and the next attempt first deletes the `*.incomplete` files left in its own download folder. Every file must match the pinned SHA-256 before it is moved into place.
+Summary models download through the app's own downloader, like every other model (`v0.5.7`, see "Downloads that go on"). The bundled Python helper (`huggingface_hub` 2.8.0, `token=False`, Xet off, so no token is read, sent or written) is asked only when that downloader cannot reach the source or is blocked on the way (`SOURCE_UNREACHABLE`, `SOURCE_BLOCKED`) and nothing of the file is saved: it uses the proxy of the system and follows redirects by itself. The helper cannot continue an earlier attempt, so what it leaves is deleted when it fails and before the next attempt. Every file must match the pinned SHA-256 before it is moved into place.
 
 Live Linux CUDA admission always re-scans managed loader directories and required library paths. It may reuse SHA-256 evidence when `path + size + mtimeMs` is unchanged in the current process. A local attacker preserving size and mtime could bypass that hash skip, but an extra `.so` still fails the directory scan. Setup, repair, and install still full-hash; driver presence is still live-probed. GPU runtime timeout invalidates mutation authority before promotion. Passive `get-ai-addon-status` returns cached CUDA status and must not wait behind compute.
 
@@ -160,7 +160,8 @@ own check is deleted: a shard that the run had not checked yet stays, and the
 next setup checks it.
 
 A cancel (in a download, a hash or validation) gives back what was there before
-the run. It removes every partial `.download` file and every model file the run
+the run, apart from the saved parts ("Downloads that go on"). It removes every
+partial `.download` file and every model file the run
 added, puts the previous runtime back, and leaves the setup record as it was, so
 a cancelled check neither makes a failed model `ready` nor forgets one. A model
 file that was on disk before the run stays, hashed or not. If it had no record,
@@ -241,7 +242,7 @@ default. Unrelated library weights and speaker models are outside that hash scop
 - Diarization runs automatically only after transcription, when setup is complete and platform policy allows. Speakrs is accelerator-only across all platforms: Windows **CUDA** (PTX JIT), macOS Apple Silicon **CoreML-only**, and Linux **CUDA** on the NVIDIA driver alone (no managed CUDA runtime since H-7). Do not add a CPU fallback.
 - For new recordings with diarization ready, prefer guided transcription: Speakrs first, padded speaker windows, then transcribe those windows. A word that overlaps a turn goes to the turn it overlaps most. A word beside every turn (the first word of a turn can be timed before it) or without length goes to the nearest turn within the padding, or else to the window that heard it. A word inside a turn too short to transcribe goes to the speaker of that turn when it is one speaker who also has a longer turn, otherwise it stays with the nearest turn. Every word the engine returned is kept once: the window of the word's own turn comes first, and a word from a neighbour window is added only when the own window did not hear the same sound. If it fails, save a normal transcript and persist diarization error metadata. When the speaker program works and finds nobody, that is a result, not a failure: the full recording is transcribed and `ai.diarization` is saved as `completed` with `speakerCount: 0`. Recordings from before v0.5.6 hold the error text "Speaker Identification produced no usable transcription windows." instead, and the page reads both the same.
 - The `Date:` line of a transcript file is the library's date of the recording in local time (`--recorded-at`), for every engine and after a retry. Without a readable date it is the current time. Existing files are not rewritten.
-- **Setup of a summary model:** the check of the free space counts the unfinished parts of an earlier Hugging Face download as space that comes back, because the helper deletes them before it starts. A cancel also stops the check of model files that are there already.
+- **Setup of a summary model:** the check of the free space takes off what the saved parts hold, and counts a file that is in its place and still has its part once. What the Python helper left is space that comes back, because it is deleted before the download starts. A cancel also stops the check of model files that are there already.
 - Summaries are **always user-triggered** from the Record page or History. Setup is always an explicit user action — no hidden or background downloads. The summary input holds only spoken lines: the header the app writes (title, details, `## Transcript`) and the `No speech transcribed.` notice below it are left out, while a spoken line that looks like one of them stays. A transcript without speech is refused before a model starts; `src/main-process/transcript-speech.js` and `summary_pipeline.py` hold the same header rule.
 - Meeting AI metadata accepts only `diarization` and `summary`, keeps sidecar paths under recordings, and stores only concise sanitized strings.
 - The summary JSON sidecar may hold `runStats` beside `summary` and `metadata`: numbers about the run and fixed prompt kinds, never text, paths or language names (`backend/summaries/run_stats.py`). `prompts` lists each prompt sent, in order, up to 500, with its kind (`chunk`, `chunk-retry`, `chunk-repair`, `merge`, `merge-retry`, `merge-repair`, `summary-check`; a sidecar written before `v0.5.4` can also hold `transcript-check`, from the check of the transcript that no longer exists); `tokens` is there only when that exact prompt was measured, so the `llama-cli` path has none. Collecting it adds no server call and must never fail or delay a summary. It stays out of the runner's result, `meetings.json`, search and the UI. Readers must accept a sidecar with a missing or damaged block.
@@ -873,14 +874,16 @@ a reset or any unlisted failure before the response headers, a transfer that bre
 response started (a timeout or a short answer included), a cancel at any moment, a full disk or any
 failed write, a refused address (not HTTPS, a host off the allowlist, also after a redirect), and a
 wrong size or SHA-256 from either source. A cancel that arrives just as a source failed ends as a
-cancel and leaves no file.
+cancel and leaves no file beside the saved part. A reset before any answer and a redirect to a host off
+the allowlist are marked `SOURCE_BLOCKED`, which only the summary models read (see above).
 
 `downloadFile` marks "cannot be reached" in `error.failureCode` (`SOURCE_UNREACHABLE`), not in
 `error.code`: the setup flows pass `code` on to the page, where it picks the sentence. A failure
 behind a redirect keeps its mark, so an unreachable storage host counts for the source that sent the
-request there. A partial file of one source is never continued with the other: the resume metadata
-is keyed by the address the download started from, a request to another address sends no `Range`,
-and its answer replaces what was on disk. When neither source can be reached the person gets one
+request there. A partial file of one source is never continued with the other: each address has a part
+of its own. The source that holds the most of a file is asked first. When it does not serve and the next
+one has less, `leavePartBehind` tells the page that the download started again and checks the free space
+for what the next source must send (`INSUFFICIENT_DISK_SPACE`); the larger part stays for later. When neither source can be reached the person gets one
 message, that of the last source asked, without a host name or raw error text.
 
 Within one set-up attempt, a source that could not be reached is asked last for the remaining files
@@ -897,6 +900,30 @@ reached". Once connected, a source that never answers is given up after the no-d
 minutes); that wait happens once per source in a set-up attempt, not once per file, so two such
 sources take up to ten minutes. The log says which of the two timeouts it was and names no limit.
 The original repository and commit stay the model identity in folder names and saved recordings.
+
+**Downloads that go on (`v0.5.7`).** A download of a model, a runtime or a speech detector that is paused, cancelled,
+loses its connection, meets a full disk or whose app is killed goes on where it stopped, after a press on "Resume".
+Nothing is requested before a press, also not after a restart.
+
+- *Owner.* `src/ai-addon/download-parts.js` alone names, reads, links and removes what is in
+  `userData/ai-addons/download-parts/`. Every set-up downloads with its `downloadKept`, which has the interface of
+  `downloadFile`. HTTP rules stay in `downloadFile` (`keepPart`).
+- *Name.* `<pinned SHA-256>-<16 hex of the SHA-256 of the address>.part`, with `.part.meta.json` beside it (address, ETag,
+  Last-Modified, size). Another pin or another address is another name, so a part never goes on as another file or from
+  another source. The note is written once, as a new file, and not again when the download goes on.
+- *A part proves nothing.* The whole file is hashed after its last byte, and again at the next press when it was whole
+  already. Only then it gets its second name (a hard link) in the staging folder; without hard links it moves. Nothing
+  is ever written into a finished part, because an installed file can be the same file.
+- *Continuing.* Hugging Face, GitHub and PyPI ignore an `If-Range` that no longer fits and answer 206 (measured
+  `2026-12-31`), so the ETag or Last-Modified of the 206 is compared with the saved one. A difference, a range that does
+  not fit, a wrong hash after continuing, a part that is too long, damaged, a link or has a second name before it is whole: the part
+  goes and the download starts at zero, once, after the old connection is closed. A file that came whole from zero and is wrong is an error.
+- *Kept:* on Pause, Cancel, a lost connection, a refusal (403, 404, 429, 5xx), a full disk, quit and crash.
+  *Removed:* when the set-up has succeeded, with Remove of the model or removal of its last language, with "Clear
+  temporary files", and at the start when no pin of this version knows it or it is older than 30 days
+  (`src/main-process/download-parts-cleanup.js`). Parts in use are never removed.
+- *Two at once:* the second download of a part waits for the first and then finds it finished. Two apps cannot run.
+- *No safe folder* (a link on the way, no rights, another disk than the target): the download runs and nothing is kept.
 
 **Download facts (`v0.5.5`).** Before each download the page states its exact size, where it comes
 from and under which licence, and no size on that path is typed by hand. Main sends the facts as
@@ -925,6 +952,7 @@ downloadFacts: null | {
     licenses,   // strings exactly as the lock or catalog file has them; may be empty
     licensesConfirmed, // boolean
   }],
+  savedBytes,   // integer, only when above 0: what an earlier download of these files left here
   rulesUrl,     // only on a model whose maker sets rules for its use: the page that explains them
 }
 ```
@@ -950,7 +978,9 @@ downloadFacts: null | {
   attempt needs more than that. A no makes zero requests. For the progress and the downloads list the
   question ends the operation as `cancelled`, so no failure stays behind; the next attempt has a new
   operation ID, which progress and Cancel then follow. A first set-up (`install`) is not checked this way.
-- `totalBytes` is what the action transfers now, all parts together. Whenever it and the byte field
+- `savedBytes` is part of `totalBytes`, and is already taken off `requiredFreeBytes`. Models share files, so it does not
+  say that a person stopped this model: the page offers "Resume" only together with `startedDownloads` (`ipc.md`).
+- `totalBytes` is the size of all files of the action, all parts together; what is saved of them is not transferred again. Whenever it and the byte field
   beside it are numbers, they are equal. The parts' `bytes` add up to it.
 - `upperBound: true` means `totalBytes` is the most the action can transfer, because files already
   on the device that still match their pin are kept: a Parakeet repair (and a first set-up when the

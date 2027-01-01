@@ -122,13 +122,13 @@ Open **Settings → Transcription** and use **Download** or **Repair**, accordin
 
 ### Slow Or Cancelled Summaries & Chat Model Download
 
-**Symptom:** Setting up a model in **Settings → AI Add-ons → Summaries & Chat** is slow while downloading, or **Cancel setup** appears to wait briefly.
+**Symptom:** Setting up a model in **Settings → AI Add-ons → Summaries & Chat** is slow while downloading, or **Pause** takes a moment.
 
-**Cause:** Local summary/Chat models range from ~2.6 GB (**Bonsai 2 9B**) up to ~23.4 GB (**Qwen4-35B-A3B**) plus platform `llama.cpp` runtime archives. AvaNevis uses the bundled Python `huggingface_hub` HTTP downloader with native Xet acceleration disabled (`HF_HUB_DISABLE_XET=1`) for Hugging Face-hosted models, so download speed depends on your connection, disk speed, and Hugging Face availability.
+**Cause:** Local summary/Chat models range from ~2.6 GB (**Bonsai 2 9B**) up to ~23.4 GB (**Qwen4-35B-A3B**) plus platform `llama.cpp` runtime archives. Download speed depends on your connection, disk speed, and Hugging Face availability.
 
-**Expected behavior:** No Hugging Face token is required for public Summaries & Chat models or Speakrs speaker identification. **Cancel setup** stops the download subprocess, waits briefly for cleanup, and removes partial files while preserving any older ready models and runtimes.
+**Expected behavior:** No Hugging Face token is required for public Summaries & Chat models or Speakrs speaker identification. From v0.5.7, **Pause** keeps what was downloaded, and **Resume** goes on from there, also after you close or restart AvaNevis. Ready models and runtimes stay untouched. A saved part is deleted after 30 days, with **Remove**, or with **Clear temporary files** in **Settings → Storage & Data**.
 
-**What to do:** If cancellation takes a few seconds, wait for cleanup to finish. If a partial download or incomplete removal remains after relaunch, use **Remove model** (or **Retry removal**) on that model card in **Settings → AI Add-ons → Summaries & Chat**, then start **Download** again on a stable connection.
+**What to do:** After a lost connection, select **Resume**. To start from the beginning, select **Remove** on that model card in **Settings → AI Add-ons → Summaries & Chat**, then **Download**. If a removal did not finish, select **Retry removal**.
 
 ---
 
@@ -245,7 +245,7 @@ From v0.5.1, Start shows a prompt when the transcription model isn't ready. Choo
 
 ### A download stays in the top bar
 
-From v0.5.1, the **Downloads** indicator shows setup progress on every tab. Select it to cancel a download or open its settings. A failed download stays listed until you select **Dismiss** or try again.
+From v0.5.1, the **Downloads** indicator shows setup progress on every tab. Select it to pause a download or open its settings; a paused download waits there for **Resume**. A failed download stays listed until you select **Dismiss** or try again.
 
 ### Parakeet needs repair after updating to v0.5.1
 
