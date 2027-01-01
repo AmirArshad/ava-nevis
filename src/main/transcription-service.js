@@ -89,6 +89,7 @@ const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not ava
  * @param {Function} [deps.listMeetings]
  * @param {Function} [deps.hasPendingAiComputeWork]
  * @param {Function} [deps.isQuitCommitted]
+ * @param {Function} [deps.keepAwake] - gets the promise of a set-up, which downloads outside the queues
  * @param {Function} [deps.validateAiMetadataPaths]
  */
 function createTranscriptionService(deps) {
@@ -151,6 +152,7 @@ function createTranscriptionService(deps) {
     checkAiAddonSetupStatus = defaultCheckAiAddonSetupStatus,
     resourcesPath = process.resourcesPath,
     distributionMode = null,
+    keepAwake = (work) => work,
     getSystemCudaStatus = null,
     getSystemCudaDllDirs = () => [],
     resolveDefaultParakeetAdapterId = defaultResolveDefaultParakeetAdapterId,
@@ -335,7 +337,7 @@ function createTranscriptionService(deps) {
       createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
       getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
       parakeetTargetOptions, setupTinyAsrImplementation, removeTinyAsrImplementation, verifyTinyAsrImplementation,
-      getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck, languageDetector,
+      getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck, languageDetector, keepAwake,
     });
 
     registerJobIpc(ipcMain, {

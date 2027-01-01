@@ -302,6 +302,7 @@ function createUpdaterService(deps = {}) {
     hasInFlightAiWork = () => false,
     hasWorkBeforeQuit = hasInFlightAiWork,
     drainAiWorkBeforeQuit = async () => {},
+    keepAwake = (work) => work,
     armUpdateQuit = () => {},
     disarmUpdateQuit = () => {},
     log = console,
@@ -414,7 +415,7 @@ function createUpdaterService(deps = {}) {
     if (!downloadPromise || typeof downloadPromise.then !== 'function') {
       return;
     }
-    void downloadPromise.catch((error) => {
+    void keepAwake(downloadPromise).catch((error) => {
       if (downloadId !== activeDownloadId) {
         return;
       }

@@ -449,3 +449,21 @@ test('a set-up without space says how much it needs and how much is free', async
     assert.deepEqual([answer.ok, answer.requiredBytes, answer.availableBytes], [false, 900, 8], request.engine);
   }
 });
+
+test('the computer stays awake from the start of a set-up to its end, also when it is paused or fails', async () => {
+  for (const [engine, act, expected] of [
+    [QWEN, () => {}, 'completed'],
+    [QWEN, (job) => { job.cancel(); fail('stopped'); }, 'cancelled'],
+    ['parakeet', () => fail('broken file', 'PARAKEET_ARTIFACT_INVALID'), 'error'],
+  ]) {
+    let held = 0;
+    let heldDuring = null;
+    const harness = createHandlers({
+      points: { 'set up': async (job) => { await null; heldDuring = held; return act(job); } },
+      overrides: { keepAwake: (work) => { held += 1; return work.finally(() => { held -= 1; }); } },
+    });
+    await harness.invoke(SETUP, { engine });
+    assert.deepEqual([heldDuring, held], [1, 0]);
+    assert.ok(harness.phases().includes(expected));
+  }
+});

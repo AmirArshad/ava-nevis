@@ -15,8 +15,9 @@
  * Create a serial async action queue (FIFO, one active job at a time).
  * Exported so `ai-addon-ipc.js` can build the separate `aiAddonActionQueue`
  * without duplicating the queue implementation.
+ * `keepAwake` gets the promise of every action when it is added, so waiting actions count too.
  */
-function createAsyncActionQueue() {
+function createAsyncActionQueue({ keepAwake = (work) => work } = {}) {
   let tail = Promise.resolve();
   let pendingWorkCount = 0;
 
@@ -26,7 +27,7 @@ function createAsyncActionQueue() {
       pendingWorkCount -= 1;
     });
     tail = run.catch(() => {});
-    return run;
+    return keepAwake(run);
   }
 
   function drain() {
@@ -177,12 +178,13 @@ function createAiComputeQueue(deps = {}) {
  * @param {() => Promise<void>} [deps.endLeftoverModels] - Ends model processes of an earlier session. Every
  *   action waits for it, and fails with its error when a model job may still run. A server of Chat that could not
  *   be checked in 10 seconds is only a warning and is asked about again: stopping every model for it would be worse.
+ * @param {Function} [deps.keepAwake] - See `createAsyncActionQueue`.
  */
 function createGpuResourceQueue({
-  aiComputeQueue, releaseSummaryModel, isQuitCommitted, createAiAddonCancelError, endLeftoverModels = async () => {},
+  aiComputeQueue, releaseSummaryModel, isQuitCommitted, createAiAddonCancelError, endLeftoverModels = async () => {}, keepAwake,
 }) {
   const { aiComputeActionQueue, enqueueAiComputeAction, waitForAiComputeQueueIdle } = aiComputeQueue;
-  const resourceQueue = createAsyncActionQueue();
+  const resourceQueue = createAsyncActionQueue({ keepAwake });
   const gpuResourceActionQueue = {
     ...resourceQueue,
     enqueue: (action) => resourceQueue.enqueue(async () => {

@@ -781,6 +781,28 @@ test('cancel-then-redownload generation race and late error events never clobber
   service.dispose();
 });
 
+test('an update download keeps the computer awake until it ends or is cancelled', async () => {
+  const held = [];
+  const fakeUpdater = createFakeAutoUpdater();
+  const service = createUpdaterService({
+    app: { isPackaged: true, getVersion: () => '3.0.0' },
+    platform: 'win32',
+    userDataPath: makeTempUserData(),
+    autoUpdater: fakeUpdater,
+    CancellationToken: FakeCancellationToken,
+    keepAwake: (work) => { held.push(work); return work; },
+  });
+  fakeUpdater.emit('update-available', { version: '3.1.0' });
+  assert.equal(held.length, 0);
+  await service.downloadUpdate();
+  assert.equal(held.length, 1);
+  await service.cancelUpdateDownload();
+  fakeUpdater._rejectDownload(Object.assign(new Error('Cancelled'), { name: 'CancellationError' }));
+  await assert.rejects(held[0]);
+  assert.equal(service.getState().status, 'available');
+  service.dispose();
+});
+
 test('installUpdateNow re-verifies import save and summary metadata after drain and disarms quit on failure or post-drain block', async () => {
   const userDataPath = makeTempUserData();
   const fakeUpdater = createFakeAutoUpdater();

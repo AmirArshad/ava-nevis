@@ -48,7 +48,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     invalidateParakeetProbeCache, resolveParakeetBundledSitePackages,
     createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
     getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
-    parakeetTargetOptions, languageDetector,
+    parakeetTargetOptions, languageDetector, keepAwake = (work) => work,
   } = context;
 
   function assertParakeetOperationAllowed(cancelSignal, operation) {
@@ -682,7 +682,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     }
   }
 
-  ipcMain.handle('setup-transcription-engine', answerPage(async (opts) => {
+  async function setUpEngine(opts) {
     if (opts.engine === ENGINE_QWEN3_ASR) {
       return await setupQwen3AsrEngine(opts);
     }
@@ -694,7 +694,9 @@ function registerEngineSetupIpc(ipcMain, context) {
       return rejected;
     }
     return await setupParakeetEngine(opts);
-  }));
+  }
+
+  ipcMain.handle('setup-transcription-engine', answerPage((opts) => keepAwake(setUpEngine(opts))));
 
   ipcMain.handle('cancel-transcription-engine-setup', async (event, options = {}) => {
     assertTrustedRendererSender(event);

@@ -1,9 +1,7 @@
 [
-  "createAiAddonIpc.aiAddonActionQueue",
   "createAiAddonIpc.buildSummaryRuntimeEnv",
   "createAiAddonIpc.checkAiAddonSetupStatus",
   "createAiAddonIpc.resourcesPath",
-  "createAiComputeQueue.actionQueue",
   "createAudioImportService.conversion",
   "createGpuRuntimeService.arch",
   "createGpuRuntimeService.detectSystemCuda",
@@ -40,6 +38,7 @@
   "createHistoryQaService.verifyLlamaCudaMaps",
   "createHistorySearchService.commandTimeoutMs",
   "createHistorySearchService.syncTimeoutMs",
+  "createKeepAwake.platform",
   "createModelJobs.alive",
   "createModelJobs.appPid",
   "createModelJobs.end",

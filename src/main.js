@@ -85,9 +85,11 @@ const { registerDeviceIpc } = require('./main/device-ipc');
 const { registerFileExportIpc } = require('./main/file-export-ipc');
 const { registerProblemReportIpc } = require('./main/problem-report');
 const {
+  createAsyncActionQueue,
   createGpuResourceQueue,
   createAiComputeQueue,
 } = require('./main/ai-compute-queue');
+const { createKeepAwake } = require('./main/keep-awake');
 const { createGpuRuntimeService } = require('./main/gpu-runtime-service');
 const { createUpdaterWiring } = require('./main/updater-wiring');
 const { terminateProcessBestEffort } = require('./main/process-termination');
@@ -266,8 +268,10 @@ async function releaseSummaryModel(reason) {
 // ============================================================================
 // AI compute queue (no IPC — consumed by transcription/summary/ai-addon)
 // ============================================================================
+const keepAwake = createKeepAwake({ powerSaveBlocker, spawn });
 const aiComputeQueue = createAiComputeQueue({
   createAiAddonCancelError: createAiAddonCancelErrorStandalone,
+  actionQueue: createAsyncActionQueue({ keepAwake }),
 });
 const { aiComputeActionQueue, enqueueAiComputeAction } = aiComputeQueue;
 const {
@@ -283,6 +287,7 @@ const {
   isQuitCommitted: () => appState.quitCommitted,
   createAiAddonCancelError: createAiAddonCancelErrorStandalone,
   endLeftoverModels,
+  keepAwake,
 });
 
 function getSafeStorage() {
@@ -655,6 +660,7 @@ appState.aiAddonIpc = createAiAddonIpc({
   spawnTrackedPython,
   spawnSummaryPython,
   ensureSummaryProcessExited: summaryProcessSlot.ensureExited,
+  aiAddonActionQueue: createAsyncActionQueue({ keepAwake }),
   appendSpawnLogBuffer,
   sendToRenderer,
   getSafeStorage,
@@ -751,6 +757,7 @@ appState.transcriptionService = createTranscriptionService({
   isQuitCommitted,
   resolveSpeakrsCliPath: resolveAppSpeakrsCliPath,
   distributionMode,
+  keepAwake,
   getSystemCudaStatus: appState.gpuRuntimeService.getSystemCudaStatus,
   getSystemCudaDllDirs,
 });
@@ -932,7 +939,7 @@ const UPDATER_IPC_CHANNELS = [
 
 const { ensureUpdaterService } = createUpdaterWiring({
   app, appState, distributionMode, sendToRenderer, assertTrustedRendererSender, audioImportService,
-  hasInFlightAiWork, hasWorkBeforeQuit, drainAiWorkBeforeQuit, markQuitCommitted, clearQuitCommitted,
+  hasInFlightAiWork, hasWorkBeforeQuit, drainAiWorkBeforeQuit, markQuitCommitted, clearQuitCommitted, keepAwake,
 });
 
 for (const channel of UPDATER_IPC_CHANNELS) {

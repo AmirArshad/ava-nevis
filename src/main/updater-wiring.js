@@ -23,6 +23,7 @@ function createUpdaterWiring(context) {
     drainAiWorkBeforeQuit,
     markQuitCommitted,
     clearQuitCommitted,
+    keepAwake,
   } = context;
 
   function probeMacAppDeveloperIdSignedAsync() {
@@ -73,6 +74,7 @@ function createUpdaterWiring(context) {
           ),
           hasActiveAudioImport: () => Boolean(audioImportService && audioImportService.hasActive()),
           hasProtectedSummaryWrite: () => Boolean(appState.summaryService && appState.summaryService.getActiveSummaryPhase() === 'metadata'),
+          keepAwake,
           hasInFlightAiWork,
           hasWorkBeforeQuit,
           drainAiWorkBeforeQuit,
