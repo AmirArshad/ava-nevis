@@ -59,6 +59,8 @@ v0.3.2 starts a new public release sequence and will not be offered as a newer a
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for setup and checks, the [documentation index](docs/README.md) for guides and contracts, and [todo.md](todo.md) for open work. AvaNevis is distributed under the [MIT license](LICENSE.txt).
 
+The name AvaNevis, the app icon and the star mark are not part of that license. You may use, change and publish the code, but an app that you publish needs a name and an icon of its own, and must not look as if it came from this project.
+
 ## Support
 
 Email [support@avanevis.com](mailto:support@avanevis.com) for support.
