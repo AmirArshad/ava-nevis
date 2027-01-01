@@ -353,6 +353,7 @@ function handleDataExportKeydown(event) {
 
 /** "Clear temporary files" also takes what stopped downloads had saved, so no card may offer to go on with it. */
 async function refreshSavedDownloads() {
+  forgetAllStartedDownloads();
   await Promise.allSettled([
     refreshTinyAsrEngineStatus(), refreshTranscriptionEngineStatus(), refreshQwen3AsrEngineStatus({ includeStorage: false }), refreshAiAddonSettings(),
   ]);

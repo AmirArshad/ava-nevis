@@ -188,6 +188,13 @@ function getSavedSummaryBytes(model) {
   return isDownloadStarted(getStartedDownloadKey('summary', model.modelId)) ? model.downloadFacts?.savedBytes || 0 : 0;
 }
 
+/** Removes a model with what is saved of its download. */
+async function removeSummaryModelHere(modelId, replacementModelId) {
+  await window.electronAPI.removeSummaryModel({ modelId, replacementModelId });
+  forgetStartedDownload(getStartedDownloadKey('summary', modelId));
+  clearResolvedDownloadFailures('summary', modelId);
+}
+
 function formatSummaryModelStateBadge(model, { activeModel, progress, removalIncomplete, installed }) {
   if (activeModel) {
     if (progress.cancelling) return { text: 'Stopping…', tone: 'working' };
@@ -1047,6 +1054,13 @@ function createSummaryModelActions(model, {
   if (!installed && !isRestricted && !model.retired) {
     const retryLabel = model.status === 'error' ? 'Retry download' : 'Download';
     addAction(savedBytes ? 'Resume' : retryLabel, confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
+    if (savedBytes) {
+      addAction('Remove', async () => {
+        if (!window.confirm(`Remove the saved part of ${model.modelName}? The next download starts from the beginning. Saved summaries and chats stay available.`)) return false;
+        await removeSummaryModelHere(model.modelId, usableSummaryModels(library).find((item) => item.modelId !== model.modelId)?.modelId || null);
+        return true;
+      }, false, 'danger', 'remove');
+    }
   } else if (installed || model.retired) {
     if (!removalIncomplete && installed) {
       if (model.modelId !== library.defaultModelId) {
@@ -1115,10 +1129,7 @@ function createSummaryModelActions(model, {
           : others.length ? `, and ${others[0].modelName} becomes your main model` : ', and no main model will be set';
         if (!window.confirm(`Remove ${model.modelName} and free about ${formatBytes(model.reclaimableBytes || 0)}? Saved summaries and chats stay available${replacement}.`)) return false;
       }
-      await window.electronAPI.removeSummaryModel({ modelId: model.modelId, replacementModelId });
-      if (typeof clearResolvedDownloadFailures === 'function') {
-        clearResolvedDownloadFailures('summary', model.modelId);
-      }
+      await removeSummaryModelHere(model.modelId, replacementModelId);
       return true;
     }, false, 'danger', 'remove');
   }
@@ -1244,8 +1255,14 @@ function renderModelCard(model, sectionKey, parentEl, cardContext) {
     warning.textContent = `Free ${window.formatters.formatBytesRoundedUp(model.peakFreeBytes - library.availableBytes)} to download this model. Remove an installed model above to make room.`;
     card.appendChild(warning);
   }
+  const savedBytes = installed ? 0 : getSavedSummaryBytes(model);
   if (activeModel) {
     card.appendChild(createSummaryCardProgressBox(progress, model.modelName));
+  } else if (savedBytes > 0) {
+    const savedP = document.createElement('p');
+    savedP.className = 'setting-description summary-library-model-saved';
+    savedP.textContent = window.formatters.describeSavedPart(savedBytes, model.downloadFacts.totalBytes);
+    mainWrap.appendChild(savedP);
   }
 
   const actions = createSummaryModelActions(model, {

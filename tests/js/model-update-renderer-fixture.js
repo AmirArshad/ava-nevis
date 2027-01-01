@@ -222,6 +222,22 @@ app.whenReady().then(async () => {
         modelUpdate.run = real;
         return titles;
       })()`);
+      // Paused rows go on where they stopped: the words say so, and what is saved is not downloaded again.
+      result.paused = await js(`(() => {
+        const real = modelUpdate.run;
+        const realSpeakers = aiAddonStatusSnapshot.features.diarization;
+        aiAddonStatusSnapshot.features.diarization = { ...realSpeakers, storage: { downloadFacts: { totalBytes: 100, savedBytes: 40 } } };
+        const row = { key: 'speakers', name: 'Speaker Identification', kind: 'repair', engine: 'speakers', sizeBytes: 100, facts: { totalBytes: 100, parts: [] }, checked: true };
+        const see = (state) => {
+          modelUpdate.run = { rows: [row], results: new Map([['speakers', { state }]]), removals: [], kept: [], isRunning: false };
+          const { message, buttons, downloadBytes } = describeModelUpdateWindow();
+          return [message, buttons[1].label, downloadBytes];
+        };
+        const seen = [see('cancelled'), see('failed')];
+        aiAddonStatusSnapshot.features.diarization = realSpeakers;
+        modelUpdate.run = real;
+        return seen;
+      })()`);
     },
     async work() {
       // A job starts while the new model downloads: the old one stays, and is listed until it can go.

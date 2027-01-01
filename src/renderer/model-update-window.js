@@ -267,13 +267,14 @@ async function removeSummaryModels(modelIds) {
   const isStaying = (model) => !modelIds.includes(model.modelId);
   const next = usableSummaryModels().find(isStaying) || models.find((model) => isStaying(model) && model.setupComplete && !model.removalPending);
   const inOrder = [...modelIds.filter((id) => id !== defaultModelId), ...modelIds.filter((id) => id === defaultModelId)];
-  for (const modelId of inOrder) await window.electronAPI.removeSummaryModel({ modelId, replacementModelId: next?.modelId || null });
+  for (const modelId of inOrder) await removeSummaryModelHere(modelId, next?.modelId || null);
 }
 
 /** Removes the part of a row: `{ ok, message, details }`. */
 async function removeModelUpdatePart(row) {
   if (row.target) {
     const result = await removeParakeetEngine(row.target);
+    if (result.ok) forgetStartedDownload(`${ENGINE_PARAKEET}:${row.target.adapterId}`);
     return result === 'blocked' ? { ok: false, message: SETUP_BLOCKED_MESSAGE } : result;
   }
   if (row.modelId) return removeLanguageModel(row.modelId);
@@ -281,8 +282,10 @@ async function removeModelUpdatePart(row) {
   // Main would keep the removal waiting behind the whole set-up of either add-on, and do it much later.
   if (Object.values(aiAddonDownloadState).some((setup) => setup.active && !setup.terminal)) return { ok: false, message: SETUP_BLOCKED_MESSAGE };
   try {
-    if (feature === 'diarization') await window.electronAPI.removeDiarizationSetup();
-    else await removeSummaryModels(row.modelIds);
+    if (feature === 'diarization') {
+      await window.electronAPI.removeDiarizationSetup();
+      forgetStartedDownload('diarization');
+    } else await removeSummaryModels(row.modelIds);
     return { ok: true };
   } catch (error) {
     return { ok: false, ...describeAiAddonFailure(feature, 'remove', error, row.name) };
@@ -400,6 +403,23 @@ function describeFinishedUpdate(run) {
   return run.removals.length > 1 ? 'Models removed' : 'Model removed';
 }
 
+/** How much of the download of a row is saved, as it was read last. Models share files, so the largest counts. */
+function getSavedUpdateBytes(row) {
+  if (row.engine === 'speakers') return aiAddonStatusSnapshot?.features?.diarization?.storage?.downloadFacts?.savedBytes || 0;
+  if (row.engine === 'summary') {
+    return Math.max(0, ...(summaryLibrary()?.models || []).filter((model) => row.modelIds.includes(model.modelId)).map((model) => model.downloadFacts?.savedBytes || 0));
+  }
+  if (row.target) return modelUpdate.otherParakeet?.get(row.target.adapterId)?.downloadFacts?.savedBytes || 0;
+  return getModelRow(row.modelId).savedBytes || 0;
+}
+
+/** What the rows that are not done still fetch. */
+function countRemainingUpdate(rows) {
+  const count = window.modelUpdateHelpers.countUpdate(rows);
+  const saved = rows.reduce((sum, row) => sum + getSavedUpdateBytes(row), 0);
+  return { ...count, downloadBytes: Math.max(0, count.downloadBytes - saved) };
+}
+
 /** Everything the window shows now, as data. */
 function describeModelUpdateWindow() {
   const { run } = modelUpdate;
@@ -417,19 +437,20 @@ function describeModelUpdateWindow() {
     const isRest = waiting.length === 0 && run.rows.length > failed.length;
     const notStarted = waiting.length ? `${new Intl.ListFormat('en').format(waiting.map((row) => row.name))} ${waiting.length > 1 ? 'were' : 'was'} not started.` : '';
     const broken = failed.filter((row) => run.results.get(row.key).state === 'failed').length;
-    // Only cancelled rows are left: nothing failed.
-    let failedTitle = failed.length > 1 ? 'Updates cancelled' : 'Update cancelled';
+    // Only paused rows are left: nothing failed, and they go on where they stopped.
+    const again = broken ? 'Retry' : 'Resume';
+    let failedTitle = failed.length > 1 ? 'Updates paused' : 'Update paused';
     if (broken) failedTitle = broken > 1 ? `${broken} updates failed` : 'One update failed';
     return {
       state: run.isRunning ? 'running' : 'failed',
       title: run.isRunning ? 'Update your models' : failedTitle,
       intro: run.isRunning || !current ? 'Your recordings stay on this device.' : `Your current model still works for ${names}.`,
       rows: run.rows.map((row) => ({ ...row, startNote: '', vocabularyNote: '' })), results: run.results, removals: run.isRunning ? run.shownRemovals : plan.removals, kept: run.kept,
-      ...helpers.countUpdate(open), totalLabel: 'Remaining download',
-      message: run.isRunning ? '' : [isRest ? 'All other selected updates finished.' : notStarted, `Retry ${open.length > 1 ? 'them' : failed[0].name} to finish.`].filter(Boolean).join(' '),
+      ...countRemainingUpdate(open), totalLabel: 'Remaining download',
+      message: run.isRunning ? '' : [isRest ? 'All other selected updates finished.' : notStarted, `${again} ${open.length > 1 ? 'them' : failed[0].name} to finish.`].filter(Boolean).join(' '),
       buttons: run.isRunning
         ? [{ id: 'hide', label: 'Hide', kind: 'quiet' }, { id: 'stop', label: run.stopRequested ? 'Stopping after this update…' : 'Stop after this update', disabled: run.stopRequested }]
-        : [{ id: 'close', label: 'Later', kind: 'quiet' }, { id: 'retry', label: open.length > 1 ? 'Retry updates' : `Retry ${failed[0].name}`, kind: 'primary' }],
+        : [{ id: 'close', label: 'Later', kind: 'quiet' }, { id: 'retry', label: `${again} ${open.length > 1 ? 'updates' : failed[0].name}`, kind: 'primary' }],
     };
   }
   if (plan.rows.length + plan.removals.length === 0) {

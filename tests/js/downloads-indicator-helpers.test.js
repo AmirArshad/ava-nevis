@@ -955,7 +955,7 @@ test('renderer clears or replaces stale failures at every setup and removal entr
   const appSource = readAppSource();
   assert.match(appSource, /async function withAiAddonSetupAction\([^)]*\) \{[\s\S]{0,120}beginDownloadsIndicatorAttempt\(feature\)/);
   assert.match(appSource, /async function startOnboardingSummarySetup\(\) \{[\s\S]{0,320}beginDownloadsIndicatorAttempt\('summary', modelId\)/);
-  assert.match(appSource, /removeSummaryModel\(\{\}\);\s*clearResolvedDownloadFailures\('summary', removedModelId\)/);
+  assert.match(appSource, /removeSummaryModel\(\{\}\);\s*forgetStartedDownload\(getStartedDownloadKey\('summary', removedModelId\)\);\s*clearResolvedDownloadFailures\('summary', removedModelId\)/);
   assert.match(appSource, /removeTranscriptionEngine\([\s\S]{0,420}clearResolvedDownloadFailures\('parakeet'\)/);
   assert.match(appSource, /await window\.electronAPI\.uninstallGPU\(\);[\s\S]{0,120}clearResolvedDownloadFailures\('legacy-cuda12'\)/);
 });

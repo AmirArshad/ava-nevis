@@ -552,3 +552,36 @@ test('the catalogue has one note by language, with its source, and the status ha
   assert.match(note.details, /Gemma 4 E4B/);
   assert.ok(note.source);
 });
+
+test('a download that was stopped shows how much of it is saved, and one that runs does not say it twice', () => {
+  const downloadFacts = { ...factsOf(5e9), savedBytes: 2e9 };
+  const saved = (view) => show(view.card('b')).texts.filter((text) => text.startsWith('saved: '));
+  const view = open({ models: [{ ...AVAILABLE, downloadFacts }] });
+  assert.deepEqual(saved(view), [], 'nobody started this one');
+  view.run("startedDownloads = new Set(['summary:b'])");
+  view.render();
+  assert.deepEqual(saved(view), ['saved: Your progress was saved. Resume where you left off. 2 of 5 GB']);
+  Object.assign(view.run('aiAddonDownloadState').summary, { active: true, modelId: 'b', message: 'Downloading…' });
+  view.render();
+  assert.deepEqual(saved(view), []);
+});
+
+test('a stopped download can be removed, and is then offered as a new one even when a shared part comes back', async () => {
+  const removed = [];
+  const downloadFacts = { ...factsOf(5e9), savedBytes: 2e9 };
+  const view = open({ models: [{ ...AVAILABLE, downloadFacts }], electronAPI: { removeSummaryModel: async (request) => { removed.push(plain(request)); return {}; } } });
+  assert.equal(view.button('Remove', 'b'), undefined, 'nobody started this one');
+  view.run("startedDownloads = new Set(['summary:b'])");
+  view.render();
+  const questions = [];
+  view.page.confirm = (question) => { questions.push(question); return questions.length > 1; };
+  view.button('Remove', 'b').click();
+  await settle();
+  assert.deepEqual(removed, [], 'Cancel removes nothing');
+  view.button('Remove', 'b').click();
+  await settle();
+  assert.match(questions[1], /^Remove the saved part of Beta\?/);
+  assert.deepEqual(removed, [{ modelId: 'b', replacementModelId: null }]);
+  view.render();
+  assert.ok(view.button('Download', 'b'), 'another model saved a part of the files that both use');
+});

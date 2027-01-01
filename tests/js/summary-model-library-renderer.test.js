@@ -64,6 +64,7 @@ function libraryContext(globals) {
     resolveDownloadsIndicatorModelLabel: () => '',
     describeFeatureReason: () => ({ message: '', details: '' }),
     isDownloadStarted: () => false, getStartedDownloadKey: (engine, modelId) => `${engine}:${modelId}`,
+    forgetStartedDownload() {}, clearResolvedDownloadFailures() {},
     ...globals,
     window: {
       ...globals.window,

@@ -241,6 +241,9 @@
     return `${saved}${savedUnit === unit ? '' : ` ${savedUnit}`} of ${total} ${unit}`;
   }
 
+  /** What is saved of a download that nobody continued yet: the sentence and the amount. */
+  const describeSavedPart = (savedBytes, totalBytes) => `${SAVED_TEXT} ${formatSavedAmount(savedBytes, totalBytes)}`.trim();
+
   /** What a running download says when it goes on, or had to start again. Otherwise ''. */
   function describeContinuing({ continuedFromBytes = 0, startedAgain = '' } = {}) {
     if (startedAgain === 'changed') return 'The file changed, so the download started again.';
@@ -295,6 +298,7 @@
     PAUSED_TEXT,
     SAVED_TEXT,
     describeContinuing,
+    describeSavedPart,
     describeSavedShortage,
     formatSavedAmount,
     formatAiAddonProgressText,

@@ -68,6 +68,9 @@ function renderAiAddonProgress(feature) {
 
   syncProgressView({ el: progressEl, bar: progressBar, textEl: progressText, cancelEl: cancelButton });
   if (feature === 'diarization') {
+    // The running set-up, or the one that was just paused, says by itself what is saved.
+    const statusText = document.getElementById('diarization-status-text');
+    if (statusText && state?.active && !state.error) statusText.hidden = true;
     syncProgressView({
       el: document.getElementById('home-diarization-progress'),
       bar: document.getElementById('home-diarization-progress-bar'),
@@ -611,10 +614,12 @@ function updateAiAddonSettings(status) {
   }
 
   if (diarization) {
-    setStatusBadge(document.getElementById('diarization-status-badge'), diarization.status);
+    const speakerBadge = document.getElementById('diarization-status-badge');
+    setStatusBadge(speakerBadge, diarization.status);
     const speakerFacts = diarization.storage?.downloadFacts;
     const savedSpeakerBytes = isDownloadStarted('diarization') ? speakerFacts?.savedBytes || 0 : 0;
     const isSpeakerPartWaiting = savedSpeakerBytes > 0 && diarization.status === 'notConfigured' && !diarizationSetupLocking;
+    if (isSpeakerPartWaiting && speakerBadge) speakerBadge.textContent = 'Paused';
     const diarizationControlState = buildAiAddonControlState({
       feature: diarization,
       type: 'diarization',
@@ -635,8 +640,8 @@ function updateAiAddonSettings(status) {
 
     const statusText = document.getElementById('diarization-status-text');
     if (statusText && isSpeakerPartWaiting) {
-      statusText.textContent = `${window.formatters.SAVED_TEXT} ${window.formatters.formatSavedAmount(savedSpeakerBytes, speakerFacts.totalBytes)}`;
-      statusText.hidden = false;
+      statusText.textContent = window.formatters.describeSavedPart(savedSpeakerBytes, speakerFacts.totalBytes);
+      statusText.hidden = Boolean(aiAddonDownloadState.diarization.active && !aiAddonDownloadState.diarization.error);
       setErrorDetailsAfter(statusText, '');
     } else if (statusText) {
       const rendererPlatform = typeof getRendererPlatform === 'function' ? getRendererPlatform() : undefined;
@@ -1195,6 +1200,7 @@ function setupAiAddonSettingsListeners() {
       }
       withAiAddonAction('diarization', 'remove', removeDiarizationBtn, 'Removing…', async () => {
         const status = await window.electronAPI.removeDiarizationSetup();
+        forgetStartedDownload('diarization');
         addLog('Speaker Identification setup removed.');
         return status;
       });
@@ -1246,6 +1252,7 @@ function setupAiAddonSettingsListeners() {
       withAiAddonAction('summary', 'remove', removeSummaryBtn, 'Removing…', async () => {
         const removedModelId = aiAddonStatusSnapshot?.features?.summary?.modelId || null;
         const status = await window.electronAPI.removeSummaryModel({});
+        forgetStartedDownload(getStartedDownloadKey('summary', removedModelId));
         clearResolvedDownloadFailures('summary', removedModelId);
         addLog('Summary model removed.');
         return status;

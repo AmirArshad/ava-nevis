@@ -59,6 +59,13 @@ function forgetStartedDownload(key) {
   if (readStartedDownloads().delete(key)) saveSettings({ startedDownloads: [...startedDownloads] });
 }
 
+/** After "Clear temporary files": nothing is saved, so no later part of a shared file may read as a paused download. */
+function forgetAllStartedDownloads() {
+  startedDownloads = new Set();
+  saveSettings({ startedDownloads: [], onboardingDownloadStarted: false });
+  setupDownloads.isPaused = false;
+}
+
 /** Each version of Parakeet v3 has files of its own. `engine` is one of the add-ons too. */
 function getStartedDownloadKey(engine, modelId) {
   if (engine === ENGINE_PARAKEET) return `${ENGINE_PARAKEET}:${parakeetEngineStatus?.adapterId || ''}`;

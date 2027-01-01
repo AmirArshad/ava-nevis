@@ -1276,7 +1276,12 @@ test('a speaker download that was stopped offers Resume with the amount, and ask
     const ctx = createSpeakerSetupContext({ startedDownload, initialDiarization: { status: 'notConfigured', cliPresent: true, storage: { downloadFacts } } });
     assert.equal(ctx.elements.get('setup-diarization-btn').textContent, label);
     if (startedDownload) assert.equal(ctx.elements.get('diarization-status-text').textContent, 'Your progress was saved. Resume where you left off. 12 of 31 MB');
+    assert.equal(ctx.elements.get('diarization-status-badge')?.textContent === 'Paused', startedDownload);
     await ctx.elements.get('setup-diarization-btn').click();
     assert.deepEqual([ctx.confirmCalls.length, ctx.setupCalls.length], [questions, 1], label);
+    if (startedDownload) {
+      ctx.handleAiAddonProgress({ feature: 'diarization', phase: 'downloading', percent: 50, message: 'Downloading…', continuedFromBytes: 12000000 });
+      assert.equal(ctx.elements.get('diarization-status-text').hidden, true, 'the running download says by itself what is saved');
+    }
   }
 });

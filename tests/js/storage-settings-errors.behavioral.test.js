@@ -335,8 +335,13 @@ test('after the temporary files are cleared, the cards read again what is saved 
       getTranscriptionEngineStatus: async ({ engine }) => { asked.push(engine); return { engine, status: 'not-installed', models: [] }; },
     });
     asked.length = 0;
+    view.run("startedDownloads = new Set(['summary:b']); setupDownloads.isPaused = true; saveSettings({ startedDownloads: ['summary:b'], onboardingDownloadStarted: true });");
     view.byId('storage-clear-caches-btn').click();
     await settle();
     assert.deepEqual(asked.sort(), removedCount ? ['parakeet', 'qwen3-asr', 'tinyasr'] : []);
+    const isLeft = removedCount === 0;
+    assert.equal(view.run("isDownloadStarted('summary:b')"), isLeft, 'a part of shared files that comes later is not this download');
+    assert.equal(view.run('loadSettings().startedDownloads.length'), isLeft ? 1 : 0);
+    assert.equal(view.run('isSetupDownloadPaused()'), isLeft);
   }
 });

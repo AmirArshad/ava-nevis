@@ -77,7 +77,11 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     assert.deepEqual([failed.title, failed.intro, buttons(failed)], ['One update failed', 'Your current model still works for Persian.', ['Later', 'Retry TinyASR Persian']]);
     assert.deepEqual([failed.disk.installed, failed.settings.languageModels], [[BIG, 'cpu'], { fa: BIG }], 'the rest is done, the old model and choice stay');
     assert.deepEqual([retried.disk.installed, retried.settings.languageModels], [['cpu', 'tinyasr-fa'], {}]);
-    assert.deepEqual(result.titles, ['Update cancelled', 'Updates cancelled', 'One update failed', 'Model was kept']);
+    assert.deepEqual(result.titles, ['Update paused', 'Updates paused', 'One update failed', 'Model was kept']);
+    assert.deepEqual(result.paused, [
+      ['Resume Speaker Identification to finish.', 'Resume Speaker Identification', 60],
+      ['Retry Speaker Identification to finish.', 'Retry Speaker Identification', 60],
+    ]);
     assert.deepEqual([buttons(running), buttons(stopping), stopping.buttons[1][1]], [['Hide', 'Stop after this update'], ['Hide', 'Stopping after this update…'], true]);
     assert.deepEqual([keys(stopped), stopped.disk.calls], [['repair:parakeet-tdt-0.6b-v3', `old:${BIG}`], ['install tinyasr-fa', 'settings written', 'settings written']], 'what was started, then the choice');
   });
