@@ -37,7 +37,7 @@ const partsInUse = new Map();
 
 const jail = (fsModule) => ({ fsModule, code: 'DOWNLOAD_PARTS_UNSAFE', expectDirectory: true });
 
-/** The folder with no link anywhere on the way, or null: then nothing is kept, read or removed there. */
+/** The folder with no link anywhere on the way and with the rights to use it, or null: then nothing is kept, read or removed there. */
 function findPartsFolder(userDataDir, fsModule, { create = false } = {}) {
   try {
     const folder = path.join(userDataDir, ...PARTS_FOLDER);
@@ -46,7 +46,10 @@ function findPartsFolder(userDataDir, fsModule, { create = false } = {}) {
       fsModule.mkdirSync(found.resolvedTarget, { recursive: true });
       found = assertSafePathInsideRoot(userDataDir, folder, jail(fsModule));
     }
-    return found.exists ? found.resolvedTarget : null;
+    if (!found.exists) return null;
+    // What cannot be written cannot be continued or removed either.
+    fsModule.accessSync?.(found.resolvedTarget, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+    return found.resolvedTarget;
   } catch (_error) {
     return null;
   }
@@ -102,6 +105,29 @@ function orderBySavedBytes(urls, { userDataDir, expectedSha256: sha256, expected
   if (!userDataDir || urls.length < 2) return urls;
   const saved = new Map(urls.map((url) => [url, getSavedBytesFrom({ userDataDir, url, sha256, sizeBytes, fsModule })]));
   return [...urls].sort((a, b) => saved.get(b) - saved.get(a));
+}
+
+/**
+ * The next source is asked although the one before has more of the file here: that part stays for later and does not
+ * help now. Says so to the page, and throws when the disk has no room for what the next source must send.
+ */
+function leavePartBehind(left, next, options) {
+  const { userDataDir, expectedSha256: sha256, onStartedAgain, destinationPath, fsModule = fs } = options;
+  const sizeBytes = Number(options.expectedSizeBytes) || 0;
+  const saved = (url) => getSavedBytesFrom({ userDataDir, url, sha256, sizeBytes, fsModule });
+  const have = saved(next);
+  if (saved(left) <= have) return;
+  onStartedAgain?.('unusable');
+  const requiredBytes = Math.max(0, sizeBytes - have);
+  const { ok, availableBytes } = checkFreeDiskSpace({ targetPath: path.dirname(destinationPath), requiredBytes, fsModule });
+  if (!ok) throw createSpaceError(requiredBytes, availableBytes);
+}
+
+/** In the words that the page knows. */
+const describeMissingSpace = (missingBytes) => `Not enough free disk space for this download. Free ${formatBytesRoundedUp(missingBytes)} and retry.`;
+
+function createSpaceError(requiredBytes, availableBytes) {
+  return Object.assign(new Error(describeMissingSpace(requiredBytes - availableBytes)), { code: 'INSUFFICIENT_DISK_SPACE', requiredBytes, availableBytes });
 }
 
 /** Waits until no other download uses the part. Answers the function that gives it free again. */
@@ -167,8 +193,7 @@ function addSpaceNumbers(error, { partPath, expectedSizeBytes, fsModule }) {
   error.availableBytes = checkFreeDiskSpace({ targetPath: path.dirname(partPath), requiredBytes: Number.MAX_SAFE_INTEGER, fsModule }).availableBytes;
   const missing = error.requiredBytes - error.availableBytes;
   if (error.availableBytes !== null && missing > 0) {
-    // In the words that the page knows.
-    error.message = `Not enough free disk space for this download. Free ${formatBytesRoundedUp(missing)} and retry.`;
+    error.message = describeMissingSpace(missing);
   }
   return error;
 }
@@ -276,5 +301,6 @@ module.exports = {
   downloadKept,
   forgetParts,
   getSavedBytes,
+  leavePartBehind,
   orderBySavedBytes,
 };

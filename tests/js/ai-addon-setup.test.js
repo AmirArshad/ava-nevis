@@ -5299,7 +5299,7 @@ test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, a
   assert.equal(realFs.existsSync(path.join(cancelModelDir, `${files[1].fileName}.download`)), false);
   assert.equal(cancelStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded').status, 'notConfigured');
 
-  // 6. Transient failure on shard 2 preserves shard 1 + .hf-download for resume, and retry skips shard 1.
+  // 6. Transient failure on shard 2 preserves shard 1 and leaves nothing of the helper, and retry skips shard 1.
   const resumeProfile = path.join(tmpRoot, 'profile-resume');
   const resumeCalls = [];
   let failShard2Once = true;
@@ -5341,7 +5341,7 @@ test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, a
   const resumeModelDir = getSummaryModelCacheDir(resumeProfile, 'qwen4-test-sharded');
   assert.equal(failedResumeStatus.summaryLibrary.models.find((m) => m.modelId === 'qwen4-test-sharded').status, 'error');
   assert.equal(realFs.existsSync(path.join(resumeModelDir, files[0].fileName)), true);
-  assert.equal(realFs.existsSync(path.join(resumeModelDir, `${files[1].fileName}.download.hf-download`)), true);
+  assert.equal(realFs.existsSync(path.join(resumeModelDir, `${files[1].fileName}.download.hf-download`)), false);
 
   resumeCalls.length = 0;
   const recoveredStatus = await runResumeSetup();

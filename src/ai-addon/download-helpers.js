@@ -13,7 +13,7 @@ const {
   withoutHuggingFaceEnv,
   buildClearedHuggingFaceTokenEnv,
 } = require('../main-process/transcription-runtime-helpers');
-const { SOURCE_UNREACHABLE, createTimeoutError, isUnreachableCause } = require('./download-request-failure');
+const { SOURCE_BLOCKED, SOURCE_UNREACHABLE, createTimeoutError, isUnreachableCause } = require('./download-request-failure');
 const {
   createTransferSpeedTracker,
   forceKillChildProcess,
@@ -556,6 +556,8 @@ function writeResumeMetadata(destinationPath, metadata, fsModule = fs) {
     return;
   }
   try {
+    // Never into a file that is there: it can be a link, or have a second name somewhere else.
+    bindFsMethod(fsModule, 'rmSync')?.(metaPath, { force: true });
     unlinkIfSymlink(metaPath, fsModule);
     writeFileSync(metaPath, JSON.stringify({
       url: metadata.url || '',
@@ -673,6 +675,7 @@ function createConnectionError(cause, { responseStarted = true } = {}) {
   const problem = responseStarted ? 'the connection was interrupted' : 'could not connect to the download server';
   const error = createDownloadError(`${problem}. Check your connection and try again.`, cause);
   if (!responseStarted && isUnreachableCause(cause)) error.failureCode = SOURCE_UNREACHABLE;
+  else if (!responseStarted && cause?.code === 'ECONNRESET') error.failureCode = SOURCE_BLOCKED;
   return error;
 }
 
@@ -721,10 +724,11 @@ async function downloadFile({
     throw createDownloadError('the download source does not use HTTPS.', `Rejected ${parsedUrl.protocol} download URL.`);
   }
   if (!isAllowedDownloadUrl(parsedUrl.toString())) {
-    throw createDownloadError(
+    const error = createDownloadError(
       `${host} is not an approved download source.`,
       `Download host is not on the allowlist: ${host}.`,
     );
+    throw redirectCount > 0 ? Object.assign(error, { failureCode: SOURCE_BLOCKED }) : error;
   }
   if (redirectCount > MAX_DOWNLOAD_REDIRECTS) {
     throw createDownloadError('the server redirected too many times. Try again later.', `Too many redirects, last host ${host}.`);
@@ -986,6 +990,8 @@ async function downloadFile({
       }
       settled = true;
       cleanupCancel?.();
+      // Else the old answer, which can be gigabytes, is read to its end beside the new one, and no Pause reaches it.
+      destroyActiveTransfer();
       onStartedAgain?.(reason);
       downloadFile({
         url: originUrl,
@@ -1128,18 +1134,7 @@ async function downloadFile({
         downloaded = resumeInfo.existingSize;
         speedTracker.reset(resumeInfo.existingSize, Date.now());
         appendMode = true;
-        const responseEtag = isStrongEtag(response.headers.etag)
-          ? response.headers.etag.trim()
-          : resumeInfo.etag;
-        const responseLastModified = typeof response.headers['last-modified'] === 'string' && response.headers['last-modified'].trim()
-          ? response.headers['last-modified'].trim()
-          : resumeInfo.lastModified;
-        writeResumeMetadata(destinationPath, {
-          url: sanitizedOriginUrl,
-          etag: responseEtag,
-          lastModified: responseLastModified,
-          totalBytes: total,
-        }, fsModule);
+        // The note beside the part stays as it is: a kill while it is written again would cost the part.
         preservePartialOnNetworkError = true;
       } else if (response.statusCode === 200) {
         if (resumeInfo && resumeValidator) onStartedAgain?.(isSameVersion(resumeInfo, response.headers) ? 'unusable' : 'changed');

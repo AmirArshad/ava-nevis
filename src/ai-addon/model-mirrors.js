@@ -73,8 +73,10 @@ function sourceOf(url) {
 async function downloadFromSources(downloader, { urls: listed, unreachableSources = null, ...options }) {
   const isNoted = (url) => Boolean(unreachableSources) && unreachableSources.has(sourceOf(url));
   // Required here because the catalogs, which the downloader reads, are built with this file.
-  const ordered = require('./download-parts').orderBySavedBytes(listed, options);
+  const { leavePartBehind, orderBySavedBytes } = require('./download-parts');
+  const ordered = orderBySavedBytes(listed, options);
   const urls = [...ordered.filter((url) => !isNoted(url)), ...ordered.filter(isNoted)];
+  if (urls[0] !== ordered[0]) leavePartBehind(ordered[0], urls[0], options);
   for (let index = 0; ; index += 1) {
     try {
       return await downloader({ ...options, url: urls[index] });
@@ -88,6 +90,7 @@ async function downloadFromSources(downloader, { urls: listed, unreachableSource
       if (unreachableSources && error.failureCode === SOURCE_UNREACHABLE) {
         unreachableSources.add(sourceOf(urls[index]));
       }
+      leavePartBehind(urls[index], urls[index + 1], options);
     }
   }
 }

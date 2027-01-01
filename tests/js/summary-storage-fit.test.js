@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -190,6 +191,28 @@ test('multi-shard storage fit sums shard sizes and credits committed shards on r
   });
   assert.equal(resumeFit.requiredBytes, 300);
   assert.equal(resumeFit.blocked, false);
+});
+
+test('a file in its place that still has its part is counted once', (t) => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'summary-storage-parts-'));
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+  const files = [1200, 800].map((sizeBytes, index) => ({
+    fileName: `model-0000${index + 1}-of-00002.gguf`, sizeBytes, sha256: String(index + 1).repeat(64), downloadUrl: `https://huggingface.co/maker/model/resolve/pin/${index + 1}.gguf`,
+  }));
+  const artifact = { modelId: 'qwen4-sharded', fileName: files[0].fileName, runtimeArtifactId: 'runtime', source: { provider: 'huggingface' }, files };
+  const modelDir = path.dirname(getSummaryArtifactPath(userDataDir, artifact));
+  const partsDir = path.join(userDataDir, 'ai-addons', 'download-parts');
+  const partOf = (file) => path.join(partsDir, `${file.sha256}-${crypto.createHash('sha256').update(file.downloadUrl).digest('hex').slice(0, 16)}.part`);
+  for (const dir of [modelDir, partsDir]) fs.mkdirSync(dir, { recursive: true });
+  const need = () => getSummaryStorageFit({
+    userDataDir, artifact, runtimeArtifact: { artifacts: [{ sizeBytes: 10, expandedBytes: 20 }] }, cache: { valid: false }, runtimeCache: { valid: true },
+    fsModule: { ...fs, statfsSync: () => ({ bavail: 700, bsize: 1 }) },
+  });
+  fs.writeFileSync(partOf(files[0]), Buffer.alloc(1200));
+  assert.equal(need().requiredBytes, 800, 'the part alone');
+  fs.linkSync(partOf(files[0]), path.join(modelDir, files[0].fileName));
+  assert.equal(need().requiredBytes, 800, 'the same file in its place as well');
+  assert.equal(need().blocked, true);
 });
 
 test('the unfinished parts of an earlier Hugging Face download count as space that comes back', (t) => {

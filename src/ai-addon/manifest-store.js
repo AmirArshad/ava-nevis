@@ -237,9 +237,13 @@ function getSummaryStorageFit({
     .map((file) => (file.filePath ? `${file.filePath}.download` : null))
     .filter(Boolean);
   const saved = (files) => getSavedBytes({ userDataDir, fsModule, files: files.map((file) => ({ ...file, urls: [file.downloadUrl] })) });
+  // A file that is in its place keeps its part until the set-up is done: the two are one file on the disk, counted once.
+  const committedShards = !cache?.valid && cache?.checksumStatus !== 'mismatch' && artifactFiles.length > 1 ? artifactFiles : null;
+  const inPlace = committedShards ? getCommittedShards(artifactFiles, null, fsModule) : [];
   const parts = [
-    { target: path.dirname(modelPath), required: cache?.valid ? 0 : modelBytes - saved(artifactFiles),
-      committedShards: !cache?.valid && cache?.checksumStatus !== 'mismatch' && artifactFiles.length > 1 ? artifactFiles : null,
+    { target: path.dirname(modelPath),
+      required: cache?.valid ? 0 : modelBytes - saved(artifactFiles.filter((file) => !inPlace.includes(file))),
+      committedShards,
       reclaim: artifact.source?.provider === 'huggingface'
         ? artifactFiles.filter((file) => file.filePath && !getCommittedShards(artifactFiles, null, fsModule).includes(file))
           .map((file) => `${file.filePath}.download.hf-download`)

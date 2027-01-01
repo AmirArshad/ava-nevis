@@ -8,6 +8,13 @@
  */
 const SOURCE_UNREACHABLE = 'SOURCE_UNREACHABLE';
 
+/**
+ * `failureCode` when something between here and the source lets this connection not through: a reset before any answer,
+ * or a redirect to a host that is not on the list. No other source is asked because of it, but the helper of the
+ * summary models is, which uses the proxy of the system and follows the source by itself.
+ */
+const SOURCE_BLOCKED = 'SOURCE_BLOCKED';
+
 const NO_DATA_TIMEOUT = 'DOWNLOAD_NO_DATA_TIMEOUT';
 
 // The whole allowance. Any other failure stops the download: a certificate or TLS failure means that
@@ -45,6 +52,7 @@ function isUnreachableCause(cause) {
 }
 
 module.exports = {
+  SOURCE_BLOCKED,
   SOURCE_UNREACHABLE,
   createTimeoutError,
   isUnreachableCause,

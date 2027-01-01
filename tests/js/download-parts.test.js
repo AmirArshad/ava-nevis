@@ -250,6 +250,79 @@ test('a part never goes to another source, and the source with the most is asked
   assert.deepEqual(context.names(), []);
 });
 
+test('when the source with the part does not answer, the page hears that it starts again, and the space is checked anew', LIMIT, async (t) => {
+  const ours = createRangeSource(GOOD);
+  const theirs = createRangeSource(GOOD);
+  const context = await setUp(t, ours, (url, ...rest) => (url.href === OURS ? ours : theirs).handler(url, ...rest));
+  const run = (changes = {}) => downloadFromSources(parts.downloadKept, {
+    ...context.options(changes), url: undefined, urls: [OURS, THEIRS], unreachableSources: changes.unreachableSources || new Set(),
+  });
+  await context.breakOff();
+  ours.answer = (response) => { response.writeHead(503); response.end(); };
+
+  const tooFull = Object.create(fs);
+  tooFull.statfsSync = () => ({ bsize: 1, bavail: GOOD.length - 1 });
+  await assert.rejects(run({ fsModule: tooFull }), { code: 'INSUFFICIENT_DISK_SPACE', requiredBytes: GOOD.length, availableBytes: GOOD.length - 1 });
+  assert.deepEqual([theirs.requests, context.saved()], [[], FIRST_BYTES]);
+
+  // An earlier file of the set-up can have found out that the source is gone. Then it is not asked first.
+  context.again.length = 0;
+  ours.requests.length = 0;
+  await run({ unreachableSources: new Set(['https://huggingface.co/avanevis']) });
+  assert.deepEqual([ours.requests, context.again], [[], ['unusable']]);
+  context.assertGood();
+});
+
+test('the old answer ends when a download starts again', LIMIT, async (t) => {
+  const context = await setUp(t);
+  await context.breakOff();
+  const old = {};
+  let isFirst = true;
+  const { handler } = context.source;
+  context.source.answer = (response, request, url) => {
+    if (!isFirst) {
+      context.source.answer = null;
+      handler(url, response, request);
+      return;
+    }
+    isFirst = false;
+    old.closed = new Promise((resolve) => { response.on('close', () => resolve('closed')); });
+    response.writeHead(206, { etag: '"another"', 'content-length': GOOD.length - FIRST_BYTES, 'content-range': `bytes ${FIRST_BYTES}-${GOOD.length - 1}/${GOOD.length}` });
+    response.write(GOOD.subarray(FIRST_BYTES, FIRST_BYTES + 10));
+  };
+  await context.get();
+  assert.deepEqual(context.again, ['changed']);
+  assert.equal(await Promise.race([old.closed, sleep(2000)]), 'closed');
+  context.assertGood();
+});
+
+test('a folder without rights keeps nothing and stops no download', { ...LIMIT, skip: process.platform === 'win32' || process.getuid?.() === 0 }, async (t) => {
+  const context = await setUp(t);
+  fs.mkdirSync(context.partsDir, { recursive: true });
+  fs.chmodSync(context.partsDir, 0o555);
+  t.after(() => fs.chmodSync(context.partsDir, 0o755));
+  await context.get();
+  context.assertGood();
+  assert.deepEqual(context.names(), []);
+});
+
+test('the note beside a part is not written again, and never into a second name of it', { ...LIMIT, skip: process.platform === 'win32' }, async (t) => {
+  const context = await setUp(t);
+  await context.breakOff();
+  const outside = path.join(context.userDataDir, 'outside.json');
+  const note = `${context.partPath()}.meta.json`;
+  fs.linkSync(note, outside);
+  const before = fs.readFileSync(outside, 'utf8');
+  context.source.stopAt = 200_000;
+  await assert.rejects(context.get(), /interrupted/);
+  assert.equal(fs.readFileSync(outside, 'utf8'), before);
+  // The source sends the whole file now, so there is a new note.
+  Object.assign(context.source, { checksIfRange: true, etag: '"new"', stopAt: 100_000 });
+  await assert.rejects(context.get(), /interrupted/);
+  assert.match(fs.readFileSync(note, 'utf8'), /new/);
+  assert.equal(fs.readFileSync(outside, 'utf8'), before);
+});
+
 test('a source that refuses for a while does not cost the part', LIMIT, async (t) => {
   for (const status of [403, 404, 429, 503]) {
     await t.test(String(status), async (inner) => {

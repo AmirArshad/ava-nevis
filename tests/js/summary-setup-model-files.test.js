@@ -11,6 +11,7 @@ const path = require('node:path');
 const { downloadKept } = require('../../src/ai-addon/download-parts');
 const { removeSummaryModel } = require('../../src/ai-addon/summary-setup');
 const { listParts, serveFiles } = require('./fixtures/range-source');
+const { serveHttpsLocally } = require('./fixtures/download-server');
 const { cancel, failWith, sha256, outcomeOf, createSummaryFixture } = require('./summary-setup-fixture');
 
 const ready = (f) => f.installRuntime();
@@ -65,15 +66,15 @@ const CASES = {
       steps: ['save error', 'show error/error', 'read memory'],
     },
   },
-  'the download stops in the other downloader and can go on later': {
+  'the download stops in the helper, and nothing continues what it left': {
     seed: ready, after: 'download weights 0',
     run: (f) => ({ downloads: { 'weights 0': () => { f.put(path.join(`${f.modelFiles[0].filePath}.download.hf-download`, 'x'), 'part'); netDown(); } } }),
     expect: {
       ends: 'returns error',
       record: 'error, check error, error as shown',
       shows: 'error/error: net down',
-      files: { 'weights 0.download.hf-download': 'part', runtime: 'new' },
-      steps: ['save error', 'show error/error', 'read memory'],
+      files: { runtime: 'new' },
+      steps: ['delete weights 0.download.hf-download', 'save error', 'show error/error', 'read memory'],
     },
   },
   'the downloader finds a wrong checksum': {
@@ -833,6 +834,30 @@ test('without a connection a saved part waits, and the helper does not start the
   const offline = async () => { throw Object.assign(new Error('no route'), { failureCode: 'SOURCE_UNREACHABLE' }); };
   const run = await f.run({ options: { downloader: offline, pythonExe: 'python', backendPath: 'backend', huggingFaceDownloader: async () => helper.push('asked') } });
   assert.deepEqual([helper, run.last.message, listParts(f.userDataDir).length], [[], 'no route', 2]);
+});
+
+test('what only the helper can get past asks the helper, and what it leaves goes', async (t) => {
+  for (const [name, answer] of [
+    ['a reset before any answer', (response, request) => request.socket.resetAndDestroy()],
+    ['a redirect to a host that is not on the list', (response) => { response.writeHead(302, { location: 'https://files.example.com/x' }); response.end(); }],
+  ]) {
+    await t.test(name, async (inner) => {
+      inner.mock.method(console, 'warn', () => {});
+      const f = createSummaryFixture(inner);
+      f.installRuntime();
+      await serveHttpsLocally(inner, (_url, response, request) => answer(response, request));
+      const asked = [];
+      const huggingFaceDownloader = async ({ destinationPath }) => {
+        asked.push(path.basename(destinationPath));
+        fs.mkdirSync(`${destinationPath}.hf-download`);
+        fs.writeFileSync(`${destinationPath}.hf-download/blob.incomplete`, 'half');
+        throw new Error('the helper lost its connection');
+      };
+      const run = await f.run({ options: { downloader: downloadKept, pythonExe: 'python', backendPath: 'backend', huggingFaceDownloader } });
+      assert.deepEqual([asked.length, run.last.message], [1, 'the helper lost its connection']);
+      assert.equal(Object.keys(run.files).some((file) => file.includes('hf-download')), false);
+    });
+  }
 });
 
 test('removing a model that was paused removes its parts', async (t) => {

@@ -21,7 +21,7 @@ const {
   hashFileSha256,
 } = require('../manifest-store');
 const { createResumeReport, getSavedBytes } = require('../download-parts');
-const { SOURCE_UNREACHABLE } = require('../download-request-failure');
+const { SOURCE_BLOCKED, SOURCE_UNREACHABLE } = require('../download-request-failure');
 const { renameWithRetrySync } = require('../../main-process/rename-retry');
 const { listSummaryDownloads } = require('./setup-helpers');
 
@@ -69,23 +69,33 @@ async function reuseExistingShard({
   return { done: false, reused: false };
 }
 
-// The app's own downloader goes on where an earlier one stopped. The Python helper cannot, and is only asked when no
-// connection is possible without it, because it uses the proxy that is set in the system. A saved part shows that the
+// The app's own downloader goes on where an earlier one stopped. The Python helper cannot, and is only asked when the
+// source cannot be reached or is blocked without it, because it uses the proxy that is set in the system. A saved part shows that the
 // source was reached before: then the network is down, and the helper would only start the file from the beginning.
 function createShardDownload({ request, shardArtifact, tempPath, onStartedAgain }) {
   const {
     userDataDir, fsModule, downloader, huggingFaceDownloader, pythonExe, backendPath, cancelSignal,
   } = request;
+  // What the helper leaves when it does not finish, also in an earlier version. Nothing continues it.
+  const removeHelperFiles = () => fsModule.rmSync?.(`${tempPath}.hf-download`, { recursive: true, force: true });
   return async (options) => {
     try {
-      // What the helper of an earlier version left. Nothing continues it.
-      fsModule.rmSync?.(`${tempPath}.hf-download`, { recursive: true, force: true });
+      removeHelperFiles();
       return await downloader({ ...options, userDataDir, onStartedAgain });
     } catch (error) {
       const file = { urls: [options.url], sha256: options.expectedSha256, sizeBytes: options.expectedSizeBytes };
-      if (error.failureCode !== SOURCE_UNREACHABLE || cancelSignal?.aborted || getSavedBytes({ userDataDir, files: [file], fsModule }) > 0
+      if (![SOURCE_UNREACHABLE, SOURCE_BLOCKED].includes(error.failureCode) || cancelSignal?.aborted || getSavedBytes({ userDataDir, files: [file], fsModule }) > 0
         || !(isHuggingFaceSummaryArtifact(shardArtifact) && pythonExe && backendPath)) throw error;
-      return huggingFaceDownloader({ ...options, artifact: shardArtifact, userDataDir, pythonExe, backendPath, fsModule });
+      try {
+        return await huggingFaceDownloader({ ...options, artifact: shardArtifact, userDataDir, pythonExe, backendPath, fsModule });
+      } catch (helperError) {
+        try {
+          removeHelperFiles();
+        } catch (_cleanupError) {
+          // Held by another program. The next attempt tries again.
+        }
+        throw helperError;
+      }
     }
   };
 }
@@ -179,7 +189,7 @@ async function fetchModelShard({
     const hasResumableMeta = Boolean(
       tempPath
       && typeof fsModule.existsSync === 'function'
-      && (fsModule.existsSync(`${tempPath}.meta.json`) || fsModule.existsSync(`${tempPath}.hf-download`)),
+      && fsModule.existsSync(`${tempPath}.meta.json`),
     );
     return endFailedDownload(downloadError.message || 'Local summary model download failed.', {
       failedPath: artifactPath,
