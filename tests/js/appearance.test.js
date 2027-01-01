@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { createAppearance, WINDOW_GROUND } = require('../../src/main/appearance');
 const { readRendererFile } = require('./renderer-source-helpers');
 
@@ -67,4 +68,24 @@ test('the ground of the window is the page ground of each look', () => {
   const ground = (sheet) => /--surface-0:\s*(#[0-9a-f]{6});/.exec(readRendererFile(sheet))[1];
   assert.equal(WINDOW_GROUND.dark, ground('styles/01-foundation.css'));
   assert.equal(WINDOW_GROUND.light, ground('styles/22-light-look.css'));
+});
+
+test('the page says when a look could not be saved, and shows the look in use', async () => {
+  const buttons = ['system', 'light', 'dark'].map((appearance) => ({
+    dataset: { appearance },
+    setAttribute(_name, value) { this.pressed = value; },
+    classList: { toggle() {} },
+  }));
+  const toasts = [];
+  const page = {
+    document: { querySelectorAll: () => buttons },
+    window: { electronAPI: { setAppearance: async () => { throw new Error('EROFS'); }, getAppearance: async () => 'light' } },
+    showAppToast: (...args) => toasts.push(args),
+  };
+  vm.runInNewContext(readRendererFile('appearance.js'), page);
+  await page.chooseAppearance('light');
+  assert.deepEqual(buttons.map(({ pressed }) => pressed), ['false', 'true', 'false']);
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0][1], 'error');
+  assert.equal(toasts[0][3].details, 'EROFS');
 });
