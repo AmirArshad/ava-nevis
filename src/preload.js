@@ -238,6 +238,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
    */
   setDefaultSummaryModel: (options) => ipcRenderer.invoke('set-default-summary-model', options),
 
+  // The look: 'system', 'light' or 'dark'
+  getAppearance: () => ipcRenderer.invoke('get-appearance'),
+  setAppearance: (appearance) => ipcRenderer.invoke('set-appearance', appearance),
+
   // Messages of the system when work is done
   setWorkNotices: (enabled) => ipcRenderer.invoke('set-work-notices', enabled),
 

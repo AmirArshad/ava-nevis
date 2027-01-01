@@ -39,6 +39,7 @@ function createAppWindow(context) {
     isDevToolsEnabled,
     openTrustedExternalUrl,
     ensureUpdaterService,
+    getWindowGround,
   } = context;
 
   // Create the main application window
@@ -55,6 +56,8 @@ function createAppWindow(context) {
     appState.mainWindow = new BrowserWindow({
       width: 1200,
       height: 800,
+      // The window's own ground, seen until the page has drawn.
+      backgroundColor: getWindowGround(),
       webPreferences: buildMainWindowWebPreferences({
         preloadPath: path.join(dirname, 'preload.js'),
       }),

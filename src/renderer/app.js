@@ -790,6 +790,7 @@ setupRecordingMenu();
 setupRetranscribeButtons();
 setupRecordingRows();
 setupWorkNotices();
+void setupAppearance();
 
 
 // Start the app. Keep this block last: init() runs synchronously up to its first

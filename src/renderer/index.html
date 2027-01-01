@@ -99,6 +99,7 @@
     <script src="question-dialog.js" defer></script>
     <script src="problem-report.js" defer></script>
     <script src="work-notices.js" defer></script>
+    <script src="appearance.js" defer></script>
     <script src="record-card-lines.js" defer></script>
     <script src="summary-ui.js" defer></script>
     <script src="activity-list.js" defer></script>
@@ -1800,6 +1801,7 @@
             <section class="card settings-section">
               <h2>Settings</h2>
               <nav class="settings-subnav" aria-label="Settings sections">
+                <a href="#appearance-settings">Appearance</a>
                 <a href="#transcription-settings">Transcription</a>
                 <a href="#recording-export-settings">Recording &amp; Export</a>
                 <a href="#gpu-settings">GPU Acceleration</a>
@@ -1811,6 +1813,17 @@
               </nav>
 
               <div class="settings-content">
+                <div class="settings-group" id="appearance-settings">
+                  <div class="setting-header">
+                    <h3 id="appearance-heading">Appearance</h3>
+                  </div>
+                  <div class="language-actions" role="group" aria-labelledby="appearance-heading">
+                    <button type="button" class="btn btn-small btn-primary" data-appearance="system" aria-pressed="true">System</button>
+                    <button type="button" class="btn btn-small btn-secondary" data-appearance="light" aria-pressed="false">Light</button>
+                    <button type="button" class="btn btn-small btn-secondary" data-appearance="dark" aria-pressed="false">Dark</button>
+                  </div>
+                </div>
+
                 <!-- Transcription: the chosen languages and the models that take them (language-page.js) -->
                 <div class="settings-group" id="transcription-settings" tabindex="-1">
                   <div id="languages-page">

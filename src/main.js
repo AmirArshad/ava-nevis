@@ -7,7 +7,7 @@
  * - Handles application lifecycle
  */
 
-const { app, BrowserWindow, ipcMain, Tray, Menu, dialog, powerSaveBlocker, shell, Notification, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, dialog, powerSaveBlocker, shell, Notification, nativeImage, nativeTheme } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -91,6 +91,7 @@ const {
 } = require('./main/ai-compute-queue');
 const { createKeepAwake } = require('./main/keep-awake');
 const { createWorkNotices } = require('./main/work-notices');
+const { createAppearance } = require('./main/appearance');
 const { createGpuRuntimeService } = require('./main/gpu-runtime-service');
 const { createUpdaterWiring } = require('./main/updater-wiring');
 const { terminateProcessBestEffort } = require('./main/process-termination');
@@ -495,6 +496,15 @@ const workNotices = createWorkNotices({
   showNotice: (copy, onClick) => appState.recordingPresenceService.showWorkNotice(copy, onClick),
 });
 workNotices.registerIpc(ipcMain);
+
+const appearance = createAppearance({
+  userDataPath: app.getPath('userData'),
+  fs,
+  nativeTheme,
+  getWindows: () => BrowserWindow.getAllWindows(),
+  assertTrustedRendererSender,
+});
+appearance.registerIpc(ipcMain);
 
 const historySearchService = createHistorySearchService({
   app,
@@ -1045,6 +1055,7 @@ function createTray() {
 const { createWindow } = createAppWindow({
   app, BrowserWindow, Menu, dialog, appState, distributionMode, showMainWindow, getWindowIconPath,
   isDevToolsEnabled, openTrustedExternalUrl, ensureUpdaterService,
+  getWindowGround: appearance.getWindowGround,
   dirname: __dirname,
 });
 
@@ -1069,6 +1080,7 @@ app.whenReady().then(async () => {
   }
 
   // Critical path: open the window and begin loading index.html immediately.
+  appearance.apply();
   createWindow();
   appState.appStartupComplete = true;
   if (appState.revealWindowWhenReady) {

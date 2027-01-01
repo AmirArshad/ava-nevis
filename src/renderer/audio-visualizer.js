@@ -394,6 +394,23 @@ class AudioVisualizer {
     }
   }
 
+  /** The colours of the traces come from the look in use, at each start and when the look changes. */
+  readColors() {
+    const lost = ['mic', 'desktop'].filter((id) => this._tracks[id].color === this.lostColor);
+    const rootStyles = getComputedStyle(document.documentElement);
+    this.micColor = rootStyles.getPropertyValue('--accent-rgb').trim() || this.micColor;
+    this.desktopColor = rootStyles.getPropertyValue('--sky-rgb').trim() || this.desktopColor;
+    const lostHex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(rootStyles.getPropertyValue('--text-tertiary').trim());
+    if (lostHex) {
+      this.lostColor = lostHex.slice(1).map((part) => parseInt(part, 16)).join(', ');
+    }
+    this._tracks.mic.color = lost.includes('mic') ? this.lostColor : this.micColor;
+    this._tracks.desktop.color = lost.includes('desktop') ? this.lostColor : this.desktopColor;
+    if (this.isRunning && !this._isSuspended()) {
+      this._drawIncludedTracks(performance.now());
+    }
+  }
+
   start(captureMode) {
     this._teardownListeners();
 
@@ -418,15 +435,7 @@ class AudioVisualizer {
       this.container.style.display = 'flex';
     }
 
-    const rootStyles = getComputedStyle(document.documentElement);
-    this.micColor = rootStyles.getPropertyValue('--accent-rgb').trim() || this.micColor;
-    this.desktopColor = rootStyles.getPropertyValue('--sky-rgb').trim() || this.desktopColor;
-    const lostHex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(rootStyles.getPropertyValue('--text-tertiary').trim());
-    if (lostHex) {
-      this.lostColor = lostHex.slice(1).map((part) => parseInt(part, 16)).join(', ');
-    }
-    this._tracks.mic.color = this.micColor;
-    this._tracks.desktop.color = this.desktopColor;
+    this.readColors();
     this._tracks.mic.gradient = null;
     this._tracks.desktop.gradient = null;
     this._tracks.mic.muted = false;
