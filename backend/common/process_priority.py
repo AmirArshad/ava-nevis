@@ -21,8 +21,11 @@ def lower_process_priority() -> bool:
 
             # BELOW_NORMAL_PRIORITY_CLASS
             below_normal = 0x00004000
-            handle = ctypes.windll.kernel32.GetCurrentProcess()
-            return bool(ctypes.windll.kernel32.SetPriorityClass(handle, below_normal))
+            # Without these types ctypes cuts the handle to 32 bits, and Windows refuses it.
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentProcess.restype = ctypes.c_void_p
+            kernel32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+            return bool(kernel32.SetPriorityClass(kernel32.GetCurrentProcess(), below_normal))
 
         # POSIX: nice(+5) is a modest below-normal nudge; ignore permission errors.
         os.nice(5)

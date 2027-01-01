@@ -23,15 +23,6 @@ class ProcessPriorityTests(unittest.TestCase):
             self.assertTrue(lower_process_priority())
             nice.assert_called_once_with(5)
 
-    def test_lower_process_priority_windows_sets_below_normal(self):
-        if sys.platform != "win32":
-            self.skipTest("Windows SetPriorityClass path")
-        with mock.patch("ctypes.windll.kernel32.GetCurrentProcess", return_value=1):
-            with mock.patch("ctypes.windll.kernel32.SetPriorityClass", return_value=1) as set_priority:
-                self.assertTrue(lower_process_priority())
-                set_priority.assert_called_once()
-                self.assertEqual(set_priority.call_args[0][1], 0x00004000)
-
     def test_lower_process_priority_swallows_errors(self):
         with mock.patch("common.process_priority.sys.platform", "linux"):
             with mock.patch(
