@@ -499,7 +499,19 @@
   margin: 0;
 }
 
-/* "Report", under a summary and under an answer. */
+/* The line that an AI wrote the text, and "Report", under a summary and under an answer. */
+p.ai-note {
+  max-width: 76ch;
+  margin: 0;
+  color: var(--text-secondary);
+  font: 400 12px/1.5 var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.summary-report > .ai-note {
+  margin: 0 0 var(--space-1) 3px;
+}
+
 .report-link {
   display: inline-block;
   padding: 3px;

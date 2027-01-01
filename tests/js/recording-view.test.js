@@ -277,7 +277,7 @@ test('a speaker name that is half typed when the person leaves is saved for the 
 });
 
 test('a summary goes on while the person is on another page and stands there afterwards', () => {
-  assert.deepEqual(journey('makingASummary'), { running: true, summary: 'The hedge comes first.Report', summaryOpen: true });
+  assert.deepEqual(journey('makingASummary'), { running: true, summary: 'The hedge comes first.Written by AI. It can be wrong, so check important details against the recording.Report', summaryOpen: true });
 });
 
 test('where no transcript stands there is one sentence, at most one line under it, and after a failure a way to another model beside Retry, in both places alike', () => {

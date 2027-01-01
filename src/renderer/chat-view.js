@@ -1067,6 +1067,7 @@ function renderChatStream() {
     appendChatSources(wrap, msg, notice, openSources);
     const languageHint = window.chatHelpers.buildChatLanguageHintView(msg);
     if (languageHint) appendChatRemark(wrap, languageHint.text);
+    if (window.chatHelpers.isWrittenByAi(msg)) wrap.appendChild(createAiNote());
     appendChatTurnMeta(wrap, msg, { notice, answerProseEl });
 
     messagesEl.appendChild(wrap);

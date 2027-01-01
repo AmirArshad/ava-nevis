@@ -564,6 +564,19 @@
     }
   }
 
+  /** What the app says itself when the recordings do not answer a question (citation_verifier.py), today and in old chats. */
+  const APP_SAYS_NO_ANSWER = new Set([
+    'Not enough matching information in the selected transcripts or summaries to answer that.',
+    'I couldn\'t find enough grounded evidence in the matched local meeting transcripts or summaries to answer that confidently.',
+  ]);
+
+  /** Whether a model wrote the text of a turn. It can also explain why the recordings do not answer the question. */
+  function isWrittenByAi(message) {
+    if (message?.status === 'answered') return true;
+    const text = String(message?.content || '').trim();
+    return message?.status === 'insufficient_evidence' && Boolean(text) && !APP_SAYS_NO_ANSWER.has(text);
+  }
+
   /** What an answer says when paragraphs were left out because no passage says them, or ''. */
   function describeLeftOutLines(message) {
     return message?.status === 'answered' && Number.isSafeInteger(message.leftOutLines) && message.leftOutLines > 0
@@ -632,6 +645,7 @@
     formatScopeMeetingDateTooltip,
     groupThreadsByRecency,
     isScopeFiltered,
+    isWrittenByAi,
     resolveChatSubmitAction,
     resolveNoticeActionScope,
     shouldShowChatProgressBanner,

@@ -1,7 +1,17 @@
 // "Report" under a summary and under an answer of Chat: a window that says what the email holds, then a draft in the
 // person's own mail program. Main writes the draft. The page only says which model wrote the text.
+// Above it stands the line that an AI wrote the text, which is not part of what is copied, saved or exported.
 
 const SUPPORT_EMAIL = 'support@avanevis.com';
+
+/** `isAppointment`: the text is a summary in the format of an appointment, often one with a doctor. */
+function createAiNote({ isAppointment = false } = {}) {
+  const note = document.createElement('p');
+  note.className = 'ai-note';
+  note.textContent = 'Written by AI. It can be wrong, so check important details against the recording.';
+  if (isAppointment) note.textContent += ' For health questions, ask your doctor.';
+  return note;
+}
 
 /** `modelId` is the model that wrote the text, when that was stored. */
 function createReportLink(modelId) {

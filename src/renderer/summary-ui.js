@@ -179,7 +179,8 @@ function renderSummaryMarkdown(markdown, options = {}) {
     }
     const report = document.createElement('div');
     report.className = 'summary-report';
-    report.append(createReportLink(options.meeting?.ai?.summary?.modelId));
+    const facts = options.meeting?.ai?.summary;
+    report.append(createAiNote({ isAppointment: normalizeTag(facts?.template) === 'appointment' }), createReportLink(facts?.modelId));
     summaryEl.append(report);
     updateSummaryActionState();
     return;
