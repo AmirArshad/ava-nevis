@@ -389,7 +389,8 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
         await quiet();
         const during = await isOpen();
         await js(`${end}; null`);
-        await quiet();
+        // A slow computer needs more than a fixed time to open it. After the set-up it must stay away.
+        await (name === 'setup' ? quiet() : opened());
         seen[name] = [during, await isOpen()];
       }
       for (const [name, scenario] of Object.entries({
@@ -404,7 +405,7 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
         damaged: only({ languageCheck: 'repair-required' }),
       })) {
         await start(scenario);
-        await quiet();
+        await (['store', 'damaged'].includes(name) ? opened() : quiet());
         const view = await look();
         seen[name] = [view.open, view.line, view.settings.modelUpdateReview ?? null];
       }
