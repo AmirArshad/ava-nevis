@@ -1282,6 +1282,7 @@ test('a speaker download that was stopped offers Resume with the amount, and ask
     if (startedDownload) {
       ctx.handleAiAddonProgress({ feature: 'diarization', phase: 'downloading', percent: 50, message: 'Downloading…', continuedFromBytes: 12000000 });
       assert.equal(ctx.elements.get('diarization-status-text').hidden, true, 'the running download says by itself what is saved');
+      assert.notEqual(ctx.elements.get('diarization-status-badge').textContent, 'Paused');
     }
   }
 });

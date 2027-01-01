@@ -71,6 +71,8 @@ function renderAiAddonProgress(feature) {
     // The running set-up, or the one that was just paused, says by itself what is saved.
     const statusText = document.getElementById('diarization-status-text');
     if (statusText && state?.active && !state.error) statusText.hidden = true;
+    const badge = document.getElementById('diarization-status-badge');
+    if (showCancel && badge?.textContent === 'Paused') setStatusBadge(badge, 'downloading');
     syncProgressView({
       el: document.getElementById('home-diarization-progress'),
       bar: document.getElementById('home-diarization-progress-bar'),
