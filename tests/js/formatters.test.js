@@ -48,9 +48,10 @@ test('list dates read as the platform writes them with the day first, in the tim
   t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
   const full = { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' };
   const thisYear = new Date().getFullYear();
-  // Two years, summer and winter time, and times that fall on another day in another zone.
+  // Two years, summer and winter time, and times that fall on another day in another zone. Not the last year: around
+  // New Year it is still the current one in one of the zones.
   const dates = [0, 1].flatMap((back) => [0, 2, 6, 10].flatMap((month) => ['00:05', '09:30', '12:00', '15:30', '23:59']
-    .map((time) => `${thisYear - 1 - back}-${String(month + 1).padStart(2, '0')}-10T${time}:00.000Z`)));
+    .map((time) => `${thisYear - 2 - back}-${String(month + 1).padStart(2, '0')}-10T${time}:00.000Z`)));
   const seen = new Set();
   for (const name of ['UTC', 'Asia/Tokyo', 'America/New_York', 'UTC']) {
     process.env.TZ = name;
