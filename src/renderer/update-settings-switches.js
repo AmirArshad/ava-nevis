@@ -7,11 +7,8 @@ let updateSwitchSaving = false;
 /** The sentence about the last change of a switch, or null. */
 let updateSwitchProblem = null;
 
-function setupUpdateCheckSwitch() {
-  const downloadRow = document.getElementById('update-settings-auto-download-row');
-  if (updateCheckSwitch || !downloadRow?.parentElement) {
-    return;
-  }
+/** A row of Settings with a switch. The caller fills in the title, the hint and the name of the switch. */
+function createSettingsSwitchRow(name) {
   const make = (tag, className = '') => {
     const element = document.createElement(tag);
     element.className = className;
@@ -19,18 +16,17 @@ function setupUpdateCheckSwitch() {
   };
 
   const row = make('div', 'update-settings-toggle-row');
-  row.id = 'update-settings-auto-check-row';
   const copy = make('div', 'update-settings-toggle-copy');
   const title = make('span', 'update-settings-toggle-title');
   const hint = make('p', 'setting-description update-settings-toggle-desc');
-  hint.id = 'auto-check-updates-hint';
+  hint.id = `${name}-hint`;
   copy.append(title, hint);
 
   const label = make('label', 'transcription-engine-toggle');
-  label.setAttribute('for', 'auto-check-updates-toggle');
+  label.setAttribute('for', `${name}-toggle`);
   const toggle = make('input');
   toggle.type = 'checkbox';
-  toggle.id = 'auto-check-updates-toggle';
+  toggle.id = `${name}-toggle`;
   toggle.setAttribute('role', 'switch');
   toggle.setAttribute('aria-describedby', hint.id);
   const track = make('span', 'transcription-engine-toggle-track');
@@ -38,9 +34,20 @@ function setupUpdateCheckSwitch() {
   track.append(make('span'));
   label.append(toggle, track);
   row.append(copy, label);
+  return { row, title, hint, toggle };
+}
+
+function setupUpdateCheckSwitch() {
+  const downloadRow = document.getElementById('update-settings-auto-download-row');
+  if (updateCheckSwitch || !downloadRow?.parentElement) {
+    return;
+  }
+  const { row, title, hint, toggle } = createSettingsSwitchRow('auto-check-updates');
+  row.id = 'update-settings-auto-check-row';
 
   // In the page before it has anything to say, so that a screen reader hears the change.
-  const status = make('div', 'sr-only');
+  const status = document.createElement('div');
+  status.className = 'sr-only';
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
 

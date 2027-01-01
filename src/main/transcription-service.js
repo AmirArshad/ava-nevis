@@ -89,6 +89,7 @@ const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not ava
  * @param {Function} [deps.listMeetings]
  * @param {Function} [deps.hasPendingAiComputeWork]
  * @param {Function} [deps.isQuitCommitted]
+ * @param {Function} [deps.reportWork] - is told of a transcript or a set-up that ended; see work-notices.js
  * @param {Function} [deps.keepAwake] - gets the promise of a set-up, which downloads outside the queues
  * @param {Function} [deps.validateAiMetadataPaths]
  */
@@ -153,6 +154,7 @@ function createTranscriptionService(deps) {
     resourcesPath = process.resourcesPath,
     distributionMode = null,
     keepAwake = (work) => work,
+    reportWork = () => {},
     getSystemCudaStatus = null,
     getSystemCudaDllDirs = () => [],
     resolveDefaultParakeetAdapterId = defaultResolveDefaultParakeetAdapterId,
@@ -231,7 +233,7 @@ function createTranscriptionService(deps) {
   } = createQueueJobs({
     pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, sendToRenderer,
     getRecordingsDir, terminateProcessBestEffort, sanitizeTranscriptionError, updateMeetingAiMetadata,
-    waitForLibraryCommands, isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction,
+    waitForLibraryCommands, isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction, reportWork,
     runParakeetMeetingJob: (options) => runParakeetMeetingJob(options),
     runQwen3AsrMeetingJob: (options) => runQwen3AsrMeetingJob(options),
     runTinyAsrMeetingJob: (options) => runTinyAsrMeetingJob(options),
@@ -337,7 +339,7 @@ function createTranscriptionService(deps) {
       createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
       getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
       parakeetTargetOptions, setupTinyAsrImplementation, removeTinyAsrImplementation, verifyTinyAsrImplementation,
-      getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck, languageDetector, keepAwake,
+      getTinyAsrResourcesPath, getTinyAsrEngineStatus, runTinyAsrCheck, languageDetector, keepAwake, reportWork,
     });
 
     registerJobIpc(ipcMain, {

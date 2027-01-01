@@ -450,6 +450,22 @@ test('a set-up without space says how much it needs and how much is free', async
   }
 });
 
+test('a set-up that ended is reported, and one that was paused, refused or asks the person is not', async () => {
+  for (const [options, act, expected] of [
+    [{ engine: QWEN, modelId: MODEL_ID }, () => {}, [['download', { id: `${QWEN}:${MODEL_ID}`, failed: false }]]],
+    [{ engine: QWEN }, () => fail('broken file', 'QWEN3_ASR_ARTIFACT_INVALID'), [['download', { id: QWEN, failed: true }]]],
+    [{ engine: QWEN }, (job) => { job.cancel(); fail('stopped'); }, []],
+    [{ engine: 'parakeet' }, () => fail('the model grew', 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED'), []],
+    [{ engine: 'whisper' }, () => {}, []],
+  ]) {
+    const reported = [];
+    const harness = createHandlers({ points: { 'set up': act }, overrides: { reportWork: (...args) => reported.push(args) } });
+    await harness.invoke(SETUP, options);
+    await harness.invoke(CHECK, options);
+    assert.deepEqual(reported, expected);
+  }
+});
+
 test('the computer stays awake from the start of a set-up to its end, also when it is paused or fails', async () => {
   for (const [engine, act, expected] of [
     [QWEN, () => {}, 'completed'],

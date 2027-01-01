@@ -193,6 +193,7 @@ async function isSameNameOnDisk({ filePath, transcriptBase, listedNames, fs }) {
  * @param {Function} [deps.getSummaryArtifactPath]
  * @param {Function} [deps.getSummaryRuntimeDir]
  * @param {Function} [deps.onSummaryCommitted]
+ * @param {Function} [deps.reportWork] - is told of a summary that ended; see work-notices.js
  */
 function createSummaryService(deps) {
   // Single shared reference — never duplicate this let in main.js.
@@ -239,6 +240,7 @@ function createSummaryService(deps) {
     resourcesPath = process.resourcesPath,
     getTempBaseDir = () => os.tmpdir(),
     onSummaryCommitted = () => {},
+    reportWork = () => {},
     isTranscriptionWaitingOrRunning = () => false,
   } = deps;
 
@@ -1228,7 +1230,11 @@ function createSummaryService(deps) {
         }
         },
         });
-      }).catch((error) => {
+      }).then((result) => {
+        reportWork('summary', { id: normalizedMeetingId });
+        return result;
+      }, (error) => {
+        if (!controller.signal.aborted) reportWork('summary', { id: normalizedMeetingId, failed: true });
         // Metadata-phase terminate is skipped so a hung update-ai can outlive the
         // wall-clock reject + settle grace. finish() never runs in that case and
         // would leave a sticky "already running" lock. Sidecars are already

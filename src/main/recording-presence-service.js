@@ -378,7 +378,7 @@ function createRecordingPresenceService(deps) {
     }
   }
 
-  function retainNotification(notification) {
+  function retainNotification(notification, { logLabel, onClick }) {
     retainedNotifications.add(notification);
     const release = () => {
       retainedNotifications.delete(notification);
@@ -386,19 +386,20 @@ function createRecordingPresenceService(deps) {
     notification.once('click', () => {
       try {
         showMainWindow();
+        onClick?.();
       } catch (error) {
-        logWarn('Recording reminder click failed to show window:', error?.message || error);
+        logWarn(`Click on ${logLabel} failed to show window:`, error?.message || error);
       }
       release();
     });
     notification.once('close', release);
     notification.once('failed', (error) => {
-      logWarn('Recording reminder notification failed:', error?.message || error || 'unknown');
+      logWarn(`Could not show ${logLabel}:`, error?.message || error || 'unknown');
       release();
     });
   }
 
-  function showNativeNotification(copy, { logLabel = 'notification' } = {}) {
+  function showNativeNotification(copy, { logLabel = 'notification', silent = false, onClick = null } = {}) {
     if (!copy?.title || !copy?.body) {
       return false;
     }
@@ -417,10 +418,10 @@ function createRecordingPresenceService(deps) {
       const notification = new Notification({
         title: copy.title,
         body: copy.body,
-        silent: false,
+        silent,
       });
 
-      retainNotification(notification);
+      retainNotification(notification, { logLabel, onClick });
       notification.show();
       return true;
     } catch (error) {
@@ -452,6 +453,11 @@ function createRecordingPresenceService(deps) {
    */
   function showSafetyNotification(copy) {
     return showNativeNotification(copy, { logLabel: 'recording safety notification' });
+  }
+
+  /** Work is done. Its sound would stand in the recording that runs, so then there is none. */
+  function showWorkNotice(copy, onClick) {
+    return showNativeNotification(copy, { logLabel: 'work notice', silent: captureState.state !== 'idle', onClick });
   }
 
   function scheduleReminder() {
@@ -732,6 +738,7 @@ function createRecordingPresenceService(deps) {
     getCaptureState,
     refreshPresentation,
     showSafetyNotification,
+    showWorkNotice,
     destroy,
     // Test seams
     _applyTrayPresentation: applyTrayPresentation,

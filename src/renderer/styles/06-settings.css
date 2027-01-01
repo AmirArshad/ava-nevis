@@ -184,6 +184,12 @@
   margin-top: var(--space-1);
 }
 
+/* Right under the heading the row needs no line of its own. */
+.setting-header + .update-settings-toggle-row {
+  padding-top: var(--space-2);
+  border-top: 0;
+}
+
 /* Updates has two switch rows; the second keeps clear of the first. */
 .update-settings-toggle-row + .update-settings-toggle-row {
   margin-top: 12px;

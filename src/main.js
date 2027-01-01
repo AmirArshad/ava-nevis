@@ -90,6 +90,7 @@ const {
   createAiComputeQueue,
 } = require('./main/ai-compute-queue');
 const { createKeepAwake } = require('./main/keep-awake');
+const { createWorkNotices } = require('./main/work-notices');
 const { createGpuRuntimeService } = require('./main/gpu-runtime-service');
 const { createUpdaterWiring } = require('./main/updater-wiring');
 const { terminateProcessBestEffort } = require('./main/process-termination');
@@ -481,6 +482,20 @@ const {
   ensureUpdaterService: () => ensureUpdaterService(),
 });
 
+const workNotices = createWorkNotices({
+  sendToRenderer,
+  assertTrustedRendererSender,
+  isQuitCommitted,
+  isAppInFront: () => BrowserWindow.getAllWindows().some((win) => !win.isDestroyed() && win.isFocused()),
+  isBusy: (kind) => ({
+    transcript: () => appState.transcriptionService.getBusyTranscriptionJobCount() > 0,
+    summary: () => appState.summaryService.hasActiveSummaryGeneration(),
+    download: () => appState.aiAddonIpc.hasInFlightAiAddonSetup() || appState.transcriptionService.hasActiveDownloadsOrSetup(),
+  })[kind](),
+  showNotice: (copy, onClick) => appState.recordingPresenceService.showWorkNotice(copy, onClick),
+});
+workNotices.registerIpc(ipcMain);
+
 const historySearchService = createHistorySearchService({
   app,
   path,
@@ -661,6 +676,7 @@ appState.aiAddonIpc = createAiAddonIpc({
   spawnSummaryPython,
   ensureSummaryProcessExited: summaryProcessSlot.ensureExited,
   aiAddonActionQueue: createAsyncActionQueue({ keepAwake }),
+  reportWork: workNotices.report,
   appendSpawnLogBuffer,
   sendToRenderer,
   getSafeStorage,
@@ -758,6 +774,7 @@ appState.transcriptionService = createTranscriptionService({
   resolveSpeakrsCliPath: resolveAppSpeakrsCliPath,
   distributionMode,
   keepAwake,
+  reportWork: workNotices.report,
   getSystemCudaStatus: appState.gpuRuntimeService.getSystemCudaStatus,
   getSystemCudaDllDirs,
 });
@@ -808,6 +825,7 @@ appState.summaryService = createSummaryService({
   getSystemCudaDllDirs,
   isTranscriptionWaitingOrRunning: (meetingId) => Boolean(appState.transcriptionService?.getTranscriptionQueueStatePayload()
     .jobs.some((job) => String(job.meetingId) === meetingId && ['queued', 'active'].includes(job.status))),
+  reportWork: workNotices.report,
   onSummaryCommitted: () => {
     historySearchService.triggerBackgroundSync();
   },

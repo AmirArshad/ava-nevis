@@ -238,6 +238,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
    */
   setDefaultSummaryModel: (options) => ipcRenderer.invoke('set-default-summary-model', options),
 
+  // Messages of the system when work is done
+  setWorkNotices: (enabled) => ipcRenderer.invoke('set-work-notices', enabled),
+
   // Event listeners
   onRecordingProgress: (callback) => addListener('recording-progress', callback),
   onRecordingInitProgress: (callback) => addListener('recording-init-progress', callback),
@@ -257,5 +260,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onRecordingMuteStateChanged: (callback) => addListener('recording-mute-state-changed', callback),
   onRecordingRecoveryStateChanged: (callback) => addListener('recording-recovery-state-changed', callback),
   onUpdateStateChanged: (callback) => addListener('update-state-changed', callback),
+  onWorkNoticeOpened: (callback) => addListener('work-notice-opened', callback),
   onDataExportProgress: (callback) => addListener('data-export-progress', callback),
 });

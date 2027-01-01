@@ -114,6 +114,7 @@
   "createTranscriptionService.verifyQwen3AsrModelFilesImplementation",
   "createTranscriptionService.verifyQwen3AsrRuntimeFilesImplementation",
   "createTranscriptionService.verifyTinyAsrImplementation",
+  "createWorkNotices.setTimeoutFn",
   "registerDeviceIpc.audioOutputCacheTtlMs",
   "registerDeviceIpc.deviceManagerTimeoutMs",
   "registerDeviceIpc.logWarn",

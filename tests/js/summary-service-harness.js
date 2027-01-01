@@ -62,6 +62,7 @@ function createHarness({
   previousNames = null,
   waitForLibraryCommands,
   isTranscriptionWaitingOrRunning,
+  reportWork,
 } = {}) {
   const userData = makeTempDir('avanevis-summary-service-');
   const recordingsDir = path.join(userData, 'recordings');
@@ -119,6 +120,7 @@ function createHarness({
     pythonConfig: { backendPath: recordingsDir },
     waitForLibraryCommands,
     isTranscriptionWaitingOrRunning,
+    reportWork,
     spawnTrackedPython(args, options) {
       onSpawn(args, options);
       spawnedArgs.push([...args]);

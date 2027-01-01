@@ -1279,3 +1279,23 @@ test('a queued setup shown by a reload snapshot still ends when it fails before 
   // Nothing was ever shown, so the rejection alone reports it.
   assert.deepEqual(await failingRun(new Error('Not enough disk space.'), { served: false }), []);
 });
+
+test('a set-up that ended is reported, and a check, a pause and a question are not', async () => {
+  const reported = [];
+  const { service } = registerHandlers({ reportWork: (kind, end) => reported.push([kind, end.id, end.failed]) });
+  const run = (terminal, operation) => service.runCancellableAiAddonSetup('summary', async () => {
+    if (terminal instanceof Error) throw terminal;
+    service.emitAiAddonProgress({ feature: 'summary', ...terminal });
+    return { features: {} };
+  }, { operation }).catch(() => {});
+  const coded = (code) => Object.assign(new Error('x'), { code });
+  await run({ phase: 'completed', status: 'ready' }, 'setup');
+  await run({ phase: 'error', status: 'error' }, 'setup');
+  await run(new Error('no disk'), 'setup');
+  assert.deepEqual(reported.splice(0), [['download', 'summary', false], ['download', 'summary', true], ['download', 'summary', true]]);
+  await run({ phase: 'cancelled', status: 'notConfigured' }, 'setup');
+  await run(coded('AI_ADDON_SETUP_CANCELLED'), 'setup');
+  await run(coded('SUMMARY_MODEL_LOADED_IN_MEMORY'), 'setup');
+  await run({ phase: 'completed', status: 'ready' }, 'validate');
+  assert.deepEqual(reported, []);
+});

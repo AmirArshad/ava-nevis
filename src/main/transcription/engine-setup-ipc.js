@@ -48,7 +48,7 @@ function registerEngineSetupIpc(ipcMain, context) {
     invalidateParakeetProbeCache, resolveParakeetBundledSitePackages,
     createQwen3AsrError, resolveCpuAvx2Support, resolveDefaultQwen3AsrDeviceSync, detectHasCuda13,
     getQwen3AsrEngineStatus, resolveQwen3AsrModelFilePath, runQwen3AsrBootstrapValidate,
-    parakeetTargetOptions, languageDetector, keepAwake = (work) => work,
+    parakeetTargetOptions, languageDetector, keepAwake = (work) => work, reportWork = () => {},
   } = context;
 
   function assertParakeetOperationAllowed(cancelSignal, operation) {
@@ -696,7 +696,14 @@ function registerEngineSetupIpc(ipcMain, context) {
     return await setupParakeetEngine(opts);
   }
 
-  ipcMain.handle('setup-transcription-engine', answerPage((opts) => keepAwake(setUpEngine(opts))));
+  ipcMain.handle('setup-transcription-engine', answerPage(async (opts) => {
+    const answer = await keepAwake(setUpEngine(opts));
+    // One that was refused has no ID. A pause and a question for the person are no failures.
+    if (answer.operationId && !['AI_ADDON_SETUP_CANCELLED', 'PARAKEET_DOWNLOAD_CONSENT_REQUIRED'].includes(answer.code)) {
+      reportWork('download', { id: [opts.engine, opts.modelId].filter(Boolean).join(':'), failed: answer.ok === false });
+    }
+    return answer;
+  }));
 
   ipcMain.handle('cancel-transcription-engine-setup', async (event, options = {}) => {
     assertTrustedRendererSender(event);

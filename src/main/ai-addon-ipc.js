@@ -85,6 +85,7 @@ const { SPEAKRS_DIARIZATION_ENGINES } = require('../ai-addon/speakrs-pack-spec')
  * @param {Function} [deps.hasPendingGpuResourceWork]
  * @param {Function} [deps.enqueueGpuExclusiveRemovalAction]
  * @param {Function} [deps.isQuitCommitted]
+ * @param {Function} [deps.reportWork] - is told of a set-up that ended; see work-notices.js
  */
 function createAiAddonIpc(deps) {
   const {
@@ -128,6 +129,7 @@ function createAiAddonIpc(deps) {
     releaseSummaryModel = async () => ensureSummaryProcessExited(),
     runExclusiveSummaryMutation = (action) => action(),
     getExtraActiveDownloadsSnapshots = () => [],
+    reportWork = () => {},
   } = deps;
 
   const aiAddonActionQueue = injectedAiAddonActionQueue || createAsyncActionQueue();
@@ -264,6 +266,12 @@ function createAiAddonIpc(deps) {
       updatedAt: startedAt,
     });
 
+    const reportSetupEnd = (state) => {
+      if (meta.operation !== 'validate' && state !== 'cancelled') {
+        reportWork('download', { id: feature, failed: state === 'error' });
+      }
+    };
+
     return enqueueAiAddonAction(async () => {
       try {
         const result = await action(controller.signal, () => {
@@ -274,14 +282,16 @@ function createAiAddonIpc(deps) {
             entry.updatedAt = Date.now();
           }
         });
+        reportSetupEnd(buildSetupOutcome(controller.lastTerminalProgress)?.state || 'ready');
         return withSetupOutcome(result, controller);
       } catch (error) {
         const entry = activeAiAddonDownloads.get(feature);
         // A run the renderer already shows (live progress or a reload snapshot) always gets an end event.
         // A loaded model only needs the user to unload it, so that ends the run without a failure.
         const needsUnload = error?.code === 'SUMMARY_MODEL_LOADED_IN_MEMORY';
+        const isCancelled = Boolean(needsUnload || error?.code === AI_ADDON_CANCEL_CODE || controller.signal.aborted);
+        reportSetupEnd(isCancelled ? 'cancelled' : 'error');
         if (entry && (entry.snapshotServed || (entry.knownToRenderer && !needsUnload))) {
-          const isCancelled = Boolean(needsUnload || error?.code === AI_ADDON_CANCEL_CODE || controller.signal.aborted);
           emitAiAddonProgress({
             feature,
             ...(entry.modelId ? { modelId: entry.modelId } : {}),

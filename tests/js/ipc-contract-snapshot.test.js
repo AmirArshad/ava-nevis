@@ -98,6 +98,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'set-recording-source-mute',
   'set-recording-tag',
   'set-recording-transcription-selection',
+  'set-work-notices',
   'setup-diarization',
   'setup-summary-model',
   'setup-transcription-engine',
@@ -138,6 +139,7 @@ const EXPECTED_PUSH_CHANNELS = [
   'transcription-progress',
   'transcription-queue-state',
   'update-state-changed',
+  'work-notice-opened',
 ];
 
 const EXPECTED_MAIN_PROCESS_HELPER_EXPORTS = [

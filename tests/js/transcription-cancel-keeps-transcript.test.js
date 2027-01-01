@@ -23,7 +23,7 @@ function assertKept({ row, recordingsDir }, before) {
 }
 
 test('a cancel of a new transcription that waits in the queue keeps the earlier one', { skip }, async (t) => {
-  const h = await openLibrary(t);
+  const h = await openLibrary(t, { reportWork: () => assert.fail('a cancel is no end that is told') });
   const before = h.row();
   let release;
   const running = h.computeQueue.enqueue(() => new Promise((resolve) => { release = resolve; }));

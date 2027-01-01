@@ -29,7 +29,7 @@ function createQueueJobs(context) {
     getRecordingsDir, terminateProcessBestEffort, sanitizeTranscriptionError, updateMeetingAiMetadata,
     isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction, runParakeetMeetingJob,
     runQwen3AsrMeetingJob, runTinyAsrMeetingJob, createRetiredWhisperError, snapshotTranscriptionRequest,
-    waitForLibraryCommands = async () => {}, resumePendingTranscriptions = async () => {},
+    reportWork = () => {}, waitForLibraryCommands = async () => {}, resumePendingTranscriptions = async () => {},
   } = context;
 
   // Serialize cancel/delete control ops per meeting so concurrent clears cannot
@@ -333,10 +333,20 @@ function createQueueJobs(context) {
           if (!isTranscriptionJobDeleted(transcriptionQueueState, meetingId)) {
             clearTranscriptionJobCancelFlag(transcriptionQueueState, meetingId);
           }
+          reportEndedJob(meetingId);
         }
       });
     inFlightJobsByMeetingId.set(meetingId, promise);
     return promise;
+  }
+
+  /** Says that a job ended by itself. One that was cancelled, deleted or stopped by Quit has another row, or none. */
+  function reportEndedJob(meetingId) {
+    const { status, phase } = transcriptionQueueState.jobsByMeetingId.get(meetingId) || {};
+    if (status === QUEUE_JOB_STATUSES.ready) reportWork('transcript', { id: meetingId });
+    else if (status === QUEUE_JOB_STATUSES.failed && phase === QUEUE_JOB_PHASES.failed) {
+      reportWork('transcript', { id: meetingId, failed: true });
+    }
   }
 
   function getMeetingDetails(meetingId, { withReplacement = false } = {}, registerProcess = null) {

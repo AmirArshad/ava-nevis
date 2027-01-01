@@ -683,3 +683,18 @@ test('showSafetyNotification shows a best-effort native toast', () => {
   assert.equal(harness.notifications[0].shown, true);
   assert.equal(harness.notifications[0].options.title, 'AvaNevis storage is running low');
 });
+
+test('a message about finished work brings the window up, opens its place, and is silent while a recording runs', () => {
+  const order = [];
+  const harness = createDeps({ showMainWindow: () => order.push('window') });
+  const service = createRecordingPresenceService(harness.deps);
+  const copy = { title: 'Summary ready', body: 'Open AvaNevis to see it.' };
+  assert.equal(service.showWorkNotice(copy, () => order.push('opened')), true);
+  service.updateCaptureState({ state: 'recording', sessionId: 1, startedAt: 0 });
+  service.showWorkNotice(copy, () => {});
+  assert.deepEqual(harness.notifications.map(({ options, shown }) => [options.title, options.silent, shown]),
+    [['Summary ready', false, true], ['Summary ready', true, true]]);
+  harness.notifications[0].emit('click');
+  assert.deepEqual(order, ['window', 'opened']);
+  service.destroy();
+});
