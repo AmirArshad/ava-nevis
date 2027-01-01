@@ -23,6 +23,7 @@ const {
   getTinyAsrCliName,
   writeTinyAsrIntegrityManifest,
 } = require('../src/ai-addon/tinyasr-cli-integrity');
+const { renameWithRetry } = require('../src/main-process/rename-retry');
 
 const CRATE_DIR = path.join(__dirname, '..', 'native', 'tinyasr-cli');
 const SOURCE = require('../native/tinyasr-cli/tinyasr-source.json');
@@ -88,7 +89,7 @@ async function prepareSource({ dir = path.join(CRATE_DIR, 'vendor', 'tinyasr'), 
       throw new Error('The source of TinyASR is not the one in tinyasr-source.json. Nothing was built.');
     }
     fs.rmSync(dir, { recursive: true, force: true });
-    fs.renameSync(staging, dir);
+    await renameWithRetry(staging, dir, fs);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }

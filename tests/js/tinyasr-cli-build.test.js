@@ -63,6 +63,20 @@ test('the source is fetched once, and again when a file was changed, added or ta
   assert.deepEqual(fs.readdirSync(path.dirname(dir)), ['tinyasr']);
 });
 
+test('a virus scanner that holds the new source for a moment does not stop the build', async (t) => {
+  const dir = path.join(tempDir(t), 'vendor', 'tinyasr');
+  const rename = fs.renameSync;
+  let refusals = 2;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    refusals -= 1;
+    if (refusals >= 0) throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+    rename(from, to);
+  });
+  await prepareSource({ dir, source: MADE_UP, download: async ({ file }, destination) => fs.writeFileSync(destination, CONTENTS[file]) });
+  assert.deepEqual(fs.readdirSync(path.dirname(dir)), ['tinyasr']);
+  assert.ok(fs.existsSync(path.join(dir, 'Cargo.toml')));
+});
+
 test('a failed download gets more tries, and wrong source is never put in place', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const dir = path.join(tempDir(t), 'vendor', 'tinyasr');
