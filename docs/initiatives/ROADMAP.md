@@ -235,7 +235,7 @@ The list is in [`todo.md`](../../todo.md).
 
 ### v0.5.8 — Flathub and the Mac App Store
 
-Each store starts with a step that can end it: a sandbox trial for Apple, a question to the community for Flathub. The list is in [`todo.md`](../../todo.md).
+Each store starts with a step that can end it: a sandbox trial for Apple, a question to the community for Flathub. Beside them come small improvements: playing the moment that a summary names, stronger colours for people who use increased contrast, and fixes from people who try the app for the first time. The list is in [`todo.md`](../../todo.md).
 
 ### v0.6.1 — Storage location & backup restore
 

@@ -21,6 +21,15 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 - [ ] **Echo removal for recordings made with speakers** ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)), put here by the owner on `2026-12-30`. Look for a gentler method first: the one that was tried (`pywebrtc-audio`) lost near words when both people talked at once (970 of 1,677 in the microphone track, 583 without it). **It ships only if the near voice does not get worse;** otherwise it stays out. It touches stored sound, so it needs its own plan and review.
 - [ ] **The finished Electron 46,** when it is out. `v0.5.6` ships `46.0.0-beta.8`.
 - [x] **Downloads that go on** after Pause or a restart, instead of starting again. Cancel keeps the part too; it goes after 30 days, with Remove or with "Clear temporary files". Tried in the app on Linux, also after a hard kill. Still to check with a real download of gigabytes, on Windows and macOS, and behind a system proxy.
+- [ ] **Small gains decided by the owner on `2027-01-01`:**
+  - [ ] The computer does not go to sleep by itself during a transcription, a summary or a download. The screen may turn off.
+  - [ ] A system message when such work finishes or fails, only while another program is in front. It never names the recording. On by default, with a switch in Settings.
+  - [ ] A line under every summary and Chat answer: "Written by AI. It can be wrong, so check important details against the recording." Summaries of appointments also say "For health questions, ask your doctor."
+  - [ ] Transcription runs at a lower priority again, so that a recording goes first. Parakeet, TinyASR and Qwen3-ASR do not do this since Whisper was removed (`c395185e`); `backend/common/process_priority.py` is still there.
+  - [ ] The Record page offers a missing download itself ("Set up English · 632 MB"), together with the plainer words.
+  - [ ] **Recent recordings** on the Record page shows up to 20 rows, not 10.
+  - [ ] `SECURITY.md`: how to report a security problem privately.
+- [ ] **Count wrong numbers, dates and times in AI summaries** of made-up talks. Today's check does not compare them with the transcript. The owner decides after the count.
 
 ## v0.5.8 — Flathub and the Mac App Store
 
@@ -28,6 +37,9 @@ Decided by the owner on `2026-12-31`. Each store has a first step that can end i
 
 - [ ] **Mac App Store:** first the sandbox trial (`MAC-3`), with a time limit. Only after a Go: FFmpeg without its GPL parts, llama.cpp in the package, the App Store build.
 - [ ] **Flathub:** first the owner asks the Flathub community whether the app has a chance under its [generative AI policy](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy). Agents do not write the manifest, the pull request or any reply.
+- [ ] **A click on a time in a summary plays that moment,** only if the count in `v0.5.7` shows that these times are nearly always right. Decided on `2027-01-01`.
+- [ ] **Stronger colours for "increase contrast"** in the system's settings, in both looks. Decided on `2027-01-01`.
+- [ ] **What newcomers stumble over:** two or three people who never saw the app try `v0.5.7` after it was submitted to the Microsoft Store.
 
 ## v0.6.0 — Private sync
 
@@ -230,6 +242,7 @@ None of them is known to lose a saved recording. Most came from reading the code
 
 ## Speed, held updates, build and code
 
+- [ ] **A transcription that goes on where it stopped** after a quit or a crash; today it starts again. No date (decided `2027-01-01`). It changes stored work, so it needs a design and a review.
 - [ ] **Speed findings that wait:** Qwen3-ASR loads its model for each piece of at most 28 seconds (one process for a whole job is a new design); buffers and a watch thread in the recorders; Speakrs keeps the audio twice in memory; small extra model questions before a Chat answer; long transcripts and lists are drawn in full; reading only a part of a transcript, which can change the language that is found; and the low findings of the speed audit.
 - [ ] **Measure the slower waveform again** on the laptop, CachyOS and Windows.
 - [ ] **FFmpeg `8.1.4`,** for all three systems together or not at all (decided `2026-12-21`). `8.1.2` stays until one source offers it for all ([packaging.md](docs/development/contracts/packaging.md)). Four things found on the way: the GPL text is copied only from the Windows archive, the source offer leaves out the other libraries in the macOS binary, `buildWorkflow` in `legal/FFMPEG-COMPLIANCE.json` points to a missing file, and an `ffprobe` on the user's system is used without a pin.
