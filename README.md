@@ -63,4 +63,4 @@ The name AvaNevis, the app icon and the star mark are not part of that license. 
 
 ## Support
 
-Email [support@avanevis.com](mailto:support@avanevis.com) for support.
+Email [support@avanevis.com](mailto:support@avanevis.com) for support. For a security or privacy problem, see [SECURITY.md](SECURITY.md).

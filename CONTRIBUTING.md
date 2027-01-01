@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve AvaNevis. Please describe the problem and the platforms affected in an issue or pull request. For substantial changes, discuss the approach before implementation.
+Thanks for helping improve AvaNevis. Please describe the problem and the platforms affected in an issue or pull request. A security or privacy problem goes to a private place instead: see [SECURITY.md](SECURITY.md). For substantial changes, discuss the approach before implementation.
 
 ## Development setup
 
