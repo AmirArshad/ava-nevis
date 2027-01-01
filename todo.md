@@ -30,7 +30,8 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
   - [ ] The Record page offers a missing download itself ("Set up English · 632 MB"), together with the plainer words.
   - [x] **Recent recordings** on the Record page shows up to 20 rows, not 10.
   - [x] `SECURITY.md`: how to report a security problem privately.
-- [ ] **Count wrong numbers, dates and times in AI summaries** of made-up talks. Today's check does not compare them with the transcript. The owner decides after the count.
+- [x] **Count wrong numbers, dates and times in AI summaries** of made-up talks. Done on `2027-01-01`, 304 summaries: a wrong value in 30% of those of Qwen3.5 9B and in 12% of those of Gemma 4 12B, nearly always a number spoken as a word. Talks with fewer numbers did better. Times that say where something was said are within 5 seconds in 99% up to half an hour.
+- [ ] **Better instructions to the summary model** against wrong numbers and invented years, then count again. They go in only if they clearly help. Decided on `2027-01-01`.
 
 ## v0.5.8 — Flathub and the Mac App Store
 
@@ -38,7 +39,7 @@ Decided by the owner on `2026-12-31`. Each store has a first step that can end i
 
 - [ ] **Mac App Store:** first the sandbox trial (`MAC-3`), with a time limit. Only after a Go: FFmpeg without its GPL parts, llama.cpp in the package, the App Store build.
 - [ ] **Flathub:** first the owner asks the Flathub community whether the app has a chance under its [generative AI policy](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy). Agents do not write the manifest, the pull request or any reply.
-- [ ] **A click on a time in a summary plays that moment,** only if the count in `v0.5.7` shows that these times are nearly always right. Decided on `2027-01-01`.
+- [ ] **A click on a time in a summary plays that moment.** Only for times that are the start of a line in the transcript. Decided on `2027-01-01` after the count in `v0.5.7`.
 - [ ] **Stronger colours for "increase contrast"** in the system's settings, in both looks. Decided on `2027-01-01`.
 - [ ] **What newcomers stumble over:** two or three people who never saw the app try `v0.5.7` after it was submitted to the Microsoft Store.
 
