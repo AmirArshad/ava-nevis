@@ -33,7 +33,7 @@ test('RECORDING_TAGS exposes all 11 unique canonical tags and metadata', () => {
     'other',
   ]);
   for (const entry of RECORDING_TAGS) {
-    assert.ok(entry.slug && entry.label && entry.shortLabel && entry.dotColor && entry.formatPreview);
+    assert.ok(entry.slug && entry.label && entry.shortLabel && entry.formatPreview);
   }
 });
 

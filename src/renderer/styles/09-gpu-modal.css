@@ -102,7 +102,7 @@
 }
 
 .ai-addon-cta.is-error {
-  border-color: rgba(245, 158, 11, 0.55);
+  border-color: rgba(var(--warn-rgb), 0.55);
 }
 
 .ai-addon-cta .gpu-cta-icon {
@@ -126,7 +126,7 @@
 .modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(8, 9, 12, 0.78);
+  background: rgba(var(--veil-under-rgb), 0.78);
   display: flex;
   padding: clamp(12px, 3vw, 24px);
   align-items: center;
@@ -330,7 +330,7 @@
 
 /* Over another window, which stays recognisable underneath. */
 .question-dialog.over-modal {
-  background: rgba(8, 10, 11, 0.56);
+  background: rgba(var(--veil-rgb), 0.56);
 }
 
 @media (max-width: 480px) {

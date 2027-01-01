@@ -100,6 +100,82 @@
   --speaker-5: #b0a0c0;
   --speaker-6: #d8c6b8;
 
+  /* ---- The same colours as channels, for tints that name their own strength ---- */
+  --emerald-rgb: 101, 173, 138;
+  --crimson-rgb: 223, 107, 107;
+  --amber-rgb: 210, 168, 92;
+  --surface-0-rgb: 16, 18, 20;
+  --surface-1-rgb: 23, 26, 29;
+  --surface-2-rgb: 32, 36, 40;
+
+  /* ---- What lies over a ground: light that lifts, shade that drops, and what covers the page ---- */
+  --lift-rgb: 255, 255, 255;
+  --shine-rgb: 255, 255, 255;
+  --shade-rgb: 0, 0, 0;
+  --well-shade-rgb: 0, 0, 0;
+  --scrim-rgb: 0, 0, 0;
+  --veil-rgb: 8, 10, 11;
+  --veil-under-rgb: 8, 9, 12;
+  --mute-cover-rgb: 12, 12, 16;
+  --rail-rgb: 10, 11, 15;
+  --topbar-rgb: 15, 17, 23;
+
+  /* ---- Warnings, notices and states that have their own hue ---- */
+  --warn: #f59e0b;
+  --warn-rgb: 245, 158, 11;
+  --gold-rgb: 235, 180, 90;
+  --alarm-rgb: 239, 68, 68;
+  --notice-rgb: 245, 200, 90;
+  --notice-line-rgb: 180, 140, 60;
+  --notice-busy-rgb: 160, 140, 80;
+  --notice-spin-rgb: 120, 100, 40;
+  --stone-rgb: 168, 162, 158;
+  --stone-fill-rgb: 120, 113, 108;
+  --danger-line-rgb: 214, 92, 92;
+  --retry-line-rgb: 224, 122, 122;
+  --success-fill-rgb: 22, 41, 34;
+
+  /* ---- Inks and fills that only one kind of thing uses ---- */
+  --on-fill: #fff;
+  --thumb: #fff;
+  --discard-top: #5c6575;
+  --discard-bottom: #454c59;
+  --btn-danger-hover-ink: #ff6b6f;
+  --danger-ink: #e18787;
+  --danger-hover-ink: #f0a0a0;
+  --presence-recording-ink: #fecaca;
+  --presence-warn-ink: #fde68a;
+  --presence-cancel-ink: #e7e5e4;
+  --emerald-hover-ink: #84caa7;
+  --emerald-hover-fill: #7bc09e;
+  --notice-amber-ink: #e8c783;
+  --notice-crimson-ink: #f0a0a0;
+  --callout-amber-ink: #f3d79e;
+  --callout-crimson-ink: #f4b6b6;
+  --model-loaded-ink: #bcebd2;
+  --unload-hover-ink: #ffd0d0;
+  --success-ink: #aee2c8;
+  --card-unsupported: #1c2023;
+
+  /* ---- The rows of recordings ---- */
+  --row-tertiary: #8d9592;
+  --row-selected-ink: #a3aba8;
+  --row-failed-ink: #e98b8b;
+  --row-line: #262b2f;
+
+  /* ---- The dots and tints of the tags ---- */
+  --tag-meeting-rgb: 184, 168, 201;
+  --tag-appointment-rgb: 168, 176, 200;
+  --tag-call-rgb: 139, 168, 196;
+  --tag-interview-rgb: 124, 184, 178;
+  --tag-lecture-rgb: 195, 181, 219;
+  --tag-podcast-rgb: 196, 158, 184;
+  --tag-video-rgb: 152, 166, 212;
+  --tag-voice-note-rgb: 101, 173, 138;
+  --tag-brainstorm-rgb: 136, 180, 152;
+  --tag-music-rgb: 210, 168, 92;
+  --tag-other: #838b88;
+
   /* ---- Geometry ---- */
   --r-xs: 4px;
   --r-sm: 6px;
@@ -293,7 +369,7 @@ h5 {
   align-items: center;
   gap: 6px;
   padding: 0 0 14px;
-  background: rgba(10, 11, 15, 0.6);
+  background: rgba(var(--rail-rgb), 0.6);
   border-right: 1px solid var(--hairline);
 }
 
@@ -410,7 +486,7 @@ h5 {
   height: var(--top-bar-height);
   padding: 0 22px;
   border-bottom: 1px solid var(--hairline);
-  background: rgba(15, 17, 23, 0.6);
+  background: rgba(var(--topbar-rgb), 0.6);
   flex-shrink: 0;
 }
 
@@ -469,29 +545,29 @@ body:has(#record-tab.active) .recording-presence {
 }
 
 .recording-presence.recording {
-  color: #fecaca;
-  border-color: rgba(239, 68, 68, 0.45);
-  background: rgba(239, 68, 68, 0.12);
+  color: var(--presence-recording-ink);
+  border-color: rgba(var(--alarm-rgb), 0.45);
+  background: rgba(var(--alarm-rgb), 0.12);
 }
 
 .recording-presence.no-audio,
 .recording-presence.recording-muted,
 #recording-presence.is-all-muted {
-  color: #fde68a;
-  border-color: rgba(245, 158, 11, 0.55);
-  background: rgba(245, 158, 11, 0.14);
+  color: var(--presence-warn-ink);
+  border-color: rgba(var(--warn-rgb), 0.55);
+  background: rgba(var(--warn-rgb), 0.14);
 }
 
 .recording-presence.stopping {
-  color: #fde68a;
-  border-color: rgba(245, 158, 11, 0.45);
-  background: rgba(245, 158, 11, 0.12);
+  color: var(--presence-warn-ink);
+  border-color: rgba(var(--warn-rgb), 0.45);
+  background: rgba(var(--warn-rgb), 0.12);
 }
 
 .recording-presence.cancelling {
-  color: #e7e5e4;
-  border-color: rgba(168, 162, 158, 0.45);
-  background: rgba(120, 113, 108, 0.14);
+  color: var(--presence-cancel-ink);
+  border-color: rgba(var(--stone-rgb), 0.45);
+  background: rgba(var(--stone-fill-rgb), 0.14);
 }
 
 .recording-presence-dot {
@@ -520,8 +596,8 @@ body:has(#record-tab.active) .recording-presence {
   margin: var(--space-4) var(--space-5) 0;
   padding: 10px var(--space-3);
   border-radius: var(--r-md);
-  border: 1px solid rgba(180, 140, 60, 0.35);
-  background: rgba(245, 200, 90, 0.12);
+  border: 1px solid rgba(var(--notice-line-rgb), 0.35);
+  background: rgba(var(--notice-rgb), 0.12);
   color: var(--text-primary);
   font-size: 13px;
   line-height: 1.4;
@@ -529,13 +605,13 @@ body:has(#record-tab.active) .recording-presence {
 }
 
 .recording-recovery-banner.recovering {
-  border-color: rgba(160, 140, 80, 0.4);
-  background: rgba(245, 200, 90, 0.08);
+  border-color: rgba(var(--notice-busy-rgb), 0.4);
+  background: rgba(var(--notice-rgb), 0.08);
 }
 
 .recording-recovery-banner.error {
-  border-color: rgba(180, 140, 60, 0.45);
-  background: rgba(245, 200, 90, 0.14);
+  border-color: rgba(var(--notice-line-rgb), 0.45);
+  background: rgba(var(--notice-rgb), 0.14);
 }
 
 .recording-recovery-banner-text {
@@ -553,8 +629,8 @@ body:has(#record-tab.active) .recording-presence {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid rgba(120, 100, 40, 0.25);
-  border-top-color: rgba(120, 100, 40, 0.85);
+  border: 2px solid rgba(var(--notice-spin-rgb), 0.25);
+  border-top-color: rgba(var(--notice-spin-rgb), 0.85);
   animation: recording-recovery-spin 0.8s linear infinite;
   flex-shrink: 0;
 }
@@ -571,20 +647,20 @@ body:has(#record-tab.active) .recording-presence {
 
 .recording-recovery-detail {
   margin: 0.75rem 0 0.35rem;
-  color: var(--text-secondary, #57534e);
+  color: var(--text-secondary);
   font-size: 0.92rem;
 }
 
 .recording-recovery-candidate-list {
   margin: 0.35rem 0 0.75rem;
   padding-left: 1.1rem;
-  color: var(--text-secondary, #57534e);
+  color: var(--text-secondary);
   font-size: 0.9rem;
 }
 
 .recording-recovery-footer {
   margin: 0.75rem 0 0;
-  color: var(--text-secondary, #78716c);
+  color: var(--text-secondary);
   font-size: 0.85rem;
 }
 

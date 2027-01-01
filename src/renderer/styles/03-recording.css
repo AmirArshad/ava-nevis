@@ -46,8 +46,8 @@
 }
 
 .status-indicator.muted {
-  background: #f59e0b;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2), 0 0 10px rgba(245, 158, 11, 0.35);
+  background: var(--warn);
+  box-shadow: 0 0 0 3px rgba(var(--warn-rgb), 0.2), 0 0 10px rgba(var(--warn-rgb), 0.35);
 }
 
 .status-indicator.muted::after {
@@ -83,12 +83,12 @@
    Same chrome as .record-button; neutral grey instead of crimson. */
 .discard-recording-btn {
   margin-left: 0;
-  background: linear-gradient(180deg, #5c6575 0%, #454c59 100%);
-  color: #fff;
+  background: linear-gradient(180deg, var(--discard-top) 0%, var(--discard-bottom) 100%);
+  color: var(--on-fill);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.08) inset,
-    0 0 0 1px rgba(255, 255, 255, 0.04),
-    0 6px 16px -8px rgba(0, 0, 0, 0.55);
+    0 1px 0 rgba(var(--shine-rgb), 0.08) inset,
+    0 0 0 1px rgba(var(--shine-rgb), 0.04),
+    0 6px 16px -8px rgba(var(--shade-rgb), 0.55);
   animation: none;
 }
 
@@ -106,9 +106,9 @@
   filter: brightness(1.08);
   transform: translateY(-1px);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.1) inset,
-    0 0 0 1px rgba(255, 255, 255, 0.06),
-    0 10px 20px -8px rgba(0, 0, 0, 0.6);
+    0 1px 0 rgba(var(--shine-rgb), 0.1) inset,
+    0 0 0 1px rgba(var(--shine-rgb), 0.06),
+    0 10px 20px -8px rgba(var(--shade-rgb), 0.6);
 }
 
 .discard-recording-btn:active {
@@ -219,19 +219,19 @@
 /* Idle = sophisticated violet */
 .record-button.idle {
   background: linear-gradient(180deg, var(--accent) 0%, var(--accent-deep) 100%);
-  color: #fff;
+  color: var(--on-fill);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.12) inset,
+    0 1px 0 rgba(var(--shine-rgb), 0.12) inset,
     0 6px 18px -6px var(--accent-glow),
-    0 0 0 1px rgba(255, 255, 255, 0.06);
+    0 0 0 1px rgba(var(--shine-rgb), 0.06);
 }
 
 .record-button.idle:hover {
   transform: translateY(-1px);
   box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.15) inset,
+    0 1px 0 rgba(var(--shine-rgb), 0.15) inset,
     0 10px 24px -6px var(--accent-glow),
-    0 0 0 1px rgba(255, 255, 255, 0.08);
+    0 0 0 1px rgba(var(--shine-rgb), 0.08);
 }
 
 /* Recording = dark on crimson, the same pair as the Stop rules in 10-visual-foundation.css. */
@@ -351,17 +351,17 @@
 
 #audio-visualizer .track-mute-btn.is-muted {
   color: var(--crimson);
-  background: rgba(223, 107, 107, 0.12);
+  background: rgba(var(--crimson-rgb), 0.12);
 }
 
 #audio-visualizer .track-mute-btn.is-muted:hover:not(:disabled) {
   color: var(--crimson);
-  background: rgba(223, 107, 107, 0.19);
+  background: rgba(var(--crimson-rgb), 0.19);
 }
 
 #audio-visualizer .track-mute-btn.is-muted:active:not(:disabled) {
-  background: rgba(223, 107, 107, 0.24);
-  box-shadow: inset 0 1px 0 rgba(223, 107, 107, 0.35);
+  background: rgba(var(--crimson-rgb), 0.24);
+  box-shadow: inset 0 1px 0 rgba(var(--crimson-rgb), 0.35);
 }
 
 #audio-visualizer .track-mute-btn:disabled {
@@ -400,7 +400,7 @@
 }
 
 #audio-visualizer .visualizer-track.is-muted .waveform-container {
-  background: rgba(12, 12, 16, 0.72);
+  background: rgba(var(--mute-cover-rgb), 0.72);
   opacity: 0.8;
 }
 

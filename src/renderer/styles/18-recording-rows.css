@@ -188,7 +188,7 @@
 
 .recording-row {
   --line-start: 10px;
-  --text-tertiary: #8d9592;
+  --text-tertiary: var(--row-tertiary);
   position: relative;
   display: flex;
   align-items: center;
@@ -210,7 +210,7 @@
   position: absolute;
   inset: -1px 10px auto var(--line-start);
   height: 1px;
-  background: #262b2f;
+  background: var(--row-line);
   pointer-events: none;
 }
 
@@ -304,7 +304,7 @@ button.recording-row-open::after {
 
 .recording-row.selected .recording-row-facts,
 .recording-row.selected .meeting-item-snippet {
-  color: #a3aba8;
+  color: var(--row-selected-ink);
 }
 
 .recording-row-facts > .recording-tag-dot {
@@ -324,7 +324,7 @@ button.recording-row-open::after {
 }
 
 .recording-row .recording-row-state:is(.is-failed, .is-recording) {
-  color: #e98b8b;
+  color: var(--row-failed-ink);
 }
 
 .recording-row-state.is-recording::before {
@@ -536,7 +536,7 @@ button.recording-row-open::after {
   padding: 7px 11px;
   border-radius: 7px;
   background: var(--surface-4);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 8px 22px rgba(var(--shade-rgb), 0.4);
   font-size: 12px;
   line-height: 1.45;
   white-space: pre-line;
@@ -549,7 +549,7 @@ button.recording-row-open::after {
   overflow-y: auto;
   border-radius: 8px;
   background: var(--surface-2);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 12px 28px rgba(var(--shade-rgb), 0.42);
 }
 
 #recording-row-menu > button {
@@ -578,7 +578,7 @@ button.recording-row-open::after {
 }
 
 #recording-row-menu > .is-danger {
-  color: #e98b8b;
+  color: var(--row-failed-ink);
 }
 
 .recording-row-menu-note {

@@ -88,9 +88,9 @@
 .summary-stale-warning {
   margin: 0 0 16px;
   padding: 10px 12px;
-  border: 1px solid rgba(245, 158, 11, 0.28);
+  border: 1px solid rgba(var(--warn-rgb), 0.28);
   border-radius: var(--r-sm);
-  background: rgba(245, 158, 11, 0.08);
+  background: rgba(var(--warn-rgb), 0.08);
   color: var(--amber);
   font-size: 12.5px;
   line-height: 1.45;

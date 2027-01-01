@@ -289,7 +289,7 @@ function tellMuteFailed(source, muted, reason) {
 
 function setPausedWarning(shown) {
   pausedWarningShown = shown;
-  statusIndicator.style.backgroundColor = shown ? '#f59e0b' : '';
+  statusIndicator.style.backgroundColor = shown ? 'var(--warn)' : '';
   if (shown) {
     statusText.textContent = 'Warning: Recording may be paused';
     statusIndicator.classList.remove('no-audio');

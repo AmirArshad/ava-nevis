@@ -17,7 +17,7 @@ test('the dot and the words of the chip are amber and still while no audio is re
 
   assert.equal(getStyle(dot('recording')).background, 'var(--crimson)');
   assert.equal(getStyle({ ...dot('recording'), pseudo: 'after' }).content, '""');
-  assert.equal(getStyle(dot('recording', 'muted')).background, '#f59e0b');
+  assert.equal(getStyle(dot('recording', 'muted')).background, 'var(--warn)');
   assert.equal(getStyle(dot()).background, 'var(--text-quaternary)');
   for (const classes of [[], ['recording'], ['recording', 'muted']]) assert.equal(getStyle(words(...classes)).color, undefined);
   assert.equal(getStyle(chip).color, 'var(--text-secondary)');

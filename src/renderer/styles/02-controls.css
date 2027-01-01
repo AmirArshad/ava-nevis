@@ -350,7 +350,7 @@ select.device-select:disabled {
 
 .btn-primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-fill);
   border-color: transparent;
   box-shadow: 0 4px 14px -4px var(--accent-glow);
   font-weight: 600;
@@ -385,13 +385,13 @@ select.device-select:disabled {
 .btn-danger {
   background: transparent;
   color: var(--crimson);
-  border-color: rgba(223, 107, 107, 0.25);
+  border-color: rgba(var(--crimson-rgb), 0.25);
 }
 
 .btn-danger:hover {
   background: var(--crimson-soft);
-  border-color: rgba(223, 107, 107, 0.4);
-  color: #ff6b6f;
+  border-color: rgba(var(--crimson-rgb), 0.4);
+  color: var(--btn-danger-hover-ink);
 }
 
 /* ---- Icon-only button (with smooth refresh spin) ---- */

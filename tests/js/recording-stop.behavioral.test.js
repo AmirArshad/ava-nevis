@@ -184,7 +184,7 @@ test('the paused warning goes when sound returns or the recording ends, and leav
   back.page.syncSourceMuteControlsUI();
   const normal = back.byId('status-text').textContent;
   back.send.onRecordingWarning(lost);
-  assert.deepEqual([back.byId('status-text').textContent, colour(back)], ['Warning: Recording may be paused', '#f59e0b']);
+  assert.deepEqual([back.byId('status-text').textContent, colour(back)], ['Warning: Recording may be paused', 'var(--warn)']);
   back.send.onAudioLevels({ sessionId: 4, mic: 0, desktop: 0 });
   assert.deepEqual([back.byId('status-text').textContent, colour(back)], [normal, '']);
 

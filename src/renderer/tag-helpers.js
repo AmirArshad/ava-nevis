@@ -12,7 +12,6 @@
       label: 'Meeting',
       shortLabel: 'Meeting',
       tone: 'accent',
-      dotColor: '#b8a8c9',
       formatPreview: 'Summary, Topics, Decisions, Action Items, Risks, Open Questions',
     }),
     Object.freeze({
@@ -20,7 +19,6 @@
       label: 'Appointment',
       shortLabel: 'Appointment',
       tone: 'sky',
-      dotColor: '#a8b0c8',
       formatPreview: 'Overview, Key Findings, Advice & Guidance, Next Steps, Prep, Questions',
     }),
     Object.freeze({
@@ -28,7 +26,6 @@
       label: 'Phone / Support Call',
       shortLabel: 'Call',
       tone: 'steel',
-      dotColor: '#8ba8c4',
       formatPreview: 'Overview, Call Details, Outcomes & Commitments, Next Steps, Unresolved Issues',
     }),
     Object.freeze({
@@ -36,7 +33,6 @@
       label: 'Interview',
       shortLabel: 'Interview',
       tone: 'teal',
-      dotColor: '#7cb8b2',
       formatPreview: 'Overview, Background & Themes, Key Q&A, Notable Quotes, Signals, Follow-ups',
     }),
     Object.freeze({
@@ -44,7 +40,6 @@
       label: 'Lecture / Study',
       shortLabel: 'Lecture',
       tone: 'violet',
-      dotColor: '#c3b5db',
       formatPreview: 'Overview, Core Concepts, Examples & Cases, Key Takeaways, Study Questions',
     }),
     Object.freeze({
@@ -52,7 +47,6 @@
       label: 'Podcast',
       shortLabel: 'Podcast',
       tone: 'plum',
-      dotColor: '#c49eb8',
       formatPreview: 'Overview, Chapters & Segments, Key Insights, Notable Quotes, References',
     }),
     Object.freeze({
@@ -60,7 +54,6 @@
       label: 'Video',
       shortLabel: 'Video',
       tone: 'indigo',
-      dotColor: '#98a6d4',
       formatPreview: 'Overview, Sections, Key Takeaways, Demos / Steps, References',
     }),
     Object.freeze({
@@ -68,7 +61,6 @@
       label: 'Voice Note',
       shortLabel: 'Voice Note',
       tone: 'emerald',
-      dotColor: '#65ad8a',
       formatPreview: 'Summary, Key Thoughts, Ideas, Reminders & To-Dos, Open Questions',
     }),
     Object.freeze({
@@ -76,7 +68,6 @@
       label: 'Brainstorm',
       shortLabel: 'Brainstorm',
       tone: 'sage',
-      dotColor: '#88b498',
       formatPreview: 'Overview, Problem / Goal, Ideas Explored, Standout Concepts, Tradeoffs, Experiments',
     }),
     Object.freeze({
@@ -84,7 +75,6 @@
       label: 'Music',
       shortLabel: 'Music',
       tone: 'amber',
-      dotColor: '#d2a85c',
       formatPreview: 'Session Overview, Musical Ideas, Lyrics & Themes, Mix & Arrangement, Next Takes',
     }),
     Object.freeze({
@@ -92,7 +82,6 @@
       label: 'Other',
       shortLabel: 'Other',
       tone: 'neutral',
-      dotColor: '#838b88',
       formatPreview: 'Summary, Key Points, Outcomes & Takeaways, Next Steps, Open Questions',
     }),
   ]);

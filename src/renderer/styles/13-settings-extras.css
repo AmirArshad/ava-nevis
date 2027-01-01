@@ -179,7 +179,7 @@
   padding: calc(12px + (1lh - 1cap) / 2) 14px;
   text-box: trim-both cap alphabetic;
   border-radius: var(--r-md);
-  border: 1px solid rgba(210, 168, 92, 0.45);
+  border: 1px solid rgba(var(--amber-rgb), 0.45);
   border-left: 3px solid var(--amber);
   background: var(--amber-soft);
   color: var(--text-primary);

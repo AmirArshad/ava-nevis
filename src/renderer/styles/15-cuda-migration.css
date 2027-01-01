@@ -4,7 +4,7 @@
 
 .cuda-migration-card {
   margin-bottom: var(--space-3);
-  border-color: rgba(210, 168, 92, 0.36);
+  border-color: rgba(var(--amber-rgb), 0.36);
   border-left: 3px solid var(--amber);
   background: var(--surface-2);
 }
@@ -14,12 +14,12 @@
 }
 
 .cuda-migration-card.is-complete {
-  border-color: rgba(101, 173, 138, 0.36);
+  border-color: rgba(var(--emerald-rgb), 0.36);
   border-left-color: var(--emerald);
 }
 
 .cuda-migration-card.is-error {
-  border-color: rgba(223, 107, 107, 0.4);
+  border-color: rgba(var(--crimson-rgb), 0.4);
   border-left-color: var(--crimson);
 }
 
@@ -42,7 +42,7 @@
 /* Nothing can be upgraded. */
 .cuda-migration-blockers.is-error {
   background: var(--crimson-soft);
-  border-color: rgba(223, 107, 107, 0.28);
+  border-color: rgba(var(--crimson-rgb), 0.28);
 }
 
 .cuda-migration-blockers[hidden] {
@@ -195,12 +195,12 @@
 
 .cuda-migration-step.is-completed {
   color: var(--text-primary);
-  border-color: rgba(101, 173, 138, 0.3);
+  border-color: rgba(var(--emerald-rgb), 0.3);
 }
 
 .cuda-migration-step.is-failed {
   color: var(--text-primary);
-  border-color: rgba(223, 107, 107, 0.45);
+  border-color: rgba(var(--crimson-rgb), 0.45);
   background: var(--crimson-soft);
 }
 
