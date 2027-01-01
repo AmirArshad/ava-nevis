@@ -123,9 +123,16 @@
   [aria-disabled="true"],
   .chat-composer-dock.is-disabled .chat-composer-input-row,
   .chat-composer-dock.is-disabled .chat-composer-hint,
-  .transcript-export-option.is-disabled {
+  .transcript-export-option.is-disabled,
+  :disabled *,
+  .transcript-export-option.is-disabled * {
     opacity: 1 !important;
     color: var(--text-tertiary) !important;
+  }
+
+  /* Its ground is darker than a card, so the ink is one step darker too. */
+  .transcript-export-option.is-disabled * {
+    color: var(--row-tertiary) !important;
   }
 
   .btn-primary:disabled,
@@ -167,7 +174,14 @@
     background: var(--surface-2);
   }
 
-  .app-footer-sep {
+  .app-footer-sep,
+  .ai-addon-card.is-unsupported,
+  .recording-presence-time {
+    opacity: 1;
+  }
+
+  /* The hint steps back while the search has the focus, but stays readable. */
+  .sidebar-search:focus-within .search-shortcut-hint {
     opacity: 1;
   }
 
