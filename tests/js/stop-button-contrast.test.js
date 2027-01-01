@@ -5,7 +5,8 @@
  * style sheets set the Stop colours, so one of them can drift from the others unseen.
  * This test applies the page's style sheets to the record controls as the browser would (order,
  * weight of the selector, !important, var(), inherited colours) and measures what comes out.
- * Rules inside @media count as if they applied, so none of them can hide a weaker colour.
+ * Rules inside @media count as if they applied, so none of them can hide a weaker colour. The one
+ * exception is the light look's: both looks are measured, each with its own rules only.
  */
 
 const test = require('node:test');
@@ -44,7 +45,8 @@ function parseRules(css, file) {
           const value = line.slice(colon + 1).trim();
           return { name: line.slice(0, colon).trim(), value: value.replace(/\s*!important$/, ''), important: /!important$/.test(value) };
         });
-        rules.push({ file, selectors: splitOutside(prelude, /,/), declarations });
+        const light = open.includes('@media (prefers-color-scheme: light)');
+        rules.push({ file, light, selectors: splitOutside(prelude, /,/), declarations });
       }
       text = '';
     } else if (token === ';' && !open.length) text = '';
@@ -119,6 +121,14 @@ const compareWeights = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 const RULES = listStyleSheets().flatMap((file) => parseRules(readRendererFile(file), file));
 
+const LOOKS = { dark: RULES.filter((rule) => !rule.light), light: RULES };
+let look = 'dark';
+/** One test for each look. */
+const testLooks = (name, run) => Object.keys(LOOKS).forEach((each) => test(`${each}: ${name}`, () => {
+  look = each;
+  run();
+}));
+
 const weightsOf = new WeakMap(); // By element, then rule. An element never changes once its tree is built.
 
 function ruleWeight(rule, el) {
@@ -129,7 +139,7 @@ function ruleWeight(rule, el) {
 }
 
 /** The value that wins on this element for one of these properties, or undefined. */
-function declared(el, names, rules = RULES) {
+function declared(el, names, rules = LOOKS[look]) {
   let winner;
   for (const rule of rules) {
     const weight = ruleWeight(rule, el);
@@ -144,7 +154,7 @@ function declared(el, names, rules = RULES) {
   return winner && resolveVars(winner.value, el, rules);
 }
 
-function resolveVars(value, el, rules = RULES) {
+function resolveVars(value, el, rules = LOOKS[look]) {
   return value.replace(/var\((--[\w-]+)\)/g, (_, name) => {
     for (let at = el; at; at = at.parent) {
       const found = declared(at, [name], rules);
@@ -197,7 +207,7 @@ function assertNotDimmed(el, where) {
 
 const STATES = [[], ['hover'], ['hover', 'active'], ['focus-visible'], ['focus-visible', 'hover'], ['focus-visible', 'active'], ['disabled'], ['disabled', 'hover']];
 
-test('Stop is dark on crimson in every state, on its label, its symbol and the cap beside it', () => {
+testLooks('Stop is dark on crimson in every state, on its label, its symbol and the cap beside it', () => {
   for (const states of STATES) {
     const { icon, label, button, cap } = recordControls('recording', states);
     for (const [part, box] of [[label, button], [icon, button], [cap, cap]]) {
@@ -211,9 +221,10 @@ test('Stop is dark on crimson in every state, on its label, its symbol and the c
   }
 });
 
-test('hover draws an edge of 1 px inside the Stop button and a press 2 px, also with the focus ring', () => {
+testLooks('hover draws an edge of 1 px inside the Stop button and a press 2 px, also with the focus ring', () => {
   const shadow = (states) => declared(recordControls('recording', states).button, ['box-shadow']);
-  const edge = (states) => Number(/inset 0 0 0 (\d+)(?:px)? #101214/.exec(shadow(states))?.[1] || 0);
+  const ground = resolveVars('var(--surface-0)', recordControls('recording').button);
+  const edge = (states) => Number(new RegExp(`inset 0 0 0 (\\d+)(?:px)? ${ground}`).exec(shadow(states))?.[1] || 0);
   assert.deepEqual([[], ['hover'], ['active'], ['hover', 'active']].map(edge), [0, 1, 2, 2]);
   assert.deepEqual([['focus-visible'], ['focus-visible', 'hover'], ['focus-visible', 'active']].map(edge), [0, 1, 2]);
   assert.deepEqual([['disabled', 'hover'], ['disabled', 'active']].map(edge), [0, 0], 'a disabled button does not answer');
@@ -225,23 +236,24 @@ test('hover draws an edge of 1 px inside the Stop button and a press 2 px, also 
   }
 });
 
-test('the label after Stop is readable while the recording is saved or discarded', () => {
+testLooks('the label after Stop is readable while the recording is saved or discarded', () => {
   for (const states of [['disabled'], ['disabled', 'hover']]) {
     const { icon, label, button, cap } = recordControls('processing', states);
     for (const [part, box] of [[label, button], [icon, button], [cap, cap]]) {
       const ratio = contrast(textColor(part), fill(box));
-      assert.equal(textColor(part), resolveVars('var(--text-secondary)', part));
+      // An unusable control is muted ink in the light look; these states are the button's own.
+      assert.equal(textColor(part), resolveVars(look === 'light' && box === button ? 'var(--text-tertiary)' : 'var(--text-secondary)', part));
       assert.ok(ratio >= READABLE, `${part.classes}: ${ratio.toFixed(2)}`);
       assertNotDimmed(part, part.classes);
     }
   }
 });
 
-test('the source choice stays hidden while recording and saving, and Discard keeps its colours', () => {
+testLooks('the source choice stays hidden while recording and saving, and Discard keeps its colours', () => {
   const display = (kind) => declared(recordControls(kind).cap, ['display']);
   assert.deepEqual(['recording', 'processing', 'idle'].map(display), ['none', 'none', 'inline-flex']);
   const { discard } = recordControls('recording');
-  assert.equal(textColor(discard), '#fff');
+  assert.equal(textColor(discard), look === 'dark' ? '#fff' : resolveVars('var(--text-primary)', discard));
   // Only an outline, so its words stand on the card.
   assert.equal(fill(discard), 'transparent');
   assert.ok(contrast(textColor(discard), resolveVars('var(--surface-1)', discard)) >= 4.5);

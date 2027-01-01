@@ -138,9 +138,15 @@
   .btn-primary:disabled,
   .btn-primary[aria-disabled="true"],
   .btn-update-ready:disabled,
-  .record-split-control :is(.record-button, .record-mode-toggle):disabled {
+  .record-split-control:has(.record-button.idle) :is(.record-button, .record-mode-toggle):disabled {
     background: var(--surface-3) !important;
     border-color: var(--hairline-strong) !important;
+  }
+
+  /* Stop keeps its label on crimson in every state, also while the recording is saved. */
+  .record-split-control:has(.record-button.recording) :is(.record-button, .record-mode-toggle):disabled,
+  .record-split-control:has(.record-button.recording) .record-button:disabled * {
+    color: var(--surface-0) !important;
   }
 
   .record-split-control:has(.record-button.idle) .record-mode-toggle:not(:disabled) {
