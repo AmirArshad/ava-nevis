@@ -1,9 +1,10 @@
 """Best-effort process priority lowering for batch AI children.
 
 Transcription and diarization should not starve live audio capture when both
-run at once. Call unconditionally at CLI ``main()`` entry — Node has no portable
+run at once. Call unconditionally when the program starts — Node has no portable
 spawn-time priority on Windows, and capture may start after the child is already
-running.
+running. The programs that the process starts get the lower priority too: nice is
+inherited, and so is below-normal on Windows.
 """
 
 from __future__ import annotations

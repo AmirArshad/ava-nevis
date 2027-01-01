@@ -258,5 +258,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 if __name__ == "__main__":
     from common.app_watch import end_with_app
+    from common.process_priority import lower_process_priority
     end_with_app()
+    lower_process_priority()
     raise SystemExit(main())
