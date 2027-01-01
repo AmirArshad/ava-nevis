@@ -148,6 +148,8 @@ test('multi-shard storage fit sums shard sizes and credits committed shards on r
   fs.mkdirSync(modelDir, { recursive: true });
   const fsModule = {
     ...fs,
+    // Windows keeps a file of a few hundred bytes without a block of its own.
+    lstatSync: (target) => Object.assign(fs.lstatSync(target), { blocks: 8 }),
     statfsSync: () => ({ bavail: 1000, bsize: 1 }),
   };
 

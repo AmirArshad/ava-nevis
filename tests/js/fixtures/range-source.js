@@ -11,11 +11,11 @@ const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex'
  * A handler for serveHttpsLocally that serves `body` as the real sources do: with a strong ETag and ranges. The big
  * hosts ignore an If-Range that no longer fits and answer 206 all the same, so that is the default. `state` can be
  * changed between requests: `stopAt` breaks the connection off after so many bytes of the file, `holdAt` keeps it open
- * there, `answer` replaces the whole answer. `requests` lists what was asked: { url, range }.
+ * there, `isSaved(bytes)` says that so much is on the disk and the connection may break, `answer` replaces the whole answer. `requests` lists what was asked: { url, range }.
  */
 function createRangeSource(body, changes = {}) {
   const state = {
-    body, etag: `"${sha256(body).slice(0, 12)}"`, checksIfRange: false, stopAt: null, holdAt: null, answer: null, requests: [], ...changes,
+    body, etag: `"${sha256(body).slice(0, 12)}"`, checksIfRange: false, stopAt: null, isSaved: null, holdAt: null, answer: null, requests: [], ...changes,
   };
   state.handler = (url, response, request) => {
     const { range } = request.headers;
@@ -42,7 +42,14 @@ function createRangeSource(body, changes = {}) {
       response.end(state.body.subarray(start));
     } else {
       response.write(state.body.subarray(start, end), () => {
-        if (state.stopAt !== null) setTimeout(() => response.destroy(), 20);
+        if (state.stopAt === null) return;
+        // Bytes that arrived and are not written yet are lost with the connection, so a slow computer would save less.
+        const latest = Date.now() + 1500;
+        const cut = () => {
+          if (state.isSaved?.(end) === false && Date.now() < latest) setTimeout(cut, 10);
+          else response.destroy();
+        };
+        setTimeout(cut, 20);
       });
     }
   };

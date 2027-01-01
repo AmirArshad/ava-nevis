@@ -44,6 +44,7 @@ async function setUp(t, source = createRangeSource(GOOD), handler = source.handl
     get: (changes) => parts.downloadKept(context.options(changes)),
     saved: (changes = {}) => parts.getSavedBytes({ userDataDir, files: [{ ...file, ...changes }] }),
     names: () => (fs.existsSync(partsDir) ? fs.readdirSync(partsDir).sort() : []),
+    isSaved: (bytes) => context.names().some((name) => name.endsWith('.part') && fs.statSync(path.join(partsDir, name)).size === bytes),
     partPath: () => path.join(partsDir, context.names().find((name) => name.endsWith('.part'))),
     /** Leaves a part of `size` bytes, as a connection that broke off does. */
     async breakOff(size = FIRST_BYTES, changes = {}) {
@@ -56,6 +57,7 @@ async function setUp(t, source = createRangeSource(GOOD), handler = source.handl
       assert.equal(sha256(fs.readFileSync(target)), PIN);
     },
   };
+  source.isSaved = context.isSaved;
   return context;
 }
 
@@ -234,7 +236,7 @@ test('a part never goes to another source, and the source with the most is asked
 
   await context.breakOff(50_000);
   ours.answer = gone;
-  theirs.stopAt = 200_000;
+  Object.assign(theirs, { stopAt: 200_000, isSaved: context.isSaved });
   await assert.rejects(run(), /interrupted/);
   assert.deepEqual(rangesOf(theirs), [null], 'the original starts at zero');
   assert.equal(context.names().filter((name) => name.endsWith('.part')).length, 2);
