@@ -436,6 +436,9 @@ class AudioVisualizer {
     }
 
     this.readColors();
+    // A new recording does not take over the grey of the last one.
+    this._tracks.mic.color = this.micColor;
+    this._tracks.desktop.color = this.desktopColor;
     this._tracks.mic.gradient = null;
     this._tracks.desktop.gradient = null;
     this._tracks.mic.muted = false;

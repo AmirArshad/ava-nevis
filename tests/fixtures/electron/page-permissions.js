@@ -79,6 +79,7 @@ async function run() {
     BrowserWindow: class extends BrowserWindow { constructor(options) { super({ ...options, show: false }); } },
     dirname: path.join(__dirname, '../../../src'), distributionMode: {}, showMainWindow() {}, getWindowIconPath: () => null,
     isDevToolsEnabled: () => false, openTrustedExternalUrl: async () => {}, ensureUpdaterService: async () => null,
+    getWindowGround: () => '#101214',
   }).createWindow();
   const page = appState.mainWindow.webContents;
   await new Promise((resolve) => { page.once('did-finish-load', resolve); });

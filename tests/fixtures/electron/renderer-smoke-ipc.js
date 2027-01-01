@@ -135,6 +135,7 @@ function createAnswers(scenario) {
     'warm-up-audio-system': () => ({ success: true }),
     'write-settings-now': () => ({ ok: true }),
     'set-work-notices': () => undefined,
+    'get-appearance': () => 'system',
     'get-free-disk-space': () => ({ success: true, availableBytes: 50e9 }),
     'get-audio-devices': () => ({
       inputs: [{ id: 'mic-1', name: 'Test Microphone', channels: 1, sample_rate: 48000 }],

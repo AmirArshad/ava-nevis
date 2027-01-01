@@ -110,6 +110,7 @@ const electron = {
   Tray: class { constructor() { return stub(); } },
   nativeImage: stub({ createFromPath: () => stub({ isEmpty: () => true }) }),
   powerSaveBlocker: stub({ start: () => 1 }),
+  nativeTheme: stub({ themeSource: 'system', shouldUseDarkColors: true }),
   safeStorage: stub({ isEncryptionAvailable: () => false }),
   net: stub({ fetch: (target) => globalThis.fetch(target) }),
 };
