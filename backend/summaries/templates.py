@@ -56,7 +56,7 @@ SUMMARY_TEMPLATES: Dict[str, Dict[str, Any]] = {
                 metadata_keys=("owner", "timestamp"),
             ),
             "action_items": _field(
-                example={"task": "task", "owner": "Speaker or Unknown", "due": "date or null", "timestamp": "MM:SS"},
+                example={"task": "task", "owner": "Speaker or Unknown", "due": "day or time as said, or null", "timestamp": "MM:SS"},
                 prose_keys=("task",),
                 text_keys=("task", "action"),
                 metadata_keys=("owner", "due", "timestamp"),
@@ -109,7 +109,7 @@ SUMMARY_TEMPLATES: Dict[str, Dict[str, Any]] = {
                 metadata_keys=("timestamp",),
             ),
             "next_steps": _field(
-                example={"step": "next step", "due": "date or null", "timestamp": "MM:SS"},
+                example={"step": "next step", "due": "day or time as said, or null", "timestamp": "MM:SS"},
                 prose_keys=("step",),
                 text_keys=("step",),
                 metadata_keys=("due", "timestamp"),
@@ -155,7 +155,7 @@ SUMMARY_TEMPLATES: Dict[str, Dict[str, Any]] = {
                 metadata_keys=("party", "timestamp"),
             ),
             "next_steps": _field(
-                example={"step": "follow-up step", "owner": "Speaker or Unknown", "due": "date or null", "timestamp": "MM:SS"},
+                example={"step": "follow-up step", "owner": "Speaker or Unknown", "due": "day or time as said, or null", "timestamp": "MM:SS"},
                 prose_keys=("step",),
                 text_keys=("step",),
                 metadata_keys=("owner", "due", "timestamp"),
@@ -372,7 +372,7 @@ SUMMARY_TEMPLATES: Dict[str, Dict[str, Any]] = {
                 metadata_keys=("timestamp",),
             ),
             "reminders_and_todos": _field(
-                example={"task": "explicit reminder or to-do", "due": "date or null", "timestamp": "MM:SS"},
+                example={"task": "explicit reminder or to-do", "due": "day or time as said, or null", "timestamp": "MM:SS"},
                 prose_keys=("task",),
                 text_keys=("task",),
                 metadata_keys=("due", "timestamp"),
@@ -505,7 +505,7 @@ SUMMARY_TEMPLATES: Dict[str, Dict[str, Any]] = {
                 metadata_keys=("timestamp",),
             ),
             "next_steps": _field(
-                example={"step": "next step", "owner": "Speaker or Unknown", "due": "date or null", "timestamp": "MM:SS"},
+                example={"step": "next step", "owner": "Speaker or Unknown", "due": "day or time as said, or null", "timestamp": "MM:SS"},
                 prose_keys=("step",),
                 text_keys=("step",),
                 metadata_keys=("owner", "due", "timestamp"),

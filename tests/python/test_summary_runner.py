@@ -654,7 +654,7 @@ def test_generate_summary_multi_chunk_uses_loopback_llama_server_with_stable_pre
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path == "/props":
-                body = json.dumps({"default_generation_settings": {"n_ctx": 2500}}).encode("utf-8")
+                body = json.dumps({"default_generation_settings": {"n_ctx": 2800}}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(body)))

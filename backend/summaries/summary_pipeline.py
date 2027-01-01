@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import re
 
-from .summary_language import language_instruction, language_reminder, summary_prose
+from .summary_language import language_instruction, language_reminder, number_rule, summary_prose
 from .language_labels import PROFILE_LABELS, get_localized_labels
 from .summary_grounding import denies_transcript, mentions_missing_transcript
 from .templates import (
@@ -620,6 +620,7 @@ def build_chunk_summary_messages(
         template["persona"],
         no_thinking_instruction(),
         language_instruction(language, transcript_language) if language else "Write summary prose in the transcript language.",
+        *([number_rule(language, transcript_language)] if language else []),
         build_profile_instruction(profile, template["template_id"]),
         summary_json_schema_instruction(template["template_id"]),
         template["chunk_instructions"],
@@ -628,7 +629,9 @@ def build_chunk_summary_messages(
     user_text = "\n\n".join([
         f"Chunk {chunk.get('index', 1)} transcript:",
         sanitize_prompt_control_tokens(chunk.get("text", "")),
-        *([language_reminder(language, transcript_language)] if language else []),
+        *([
+            language_reminder(language, transcript_language, copy_numbers=transcript_language == language)
+        ] if language else []),
     ])
     return [
         {"role": "system", "content": system_text},
@@ -668,6 +671,8 @@ def build_final_merge_messages(
         template["merge_persona"],
         no_thinking_instruction(),
         language_instruction(language) if language else "Write summary prose in the transcript language.",
+        # The parts are written in the language of the summary, whatever the recording is in.
+        *([number_rule(language, language)] if language else []),
         build_profile_instruction(profile, template["template_id"]),
         template["merge_instructions"],
         summary_json_schema_instruction(template["template_id"]),
@@ -675,7 +680,7 @@ def build_final_merge_messages(
     user_text = "\n\n".join([
         "Validated chunk summaries JSON:",
         sanitize_prompt_control_tokens(json.dumps(normalized_summaries, ensure_ascii=False, indent=2)),
-        *([language_reminder(language)] if language else []),
+        *([language_reminder(language, copy_numbers=True)] if language else []),
     ])
     return [
         {"role": "system", "content": system_text},

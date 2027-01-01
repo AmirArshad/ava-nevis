@@ -121,6 +121,39 @@ def test_names_times_and_numbers_are_to_stay_as_they_were_said():
         assert rule in system['content']
 
 
+COPIED = "A value spoken in words stays in words"
+BY_VALUE = 'numbers and clock times in digits'
+
+
+def test_spoken_numbers_are_copied_when_the_summary_is_in_the_language_of_the_recording():
+    system, user = runner.build_chunk_summary_messages({'text': ITALIAN}, language='it', transcript_language='it')
+    assert COPIED in system['content'] and BY_VALUE not in system['content']
+    assert user['content'].split('\n')[-1].startswith('End of the source. Write the summary in Italian (it). Copy numbers and clock times')
+
+
+@pytest.mark.parametrize('heard', ['it', None])
+def test_spoken_numbers_keep_their_value_and_not_their_words_in_another_language(heard):
+    """In real runs the words of the recording stood in the summary, or a clock time was translated word by word."""
+    system, user = runner.build_chunk_summary_messages({'text': ITALIAN}, language='en', transcript_language=heard)
+    assert BY_VALUE in system['content'] and COPIED not in system['content']
+    assert 'Copy numbers and clock times' not in user['content']
+
+
+def test_a_merge_copies_the_values_of_the_parts_which_are_in_its_language():
+    system, user = runner.build_final_merge_messages([SHORT_SUMMARY, SHORT_SUMMARY], language='en')
+    assert COPIED in system['content'] and BY_VALUE not in system['content']
+    assert 'Copy numbers and clock times' in user['content'].split('\n')[-1]
+
+
+@pytest.mark.parametrize('heard', ['en', 'it'])
+def test_no_prompt_lets_the_model_add_a_year_or_keep_a_withdrawn_value(heard):
+    system, _user = runner.build_chunk_summary_messages({'text': ITALIAN}, language='en', transcript_language=heard)
+    assert 'add no year, month or time of day that nobody said' in system['content']
+    assert 'corrects or withdraws a value, write only the one that holds in the end' in system['content']
+    # A bare "date" in the example made the model fill in a full one.
+    assert '"due":"day or time as said, or null"' in system['content'] and 'date or null' not in system['content']
+
+
 PERSIAN_TO_ENGLISH = (
     'End of the source. Write the summary in English (en). Translate each weekday with this table, never from memory. '
     'The weekdays in Persian = English: دوشنبه = Monday, سه\u200cشنبه = Tuesday, چهارشنبه = Wednesday, '
@@ -158,14 +191,15 @@ def test_every_prompt_with_the_transcript_ends_with_the_weekdays_once_and_the_me
             assert prompt.split('\n')[-1] == PERSIAN_TO_ENGLISH, name
             assert prompt.count('The weekdays in') == 1, name
         else:
-            assert prompt.split('\n')[-1] == 'End of the source. Write the summary in English (en).', name
+            assert prompt.split('\n')[-1].startswith('End of the source. Write the summary in English (en).'), name
             assert 'The weekdays in' not in prompt, name
 
 
 def test_without_two_known_languages_there_are_no_weekdays():
     for language, transcript_language in (('fa', 'fa'), ('en', 'en'), ('en', None), ('en', 'xx')):
         _system, user = runner.build_chunk_summary_messages({'text': ITALIAN}, language=language, transcript_language=transcript_language)
-        assert user['content'].endswith(f'Write the summary in {LANGUAGE_NAMES[language]} ({language}).')
+        assert f'Write the summary in {LANGUAGE_NAMES[language]} ({language}).' in user['content'].split('\n')[-1]
+        assert 'weekday' not in user['content']
 
 
 SECOND = {'summary': 'The second text says in clear English that the speaker makes a short test recording.'}

@@ -134,6 +134,35 @@ def language_instruction(language, transcript_language=None):
     )
 
 
+def number_rule(language, source_language=None) -> str:
+    """How a prompt treats numbers. `source_language` is what its source is in, if that is known.
+
+    Within one language the model copies the words, because most wrong values came from turning
+    spoken words into digits. Into another language it has to give the value: told to copy, it
+    left words of the recording in the summary, or translated a clock time word by word.
+    """
+    if source_language == language:
+        how = (
+            "Copy every number, amount, date and clock time from the words that were said. "
+            "A value spoken in words stays in words and a value in digits stays in digits; "
+            "do not convert, round, calculate or guess. Write a clock time spoken with half, quarter, past, to "
+            "or before in the speaker's own words, without converting it. "
+        )
+    else:
+        name = LANGUAGE_NAMES[language]
+        how = (
+            f"Write every number, amount, date and clock time with exactly the value that was said, as is usual in {name}, "
+            "numbers and clock times in digits; do not round or guess. Work out what a spoken clock time means in the "
+            "language of the speaker, where a half can belong to the hour before or after. "
+        )
+    return (
+        f"{how}Keep each value with the thing it was said about. "
+        "When a speaker corrects or withdraws a value, write only the one that holds in the end. "
+        "A due date has only the parts that were said, such as a weekday alone: "
+        "add no year, month or time of day that nobody said."
+    )
+
+
 def weekday_rule(language, transcript_language) -> str:
     """The end of the last line when both languages are known and differ: their weekdays side by side.
 
@@ -150,13 +179,20 @@ def weekday_rule(language, transcript_language) -> str:
     )
 
 
-def language_reminder(language, transcript_language=None):
+COPY_NUMBERS = (
+    " Copy numbers and clock times as they stand in the source, words as words, and add no year that nobody said."
+)
+
+
+def language_reminder(language, transcript_language=None, *, copy_numbers=False):
     """The last line of a prompt. After a long transcript a model tends to go on in its language.
 
-    `transcript_language` is only for a prompt that contains the transcript.
+    `transcript_language` is only for a prompt that contains the transcript, `copy_numbers` for a
+    source in the language of the summary (see `number_rule`).
     """
     return (
         f"End of the source. Write the summary in {LANGUAGE_NAMES[language]} ({language})."
+        f"{COPY_NUMBERS if copy_numbers else ''}"
         f"{weekday_rule(language, transcript_language)}"
     )
 
