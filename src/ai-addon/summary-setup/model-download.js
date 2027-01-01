@@ -70,8 +70,8 @@ async function reuseExistingShard({
 }
 
 // The app's own downloader goes on where an earlier one stopped. The Python helper cannot, and is only asked when the
-// source cannot be reached or is blocked without it, because it uses the proxy that is set in the system. A saved part shows that the
-// source was reached before: then the network is down, and the helper would only start the file from the beginning.
+// source cannot be reached or is blocked without it, because it uses the proxy that is set in the system. With a saved part
+// it is not asked: the source was reached before, and the helper would start gigabytes from the beginning.
 function createShardDownload({ request, shardArtifact, tempPath, onStartedAgain }) {
   const {
     userDataDir, fsModule, downloader, huggingFaceDownloader, pythonExe, backendPath, cancelSignal,

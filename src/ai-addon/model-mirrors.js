@@ -76,10 +76,16 @@ async function downloadFromSources(downloader, { urls: listed, unreachableSource
   const { leavePartBehind, orderBySavedBytes } = require('./download-parts');
   const ordered = orderBySavedBytes(listed, options);
   const urls = [...ordered.filter((url) => !isNoted(url)), ...ordered.filter(isNoted)];
-  if (urls[0] !== ordered[0]) leavePartBehind(ordered[0], urls[0], options);
+  // Set while a source is asked that has less of the file here than another one. The page hears it with its first bytes.
+  let isStartingAgain = urls[0] !== ordered[0] && leavePartBehind(ordered[0], urls[0], options);
+  const onProgress = (progress) => {
+    if (isStartingAgain) options.onStartedAgain?.('unusable');
+    isStartingAgain = false;
+    options.onProgress?.(progress);
+  };
   for (let index = 0; ; index += 1) {
     try {
-      return await downloader({ ...options, url: urls[index] });
+      return await downloader({ ...options, ...(isStartingAgain ? { onProgress } : {}), url: urls[index] });
     } catch (error) {
       if (options.cancelSignal && options.cancelSignal.aborted) {
         throw cancelAfterFailure(error, options);
@@ -90,7 +96,12 @@ async function downloadFromSources(downloader, { urls: listed, unreachableSource
       if (unreachableSources && error.failureCode === SOURCE_UNREACHABLE) {
         unreachableSources.add(sourceOf(urls[index]));
       }
-      leavePartBehind(urls[index], urls[index + 1], options);
+      try {
+        isStartingAgain = leavePartBehind(urls[index], urls[index + 1], options);
+      } catch (spaceError) {
+        // Without a connection the part is enough for later, and freeing space would not help now.
+        throw error.failureCode === SOURCE_UNREACHABLE ? error : spaceError;
+      }
     }
   }
 }

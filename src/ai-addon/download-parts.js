@@ -49,6 +49,8 @@ function findPartsFolder(userDataDir, fsModule, { create = false } = {}) {
     if (!found.exists) return null;
     // What cannot be written cannot be continued or removed either.
     fsModule.accessSync?.(found.resolvedTarget, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK);
+    // Windows says yes to every folder, so a download tries it.
+    if (create && fsModule.mkdtempSync && fsModule.rmdirSync) fsModule.rmdirSync(fsModule.mkdtempSync(path.join(found.resolvedTarget, 'try-')));
     return found.resolvedTarget;
   } catch (_error) {
     return null;
@@ -109,18 +111,18 @@ function orderBySavedBytes(urls, { userDataDir, expectedSha256: sha256, expected
 
 /**
  * The next source is asked although the one before has more of the file here: that part stays for later and does not
- * help now. Says so to the page, and throws when the disk has no room for what the next source must send.
+ * help now. Answers whether that is so, and throws when the disk has no room for what the next source must send.
  */
 function leavePartBehind(left, next, options) {
-  const { userDataDir, expectedSha256: sha256, onStartedAgain, destinationPath, fsModule = fs } = options;
+  const { userDataDir, expectedSha256: sha256, destinationPath, fsModule = fs } = options;
   const sizeBytes = Number(options.expectedSizeBytes) || 0;
   const saved = (url) => getSavedBytesFrom({ userDataDir, url, sha256, sizeBytes, fsModule });
   const have = saved(next);
-  if (saved(left) <= have) return;
-  onStartedAgain?.('unusable');
+  if (saved(left) <= have) return false;
   const requiredBytes = Math.max(0, sizeBytes - have);
   const { ok, availableBytes } = checkFreeDiskSpace({ targetPath: path.dirname(destinationPath), requiredBytes, fsModule });
   if (!ok) throw createSpaceError(requiredBytes, availableBytes);
+  return true;
 }
 
 /** In the words that the page knows. */

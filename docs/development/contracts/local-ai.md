@@ -882,8 +882,9 @@ the allowlist are marked `SOURCE_BLOCKED`, which only the summary models read (s
 behind a redirect keeps its mark, so an unreachable storage host counts for the source that sent the
 request there. A partial file of one source is never continued with the other: each address has a part
 of its own. The source that holds the most of a file is asked first. When it does not serve and the next
-one has less, `leavePartBehind` tells the page that the download started again and checks the free space
-for what the next source must send (`INSUFFICIENT_DISK_SPACE`); the larger part stays for later. When neither source can be reached the person gets one
+one has less, the free space is checked for what that one must send (`INSUFFICIENT_DISK_SPACE`, but a
+source that could not be reached keeps its own message), and the page hears with the first bytes that the
+download started again (`leavePartBehind`); the larger part stays for later. When neither source can be reached the person gets one
 message, that of the last source asked, without a host name or raw error text.
 
 Within one set-up attempt, a source that could not be reached is asked last for the remaining files

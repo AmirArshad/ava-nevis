@@ -1412,6 +1412,11 @@ function hasOtherActiveSummaryRuntimeReference({
     if (dirBytes > 0) {
       return true;
     }
+    // A paused download of its own file: after Resume this model needs the runtime as well.
+    const ownFiles = getSummaryArtifactFilePaths(userDataDir, otherArtifact).map((file) => ({ ...file, urls: [file.downloadUrl] }));
+    if (getSavedBytes({ userDataDir, files: ownFiles, fsModule }) > 0) {
+      return true;
+    }
   }
   return false;
 }

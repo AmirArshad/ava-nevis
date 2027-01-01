@@ -5,6 +5,7 @@
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
+const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const https = require('node:https');
 const path = require('node:path');
@@ -273,6 +274,35 @@ test('when the source with the part does not answer, the page hears that it star
   context.assertGood();
 });
 
+test('without a connection the message is about the connection and not about the disk', LIMIT, async (t) => {
+  const context = await setUp(t);
+  await context.breakOff();
+  const tooFull = Object.create(fs);
+  tooFull.statfsSync = () => ({ bsize: 1, bavail: GOOD.length - 1 });
+  t.mock.method(https, 'get', () => {
+    const request = new EventEmitter();
+    request.setTimeout = () => request;
+    request.destroy = () => request;
+    setImmediate(() => request.emit('error', Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' })));
+    return request;
+  });
+  const run = downloadFromSources(parts.downloadKept, { ...context.options({ fsModule: tooFull }), url: undefined, urls: [OURS, THEIRS], unreachableSources: new Set() });
+  await assert.rejects(run, { failureCode: 'SOURCE_UNREACHABLE' });
+  assert.deepEqual([context.saved(), context.again], [FIRST_BYTES, []]);
+});
+
+test('nothing says "started again" when the source with the part serves after all', LIMIT, async (t) => {
+  const ours = createRangeSource(GOOD);
+  const theirs = createRangeSource(GOOD, { answer: (response) => { response.writeHead(503); response.end(); } });
+  const context = await setUp(t, ours, (url, ...rest) => (url.href === OURS ? ours : theirs).handler(url, ...rest));
+  await context.breakOff();
+  await downloadFromSources(parts.downloadKept, {
+    ...context.options(), url: undefined, urls: [OURS, THEIRS], unreachableSources: new Set(['https://huggingface.co/avanevis']),
+  });
+  assert.deepEqual([theirs.requests.length, rangesOf(ours), context.again], [1, [`bytes=${FIRST_BYTES}-`], []]);
+  context.assertGood();
+});
+
 test('the old answer ends when a download starts again', LIMIT, async (t) => {
   const context = await setUp(t);
   await context.breakOff();
@@ -301,9 +331,13 @@ test('a folder without rights keeps nothing and stops no download', { ...LIMIT, 
   fs.mkdirSync(context.partsDir, { recursive: true });
   fs.chmodSync(context.partsDir, 0o555);
   t.after(() => fs.chmodSync(context.partsDir, 0o755));
-  await context.get();
-  context.assertGood();
-  assert.deepEqual(context.names(), []);
+  const silent = Object.create(fs);
+  silent.accessSync = () => {};
+  for (const fsModule of [fs, silent]) {
+    await context.get({ fsModule });
+    context.assertGood();
+    assert.deepEqual(context.names(), [], 'also where the system does not tell the rights, as on Windows');
+  }
 });
 
 test('the note beside a part is not written again, and never into a second name of it', { ...LIMIT, skip: process.platform === 'win32' }, async (t) => {

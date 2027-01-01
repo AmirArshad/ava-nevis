@@ -8,6 +8,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { getSummaryArtifactForPlatform, getSummaryRuntimeArtifactForPlatform } = require('../../src/ai-addon-state');
+const { getSummaryArtifactFilePaths } = require('../../src/ai-addon/manifest-store');
 const { downloadKept } = require('../../src/ai-addon/download-parts');
 const { removeSummaryModel } = require('../../src/ai-addon/summary-setup');
 const { listParts, serveFiles } = require('./fixtures/range-source');
@@ -857,6 +859,23 @@ test('what only the helper can get past asks the helper, and what it leaves goes
       assert.deepEqual([asked.length, run.last.message], [1, 'the helper lost its connection']);
       assert.equal(Object.keys(run.files).some((file) => file.includes('hf-download')), false);
     });
+  }
+});
+
+test('removing a paused model leaves the runtime that another paused model needs', async (t) => {
+  for (const isOtherPaused of [true, false]) {
+    const f = createSummaryFixture(t);
+    f.installRuntime();
+    const other = f.catalog.summary.models.map((model) => getSummaryArtifactForPlatform(model.id, f.platform, f.arch, f.catalog))
+      .find((artifact) => artifact && artifact.sha256 !== f.artifact.sha256 && getSummaryRuntimeArtifactForPlatform(f.platform, f.arch, f.catalog, artifact.modelId)?.id === f.runtime.id);
+    const [file] = getSummaryArtifactFilePaths(f.userDataDir, other);
+    const part = path.join(f.userDataDir, 'ai-addons', 'download-parts', `${file.sha256}-${sha256(file.downloadUrl).slice(0, 16)}.part`);
+    if (isOtherPaused) {
+      f.put(part, 'half');
+      f.put(`${part}.meta.json`, JSON.stringify({ url: file.downloadUrl, etag: '"one"' }));
+    }
+    await removeSummaryModel({ userDataDir: f.userDataDir, platform: f.platform, arch: f.arch, modelId: f.modelId, catalog: f.catalog });
+    assert.deepEqual([fs.existsSync(f.runtimeDir), fs.existsSync(part)], [isOtherPaused, isOtherPaused]);
   }
 });
 
