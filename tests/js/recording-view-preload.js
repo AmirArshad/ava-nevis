@@ -40,7 +40,7 @@ const library = new Map([
   }),
   createMeeting(2),
   createMeeting(3, { transcriptionStatus: 'failed', transcript: '', transcriptionError: 'boom', ai: undefined }),
-  ...Array.from({ length: 12 }, (_, index) => createMeeting(index + 4)),
+  ...Array.from({ length: 22 }, (_, index) => createMeeting(index + 4)),
 ].map((meeting) => [meeting.id, meeting]));
 
 const testPage = { calls: [], library, listeners: {}, summary: null, input: (...command) => ipcRenderer.invoke('test-input', ...command) };

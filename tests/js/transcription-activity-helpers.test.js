@@ -172,17 +172,20 @@ test('the length is the saved one, then the job’s, and unknown is left out', (
 });
 
 test('the limit keeps work and recordings that need the user, and gives the rest to the newest', () => {
-  const done = Array.from({ length: 15 }, (_, i) => saved(`d${i}`));
+  const done = Array.from({ length: 25 }, (_, i) => saved(`d${i}`));
   const failed = (count) => Array.from({ length: count }, (_, i) => saved(`f${i}`, { transcriptionStatus: 'failed' }));
-  assert.equal(RECENT_ROW_LIMIT, 10);
-  assert.deepEqual(ids({ meetings: done }), done.slice(0, 10).map((m) => m.id));
+  assert.equal(RECENT_ROW_LIMIT, 20);
+  assert.deepEqual(ids({ meetings: done }), done.slice(0, 20).map((m) => m.id));
   // Three old failed ones stay, and the rows stay sorted by time.
   assert.deepEqual(ids({ meetings: [...done, ...failed(3)] }),
-    [...done.slice(0, 7), ...failed(3)].map((m) => m.id));
-  assert.deepEqual(ids({ meetings: [...done, ...failed(12)] }), failed(12).map((m) => m.id));
-  const jobs = [{ meetingId: 'd14', status: 'active' }];
+    [...done.slice(0, 17), ...failed(3)].map((m) => m.id));
+  assert.deepEqual(ids({ meetings: [...done, ...failed(22)] }), failed(22).map((m) => m.id));
+  const jobs = [{ meetingId: 'd24', status: 'active' }];
   assert.deepEqual(ids({ live: { status: 'recording', startedAt: 1 }, queueState: { jobs }, meetings: done }),
-    ['', 'd14', ...done.slice(0, 8).map((m) => m.id)]);
+    ['', 'd24', ...done.slice(0, 18).map((m) => m.id)]);
+  // Running and waiting jobs stand first, also when there are more of them than the limit.
+  const many = done.map(({ id }, index) => ({ meetingId: id, status: index === 24 ? 'active' : 'queued' }));
+  assert.deepEqual(ids({ queueState: { jobs: many }, meetings: done }), ['d24', ...done.slice(0, 24).map((m) => m.id)]);
 });
 
 test('no recording stands twice, and a finished job shows the current title', () => {
@@ -388,6 +391,6 @@ test('a large library makes rows only for what the list can show, and an old rec
   Object.assign(meetings[2992], { transcriptionStatus: 'pending', transcriptionRequest: { engine: 'parakeet', language: 'en' } });
   titles = 0;
   const jobs = [{ meetingId: 'm1', status: 'ready' }, { meetingId: 'm2995', status: 'active' }];
-  assert.deepEqual(ids({ queueState: { jobs }, meetings }), ['m2995', 'm2992', 'm0', 'm1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm2990']);
+  assert.deepEqual(ids({ queueState: { jobs }, meetings }), ['m2995', 'm2992', ...Array.from({ length: 17 }, (_, index) => `m${index}`), 'm2990']);
   assert.ok(titles < 60, `${titles} titles were read`);
 });

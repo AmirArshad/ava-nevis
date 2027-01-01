@@ -1,6 +1,6 @@
 (function attachTranscriptionActivityHelpers(root) {
   /** Rows of "Recent recordings" on Home. Work and recordings that need the user are never cut off by it. */
-  const RECENT_ROW_LIMIT = 10;
+  const RECENT_ROW_LIMIT = 20;
   const SOFT_QUEUE_DEPTH_WARNING = 3;
   const DEFAULT_MEETING_TITLE_RE = /^(?:Meeting|Recording) \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 

@@ -1153,7 +1153,7 @@ async function focusDuringACapture() {
   await pause(60);
   seenFocus.push(where());
   await goTo('history');
-  await openRecording('r15');
+  await openRecording('r25');
   await goTo('record');
   document.activeElement.blur();
   document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
