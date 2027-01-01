@@ -1,0 +1,177 @@
+/* The light look. It follows prefers-color-scheme, which main sets from the choice under Appearance
+   (main/appearance.js), so the first picture is already right. It gives the tokens of
+   01-foundation.css other values; the rules after them are for what another value cannot say. */
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+
+    --surface-0: #eceff4;
+    --surface-1: #f7f9fc;
+    --surface-2: #e7ebf1;
+    --surface-3: #dee3ea;
+    --surface-4: #d6dce5;
+    --surface-0-rgb: 236, 239, 244;
+    --surface-1-rgb: 247, 249, 252;
+    --surface-2-rgb: 231, 235, 241;
+
+    --hairline: #cbd1da;
+    --hairline-soft: #d8dde4;
+    --hairline-strong: #abb4c2;
+
+    --text-primary: #101112;
+    --text-secondary: #34393e;
+    --text-tertiary: #545a5d;
+    --text-quaternary: #727b86;
+
+    --accent: #4b3962;
+    --accent-strong: #38254e;
+    --accent-deep: #68587e;
+    --accent-rgb: 75, 57, 98;
+    --sky: #35415e;
+    --sky-rgb: 53, 65, 94;
+
+    --emerald: #175338;
+    --emerald-rgb: 23, 83, 56;
+    --emerald-soft: rgba(var(--emerald-rgb), 0.08);
+    --emerald-glow: rgba(var(--emerald-rgb), 0.24);
+    --crimson: #992629;
+    --crimson-rgb: 153, 38, 41;
+    --crimson-soft: rgba(var(--crimson-rgb), 0.08);
+    --crimson-glow: rgba(var(--crimson-rgb), 0.28);
+    --amber: #5c3b07;
+    --amber-rgb: 92, 59, 7;
+    --amber-soft: var(--surface-1);
+
+    /* The fifth is green here: on a light ground the dark look's soft violet would be a second purple. */
+    --speaker-1: #4c2173;
+    --speaker-2: #283e7d;
+    --speaker-3: #6a244c;
+    --speaker-4: #1b4657;
+    --speaker-5: #24521a;
+    --speaker-6: #452a16;
+
+    --lift-rgb: 16, 17, 18;
+    --scrim-rgb: 35, 43, 56;
+    --veil-rgb: 35, 43, 56;
+    --veil-under-rgb: 35, 43, 56;
+    --mute-cover-rgb: 247, 249, 252;
+    --rail-rgb: 236, 239, 244;
+    --topbar-rgb: 236, 239, 244;
+
+    --warn: #7a4a00;
+    --warn-rgb: 122, 74, 0;
+    --gold-rgb: 92, 59, 7;
+    --alarm-rgb: 153, 38, 41;
+    --notice-line-rgb: 128, 92, 20;
+    --notice-busy-rgb: 128, 92, 20;
+    --notice-spin-rgb: 92, 59, 7;
+    --stone-rgb: 84, 90, 93;
+    --stone-fill-rgb: 114, 123, 134;
+    --danger-line-rgb: 153, 38, 41;
+    --retry-line-rgb: 153, 38, 41;
+    --success-fill-rgb: 225, 242, 233;
+
+    --thumb: #4b3962;
+    --discard-top: #e7ebf1;
+    --discard-bottom: #dee3ea;
+    --btn-danger-hover-ink: #81232a;
+    --danger-ink: #992629;
+    --danger-hover-ink: #81232a;
+    --presence-recording-ink: #81232a;
+    --presence-warn-ink: #5c3b07;
+    --presence-cancel-ink: #34393e;
+    --emerald-hover-ink: #0f3f2a;
+    --emerald-hover-fill: #0f3f2a;
+    --notice-amber-ink: #5c3b07;
+    --notice-crimson-ink: #81232a;
+    --callout-amber-ink: #5c3b07;
+    --callout-crimson-ink: #81232a;
+    --model-loaded-ink: #103522;
+    --unload-hover-ink: #81232a;
+    --success-ink: #103522;
+    --success-line: #759e89;
+    --card-unsupported: #e7ebf1;
+
+    --row-tertiary: #50565c;
+    --row-selected-ink: #43494f;
+    --row-failed-ink: #81232a;
+    --row-line: #d8dde4;
+
+    --tag-meeting-rgb: 96, 70, 118;
+    --tag-appointment-rgb: 81, 98, 132;
+    --tag-call-rgb: 53, 103, 140;
+    --tag-interview-rgb: 35, 102, 95;
+    --tag-lecture-rgb: 113, 87, 145;
+    --tag-podcast-rgb: 130, 70, 100;
+    --tag-video-rgb: 67, 94, 153;
+    --tag-voice-note-rgb: 33, 102, 70;
+    --tag-brainstorm-rgb: 65, 108, 72;
+    --tag-music-rgb: 128, 89, 24;
+    --tag-other: #545a5d;
+  }
+
+  /* The star of the mark is drawn for a dark ground. Turned over, its hue put back. */
+  .rail-logo-mark,
+  .home-empty > img {
+    filter: invert(1) hue-rotate(180deg) brightness(1.19) saturate(1.25);
+    mix-blend-mode: darken;
+  }
+
+  /* A control that cannot be used is drawn in solid muted ink: half-faded ink is unreadable on white. */
+  :disabled,
+  [aria-disabled="true"],
+  .chat-composer-dock.is-disabled .chat-composer-input-row,
+  .chat-composer-dock.is-disabled .chat-composer-hint,
+  .transcript-export-option.is-disabled {
+    opacity: 1 !important;
+    color: var(--text-tertiary) !important;
+  }
+
+  .btn-primary:disabled,
+  .btn-primary[aria-disabled="true"],
+  .btn-update-ready:disabled,
+  .record-split-control :is(.record-button, .record-mode-toggle):disabled {
+    background: var(--surface-3) !important;
+    border-color: var(--hairline-strong) !important;
+  }
+
+  .record-split-control:has(.record-button.idle) .record-mode-toggle:not(:disabled) {
+    border-left-color: rgba(var(--shine-rgb), 0.35);
+  }
+
+  .record-button.discard-recording-btn {
+    color: var(--text-primary);
+  }
+
+  .data-export-warning-box {
+    border-color: var(--hairline);
+    border-left-color: var(--amber);
+    background: var(--surface-1);
+  }
+
+  .modal-overlay {
+    background: rgba(var(--veil-rgb), 0.43);
+  }
+
+  .question-dialog.over-modal {
+    background: rgba(var(--veil-rgb), 0.3);
+  }
+
+  .app-toast-card.is-success {
+    border-color: var(--success-line);
+    background: rgba(var(--success-fill-rgb), 1);
+  }
+
+  .error-details-text {
+    background: var(--surface-2);
+  }
+
+  .app-footer-sep {
+    opacity: 1;
+  }
+
+  .recording-row-day::after {
+    color: var(--text-tertiary);
+  }
+}
