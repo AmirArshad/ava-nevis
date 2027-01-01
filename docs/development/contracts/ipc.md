@@ -97,6 +97,7 @@ Each service file wires its service and returns the public functions. The larger
 | `src/main.js` (platform/distribution) | `get-platform`, `get-arch`, `get-distribution-mode`, `get-system-info`, `open-system-settings`, plus `app-quit-progress` (event, sent by `quit-drain.js`, `updater-wiring.js` and `recorder/quit-during-recording.js`) |
 | `ai-compute-queue.js` | none (no IPC) — owns the compute queue itself |
 | `summary-process-slot.js` | none (no IPC) — enforces one loaded Summaries & Chat model process across Chat, summaries, and setup smoke |
+| `work-notices.js` | `set-work-notices` (boolean), plus `work-notice-opened` (event, `{ kind, id }`) |
 | `recording-presence-service.js` | none — tray/Dock/taskbar presentation only |
 
 Phase 0 source-scan tests treat `src/main.js` + `src/main/**/*.js` as one combined surface, so channel names and payloads stay pinned across the split.
@@ -104,6 +105,12 @@ Phase 0 source-scan tests treat `src/main.js` + `src/main/**/*.js` as one combin
 ### What the page may ask of the system
 
 `limitPagePermissions` in `src/main/app-window.js` refuses every permission request and check of the page except two: the microphone without a camera, for the level display before a recording, and writing to the clipboard, for Copy. A new feature of the page that needs another one has to add it there and to `tests/js/page-permissions.test.js`, which runs the real window. That test asks only the rules for the clipboard: no test may read or write the real one.
+
+### Messages when work is done (`v0.5.7`)
+
+`work-notices.js` shows a message of the system when a transcript, a summary or a download finishes or fails while no window of the app is in front; never for a cancel, a pause or a quit. Work of one kind that runs together gives one message. It never holds the name or the text of a recording, and has no sound while a recording runs. The page keeps the switch as `workNotices` in its settings, on by default, and tells main at each start. After a click main sends `work-notice-opened`: `kind` is `transcript`, `summary` or `download`, `id` the recording or the download, or `null` for more than one.
+
+The line "Written by AI…" under summaries and Chat answers is only drawn (`createAiNote`). It is never part of the text that is copied, saved or exported, and never stands under what the app says itself.
 
 ### Device list freshness
 

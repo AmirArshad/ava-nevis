@@ -16,19 +16,20 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 
 - [ ] **Transcription speed on a slow computer.** Measured on the Omarchy laptop on `2026-12-31`: `v0.5.6` is not slower than `v0.5.4` (a clip of 14 s takes 10.5 s in both, 10 minutes about 100 s). About 7 s of every transcription go into preparing the model again. Keep the prepared model on computers where that saves at least about 2 seconds (14 s clip: 5.2 s, same text, 0.7 GB of disk), after a check on Windows, on newer processors and in several languages. Decided on `2027-01-01`.
 - [ ] **A light look** beside the dark one, with System, Light and Dark in Settings; System is the default. Decided by the owner on `2027-01-01`.
+- [ ] **Settings shows one area at a time,** with the links on the left, and at the top in a narrow window. A new area General holds Appearance, system messages and the choices for the start. Decided by the owner on `2027-01-01`; it comes right after the light look.
 - [ ] **Plainer words on the main screens:** first set-up, Record, Library and error messages, the same as in the phone app. Decided on `2027-01-01`.
 - [ ] **Compare Speakrs with a newer speaker model** on the same recordings, one to three people first. Published figures disagree about which is better.
 - [ ] **Echo removal for recordings made with speakers** ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)), put here by the owner on `2026-12-30`. Look for a gentler method first: the one that was tried (`pywebrtc-audio`) lost near words when both people talked at once (970 of 1,677 in the microphone track, 583 without it). **It ships only if the near voice does not get worse;** otherwise it stays out. It touches stored sound, so it needs its own plan and review.
 - [ ] **The finished Electron 46,** when it is out. `v0.5.6` ships `46.0.0-beta.8`.
 - [x] **Downloads that go on** after Pause or a restart, instead of starting again. Cancel keeps the part too; it goes after 30 days, with Remove or with "Clear temporary files". Tried in the app on Linux, also after a hard kill. Still to check with a real download of gigabytes, on Windows and macOS, and behind a system proxy.
 - [ ] **Small gains decided by the owner on `2027-01-01`:**
-  - [ ] The computer does not go to sleep by itself during a transcription, a summary or a download. The screen may turn off.
-  - [ ] A system message when such work finishes or fails, only while another program is in front. It never names the recording. On by default, with a switch in Settings.
-  - [ ] A line under every summary and Chat answer: "Written by AI. It can be wrong, so check important details against the recording." Summaries of appointments also say "For health questions, ask your doctor."
-  - [ ] Transcription runs at a lower priority again, so that a recording goes first. Parakeet, TinyASR and Qwen3-ASR do not do this since Whisper was removed (`c395185e`); `backend/common/process_priority.py` is still there.
+  - [x] The computer does not go to sleep by itself during a transcription, a summary or a download. The screen may turn off. Tried on Linux under Hyprland. Still to try on Windows, macOS and GNOME or KDE, and with a real sleep timer.
+  - [x] A system message when such work finishes or fails, only while another program is in front. It never names the recording. On by default, with a switch in Settings. Tried on Linux. Still to try on Windows, also in the Store package and from the Action Center, and on macOS.
+  - [x] A line under every summary and Chat answer: "Written by AI. It can be wrong, so check important details against the recording." Summaries of appointments also say "For health questions, ask your doctor."
+  - [x] Transcription runs at a lower priority again, so that a recording goes first. Parakeet, TinyASR and Qwen3-ASR had lost this when Whisper was removed (`c395185e`). Still to try on Windows and macOS.
   - [ ] The Record page offers a missing download itself ("Set up English · 632 MB"), together with the plainer words.
-  - [ ] **Recent recordings** on the Record page shows up to 20 rows, not 10.
-  - [ ] `SECURITY.md`: how to report a security problem privately.
+  - [x] **Recent recordings** on the Record page shows up to 20 rows, not 10.
+  - [x] `SECURITY.md`: how to report a security problem privately.
 - [ ] **Count wrong numbers, dates and times in AI summaries** of made-up talks. Today's check does not compare them with the transcript. The owner decides after the count.
 
 ## v0.5.8 — Flathub and the Mac App Store
@@ -202,6 +203,8 @@ None of them is known to lose a saved recording. Most came from reading the code
 - [ ] A waiting recording without a saved engine is resumed on the processor after a start, also when NVIDIA is chosen.
 - [ ] A Retry fails when the recording changed during the job in a way that loses nothing, such as a cleared name; the next one works. A text edited in the last milliseconds before a new transcript replaces it is not noticed.
 - [ ] Windows: when another program holds a finished transcript, the transcription fails and leaves one unused file. Retry works.
+- [ ] **Linux without GNOME or KDE: the computer may go to sleep during a recording.** The recorder's blocker (`src/main/recorder/start-recording.js`) asks `org.freedesktop.ScreenSaver`; when no program offers it, as on a plain Hyprland, nothing holds the sleep back and nobody is told. Read in the code and on D-Bus on `2027-01-01`, not seen with a real sleep. `keep-awake.js` has the way around it.
+- [ ] `backend/transcription/readable_audio.py`, which decodes a recording to measure it, still runs at normal priority beside a recording.
 - [ ] The time a computer sleeps may count against the limit of a job. Try it on a laptop first.
 - [ ] Windows: ending a model of an earlier start could in theory hit another program, when the process number changes hands at that moment. Never seen.
 - [ ] The speaker program on Linux stops without a clear error on a path that is not valid text, and its archive test does not test our own code.
