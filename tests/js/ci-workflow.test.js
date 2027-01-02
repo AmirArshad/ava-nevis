@@ -25,6 +25,7 @@ const NON_SCHEDULE_JOBS = [
   'package-windows',
   'test-frontend',
   'package-linux',
+  'test-app',
   'test-frontend-linux',
   'test-backend-linux',
   'validate-docs',
@@ -44,6 +45,7 @@ const DOCS_FILTERED_JOBS = [
   'package-windows',
   'test-frontend',
   'package-linux',
+  'test-app',
   'test-frontend-linux',
   'test-backend-linux',
   'security-audit',
@@ -140,17 +142,19 @@ test("macOS jobs use the owner's Mac only for the commit it is offered for, and 
   for (const job of [ci.jobs['test-backend-macos'], ci.jobs['package-macos'], release.jobs['build-installer']]) {
     assert.equal(getStep(job, 'Set up Python 3.14').if, "runner.environment == 'github-hosted'");
   }
-  const build = release.jobs['build-installer'];
-  for (const matrix of build.strategy.matrix.include) {
+  for (const build of [release.jobs['build-installer'], ci.jobs['test-app']]) for (const matrix of build.strategy.matrix.include) {
     const text = build['runs-on'];
     assert.equal(runner(text, push, offer, matrix), matrix.os === 'macOS' ? offer : matrix.runner);
     assert.equal(runner(text, push, 'none', matrix), matrix.runner);
     assert.equal(runner(text, { ...push, run_attempt: 2 }, offer, matrix), matrix.runner);
   }
+  const app = ci.jobs['test-app'];
+  for (const matrix of app.strategy.matrix.include) assert.equal(runner(app['runs-on'], pullRequest(true), offer, matrix), matrix.runner);
 });
 
 test("on the owner's Mac the macOS jobs use no cache of GitHub that brings nothing, and GitHub's Macs use them all", () => {
   const [tests, packaging, signedBuild] = [ci.jobs['test-backend-macos'], ci.jobs['package-macos'], release.jobs['build-installer']];
+  const app = ci.jobs['test-app'];
   const cachesOn = (job, environment) => job.steps.filter((step) => {
     const context = { runner: { environment }, matrix: { os: 'macOS' } };
     const { cache = '' } = step.with ?? {};
@@ -164,7 +168,9 @@ test("on the owner's Mac the macOS jobs use no cache of GitHub that brings nothi
   assert.deepEqual(cachesOn(signedBuild, 'github-hosted'), [
     'Set up Python 3.14', 'Cache cargo', 'Cache Swift helper build', 'Set up Node.js', 'Cache verified build downloads',
   ]);
+  assert.deepEqual(cachesOn(app, 'github-hosted'), ['Cache cargo']);
   assert.deepEqual(cachesOn(tests, 'self-hosted'), []);
+  assert.deepEqual(cachesOn(app, 'self-hosted'), []);
   // Without its cache the Swift helper is also built new there.
   assert.deepEqual(cachesOn(signedBuild, 'self-hosted'), []);
   // Both kinds of Mac find this one, so it is saved once for all.
@@ -272,7 +278,8 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
   assert.equal(changesJob.outputs.windows_packaging, '${{ steps.filter.outputs.windows_packaging }}');
   assert.equal(changesJob.outputs.linux_packaging, '${{ steps.filter.outputs.linux_packaging }}');
   const filterStep = getStep(changesJob, 'Classify changed files');
-  assert.match(filterStep.run, /build\/\|native\/\|legal\//);
+  assert.equal(changesJob.outputs.rust_app, '${{ steps.filter.outputs.rust_app }}');
+  assert.match(filterStep.run, /build\/\|native\/\(speakrs-cli\|speakrs-cpu-smoke\|tinyasr-cli\)\/\|legal\//);
   assert.match(filterStep.run, /swift\/\|requirements-macos/);
   assert.match(filterStep.run, /requirements-windows/);
   assert.match(filterStep.run, /requirements-linux/);
@@ -304,6 +311,7 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
     ci.jobs['package-linux'].if.includes("needs.changes.outputs.linux_packaging == 'true'"),
     'package-linux must gate on linux_packaging output',
   );
+  assert.ok(ci.jobs['test-app'].if.includes("needs.changes.outputs.rust_app == 'true'"), 'test-app must gate on rust_app output');
   for (const jobName of ['test-frontend', 'test-frontend-linux', 'test-backend-linux']) {
     assert.doesNotMatch(ci.jobs[jobName].if, /_packaging/, `${jobName} must run on every code push`);
   }
@@ -447,10 +455,40 @@ test('the Linux jobs install the Ubuntu packages that the image lacks, and name 
   const backend = ci.jobs['test-backend-linux'];
   assert.deepEqual(packageStep.env, { PACKAGES: 'libarchive-tools libpulse0', TOOLS: 'bsdtar zstd fakeroot dpkg-deb' });
   assert.deepEqual(getStep(backend, 'Install missing Ubuntu packages'), { ...packageStep, env: { PACKAGES: 'libpulse0' } });
+  const app = getStep(ci.jobs['test-app'], 'Install missing Ubuntu packages');
+  assert.equal(app.run, packageStep.run);
+  assert.equal(app.if, "matrix.os == 'Linux'");
   const qualification = getStep(backend, 'Qualify CPU ONNX VAD against the previous runtime');
   const strace = getStep(backend, 'Install strace');
   assert.deepEqual(strace, { name: 'Install strace', if: qualification.if, env: { PACKAGES: 'strace', TOOLS: 'strace' }, run: packageStep.run });
   assert.ok(backend.steps.indexOf(strace) < backend.steps.indexOf(qualification));
+});
+
+test('the new app is checked on each system like before a commit, without a release build', () => {
+  const job = ci.jobs['test-app'];
+  assert.deepEqual(job.strategy.matrix.include.map((entry) => entry.os), ['Linux', 'Windows', 'macOS']);
+  assert.equal(job.defaults.run['working-directory'], 'native/app');
+  assert.deepEqual(job.steps.map((step) => step.run).filter((run) => run?.startsWith('cargo ')), [
+    'cargo fmt --all --check',
+    'cargo clippy --workspace --all-targets --locked -- -D warnings',
+    'cargo test --workspace --locked',
+  ]);
+  const toolchain = fs.readFileSync(path.join(ROOT, 'native', 'app', 'rust-toolchain.toml'), 'utf8');
+  assert.ok(toolchain.includes(`channel = "${getStep(job, 'Install Rust toolchain').with.toolchain}"`));
+  // The check for leaks is a feature of GPUI, and not a variable that a job could forget.
+  assert.match(fs.readFileSync(path.join(ROOT, 'native', 'app', 'crates', 'window', 'Cargo.toml'), 'utf8'), /^gpui = .*"leak-detection"/m);
+});
+
+test('each package job checks the format and the lints of all Rust tools that are packed, after fetching their source', () => {
+  for (const id of ['package-macos', 'package-windows', 'package-linux']) {
+    const { steps } = ci.jobs[id];
+    const step = getStep(ci.jobs[id], 'Check the format and the lints of the two Rust tools');
+    assert.equal(step.shell, 'bash');
+    assert.match(step.run, /for tool in speakrs-cli speakrs-cpu-smoke tinyasr-cli; do/);
+    assert.match(step.run, /cargo fmt --check && cargo clippy .* -- -D warnings/);
+    assert.equal(steps.indexOf(step), steps.indexOf(getStep(ci.jobs[id], 'Test tinyasr-cli')) + 1);
+    assert.equal(getStep(ci.jobs[id], 'Install Rust toolchain').with.components, 'rustfmt, clippy');
+  }
 });
 
 test('Ubuntu packages come from the lists of the image, and a slow server gets one more try with new lists', (t) => {
@@ -1014,12 +1052,14 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       macos_packaging: 'false',
       windows_packaging: 'false',
       linux_packaging: 'false',
+      rust_app: 'false',
     });
     assert.deepEqual(runClassifier(['docs/development/LOCAL_AI_MODEL_CATALOG.md']), {
       docs_only: 'false',
       macos_packaging: 'false',
       windows_packaging: 'false',
       linux_packaging: 'false',
+      rust_app: 'false',
     });
     // Editing scripts/stage-test-ffmpeg.js MUST keep windows/linux packaging false so CI exercises it!
     assert.deepEqual(runClassifier(['scripts/stage-test-ffmpeg.js']), {
@@ -1027,6 +1067,7 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       macos_packaging: 'false',
       windows_packaging: 'false',
       linux_packaging: 'false',
+      rust_app: 'false',
     });
     // Packaging-critical surfaces trigger all 3 OSes.
     for (const sharedFile of [
@@ -1037,6 +1078,7 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       'src/renderer/language-model-helpers.js',
       'build/shared/distribution-mode.js',
       'build/café-helper.js',
+      'native/speakrs-cli/src/main.rs',
       'scripts/lib/model-download.js',
       'scripts/lib/packaged-app-code.js',
       'scripts/verify-packaged-app-code.js',
@@ -1048,6 +1090,7 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
         macos_packaging: 'true',
         windows_packaging: 'true',
         linux_packaging: 'true',
+        rust_app: 'false',
       }, `expected shared packaging for ${sharedFile}`);
     }
     // The Store package exists for Windows only.
@@ -1056,14 +1099,25 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       macos_packaging: 'false',
       windows_packaging: 'true',
       linux_packaging: 'false',
+      rust_app: 'false',
     });
-    // Fail-open cases: force-push, zero base SHA, empty diff, schedule.
     const allTrue = {
       docs_only: 'false',
       macos_packaging: 'true',
       windows_packaging: 'true',
       linux_packaging: 'true',
+      rust_app: 'true',
     };
+    // The new app is in no package yet, and its job needs none.
+    assert.deepEqual(runClassifier(['native/app/crates/core/src/lib.rs']), {
+      docs_only: 'false',
+      macos_packaging: 'false',
+      windows_packaging: 'false',
+      linux_packaging: 'false',
+      rust_app: 'true',
+    });
+    assert.deepEqual(runClassifier(['.github/workflows/ci.yml']), allTrue);
+    // Fail-open cases: force-push, zero base SHA, empty diff, schedule.
     assert.deepEqual(runClassifier(['README.md'], { PUSH_FORCED: 'true' }), allTrue);
     assert.deepEqual(runClassifier(['README.md'], { PUSH_BEFORE: '0000000000000000000000000000000000000000' }), allTrue);
     assert.deepEqual(runClassifier([]), allTrue);

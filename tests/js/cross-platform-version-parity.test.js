@@ -121,6 +121,7 @@ test('Rust 1.101.0 and Speakrs 0.8.1 pins stay aligned across manifests and work
     'native/speakrs-cli/rust-toolchain.toml',
     'native/speakrs-cpu-smoke/rust-toolchain.toml',
     'native/tinyasr-cli/rust-toolchain.toml',
+    'native/app/rust-toolchain.toml',
   ]) {
     assert.match(fs.readFileSync(path.join(ROOT, rel), 'utf8'), /channel = "1\.101\.0"/, `${rel} must pin 1.101.0`);
   }

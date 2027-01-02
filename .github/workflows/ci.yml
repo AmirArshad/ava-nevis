@@ -41,6 +41,7 @@ jobs:
       macos_packaging: ${{ steps.filter.outputs.macos_packaging }}
       windows_packaging: ${{ steps.filter.outputs.windows_packaging }}
       linux_packaging: ${{ steps.filter.outputs.linux_packaging }}
+      rust_app: ${{ steps.filter.outputs.rust_app }}
     steps:
     - name: Checkout repository for diff inspection
       if: github.event_name == 'push' || github.event_name == 'pull_request'
@@ -63,6 +64,7 @@ jobs:
           echo "macos_packaging=true" >> "$GITHUB_OUTPUT"
           echo "windows_packaging=true" >> "$GITHUB_OUTPUT"
           echo "linux_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "rust_app=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
 
@@ -77,19 +79,23 @@ jobs:
           echo "macos_packaging=true" >> "$GITHUB_OUTPUT"
           echo "windows_packaging=true" >> "$GITHUB_OUTPUT"
           echo "linux_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "rust_app=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
 
-        shared_pkg_re='^(build/|native/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|verify-tinyasr-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|verify-packaged-app-code|probe-packaged-backend|lib/(model-download|packaged-app-code|update-metadata))|src/renderer/(app-repair|language-model)-helpers\.js$)'
+        shared_pkg_re='^(build/|native/(speakrs-cli|speakrs-cpu-smoke|tinyasr-cli)/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|verify-tinyasr-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|verify-packaged-app-code|probe-packaged-backend|lib/(model-download|packaged-app-code|update-metadata))|src/renderer/(app-repair|language-model)-helpers\.js$)'
         mac_pkg_re='^(swift/|requirements-macos.*\.txt$|scripts/(verify-macos-|check-mac-|notarize-macos-))'
         win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx))'
         linux_pkg_re='^(requirements-linux.*\.txt$|scripts/(verify-linux-packaging|qualify-onnx-vad))'
+        # The app from v0.6.0. No package holds it yet.
+        rust_app_re='^(native/app/|\.github/workflows/ci\.yml$)'
 
         saw_file=false
         docs_only=true
         macos_packaging=false
         windows_packaging=false
         linux_packaging=false
+        rust_app=false
         while IFS= read -r -d '' file; do
           [[ -z "$file" ]] && continue
           saw_file=true
@@ -110,6 +116,9 @@ jobs:
           if [[ "$file" =~ $linux_pkg_re ]]; then
             linux_packaging=true
           fi
+          if [[ "$file" =~ $rust_app_re ]]; then
+            rust_app=true
+          fi
         done < <(git -c core.quotepath=false diff -z --name-only "$base_sha" HEAD)
 
         if [[ "$saw_file" != "true" ]]; then
@@ -117,6 +126,7 @@ jobs:
           echo "macos_packaging=true" >> "$GITHUB_OUTPUT"
           echo "windows_packaging=true" >> "$GITHUB_OUTPUT"
           echo "linux_packaging=true" >> "$GITHUB_OUTPUT"
+          echo "rust_app=true" >> "$GITHUB_OUTPUT"
           exit 0
         fi
 
@@ -124,7 +134,8 @@ jobs:
         echo "macos_packaging=$macos_packaging" >> "$GITHUB_OUTPUT"
         echo "windows_packaging=$windows_packaging" >> "$GITHUB_OUTPUT"
         echo "linux_packaging=$linux_packaging" >> "$GITHUB_OUTPUT"
-        echo "Classified docs_only=$docs_only macos_packaging=$macos_packaging windows_packaging=$windows_packaging linux_packaging=$linux_packaging"
+        echo "rust_app=$rust_app" >> "$GITHUB_OUTPUT"
+        echo "Classified docs_only=$docs_only macos_packaging=$macos_packaging windows_packaging=$windows_packaging linux_packaging=$linux_packaging rust_app=$rust_app"
 
   test-backend-windows:
     name: Test Python Backend (Windows, half ${{ matrix.half }} of 2)
@@ -433,6 +444,7 @@ jobs:
       uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
       with:
         toolchain: '1.101.0'
+        components: rustfmt, clippy
         targets: aarch64-apple-darwin
 
     - name: Cache cargo
@@ -478,6 +490,17 @@ jobs:
     - name: Test tinyasr-cli
       # Gets the source of TinyASR, checks every file, then builds without a network. The packaging step makes the release build.
       run: node build/tinyasr-cli.js test
+
+    - name: Check the format and the lints of the two Rust tools
+      # After the step above, which fetches the source that tinyasr-cli is checked with.
+      shell: bash
+      run: &check-rust-tools |
+        for tool in speakrs-cli speakrs-cpu-smoke tinyasr-cli; do
+          options=(--all-targets --locked)
+          if [[ "$tool" == 'speakrs-cpu-smoke' ]]; then options+=(--features ci-cpu-smoke); fi
+          echo "== $tool"
+          (cd "native/$tool" && cargo fmt --check && cargo clippy "${options[@]}" -- -D warnings)
+        done
 
     - name: Verify product Speakrs rejects CPU and fast modes
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/aarch64-apple-darwin/release/speakrs-cli
@@ -549,6 +572,7 @@ jobs:
       uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
       with:
         toolchain: '1.101.0'
+        components: rustfmt, clippy
         targets: x86_64-pc-windows-msvc
 
     - name: Cache cargo
@@ -581,6 +605,11 @@ jobs:
     - name: Test tinyasr-cli
       # Gets the source of TinyASR, checks every file, then builds without a network. The packaging step makes the release build.
       run: node build/tinyasr-cli.js test
+
+    - name: Check the format and the lints of the two Rust tools
+      # After the step above, which fetches the source that tinyasr-cli is checked with.
+      shell: bash
+      run: *check-rust-tools
 
     - name: Verify product Speakrs rejects CPU and fast modes
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-pc-windows-msvc/release/speakrs-cli.exe
@@ -785,6 +814,7 @@ jobs:
       uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
       with:
         toolchain: '1.101.0'
+        components: rustfmt, clippy
         targets: x86_64-unknown-linux-gnu
 
     - name: Cache cargo
@@ -826,6 +856,11 @@ jobs:
       # Gets the source of TinyASR, checks every file, then builds without a network. The packaging step makes the release build.
       run: node build/tinyasr-cli.js test
 
+    - name: Check the format and the lints of the two Rust tools
+      # After the step above, which fetches the source that tinyasr-cli is checked with.
+      shell: bash
+      run: *check-rust-tools
+
     - name: Verify product Speakrs rejects CPU and fast modes
       run: node scripts/verify-speakrs-packaging.js --check-product-modes native/speakrs-cli/target/x86_64-unknown-linux-gnu/release/speakrs-cli
 
@@ -856,6 +891,67 @@ jobs:
 
     - name: Verify packaged Linux layout, AppImage runtime, pacman metadata, and deb control
       run: node scripts/verify-linux-packaging.js --unpacked --appimage --pacman --deb
+
+  test-app:
+    name: Test New App (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.rust_app == 'true' && github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
+    # macOS: the owner's Mac, when it is offered for exactly this commit and this is the first attempt.
+    # Otherwise, and always for a fork or a rerun, a Mac of GitHub.
+    runs-on: ${{ matrix.os == 'macOS' && github.run_attempt == 1 && !github.event.pull_request.head.repo.fork && startsWith(vars.MAC_RUNNER_OFFER, github.event.pull_request.head.sha || github.sha) && vars.MAC_RUNNER_OFFER || matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: Linux
+            runner: ubuntu-24.04
+          - os: Windows
+            runner: windows-latest
+          - os: macOS
+            runner: macos-26 # Apple Silicon
+    defaults:
+      run:
+        working-directory: native/app
+
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - name: Install missing Ubuntu packages
+      if: matrix.os == 'Linux'
+      env:
+        # What GPUI is linked with (xkbcommon, xcb, fontconfig) and what it loads when it starts (wayland, vulkan).
+        PACKAGES: libfontconfig-dev libvulkan1 libwayland-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+        TOOLS: pkg-config
+      run: *install-ubuntu-packages
+
+    - name: Install Rust toolchain
+      # dtolnay/rust-toolchain master as of 2026-12-09 (adds 1.100.1 patch release)
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+      with:
+        toolchain: '1.101.0'
+        components: rustfmt, clippy
+
+    - name: Cache cargo
+      # The owner's Mac builds new, which is faster than saving it.
+      if: runner.environment == 'github-hosted'
+      # Swatinem/rust-cache v2.9.3
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+      with:
+        workspaces: native/app
+        cache-on-failure: true
+
+    - name: Check the format
+      run: cargo fmt --all --check
+
+    - name: Check the lints
+      # No RUSTFLAGS: other flags would build every dependency again.
+      run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+    - name: Run the tests
+      # Also after failed lints, so that both report. The check for leaks is a feature of GPUI in the window's Cargo.toml.
+      if: ${{ !cancelled() }}
+      run: cargo test --workspace --locked
 
   test-frontend-linux:
     name: Test Electron Frontend (Linux, half ${{ matrix.half }} of 2)
