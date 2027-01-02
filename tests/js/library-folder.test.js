@@ -15,11 +15,17 @@ function askElectron(t, { named }) {
   const launch = createElectronTestLaunch(FIXTURE, { userDataDir: path.join(home, 'named') });
   t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const args = named ? launch.args : launch.args.filter((arg) => !arg.startsWith('--user-data-dir'));
-  const env = { ...launch.env, HOME: home, USERPROFILE: home, APPDATA: path.join(home, 'Roaming'), XDG_CONFIG_HOME: path.join(home, 'config') };
+  // Windows finds these through USERPROFILE, and Electron ends at once (0x80000003) if they are missing.
+  const roaming = path.join(home, 'AppData', 'Roaming');
+  const local = path.join(home, 'AppData', 'Local');
+  for (const folder of [roaming, local]) fs.mkdirSync(folder, { recursive: true });
+  const env = { ...launch.env, HOME: home, USERPROFILE: home, APPDATA: roaming, LOCALAPPDATA: local, XDG_CONFIG_HOME: path.join(home, 'config') };
   const { stdout, stderr, status } = spawnSync(launch.electronBinary, args, { env, encoding: 'utf8', timeout: 60_000, windowsHide: true });
   const line = stdout.split(/\r?\n/).find((text) => text.startsWith('{'));
   assert.ok(line, `Electron said nothing (${status}): ${stderr}`);
-  return JSON.parse(line);
+  const answer = JSON.parse(line);
+  assert.ok(answer.before.includes(path.basename(home)), `the test left its own folder: ${answer.before}`);
+  return answer;
 }
 
 // Every library on Windows is in the inner folder. An Electron that answers otherwise would show an empty one.
