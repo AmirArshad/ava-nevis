@@ -389,8 +389,8 @@
 
   // What an engine needs when another one is ready but cannot take the recording.
   const ENGINE_NEEDS = Object.freeze({
-    repair: '. Repair it in Settings > Transcription first.',
-    setup: '. Set it up in Settings > Transcription first.',
+    repair: '. Repair it first.',
+    setup: '. Set it up first.',
     'setting-up': ', which is still setting up.',
     'device-unavailable': ', but its device isn’t available. Check it in Settings > Transcription.',
   });

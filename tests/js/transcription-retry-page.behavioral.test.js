@@ -231,17 +231,62 @@ test('opening a recording asks for the status that decides its Retry, and the bu
   assert.deepEqual([view.button.textContent, view.button.disabled], ['Transcribing…', true]);
 });
 
-test('an audio-only recording names the chosen engine in every state and opens Settings when it is not ready', async () => {
+/** Answers the small window before a download with `answer`, and keeps what it asked. */
+function answerSetupWindow(view, answer = 'cancel') {
+  const questions = [];
+  view.page.window.electronAPI.getFreeDiskSpace = async () => ({ availableBytes: 5e9 });
+  view.page.showQuestionDialog = async (question) => { questions.push(question); return answer; };
+  return questions;
+}
+
+test('a missing or damaged model is offered in the small window, from the open recording and from its row', async () => {
+  const parakeet = { status: 'not-installed', supported: true, device: 'cpu', downloadFacts: { totalBytes: 632e6, parts: [] } };
+  const broken = { ...QWEN_MISSING, models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] };
+  const asGerman = { recordingLanguages: ['de'], usualLanguage: 'de', languageModels: {} };
+  for (const [options, title, button] of [
+    [{ activeEngine: 'parakeet', parakeet, qwen: QWEN_MISSING, settings: asGerman }, 'Set up German?', 'Download'],
+    [{ activeEngine: 'parakeet', parakeet: { ...parakeet, status: 'repair-required', needsRepair: true }, qwen: QWEN_MISSING, settings: asGerman }, 'Repair German?', 'Repair'],
+    [{ activeEngine: 'qwen3-asr', parakeet, qwen: broken }, 'Repair German?', 'Repair'],
+  ]) {
+    for (const extra of [AUDIO_ONLY, {}]) {
+      for (const press of ['retryMeetingTranscription', 'retryActivityTranscription']) {
+        const view = open({ meeting: failed({ ...extra, language: 'de' }), ...options });
+        view.page.openSettingsAtTranscription = () => assert.fail('Settings stays closed');
+        const questions = answerSetupWindow(view);
+        await view.page.selectMeeting('7');
+        await view.page[press]('7');
+        await settle();
+        assert.deepEqual(questions.map((question) => [question.title, question.actions.at(-1).label]), [[title, button]], press);
+        assert.deepEqual(view.retryOptions(), [], 'nothing was started');
+      }
+    }
+  }
+});
+
+test('a model that is being set up shows the downloads, and one that cannot be set up here leads to Settings', async () => {
+  const view = open({ meeting: failed({ ...AUDIO_ONLY, language: 'de' }), activeEngine: 'parakeet', qwen: QWEN_MISSING });
+  const opened = [];
+  view.page.openDownloadsPopover = () => { opened.push('downloads'); };
+  view.page.openSettingsAtTranscription = () => { opened.push('settings'); };
+  await view.page.selectMeeting('7');
+  view.set({ parakeetEngineOperation: 'install' });
+  await view.page.retryMeetingTranscription();
+  view.set({ parakeetEngineOperation: null, parakeetEngineStatus: { status: 'device-unavailable' } });
+  await view.page.retryMeetingTranscription();
+  assert.deepEqual(opened, ['downloads', 'settings']);
+});
+
+test('an audio-only recording says what the chosen engine needs in every state', async () => {
   const view = open({ meeting: failed(AUDIO_ONLY), qwen: null, probes: { 'qwen3-asr': [] } });
   await view.page.selectMeeting('7');
   assert.deepEqual([view.button.textContent, view.button.disabled], ['Transcribe', true]);
   assert.match(view.line(), /Checking if transcription is ready/);
-  const opened = [];
-  view.page.openSettingsAtTranscription = (options) => { opened.push(plain(options)); };
+  const questions = answerSetupWindow(view);
   view.status({ status: 'not-installed' }, { ...QWEN_MISSING, models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] });
   assert.equal(view.button.textContent, 'Repair transcription');
   await view.page.retryMeetingTranscription();
-  assert.deepEqual(opened, [{ focusRepair: true, engine: 'qwen3-asr' }]);
+  await settle();
+  assert.deepEqual(questions.map(({ title }) => title), ['Repair English?']);
   assert.deepEqual(view.retryOptions(), []);
   view.status({ status: 'ready' }, QWEN_MISSING);
   assert.equal(view.button.textContent, 'Transcribe');
@@ -309,8 +354,8 @@ test('a recording that only its saved engine can take keeps its Retry, and the p
   const broken = { ...QWEN_MISSING, status: 'repair-required', models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] };
   const japanese = "The current speech setup can’t transcribe Japanese.";
   for (const [saved, qwen, text] of [
-    [request({ language: 'ja' }), broken, `Uses Qwen3-ASR 0.6B. Repair it in Settings > Transcription first. ${japanese}`],
-    [request({ language: 'ja' }), QWEN_MISSING, `Uses Qwen3-ASR 0.6B. Set it up in Settings > Transcription first. ${japanese}`],
+    [request({ language: 'ja' }), broken, `Uses Qwen3-ASR 0.6B. Repair it first. ${japanese}`],
+    [request({ language: 'ja' }), QWEN_MISSING, `Uses Qwen3-ASR 0.6B. Set it up first. ${japanese}`],
   ]) {
     const view = open({ meeting: failed({ transcriptionRequest: saved }), activeEngine: 'parakeet', parakeet: { status: 'ready', device: 'cpu' }, qwen });
     await view.page.selectMeeting('7');
@@ -319,8 +364,10 @@ test('a recording that only its saved engine can take keeps its Retry, and the p
     assert.doesNotMatch(view.pane(), /Uses Qwen3-ASR/);
     assert.ok(said(view).includes(text), said(view));
     assert.doesNotMatch(view.badge(), /Can’t transcribe/);
-    void view.page.retryMeetingTranscription();
-    assert.deepEqual(view.retryOptions(), [{ meetingId: '7' }]);
+    const questions = answerSetupWindow(view);
+    await view.page.retryMeetingTranscription();
+    await settle();
+    assert.deepEqual([questions.length, view.retryOptions()], [1, []], 'it offers what is missing and starts nothing');
   }
 });
 
@@ -336,7 +383,7 @@ test('a recording saved for the GPU can run with the chosen engine on the CPU, a
 });
 
 test('a chosen engine that is not set up is asked for when the ready one cannot take the recording', async () => {
-  const text = "Uses Qwen3-ASR 0.6B. Set it up in Settings > Transcription first. The current speech setup can’t transcribe Persian.";
+  const text = "Uses Qwen3-ASR 0.6B. Set it up first. The current speech setup can’t transcribe Persian.";
   const view = open({ meeting: failed({ language: 'fa' }), parakeet: { status: 'ready' }, qwen: QWEN_MISSING });
   await view.page.selectMeeting('7');
   assert.equal(view.button.title, text);
@@ -429,7 +476,7 @@ test('a language that needs a TinyASR model reads its status, then offers the do
   probes.tinyasr[0].resolve(TINY_MISSING);
   await settle();
   assert.equal(view.line(), 'Download speech files to transcribe this recording.');
-  assert.equal(view.button.textContent, 'Download');
+  assert.equal(view.button.textContent, 'Set up transcription');
 
   const questions = [];
   view.page.window.electronAPI.getFreeDiskSpace = async () => ({ availableBytes: 5e9 });

@@ -640,7 +640,7 @@ function getAudioOnlyTexts(meeting, retry) {
     // Only the language says that it has to be this one.
     setupFor: retry.setupNote && retry.language !== 'auto' ? getTranscriptionLanguageLabel(retry.language) : '',
     missingModel: retry.engine === ENGINE_TINYASR && retry.state === 'setup' ? describeRetryUse(retry) : '',
-    readyEngineLabel: retry.setupNote ? '' : getParakeetRecordStatus()?.readyEngineLabel,
+    readyEngineLabel: retry.setupNote || retry.engine === ENGINE_TINYASR ? '' : getParakeetRecordStatus()?.readyEngineLabel,
   };
 }
 
@@ -1100,7 +1100,11 @@ async function retryMeetingTranscription() {
     const audioOnlyState = getAudioOnlyTranscriptionState(meeting);
     const { action } = getHistoryRetryButtonView(meeting, { audioOnlyState });
     if (action === 'setup') {
-      // Without a model that is set up, the user chooses one in Settings.
+      if (audioOnlyState === 'setting-up') {
+        openDownloadsPopover();
+        return;
+      }
+      // The model cannot be set up here, or its device needs a look: Settings has the other choices.
       openSettingsAtTranscription({ focusRepair: audioOnlyState === 'repair', engine: audioOnlyState === 'setup' && !retry.setupNote ? '' : retry.engine });
       return;
     }

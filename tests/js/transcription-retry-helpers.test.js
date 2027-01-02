@@ -144,9 +144,9 @@ test('a language that the ready engine does not have goes to the model that has 
 
 test('a ready engine that cannot take the recording leaves Retry with the saved engine, and says what that one needs', () => {
   const NEEDS = {
-    repair: '. Repair it in Settings > Transcription first.',
+    repair: '. Repair it first.',
     'setting-up': ', which is still setting up.',
-    setup: '. Set it up in Settings > Transcription first.',
+    setup: '. Set it up first.',
     'device-unavailable': ', but its device isn’t available. Check it in Settings > Transcription.',
   };
   let cases = 0;
@@ -429,7 +429,7 @@ test('a saved engine that is gone from the device says what it needs, where noth
   const gone = { ...chosen(['fa']), ...TINY({ 'tinyasr-fa': 'ready' }), qwenStatus: { status: 'not-installed', supported: true, models: [{ id: LARGE }] } };
   for (const language of ['auto', 'ar']) {
     const say = (context) => describeRetryUse(resolveTranscriptionRetryAvailability(recording({ engine: 'qwen3-asr', modelId: LARGE, language }, { language }), context));
-    assert.equal(say(gone), 'Uses Qwen3-ASR 1.7B. Set it up in Settings > Transcription first.', language);
+    assert.equal(say(gone), 'Uses Qwen3-ASR 1.7B. Set it up first.', language);
     assert.equal(say({ ...gone, qwenStatus: { status: 'ready', supported: true, models: [{ id: LARGE, ready: true, installed: true }] } }), 'Uses Qwen3-ASR 1.7B.', language);
   }
 });

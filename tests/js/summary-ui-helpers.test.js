@@ -188,9 +188,9 @@ test('audio-only recordings get one button whose label, title and message agree'
 
   const cases = [
     ['ready', 'Transcribe', 'transcribe', /Transcribes on this computer/],
-    ['setup', 'Set up transcription', 'setup', /Set up transcription in Settings > Transcription/],
+    ['setup', 'Set up transcription', 'setup', /Download speech files to transcribe this recording\./],
     ['setting-up', 'View progress', 'setup', /once setup finishes/],
-    ['repair', 'Repair transcription', 'setup', /Speech files need repair/],
+    ['repair', 'Repair transcription', 'setup', /Repair the speech files to transcribe this recording\./],
     ['device-unavailable', 'Open Transcription settings', 'setup', /Check the device chosen for transcription in Settings > Transcription/],
     ['unknown', 'Open Transcription settings', 'setup', /Check transcription in Settings > Transcription/],
     ['checking', 'Transcribe', null, /Checking if/],
@@ -217,7 +217,7 @@ test('audio-only recordings get one button whose label, title and message agree'
   // The texts name the engine that would run.
   const qwen = { audioOnlyState: 'repair', engineLabel: 'Qwen3-ASR 0.6B' };
   assert.equal(getHistoryRetryButtonView(audioOnlyMeeting, qwen).label, 'Repair transcription');
-  assert.match(said(audioOnlyMeeting, qwen), /Speech files need repair/);
+  assert.match(said(audioOnlyMeeting, qwen), /Repair the speech files/);
   for (const audioOnlyState of ['ready', 'unsupported', 'setting-up', 'device-unavailable', 'unknown']) {
     const options = { audioOnlyState, engineLabel: 'Qwen3-ASR 0.6B' };
     const texts = [getHistoryRetryButtonView(audioOnlyMeeting, options).title, said(audioOnlyMeeting, options)];

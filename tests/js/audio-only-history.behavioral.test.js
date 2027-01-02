@@ -88,6 +88,7 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
     getTranscriptionLanguageLabel: engineHelpers.getTranscriptionLanguageLabel,
     tinyAsrEngineStatus: null,
     tinyAsrOperations: new Map(),
+    // As for a model that cannot be set up here. The window itself is in transcription-retry-page.behavioral.test.js.
     offersRetryModel: () => false,
     resolveTranscriptionResumeAvailability: engineHelpers.resolveTranscriptionResumeAvailability,
     buildOrdinaryRetryOptions: engineHelpers.buildOrdinaryRetryOptions,
@@ -223,13 +224,13 @@ function createHarness({ meetings, parakeetStatus = null, currentMeetingId = mee
   };
 }
 
-test('audio-only detail shows one button that opens Settings until Parakeet is ready, then transcribes', async () => {
+test('audio-only detail shows one button that leads to the set-up until Parakeet is ready, then transcribes', async () => {
   const h = createHarness({ meetings: [audioOnly('m1')], parakeetStatus: { status: 'not-installed' } });
   await h.context.refreshMeetingDetails('m1');
   assert.equal(h.button.textContent, 'Set up transcription');
   assert.equal(h.button.disabled, false);
   assert.equal(h.button.style.display, 'inline-flex');
-  assert.match(h.notice(), /Set up transcription in Settings > Transcription/);
+  assert.match(h.notice(), /Download speech files to transcribe this recording\./);
   assert.deepEqual(h.paneButtons(), []);
 
   await h.context.retryMeetingTranscription();
@@ -248,7 +249,7 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   // Removing it flips back.
   h.setStatus({ status: 'not-installed' });
   assert.equal(h.button.textContent, 'Set up transcription');
-  assert.match(h.notice(), /Set up transcription in Settings > Transcription/);
+  assert.match(h.notice(), /Download speech files to transcribe this recording\./);
 
   h.setStatus({ status: 'ready' });
   const run = h.context.retryMeetingTranscription();
@@ -402,7 +403,7 @@ test('audio-only with a language that Parakeet does not have asks for the model 
   const h = createHarness({ meetings: [{ ...audioOnly('m1'), language: 'zh' }], parakeetStatus: { status: 'ready' } });
   await h.context.refreshMeetingDetails('m1');
   await settle();
-  assert.match(h.notice(), /Set up transcription in Settings > Transcription to turn this recording into text\./);
+  assert.match(h.notice(), /Download speech files to transcribe this recording\./);
   void h.context.retryMeetingTranscription();
   await settle();
   assert.deepEqual([h.retries.length, h.settingsOpens.map(({ engine }) => engine)], [0, ['qwen3-asr']]);

@@ -392,9 +392,17 @@ async function offerSpeechSetup(modelId, { language = '', onStarted = () => {} }
   return state === 'done';
 }
 
-/** For a Retry whose TinyASR model is missing: offers the model and says that nothing was started. */
+/**
+ * For a Transcribe or Retry whose model is missing or damaged: offers it in the small window and says that nothing was
+ * started. A model that cannot be set up here, or whose state is not known, is left to the caller.
+ */
 function offersRetryModel(retry) {
-  if (retry?.engine !== ENGINE_TINYASR || !['setup', 'repair', 'setting-up'].includes(retry.state)) return false;
-  void offerSpeechSetup(retry.modelId, { language: retry.language === 'auto' ? '' : getTranscriptionLanguageLabel(retry.language) });
+  const { engine, state } = retry || {};
+  // Parakeet and Qwen3-ASR can be at work while their files are repaired, so main answers a Retry then.
+  const states = engine === ENGINE_TINYASR ? ['setup', 'repair', 'setting-up'] : ['setup', 'repair'];
+  if (!states.includes(state)) return false;
+  const modelId = engine === ENGINE_PARAKEET ? window.languageModelHelpers.PARAKEET_MODEL_ID : retry.modelId;
+  if (engine !== ENGINE_TINYASR && ['unavailable', 'unknown'].includes(getModelRow(modelId).state)) return false;
+  void offerSpeechSetup(modelId, { language: retry.language === 'auto' ? '' : getTranscriptionLanguageLabel(retry.language) });
   return true;
 }

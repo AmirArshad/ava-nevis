@@ -20,11 +20,8 @@
   function describeSetup(readyEngineLabel) {
     const title = readyEngineLabel
       ? 'Set up transcription for this language, or choose another option in Settings'
-      : 'Set up transcription in Settings > Transcription';
-    return {
-      title,
-      message: readyEngineLabel ? `${title}.` : 'Set up transcription in Settings > Transcription to turn this recording into text.',
-    };
+      : 'Download speech files to transcribe this recording';
+    return { title, message: `${title}.` };
   }
 
   // One History button covers every audio-only state. `action` is what a click
@@ -43,24 +40,15 @@
     checking: say('Transcribe', 'Checking whether transcription is ready', 'Checking if transcription is ready…', null),
     unsupported: say('Transcribe', 'Transcription isn’t available on this computer', 'Transcription isn’t available on this computer.', null),
     setup: ({ readyEngineLabel }) => ({ label: 'Set up transcription', ...describeSetup(readyEngineLabel), action: 'setup' }),
-    'setting-up': say('View progress', 'View setup progress in Settings > Transcription', 'Transcribe this recording once setup finishes.', 'setup'),
-    repair: say('Repair transcription', 'Repair transcription in Settings > Transcription', 'Speech files need repair before transcribing.', 'setup'),
+    'setting-up': say('View progress', 'View the download', 'Transcribe this recording once setup finishes.', 'setup'),
+    repair: say('Repair transcription', 'Repair the speech files to transcribe this recording', 'Repair the speech files to transcribe this recording.', 'setup'),
     'device-unavailable': say('Open Transcription settings', 'Check the device for transcription in Settings > Transcription', 'Check the device chosen for transcription in Settings > Transcription.', 'setup'),
     unknown: say('Open Transcription settings', 'Check transcription in Settings > Transcription', 'Check transcription in Settings > Transcription.', 'setup'),
   });
 
-  // TinyASR is set up where it is missing, not in Settings.
-  const TINYASR_COPY = Object.freeze({
-    setup: say('Download', 'Download speech files to transcribe this recording', 'Download speech files to transcribe this recording.', 'setup'),
-    'setting-up': say('View progress', 'View the download', 'Transcribe this recording once setup finishes.', 'setup'),
-    repair: say('Repair transcription', 'Repair the speech files to transcribe this recording', 'Repair the speech files to transcribe this recording.', 'setup'),
-  });
-
-  /** `engineLabel` only says whether TinyASR is meant, which is set up where it is missing. */
   function getAudioOnlyCopy(state, { engineLabel = '', runLabel = '', readyEngineLabel = '' } = {}) {
     const known = Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state) ? state : 'setup';
-    const describe = (engineLabel.startsWith('TinyASR') && TINYASR_COPY[known]) || AUDIO_ONLY_COPY[known];
-    return describe({ readyEngineLabel, run: runLabel || engineLabel });
+    return AUDIO_ONLY_COPY[known]({ readyEngineLabel, run: runLabel || engineLabel });
   }
 
   function isMeetingTranscriptionRetryable(meeting) {
