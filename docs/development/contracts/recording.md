@@ -281,8 +281,10 @@ puts the recording into the library, with the tag, language and "audio only" tha
 the recorder and `saved`, what `finalize-recording-transcription` would have answered. A window that dies meanwhile takes
 nothing with it. Two such stops of one recording share one job. `saved` is missing when there was nothing to save or a quit
 did it (`alreadyPersistedForQuit`). A library that refuses does not fail the stop: `saved.success` is false, with `code` and
-`error`, and the next scan adds the recording. Once the save has begun, a tag is refused with `RECORDING_BEING_SAVED` and so
-is a discard, also one without a `sessionId`. The look for unsaved audio leaves out the files that recorders of this run
+`error`, and the next scan adds the recording. From the start of the save on, also when it is done, a tag is refused with
+`RECORDING_BEING_SAVED`; while it runs so is a discard, also one without a `sessionId`. The window sends the `sessionId` of
+the recording that it means with a stop and a discard. Any value that is not the one of the running recording is refused
+(`RECORDING_SESSION_MISMATCH`), so that a late message never ends the next recording. The look for unsaved audio leaves out the files that recorders of this run
 have delivered (`deliveredAudioNames`): their handoff is there only in case this process ends before the save. Known limit, as above: a helper that is killed before the library has the recording takes the tag with it.
 `native/app/crates/app/tests/recording.rs` ends each side at each of these moments, with the real recorder and made-up devices.
 

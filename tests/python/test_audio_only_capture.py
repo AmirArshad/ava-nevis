@@ -186,6 +186,59 @@ def test_saving_a_recording_uses_its_handoff_up(tmp_path, request_in_history):
     assert manager.scan_and_sync_recordings()["added"] == 0
 
 
+@pytest.mark.parametrize("audio_only", [False, True])
+def test_a_save_that_ended_before_it_removed_the_original_is_not_saved_twice(tmp_path, monkeypatch, audio_only):
+    audio = _stopped(tmp_path)
+    write_recovery_handoff(tmp_path, STEM, str(audio), 14.2, SELECTION, audio_only=audio_only)
+
+    class Killed(BaseException):
+        pass
+
+    unlink = Path.unlink
+
+    def end_here(path, *args, **kwargs):
+        if path == audio:
+            raise Killed
+        return unlink(path, *args, **kwargs)
+
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", end_here)
+        with pytest.raises(Killed):
+            manager.add_meeting(
+                str(audio), str(audio.with_suffix(".md")), duration=14.2, language="fr",
+                transcription_status="completed" if audio_only else "pending",
+                transcription_request=None if audio_only else SELECTION,
+            )
+    assert audio.exists()
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    assert manager.scan_and_sync_recordings()["added"] == 0
+    (kept,) = manager.list_meetings()
+    assert Path(kept["audioPath"]).is_file()
+    assert not audio.exists() and not _handoff(tmp_path).exists()
+    assert manager.scan_and_sync_recordings()["added"] == 0
+
+
+def test_another_recording_is_never_taken_for_what_a_save_left(tmp_path):
+    audio = _stopped(tmp_path)
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    whole = audio.read_bytes()
+    saved = manager.add_meeting(
+        str(audio), str(audio.with_suffix(".md")), duration=14.2, language="fr",
+        transcription_status="pending", transcription_request=SELECTION,
+    )
+    # As long as the saved one, and only its last byte is different.
+    audio = _stopped(tmp_path)
+    audio.write_bytes(whole[:-1] + bytes([whole[-1] ^ 1]))
+    write_recovery_handoff(tmp_path, STEM, str(audio), 14.2, {**SELECTION, "attemptId": "22222222-2222-4222-8222-222222222222"})
+    assert manager.scan_and_sync_recordings()["added"] == 1
+    # The same bytes that no recorder left: a person put them there.
+    (tmp_path / "copied.wav").write_bytes(Path(saved["audioPath"]).read_bytes())
+    assert manager.scan_and_sync_recordings()["added"] == 1
+    assert audio.exists() and (tmp_path / "copied.wav").exists()
+    assert len(manager.list_meetings()) == 3
+
+
 def test_a_handoff_that_outlived_the_save_goes_with_the_next_scan(tmp_path):
     audio = _stopped(tmp_path)
     left = _handoff(tmp_path).read_bytes()
@@ -342,5 +395,6 @@ def test_an_original_that_cannot_be_removed_is_not_transcribed_a_second_time(tmp
     )
     manager.scan_and_sync_recordings()
     again = [meeting for meeting in manager.list_meetings() if meeting["id"] != first["id"]]
-    assert [meeting.get("transcriptionRequest") for meeting in again] == [None]
-    assert (again[0]["transcriptionStatus"] == "pending") is not audio_only
+    # The handoff of an audio-only one stays, and by that and its bytes the scan knows it as the saved one.
+    assert [meeting.get("transcriptionRequest") for meeting in again] == ([] if audio_only else [None])
+    assert audio.exists()

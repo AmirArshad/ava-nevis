@@ -8,6 +8,7 @@ Each step takes the manager and goes through its methods, so a replaced method s
 
 from __future__ import annotations
 
+import filecmp
 import sys
 from pathlib import Path
 from typing import Dict, List, Set, Tuple
@@ -227,6 +228,39 @@ def discover_scan_candidates(
     return candidates, scanned, skipped
 
 
+def _is_library_copy(copy: Path, audio_file: Path) -> bool:
+    try:
+        return (not copy.is_symlink() and copy.is_file() and copy.stat().st_size == audio_file.stat().st_size
+                and filecmp.cmp(copy, audio_file, shallow=False))
+    except OSError:
+        return False
+
+
+def _finish_interrupted_save(manager, candidate: meeting_scan.ScanCandidate, meetings: List[Dict]) -> bool:
+    """Whether ``add_meeting`` has saved this recording and ended before it removed the original. Then it goes now.
+
+    Only for a file that a recorder left with its handoff, and only when the copy that the save made for a listed
+    recording (``meeting_<id>``) is the same to the last byte. Anything else is a recording of its own.
+    """
+    audio_file = candidate.audio_file
+    if meeting_scan.handoff_request(audio_file) is None and meeting_scan.audio_only_handoff(audio_file) is None:
+        return False
+    copies = (manager.recordings_dir / f"meeting_{meeting.get('id')}{audio_file.suffix}" for meeting in meetings
+              if Path(str(meeting.get("audioPath"))).name == f"meeting_{meeting.get('id')}{audio_file.suffix}")
+    copy = next((copy for copy in copies if _is_library_copy(copy, audio_file)), None)
+    if copy is None:
+        return False
+    print(f"Skipping {audio_file.name}: {copy.name} in History is the same recording", file=sys.stderr)
+    try:
+        audio_file.unlink()
+        meeting_scan.remove_handoff(audio_file)
+        if candidate.waits_for_transcript:
+            candidate.transcript_file.unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"Warning: Could not remove what the save left of {audio_file.name}: {exc}", file=sys.stderr)
+    return True
+
+
 def commit_scan_candidates(
     manager, candidates: List[meeting_scan.ScanCandidate]
 ) -> Tuple[int, int, Set[str]]:
@@ -289,6 +323,9 @@ def commit_scan_candidates(
                         skipped += 1
                         continue
                 except OSError:
+                    skipped += 1
+                    continue
+                if _finish_interrupted_save(manager, candidate, existing_meetings):
                     skipped += 1
                     continue
                 if candidate.has_existing_transcript:

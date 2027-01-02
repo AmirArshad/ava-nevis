@@ -699,8 +699,20 @@ def _set_clock(platform):
         track_placement.awake_seconds = CLOCK.now
 
 
+def _take_backend(folder):
+    """``backend`` is this folder and no other, so that a test of a package records with the code of the package.
+
+    Not through the path: the Python of the Windows package does not read ``PYTHONPATH``.
+    """
+    backend = types.ModuleType("backend")
+    backend.__path__ = [folder]
+    sys.modules["backend"] = backend
+
+
 def _main():
     platform = sys.argv.pop(1)
+    if "FAKE_BACKEND" in os.environ:
+        _take_backend(os.environ["FAKE_BACKEND"])
     _set_clock(platform)
     if os.environ["FAKE_FAILING_WRITER"]:
         _fail_writer(os.environ["FAKE_FAILING_WRITER"])

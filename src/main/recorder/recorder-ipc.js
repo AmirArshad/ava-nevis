@@ -118,7 +118,7 @@ function createRecorderIpc(context) {
     return delivered;
   }
 
-  const { stopAndSave, isSaving } = createStopAndSave({ ...context, deliverStop });
+  const { stopAndSave, isSaving, isTagSettled } = createStopAndSave({ ...context, deliverStop });
 
   function registerIpc(ipcMain) {
     ipcMain.handle('get-recording-state', async (event) => {
@@ -207,17 +207,16 @@ function createRecorderIpc(context) {
     /** With `save` the recording also goes into the library (`saved` in the answer). The page saves it itself. */
     ipcMain.handle('stop-recording', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      return options?.save === true ? stopAndSave() : deliverStop();
+      return options?.save === true ? stopAndSave(options.sessionId ?? null) : deliverStop();
     });
 
     ipcMain.handle('cancel-recording', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      const expectedSessionId = Number.isInteger(options?.sessionId)
-        ? options.sessionId
-        : null;
+      // Only a missing number means "the one that runs". Any other value names no recording, so it discards none.
+      const expectedSessionId = options?.sessionId ?? null;
       // Without a number it would seem to discard the recording that is being saved.
       if (
-        (expectedSessionId != null && recorderState.activeRecordingSessionId !== expectedSessionId)
+        (expectedSessionId !== null && recorderState.activeRecordingSessionId !== expectedSessionId)
         || (recorderState.activeRecordingSessionId === null && isSaving())
       ) {
         const error = new Error(
@@ -239,8 +238,8 @@ function createRecorderIpc(context) {
       if (!Number.isInteger(options?.sessionId) || options.sessionId !== recorderState.chosenTag.sessionId) {
         return { success: false, code: 'RECORDING_SESSION_MISMATCH', message: 'The tag is for another recording.' };
       }
-      if (isSaving(options.sessionId)) {
-        return { success: false, code: 'RECORDING_BEING_SAVED', message: 'The recording is being saved. Change its tag in Library.' };
+      if (isTagSettled(options.sessionId)) {
+        return { success: false, code: 'RECORDING_BEING_SAVED', message: 'The recording is in Library already. Change its tag there.' };
       }
       recorderState.chosenTag.tag = normalizeTag(options.tag);
       return { success: true };

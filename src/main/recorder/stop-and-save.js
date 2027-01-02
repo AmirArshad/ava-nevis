@@ -7,6 +7,8 @@
 function createStopAndSave({ recorderState, getChosenTag, finalizeRecordingTranscription, deliverStop }) {
   /** The job that runs, and the recording that it is for. */
   let running = null;
+  /** The newest recording that this job has put into the library. */
+  let savedSessionId = null;
 
   /** In the library, also when its transcription could not be queued. */
   const isInLibrary = (saved) => saved?.success !== false || Boolean(saved.meeting);
@@ -44,13 +46,24 @@ function createStopAndSave({ recorderState, getChosenTag, finalizeRecordingTrans
     if (!result?.audioPath || result.cancelled || result.alreadyPersistedForQuit) return result;
     // Nothing may wait between the answer of the recorder and this save: a quit in that moment would see neither.
     job.isSaving = true;
-    return { ...result, saved: await save(result, getChosenTag(job.sessionId)) };
+    const saved = await save(result, getChosenTag(job.sessionId));
+    if (isInLibrary(saved)) savedSessionId = job.sessionId;
+    return { ...result, saved };
   }
 
-  /** The answer of `stop-recording`, with what the library said as `saved` when there was something to save. */
-  function stopAndSave() {
+  /**
+   * The answer of `stop-recording`, with what the library said as `saved` when there was something to save.
+   * `expectedSessionId` is the recording that the window means. A late stop must not end the next one.
+   */
+  async function stopAndSave(expectedSessionId = null) {
     // Without a recorder it is about the newest recording, which has ended.
     const sessionId = recorderState.activeRecordingSessionId ?? recorderState.chosenTag.sessionId;
+    if (expectedSessionId !== null && expectedSessionId !== sessionId) {
+      throw Object.assign(
+        new Error('Recording session changed before stop could run. (RECORDING_SESSION_MISMATCH)'),
+        { code: 'RECORDING_SESSION_MISMATCH' },
+      );
+    }
     if (running?.sessionId === sessionId) return running.promise;
     const job = { sessionId, isSaving: false, promise: null };
     job.promise = run(job);
@@ -63,7 +76,10 @@ function createStopAndSave({ recorderState, getChosenTag, finalizeRecordingTrans
   /** Whether the library is being given this recording, or any without a number. Then its tag is settled. */
   const isSaving = (sessionId = null) => Boolean(running?.isSaving) && (sessionId === null || sessionId === running.sessionId);
 
-  return { stopAndSave, isSaving };
+  /** Whether the library has the tag of this recording, or is being given it. Then it is changed there. */
+  const isTagSettled = (sessionId) => isSaving(sessionId) || sessionId === savedSessionId;
+
+  return { stopAndSave, isSaving, isTagSettled };
 }
 
 module.exports = { createStopAndSave };

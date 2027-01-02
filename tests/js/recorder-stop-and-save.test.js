@@ -244,6 +244,42 @@ test('a discard that names no recording is refused while one is being saved', as
   await flush();
 });
 
+test('a late stop or discard of a recording never touches the next one', async (t) => {
+  const h = open(t);
+  await h.record();
+  void h.stop({ save: true, sessionId: 1 });
+  const first = await h.end('one.opus');
+  h.saves[0].resolve(saved(first));
+  await flush();
+  await h.record();
+  for (const sessionId of [1, '1', '2', 0, {}]) {
+    await assert.rejects(h.handlers['stop-recording'](EVENT, { save: true, sessionId }), { code: 'RECORDING_SESSION_MISMATCH' });
+    await assert.rejects(h.handlers['cancel-recording'](EVENT, { sessionId }), { code: 'RECORDING_SESSION_MISMATCH' });
+  }
+  assert.deepEqual(h.log.filter((line) => line.startsWith('stdin 2')), []);
+  void h.stop({ save: true, sessionId: 2 });
+  await flush();
+  assert.deepEqual(h.log.filter((line) => line.startsWith('stdin 2')), ['stdin 2: stop']);
+  const second = h.audioFile('two.opus');
+  await h.write({ success: true, outputPath: second, duration: 3 }, 2);
+  await h.close(0, 2);
+  h.saves[1].resolve(saved(second));
+  await flush();
+});
+
+for (const isSaved of [true, false]) {
+  test(`a tag after a save that the library ${isSaved ? 'took is refused' : 'refused is kept'}`, async (t) => {
+    const h = open(t);
+    await h.record();
+    void h.stop({ save: true });
+    const audioPath = await h.end('one.opus');
+    h.saves[0].resolve(isSaved ? saved(audioPath) : { success: false, code: 'NO', error: 'no' });
+    await flush();
+    const answer = await h.setTag('interview');
+    assert.equal(answer.code ?? answer.success, isSaved ? 'RECORDING_BEING_SAVED' : true);
+  });
+}
+
 test('a stop of a recording that ended by itself does not get the answer of the one before', async (t) => {
   const h = open(t);
   await h.record();
