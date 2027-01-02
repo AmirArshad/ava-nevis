@@ -11,6 +11,17 @@ driver = ["gpui-kit/driver"]
 [dependencies]
 gpui-kit.workspace = true
 
+# The same versions that GPUI brings.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSResponder", "NSView", "objc2-quartz-core"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFCGTypes"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["CALayer", "CAMetalLayer", "CATransaction", "objc2-core-foundation", "objc2-metal"] }
+raw-window-handle = "0.6"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2-metal = { version = "0.3", default-features = false, features = ["MTLAllocation", "MTLDevice", "MTLResource", "MTLTexture"] }
+
 [dev-dependencies]
 # Without `leak-detection` the check for leaks compiles to nothing and passes. `tests/leaks.rs` proves that it is on.
 gpui = { workspace = true, features = ["leak-detection", "test-support"] }
