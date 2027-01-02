@@ -118,6 +118,8 @@ async function openSettingsPage({ width = 1280, height = 860 } = {}) {
       });
       await win.loadFile(PAGE);
       await ready;
+      // "Update your models" opens by itself in a quiet moment, 1.5 seconds after the start: a slow computer is still at it.
+      await page.run('modelUpdateWindow.wasShown = true;');
       // The start of the app checks the GPU too. Only the check of Settings has to wait.
       if (options.hold) { hold = {}; hold.promise = new Promise((resolve) => { hold.release = resolve; }); }
       await page.frame();

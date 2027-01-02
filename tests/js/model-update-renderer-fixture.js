@@ -22,7 +22,7 @@ const full = (more = {}) => ({
 });
 
 app.whenReady().then(async () => {
-  const win = new BrowserWindow({ show: false, width: 1100, height: 860, useContentSize: true, webPreferences: { offscreen: Boolean(pictures), contextIsolation: false, sandbox: false, preload: path.join(__dirname, 'model-update-renderer-preload.js') } });
+  const win = new BrowserWindow({ show: false, width: 1100, height: 860, useContentSize: true, webPreferences: { offscreen: Boolean(pictures), backgroundThrottling: false, contextIsolation: false, sandbox: false, preload: path.join(__dirname, 'model-update-renderer-preload.js') } });
   const result = { errors: [] };
   win.webContents.on('console-message', (event) => { if (/Uncaught|Unhandled/.test(event.message)) result.errors.push(event.message); });
   const wait = (ms = 80) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -32,7 +32,8 @@ app.whenReady().then(async () => {
     await wait();
   };
   const until = async (code) => {
-    for (let i = 0; i < 120; i += 1) {
+    // A hosted Mac under load needed more than 6 seconds.
+    for (const end = Date.now() + 30000; Date.now() < end;) {
       if (await js(code)) return true;
       await wait(50);
     }
