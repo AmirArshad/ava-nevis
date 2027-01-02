@@ -61,7 +61,7 @@ test('a full disk, a denied file and a missing file have their sentence', async 
   for (const [raw, rest] of [
     ['[Errno 28] No space left on device', 'The disk is full. Free some space, then try again.'],
     ["[WinError 32] in use: 'a'", 'A file could not be opened. Close other programs that may use it, then try again.'],
-    ["ENOENT: no such file or directory, open 'a'", 'A file that the summary needs was not found. Repair this model in Settings > AI Add-ons, then try again.'],
+    ["ENOENT: no such file or directory, open 'a'", 'A required summary file wasn’t found. Repair this model in Settings > AI Add-ons, then try again.'],
   ]) {
     const view = open({ generate: () => { throw fromMain(raw); } });
     await view.generate();
@@ -96,7 +96,7 @@ test('with a saved summary on the screen the reason is a message with the raw te
 test('a summary that is not started because the setup cannot be read says so', async () => {
   const view = open({ status: async () => { throw new Error("Error invoking remote method 'get-ai-addon-status': Error: boom"); } });
   await view.generate();
-  assert.deepEqual(view.said.toasts, [['error', 'The summary was not started. Try again.', 'boom']]);
+  assert.deepEqual(view.said.toasts, [['error', 'Couldn’t start the summary. Try again.', 'boom']]);
 });
 
 test('a summary that was made but cannot be read again is not reported as failed', async () => {

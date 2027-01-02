@@ -15,7 +15,7 @@
   const CITATION_LABEL = `In ${NAME}`;
   const CITATION_SENTENCE = `This recording is in ${NAME}. Restore it to open it.`;
 
-  const titleOf = (title) => String(title || '').trim() || 'Recording without a title';
+  const titleOf = (title) => String(title || '').trim() || 'Untitled recording';
   const quote = (title) => `“${titleOf(title)}”`;
   const countRecordings = (count) => (count === 1 ? '1 recording' : `${count} recordings`);
   const countDays = (count) => (count === 1 ? '1 day' : `${count} days`);
@@ -147,7 +147,7 @@
   function describeRestored({ title, filesRenamed, idChanged }) {
     return `${quote(title)} was restored to Library.${filesRenamed
       ? ' Its files were renamed because the original names were already in use.' : ''}${idChanged
-      ? ' Answers in Chat may no longer lead to it.' : ''}`;
+      ? ' Existing Chat citations may no longer link to it.' : ''}`;
   }
 
   const describeFilesLeft = (count) => (count === 1

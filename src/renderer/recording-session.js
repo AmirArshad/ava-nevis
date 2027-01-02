@@ -18,7 +18,7 @@ let discardQuestionOpen = false;
 let runningStopEpoch = null;
 const UNSAVED_RECORDING_HINT = 'AvaNevis will check whether the audio can be recovered. If it can, you’ll see Recover here.';
 const UNSAVED_RECORDING = ['The recording could not be saved.', UNSAVED_RECORDING_HINT];
-const NOTHING_RECORDED = 'Recording stopped before it started. Nothing was saved.';
+const NOTHING_RECORDED = 'Recording was canceled before it began. Nothing was saved.';
 const DISCARDED = 'Recording discarded. Nothing was saved.';
 const COUNTDOWN_SECONDS = 3;
 /** The start, by startRecordingEpoch, whose recorder has lost its only source. Main saves it, and nothing is recorded. */
@@ -1319,7 +1319,7 @@ function setupCaptureEvents() {
       return;
     }
     if (isBeforeThisStart(warning?.sessionId)) {
-      addLog(`From the recording before: ${warning.message}`, 'warning');
+      addLog(`From the previous recording: ${warning.message}`, 'warning');
       return;
     }
     console.error('Recording warning:', warning);
@@ -1366,7 +1366,7 @@ function setupCaptureEvents() {
       return;
     }
     if (isBeforeThisStart(failure?.sessionId)) {
-      addLog(`From the recording before: ${failure.message}`, 'warning');
+      addLog(`From the previous recording: ${failure.message}`, 'warning');
       return;
     }
 

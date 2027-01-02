@@ -50,7 +50,7 @@ test('a Parakeet record gives the languages, the precision and the engine build,
     { engine: 'parakeet', device: 'cpu', computeType: 'int8', detectedLanguage: 'de', languageSource: 'parakeet-v3-auto', adapterId, runtimeId: 'other', runtimeLockId: 'f'.repeat(64), boundaryPolicy: 'parakeet-boundaries-v1', transcriptHash: 'sha256:0' },
     { engine: 'parakeet', language: 'auto', adapterId },
   ), [
-    { label: 'Language asked for', value: 'Auto-detect' },
+    { label: 'Requested language', value: 'Auto-detect' },
     { label: 'Detected language', value: 'German' },
     { label: 'Model precision', value: '8-bit integer (int8)', code: 'int8' },
     { label: 'Engine build', value: adapterId, code: adapterId },
@@ -63,8 +63,8 @@ test('a Qwen3-ASR record also gives the processor that was asked for and the wor
     { engine: 'qwen3-asr', variant: '0.6b', device: 'cpu', computeType: 'q8_0', languageSource: 'qwen3-asr-requested', runtimeId, adapterId: 'other' },
     { engine: 'qwen3-asr', language: 'fa', device: 'cuda', contextTerms: ' Nadia Rahimi, <b>Kestrel</b> ', runtimeId },
   ), [
-    { label: 'Language asked for', value: 'Persian' },
-    { label: 'Processor asked for', value: 'NVIDIA GPU (CUDA)' },
+    { label: 'Requested language', value: 'Persian' },
+    { label: 'Requested device', value: 'NVIDIA GPU (CUDA)' },
     { label: 'Model precision', value: 'q8_0', code: 'q8_0' },
     { label: 'Engine build', value: runtimeId, code: runtimeId },
     { label: 'Custom vocabulary', value: 'Nadia Rahimi, <b>Kestrel</b>', isTyped: true },
@@ -86,20 +86,20 @@ test('what was asked for comes only from the request of the same attempt', () =>
   const result = { engine: 'qwen3-asr', device: 'cuda', computeType: 'float16' };
   const request = { engine: 'qwen3-asr', language: 'en', device: 'cuda' };
   const labels = (...records) => more(...records).map((row) => row.label);
-  assert.deepEqual(labels(result, request), ['Language asked for', 'Processor asked for', 'Model precision']);
+  assert.deepEqual(labels(result, request), ['Requested language', 'Requested device', 'Model precision']);
   assert.deepEqual(labels(result, { ...request, attemptId: '22222222-2222-4222-8222-222222222222' }), ['Model precision']);
   assert.deepEqual(labels({ ...result, attemptId: undefined }, { ...request, attemptId: undefined }), ['Model precision'], 'two missing attempts are not the same one');
   assert.deepEqual(labels(result), ['Model precision']);
-  assert.deepEqual(labels(result, { ...request, device: undefined }), ['Language asked for', 'Model precision'], 'an older request names no processor');
+  assert.deepEqual(labels(result, { ...request, device: undefined }), ['Requested language', 'Model precision'], 'an older request names no processor');
 });
 
 test('Apple Silicon has one name, also where the request calls it "metal"', () => {
   for (const device of ['metal', 'mps']) {
-    assert.deepEqual(more({ engine: 'qwen3-asr' }, { engine: 'qwen3-asr', device }), [{ label: 'Processor asked for', value: 'Apple Silicon (Metal)' }]);
+    assert.deepEqual(more({ engine: 'qwen3-asr' }, { engine: 'qwen3-asr', device }), [{ label: 'Requested device', value: 'Apple Silicon (Metal)' }]);
   }
 });
 
-test('a precision or a language without a name is shown as it is stored', () => {
+test('a precision or a language unnamed is shown as it is stored', () => {
   for (const [computeType, value] of [
     ['float16', '16-bit float (float16)'], ['float32', '32-bit float (float32)'], ['bfloat16', 'bfloat16'], ['q4_k', 'q4_k'], ['constructor', 'constructor'],
   ]) {
@@ -108,7 +108,7 @@ test('a precision or a language without a name is shown as it is stored', () => 
   assert.deepEqual(more({ engine: 'parakeet', detectedLanguage: 'qqq' }, { language: 'qqq' }).map((row) => row.value), ['qqq', 'qqq']);
 });
 
-test('an engine without a name here gives no engine build', () => {
+test('an engine unnamed here gives no engine build', () => {
   for (const engine of ['whisper', 'apple-speech', 'constructor']) {
     assert.deepEqual(more({ engine, adapterId: 'a', runtimeId: 'b' }), []);
   }
@@ -165,10 +165,10 @@ test('the facts of a summary: model, tag, format, profile, language and time, ea
     const built = buildSummaryFacts({ ai: { summary } }, options);
     return built && [built.text, ...built.rows.map((row) => `${row.label}: ${row.value}`)];
   };
-  assert.deepEqual(view(made), ['Gemma 4 E4B', 'Model: Gemma 4 E4B', 'Tag: Phone / Support Call', 'Format: General (Other)', 'Style: Action items', 'Language: Dutch', 'Made: 18 Dec 2026, 11:02']);
-  assert.deepEqual(view({ ...made, tag: null, template: '', model: 'Gemma 4 E4B QAT', language: 'und' }).slice(1), ['Model: Gemma 4 E4B', 'Stored as: Gemma 4 E4B QAT', 'Style: Action items', 'Language: Not recorded', 'Made: 18 Dec 2026, 11:02']);
+  assert.deepEqual(view(made), ['Gemma 4 E4B', 'Model: Gemma 4 E4B', 'Tag: Phone / Support Call', 'Format: General (Other)', 'Style: Action items', 'Language: Dutch', 'Created: 18 Dec 2026, 11:02']);
+  assert.deepEqual(view({ ...made, tag: null, template: '', model: 'Gemma 4 E4B QAT', language: 'und' }).slice(1), ['Model: Gemma 4 E4B', 'Stored as: Gemma 4 E4B QAT', 'Style: Action items', 'Language: Not recorded', 'Created: 18 Dec 2026, 11:02']);
   assert.equal(view({ ...made, modelId: 'gone', model: 'An old model' })[0], 'An old model', 'a model that the app does not know any more');
-  assert.deepEqual(view({ markdownPath: 'a.md' }), ['Model not recorded', 'Model: Not recorded', 'Language: Not recorded', 'Made: Not recorded']);
+  assert.deepEqual(view({ markdownPath: 'a.md' }), ['Model not recorded', 'Model: Not recorded', 'Language: Not recorded', 'Created: Not recorded']);
   assert.equal(view(undefined), null);
 });
 

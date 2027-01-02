@@ -12,7 +12,7 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   assert.deepEqual([persian.first.count, persian.first.title, persian.focus], ['Step 1 of 5', 'Welcome to AvaNevis', 'Welcome to AvaNevis']);
   assert.equal(persian.announced, 'Step 1 of 5: Welcome to AvaNevis');
   assert.deepEqual([persian.search, persian.ticked, persian.onward, persian.button], [true, true, true, true], 'all by keyboard');
-  assert.equal(persian.downloadFocus, 'Download files for your transcript');
+  assert.equal(persian.downloadFocus, 'Download transcription models');
   assert.deepEqual(persian.downloads.models, ['Persian, Download needed']);
   assert.deepEqual([persian.downloads.cardCheck, persian.downloads.runsOn, persian.downloads.total], [false, [], '38 MB']);
   assert.deepEqual(persian.downloads.buttons, ['Back', 'Skip for now', 'Download']);
@@ -27,7 +27,7 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   assert.deepEqual(result.two.languages, ['2 selected', false, 'en']);
   assert.equal(result.two.noMatch, 'No languages found.');
   assert.deepEqual(result.two.downloads.models, ['English, Download needed', 'Persian, Download needed']);
-  assert.deepEqual([result.two.downloads.runsOn, result.two.downloads.total], [['Download details · Processor'], '707 MB']);
+  assert.deepEqual([result.two.downloads.runsOn, result.two.downloads.total], [['Download details · CPU'], '707 MB']);
   assert.deepEqual(result.two.list, { sideways: 0, listBorder: '0px', frame: '1px', frameScrolls: false });
   assert.deepEqual([result.two.listNarrow, result.two.listWidths], [[0, 0], { narrow: [], 'text 125%': [], 'narrow 125%': [] }]);
   for (const { content, button, later } of [result.two.listEdges, result.two.edges]) {
@@ -41,7 +41,7 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
 
   assert.deepEqual(result.oldDriver.inSight, { scrolls: true, total: true, free: true });
   assert.deepEqual([result.oldDriver.step.cardCheck, result.oldDriver.step.runsOn], [true, []]);
-  assert.match(result.oldDriver.box, /Transcription also works on the processor\.[\s\S]*update the NVIDIA driver to 580\.65\.06 or newer/);
+  assert.match(result.oldDriver.box, /transcription also works on your CPU\.[\s\S]*update the NVIDIA driver to 580\.65\.06 or newer/);
 
   assert.deepEqual(result.mandarinDirect.models, ['Chinese, Download needed']);
   assert.deepEqual(result.mandarinStore.models, ['Chinese, Download needed']);
@@ -56,14 +56,14 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   assert.equal(failed.without, 'settings');
   assert.deepEqual(result.offline.buttons, ['Back', 'Skip for now', 'Try again']);
 
-  assert.deepEqual([result.space.line, result.space.free], ['Only 8 MB free. Free up 1.2 GB, then check again.', '8 MB free on this computer']);
+  assert.deepEqual([result.space.line, result.space.free], ['Only 8 MB free. Free up 1.2 GB, then check again.', '8 MB available']);
   assert.deepEqual(result.space.after.buttons, ['Back', 'Skip for now', 'Check again']);
   assert.deepEqual(result.space.setups, []);
   assert.equal(result.space.without, 'settings');
 
   const { left } = result;
   assert.deepEqual(left.running.buttons, ['Back', 'Pause', 'Continue']);
-  assert.match(left.progress, /You can carry on\. This downloads in the background\./);
+  assert.match(left.progress, /You can continue setup while this downloads in the background\./);
   assert.deepEqual(left.before, ['', null, null], 'a pause costs nothing, so nothing warns of it');
   assert.deepEqual(left.paused.described, [null, left.paused.line]);
   for (const [size, { moved, seen, wide }] of Object.entries(left.places)) assert.deepEqual([moved < 0.5, seen, wide], [true, true, false], size);

@@ -22,12 +22,12 @@ function getImportSetupGuidance(engineStatus, isOffered) {
   const status = engineStatus.status === 'corrupt' ? 'repair-required' : engineStatus.status;
   const { languageLabel } = engineStatus;
   if (isOffered && status === 'repair-required') {
-    return `Speech files${languageLabel ? ` for ${languageLabel}` : ''} need repair. Repair them here to transcribe this file.`;
+    return `Transcription files${languageLabel ? ` for ${languageLabel}` : ''} need repair before you can transcribe this file.`;
   }
   if (Object.prototype.hasOwnProperty.call(IMPORT_SETUP_GUIDANCE, status)) return IMPORT_SETUP_GUIDANCE[status](engineStatus);
   const { getChosenNvidiaVersion, NVIDIA_NOT_READY_MESSAGE } = window.transcriptionEngineHelpers;
   if (engineStatus.engine === ENGINE_PARAKEET && getChosenNvidiaVersion(transcriptionEnginePreferences)) return NVIDIA_NOT_READY_MESSAGE;
-  if (isOffered) return `${languageLabel || 'Transcription'} isn’t set up. Set it up here to transcribe this file.`;
+  if (isOffered) return `${languageLabel || 'Transcription'} isn’t set up yet. Set it up below to transcribe this file.`;
   if (!engineStatus.readyEngineLabel && engineStatus.languageLabel) {
     return `${engineStatus.languageLabel} isn’t set up. Close this window, set it up in Settings > Transcription, then import again.`;
   }

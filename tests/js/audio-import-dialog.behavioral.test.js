@@ -7,8 +7,8 @@ const { readRendererFile } = require('./renderer-source-helpers');
 
 const SMALL = 'qwen3-asr-0.6b';
 const LARGE = 'qwen3-asr-1.7b';
-const MISSING = 'Transcription isn’t set up. Set it up here to transcribe this file.';
-const REPAIR = 'Speech files need repair. Repair them here to transcribe this file.';
+const MISSING = 'Transcription isn’t set up yet. Set it up below to transcribe this file.';
+const REPAIR = 'Transcription files need repair before you can transcribe this file.';
 
 /**
  * The import dialog after a file was chosen. `start` answers each import in order, `files` each choice of a
@@ -64,7 +64,7 @@ async function open({ engine = 'parakeet', status = { status: 'ready' }, start =
 }
 
 const AUDIO_LINE = 'AvaNevis saves a copy in Library and transcribes it on this computer. Your original file stays untouched.';
-const VIDEO_LINE = 'Only the audio is saved in Library and transcribed on this computer. Your video stays where it is, unchanged.';
+const VIDEO_LINE = 'Only the audio is copied to Library and transcribed locally. Your original video won’t be changed.';
 const GENERAL = 'Couldn’t import this file. Try again.';
 const UNSUPPORTED = 'AvaNevis can’t read this file type. Choose an audio or video file.';
 const VIDEO = { success: true, name: 'holiday.mp4', kind: 'video' };
@@ -91,7 +91,7 @@ test('the import dialog says what is missing before an import can start', async 
     ['Parakeet could not be checked', { status: { status: 'unknown' } }, 'Couldn’t check transcription. Close this window, check Settings > Transcription, then import again.', true],
     ['no engine runs here', { status: { status: 'unsupported' } }, 'Transcription isn’t available on this computer.', true],
     ['Parakeet is ready', {}, '', false],
-    ['the language needs Qwen3-ASR', { language: 'zh', values: { qwenEngineStatus: { status: 'not-installed', models: [] } } }, 'Chinese isn’t set up. Set it up here to transcribe this file.', true],
+    ['the language needs Qwen3-ASR', { language: 'zh', values: { qwenEngineStatus: { status: 'not-installed', models: [] } } }, 'Chinese isn’t set up yet. Set it up below to transcribe this file.', true],
     ['the language needs Qwen3-ASR, which nobody asked for yet', { language: 'zh' }, 'Checking transcription setup…', true],
     ['Qwen is checked', { engine: 'qwen3-asr', status: null }, 'Checking transcription setup…', true],
     ['Qwen has no models', { engine: 'qwen3-asr', status: {} }, MISSING, true],
@@ -122,7 +122,7 @@ test('with NVIDIA chosen and not set up, the import dialog says what main says',
     assert.deepEqual(await guidance(parakeet, missing), [said, true]);
     assert.deepEqual(await guidance(parakeet, missing, { qwenEngineStatus: { models: [{ id: LARGE, ready: true }] } }), [said, true], 'also while another engine is ready');
     // These say more than the general sentence, so they stay.
-    assert.match((await guidance(parakeet, { ...missing, status: 'repair-required' }))[0], /^Speech files need repair\./);
+    assert.match((await guidance(parakeet, { ...missing, status: 'repair-required' }))[0], /^Transcription files need repair/);
     assert.match((await guidance(parakeet, { status: 'unknown' }))[0], /^Couldn’t check transcription\./);
     assert.deepEqual(await guidance(parakeet, null), ['Checking transcription setup…', true]);
     assert.deepEqual(await guidance(parakeet, { status: 'ready', device: 'cuda' }), ['', false]);
@@ -132,7 +132,7 @@ test('with NVIDIA chosen and not set up, the import dialog says what main says',
 });
 
 test('the import dialog says that Parakeet runs on the processor until NVIDIA is repaired, and still imports', async () => {
-  const line = 'Transcribes on the processor until you repair faster graphics (NVIDIA) transcription in Settings.';
+  const line = 'Using CPU transcription until you repair NVIDIA GPU transcription in Settings.';
   const status = { status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
   const guidance = ({ part }) => [part('guidance').textContent, part('submit').disabled];
   assert.deepEqual(guidance(await open({ status })), [line, false]);
@@ -416,7 +416,7 @@ test('one track says nothing, and a recording that was saved without a transcrip
 test('a video that fails says video, and the line under its name is the usual one again', async () => {
   for (const [code, audioTracks, sentence] of [
     ['IMPORT_NO_AUDIO_TRACK', undefined, 'This video has no audio track. Choose a video with audio.'],
-    ['IMPORT_INVALID_AUDIO', 3, 'Couldn’t read the audio in this video. Only the first of 3 audio tracks was tried. Export a new copy or choose another file.'],
+    ['IMPORT_INVALID_AUDIO', 3, 'Couldn’t read the audio in this video. AvaNevis only tries the first of the 3 audio tracks. Export a new copy or choose another file.'],
   ]) {
     const reply = later();
     const loaded = await open({ files: [VIDEO], start: [reply.promise] });
@@ -562,7 +562,7 @@ test('an import uses the model of its language, and offers the TinyASR model tha
   const { part } = view;
   assert.deepEqual([part('language').value, part('language-shown').textContent], ['fa', 'Language: Persian']);
   assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden, part('download').textContent],
-    ['Persian isn’t set up. Set it up here to transcribe this file.', true, false, 'Set up Persian']);
+    ['Persian isn’t set up yet. Set it up below to transcribe this file.', true, false, 'Set up Persian']);
 
   part('language').value = 'en';
   part('language').fire('change');
@@ -806,7 +806,7 @@ test('Import blocks during model removal and refreshes when removal finishes, wh
   await settle();
   assert.deepEqual(
     [part('guidance').textContent, part('submit').disabled, part('download').hidden, part('download').textContent],
-    ['Persian isn’t set up. Set it up here to transcribe this file.', true, false, 'Set up Persian'],
+    ['Persian isn’t set up yet. Set it up below to transcribe this file.', true, false, 'Set up Persian'],
   );
 
   // Repairing an already-ready Parakeet installation keeps Import unblocked.

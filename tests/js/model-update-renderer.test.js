@@ -47,8 +47,8 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
   await t.test('everything that v0.5.4 can leave, and shared software once', () => {
     const { first, unticked, done, unnamed, boxNames, widths } = result.full;
     assert.deepEqual(keys(first), ['better:parakeet-tdt-0.6b-v3', 'better:tinyasr-fa', 'speakers', 'summary-runtime', `old:${BIG}`]);
-    assert.ok(first.rows[0].words.includes('Auto-detect ends. New recordings start in English.'));
-    assert.match(first.total, /763 MB\s+1\.27 GB free space needed · 50 GB free on this computer/);
+    assert.ok(first.rows[0].words.includes('Auto-detect will be turned off. New recordings default to English.'));
+    assert.match(first.total, /763 MB\s+1\.27 GB free space needed · 50 GB available/);
     assert.deepEqual([unnamed, boxNames[1], widths], [0, 'TinyASR Persian', { 1280: [], 800: [], narrow: [], 'text-125': [], 'narrow-125': [] }]);
     const words = Object.fromEntries(unticked.rows.map((row) => [row.key, row.words]));
     assert.ok(words['better:tinyasr-fa'].includes('Keep Qwen3-ASR 1.7B for Persian.'));
@@ -77,7 +77,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     assert.deepEqual([failed.title, failed.intro, buttons(failed)], ['One update failed', 'Your current model still works for Persian.', ['Later', 'Retry TinyASR Persian']]);
     assert.deepEqual([failed.disk.installed, failed.settings.languageModels], [[BIG, 'cpu'], { fa: BIG }], 'the rest is done, the old model and choice stay');
     assert.deepEqual([retried.disk.installed, retried.settings.languageModels], [['cpu', 'tinyasr-fa'], {}]);
-    assert.deepEqual(result.titles, ['Update paused', 'Updates paused', 'One update failed', 'Model was kept']);
+    assert.deepEqual(result.titles, ['Update paused', 'Updates paused', 'One update failed', 'Model couldn’t be removed']);
     assert.deepEqual(result.paused, [
       ['Resume Speaker Identification to finish.', 'Resume Speaker Identification', 60],
       ['Retry Speaker Identification to finish.', 'Retry Speaker Identification', 60],
@@ -90,7 +90,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     for (const view of [result.job, result.refused]) {
       assert.deepEqual([view.disk.installed, view.settings.modelUpdateRemovals, view.settings.languageModels], [[BIG, 'tinyasr-fa'], [BIG], {}]);
     }
-    assert.match(result.job.body, /Qwen3-ASR 1\.7B was kept\. A recording, transcription, summary or Chat answer is running/);
+    assert.match(result.job.body, /Qwen3-ASR 1\.7B wasn’t removed\. A recording, transcription, summary or Chat answer is running/);
     assert.equal(result.job.line, 'Transcription or Summaries & Chat needs attention. | Review updates');
     assert.deepEqual(result.waiting, [false, true]);
     assert.deepEqual(result.recording, [{ open: false, line: 'Updating your models… | Show progress' }, false, ['tinyasr-fa']]);

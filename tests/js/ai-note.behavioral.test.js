@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
-const AI_LINE = 'Written by AI. It can be wrong, so check important details against the recording.';
+const AI_LINE = 'AI-generated — verify important details against the recording.';
 const DOCTOR_LINE = 'For health questions, ask your doctor.';
 const ALL = { type: 'all', meetingIds: [], dateFrom: null, dateTo: null, tags: [] };
 

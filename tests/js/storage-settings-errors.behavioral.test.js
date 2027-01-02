@@ -242,7 +242,7 @@ test('the copy for a faster start has a line of its own below the models, only w
     bytes = size;
     await view.page.refreshStorageUsage();
     assert.equal(line().querySelector('.info-value').textContent, text);
-    assert.match(line().textContent, /^Faster transcription start.*sooner.*remove the model/);
+    assert.match(line().textContent, /^Compiled model cache.*starts faster.*remove the model/);
     assert.deepEqual([...list.children], [models, line()]);
   }
   bytes = 0;

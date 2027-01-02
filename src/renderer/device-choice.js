@@ -4,8 +4,8 @@
  */
 
 const DEVICE_CHOICES = {
-  mic: { idKey: 'micId', deviceKey: 'micDevice', missing: 'Your microphone was not found. Choose one.' },
-  desktop: { idKey: 'desktopId', deviceKey: 'desktopDevice', missing: 'Your desktop audio source was not found. Choose one.' },
+  mic: { idKey: 'micId', deviceKey: 'micDevice', missing: 'Your selected microphone wasn’t found. Choose another one.' },
+  desktop: { idKey: 'desktopId', deviceKey: 'desktopDevice', missing: 'Your selected desktop audio source wasn’t found. Choose another one.' },
 };
 
 /** The chosen devices that the newest list does not have, by their name in DEVICE_CHOICES. */

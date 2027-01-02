@@ -17,7 +17,7 @@ test('one recording is named, and the safe answer comes first', () => {
     cancelId: 'cancel',
   });
   for (const title of ['', '  ', null, undefined]) {
-    assert.equal(describeDeleteQuestion({ titles: [title] }).title, 'Delete "Recording without a title"?');
+    assert.equal(describeDeleteQuestion({ titles: [title] }).title, 'Delete "Untitled recording"?');
   }
 });
 
@@ -29,8 +29,8 @@ test('several recordings are counted', () => {
 
 test('hidden recordings are counted before anything else is said', () => {
   const first = (titles, hidden) => describeDeleteQuestion({ titles, hidden }).message[0];
-  assert.equal(first(['A', 'B', 'C'], 1), '1 of them is hidden by the search or tag.');
-  assert.equal(first(['A', 'B', 'C'], 2), '2 of them are hidden by the search or tag.');
+  assert.equal(first(['A', 'B', 'C'], 1), '1 of these recordings is hidden by your current search or tag filter.');
+  assert.equal(first(['A', 'B', 'C'], 2), '2 of these recordings are hidden by your current search or tag filter.');
   assert.equal(first(['A', 'B', 'C'], 0), SEVERAL);
 });
 
@@ -49,6 +49,6 @@ test('Chat is mentioned unless it is known to have no quotes', () => {
 
 test('the message after a move names one recording and counts several', () => {
   assert.equal(describeMoved(['Budget review']), 'Moved “Budget review” to Recently Deleted.');
-  assert.equal(describeMoved([' ']), 'Moved “Recording without a title” to Recently Deleted.');
+  assert.equal(describeMoved([' ']), 'Moved “Untitled recording” to Recently Deleted.');
   assert.equal(describeMoved(['A', 'B']), 'Moved 2 recordings to Recently Deleted.');
 });

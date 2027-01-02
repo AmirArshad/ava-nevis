@@ -70,13 +70,13 @@ test('a batch that failed in part says how far it got and the reason that the fa
   const state = failedState([failure('Capture recovery timed out.', 1, 'RECOVERY_TIMEOUT')], { lastBatchSize: 2, lastSuccessCount: 1 });
   const page = await open({ names: ['a', 'b'], recovery: state });
   assert.equal(page.banner(),
-    '1 of 2 recordings recovered. 1 still needs another try. Recovering took too long and was stopped. The audio is kept. Try again.');
+    '1 of 2 recordings recovered. 1 couldn’t be recovered yet. Recovering took too long and was stopped. The audio is kept. Try again.');
 });
 
 test('failures with different or unknown reasons keep the general banner', async () => {
   const two = failedState([failure('Capture recovery timed out.', 0, 'RECOVERY_TIMEOUT'), failure('[Errno 28] No space left', 1)]);
   assert.equal((await open({ names: ['a', 'b'], recovery: two })).banner(),
-    '2 recordings still need another try. Your audio files were kept.');
+    '2 recordings couldn’t be recovered yet. Your audio files were kept.');
   assert.equal((await open({ recovery: failedState([failure('list index out of range')]) })).banner(),
     "Couldn't finish recovering — your audio files were kept.");
 });

@@ -278,7 +278,7 @@ test('a speaker name that is half typed when the person leaves is saved for the 
 });
 
 test('a summary goes on while the person is on another page and stands there afterwards', () => {
-  assert.deepEqual(journey('makingASummary'), { running: true, summary: 'The hedge comes first.Written by AI. It can be wrong, so check important details against the recording.Report', summaryOpen: true });
+  assert.deepEqual(journey('makingASummary'), { running: true, summary: 'The hedge comes first.AI-generated — verify important details against the recording.Report', summaryOpen: true });
 });
 
 test('where no transcript stands there is one sentence, at most one line under it, and after a failure a way to another model beside Retry, in both places alike', () => {
@@ -528,7 +528,7 @@ test('in a wide window the open recording is one column in the middle, and a mis
 test('a transcript that may be in another language says so over the text, on Home as in the Library, and is heard once', () => {
   const line = 'This may not be Persian.';
   assert.deepEqual(journey('languageDoubtIsShown'), {
-    empty: ['', false, 0], home: [line, true], isAbove: true, names: ['Retranscribe in another language?', 'Dismiss'], heardOnce: [line],
+    empty: ['', false, 0], home: [line, true], isAbove: true, names: ['Retranscribe…', 'Dismiss'], heardOnce: [line],
     library: [line, true], summary: false, other: ['', false, 0], without: ['', false], calls: [],
   });
 });
@@ -542,7 +542,7 @@ test('the line about the language works by keyboard, and once closed it does not
 });
 
 test('a line about the language that could not be closed is there again, unless the transcript is another one', () => {
-  assert.deepEqual(journey('languageDoubtNotClosed'), { meanwhile: false, said: 'The notice could not be closed for good. Try again.', newer: false });
+  assert.deepEqual(journey('languageDoubtNotClosed'), { meanwhile: false, said: 'Couldn’t dismiss this notice permanently. Try again.', newer: false });
 });
 
 test('the line about the language is whole over a transcript from right to left, wide and narrow', () => {

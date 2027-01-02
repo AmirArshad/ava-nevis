@@ -67,13 +67,13 @@ test('each platform and GPU shows its rows, its badge and its buttons', async ()
     ['Windows with an old driver of unknown version', win({ backends: { llamaCpp: { status: 'driver_too_old' } } }), 'Driver update needed|disabled', 'RTX detected, but the NVIDIA driver is too old',
       ['GPU detected: RTX|success', 'NVIDIA driver: Update needed|warning'], OFF],
     ['Windows without a GPU', win(null, { hasGPU: false }), 'CPU only|disabled', 'No NVIDIA GPU or driver was detected.', NO_GPU, OFF],
-    ['Windows with a check that failed', win(null, { hasGPU: false, probeError: 'nvidia-smi did not answer in time.' }), 'Could not check|disabled', 'The check of the NVIDIA GPU did not work.', UNCHECKED, OFF],
+    ['Windows with a check that failed', win(null, { hasGPU: false, probeError: 'nvidia-smi did not answer in time.' }), 'Could not check|disabled', 'Couldn’t check the NVIDIA GPU.', UNCHECKED, OFF],
     ['Linux', linux({ hasGPU: true, gpuName: 'RTX', driverVersion: ' 580.65.06 ' }), 'Driver detected|enabled', windows, ['GPU detected: RTX|success', 'NVIDIA driver: 580.65.06|'], LINUX_OFF],
     ['Linux, driver named by the CUDA check', linux({ hasGPU: true }, { driverVersion: ' 590 ' }), 'Driver detected|enabled', windows, ['GPU detected: NVIDIA GPU|success', 'NVIDIA driver: 590|'], LINUX_OFF],
     ['Linux with a driver that is too old', linux({ hasGPU: true, gpuName: 'RTX', driverVersion: '470.10' }), 'Driver update needed|disabled', 'RTX detected, but the NVIDIA driver is too old',
       ['GPU detected: RTX|success', 'NVIDIA driver: 470.10 · Update needed|warning'], LINUX_OFF],
-    ['Linux with a check that failed', linux({ hasGPU: false, probeError: 'nvidia-smi timed out.' }), 'Could not check|disabled', 'The check of the NVIDIA GPU did not work.', UNCHECKED, LINUX_OFF],
-    ['Linux with a GPU whose driver could not be read', linux({ hasGPU: true, gpuName: 'RTX', probeError: 'nvidia-smi timed out.' }), 'Could not check|disabled', 'RTX detected, but its driver could not be checked.',
+    ['Linux with a check that failed', linux({ hasGPU: false, probeError: 'nvidia-smi timed out.' }), 'Could not check|disabled', 'Couldn’t check the NVIDIA GPU.', UNCHECKED, LINUX_OFF],
+    ['Linux with a GPU whose driver could not be read', linux({ hasGPU: true, gpuName: 'RTX', probeError: 'nvidia-smi timed out.' }), 'Could not check|disabled', 'RTX detected, but its driver couldn’t be checked.',
       ['GPU detected: RTX|success', 'NVIDIA driver: Could not check|warning'], LINUX_OFF],
     ['Linux, no driver version', linux({ hasGPU: true, computeCapability: '7.5' }), 'Driver detected|enabled', windows, ['GPU detected: NVIDIA GPU|success', 'NVIDIA driver: Detected|'], LINUX_OFF],
     ['Linux with an old GPU', linux({ hasGPU: true, gpuName: 'GTX', computeCapability: '6.1' }), 'CPU transcription|disabled', 'GTX is older than Turing',
@@ -173,7 +173,7 @@ test('a failed check says so, whichever question failed, and still tells the vie
     byId('direct-gpu-guidance').hidden = false;
     await page.checkGPUStatus();
     assert.deepEqual([badge(), byId('gpu-description').textContent, rows().map((row) => row.split(': ')[1]), buttons()[0]],
-      ['Error|disabled', 'The GPU could not be checked. Restart AvaNevis, then look here again.', ['Unavailable|', 'Unavailable|'], 'none'], name);
+      ['Error|disabled', 'Couldn’t check GPU status. Restart AvaNevis and try again.', ['Unavailable|', 'Unavailable|'], 'none'], name);
     assert.equal(byId('direct-gpu-guidance').hidden, true, name);
     const told = calls.map((call) => (Array.isArray(call) ? call[0] : call));
     assert.deepEqual([told.includes('renderDirectGpuSettingsGuidance'), told.at(-1)], [false, 'renderCudaMigrationCard'], name);
@@ -259,7 +259,7 @@ test('a GPU that could not be read is never called missing, on any part of the p
     assert.equal(run('homePromptContext').hasNvidiaGpu, null);
     assert.equal(byId('direct-gpu-guidance').hidden, false);
     assert.equal(byId('direct-gpu-guidance-title').textContent, 'Could not check the NVIDIA GPU');
-    assert.equal(byId('direct-gpu-guidance-body').textContent, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check.');
+    assert.equal(byId('direct-gpu-guidance-body').textContent, 'The NVIDIA driver didn’t respond in time. Restart your computer, then select Re-check.');
     assert.equal(byId('direct-gpu-recheck-btn').hidden, false);
     for (const backend of ['parakeet', 'speakrs', 'summary']) {
       const guidance = page.gpuStatusHelpers.buildBackendGpuGuidance({ backend, platform: answers.getPlatform, gpuInfo: answers.checkGPU });
@@ -293,7 +293,7 @@ test('a GPU with a name and a driver that could not be read offers Re-check and 
   await page.checkGPUStatus();
   assert.equal(run('homePromptContext').hasNvidiaGpu, true);
   assert.equal(byId('direct-gpu-guidance-title').textContent, 'Could not check the NVIDIA driver');
-  assert.equal(byId('direct-gpu-guidance-body').textContent, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check.');
+  assert.equal(byId('direct-gpu-guidance-body').textContent, 'The NVIDIA driver didn’t respond in time. Restart your computer, then select Re-check.');
   assert.equal(byId('direct-gpu-recheck-btn').hidden, false);
   for (const backend of ['parakeet', 'speakrs', 'summary']) {
     const guidance = page.gpuStatusHelpers.buildBackendGpuGuidance({ backend, platform: 'linux', gpuInfo: checkGPU });
@@ -372,6 +372,6 @@ test('the Store panel says that the check did not work', () => {
   const view = page.gpuStatusHelpers.buildStoreGpuStatusViewModel({ overallStatus: 'cpu_only', driver: { available: false, probeError: 'nvidia-smi failed.' }, backends: {} });
   assert.equal(view.badgeText, 'Not checked');
   assert.equal(view.components[0].value, 'Could not check');
-  assert.equal(view.guidance.body, 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select Re-check.');
+  assert.equal(view.guidance.body, 'The NVIDIA driver returned an unexpected response. Restart your computer or update the driver, then select Re-check.');
   assert.equal(view.guidance.details, 'nvidia-smi failed.');
 });

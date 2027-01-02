@@ -15,7 +15,7 @@ const {
 } = require('../../src/renderer/audio-import-helpers');
 
 const AUDIO = 'AvaNevis saves a copy in Library and transcribes it on this computer. Your original file stays untouched.';
-const VIDEO = 'Only the audio is saved in Library and transcribed on this computer. Your video stays where it is, unchanged.';
+const VIDEO = 'Only the audio is copied to Library and transcribed locally. Your original video won’t be changed.';
 const GENERAL = 'Couldn’t import this file. Try again.';
 const HOSTILE_COUNTS = [undefined, null, 0, 1, -3, 2.5, '3', NaN, Infinity, {}];
 
@@ -53,8 +53,8 @@ test('a failure becomes the sentence of the window and the button that can help'
     [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'video', invalidVideo, 'choose'],
     [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'audio', invalidAudio, 'choose'],
     [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 1 }, 'audio', invalidAudio, 'choose'],
-    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 3 }, 'video', 'Couldn’t read the audio in this video. Only the first of 3 audio tracks was tried. Export a new copy or choose another file.', 'choose'],
-    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 2 }, 'audio', 'AvaNevis couldn’t read the audio in this file. Only the first of 2 audio tracks was tried. Choose another file.', 'choose'],
+    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 3 }, 'video', 'Couldn’t read the audio in this video. AvaNevis only tries the first of the 3 audio tracks. Export a new copy or choose another file.', 'choose'],
+    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 2 }, 'audio', 'AvaNevis couldn’t read the audio in this file. AvaNevis only tries the first of the 2 audio tracks. Choose another file.', 'choose'],
     [{ code: 'IMPORT_INVALID_TAG', error: 'bad tag' }, 'video', 'That recording tag isn’t valid. Choose another tag, then try again.', 'retry'],
     [{ code: 'IMPORT_FAILED', error: 'Could not import this file.' }, 'video', GENERAL, 'retry'],
     [{ code: 'ENOSPC', error: 'x' }, 'video', disk, 'retry'],

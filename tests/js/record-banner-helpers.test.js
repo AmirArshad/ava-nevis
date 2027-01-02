@@ -465,7 +465,7 @@ test('Speaker Identification active progress and broken installs stay visible an
 
 test('the processor line shows only while Parakeet stands in for an NVIDIA version that needs repair', () => {
   const { describeProcessorStandIn } = require('../../src/renderer/record-banner-helpers');
-  const line = 'Transcribes on the processor until you repair faster graphics (NVIDIA) transcription in Settings.';
+  const line = 'Using CPU transcription until you repair NVIDIA GPU transcription in Settings.';
   const status = { engine: 'parakeet', status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
   for (const preferences of [{}, { activeEngine: 'parakeet' }, { parakeet: null }]) assert.equal(describeProcessorStandIn(status, preferences), line);
   for (const [name, change, preferences] of [

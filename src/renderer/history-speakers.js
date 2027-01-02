@@ -241,7 +241,7 @@ function updateSpeakerButton() {
   const { samples, names } = historySpeakers;
   document.getElementById('history-speaker-count').textContent = `${samples.length} ${samples.length === 1 ? 'speaker' : 'speakers'}`;
   const unnamed = samples.filter(({ speaker }) => !normalizeSpeakerName(names[speaker])).length;
-  document.getElementById('history-speaker-unnamed').textContent = unnamed ? `${unnamed} without a name` : '';
+  document.getElementById('history-speaker-unnamed').textContent = unnamed ? `${unnamed} unnamed` : '';
 }
 
 /**

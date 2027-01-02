@@ -473,7 +473,7 @@ test('an engine set-up whose cancel fails can be cancelled again, and its succes
           progress(10 + attempt);
         }
       }
-      assert.match(toasts[0], /could not be canceled and goes on/);
+      assert.match(toasts[0], /Couldn’t cancel setup — it’s still running/);
       setup.resolve({ ok: true, status: 'ready' });
       await running;
       assert.equal(run(isQwen ? 'qwenEngineOperationError' : 'parakeetEngineOperationError'), '');

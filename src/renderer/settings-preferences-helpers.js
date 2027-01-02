@@ -253,8 +253,8 @@
       },
       {
         id: 'startCopy',
-        label: 'Faster transcription start',
-        description: 'A second copy of the speech model, prepared for this computer so that transcriptions start sooner. AvaNevis deletes it when it no longer helps, or when you remove the model.',
+        label: 'Compiled model cache',
+        description: 'A cached copy of the speech model optimized for this device so transcription starts faster. AvaNevis deletes it when it’s no longer needed or when you remove the model.',
         isHiddenWhenEmpty: true,
       },
       {

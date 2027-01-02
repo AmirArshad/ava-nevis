@@ -31,7 +31,7 @@
   const SENTENCES = {
     AUDIO_NONE: `${FAILED} This recording has no audio.`,
     AUDIO_BROKE_OFF: 'Playback stopped unexpectedly.',
-    AUDIO_UNREADABLE: `${FAILED} The file cannot be read as audio.`,
+    AUDIO_UNREADABLE: `${FAILED} This file isn’t valid or playable audio.`,
     AUDIO_NOT_OPENED: `${FAILED} The file could not be opened. It may be missing, empty or open in another program.`,
   };
 

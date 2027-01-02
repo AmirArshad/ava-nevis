@@ -92,7 +92,7 @@
   /** What changes for the start of a recording, or ''. Only an Auto-detect can end: a fixed language stays. */
   function describeStartNote(before, after, context) {
     const start = (settings) => choices.resolveTranscriptionModel(settings, settings.transcriptionLanguage, context).language;
-    return start(before) === start(after) ? '' : `Auto-detect ends. ${pageHelpers.describeStart(after, context)}`;
+    return start(before) === start(after) ? '' : `Auto-detect will be turned off. ${pageHelpers.describeStart(after, context)}`;
   }
 
   /** Qwen3-ASR alone takes a vocabulary. The words stay stored, but new recordings of these languages do not use them. */
@@ -115,7 +115,7 @@
     const languages = pageHelpers.listLanguagesOfModel(settings, context, modelId);
     if (languages.length) return `Repair transcription for ${listNames(languages)}.`;
     return isUsed(settings, context, modelId)
-      ? 'Repair transcription for Auto-detect.' : `Repair ${getModelName(modelId)}. None of your languages uses it.`;
+      ? 'Repair transcription for Auto-detect.' : `Repair ${getModelName(modelId)}. Not used by any of your selected languages.`;
   }
 
   /** The old models that this update, or one that was cut off, wants to remove. */
@@ -129,7 +129,7 @@
     const languages = pageHelpers.listLanguagesOfModel(settings, context, row.modelId);
     return {
       key: `missing:${row.modelId}`, kind: 'missing', engine: row.engine, modelId: row.modelId, languages: [], name: getModelName(row.modelId), operation: 'install',
-      reason: `Needed for ${languages.length ? listNames(languages) : 'Auto-detect'}. It is not on this computer.`,
+      reason: `Needed for ${languages.length ? listNames(languages) : 'Auto-detect'} (not downloaded).`,
       sizeBytes: row.sizeBytes, requiredFreeBytes: row.requiredFreeBytes, facts, canRemove: false,
     };
   }
@@ -147,7 +147,7 @@
     return {
       key: LANGUAGE_CHECK, kind: 'missing', engine: models.ENGINE_TINYASR, modelId: 'language-detector', languages: [], name: 'Language check',
       operation: check.status === 'repair-required' ? 'repair' : 'install',
-      reason: 'Can warn you when a recording does not sound like the language you chose.',
+      reason: 'Warns you if a recording doesn’t match the selected language.',
       sizeBytes: check.downloadFacts?.totalBytes || 0, requiredFreeBytes: check.requiredFreeBytes || 0, facts: check.downloadFacts || null, canRemove: false,
     };
   }
@@ -207,7 +207,7 @@
     rows.push(...parts);
 
     const describeUnticked = (row) => {
-      if (isDeclinableCheck(row)) return 'Not offered again. It comes with the next model that you download or repair.';
+      if (isDeclinableCheck(row)) return 'Won’t be offered again. It will be included the next time you download or repair a model.';
       return `${row.kind === 'missing' ? 'The download' : 'Repair'} will be offered again.`;
     };
     const tick = (row) => {
@@ -250,8 +250,8 @@
       const names = [...new Set(by.map((item) => pageHelpers.getShortModelName(item.modelId)))];
       const takers = by.length > 1 && names.length === 1 ? `the ${names[0]} models` : new Intl.ListFormat('en').format(names);
       const taken = by.length === 1 ? `${takers} is ready and set for ${listNames(by[0].languages)}` : `${takers} are ready and set for their languages`;
-      const free = by.length ? `Only removed after ${taken}.`
-        : (awaited.length ? `Only removed after ${describeReady(awaited)}.` : 'None of your languages uses it anymore.');
+      const free = by.length ? `Only removed once ${taken}.`
+        : (awaited.length ? `Only removed once ${describeReady(awaited)}.` : 'Not used by any of your selected languages anymore.');
       const why = isNeeded ? `Still needed for ${languages.length ? listNames(languages) : 'Auto-detect'}.` : `Kept until ${describeReady(lacking)}.`;
       return {
         key: `old:${modelId}`, modelId, name: getModelName(modelId), sizeBytes: row.installedBytes || row.sizeBytes,
@@ -284,7 +284,7 @@
     const others = rows.filter((row) => row.key !== LANGUAGE_CHECK);
     // An old model that has to wait is no news beside the language check.
     const count = others.length + removals.filter((item) => !item.locked).length;
-    if (count === 0 && rows.length) return 'The language check can be downloaded.';
+    if (count === 0 && rows.length) return 'Language check update available.';
     return 'Transcription or Summaries & Chat needs attention.';
   }
 

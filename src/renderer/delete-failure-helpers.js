@@ -57,7 +57,7 @@
 
   const isGone = (error) => /Meeting not found: \S*\s*$|(?:Meeting|Recording) was not found\.$/.test(rawErrorText(error));
 
-  const titleOf = (title) => String(title || '').trim() || 'Recording without a title';
+  const titleOf = (title) => String(title || '').trim() || 'Untitled recording';
 
   /** `"A"`, `"A" and "B"`, `"A", "B" and "C"`, and from the fourth on `"A", "B", "C" and 2 more`. */
   function nameRecordings(titles) {

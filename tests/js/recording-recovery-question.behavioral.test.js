@@ -210,7 +210,7 @@ test('a recording without its end is saved only by the button that says so, for 
   const page = await open({ api: { getRecordingRecoveryState: async () => structuredClone(SHORT) } });
   assert.equal(page.isOpen(), true);
   assert.equal(page.byId('recording-recovery-body').textContent, SHORT_TEXT);
-  assert.equal(page.byId('recording-recovery-now-btn').textContent, 'Save what is there');
+  assert.equal(page.byId('recording-recovery-now-btn').textContent, 'Save available audio');
   // The state changes behind the open question. The choice stays the one for what the person reads.
   page.run('recoveryState').candidates[0] = { ...SHORT.candidates[0], missingEnd: { ...SHORT.candidates[0].missingEnd, key: 'mic:999' } };
   page.byId('recording-recovery-now-btn').click();
@@ -226,7 +226,7 @@ test('the banner offers the same after "Later", which saves nothing', async () =
   await page.press('recording-recovery-later-btn');
   assert.deepEqual([page.calls, page.isOpen()], [['later'], false]);
   assert.equal(page.byId('recording-recovery-banner-text').textContent, SHORT_TEXT);
-  assert.equal(page.byId('recording-recovery-banner-primary').textContent, 'Save what is there');
+  assert.equal(page.byId('recording-recovery-banner-primary').textContent, 'Save available audio');
   await page.press('recording-recovery-banner-primary');
   assert.deepEqual(page.calls[1], ['recover', { captureName: 'a.capture', acceptMissingEnd: 'mic:576000' }]);
 });
@@ -240,7 +240,7 @@ const told = (page) => page.page.loadSettings().savedFileGoneTold;
 test('a lost file is told once, and after "Later" or Escape the next start does not ask again', async () => {
   for (const say of [(page) => page.answer('Later'), (page) => page.escape()]) {
     const page = await open({ state: withLost('a') });
-    assert.match(page.question().textContent, /The saved file of a recording is gone.*"Title a"/);
+    assert.match(page.question().textContent, /Saved audio file is missing.*"Title a"/);
     await say(page);
     await page.after();
     assert.deepEqual([page.question(), page.calls, plain(told(page))], [null, [], ['a.capture']]);
@@ -293,7 +293,7 @@ test('it waits for the question about interrupted recordings, for other question
   assert.match(reminder.question().textContent, /Before you record/);
   await reminder.answer('Cancel');
   await reminder.after();
-  assert.match(reminder.question().textContent, /saved file/);
+  assert.match(reminder.question().textContent, /saved audio file/i);
 });
 
 test('settings that cannot be written do not make it ask twice in one start', async () => {

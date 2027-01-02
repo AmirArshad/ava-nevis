@@ -8,7 +8,7 @@ const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
 const recording = (id, title = `Recording ${id}`) => ({ id: String(id), title, date: '2026-01-02T10:00:00', duration: '04:10', transcriptionStatus: 'completed' });
 const LIBRARY = [recording(1, 'Budget review'), recording(2, 'Standup')];
-const FAILED = 'The search did not work. Only titles were checked. Try again in a moment.';
+const FAILED = 'Full-text search failed, so only titles were searched. Try again in a moment.';
 
 function open(meetings = LIBRARY) {
   const asked = [];

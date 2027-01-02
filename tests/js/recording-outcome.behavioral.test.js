@@ -125,7 +125,7 @@ test('Record says that Parakeet runs on the processor until NVIDIA is repaired',
   const status = { status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
   const shown = (values) => { set(values); page.updateHomeAiAddonCTA(null); return page.ensureRecordCardLines().nextStop.textContent; };
   const none = { activeEngine: 'parakeet', transcriptionLanguage: 'auto' };
-  const line = 'Transcribes on the processor until you repair faster graphics (NVIDIA) transcription in Settings.';
+  const line = 'Using CPU transcription until you repair NVIDIA GPU transcription in Settings.';
   assert.equal(shown({ parakeetEngineStatus: status, transcriptionEnginePreferences: none }), line);
   assert.equal(shown({ parakeetEngineStatus: null }), '', 'the status is checked');
   assert.equal(shown({ parakeetEngineStatus: { status: 'unknown' } }), '');
@@ -188,7 +188,7 @@ test('a recording that ENOSPC kept out of History says why and scans without men
 test('a stop before anything was recorded says that nothing was saved', async () => {
   const page = open({ stop: { success: true, cancelled: true } });
   await page.stop();
-  assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', 'Recording stopped before it started. Nothing was saved.', ['Dismiss'], []]);
+  assert.deepEqual([page.state(), page.text(), page.buttons(), page.toasts], ['idle', 'Recording was canceled before it began. Nothing was saved.', ['Dismiss'], []]);
 });
 
 test('a discard says that nothing was saved, and only when it is confirmed', async () => {
@@ -201,10 +201,10 @@ test('a discard says that nothing was saved, and only when it is confirmed', asy
   for (const [cancel, main, state, toast, line = ''] of [
     [{ success: true }, RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again.'],
     [{ success: true }, idle, 'idle', null, UNSURE],
-    [new Error('Recording cancel timeout'), RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again. The recorder did not answer in time.'],
-    [new Error('Recording cancel timeout'), idle, 'idle', null, UNSURE.replace(' If', ' The recorder did not answer in time. If')],
+    [new Error('Recording cancel timeout'), RUNNING, 'recording', 'Couldn’t discard the recording. It is still running. Try again. The recorder didn’t respond in time.'],
+    [new Error('Recording cancel timeout'), idle, 'idle', null, UNSURE.replace(' If', ' The recorder didn’t respond in time. If')],
     [new Error('Session changed. (RECORDING_SESSION_MISMATCH)'), idle, 'idle', null, UNSURE],
-    [new Error('Recording cancel timeout'), { state: 'cancelling' }, 'cancelling', 'Couldn’t confirm that the recording was discarded. The recorder did not answer in time.'],
+    [new Error('Recording cancel timeout'), { state: 'cancelling' }, 'cancelling', 'Couldn’t confirm that the recording was discarded. The recorder didn’t respond in time.'],
   ]) {
     const failed = open({ cancel: () => { failed.answers.main = main; return cancel; } });
     await failed.discard();
@@ -232,7 +232,7 @@ test('a discard that came too late says so, and the outcome of the recording tak
 
 test('a discard that came too late does not stay silent when the recording could not be looked for', async () => {
   const SAVING = 'The recording had already ended, so it couldn’t be discarded. AvaNevis is saving it.';
-  const NOT_SURE = 'The recording may not be in Library yet. The audio is kept on this computer.';
+  const NOT_SURE = 'This recording may not appear in Library yet, but your audio is safely saved.';
   const LOOK = `${NOT_SURE} Open Library and select Refresh to look for it.`;
   /** Discards session 4, whose audio was already saved. `scan` answers the look for it. */
   const discardTooLate = async (options) => {
@@ -537,7 +537,7 @@ test('a save belongs to the recording that it names, also when nothing is record
 });
 
 test('a recording whose stop this window did not see through is not left without a word', async () => {
-  const ENDED = 'Recording ended. If the audio was saved, it appears in Library.';
+  const ENDED = 'Recording ended. If audio was saved, it will appear in Library.';
   const reloaded = open({ state: 'idle', main: { state: 'stopping', sessionId: 4 } });
   await reloaded.page.hydrateRecordingStateFromMain();
   assert.equal(reloaded.state(), 'stopping');
@@ -566,8 +566,8 @@ function openWithScans(options) {
 }
 
 const OLDER = { ...SAVED, id: '3', audioPath: '/r/older.opus' };
-const KEPT = 'The recording may not be in Library yet. The audio is kept on this computer.';
-const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in Library.';
+const KEPT = 'This recording may not appear in Library yet, but your audio is safely saved.';
+const ENDED_UNSEEN = 'Recording ended. If audio was saved, it will appear in Library.';
 /** The ways to a look for a recording: the page, what ends the recording, what the line says until the look ends, and what a failed look says. */
 const LOOKS = {
   'it could not be added after a stop': [{ finalize: { success: false, code: 'PENDING_MEETING_PERSIST_FAILED', error: 'x' } }, (page) => page.stop(), '', KEPT],
@@ -591,7 +591,7 @@ const LOOKS = {
     // It ends with the look.
     void page.tick();
     await settle();
-  }, ENDED_UNSEEN, 'Recording ended. If the audio was saved, it may not be in Library yet.'],
+  }, ENDED_UNSEEN, 'Recording ended. If audio was saved, it may not appear in Library yet.'],
 };
 
 for (const [name, [options, end, before, notSure]] of Object.entries(LOOKS)) {
@@ -943,7 +943,7 @@ test('a start that main cancelled by itself says that nothing was saved', async 
   page.run('micSelect').value = 'mic';
   await page.page.startRecording('mic-only');
   await settle();
-  assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'Recording stopped before it started. Nothing was saved.', ['Dismiss']]);
+  assert.deepEqual([page.state(), page.text(), page.buttons()], ['idle', 'Recording was canceled before it began. Nothing was saved.', ['Dismiss']]);
 });
 
 test('a recorder log, a Python exception, an Errno, a prefix and a home path reach the log and no message', async () => {

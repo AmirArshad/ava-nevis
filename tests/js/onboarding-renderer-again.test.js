@@ -8,7 +8,7 @@ test('step 2: shared files once, damaged and unchecked models, an other model an
   const result = await runOnboardingPage(t, 'again');
   assert.deepEqual(result.errors, []);
   assert.deepEqual([result.shared.total, result.shared.sizes], ['74 MB', ['38 MB', '36 MB']], 'the voice detection is counted once');
-  assert.deepEqual(result.shared.lines, ['Speech files are missing or damaged. Downloading repairs them.']);
+  assert.deepEqual(result.shared.lines, ['Transcription files are missing or damaged. Download again to repair them.']);
   assert.deepEqual(result.shared.setups, [['tinyasr-ja', 'install'], ['tinyasr-fa', 'repair']]);
   assert.match(result.unknown.text, /AvaNevis could not check TinyASR\./);
   assert.deepEqual([result.unknown.total, result.unknown.buttons], ['', ['Back', 'Continue']]);

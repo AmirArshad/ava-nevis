@@ -777,7 +777,7 @@ test('Test mic opens the shown default by its name, or says that it could not', 
     const { deviceMatch, error, message, active } = controller.getState();
     // Whatever was opened only to learn the names is closed again.
     assert.deepEqual([asked, deviceMatch ?? error.problem, stopped], [opened, match, active ? opened.length - 1 : opened.length], title);
-    if (error) assert.match(message, /^(Not found|Several with this name|Couldn’t open) · USB Mic$/, title);
+    if (error) assert.match(message, /^(Not found|Multiple with this name|Couldn’t open) · USB Mic$/, title);
     await controller.stop();
   }
 });

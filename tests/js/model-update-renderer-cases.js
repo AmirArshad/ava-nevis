@@ -305,7 +305,7 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
       const seen = {};
       await start(only());
       await opened();
-      await until(`document.getElementById('model-update-total').innerText.includes('free on')`);
+      await until(`document.getElementById('model-update-total').innerText.includes('available')`);
       seen.first = await look();
       seen.details = await js(`(() => { const item = document.querySelector('.model-update-row details'); item.open = true; return item.innerText; })()`);
       seen.widths = await widths('language-check');

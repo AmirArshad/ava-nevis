@@ -7,15 +7,15 @@ const { runOnboardingPage } = require('./onboarding-renderer-run');
 test('step 2 is left while it downloads: the last step says what comes, what waits and what failed', { timeout: 240000 }, async (t) => {
   const result = await runOnboardingPage(t, 'running');
   assert.deepEqual(result.errors, []);
-  const noMic = 'No microphone chosen. Choose one on the Record page.';
+  const noMic = 'No microphone selected. Choose one on the Record tab.';
 
   const { on } = result;
   assert.deepEqual(on.step.buttons, ['Back', 'Pause', 'Continue']);
   assert.deepEqual([on.reached, on.audio], [true, 'settings'], 'by keyboard');
   assert.deepEqual(on.addonCalls, ['diarization'], 'an add-on is taken while a model downloads');
-  assert.deepEqual(on.last, { note: [`Speech files for English and Persian are downloading. You can record now, and import when they are ready. ${noMic}`], problems: [], retry: '' });
+  assert.deepEqual(on.last, { note: [`Downloading speech models for English and Persian. You can record now, and import files once downloads finish. ${noMic}`], problems: [], retry: '' });
   assert.equal(on.back.step.id, 'downloads');
-  assert.match(on.back.progress, /You can carry on\. This downloads in the background\./);
+  assert.match(on.back.progress, /You can continue setup while this downloads in the background\./);
   assert.deepEqual(on.done, { note: [noMic], problems: [], retry: '' }, 'it changes by itself');
 
   assert.doesNotMatch(on.heard, /Downloading|Waiting/, 'nor does a screen reader find the old state');
@@ -32,7 +32,7 @@ test('step 2 is left while it downloads: the last step says what comes, what wai
 
   assert.match(result.full.problems[0], /^Couldn’t download English\. Not enough free space on this computer\./);
   assert.equal(result.full.retry, 'Check again');
-  assert.deepEqual(result.stopped, { note: [noMic], problems: ['Speech files for English and Persian are paused.'], retry: 'Resume' });
+  assert.deepEqual(result.stopped, { note: [noMic], problems: ['Download for English and Persian is paused.'], retry: 'Resume' });
   assert.deepEqual([result.cutOff.id, result.cutOff.setups], ['settings', []], 'nothing starts by itself');
   assert.deepEqual(result.cutOff.last, result.stopped);
 

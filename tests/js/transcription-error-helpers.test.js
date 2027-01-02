@@ -88,7 +88,7 @@ test('files of a recording that main cannot use are named, instead of another en
     ['Audio file must be in the recordings directory.', 'This recording points to an audio file outside the recordings folder, so AvaNevis can’t use it.'],
     ['Meeting transcript file was not found.', 'Transcript file not found. It may have been moved or deleted. If you moved it, put it back in the recordings folder, then retry.'],
     ['Meeting transcript must be a Markdown file in the recordings directory.', 'This recording points to a transcript file outside the recordings folder, so AvaNevis can’t use it.'],
-    ['Meeting is missing audio or transcript path.', 'AvaNevis does not know where the audio file or the transcript file of this recording is, so it can’t transcribe it.'],
+    ['Meeting is missing audio or transcript path.', 'AvaNevis doesn’t know where this recording’s audio or transcript file is, so it can’t transcribe it.'],
   ]) {
     assert.ok(guards.includes(`Error('${text}')`), text);
     const view = describeTranscriptionError(received(text));

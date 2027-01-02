@@ -76,7 +76,7 @@ test('a refresh that could not look for new files says the list may be incomplet
   await settle();
   lists.calls[0].resolve([{ ...MEETING }]);
   await settle(); await settle();
-  assert.deepEqual(plain(toasts), [['Could not look for new recordings. The list may be incomplete.', 'warning']]);
+  assert.deepEqual(plain(toasts), [['Couldn’t scan for new recordings. Your list may be incomplete.', 'warning']]);
 });
 
 function exportWindow() {

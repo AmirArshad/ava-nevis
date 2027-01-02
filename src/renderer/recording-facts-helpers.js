@@ -58,9 +58,9 @@
     const typedWords = clean(result.engine) === 'qwen3-asr' ? clean(request.contextTerms) : '';
     const build = clean(result[BUILD_FIELDS.get(clean(result.engine))]);
     return [
-      buildFact('Language asked for', language === 'auto' ? 'Auto-detect' : nameLanguage(language)),
+      buildFact('Requested language', language === 'auto' ? 'Auto-detect' : nameLanguage(language)),
       buildFact('Detected language', nameLanguage(clean(result.detectedLanguage))),
-      buildFact('Processor asked for', nameProcessor(clean(request.device))),
+      buildFact('Requested device', nameProcessor(clean(request.device))),
       buildFact('Model precision', precisionName ? `${precisionName} (${precision})` : precision, precision),
       buildFact('Engine build', build, build),
       { ...buildFact('Custom vocabulary', typedWords), isTyped: true },
@@ -133,8 +133,8 @@
         buildFact('Format', format?.slug === 'other' ? 'General (Other)' : format?.label || clean(summary.template)),
         buildFact('Style', PROFILE_NAMES.get(profile) || profile),
         buildFact('Language', caption.value === NOT_RECORDED ? '' : caption.value),
-        buildFact('Made', formatMoment(made)),
-      ].filter((fact) => !fact.isMissing || ['Model', 'Language', 'Made'].includes(fact.label)),
+        buildFact('Created', formatMoment(made)),
+      ].filter((fact) => !fact.isMissing || ['Model', 'Language', 'Created'].includes(fact.label)),
     };
   }
 

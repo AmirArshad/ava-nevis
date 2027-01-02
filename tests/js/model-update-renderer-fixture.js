@@ -131,7 +131,7 @@ app.whenReady().then(async () => {
     async full() {
       await start(full());
       await opened();
-      await until(`document.getElementById('model-update-total').innerText.includes('free on')`);
+      await until(`document.getElementById('model-update-total').innerText.includes('available')`);
       result.full = { first: await see() };
       result.full.unnamed = await js(`[...document.querySelectorAll('.model-update-window :is(button, input, summary)')].filter((el) => !(el.getAttribute('aria-label') || el.labels?.length || el.textContent.trim())).length`);
       result.full.boxNames = await js(`[...document.querySelectorAll('.model-update-window input')].map((el) => el.labels[0].innerText.split('\\n')[0])`);

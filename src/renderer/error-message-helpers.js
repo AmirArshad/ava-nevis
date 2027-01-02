@@ -68,7 +68,7 @@
     [/^Download failed: the connection was interrupted/, 'The internet connection dropped during the download. Check it and try again.'],
     [/^Download failed: the download could not be resumed/, 'Couldn’t resume this download. Try again.'],
     [/^Download failed: the file is larger than expected/, `The downloaded file was the wrong size and wasn’t used. ${TRY_LATER}`],
-    [/^Download failed: (?:.* returned HTTP \d+\.|the server )/, `The download server did not answer as expected. ${TRY_LATER}`],
+    [/^Download failed: (?:.* returned HTTP \d+\.|the server )/, `The download server returned an unexpected response. ${TRY_LATER}`],
     [/^Download failed: (?:the download source does not use HTTPS|.* is not an approved download source)/, 'Download blocked from an untrusted source. Update AvaNevis and try again.'],
     [/^Download failed: could not save the file/, 'Couldn’t save the download. Free up space or close apps that use the AvaNevis folder, then try again.'],
     [/^Download failed: not enough free disk space/, 'Not enough free space on this computer. Free some space and try again.'],
@@ -77,7 +77,7 @@
     ...fileFaultTexts({
       full: 'Not enough free space on this computer. Free some space and try again.',
       denied: 'A needed file is in use or locked. Close other apps and try again.',
-      missing: 'A file that is needed was not found. Try again.',
+      missing: 'A required file wasn’t found. Try again.',
     }),
   ]);
 

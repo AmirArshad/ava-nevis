@@ -23,12 +23,12 @@
     RECORDING_IN_PROGRESS: 'It can be recovered when the current recording has ended. Its files are kept.',
     RECORDINGS_MAINTENANCE_IN_PROGRESS: 'AvaNevis is still working in the recordings folder. Wait a moment, then try again.',
     RECOVERY_IN_PROGRESS: 'Another recording is being recovered. Wait until that is done, then try again.',
-    RECOVERY_UNAVAILABLE: 'Recovering does not work right now. The audio is kept. Restart AvaNevis, then try again.',
-    QUIT_IN_PROGRESS: 'AvaNevis is closing. The audio is kept and can be recovered after the next start.',
-    DISCOVERY_FAILED: 'AvaNevis could not look for this recording. Its files are kept. Try again.',
-    END_MISSING: 'More than 5 seconds are missing at the end, so nothing was saved yet. Open Needs attention in Library to see how much and save the rest.',
-    END_MISSING_CHANGED: 'What is missing has changed, so nothing was saved. Check what is missing now, then choose again.',
-    SAVED_FILE_FOUND: 'A saved file of this recording is there again, so nothing was replaced. Refresh Library to see it.',
+    RECOVERY_UNAVAILABLE: 'Recovery isn’t available right now. Your audio files are safe. Restart AvaNevis, then try again.',
+    QUIT_IN_PROGRESS: 'AvaNevis is closing. Your audio files are safe and can be recovered next time you open AvaNevis.',
+    DISCOVERY_FAILED: 'Couldn’t check this recording. Its files are safe. Try again.',
+    END_MISSING: 'More than 5 seconds are missing at the end, so nothing was saved yet. Open Needs attention in Library to review and save the available audio.',
+    END_MISSING_CHANGED: 'The missing portion changed, so nothing was saved. Review what’s missing now, then try again.',
+    SAVED_FILE_FOUND: 'A saved file for this recording reappeared, so nothing was overwritten. Refresh Library to see it.',
     SAVE_AGAIN_NOT_POSSIBLE: 'The recording may have been deleted or moved, so it was not saved again. Its original audio is kept.',
     SCAN_IMPORT_FAILED: 'The audio is recovered and kept, but it is not in Library yet. Refresh Library to add it.',
   };
@@ -42,12 +42,12 @@
   };
 
   const GROUP_TITLES = {
-    recoverable: (count) => `${count} recordings were cut off before they were saved`,
-    'saved-gone': (count) => `The saved files of ${count} recordings are gone`,
+    recoverable: (count) => `${count} interrupted recordings`,
+    'saved-gone': (count) => `${count} recordings are missing their saved audio file`,
     unreadable: (count) => `${count} recordings cannot be read right now`,
     'no-manifest': (count) => `${count} folders contain audio without a recording index`,
     'desktop-kept': (count) => `${count} recordings were saved without their desktop audio`,
-    'raw-kept': (count) => `The original audio of ${count} recordings was kept`,
+    'raw-kept': (count) => `Original audio was kept for ${count} recordings`,
     'damaged-list': (count) => `The list of recordings was damaged ${count} times`,
     'missing-audio': (count) => `${count} recordings have no audio file`,
   };
@@ -65,7 +65,7 @@
     kind, key, title, text, facts: [], recover: null, failure: null, details: '', quiet: false, items: null, ...more,
   });
 
-  const nameOf = (title) => `"${String(title || '').trim() || 'Recording without a title'}"`;
+  const nameOf = (title) => `"${String(title || '').trim() || 'Untitled recording'}"`;
 
   /** "14 December at 09:30" in the language of the system, or null. */
   function spokenStart(iso) {
@@ -84,10 +84,10 @@
     const rest = names.length - NAMED_IN_QUESTION;
     const one = lost.length === 1;
     return {
-      title: one ? 'The saved file of a recording is gone' : GROUP_TITLES['saved-gone'](lost.length),
+      title: one ? 'Saved audio file is missing' : GROUP_TITLES['saved-gone'](lost.length),
       message: [
         `AvaNevis cannot find the audio ${one ? 'file' : 'files'} of ${names.slice(0, NAMED_IN_QUESTION).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`,
-        `The original audio is still on this computer, so ${one ? 'the recording' : 'they'} can be saved again. After "Later" you find this in Library under Needs attention.`,
+        `The original audio is still on this computer, so ${one ? 'the recording' : 'they'} can be saved again. If you choose Later, you can recover this anytime in Library under Needs attention.`,
       ],
       saveLabel: SAVE_AGAIN_LABEL,
     };
@@ -144,19 +144,19 @@
           `${describeMissingEnd(capture.missingEnd)} Its files are kept until the recording is saved.`,
           { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });
       }
-      return row(kind, folderName, 'A recording was cut off before it was saved',
+      return row(kind, folderName, 'Interrupted recording',
         'It may not be in Library yet. Recover saves its audio to Library.',
         { ...more, recover: describeRecover(capture, failure !== null, state), failure: failure && describeRecoveryFailure(failure) });
     }
     if (kind === 'saved-gone') {
       const title = state.titles?.get(String(capture.meetingId)) || capture.title;
       const failure = state.recoveringName === folderName ? null : state.failures.get(folderName) || capture.failure || null;
-      return row(kind, folderName, `The saved file of ${title ? nameOf(title) : 'a recording'} is gone`,
+      return row(kind, folderName, `${title ? `${nameOf(title)} is missing its saved audio file` : 'Saved audio file is missing'}`,
         'The original audio is still on this computer, so the recording can be saved again.',
         { ...more, recover: describeSaveAgain(capture, title, state), failure: failure && describeRecoveryFailure(failure) });
     }
     if (kind === 'raw-kept') {
-      return row(kind, folderName, 'The original audio of a recording was kept',
+      return row(kind, folderName, 'Original audio was kept',
         'The recording was saved once, and its original audio is still here. AvaNevis keeps it and does not save it again.', more);
     }
     if (kind === 'unreadable') {
@@ -214,15 +214,16 @@
         one ? 'It holds no audio. The file is kept.' : 'They hold no audio. The files are kept.', { facts });
     }
     if (entry.reason === 'unreadable-name' || entry.reason === 'long-name') {
-      const wrong = entry.reason === 'long-name' ? [' is too long', ' are too long'] : [' has letters AvaNevis cannot read', ' have letters AvaNevis cannot read'];
-      return row('left-out', `left-out-${entry.reason}`, one ? 'An audio file is not in Library' : 'Audio files are not in Library',
-        one ? `The name of this file${wrong[0]}. Rename it to use it.` : `The names of these files${wrong[1]}. Rename them to use them.`, { facts });
+      const text = entry.reason === 'long-name'
+        ? (one ? 'This filename is too long. Rename it to use it.' : 'These filenames are too long. Rename them to use them.')
+        : (one ? 'This filename contains unsupported characters. Rename it to use it.' : 'These filenames contain unsupported characters. Rename them to use them.');
+      return row('left-out', `left-out-${entry.reason}`, one ? 'An audio file is not in Library' : 'Audio files are not in Library', text, { facts });
     }
     return row('left-out', 'left-out-same-name',
       one ? 'An audio file has the name of another recording' : 'Audio files have the names of other recordings',
-      `This computer does not tell upper and lower case apart, so ${one
-        ? 'the file is not in Library. It is kept. Give it another name'
-        : 'the files are not in Library. They are kept. Give them other names'}, then refresh Library.`, { facts });
+      `Your system’s file names aren’t case-sensitive, so ${one
+        ? 'this file conflicts with another recording and was skipped. Rename it'
+        : 'these files conflict with other recordings and were skipped. Rename them'}, then refresh Library.`, { facts });
   }
 
   function groupByKind(rows) {
@@ -267,8 +268,8 @@
         hasTranscript ? 'Its transcript is still in Library.' : 'It is in Library with no transcript.')),
       ...(reply.keptInDoubt ? [row('in-doubt', 'in-doubt',
         reply.keptInDoubt.count === 1 ? 'A file that matches no recording' : 'Files that match no recording',
-        `AvaNevis could not tell whether ${reply.keptInDoubt.count === 1
-          ? 'it belongs to a recording, so it keeps it' : 'they belong to a recording, so it keeps them'}.`,
+        `AvaNevis couldn’t match ${reply.keptInDoubt.count === 1
+          ? 'this file to a recording, so it was left untouched' : 'these files to a recording, so they were left untouched'}.`,
         { facts: countFiles(reply.keptInDoubt, formatBytes) })] : []),
       ...reply.leftOut.map((entry) => describeLeftOut(entry, formatBytes)),
       ...(recentlyDeleted ? [row('recently-deleted', 'recently-deleted', 'Recently Deleted', recentlyDeleted)] : []),

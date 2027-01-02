@@ -199,7 +199,7 @@
   /** Why a microphone was not tested: the short line, and the whole sentence. Nothing else is tested in its place. */
   const MIC_PROBLEMS = Object.freeze({
     [MIC_PREFLIGHT_MATCH.MISSING]: (mic) => [`Not found · ${mic}`, `${mic} was not found. Connect it or choose another microphone.`],
-    [MIC_PREFLIGHT_MATCH.SEVERAL]: (mic) => [`Several with this name · ${mic}`, `Several microphones are named ${mic}, so the test can’t tell which one you chose.`],
+    [MIC_PREFLIGHT_MATCH.SEVERAL]: (mic) => [`Multiple with this name · ${mic}`, `Multiple microphones share the name "${mic}", so the test can’t tell them apart.`],
     disconnected: (mic) => [`Disconnected · ${mic}`, `${mic} was disconnected during the test.`],
     unopened: (mic) => [`Couldn’t open · ${mic}`, `${mic} could not be opened. Try again or choose another microphone.`],
   });

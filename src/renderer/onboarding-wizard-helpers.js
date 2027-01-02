@@ -52,19 +52,19 @@
       id: 'languages',
       shortLabel: 'Languages',
       title: 'Welcome to AvaNevis',
-      description: 'Record audio or import a recording or video. Get a transcript on this computer. Optional add-ons let you label speakers, get summaries and ask questions.',
+      description: 'Record audio or import a file to transcribe privately on your device. Optional add-ons add speaker labels, summaries, and Q&A.',
     }),
     downloads: Object.freeze({
       id: 'downloads',
       shortLabel: 'Downloads',
-      title: 'Download files for your transcript',
-      description: 'Your audio stays on this computer. Nothing downloads until you select Download.',
+      title: 'Download transcription models',
+      description: 'Your audio stays on your device. Nothing downloads until you select Download.',
     }),
     settings: Object.freeze({
       id: 'settings',
       shortLabel: 'What to record',
       title: 'What to record',
-      description: 'Choose what goes into new recordings. Desktop audio is sound from calls, videos or other apps. You can change this later in Settings.',
+      description: 'Choose which audio sources to capture by default. Desktop audio captures sound from calls, videos, and other apps. You can change this anytime in Settings.',
     }),
     addons: Object.freeze({
       id: 'addons',
@@ -83,7 +83,7 @@
   /** The first step of "Run setup again": nobody is welcomed twice. */
   const RERUN_START = Object.freeze({
     title: 'Run setup again',
-    description: 'Your recordings stay as they are. Review your choices for new recordings.',
+    description: 'Your existing recordings won’t be changed. Review your defaults for new recordings.',
   });
 
   // ==========================================================================

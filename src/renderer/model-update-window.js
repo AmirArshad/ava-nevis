@@ -243,7 +243,7 @@ function describePartRemoval(row) {
     return { title: `Remove ${names} from this computer?`, lines: [`You can’t make summaries or use Chat with ${row.modelIds.length > 1 ? 'these models' : 'this model'} until you download ${row.modelIds.length > 1 ? 'them' : 'it'} again.`, 'Saved summaries and chats stay in Library.'] };
   }
   if (row.target) {
-    const place = row.target.device === 'cuda' ? 'NVIDIA card' : 'processor';
+    const place = row.target.device === 'cuda' ? 'NVIDIA GPU' : 'CPU';
     return {
       title: `Remove ${row.name} from this computer?`,
       lines: [
@@ -399,7 +399,7 @@ function createModelUpdateSection(title, items) {
 function describeFinishedUpdate(run) {
   if (run.rows.length) return run.kept.length ? 'Models updated' : 'Updates complete';
   const left = run.removals.filter((id) => getModelUpdateRow(id).installed).length;
-  if (left) return left > 1 ? 'Some models were kept' : 'Model was kept';
+  if (left) return left > 1 ? 'Some models couldn’t be removed' : 'Model couldn’t be removed';
   return run.removals.length > 1 ? 'Models removed' : 'Model removed';
 }
 
@@ -460,7 +460,7 @@ function describeModelUpdateWindow() {
   const { shortage } = modelUpdateWindow;
   const button = helpers.describeUpdateButton({ ...plan, isShort: Boolean(shortage) });
   const { downloadBytes, neededBytes, isUpTo } = helpers.countUpdate(plan.rows.filter((row) => row.checked));
-  const free = modelUpdateWindow.availableBytes >= 0 ? ` · ${formatBytes(modelUpdateWindow.availableBytes)} free on this computer` : '';
+  const free = modelUpdateWindow.availableBytes >= 0 ? ` · ${formatBytes(modelUpdateWindow.availableBytes)} available` : '';
   const space = neededBytes ? `${window.formatters.formatBytesRoundedUp(neededBytes)} free space needed${free}` : '';
   return {
     state: 'review', title: 'Update your models', intro: 'Your recordings stay on this computer.', rows: plan.rows, removals: plan.removals, kept: [],

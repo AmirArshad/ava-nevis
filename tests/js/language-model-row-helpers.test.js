@@ -106,8 +106,8 @@ test('a file that another model saved does not make this one a paused download',
 test('a download that goes on says from where, and one that had to start again says why', () => {
   const says = (progress) => row({ status: tiny(SAVED), setup: { state: 'running', progress: { phase: 'downloading-model', downloadedBytes: 334000000, totalBytes: 669000000, ...progress } } });
   assert.deepEqual([says({ continuedFromBytes: 268000000 }).lineText, says({}).amountText], ['Continuing from 268 MB…', '334 of 669 MB']);
-  assert.equal(says({ startedAgain: 'changed' }).lineText, 'The file changed, so the download started again.');
-  assert.equal(says({ startedAgain: 'unusable' }).lineText, 'The saved part could not be used, so the download started again.');
+  assert.equal(says({ startedAgain: 'changed' }).lineText, 'The file changed on the server, so the download restarted.');
+  assert.equal(says({ startedAgain: 'unusable' }).lineText, 'Couldn’t resume the partial download, so it restarted from the beginning.');
   assert.deepEqual([says({ phase: 'verifying' }).lineText, says({ phase: 'verifying' }).amountText], ['Checking download…', '']);
   const check = row({ status: tiny({ ready: true }), setup: { state: 'running', operation: 'validate', progress: { phase: 'validating' } } });
   assert.deepEqual(ids(check), ['cancel:Cancel'], 'a check cannot be paused');

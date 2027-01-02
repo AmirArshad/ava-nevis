@@ -10,7 +10,7 @@ const path = require('node:path');
 const { createElectronTestLaunch } = require('./electron-test-helpers');
 
 const CHECK = 'language-check';
-const HOME = 'The language check can be downloaded. | Review updates';
+const HOME = 'Language check update available. | Review updates';
 const keys = (view) => view.rows.map((row) => row.key);
 const labels = (view) => view.buttons.map(([label]) => label);
 
@@ -38,11 +38,11 @@ test('the language check alone in "Update your models"', { timeout: 300000, conc
       const seen = await launchCase(st, 'languageCheckAlone');
       const { first, details, unticked } = seen;
       assert.deepEqual([keys(first), first.title, labels(first)], [[CHECK], 'Update your models', ['Later', 'Update']]);
-      assert.equal(first.rows[0].words, 'Language check | 5.8 MB | Can warn you when a recording does not sound like the language you chose. | Details');
-      assert.match(first.total, /5\.8 MB\s+15 MB free space needed · 50 GB free on this computer/);
+      assert.equal(first.rows[0].words, 'Language check | 5.8 MB | Warns you if a recording doesn’t match the selected language. | Details');
+      assert.match(first.total, /5\.8 MB\s+15 MB free space needed · 50 GB available/);
       assert.match(details, /Language check: 5,800,000 bytes, 1 file/);
       assert.deepEqual(seen.widths, { 1280: [], 800: [], narrow: [], 'text-125': [], 'narrow-125': [] });
-      assert.match(unticked.rows[0].words, /Not offered again\. It comes with the next model that you download or repair\./);
+      assert.match(unticked.rows[0].words, /Won’t be offered again\. It will be included the next time you download or repair a model\./);
       assert.deepEqual(unticked.buttons.at(-1), ['Update selected', true]);
       assert.deepEqual([seen.done.title, labels(seen.done), seen.done.calls], ['Updates complete', ['Done'], ['install language-detector']]);
       for (const view of [seen.after, seen.second]) assert.deepEqual([view.open, view.line, view.settings.modelUpdateReview], [false, '', '']);

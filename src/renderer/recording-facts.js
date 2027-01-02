@@ -63,7 +63,7 @@ function getRecordingFactsView() {
   setMoreOpen(false);
 
   const engine = createModelFacts({ kind: 'engine', label: 'Transcript', heading: 'Transcribed with', onClose: () => setMoreOpen(false) });
-  const summary = createModelFacts({ kind: 'summary', label: 'Summary', heading: 'Summary made with' });
+  const summary = createModelFacts({ kind: 'summary', label: 'Summary', heading: 'Summary model' });
   engine.panel.append(more);
   moreButton.addEventListener('click', () => { setMoreOpen(moreList.hidden); engine.place(); });
 

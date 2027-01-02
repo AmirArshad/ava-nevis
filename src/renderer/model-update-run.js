@@ -18,7 +18,7 @@ function getModelUpdateRow(modelId) {
   return window.languageModelRowHelpers.describeModelRow({ modelId, status });
 }
 
-const describeParakeetFor = (device) => (device === 'cuda' ? 'Parakeet v3 for the NVIDIA card' : 'Parakeet v3 for the processor');
+const describeParakeetFor = (device) => (device === 'cuda' ? 'Parakeet v3 (NVIDIA GPU)' : 'Parakeet v3 (CPU)');
 
 /** Keeps what is known of the version in use, for when another one is chosen: it can be repaired or removed meanwhile. */
 function rememberParakeetVersion() {
@@ -34,7 +34,7 @@ function listOtherParakeetRepairs() {
     .map((status) => ({
       key: `parakeet:${status.adapterId}`, kind: 'repair', engine: ENGINE_PARAKEET, target: { adapterId: status.adapterId, device: status.device },
       name: describeParakeetFor(status.device), operation: 'repair', canRemove: true,
-      reason: `Repair transcription on the ${status.device === 'cuda' ? 'NVIDIA card' : 'processor'}.`,
+      reason: `Repair transcription on the ${status.device === 'cuda' ? 'NVIDIA GPU' : 'CPU'}.`,
       sizeBytes: status.downloadFacts?.totalBytes || 0, requiredFreeBytes: status.requiredFreeBytes || 0, facts: status.downloadFacts || null,
     }));
 }
@@ -56,7 +56,7 @@ function listAddonRepairs() {
   if (outdated.length) {
     add({
       key: 'summary-runtime', engine: 'summary', runtimeOnly: true, name: 'Summaries & Chat', modelIds: outdated.map((model) => model.modelId),
-      reason: `Repair the software that runs ${new Intl.ListFormat('en').format(outdated.map((model) => model.modelName))}.`,
+      reason: `Repair the runtime for ${new Intl.ListFormat('en').format(outdated.map((model) => model.modelName))}.`,
     }, outdated[0].downloadFacts, space(outdated[0]));
   }
   for (const model of models.filter((item) => !outdated.includes(item) && ((!item.setupComplete && item.status === 'error') || (item.runtimeOutdated && !isStoreSummaryModel(item))))) {
@@ -161,7 +161,7 @@ async function takeBetterModel(row, oldModels) {
   const change = () => window.modelUpdateHelpers.changeToBetter(getLanguagePreferences(), row, getLanguageContext(), oldModels);
   const isUsed = () => window.languageChoiceHelpers.listUsedModels(getLanguagePreferences(), getLanguageContext()).some(({ modelId }) => modelId === row.modelId);
   // The language can have been removed, or got its old model back, while an earlier row was downloaded.
-  if (!change() && !isUsed()) return { state: 'done', message: 'Not needed any more, so it was not downloaded.', details: '' };
+  if (!change() && !isUsed()) return { state: 'done', message: 'No longer needed — skipped.', details: '' };
   if (!getModelUpdateRow(row.modelId).ready) {
     const setup = await modelSetupRunner.add({ engine: row.engine, modelId: row.modelId, operation: row.operation });
     if (setup.state !== 'done') return setup;
@@ -204,12 +204,12 @@ async function readUsedModelsAgain() {
 async function removeOldModel(modelId) {
   const name = window.languageModelHelpers.getModelName(modelId);
   await readUsedModelsAgain();
-  if (await isModelWorkRunning()) return `${name} was kept. ${MODEL_IN_USE_MESSAGE}`;
-  if (!window.modelUpdateHelpers.canRemoveOld(getLanguagePreferences(), getLanguageContext(), modelId)) return `${name} was kept. A language still uses it.`;
+  if (await isModelWorkRunning()) return `${name} wasn’t removed. ${MODEL_IN_USE_MESSAGE}`;
+  if (!window.modelUpdateHelpers.canRemoveOld(getLanguagePreferences(), getLanguageContext(), modelId)) return `${name} wasn’t removed because a language still uses it.`;
   const missing = window.modelUpdateHelpers.listNotReady(getLanguagePreferences(), getLanguageContext(), modelId, (id) => getModelUpdateRow(id).ready);
-  if (missing.length) return `${name} was kept. ${window.modelUpdateHelpers.describeReady(missing, 'not ready')}.`;
+  if (missing.length) return `${name} wasn’t removed. ${window.modelUpdateHelpers.describeReady(missing, 'not ready')}.`;
   const { ok, message } = await removeLanguageModel(modelId);
-  return ok ? '' : message || `${name} was kept. It could not be removed.`;
+  return ok ? '' : message || `Couldn’t remove ${name}.`;
 }
 
 /** The last step of a run. The old models of an update that did not finish stay, and its row says why. */
@@ -223,7 +223,7 @@ async function removeOldModels(run) {
   for (const modelId of oldModels) {
     if (run.stopRequested) break;
     const reason = isSaved ? await removeOldModel(modelId)
-      : `${window.languageModelHelpers.getModelName(modelId)} was kept. Your settings could not be saved. Try again.`;
+      : `${window.languageModelHelpers.getModelName(modelId)} wasn’t removed. Your settings couldn’t be saved. Try again.`;
     if (reason) run.kept.push(reason);
   }
 }

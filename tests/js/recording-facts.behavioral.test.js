@@ -227,7 +227,7 @@ test('the words typed for Qwen3-ASR stand last, as plain text in their own writi
     transcriptionRequest: { engine: 'qwen3-asr', language: 'fa', attemptId: 'a1', contextTerms },
   }]);
   await view.select('m1');
-  assert.deepEqual(view.more().querySelectorAll('dt').map((term) => term.textContent), ['Language asked for', 'Custom vocabulary']);
+  assert.deepEqual(view.more().querySelectorAll('dt').map((term) => term.textContent), ['Requested language', 'Custom vocabulary']);
   const [language, words] = view.more().querySelectorAll('dd');
   assert.deepEqual([words.textContent, words.children.length, words.dir, words.parentElement.className], [contextTerms, 0, 'auto', 'recording-fact-typed']);
   assert.notEqual(language.parentElement.className, 'recording-fact-typed');

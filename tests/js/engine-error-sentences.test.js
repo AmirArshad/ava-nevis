@@ -19,7 +19,7 @@ test('no text of main about an engine reaches the sentence, and each stays in th
       const engine = engineOf(`${text} ${code}`);
       const view = describe({ ok: false, code, message: text }, { engine, action });
       assert.doesNotMatch(view.message, TECHNICAL, `${code} ${text}`);
-      assert.match(view.message, /^(?:Parakeet v3|Qwen3-ASR|TinyASR|The check of|AvaNevis could not check) /);
+      assert.match(view.message, /^(?:Parakeet v3|Qwen3-ASR|TinyASR|Couldn’t verify|AvaNevis could not check) /);
       assert.equal(view.details, text);
     }
   }
@@ -41,7 +41,7 @@ test('a failure says what did not happen, why, and the next step', () => {
     [{ code: 'INSUFFICIENT_DISK_SPACE', message: 'Not enough free disk space for Parakeet v3. Free 1.27 GB and retry.' }, { action: 'repair' },
       'Parakeet v3 was not repaired. Not enough free space on this computer. Free 1.27 GB and try again.'],
     [{ code: 'PARAKEET_ARTIFACT_INVALID', message: 'Parakeet pinned file is missing.' }, { action: 'validate' },
-      'The check of Parakeet v3 did not succeed. Its files are missing or damaged. Select Repair.'],
+      'Couldn’t verify Parakeet v3. Its files are missing or damaged. Select Repair.'],
     [{ code: 'PARAKEET_ARTIFACT_INVALID', message: 'Parakeet pinned file is missing.' }, {},
       'Parakeet v3 was not set up. The downloaded files failed a check and weren’t used. Try again.'],
     [{ code: 'QWEN3_ASR_SETUP_BUSY', message: 'Wait for active transcription or setup work to finish before removing Qwen3-ASR.' }, { engine: 'qwen3-asr', action: 'remove' },

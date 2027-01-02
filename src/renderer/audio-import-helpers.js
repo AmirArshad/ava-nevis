@@ -12,7 +12,7 @@
 
   const DESCRIPTIONS = {
     audio: 'AvaNevis saves a copy in Library and transcribes it on this computer. Your original file stays untouched.',
-    video: 'Only the audio is saved in Library and transcribed on this computer. Your video stays where it is, unchanged.',
+    video: 'Only the audio is copied to Library and transcribed locally. Your original video won’t be changed.',
   };
 
   // The texts of these come from main: they carry numbers.
@@ -46,7 +46,7 @@
   function getImportSentences(failure, kind) {
     const isVideo = getImportKind(kind) === 'video';
     const tracks = countTracks(failure?.audioTracks);
-    const trackNote = tracks ? ` Only the first of ${tracks} audio tracks was tried.` : '';
+    const trackNote = tracks ? ` AvaNevis only tries the first of the ${tracks} audio tracks.` : '';
     const unreadable = isVideo
       ? `Couldn’t read the audio in this video.${trackNote} Export a new copy or choose another file.`
       : `AvaNevis couldn’t read the audio in this file.${trackNote} Choose another file.`;

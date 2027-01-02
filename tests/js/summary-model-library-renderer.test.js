@@ -521,7 +521,7 @@ test('device check refreshes all model measurements and remains separate from se
   assert.equal(elements.find((el) => el.textContent === 'Download').disabled, true);
   await elements.find((el) => el.textContent === 'Check this computer').click();
   ctx.renderSummaryModelLibrary(status.summaryLibrary);
-  assert.ok(elements.some((el) => /Last check of this computer ·.*Not enough free graphics memory/.test(el.textContent)));
+  assert.ok(elements.some((el) => /System check ·.*Not enough free graphics memory/.test(el.textContent)));
   assert.ok(elements.some((el) => /Graphics memory — 8 B total, 4 B free, 6 B recommended/.test(el.textContent)));
   assert.ok(elements.some((el) => /System RAM — 32 B total, 20 B free, 16 B recommended/.test(el.textContent)));
   assert.ok(elements.some((el) => /Storage — 10 B available, 12 B needed/.test(el.textContent)));
@@ -561,8 +561,8 @@ test('device check survives a passive rerender and uses model-specific storage',
   resolveCheck({ summaryLibrary: library });
   await pending;
   assert.equal(document.getElementById('summary-check-device').disabled, false);
-  assert.ok(elements.some((el) => /Last check of this computer · Unified memory — 32 B total, 12 B free.*Device check explanation/.test(el.textContent)));
-  assert.equal(elements.some((el) => /Last check of this computer ·.*System RAM —/.test(el.textContent)), false);
+  assert.ok(elements.some((el) => /System check · Unified memory — 32 B total, 12 B free.*Device check explanation/.test(el.textContent)));
+  assert.equal(elements.some((el) => /System check ·.*System RAM —/.test(el.textContent)), false);
 });
 
 test('rerender after device check reflects live storageFit and confirmation falls back when requiredBytes is 0', async () => {
@@ -590,7 +590,7 @@ test('rerender after device check reflects live storageFit and confirmation fall
   await elements.find((el) => el.textContent === 'Check this computer').click();
   elements.length = 0;
   ctx.renderSummaryModelLibrary({ availableBytes: 50, models: [installedModel] });
-  assert.ok(elements.some((el) => /Last check of this computer ·.*Setup needs no additional disk space/.test(el.textContent)));
+  assert.ok(elements.some((el) => /System check ·.*Setup needs no additional disk space/.test(el.textContent)));
   assert.equal(elements.some((el) => /Free 10 B\./.test(el.textContent)), false);
   const confirmText = ctx.summaryDownloadConfirmation(installedModel, { availableBytes: 50 });
   assert.match(confirmText, /Peak free space needed: 0 MB \(Available: 50 B\)/);
@@ -1485,7 +1485,7 @@ test('Check setup transitions terminal and hides progress bar on notConfigured p
   assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.terminal, true);
   assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.cancelling, false);
   assert.equal(errorHarness.toasts.length, 1);
-  assert.equal(errorHarness.toasts[0].message, 'The check of Qwen3.5 9B did not succeed. Try again. If it still fails, restart AvaNevis.');
+  assert.equal(errorHarness.toasts[0].message, 'Couldn’t verify Qwen3.5 9B. Try again. If it still fails, restart AvaNevis.');
   assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.active, false, 'the card does not call a failed check cancelled');
   errorHarness.flushTimers();
   assert.equal(errorHarness.ctx.aiAddonDownloadState.summary.active, false);

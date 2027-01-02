@@ -64,9 +64,9 @@ async function open({ languages = ['en', 'fr', 'fa'], tiny = ['tinyasr-fa'], par
 
 test('one line per language with its model, the usual one marked, and a weak one said', async () => {
   const view = await open({ languages: ['en', 'he'] });
-  assert.deepEqual(view.lines().map((element) => element.querySelector('button').textContent), ['EnglishUsualParakeet v3', 'HebrewTinyASR']);
-  assert.match(view.line('he').textContent, /Expect more mistakes in this language\./);
-  assert.equal(view.sentence(), 'New recordings start in English.');
+  assert.deepEqual(view.lines().map((element) => element.querySelector('button').textContent), ['EnglishPreferredParakeet v3', 'HebrewTinyASR']);
+  assert.match(view.line('he').textContent, /Accuracy may be lower for this language\./);
+  assert.equal(view.sentence(), 'New recordings default to English.');
 });
 
 test('with no language the page says so and has no line', async () => {
@@ -77,7 +77,7 @@ test('with no language the page says so and has no line', async () => {
 
 test('an open line says state, model, size, reason and Details, and offers what can be done', async () => {
   const view = await open();
-  assert.deepEqual(view.actions('fa'), ['Make usual', 'Repair', 'Remove language']);
+  assert.deepEqual(view.actions('fa'), ['Set as preferred', 'Repair', 'Remove language']);
   const text = view.line('fa').textContent;
   assert.match(text, /In useTinyASR Persian38 MB/);
   assert.match(text, /Small download that uses little storage and needs no graphics card\./);
@@ -85,12 +85,12 @@ test('an open line says state, model, size, reason and Details, and offers what 
   assert.equal(view.line('fa').querySelector('button').getAttribute('aria-expanded'), 'true');
 });
 
-test('Make usual moves the mark; the only language has no Remove', async () => {
+test('Set as preferred moves the mark; the only language has no Remove', async () => {
   const view = await open();
   await view.press('fa', 'usual');
   assert.equal(view.page.loadSettings().usualLanguage, 'fa');
-  assert.match(view.line('fa').textContent, /Usual/);
-  assert.equal(view.sentence(), 'New recordings start in Persian.');
+  assert.match(view.line('fa').textContent, /Preferred/);
+  assert.equal(view.sentence(), 'New recordings default to Persian.');
   const single = await open({ languages: ['en'] });
   assert.deepEqual(single.actions('en'), ['Check setup', 'Repair']);
 });
@@ -128,7 +128,7 @@ test('a shared model stays and the question says so; removing the usual one make
   const view = await open({ languages: ['en', 'fr'] });
   await view.press('en', 'remove-language');
   const text = await view.answer('remove');
-  assert.match(text, /French will become your usual language\./);
+  assert.match(text, /French will become your preferred language\./);
   assert.match(text, /French still uses Parakeet v3\. It will stay on this computer\./);
   assert.deepEqual([view.calls, view.chosen(), view.page.loadSettings().usualLanguage], [[], ['fr'], 'fr']);
   assert.deepEqual(view.actions('fr').includes('Remove'), false);
@@ -200,7 +200,7 @@ test('a stop that comes too late says that the model is there, also when it was 
   await before.answer('remove');
   for (const view of [late, before]) {
     assert.deepEqual([view.chosen(), view.calls], [['en', 'fr'], []]);
-    assert.match(view.toast(), /TinyASR Persian had already been downloaded\. You can remove it under All models\./);
+    assert.match(view.toast(), /TinyASR Persian already finished downloading\. You can remove it under All models\./);
   }
   assert.deepEqual(before.cancels, []);
 });
@@ -209,7 +209,7 @@ test('a stop that fails, or that a running recording forbids, changes nothing an
   const view = await openWhileDownloading({ cancelTranscriptionEngineSetup: async () => { throw new Error('no answer'); } });
   await view.answer('remove');
   assert.deepEqual(view.chosen(), ['en', 'fr', 'fa']);
-  assert.match(view.toast(), /The download of TinyASR Persian could not be stopped, so Persian was not removed\. Try again\./);
+  assert.match(view.toast(), /Couldn’t stop the TinyASR Persian download, so Persian wasn’t removed\. Try again\./);
 
   const recording = await openWhileDownloading();
   recording.set({ recordingState: 'recording', activeRecordingTranscriptionSelection: { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' } });
@@ -227,7 +227,7 @@ test('a stop that never ends gives up, and the language stays', async () => {
   now = start + 31000;
   await view.until(() => view.toast());
   assert.deepEqual(view.chosen(), ['en', 'fr', 'fa']);
-  assert.match(view.toast(), /could not be stopped, so Persian was not removed/);
+  assert.match(view.toast(), /Couldn’t stop the TinyASR Persian download, so Persian wasn’t removed/);
 });
 
 const IN_USE = /A recording, transcription, summary or Chat answer is running\. Try again when it has finished\./;
@@ -316,10 +316,10 @@ test('a download without space shows the numbers, and "Dismiss" puts the card ba
   await view.press('fa', 'download');
   await view.answer('yes');
   assert.match(view.line('fa').textContent, /Not enough free space on this computer\. 46 MB needed · 8 MB free\./);
-  assert.deepEqual(view.actions('fa'), ['Make usual', 'Try again', 'Dismiss', 'Remove language']);
+  assert.deepEqual(view.actions('fa'), ['Set as preferred', 'Try again', 'Dismiss', 'Remove language']);
   assert.match(view.byId('languages-announcer').textContent, /TinyASR Persian: Not enough space\./);
   await view.press('fa', 'skip');
-  assert.deepEqual(view.actions('fa'), ['Make usual', 'Download', 'Remove language']);
+  assert.deepEqual(view.actions('fa'), ['Set as preferred', 'Download', 'Remove language']);
 });
 
 test('adding a language: the search finds it, a weak one says so, and its line opens', async () => {
@@ -334,7 +334,7 @@ test('adding a language: the search finds it, a weak one says so, and its line o
   assert.match(view.dialog().textContent, /Model: TinyASR Persian/);
   search.value = 'hebrew';
   search.fire('input');
-  assert.match(view.dialog().textContent, /Expect more mistakes in this language\./);
+  assert.match(view.dialog().textContent, /Accuracy may be lower for this language\./);
   search.value = 'farsi';
   search.fire('input');
   await view.answer('add');
@@ -375,15 +375,15 @@ test('the box for the start language is there only where Auto-detect is a choice
   assert.deepEqual([isShown(), view.sentence()], [true, 'AvaNevis detects the language automatically (Auto-detect).']);
   box.value = 'fr';
   box.fire('change');
-  assert.deepEqual([isShown(), view.sentence()], [true, 'New recordings start in French.']);
+  assert.deepEqual([isShown(), view.sentence()], [true, 'New recordings default to French.']);
   view.page.addLanguage('fa');
-  assert.deepEqual([isShown(), view.sentence()], [false, 'New recordings start in English.'], 'the usual language, and "Make usual" sets another');
+  assert.deepEqual([isShown(), view.sentence()], [false, 'New recordings default to English.'], 'the usual language, and "Set as preferred" sets another');
   await view.press('fa', 'remove-language');
   await view.answer('remove');
   assert.deepEqual([isShown(), view.sentence()], [true, 'AvaNevis detects the language automatically (Auto-detect).']);
 });
 
-test('a start that "Make usual" cannot set keeps its box: a kept Auto-detect, and a fixed language that is not the usual one', async () => {
+test('a start that "Set as preferred" cannot set keeps its box: a kept Auto-detect, and a fixed language that is not the usual one', async () => {
   const openAgain = async (options) => {
     const view = await open(options);
     view.page.loadTranscriptionPreferences();
@@ -392,14 +392,14 @@ test('a start that "Make usual" cannot set keeps its box: a kept Auto-detect, an
   };
   const kept = await openAgain({ languages: ['en', 'fa'], settings: { keptAuto: 'parakeet', transcriptionLanguage: 'auto' } });
   assert.equal(kept.byId('languages-start').hidden, false);
-  assert.match(kept.sentence(), /^Auto-detect is on with Parakeet v3, which doesn’t transcribe Persian\.$/);
+  assert.match(kept.sentence(), /^Auto-detect uses Parakeet v3, which doesn’t support Persian\.$/);
   const fixed = await openAgain({ languages: ['en', 'fr', 'fa'], settings: { transcriptionLanguage: 'fr' } });
   assert.equal(fixed.byId('languages-start').hidden, false);
-  assert.equal(fixed.sentence(), 'New recordings start in French.');
+  assert.equal(fixed.sentence(), 'New recordings default to French.');
   assert.equal(fixed.page.loadSettings().transcriptionLanguage, 'fr');
   const earlier = await openAgain({ languages: ['fr', 'fa'], settings: { transcriptionLanguage: 'fr' } });
   assert.deepEqual([earlier.byId('languages-start').hidden, earlier.sentence(), earlier.page.loadSettings().transcriptionLanguage],
-    [true, 'New recordings start in French.', 'fr'], 'hidden, and the language that was fixed stays');
+    [true, 'New recordings default to French.', 'fr'], 'hidden, and the language that was fixed stays');
   const none = await open({ languages: [] });
   assert.equal(none.byId('languages-start').hidden, true);
 });
@@ -470,7 +470,7 @@ test('Pause keeps the amount on the card, and what is finished is forgotten', as
   view.page.handleParakeetSetupProgress({ ...event, continuedFromBytes: 9000000 });
   assert.match(view.line('fa').textContent, /Continuing from 9 MB…14\.4 of 38 MB/);
   view.page.handleParakeetSetupProgress({ ...event, startedAgain: 'changed' });
-  assert.match(view.line('fa').textContent, /The file changed, so the download started again\./);
+  assert.match(view.line('fa').textContent, /The file changed on the server, so the download restarted\./);
   assert.deepEqual(plain(view.page.loadSettings().startedDownloads), ['tinyasr:tinyasr-fa'], 'kept for the next start');
   await view.press('fa', 'cancel');
   view.page.handleParakeetSetupProgress({ ...event, phase: 'cancelled' });
@@ -484,7 +484,7 @@ test('Pause keeps the amount on the card, and what is finished is forgotten', as
 test('Remove throws a saved part away after a question, and so does the removal of its language', async () => {
   const view = await openPaused();
   await view.click('remove', 'tinyasr-fa');
-  assert.match(await view.answer('remove'), /Remove the saved part of TinyASR Persian\?[\s\S]*The next download starts from the beginning\./);
+  assert.match(await view.answer('remove'), /Remove partial download for TinyASR Persian\?[\s\S]*The next download will start over\./);
   assert.deepEqual([view.calls, plain(view.page.loadSettings().startedDownloads)], [[['remove', 'tinyasr-fa']], []]);
 
   const other = await openPaused();

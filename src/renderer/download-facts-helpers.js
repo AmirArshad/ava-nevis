@@ -114,7 +114,7 @@
   function describeSource(source, index) {
     let lead = 'From ';
     if (index > 0) lead = source.role === 'original' ? 'Original: ' : 'Also from ';
-    else if (source.role === 'copy') lead = "From AvaNevis's copy · ";
+    else if (source.role === 'copy') lead = 'From AvaNevis mirror · ';
     const where = [source.host, source.repository].filter(Boolean).join(' · ');
     let pin = null;
     if (source.revision) pin = ['revision', source.revision];

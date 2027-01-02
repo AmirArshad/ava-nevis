@@ -60,7 +60,7 @@ function activateTab(targetTab) {
     }
   }
   if (targetTab === 'chat' && typeof initChatTab === 'function') {
-    initChatTab().catch((error) => showChatFailure(error, 'Your chats could not be loaded. Open Chat again to try once more.'));
+    initChatTab().catch((error) => showChatFailure(error, 'Couldn’t load your chats. Open Chat again to retry.'));
   }
 }
 

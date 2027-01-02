@@ -171,7 +171,7 @@ test('a lost microphone leaves a text without a source, which says when nothing 
 
 test('the level display of a lost source is not called live, and muted and unavailable keep their labels', () => {
   const label = (view) => getSourceMuteButtonView({ source: 'mic', lost: true, ...view }).canvasAriaLabel;
-  assert.equal(label({}), 'Microphone input level: no audio arriving');
+  assert.equal(label({}), 'Microphone input level: no audio detected');
   assert.equal(label({ muted: true }), 'Microphone muted');
   assert.equal(label({ available: false }), 'Microphone input unavailable');
   assert.equal(label({ lost: false }), 'Live microphone input level');

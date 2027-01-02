@@ -319,7 +319,7 @@
       label = `Mute ${shortSubject}`;
       ariaLabel = `Mute ${subjectLower}`;
       canvasAriaLabel = lost
-        ? `${subjectTitle} input level: no audio arriving`
+        ? `${subjectTitle} input level: no audio detected`
         : `Live ${subjectLower} input level`;
       tone = 'active';
     }

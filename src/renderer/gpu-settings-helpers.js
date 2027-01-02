@@ -89,7 +89,7 @@
   function buildUncheckedGpuGuidance(probeError, gpuName = '') {
     const { message, details } = describeGpuCheckError(probeError);
     return {
-      description: `${gpuName ? `${gpuName} detected, but its driver could not be checked.` : 'The check of the NVIDIA GPU did not work.'} Recording and CPU (int8) transcription do not need one.`,
+      description: `${gpuName ? `${gpuName} detected, but its driver couldn’t be checked.` : 'Couldn’t check the NVIDIA GPU.'} Recording and CPU (int8) transcription don’t need one.`,
       statusLabel: 'Could not check',
       guidanceTitle: `Could not check the NVIDIA ${gpuName ? 'driver' : 'GPU'}`,
       guidanceBody: message,

@@ -121,7 +121,7 @@ test('opened sources stay open when the conversation is drawn again', async () =
 test('when the chats cannot be read, the page says so and the list does not say that there are none', async () => {
   let broken = true;
   const { page, list, toasts } = openChat({ threads: [], electronAPI: { listChatThreads: async () => { if (broken) throw new Error('no answer'); return { threads: [] }; } } });
-  const text = 'Your chats could not be loaded. Open Chat again to try once more.';
+  const text = 'Couldn’t load your chats. Open Chat again to retry.';
   page.activateTab('chat');
   await settle();
   await settle();
@@ -251,7 +251,7 @@ test('a question without an answer is read out as such, and an answer in a chat 
   // The short message says these, with its own live region, so the answer region stays silent.
   assert.deepEqual(await ask({ message: new Error('Response generation was stopped.') }), { heard: [], toasts: [['info', 'Answer stopped.']] });
   const failed = await ask({ message: new Error('boom') });
-  assert.deepEqual([failed.heard, failed.toasts], [[], [['error', 'Chat could not answer. Ask again.']]]);
+  assert.deepEqual([failed.heard, failed.toasts], [[], [['error', 'Couldn’t generate a response. Try asking again.']]]);
 });
 
 test('a chat list that closes hands the keyboard to the button that opens it', async () => {

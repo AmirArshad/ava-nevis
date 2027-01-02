@@ -128,7 +128,7 @@ test('the add-ons step names the model, its download and what the setup button d
   const storage = { estimatedDownloadBytes: 1_600_000_000, downloadFacts: factsOf(1_600_000_000) };
   assert.equal(addonsView({ diarization: { storage } }).diarization.downloadFacts, storage.downloadFacts);
   assert.equal(addonsView().diarization.downloadFacts, null);
-  assert.equal(addonsView({ diarization: { storage } }).diarization.downloadNote, 'Runs on this computer. No account or token is required.');
+  assert.equal(addonsView({ diarization: { storage } }).diarization.downloadNote, 'Runs locally. No account required.');
   assert.equal(addonsView({ diarization: { storage }, isStoreBuild: true }).diarization.downloadNote,
-    'Model files only. Runs on this computer. No account or token is required.');
+    'Model files only. Runs locally. No account required.');
 });

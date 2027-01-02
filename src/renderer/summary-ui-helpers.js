@@ -184,7 +184,7 @@
     if (reason === getTranscriptionErrorHelpers().TRANSCRIPTION_ERROR_SENTENCES.RECORDING_PARTLY_READABLE) {
       return 'The transcript below is unchanged. A retry would miss words in the damaged audio.';
     }
-    const kept = /transcript (?:it already has )?was kept|nothing was replaced/.test(reason) ? '' : 'The transcript from before is kept below.';
+    const kept = /transcript (?:it already has )?was kept|nothing was replaced/.test(reason) ? '' : 'Your previous transcript is kept below.';
     return [reason, kept].filter(Boolean).join(' ');
   }
 
@@ -253,7 +253,7 @@
   ]);
   const SUMMARY_FAILURE_COPY = Object.freeze({
     SUMMARY_CONTEXT_OVERFLOW: Object.freeze({
-      message: 'This recording is too long for this model. Choose a model that takes more text, or a shorter recording.',
+      message: 'This recording is too long for this model. Choose a model with a larger context window, or a shorter recording.',
       showRepairButton: false,
     }),
     SUMMARY_REQUEST_REJECTED: Object.freeze({

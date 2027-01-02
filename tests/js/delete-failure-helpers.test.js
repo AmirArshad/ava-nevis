@@ -120,7 +120,7 @@ test('several recordings get one reason, which is true for all of them', () => {
 
 test('a recording without a title or a reason still gets a sentence', () => {
   const view = describeFailedDeletes([{ title: '', error: new Error('') }]);
-  assert.equal(view.message, '"Recording without a title" could not be deleted. If it is still in Library, try again. Otherwise look for it in Recently Deleted.');
+  assert.equal(view.message, '"Untitled recording" could not be deleted. If it is still in Library, try again. Otherwise look for it in Recently Deleted.');
   assert.equal(view.details, '');
 });
 
@@ -146,7 +146,7 @@ test('a rename that the library did not take says what stood in the way', () => 
 
 test('only the error that ended the rename counts, and a title needs no name', () => {
   const view = rename(renameError('Warning: [WinError 32] at the first try', 'OSError: [Errno 28] No space left on device'), '  ');
-  assert.equal(view.message, '"Recording without a title" could not be renamed. The disk is full. Free some space, then try again.');
+  assert.equal(view.message, '"Untitled recording" could not be renamed. The disk is full. Free some space, then try again.');
   assert.equal(rename(new Error('Failed to update meeting')).message, '"Budget review" could not be renamed. Try again.');
 });
 

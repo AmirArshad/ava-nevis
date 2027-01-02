@@ -51,7 +51,7 @@
   const STOP_TEXTS = [
     [/^Recording stopped with exit code/, 'The recorder stopped unexpectedly.'],
     [/^Recording stop timeout/, 'The recorder did not finish saving.'],
-    [/^Recording cancel timeout/, 'The recorder did not answer in time.'],
+    [/^Recording cancel timeout/, 'The recorder didn’t respond in time.'],
     [/^Recording completed but output file not found|Recording did not produce an output file/, 'No audio file was found.'],
     [/No microphone audio was captured/, 'No microphone audio was recorded.'],
     [/No desktop audio was captured|Desktop-only capture did not produce usable desktop audio/,
@@ -68,22 +68,22 @@
 
   /** Why a start failed and what to do, by the code of the recorder or of main. */
   const getStartSentences = () => ({
-    MIC_START_TIMEOUT: 'The microphone did not answer in time. Reconnect it or choose another one, then try again.',
+    MIC_START_TIMEOUT: 'The microphone didn’t respond in time. Reconnect it or choose another one, then try again.',
     MIC_NOT_FOUND: 'The selected microphone was not found. Refresh devices and choose it again.',
-    DESKTOP_START_FAILED: 'Desktop audio could not be opened. Choose another desktop audio source, or record the microphone only.',
+    DESKTOP_START_FAILED: 'Couldn’t record desktop audio. Choose another desktop audio source, or record the microphone only.',
     DESKTOP_START_TIMEOUT: 'Desktop audio did not start in time. Try again, or record the microphone only.',
     DESKTOP_NOT_FOUND: 'The selected desktop audio source was not found. Refresh devices and choose it again.',
     PERMISSION_DENIED: 'macOS blocked desktop audio. Allow AvaNevis in System Settings > Privacy & Security, then try again.',
     NO_DESKTOP_AUDIO_BACKEND: `A part of AvaNevis that records desktop audio is missing. ${getAppRepairAdvice()} You can also record the microphone only.`,
-    DEVICE_QUERY_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
-    DEVICE_ENUMERATION_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
+    DEVICE_QUERY_FAILED: 'Couldn’t list audio devices. Refresh the audio devices or restart AvaNevis, then try again.',
+    DEVICE_ENUMERATION_FAILED: 'Couldn’t list audio devices. Refresh the audio devices or restart AvaNevis, then try again.',
     CAPTURE_SPOOL_OPEN_FAILED: 'The recording files could not be created. Check that the disk has free space and can be written to, then try again.',
     START_TIMEOUT: 'The recorder did not start in time. Check that your audio devices are connected, then try again.',
     RECORDER_NOT_STARTED: `The recorder could not be started. Restart AvaNevis. If that does not help, a part of it may be missing. ${getAppRepairAdvice()}`,
     TOO_MANY_OPEN_FILES: 'Too many files are open on this computer. Close some apps, then try again.',
     RECORDER_EXITED: 'The recorder stopped before it was ready. Try again. If that does not help, restart AvaNevis.',
   });
-  const START_UNKNOWN = 'Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';
+  const START_UNKNOWN = 'Couldn’t start recording. Refresh audio devices or restart AvaNevis, then try again.';
 
   const SETTING_UP_STATES = new Set(['checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating']);
 

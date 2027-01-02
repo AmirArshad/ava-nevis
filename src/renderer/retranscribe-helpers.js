@@ -74,7 +74,7 @@
     } else if (engine === ENGINE_QWEN3_ASR) {
       notes.push(`Qwen3-ASR doesn’t add speaker names.${['zh', 'yue'].includes(language) ? ' Choose TinyASR for speaker names.' : ''}`);
     } else if (engine === ENGINE_TINYASR && COARSE_SPEAKER_LANGUAGES.includes(language)) {
-      notes.push('Speaker names are less exact in this language: the text in one part can belong to more than one person.');
+      notes.push('Speaker labels are less accurate in this language — a single segment may include more than one speaker.');
     }
     const { note } = retryHelpers.describeNewChoice(meeting, context, { modelId, language });
     return note ? [...notes, note] : notes;

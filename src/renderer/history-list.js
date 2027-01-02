@@ -416,7 +416,7 @@ const HISTORY_SEARCH_LIMIT = 50;
 const SEARCHING_NOTE_DELAY_MS = 300;
 const SEARCH_NOTES = {
   running: 'Searching…',
-  failed: 'The search did not work. Only titles were checked. Try again in a moment.',
+  failed: 'Full-text search failed, so only titles were searched. Try again in a moment.',
 };
 
 async function runHistorySearch(rawQuery) {
@@ -709,7 +709,7 @@ async function refreshHistoryFromButton() {
     if (outcome.listFailed) {
       dismissRefreshError = showAppToast('Could not load recordings. Refresh to try again.', 'error');
     } else if (outcome.scanFailed) {
-      showAppToast('Could not look for new recordings. The list may be incomplete.', 'warning');
+      showAppToast('Couldn’t scan for new recordings. Your list may be incomplete.', 'warning');
     }
   } finally {
     refreshHistory.classList.remove('spinning');

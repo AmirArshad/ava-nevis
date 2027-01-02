@@ -408,7 +408,7 @@
             <div class="setup-language-summary">
               <span id="onboarding-language-count" class="setting-description" role="status"></span>
               <span id="onboarding-usual-field" class="setup-usual" hidden>
-                <label for="onboarding-usual-language">Usual language</label>
+                <label for="onboarding-usual-language">Preferred language</label>
                 <select id="onboarding-usual-language" class="device-select"></select>
               </span>
             </div>
@@ -422,7 +422,7 @@
             <div id="onboarding-cuda-box" class="setup-box" hidden>
               <div class="setup-model-head"><h3 class="setup-model-name">Graphics card</h3><span id="onboarding-cuda-badge" class="setup-card-state"></span></div>
               <p id="onboarding-cuda-card" class="setup-typed"></p>
-              <p>This is optional. Transcription also works on the processor.</p>
+              <p>Optional — transcription also works on your CPU.</p>
               <p id="onboarding-cuda-guidance-body"></p>
               <p id="onboarding-cuda-speaker-note" hidden></p>
               <p id="onboarding-cuda-legacy-note" hidden></p>
@@ -516,7 +516,7 @@
 
           <section id="onboarding-step-finish" class="onboarding-step-panel" data-onboarding-step="finish" hidden>
             <div class="setup-tiles is-start">
-              <button type="button" id="onboarding-start-record-btn" class="setup-tile"><span class="setup-tile-art"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg></span><span>Record something</span></button>
+              <button type="button" id="onboarding-start-record-btn" class="setup-tile"><span class="setup-tile-art"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg></span><span>Go to Record</span></button>
               <button type="button" id="onboarding-start-import-btn" class="setup-tile"><span class="setup-tile-art"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H5v20h14V7zM14 2v5h5M8 14h2l1-3 2 6 1-3h2" /></svg></span><span>Import a recording or video</span></button>
             </div>
             <div id="onboarding-finish-problems" class="setup-note setup-problems" hidden>
@@ -837,7 +837,7 @@
             aria-describedby="update-ai-confirm-text"
             hidden
           >
-            <p id="update-ai-confirm-text" class="update-ai-confirm-text">Work is still running. Your recordings are saved, and waiting transcriptions continue after the restart. A summary, a Chat answer, a set-up or an export has to be started again.</p>
+            <p id="update-ai-confirm-text" class="update-ai-confirm-text">Work is still running. Your recordings are saved, and queued transcriptions will continue after restarting. Active summaries, Chat answers, setup tasks, and exports will need to be restarted.</p>
             <div class="update-ai-confirm-actions">
               <button type="button" id="update-ai-confirm-restart" class="btn btn-update-ready btn-small">Restart anyway</button>
               <button type="button" id="update-ai-confirm-wait" class="btn btn-secondary btn-small">Wait</button>
@@ -961,7 +961,7 @@
           <!-- Record Tab -->
           <div class="tab-pane active" id="record-tab">
             <div id="setup-resume-card" class="setup-resume" hidden>
-              <p>Your setup choices are saved.</p>
+              <p>Setup isn’t finished yet.</p>
               <button type="button" id="setup-resume-btn" class="btn btn-primary btn-small">Resume setup</button>
             </div>
 
@@ -1342,7 +1342,7 @@
                     alt=""
                     aria-hidden="true"
                   />
-                  <p class="placeholder">Pick a recording to open it</p>
+                  <p class="placeholder">Select a recording to view it</p>
                 </div>
 
                 <div

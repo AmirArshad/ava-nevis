@@ -544,9 +544,9 @@ app.whenReady().then(async () => {
       result.missing = await finishText();
       await picture('5-finish-missing');
 
-      // "Record something" opens Record and records nothing, also while Enter is still held down.
+      // "Go to Record" opens Record and records nothing, also while Enter is still held down.
       await goTo('finish', {});
-      result.started = { reached: await tabTo('Record something') };
+      result.started = { reached: await tabTo('Go to Record') };
       for (const isAutoRepeat of [false, true, true]) {
         win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter', isAutoRepeat });
         win.webContents.sendInputEvent({ type: 'char', keyCode: '\r', isAutoRepeat });

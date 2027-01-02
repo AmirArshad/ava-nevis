@@ -49,7 +49,7 @@ test('join: real Parakeet status (CPU and CUDA) renders exact size, CC BY 4.0, a
   assert.ok(!cpuView.sources.some((line) => /apache/i.test(line)), 'desktop Parakeet must not claim Apache');
   const modelPart = cpuView.parts.find((part) => part.heading.startsWith('Model:'));
   assert.ok(modelPart, 'Parakeet CPU should have a Model part');
-  assert.ok(modelPart.lines.some((line) => line.text.startsWith("From AvaNevis's copy")));
+  assert.ok(modelPart.lines.some((line) => line.text.startsWith("From AvaNevis mirror")));
   assert.ok(modelPart.lines.some((line) => line.text.startsWith('Original:')));
   assert.equal(modelPart.lines.at(-1).text, 'License: CC BY 4.0');
 
@@ -84,7 +84,7 @@ test('join: real Qwen3-ASR status renders exact 0.6B byte count (1,006,809,760 b
   const modelPart = view.parts.find((part) => part.heading.startsWith('Model:'));
   assert.ok(modelPart, 'Qwen3-ASR 0.6B should have a Model part');
   assert.ok(modelPart.heading.includes('1,006,809,760 bytes'), `expected exact 0.6B bytes in "${modelPart.heading}"`);
-  assert.ok(modelPart.lines.some((line) => line.text.startsWith("From AvaNevis's copy")));
+  assert.ok(modelPart.lines.some((line) => line.text.startsWith("From AvaNevis mirror")));
   assert.ok(modelPart.lines.some((line) => line.text.startsWith('Original:')));
   assert.equal(modelPart.lines.at(-1).text, 'License: Apache 2.0');
 });
@@ -102,7 +102,7 @@ test('join: real Speaker Identification and Summaries & Chat status render expec
   const diarView = describeDownloadFacts(status.features.diarization.storage.downloadFacts);
   assertCleanRenderedView(diarView, 'diarization');
   assert.ok(diarView.sources.some((line) => line.startsWith('huggingface.co')));
-  assert.ok(diarView.parts[0].lines.some((line) => line.text.startsWith("From AvaNevis's copy")));
+  assert.ok(diarView.parts[0].lines.some((line) => line.text.startsWith("From AvaNevis mirror")));
   assert.ok(diarView.parts[0].lines.some((line) => line.text.startsWith('Original:')));
   assert.notEqual(diarView.parts[0].lines.at(-1).text, 'License: see third-party notices');
 

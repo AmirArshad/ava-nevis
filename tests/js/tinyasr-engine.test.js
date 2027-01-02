@@ -182,7 +182,7 @@ test('a recording is transcribed, saved with its facts and captions, and a Retry
   const { engine, items } = buildRecordingFacts(shown, { hasTranscript: true });
   assert.deepEqual([engine.text, items.at(-1).text], ['TinyASR', 'Serbian (Latin)']);
   assert.deepEqual(engine.more, [
-    { label: 'Language asked for', value: 'Serbian (Latin)' }, { label: 'Model precision', value: '4-bit integer (int4)', code: 'int4' },
+    { label: 'Requested language', value: 'Serbian (Latin)' }, { label: 'Model precision', value: '4-bit integer (int4)', code: 'int4' },
     { label: 'Engine build', value: 'sr_latn, beam 1', code: 'sr_latn, beam 1' },
   ]);
 

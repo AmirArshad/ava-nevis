@@ -43,8 +43,8 @@ test('a better model for Persian is a row, for both sizes, and says what changes
 
 test('the old model names each model that takes its languages once', () => {
   const noteFor = (...recordingLanguages) => plan(oldPersian(BIG, { recordingLanguages }), { [BIG]: 'installed' }).removals[0].note;
-  assert.equal(noteFor('fa', 'cs'), 'Only removed after the TinyASR models are ready and set for their languages.');
-  assert.equal(noteFor('fa', 'cs', 'en'), 'Only removed after Parakeet v3 and TinyASR are ready and set for their languages.');
+  assert.equal(noteFor('fa', 'cs'), 'Only removed once the TinyASR models are ready and set for their languages.');
+  assert.equal(noteFor('fa', 'cs', 'en'), 'Only removed once Parakeet v3 and TinyASR are ready and set for their languages.');
 });
 
 test('a download that may keep files on the disk is "up to" its size, alone and in the total', () => {
@@ -56,7 +56,7 @@ test('a download that may keep files on the disk is "up to" its size, alone and 
 test('the row that ends Auto-detect says so', () => {
   const auto = oldPersian(BIG, { transcriptionLanguage: 'auto' });
   assert.equal(auto.keptAuto, 'qwen3-asr');
-  assert.equal(plan(auto).rows[0].startNote, 'Auto-detect ends. New recordings start in Persian.');
+  assert.equal(plan(auto).rows[0].startNote, 'Auto-detect will be turned off. New recordings default to Persian.');
   assert.equal(plan(auto, {}, { unticked: new Set(['better:tinyasr-fa']) }).rows[0].startNote, '');
   // German and English go to Parakeet v3 together, which could detect the language. German was chosen, so it stays.
   const german = fromOld({ activeEngine: 'qwen3-asr', qwen3Asr: { modelId: BIG }, recordingLanguages: ['de', 'en'], transcriptionLanguage: 'de' });
@@ -93,7 +93,7 @@ test('a model that needs repair is a row, but not one that the update replaces',
   const kept = plan(settings, states, { unticked: new Set(['better:tinyasr-fa']) }).rows;
   assert.deepEqual(kept.map((row) => row.key), ['better:tinyasr-fa', `repair:${BIG}`, `repair:${PARAKEET}`], 'the old model stays, so it needs its Repair');
   assert.equal(kept[1].reason, 'Repair transcription for Persian.');
-  assert.equal(kept[2].reason, 'Repair Parakeet v3. None of your languages uses it.');
+  assert.equal(kept[2].reason, 'Repair Parakeet v3. Not used by any of your selected languages.');
 });
 
 test('a state that is not known is neither fine nor broken', () => {
@@ -161,11 +161,11 @@ test('an old model is locked while a model in use that it could stand in for is 
   const waits = [[true, false, 'Kept until TinyASR Persian is ready.']];
   assert.deepEqual(removalOf({ 'tinyasr-fa': 'unknown' }), waits, 'no row can bring it now');
   assert.deepEqual(removalOf({ 'tinyasr-fa': 'needs-repair' }, { unticked: new Set(['repair:tinyasr-fa']) }), waits);
-  assert.deepEqual(removalOf({ 'tinyasr-fa': 'needs-repair' }), [[false, true, 'Only removed after TinyASR Persian is ready.']]);
+  assert.deepEqual(removalOf({ 'tinyasr-fa': 'needs-repair' }), [[false, true, 'Only removed once TinyASR Persian is ready.']]);
   // Auto-detect of Parakeet v3 needs a model too, and Qwen3-ASR can detect a language.
   const auto = { recordingLanguages: ['en'], usualLanguage: 'en', transcriptionLanguage: 'auto' };
   assert.deepEqual(removalOf({ [PARAKEET]: 'unknown' }, {}, auto), [[true, false, 'Kept until Parakeet v3 is ready.']]);
-  assert.deepEqual(removalOf({ [PARAKEET]: 'installed' }, {}, auto), [[false, true, 'None of your languages uses it anymore.']]);
+  assert.deepEqual(removalOf({ [PARAKEET]: 'installed' }, {}, auto), [[false, true, 'Not used by any of your selected languages anymore.']]);
   assert.deepEqual(updates.listNotReady({ ...settings, ...auto }, direct, 'tinyasr-fa', () => false), [], 'TinyASR Persian cannot help with English');
 });
 
@@ -205,7 +205,7 @@ test('the language check has a row of its own when a model is fine and its files
   assert.deepEqual([rows.length, removals, unknown], [1, [], []]);
   const [row] = rows;
   assert.deepEqual([row.key, row.name, row.checked, row.canRemove, row.operation, row.countedBytes], [CHECK, 'Language check', true, false, 'install', 5.8e6]);
-  assert.equal(row.reason, 'Can warn you when a recording does not sound like the language you chose.');
+  assert.equal(row.reason, 'Warns you if a recording doesn’t match the selected language.');
   assert.deepEqual(updates.countUpdate(rows), { downloadBytes: 5.8e6, neededBytes: 15e6, isUpTo: false });
   assert.equal(plan(english, { [PARAKEET]: 'installed' }, { languageCheck: needed('repair-required') }).rows[0].operation, 'repair');
 });
@@ -235,7 +235,7 @@ test('the row of the language check comes and goes with the tick of a row that b
   const alone = at([`repair:${BIG}`]);
   assert.deepEqual([alone.map((row) => row.key), total(alone), alone.map((row) => row.countedBytes)], [[`repair:${BIG}`, CHECK], 5.8e6, [45.8e6, 5.8e6]]);
   const none = at([`repair:${BIG}`, CHECK]);
-  assert.deepEqual([none[1].checked, none[1].result, total(none)], [false, 'Not offered again. It comes with the next model that you download or repair.', 0]);
+  assert.deepEqual([none[1].checked, none[1].result, total(none)], [false, 'Won’t be offered again. It will be included the next time you download or repair a model.', 0]);
   assert.deepEqual(updates.declineRows(english, none), { declinedLanguageCheck: true }, 'the unticked Repair is not stored');
   // Speaker Identification does not bring them, and a better model that is there already brings nothing.
   const speakers = { key: 'speakers', engine: 'speakers', kind: 'repair', name: 'Speaker Identification', sizeBytes: 1e6 };
@@ -261,10 +261,10 @@ test('a language check that was unticked is turned down for good, but not the re
 test('the line on Home says what is wrong with a model only when something is', () => {
   const line = (rows, removals = []) => updates.describeHomeLine({ rows, removals });
   const model = { key: 'speakers' };
-  assert.equal(line([{ key: CHECK }]), 'The language check can be downloaded.');
+  assert.equal(line([{ key: CHECK }]), 'Language check update available.');
   assert.equal(line([model, { key: CHECK }]), 'Transcription or Summaries & Chat needs attention.');
   assert.equal(line([], [{ key: 'old' }]), 'Transcription or Summaries & Chat needs attention.');
-  assert.equal(line([{ key: CHECK }], [{ key: 'old', locked: true }]), 'The language check can be downloaded.', 'an old model that has to wait is no news');
+  assert.equal(line([{ key: CHECK }], [{ key: 'old', locked: true }]), 'Language check update available.', 'an old model that has to wait is no news');
   assert.equal(line([], [{ key: 'old', locked: true }]), 'Transcription or Summaries & Chat needs attention.');
   assert.equal(line([model, model]), 'Transcription or Summaries & Chat needs attention.');
 });

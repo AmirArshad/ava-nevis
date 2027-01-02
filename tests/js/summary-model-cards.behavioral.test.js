@@ -15,7 +15,7 @@ const UNKNOWN = 'download-facts-total: Download size unavailable';
 /** The lines of that download in the row's own Details. */
 const DETAILS = [
   'download-facts-part: Model: 5,000,000,000 bytes, 1 file',
-  `download-facts-line: From AvaNevis's copy · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`,
+  `download-facts-line: From AvaNevis mirror · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`,
   `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`,
   'download-facts-line: License: Apache 2.0',
 ];
@@ -80,7 +80,7 @@ test('each model state shows its badges, texts and buttons', () => {
       { card: 'is-default', badges: ['Main|is-default', 'No longer recommended|', 'Removal incomplete|is-error'],
         texts: ['storage: 1.07 GB left after removal'], buttons: ['Retry removal|danger remove-btn'] }],
     ['a failed setup of an installed model', { ...INSTALLED, setupComplete: false, status: 'error', error: 'Broken.', downloadFacts: factsOf(4e9, { upperBound: true }) }, {},
-      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.29 GB on disk', 'download-facts-total: Download up to 4 GB (4,000,000,000 bytes)', 'error: Alpha does not work at the moment. Try again. If it still fails, restart AvaNevis.', 'download-facts-source: huggingface.co · Apache 2.0', 'download-facts-part: Model: 4,000,000,000 bytes, 1 file', `download-facts-line: From AvaNevis's copy · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`, `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`, 'download-facts-line: License: Apache 2.0'],
+      { card: 'is-default', badges: ['Main|is-default', 'Needs attention|is-error'], texts: ['storage: 4.29 GB on disk', 'download-facts-total: Download up to 4 GB (4,000,000,000 bytes)', 'error: Alpha does not work at the moment. Try again. If it still fails, restart AvaNevis.', 'download-facts-source: huggingface.co · Apache 2.0', 'download-facts-part: Model: 4,000,000,000 bytes, 1 file', `download-facts-line: From AvaNevis mirror · huggingface.co · avanevis/model · revision ${'a'.repeat(40)}`, `download-facts-line: Original: huggingface.co · maker/model · revision ${'b'.repeat(40)}`, 'download-facts-line: License: Apache 2.0'],
         buttons: ['Details|secondary error-details-toggle', 'Copy|secondary error-details-copy', 'Check setup|secondary', 'Repair|primary', 'Remove model|danger remove-btn'] }],
     ['an old runtime that cannot be repaired here', { ...INSTALLED, runtimeOutdated: true, repairAvailable: false, repairMessage: REPAIR_IT, repairBlockedReason: 'Old driver.' }, {},
       { card: 'is-default', badges: ['Main|is-default', 'Installed|is-installed'], texts: ['storage: 4.29 GB on disk', UNKNOWN, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them. Repair unavailable: Old driver.'],
@@ -135,7 +135,7 @@ test('a card repeats no reason that it shows already', () => {
   assert.deepEqual(texts({ ...old, fit: blocked, repairMessage: REPAIR_IT }), ['storage: 4.29 GB on disk', `fit: ${said('Alpha')}`, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them.']);
   assert.deepEqual(texts({ ...old, error: reason, repairMessage: reason, repairBlockedReason: reason }), ['storage: 4.29 GB on disk', `error: ${said('Alpha')}`]);
   const checked = { b: { fit: { ...blocked }, storageFit: { requiredBytes: 0, reason: 'Disk full.' } } };
-  const last = 'device: Last check of this computer · Unavailable · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
+  const last = 'device: System check · Unavailable · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
   assert.deepEqual(texts({ ...AVAILABLE, fit: blocked }, { checked }), ['storage: ', `${last} · ${said('Beta')} · Disk full.`]);
   assert.deepEqual(texts({ ...AVAILABLE, fit: blocked, storageFit: { requiredBytes: 0, blocked: true, reason: 'Disk full.' } }, { checked }), ['storage: ', `${last} · ${said('Beta')} · Disk full.`]);
 });
@@ -144,12 +144,12 @@ test('the last device check is shown in the details of the card', () => {
   const detail = (fit, storageFit) => show(open({ models: [AVAILABLE], checked: { b: { fit, storageFit } } }).card()).texts.at(-1);
   const system = 'System RAM — 32.0 GB total, 20.0 GB free';
   assert.equal(detail(FIT, { availableBytes: 10 * GB, requiredBytes: 5 * GB, reason: 'Ok.' }),
-    `device: Last check of this computer · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free, 6.0 GB recommended · ${system}, minimum unverified · Storage — 10.74 GB available, 5.37 GB needed for setup · Ok.`);
+    `device: System check · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free, 6.0 GB recommended · ${system}, minimum unverified · Storage — 10.74 GB available, 5.37 GB needed for setup · Ok.`);
   assert.equal(detail({ ...FIT, residentModelId: 'x', systemRecommendedBytes: 16 * GB }),
-    `device: Last check of this computer · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free (A local model is loaded. Unloading frees graphics memory.), 6.0 GB recommended · ${system}, 16.0 GB recommended`);
+    `device: System check · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free (A local model is loaded. Unloading frees graphics memory.), 6.0 GB recommended · ${system}, 16.0 GB recommended`);
   assert.equal(detail({ ...FIT, memoryType: 'unified memory', residentModelId: 'x', reason: 'Close.' }),
-    'device: Last check of this computer · Tight fit · Unified memory — 8.0 GB total, 20.0 GB free, 6.0 GB recommended · Close.');
-  assert.equal(detail(undefined), 'device: Last check of this computer · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified');
+    'device: System check · Tight fit · Unified memory — 8.0 GB total, 20.0 GB free, 6.0 GB recommended · Close.');
+  assert.equal(detail(undefined), 'device: System check · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified');
   const restricted = open({ models: [LARGE], checked: { c: { fit: FIT } } }).card();
   assert.equal(restricted.querySelectorAll('details').length, 1);
 });
@@ -367,8 +367,8 @@ test('a setup check unloads only another model and closes the progress it starte
     ['the model itself is loaded', { chat: { status: 'loaded', modelId: 'a' } }, [send(), ...REFRESH]],
     ['another model is loaded', { chat: LOADED, unload: [true] }, [['unload', 'Other', 'Alpha'], send(UNLOAD), ...REFRESH]],
     ['main finds a loaded model', { progress, ipc: [loadedError()], unload: [true] }, [send(), ['unload', 'A local model', 'Alpha'], send(UNLOAD), ...FINISH, ...REFRESH]],
-    ['failed without progress', { ipc: [new Error('Bad.')] }, [send(), 'toast error: The check of Alpha did not succeed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
-    ['failed with progress', { progress, ipc: [Object.assign(new Error('x'), { message: '' })] }, [send(), ['progress', { active: false, terminal: true, cancelling: false, message: '' }], 'toast error: The check of Alpha did not succeed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
+    ['failed without progress', { ipc: [new Error('Bad.')] }, [send(), 'toast error: Couldn’t verify Alpha. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
+    ['failed with progress', { progress, ipc: [Object.assign(new Error('x'), { message: '' })] }, [send(), ['progress', { active: false, terminal: true, cancelling: false, message: '' }], 'toast error: Couldn’t verify Alpha. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
     ['cancelled with progress', { progress, ipc: [Object.assign(cancelled(), { message: '' })] }, [send(), ...ended(0, 'Setup check canceled.', 'a'), ...REFRESH]],
   ]) {
     // The button is off while a setup runs, but a click that was already on its way still counts.
@@ -582,7 +582,7 @@ test('a stopped download can be removed, and is then offered as a new one even w
   assert.deepEqual(removed, [], 'Cancel removes nothing');
   view.button('Remove', 'b').click();
   await settle();
-  assert.match(questions[1], /^Remove the saved part of Beta\?/);
+  assert.match(questions[1], /^Remove partial download for Beta\?/);
   assert.deepEqual(removed, [{ modelId: 'b', replacementModelId: null }]);
   view.render();
   assert.ok(view.button('Download', 'b'), 'another model saved a part of the files that both use');

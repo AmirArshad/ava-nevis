@@ -24,7 +24,7 @@ test('what to record, add-ons and the two ways on, by the cases of the brief', {
 
   assert.deepEqual(both.calls, ['diarization', 'summary'], 'main runs them one after the other');
   assert.deepEqual([both.step.id, both.step.buttons], ['finish', ['Back', 'Finish']]);
-  assert.equal(both.finish.note, 'Speech files for English and Persian still need a download. Your selected add-ons are downloading. You can record now and set up transcription later on Record or in Settings. No microphone chosen. Choose one on the Record page.');
+  assert.equal(both.finish.note, 'Speech models for English and Persian haven’t been downloaded yet. Your selected add-ons are downloading. You can record now and set up transcription later from the Record tab or in Settings. No microphone selected. Choose one on the Record tab.');
   assert.deepEqual(both.back.boxes, [['Speaker Identification', true, true], ['Summaries & Chat', true, true]]);
   assert.deepEqual(both.back.buttons, ['Back', 'Continue']);
 
@@ -34,7 +34,7 @@ test('what to record, add-ons and the two ways on, by the cases of the brief', {
   assert.equal(result.addonFailed.back.boxes[0][2], false, 'the failed one can be chosen again');
 
   assert.deepEqual(unable.boxes.map((box) => box.slice(1)), [[false, true], [false, true]]);
-  assert.match(unable.text, /Unavailable here\. .*NVIDIA/);
+  assert.match(unable.text, /Unavailable on this device\. .*NVIDIA/);
   assert.deepEqual(unable.buttons, ['Back', 'Continue']);
   assert.deepEqual(result.macAddons.boxes.map((box) => box.slice(1)), [[false, false], [false, false]]);
 
@@ -42,8 +42,8 @@ test('what to record, add-ons and the two ways on, by the cases of the brief', {
   assert.deepEqual([ready.step.title, ready.step.buttons, ready.note], ['What would you like to do?', ['Back', 'Finish'], '']);
   assert.deepEqual(ready.lines, ['English', 'AvaNevis detects the language automatically (Auto-detect).', 'USB microphone and desktop audio', 'Transcription · Parakeet v3']);
   assert.deepEqual(ready.unnamed, []);
-  assert.deepEqual(missing.lines.slice(0, 2), ['English and Persian', 'New recordings start in English.']);
-  assert.equal(missing.note, 'Speech files for English and Persian still need a download. You can record now and set up transcription later on Record or in Settings. No microphone chosen. Choose one on the Record page.');
+  assert.deepEqual(missing.lines.slice(0, 2), ['English and Persian', 'New recordings default to English.']);
+  assert.equal(missing.note, 'Speech models for English and Persian haven’t been downloaded yet. You can record now and set up transcription later from the Record tab or in Settings. No microphone selected. Choose one on the Record tab.');
   for (const step of [audio, addons, ready]) assert.deepEqual(step.widths, { narrow: [], 'text 125%': [], 'narrow 125%': [] });
   assert.deepEqual(result.started, { reached: true, closed: true, tab: 'record-tab', state: 'idle', focus: result.started.focus });
   assert.doesNotMatch(result.started.focus, /BUTTON|BODY/);

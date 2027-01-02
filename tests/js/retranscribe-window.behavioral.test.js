@@ -157,7 +157,7 @@ test('a missing model is downloaded in place, with progress, and then waits for 
   w.page.upsertGlobalDownloadEntry({ id: 'tinyasr:tinyasr-fa', label: 'TinyASR Persian', status: 'active', operation: 'install', percent: 43 });
   await settled();
   assert.deepEqual([w.chosen().text, w.chosen().percent], ['Downloading TinyASR · 43%', 43]);
-  assert.match(w.overlay().querySelectorAll('.sr-only').at(-1).textContent, /^Downloading TinyASR .*You can close this window meanwhile\.$/, 'a step is not read out');
+  assert.match(w.overlay().querySelectorAll('.sr-only').at(-1).textContent, /^Downloading TinyASR .*You can close this window while it downloads\.$/, 'a step is not read out');
   w.state.ready = ['fa'];
   w.page.removeGlobalDownloadEntry('tinyasr:tinyasr-fa');
   w.state.setups[0].resolve({ ok: true, status: 'ready' });
@@ -236,7 +236,7 @@ test('a download always says how large it is', async () => {
   const w = await open(done(), { parakeet: { ok: true, status: 'not-installed', downloadFacts: { totalBytes: 669e6, parts: [] } } });
   assert.equal(w.chosen().action, 'Download · 669 MB');
   const unknown = await open(done(), { parakeet: { ok: true, status: 'not-installed' } });
-  assert.equal(unknown.chosen().action, 'Download · size not known');
+  assert.equal(unknown.chosen().action, 'Download · size unknown');
 });
 
 test('a damaged model is repaired, and one that cannot run is not chosen', async () => {
@@ -328,7 +328,7 @@ test('the window stays when main refuses, says why, and lets the person choose a
   await settled();
   w.state.retries[0].reject(Object.assign(new Error('Parakeet v3 is not set up.'), { code: 'TRANSCRIPTION_SETUP_REQUIRED' }));
   await settled();
-  assert.match(w.refusal(), /^Nothing was started\. ./);
+  assert.match(w.refusal(), /^Couldn’t start transcription\. ./);
   assert.deepEqual([w.footer(), w.state.toasts], [['Cancel', 'Retranscribe'], []]);
   await w.choose('de');
   assert.equal(w.refusal(), '');
@@ -442,9 +442,9 @@ test('a recording that waits for its first transcription has only Transcribe, un
   assert.equal((await openAfterFailure({ ...waiting, transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })).other.hidden, true);
 });
 
-test('over a damaged recording "Transcribe it anyway" stands in place of a Retry that would be refused again', async () => {
+test('over a damaged recording "Transcribe anyway" stands in place of a Retry that would be refused again', async () => {
   const w = await openAfterFailure(done({ transcriptionStatus: 'failed', transcriptionError: 'RECORDING_PARTLY_READABLE: Only a part' }));
-  assert.deepEqual([w.other.hidden, w.other.textContent, w.retry.style.display], [false, 'Transcribe it anyway', 'none']);
+  assert.deepEqual([w.other.hidden, w.other.textContent, w.retry.style.display], [false, 'Transcribe anyway', 'none']);
   w.other.click();
   await settled();
   assert.match(w.notes()[0], /will miss words/);
@@ -456,7 +456,7 @@ test('over a damaged recording "Transcribe it anyway" stands in place of a Retry
 test('an old recording that has only its transcript, and no saved result, gets the same way on', async () => {
   const old = done({ transcriptionStatus: 'failed', transcriptionError: 'RECORDING_PARTLY_READABLE: Only a part', transcriptionResult: null });
   const w = await openAfterFailure(old);
-  assert.deepEqual([w.other.hidden, w.other.textContent, w.retry.style.display], [false, 'Transcribe it anyway', 'none']);
+  assert.deepEqual([w.other.hidden, w.other.textContent, w.retry.style.display], [false, 'Transcribe anyway', 'none']);
   w.other.click();
   await settled();
   assert.equal(w.part('title').textContent, 'Retranscribe');

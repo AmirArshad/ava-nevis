@@ -383,7 +383,7 @@ async function applyChatScope(nextScope) {
     }
     return navigation === chatState.navigation;
   } catch (error) {
-    if (navigation === chatState.navigation) showChatFailure(error, 'The recordings that this chat searches could not be changed. Try again.');
+    if (navigation === chatState.navigation) showChatFailure(error, 'Couldn’t update which recordings this chat searches. Try again.');
     return false;
   } finally {
     chatState.scopeUpdatePending = false;
@@ -603,7 +603,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
         const message = describeChatFailure(failureView.code, scope) || failureView.message;
         showAppToast(message, 'error', undefined, { details: failureView.detailsLine });
       } else {
-        showChatFailure(error, 'Chat could not answer. Ask again.');
+        showChatFailure(error, 'Couldn’t generate a response. Try asking again.');
       }
       if (failureView.code === 'SUMMARY_RUNTIME_REPAIR_REQUIRED') {
         void refreshChatEligibility();

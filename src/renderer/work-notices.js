@@ -24,10 +24,9 @@ function createWorkNoticesSection() {
   heading.textContent = 'Notifications';
   header.append(heading);
   const { row, title, hint, toggle } = createSettingsSwitchRow('work-notices');
-  title.textContent = 'Tell me when work is done';
+  title.textContent = 'Notify when tasks finish';
   toggle.setAttribute('aria-label', title.textContent);
-  hint.textContent = 'Your system shows a message when a transcript, a summary or a model download finishes or fails while you use'
-    + ' another program. It never shows the name or the text of a recording.';
+  hint.textContent = 'Show a system notification when a transcript, summary, or model download finishes or fails while you’re using another app. Recording names and text are never included.';
   section.append(header, row);
   const startUp = document.getElementById('start-up-settings');
   startUp.parentElement.insertBefore(section, startUp);

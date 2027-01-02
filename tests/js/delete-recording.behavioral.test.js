@@ -253,11 +253,11 @@ test('the question says how many of the recordings the list does not show', asyn
     await page.deleteCheckedMeetings();
     return plain(questions.at(-1).message)[0];
   };
-  assert.equal(await ask('b'), '2 of them are hidden by the search or tag.');
-  assert.equal(await ask('no title'), 'All of them are hidden by the search or tag.');
+  assert.equal(await ask('b'), '2 of these recordings are hidden by your current search or tag filter.');
+  assert.equal(await ask('no title'), 'All of these recordings are hidden by your current search or tag filter.');
   assert.match(await ask(''), /^They move to Recently Deleted/);
   check('a', 'b');
-  assert.equal(await ask('b'), 'It is hidden by the search or tag.');
+  assert.equal(await ask('b'), 'This recording is hidden by your current search or tag filter.');
 });
 
 test('a recording that left the list has no check mark any more, and the others keep theirs', async () => {

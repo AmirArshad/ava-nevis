@@ -12,7 +12,7 @@ const TRANSCRIPT_CHANGED_RE = /^The transcript changed(?:\.|, or the summary did
 const SUMMARY_FILE_FAULTS = {
   full: 'The disk is full. Free some space, then try again.',
   denied: 'A file could not be opened. Close other programs that may use it, then try again.',
-  missing: 'A file that the summary needs was not found. Repair this model in Settings > AI Add-ons, then try again.',
+  missing: 'A required summary file wasn’t found. Repair this model in Settings > AI Add-ons, then try again.',
 };
 /** What main refuses in words for a person, which stay. */
 const SUMMARY_REFUSALS = [
@@ -673,7 +673,7 @@ async function generateSummaryForMeeting(meetingId) {
     aiStatus = await window.electronAPI.getAiAddonStatus();
   } catch (error) {
     showSummaryActionError(window.errorMessageHelpers.describeError(error, {
-      texts: window.errorMessageHelpers.fileFaultTexts(SUMMARY_FILE_FAULTS), fallback: 'The summary was not started. Try again.',
+      texts: window.errorMessageHelpers.fileFaultTexts(SUMMARY_FILE_FAULTS), fallback: 'Couldn’t start the summary. Try again.',
     }));
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;

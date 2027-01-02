@@ -1714,7 +1714,7 @@ test('renderer behavioral: leftovers repaired elsewhere after a failure leave a 
   });
   await harness.context.startCudaMigration();
   assert.deepEqual(mutatingCalls(harness), ['unloadHistoryQaModel'], 'a model still in use must stop the upgrade before anything is removed');
-  assert.match(harness.part('feedback').textContent, /The local model could not be taken out of memory\. Other work with a local model is still running\./);
+  assert.match(harness.part('feedback').textContent, /Couldn’t unload the local model from memory\. Other work with a local model is still running\./);
 
   harness.context.lastCudaCheckInfo = { managedRuntimePresent: false };
   harness.context.aiAddonStatusSnapshot = { summaryLibrary: { models: [] } };
@@ -1806,7 +1806,7 @@ test('renderer behavioral: a Summaries Repair that main resolves as failed stops
 
     assert.deepEqual(mutatingCalls(harness), ['unloadHistoryQaModel', 'setupTranscriptionEngine', 'setupSummaryModel'], name);
     assert.equal(harness.part('badge').textContent, 'Upgrade stopped', name);
-    assert.match(harness.part('feedback').textContent, /Model One to CUDA 13"\. Model One was not repaired\. The repair did not succeed, so the model keeps using CUDA 12\./, name);
+    assert.match(harness.part('feedback').textContent, /Model One to CUDA 13"\. Model One was not repaired\. Repair failed, so the model keeps using CUDA 12\./, name);
     assert.equal(harness.part('feedback').details, message, name);
     const view = harness.getDownloadsView();
     assert.equal(view.totalCount, 1, name);

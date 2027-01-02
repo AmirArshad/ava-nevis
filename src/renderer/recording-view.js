@@ -33,7 +33,7 @@ function setupRecordingView() {
   logo.src = 'logo.png';
   logo.alt = '';
   const text = document.createElement('p');
-  text.textContent = 'Pick a recording to open it';
+  text.textContent = 'Select a recording to view it';
   empty.append(logo, text);
   split.append(column, createLibraryCopyNote(), pane, empty);
 

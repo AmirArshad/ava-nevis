@@ -21,12 +21,12 @@
 
   function describeHidden(hidden, count) {
     if (!hidden) return [];
-    if (count === 1) return ['It is hidden by the search or tag.'];
-    if (hidden === count) return ['All of them are hidden by the search or tag.'];
-    return [`${hidden} of them ${hidden === 1 ? 'is' : 'are'} hidden by the search or tag.`];
+    if (count === 1) return ['This recording is hidden by your current search or tag filter.'];
+    if (hidden === count) return ['All of these recordings are hidden by your current search or tag filter.'];
+    return [`${hidden} of these recordings ${hidden === 1 ? 'is' : 'are'} hidden by your current search or tag filter.`];
   }
 
-  const titleOf = (title) => String(title || '').trim() || 'Recording without a title';
+  const titleOf = (title) => String(title || '').trim() || 'Untitled recording';
 
   /** `titles` are those of the recordings that the answer is about. `citedInChat` is null when it is not known. */
   function describeDeleteQuestion({ titles, citedInChat = null, hidden = 0 }) {

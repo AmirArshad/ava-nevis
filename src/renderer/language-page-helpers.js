@@ -18,7 +18,7 @@
   /** The files a model shares with the others of its engine, for its details. */
   function describeSharedFiles(modelId) {
     const engine = getModelEngine(modelId);
-    if (engine === ENGINE_QWEN3_ASR) return 'Both Qwen3-ASR models use the same program.';
+    if (engine === ENGINE_QWEN3_ASR) return 'Both Qwen3-ASR models share the same runtime.';
     return engine === ENGINE_TINYASR ? 'All TinyASR models use the same voice detection files.' : '';
   }
 
@@ -30,13 +30,13 @@
     const chosen = choices.getChosenLanguages(settings, context);
     if (chosen.length === 0) return 'Add a language to get started.';
     const start = choices.resolveTranscriptionModel(settings, settings.transcriptionLanguage, context);
-    if (start.language !== 'auto') return `New recordings start in ${getLanguageName(start.language)}.`;
+    if (start.language !== 'auto') return `New recordings default to ${getLanguageName(start.language)}.`;
     if (!choices.getKeptAutoEngine(settings, context)) return 'AvaNevis detects the language automatically (Auto-detect).';
     const name = getModelName(start.modelId);
     const unknown = chosen.filter((code) => !models.engineKnowsLanguage(start.engine, code));
     return unknown.length
-      ? `Auto-detect is on with ${name}, which doesn’t transcribe ${listNames(unknown)}.`
-      : `Auto-detect is on with ${name}.`;
+      ? `Auto-detect uses ${name}, which doesn’t support ${listNames(unknown)}.`
+      : `Auto-detect uses ${name}.`;
   }
 
   /**
@@ -101,9 +101,9 @@
     const isNeeded = choices.listUsedModels(next, context).some((used) => used.modelId === modelId);
     const lines = [];
     if (choices.getUsualLanguage(settings, context) === code) {
-      lines.push(`${getLanguageName(choices.getUsualLanguage(next, context))} will become your usual language.`);
+      lines.push(`${getLanguageName(choices.getUsualLanguage(next, context))} will become your preferred language.`);
     }
-    const stays = isLoading && !isInstalled ? 'Its download goes on.' : 'It will stay on this computer.';
+    const stays = isLoading && !isInstalled ? 'Its download will continue.' : 'It will stay on this computer.';
     const others = isNeeded ? listLanguagesOfModel(next, context, modelId) : [];
     if (others.length === 1) lines.push(`${getLanguageName(others[0])} still uses ${name}. ${stays}`);
     else if (others.length) lines.push(`Other languages still use ${name}. ${stays}`);
@@ -131,7 +131,7 @@
         used.length
           ? `${listNames(used)} can’t be transcribed until you download ${used.length > 1 ? 'a model for them' : 'a model for it'} again.`
           : (choices.listUsedModels(settings, context).some((entry) => entry.modelId === modelId)
-            ? 'Auto-detect won’t work until you download it again.' : 'None of your languages uses it.'),
+            ? 'Auto-detect won’t work until you download it again.' : 'Not used by any of your selected languages.'),
         'Saved recordings and transcripts stay in Library.',
       ],
     };

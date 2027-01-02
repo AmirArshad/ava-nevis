@@ -14,14 +14,14 @@
   { DOWNLOAD_FAULT_TEXTS, describeError, rawErrorText }, { getAppRepairAdvice, isStoreVersion }, getPlatformHelpers,
 ) {
   const FALLBACK = 'Try again. If it still fails, restart AvaNevis.';
-  const OFFLINE = 'The internet connection did not work. Check it, then try again.';
+  const OFFLINE = 'Couldn’t connect to the download server. Check your connection and try again.';
   const REPAIR = 'Its files are missing or damaged. {repair}';
   const NO_GPU = 'No NVIDIA graphics card was found. {name} needs one and its driver.';
   const NEEDS_GPU = '{name} needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and a current driver.';
   const OLD_GPU = '{name} needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).';
   const OLD_DRIVER = 'The NVIDIA driver is too old. Update it, restart, then select Re-check in Settings > GPU Acceleration.';
   const GPU_NOT_READ = 'Couldn’t check the NVIDIA card. Select Re-check in Settings > GPU Acceleration.';
-  const TEST_FAILED = 'It did not pass the test of its files. Restart AvaNevis, then {checkAgain}.';
+  const TEST_FAILED = 'It failed verification. Restart AvaNevis, then {checkAgain}.';
   const MODEL_IN_MEMORY = 'Another model is still loaded. Select Free memory on its card, then try again.';
   const BUSY = 'Other work with a local model is still running. Wait until it has finished, then try again.';
 
@@ -36,7 +36,7 @@
     [/^(?:The Summaries & Chat files that come with AvaNevis are missing or damaged)\./, 'A part of AvaNevis is missing or damaged. {repairApp}'],
     [/bundled (?:Store |Linux )?(?:llama\.cpp|summary) runtime|Summaries & Chat CUDA 13 runtime|speakrs-cli(?! exited| produced)|native CLI/i, 'A part of AvaNevis is missing or damaged. {repairApp}'],
     [/^Repair was cancell?ed\. The model keeps using (CUDA \d+)/, 'The repair was canceled. The model keeps using $1 until you repair it.'],
-    [/^Repair failed: .*The model keeps using (CUDA \d+)/s, 'The repair did not succeed, so the model keeps using $1. Try the repair again.'],
+    [/^Repair failed: .*The model keeps using (CUDA \d+)/s, 'Repair failed, so the model keeps using $1. Try repairing again.'],
     [/^This model needs Repair before it can run\.$/, 'This model must be repaired before it can run. Select Repair.'],
     [/^This model uses (?:the|an) older .*Run Repair /, 'This model uses files of an earlier AvaNevis version. Select Repair to update them.'],
     [/^This Summaries & Chat install uses the older CUDA 12 runtime/, 'It uses files of an earlier AvaNevis version that are no longer installed. Select Repair.'],
@@ -46,8 +46,8 @@
     [/already (?:running|in progress)|still in use|_BUSY\b|^Wait for .*(?:work|transcription) to finish|is queued for transcription/i, BUSY],
     [/^Unknown (?:summary model|speaker engine)|is not available in the model catalog|^No summary (?:model|setup) artifact is available/, 'This version of AvaNevis does not have this model for this computer. Update AvaNevis, then try again.'],
     [/ has been replaced by .+ in Settings instead\.$/],
-    [/^Choose a replacement default before removing this model\.$/, 'It is your main model. Choose another main model first, then remove this one.'],
-    [/^Replacement summary model is not ready\.$/, 'The model that you chose as the new main model is not ready. Choose another one, or select Check setup for it first.'],
+    [/^Choose a replacement default before removing this model\.$/, 'This is your main model. Choose another main model first, then remove this one.'],
+    [/^Replacement summary model is not ready\.$/, 'The model you chose as the new main model isn’t ready. Choose another one, or select Check setup first.'],
     [/^Select an installed, ready summary model\.$|^Check setup for this model before/, 'This model is not ready. Select Check setup for it first.'],
     [/^(?:Could not remove the local summary model|Removal is incomplete)/, 'Some of its files are still on this computer. Close other programs that may use them, then select Retry removal.'],
     [/^(?:The previous speaker engine could not be removed|Speakrs is ready\. Retry setup to finish removing)/, 'Some files of an earlier version could not be deleted. Close other programs that may use them, then set it up again.'],
@@ -92,9 +92,9 @@
   const LEADS = {
     setup: '{name} was not set up.',
     repair: '{name} was not repaired.',
-    validate: 'The check of {name} did not succeed.',
+    validate: 'Couldn’t verify {name}.',
     remove: '{name} was not removed.',
-    unload: 'The local model could not be taken out of memory.',
+    unload: 'Couldn’t unload the local model from memory.',
     update: '{name} could not be changed.',
   };
   const FEATURE_NAMES = { diarization: 'Speaker Identification', summary: 'Summaries & Chat' };
@@ -150,9 +150,9 @@
     const view = describeError(error, {
       texts: [
         [/not found|ENOENT/, 'The NVIDIA driver was not found. If this computer has an NVIDIA GPU, install its driver, then select {recheck}.'],
-        [/timed out|did not (?:end|answer) in time/, 'The NVIDIA driver did not answer in time. Restart the computer, then select {recheck}.'],
+        [/timed out|did not (?:end|answer) in time/, 'The NVIDIA driver didn’t respond in time. Restart your computer, then select {recheck}.'],
       ],
-      fallback: 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select {recheck}.',
+      fallback: 'The NVIDIA driver returned an unexpected response. Restart your computer or update the driver, then select {recheck}.',
     });
     return { ...view, message: view.message.replace('{recheck}', recheck) };
   }

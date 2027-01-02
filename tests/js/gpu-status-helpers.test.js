@@ -163,7 +163,7 @@ test('buildStoreGpuStatusViewModel surfaces visible recheckError guidance when r
   assert.equal(failedVm.recheckDisabled, false);
   assert.equal(failedVm.guidance.visible, true);
   assert.match(failedVm.guidance.title, /Could not re-check/i);
-  assert.equal(failedVm.guidance.body, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check.');
+  assert.equal(failedVm.guidance.body, 'The NVIDIA driver didn’t respond in time. Restart your computer, then select Re-check.');
   assert.equal(failedVm.guidance.details, 'Driver probe timed out.');
 });
 
@@ -196,7 +196,7 @@ test('Settings displays the rejected recheck error alongside the last known GPU 
 recheckStoreSystemCuda();`, context);
   assert.equal(elements['gpu-status-badge'].textContent, 'GPU ready');
   assert.equal(elements['store-gpu-guidance'].hidden, false);
-  assert.match(elements['store-gpu-guidance-body'].textContent, /did not answer in time\. .*select Re-check\.$/);
+  assert.match(elements['store-gpu-guidance-body'].textContent, /didn’t respond in time\. .*select Re-check\.$/);
   assert.equal(elements['store-gpu-guidance-body'].details, 'Probe timed out.');
   assert.equal(elements['recheck-system-cuda-btn'].disabled, false);
   assert.equal(context.lastStoreSystemCudaStatus, lastStatus);

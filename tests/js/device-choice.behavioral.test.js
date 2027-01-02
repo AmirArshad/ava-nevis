@@ -6,8 +6,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
-const MIC_GONE = 'Your microphone was not found. Choose one.';
-const DESKTOP_GONE = 'Your desktop audio source was not found. Choose one.';
+const MIC_GONE = 'Your selected microphone wasn’t found. Choose another one.';
+const DESKTOP_GONE = 'Your selected desktop audio source wasn’t found. Choose another one.';
 const PASSED = { canStart: true, errors: [], warnings: [], warningMessage: '', errorMessage: '', permissionStatus: null };
 
 const mic = (id, name) => ({ id, name, sample_rate: 48000, host_api: 'Core Audio' });

@@ -37,9 +37,9 @@ async function refreshSetupSpace() {
   renderOnboardingWizardIfOpen();
 }
 
-/** "48 GB free on this computer", or '' while the space is not known. */
+/** "48 GB available", or '' while the space is not known. */
 function describeSetupSpace() {
-  return setupDownloads.freeBytes === null ? '' : `${window.formatters.formatBytes(setupDownloads.freeBytes)} free on this computer`;
+  return setupDownloads.freeBytes === null ? '' : `${window.formatters.formatBytes(setupDownloads.freeBytes)} available`;
 }
 
 /** Reads the state of the engines that are not read yet. TinyASR tells nobody by itself. */
@@ -96,7 +96,7 @@ function describeSetupRunsOn(ctx) {
 function describeSetupDevice() {
   const adapters = listParakeetAdapters();
   const device = (adapters?.options.find((item) => item.adapterId === adapters.chosenId) || adapters?.options[0])?.device;
-  return { cpu: 'Processor', cuda: 'NVIDIA graphics card' }[device] || '';
+  return { cpu: 'CPU', cuda: 'NVIDIA graphics card' }[device] || '';
 }
 
 // ---- Drawing ----
@@ -124,7 +124,7 @@ function createRunsOnField(runsOn, row) {
   const select = createLanguageElement('select', 'device-select');
   select.dataset.focusKey = `runs-on-select:${row.modelId}`;
   for (const item of runsOn.options) {
-    const option = createLanguageElement('option', '', item.device === 'cpu' ? 'Processor' : 'NVIDIA graphics card');
+    const option = createLanguageElement('option', '', item.device === 'cpu' ? 'CPU' : 'NVIDIA graphics card');
     option.value = item.adapterId;
     select.append(option);
   }
@@ -192,7 +192,7 @@ function createSetupModel({ modelId, row, languages, sizeText }, { runsOn, devic
   // What runs, was paused or failed has its line under the total.
   if (row.text && !row.isPaused && !['checking', 'waiting', 'downloading', 'failed'].includes(row.state)) {
     // This page has no "Repair" button: the download below does it.
-    const text = row.state === 'needs-repair' ? 'Speech files are missing or damaged. Downloading repairs them.'
+    const text = row.state === 'needs-repair' ? 'Transcription files are missing or damaged. Download again to repair them.'
       : (row.state === 'unknown' ? `${row.text} Select Re-check.` : row.text);
     item.append(createLanguageElement('p', 'language-status-line is-warning', text));
   }
@@ -229,7 +229,7 @@ function createSetupOtherModels(optional) {
 }
 
 /** The one line of a download that runs: nothing here moves or counts, so nobody thinks they have to wait. */
-const SETUP_BACKGROUND_TEXT = 'You can carry on. This downloads in the background.';
+const SETUP_BACKGROUND_TEXT = 'You can continue setup while this downloads in the background.';
 
 /** Writes a line of the set-up and hides it when it is empty. A live region is written only when it says something else. */
 function setSetupLine(id, text) {
@@ -342,7 +342,7 @@ async function pressSetupDownload(event) {
   if (!shortage) for (const { row } of noSpace) clearModelSetupFailure(row.modelId);
   const output = document.getElementById('onboarding-download-announcer');
   output.textContent = '';
-  output.textContent = shortage || 'There is enough free space now.';
+  output.textContent = shortage || 'Enough free space is now available.';
   renderOnboardingWizardIfOpen();
 }
 

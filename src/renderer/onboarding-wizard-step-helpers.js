@@ -182,7 +182,7 @@
 
   const CARD_LINKS = Object.freeze({ toolkit: 'Download CUDA 13 Toolkit', cudnn: 'Download cuDNN 9 for CUDA 13', driver: 'Download NVIDIA drivers' });
 
-  const describeDriverUpdate = (minDriver) => 'For faster transcripts and Summaries & Chat, update the NVIDIA driver to '
+  const describeDriverUpdate = (minDriver) => 'For faster transcription and Summaries & Chat, update the NVIDIA driver to '
     + `${minDriver} or newer (CUDA 13). Then restart AvaNevis.`;
 
   /** The Store version uses what is installed on the computer: what is missing, where to get it, and a check of it. */
@@ -196,14 +196,14 @@
     const isDriverOld = systemCuda?.driver?.available === true && offers(CARD_LINKS.driver);
     let { badgeText } = store;
     let guidanceBody = guidance.body
-      || 'The NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 on this computer are ready for faster transcripts and Summaries & Chat.';
+      || 'The NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 on this computer are ready for faster transcription and Summaries & Chat.';
     if (!isCheckFailed && isDriverOld) {
       badgeText = 'Driver update needed';
       guidanceBody = describeDriverUpdate(WINDOWS_CUDA13_MIN_DRIVER);
     } else if (!isCheckFailed && missing.length) {
       badgeText = 'Software needed';
       // With Summaries & Chat ready, the rest is for transcripts only.
-      const uses = systemCuda?.backends?.llamaCpp?.ready ? 'faster transcripts' : 'faster transcripts and Summaries & Chat';
+      const uses = systemCuda?.backends?.llamaCpp?.ready ? 'faster transcription' : 'faster transcription and Summaries & Chat';
       guidanceBody = `For ${uses}, install NVIDIA’s software (${missing.join(' and ')}). In the Microsoft Store version, install this software separately.`;
     }
     return {
@@ -221,7 +221,7 @@
       recheckButtonLabel: store.recheckButtonLabel,
       hasLegacyCuda12: Boolean(migration.storeSystemCuda12Only),
       legacyCudaNote: migration.storeSystemCuda12Only
-        ? 'CUDA 12 Toolkit is installed, but faster transcripts and Summaries & Chat need CUDA 13 Toolkit.' : '',
+        ? 'CUDA 12 Toolkit is installed, but faster transcription and Summaries & Chat need CUDA 13 Toolkit.' : '',
       showOpenSettingsLink: false,
     };
   }
@@ -276,15 +276,15 @@
       recheckButtonLabel: '',
       hasLegacyCuda12,
       legacyCudaNote: hasLegacyCuda12
-        ? 'Older graphics files (CUDA 12) were found. Update or remove them in Settings > AI Add-ons.' : '',
+        ? 'Older CUDA 12 runtime files were found. Update or remove them in Settings > AI Add-ons.' : '',
       showOpenSettingsLink: hasLegacyCuda12,
     };
     if (computeCap !== null && computeCap < 7.5) {
       return {
         ...view,
-        badgeText: 'Processor only',
+        badgeText: 'CPU only',
         badgeTone: 'muted',
-        guidanceBody: 'Faster transcripts, Speaker Identification and Summaries & Chat need a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).',
+        guidanceBody: 'Faster transcription, Speaker Identification and Summaries & Chat need a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).',
       };
     }
     const backends = effectiveSystemCuda?.backends || {};
@@ -312,7 +312,7 @@
       return {
         ...view,
         badgeText: 'Older files (CUDA 12)',
-        guidanceBody: 'Faster transcripts and Summaries & Chat use newer graphics files now (CUDA 13). You can finish setup and update them later.',
+        guidanceBody: 'Faster transcription and Summaries & Chat now use CUDA 13. You can finish setup and update them later.',
       };
     }
     return { ...view, guidanceBody: 'Speaker Identification uses the NVIDIA driver and does not need CUDA 13.' };
@@ -515,7 +515,7 @@
       }
     }
 
-    const diarizationDownloadNote = `${store ? 'Model files only. ' : ''}Runs on this computer. No account or token is required.`;
+    const diarizationDownloadNote = `${store ? 'Model files only. ' : ''}Runs locally. No account required.`;
 
     return {
       isEligible: speakrsEligible,
@@ -754,7 +754,7 @@
    * `isMissing`, `isRunning`, the line of a `paused` download and, as `problems`, what failed.
    */
   function describeFinishDownloads(models, isPaused, shortage) {
-    const speech = (rows, rest) => (rows.length ? `Speech files for ${joinNames([...new Set(rows.flatMap((row) => row.names))])} ${rest}` : '');
+    const speech = (rows, rest) => (rows.length ? `Speech models for ${joinNames([...new Set(rows.flatMap((row) => row.names))])} ${rest}` : '');
     const inState = (...states) => models.filter((row) => states.includes(row.state));
     const open = inState('not-installed');
     const held = open.filter((row) => isPaused || row.isPaused);
@@ -767,12 +767,15 @@
     const saysSpace = (row) => row.state === 'no-space' || /not enough free space/i.test(row.text);
     const problems = inState(...DOWNLOAD_FAILED).filter((row) => !(shortage && saysSpace(row)))
       .map((row) => onboardingDownloadsHelpers.describeSetupFailure(joinNames(row.names), row));
+    const runningLine = running.length ? `Downloading speech models for ${joinNames([...new Set(running.flatMap((row) => row.names))])}.` : '';
+    const pausedNames = held.length ? joinNames([...new Set(held.flatMap((row) => row.names))]) : '';
+    const pausedLine = held.length ? `Download for ${pausedNames} is paused.${held.length === 1 && amounts.length ? ` ${amounts[0]}` : ''}` : '';
     return {
-      facts: [speech(running, 'are downloading.'), speech(missing, 'still need a download.'), speech(damaged, 'need repair.'),
+      facts: [runningLine, speech(missing, 'haven’t been downloaded yet.'), speech(damaged, 'need repair.'),
         ...unclear.map((row) => row.text)].filter(Boolean),
       isRunning: running.length > 0,
       isMissing: missing.length + damaged.length + unclear.length > 0,
-      paused: speech(held, `are paused.${held.length === 1 && amounts.length ? ` ${amounts[0]}` : ''}`),
+      paused: pausedLine,
       problems: shortage ? [...problems, shortage] : problems,
     };
   }
@@ -797,8 +800,8 @@
     const { facts, isMissing, isRunning, paused, problems } = describeFinishDownloads(models, isPaused, shortage);
     const notes = [...facts];
     if (addons.anyAddonBusy) notes.push('Your selected add-ons are downloading.');
-    if (isMissing) notes.push('You can record now and set up transcription later on Record or in Settings.');
-    else if (isRunning) notes.push('You can record now, and import when they are ready.');
+    if (isMissing) notes.push('You can record now and set up transcription later from the Record tab or in Settings.');
+    else if (isRunning) notes.push('You can record now, and import files once downloads finish.');
     else if (addons.anyAddonBusy) notes.push('You can record or import now.');
     for (const [name, view] of [['Speaker Identification', addons.diarization], ['Summaries & Chat', addons.summary]]) {
       if (view.errorText && !view.isBusy && !view.isReady) notes.push(`${name} setup failed. Try again in Settings > AI Add-ons.`);
@@ -806,7 +809,7 @@
 
     // Without a microphone the name is only the prompt of the list. Desktop audio alone needs none.
     const mic = selectedMicId ? String(selectedMicName || '').trim() : '';
-    let audio = 'No microphone chosen. Choose one on the Record page.';
+    let audio = 'No microphone selected. Choose one on the Record tab.';
     if (defaultCaptureMode === 'desktop-only') audio = 'Desktop audio only';
     else if (mic) audio = defaultCaptureMode === 'mic-only' ? mic : `${mic} and desktop audio`;
     else notes.push(audio);

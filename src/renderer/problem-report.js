@@ -8,7 +8,7 @@ const SUPPORT_EMAIL = 'support@avanevis.com';
 function createAiNote({ isAppointment = false } = {}) {
   const note = document.createElement('p');
   note.className = 'ai-note';
-  note.textContent = 'Written by AI. It can be wrong, so check important details against the recording.';
+  note.textContent = 'AI-generated — verify important details against the recording.';
   if (isAppointment) note.textContent += ' For health questions, ask your doctor.';
   return note;
 }

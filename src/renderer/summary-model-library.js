@@ -812,7 +812,7 @@ function createSummaryDeviceCheckLine(model, checked, activeStorageFit) {
   const deviceDetailsEl = document.createElement('p');
   deviceDetailsEl.className = 'setting-description summary-library-model-device';
   const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
-  deviceDetailsEl.textContent = ['Last check of this computer', fitLabel, memory, system, storage, window.aiAddonErrorHelpers.describeFitReason(model.modelName, fit), storageFit.reason].filter(Boolean).join(' · ');
+  deviceDetailsEl.textContent = ['System check', fitLabel, memory, system, storage, window.aiAddonErrorHelpers.describeFitReason(model.modelName, fit), storageFit.reason].filter(Boolean).join(' · ');
   return deviceDetailsEl;
 }
 
@@ -1068,7 +1068,7 @@ function createSummaryModelActions(model, {
     addAction(savedBytes ? 'Resume' : retryLabel, confirmSetup, setupBlocked, setupBlocked ? 'secondary' : 'primary');
     if (savedBytes) {
       addAction('Remove', async () => {
-        if (!window.confirm(`Remove the saved part of ${model.modelName}? The next download starts from the beginning. Saved summaries and chats stay available.`)) return false;
+        if (!window.confirm(`Remove partial download for ${model.modelName}? The next download will start over. Saved summaries and chats stay available.`)) return false;
         await removeSummaryModelHere(model.modelId, usableSummaryModels(library).find((item) => item.modelId !== model.modelId)?.modelId || null);
         return true;
       }, false, 'danger', 'remove');
@@ -1181,7 +1181,7 @@ function appendSummaryModelDetails(card, model, { isRestricted, cardFacts, capab
     if (hasMakerLink) {
       const source = document.createElement('p');
       source.className = 'setting-description';
-      source.textContent = 'Language info is from the model’s maker. ';
+      source.textContent = 'Language info from the model publisher. ';
       const link = document.createElement('a');
       link.href = model.makerUrl;
       link.target = '_blank';

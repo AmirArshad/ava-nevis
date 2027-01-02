@@ -87,7 +87,7 @@ test('a failed Check setup and a failed removal of Parakeet say so, and a cancel
   });
   await page.refreshTranscriptionEngineStatus();
   await click('check', PARAKEET);
-  assert.match(toast().shown, /The check of Parakeet v3 did not succeed\. This computer ran out of memory\. Close other programs, then try again\./);
+  assert.match(toast().shown, /Couldn’t verify Parakeet v3\. This computer ran out of memory\. Close other programs, then try again\./);
   assert.deepEqual(toast().details, ['CUDA out of memory. Tried to allocate 2 GiB.']);
   assert.ok(find('repair', PARAKEET), 'the card is as before');
   await click('remove', PARAKEET);
@@ -116,7 +116,7 @@ test('a failed Qwen3-ASR repair and removal are said in the card of the model an
   }
   await click('remove', 'qwen3-asr-0.6b');
   await answer('remove');
-  assert.match(toast().shown, /Qwen3-ASR was not removed\. Close other programs that may use its files, then try again\./);
+  assert.match(toast().shown, /Qwen3-ASR was not removed\. Close other apps that may be using its files, then try again\./);
   assert.deepEqual(toast().details, ['Refused to remove ~/.config/avanevis/qwen']);
 });
 
@@ -174,7 +174,7 @@ test('a failed check of an add-on is said in a message with Details, and a cance
   page.showAppToast = (message, tone, _action, options) => said.push([message, tone, options.details]);
   page.reportAiAddonFailure('diarization', 'validate', new Error('Speakrs exited with code 101'));
   page.reportAiAddonFailure('diarization', 'validate', Object.assign(new Error('Stopped.'), { code: 'AI_ADDON_SETUP_CANCELLED' }));
-  assert.deepEqual(said, [['The check of Speaker Identification did not succeed. It did not pass the test of its files. Restart AvaNevis, then select Check setup.', 'error', 'Speakrs exited with code 101']]);
+  assert.deepEqual(said, [['Couldn’t verify Speaker Identification. It failed verification. Restart AvaNevis, then select Check setup.', 'error', 'Speakrs exited with code 101']]);
 });
 
 test('the GPU page says in plain words why a check failed, and the Details go when the next one works', async () => {
@@ -188,13 +188,13 @@ test('the GPU page says in plain words why a check failed, and the Details go wh
   });
   await page.checkGPUStatus();
   const [guidance] = cards.map(readErrors);
-  assert.equal(guidance.shown, 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select Re-check.');
+  assert.equal(guidance.shown, 'The NVIDIA driver returned an unexpected response. Restart your computer or update the driver, then select Re-check.');
   assert.deepEqual(guidance.details, ['nvidia-smi could not start: spawn EACCES ~/bin']);
 
   answers.checkGPU = async () => { throw new Error("Error invoking remote method 'check-gpu': Error: boom"); };
   page.window.electronAPI.checkGPU = answers.checkGPU;
   await page.checkGPUStatus();
-  assert.deepEqual(readErrors(cards[1]), { shown: 'The GPU could not be checked. Restart AvaNevis, then look here again.', details: ['boom'] });
+  assert.deepEqual(readErrors(cards[1]), { shown: 'Couldn’t check GPU status. Restart AvaNevis and try again.', details: ['boom'] });
   page.window.electronAPI.checkGPU = async () => ({ hasGPU: true, gpuName: 'RTX', driverVersion: '590.10', computeCapability: '8.6' });
   await page.checkGPUStatus();
   assert.deepEqual(readErrors(cards[1]).details, []);

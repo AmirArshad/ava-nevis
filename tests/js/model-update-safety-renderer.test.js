@@ -34,19 +34,19 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
 
   await t.test('an old model stays while the one that replaced it is not ready', () => {
     const { broken, gone, during } = result.replacementNotReady;
-    const kept = 'Qwen3-ASR 1.7B was kept. TinyASR Persian is not ready.';
+    const kept = 'Qwen3-ASR 1.7B wasn’t removed. TinyASR Persian is not ready.';
     for (const view of [broken.end, during]) {
       assert.deepEqual([view.installed.includes(BIG), view.settings.modelUpdateRemovals], [true, [BIG]]);
       assert.ok(view.body.includes(kept), view.body);
     }
-    assert.match(wordsOf(broken.first, `old:${BIG}`), /Only removed after TinyASR Persian is ready\.$/);
+    assert.match(wordsOf(broken.first, `old:${BIG}`), /Only removed once TinyASR Persian is ready\.$/);
     for (const view of [broken.unticked, gone.unticked]) {
       const removal = view.rows.at(-1);
       assert.deepEqual([removal.checked, removal.disabled], [false, true]);
       assert.match(removal.words, /Kept until TinyASR Persian is ready\.$/);
     }
     assert.deepEqual(keys(gone.first), [`missing:${TINY}`, `old:${BIG}`]);
-    assert.match(gone.first.rows[0].words, /38 MB \| Needed for Persian\. It is not on this computer\./);
+    assert.match(gone.first.rows[0].words, /38 MB \| Needed for Persian \(not downloaded\)\./);
     assert.match(gone.unticked.rows[0].words, /The download will be offered again\./);
     assert.deepEqual([gone.end.installed, gone.end.title], [[TINY], 'Updates complete'], 'the download comes first, then the old model goes');
   });
@@ -71,7 +71,7 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
     const { removed, keptOld, chosen } = result.notNeededMeanwhile;
     for (const { during, end } of [removed, keptOld]) {
       assert.deepEqual(end.calls.filter((call) => call.startsWith('install')), ['install cpu']);
-      assert.match(wordsOf(during, `better:${TINY}`), /Not needed any more, so it was not downloaded\./);
+      assert.match(wordsOf(during, `better:${TINY}`), /No longer needed — skipped\./);
       assert.doesNotMatch(wordsOf(during, `better:${TINY}`), /Finished|Failed|Cancelled/);
       assert.match(during.live, /Not needed: TinyASR Persian/);
     }
@@ -94,8 +94,8 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
       assert.match(wordsOf(view, `better:${TINY}`), /TinyASR Persian is ready, but the change may not be saved yet, so Qwen3-ASR 1\.7B was kept\. Try again\./);
       assert.deepEqual(keys(view.next), [`old:${BIG}`], 'the next start lists the rest');
     }
-    assert.deepEqual([alone.installed, alone.title], [[BIG, TINY], 'Model was kept']);
-    assert.match(alone.body, /Qwen3-ASR 1\.7B was kept\. Your settings could not be saved\. Try again\./);
+    assert.deepEqual([alone.installed, alone.title], [[BIG, TINY], 'Model couldn’t be removed']);
+    assert.match(alone.body, /Qwen3-ASR 1\.7B wasn’t removed\. Your settings couldn’t be saved\. Try again\./);
     assert.deepEqual([retried.installed, retried.title], [[TINY], 'Updates complete']);
   });
 

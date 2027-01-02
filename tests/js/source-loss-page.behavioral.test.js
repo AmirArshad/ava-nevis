@@ -7,8 +7,8 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, plain } = require('./renderer-page-helpers');
 const { parseRecorderMessageLine } = require('../../src/main-process-helpers');
 
-const MIC_LOST = 'No microphone audio is arriving. Desktop audio is still being recorded. Check the microphone.';
-const ALL_LOST = 'No microphone audio is arriving. Nothing is being recorded. Check the microphone.';
+const MIC_LOST = 'No audio detected from your microphone. Desktop audio is still being recorded. Check the microphone.';
+const ALL_LOST = 'No audio detected from your microphone. Nothing is being recorded. Check the microphone.';
 const DESKTOP_LOST = 'Desktop audio is not being recorded. The microphone is still being recorded.';
 const NO_AUDIO = 'No audio being recorded';
 const LATE = { code: 'DESKTOP_AUDIO_FAILED', message: 'Lost.' };
@@ -220,7 +220,7 @@ test('a muted microphone beside failed desktop audio says that nothing is record
 
 test('the level display of the microphone is not called live while the line names the microphone', () => {
   const LIVE = 'Live microphone input level';
-  const LOST = 'Microphone input level: no audio arriving';
+  const LOST = 'Microphone input level: no audio detected';
   const p = open();
   p.record();
   p.levels({ micOverdueMs: 4999 });

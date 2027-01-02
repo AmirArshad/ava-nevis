@@ -15,8 +15,8 @@ test('one message tells whether microphone audio arrives, stands still or is los
 });
 
 test('a lost microphone is told with what is really still recorded', () => {
-  const still = 'No microphone audio is arriving. Desktop audio is still being recorded. Check the microphone.';
-  const nothing = 'No microphone audio is arriving. Nothing is being recorded. Check the microphone.';
+  const still = 'No audio detected from your microphone. Desktop audio is still being recorded. Check the microphone.';
+  const nothing = 'No audio detected from your microphone. Nothing is being recorded. Check the microphone.';
   const lost = (options) => view({ micState: 'lost', ...options });
   assert.deepEqual(lost(), { mic: true, desktop: false, text: still });
   assert.deepEqual(lost({ captureMode: 'mic-only' }), { mic: true, desktop: false, text: nothing });

@@ -210,7 +210,7 @@ test('buildStorageBreakdownRows builds structured display rows for all categorie
       ['chat', 'Chat history', '24 KB'],
       ['searchIndex', 'Search index', '512 KB'],
       ['aiModels', 'AI models & runtimes', '2 GB'],
-      ['startCopy', 'Faster transcription start', '708 MB'],
+      ['startCopy', 'Compiled model cache', '708 MB'],
       ['transientCaches', 'Temporary files', '0 B'],
     ],
   );

@@ -45,7 +45,7 @@ test('a chat that cannot be read, deleted or re-scoped is told in a sentence of 
 
   view.state().activeThread = { id: 't1', messages: [], scope: { type: 'all' } };
   await view.page.applyChatScope({ type: 'none' });
-  assert.deepEqual(only(view), ['error', 'The recordings that this chat searches could not be changed. Try again.', SHOWN]);
+  assert.deepEqual(only(view), ['error', 'Couldn’t update which recordings this chat searches. Try again.', SHOWN]);
 });
 
 /** Gives the chat t1 a new name in the list, as with Enter. */
@@ -98,7 +98,7 @@ test('a question that fails does not show the raw text, and keeps what main refu
   const view = open({ askHistory: async () => { throw fromMain('ask-history', text); } });
   await view.page.sendChatQuestionText('What was decided?');
   await settle();
-  assert.deepEqual(only(view), ['error', 'Chat could not answer. Ask again.', SHOWN]);
+  assert.deepEqual(only(view), ['error', 'Couldn’t generate a response. Try asking again.', SHOWN]);
 
   for (text of [
     'A recording used for this answer changed. Ask again.',

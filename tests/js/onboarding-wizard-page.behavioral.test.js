@@ -213,8 +213,8 @@ test('the microphone list keeps its entries until the devices change, and follow
   assert.equal(audioRow(), 'Headset and desktop audio');
   main.value = '';
   page.renderOnboardingWizard();
-  assert.equal(audioRow(), 'No microphone chosen. Choose one on the Record page.');
-  assert.match(byId('onboarding-finish-note').textContent, /No microphone chosen/, 'in sight, not only under "Your setup"');
+  assert.equal(audioRow(), 'No microphone selected. Choose one on the Record tab.');
+  assert.match(byId('onboarding-finish-note').textContent, /No microphone selected/, 'in sight, not only under "Your setup"');
 });
 
 test('devices that are found while the last step is open appear in it', () => {
@@ -281,7 +281,7 @@ test('a model that was added on step 2 stays when a person looks at step 1 again
   assert.deepEqual(view.models(), ['tinyasr-he', 'tinyasr-fa']);
 });
 
-const STILL = 'You can carry on. This downloads in the background.';
+const STILL = 'You can continue setup while this downloads in the background.';
 
 test('a screen reader hears the start and the failure of a download, and no percent', async () => {
   const view = await openDownloadsStep(['fa']);
@@ -357,7 +357,7 @@ test('a "Pause" that main could not be asked for says so, and the download is sh
   view.page.handleParakeetSetupProgress({ engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', phase: 'downloading', downloadedBytes: 43, totalBytes: 100, cancellable: true });
   view.byId('onboarding-download-pause-btn').click();
   await view.wait();
-  assert.match(view.byId('app-toast').textContent, /The setup could not be canceled and goes on\. Try again\./);
+  assert.match(view.byId('app-toast').textContent, /Couldn’t cancel setup — it’s still running\. Try again\./);
   assert.deepEqual([view.says(), view.buttons()], [STILL, ['', 'Pause']]);
 });
 
@@ -375,7 +375,7 @@ async function openLastStep(electronAPI) {
   return { ...view, reached, text: (id) => (view.byId(id).hidden ? '' : view.byId(id).textContent) };
 }
 
-test('"Record something" opens Record and starts nothing, "Import" opens the import of the app; both finish the set-up', async () => {
+test('"Go to Record" opens Record and starts nothing, "Import" opens the import of the app; both finish the set-up', async () => {
   for (const [button, expected] of [
     ['onboarding-start-record-btn', ['tab record', 'heading record']],
     ['onboarding-start-import-btn', ['tab record', 'heading record', 'import for record-heading, set-up closed']],
@@ -426,7 +426,7 @@ test('"Run setup again" says that the recordings stay, shows no example and can 
     page.openOnboardingWizard({ mode });
     assert.deepEqual([byId('onboarding-wizard-step-title').textContent, byId('onboarding-wizard-skip-btn').textContent, byId('onboarding-example').hidden],
       [title, later, mode === 'rerun']);
-    if (mode === 'rerun') assert.match(byId('onboarding-wizard-step-desc').textContent, /^Your recordings stay as they are\./);
+    if (mode === 'rerun') assert.match(byId('onboarding-wizard-step-desc').textContent, /^Your existing recordings won’t be changed\./);
     page.goToOnboardingStep(4);
     assert.equal(byId('onboarding-wizard-skip-btn').hidden, true, 'the last step ends with "Finish"');
   }
@@ -444,7 +444,7 @@ test('with too little space "Check again" only checks, and the download is a pre
   availableBytes = 48e9;
   button.click();
   await view.wait();
-  assert.deepEqual([button.textContent, shortage().hidden, view.byId('onboarding-download-free').textContent], ['Download', true, '48 GB free on this computer']);
+  assert.deepEqual([button.textContent, shortage().hidden, view.byId('onboarding-download-free').textContent], ['Download', true, '48 GB available']);
   button.fire('click', { detail: 2 });
   await view.wait();
   assert.deepEqual(view.changes(), [], 'the second half of a double click downloads nothing');
@@ -472,13 +472,13 @@ test('"Skip for now" goes on and fetches nothing, on the downloads and with a ti
 
 test('the last step names the languages of a download that runs, failed or was paused, with the button that helps', async () => {
   const view = await openLastStep();
-  const missing = 'Speech files for English and French still need a download. You can record now and set up transcription later on Record or in Settings.';
+  const missing = 'Speech models for English and French haven’t been downloaded yet. You can record now and set up transcription later from the Record tab or in Settings.';
   assert.equal(view.text('onboarding-finish-note').startsWith(missing), true, view.text('onboarding-finish-note'));
   view.page.goToOnboardingStep(1);
   view.byId('onboarding-download-btn').click();
   await view.wait();
   view.page.goToOnboardingStep(4);
-  assert.match(view.text('onboarding-finish-note'), /^Speech files for English and French are downloading\. You can record now, and import when they are ready\./);
+  assert.match(view.text('onboarding-finish-note'), /^Downloading speech models for English and French\. You can record now, and import files once downloads finish\./);
   view.ends.parakeet({ ok: false, code: 'PARAKEET_DOWNLOAD_FAILED', message: 'Download failed: could not connect to the download server.' });
   await view.wait();
   assert.match(view.text('onboarding-finish-problem-list'), /^Couldn’t download English and French\. .*connection and try again\.$/);
@@ -494,7 +494,7 @@ test('the last step names the languages of a download that runs, failed or was p
   view.ends.parakeet({ ok: false, code: 'PARAKEET_SETUP_CANCELLED', message: 'Stopped.' });
   await view.wait();
   view.page.goToOnboardingStep(4);
-  assert.match(view.text('onboarding-finish-problem-list'), /^Speech files for English and French are paused\./);
+  assert.match(view.text('onboarding-finish-problem-list'), /^Download for English and French is paused\./);
   assert.equal(retry.textContent, 'Resume');
 });
 

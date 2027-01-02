@@ -18,7 +18,7 @@ function offersOtherModel(meeting) {
   return !isFirstTranscription(meeting) || !meeting.transcriptionRequest;
 }
 
-const describeOtherModelButton = (meeting) => (isKeptForDamagedFile(meeting) ? 'Transcribe it anyway' : 'Choose another model');
+const describeOtherModelButton = (meeting) => (isKeptForDamagedFile(meeting) ? 'Transcribe anyway' : 'Choose another model');
 
 function setupRetranscribeButtons() {
   const open = () => openRetranscribeWindow(findMeetingById(currentMeetingId));

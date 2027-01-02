@@ -186,8 +186,8 @@
   const needsSettings = (offer) => offer?.state === 'unavailable';
 
   function describeDeviceTitle(parakeetStatus, platform) {
-    if (parakeetStatus?.device === 'cpu') return 'Transcription on the processor isn’t available';
-    return platform === 'darwin' ? 'Graphics isn’t available' : 'Graphics card (GPU) isn’t available';
+    if (parakeetStatus?.device === 'cpu') return 'CPU transcription isn’t available';
+    return platform === 'darwin' ? 'GPU acceleration isn’t available' : 'Graphics card (GPU) isn’t available';
   }
 
   function describeDeviceStep(platform) {
@@ -463,7 +463,7 @@
     const isStandIn = isParakeetReady(engineStatus) && engineStatus.engine === 'parakeet'
       && engineStatus.device === 'cpu' && engineStatus.nvidiaNeedsRepair === true;
     const isChosen = !preferences || preferences.parakeet?.adapterId || preferences.parakeet?.device;
-    return isStandIn && !isChosen ? 'Transcribes on the processor until you repair faster graphics (NVIDIA) transcription in Settings.' : '';
+    return isStandIn && !isChosen ? 'Using CPU transcription until you repair NVIDIA GPU transcription in Settings.' : '';
   }
 
   // Start waits this long for an unknown Parakeet status, then records without it.

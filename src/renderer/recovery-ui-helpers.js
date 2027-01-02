@@ -74,7 +74,7 @@
     return `${missing[0].toUpperCase()}${missing.slice(1)}. ${spokenDuration(secondsLeft)} of audio can be saved to Library, with silence for the missing part.`;
   }
 
-  const SAVE_SHORT_LABEL = 'Save what is there';
+  const SAVE_SHORT_LABEL = 'Save available audio';
 
   /** The one waiting recording when it lacks its end: the banner and the question then offer to save the rest. */
   function getSoleMissingEnd(recoveryState) {
@@ -102,7 +102,7 @@
       parts.push(size);
     }
     if (candidate.missingEnd) {
-      parts.push('the end is missing');
+      parts.push('missing the ending');
     }
     if (parts.length === 0) {
       return null;
@@ -152,11 +152,11 @@
     if (short) {
       return {
         visible: true,
-        title: 'Save an interrupted recording without its end?',
+        title: 'Save partial recording?',
         body: short.text,
         detail,
         candidateLines,
-        footer: 'The files are kept until the recording is saved. Choosing "Later" changes nothing and asks again at the next start.',
+        footer: 'The files are kept until the recording is saved. Choosing "Later" changes nothing and asks again next time you open AvaNevis.',
         primaryLabel: SAVE_SHORT_LABEL,
         secondaryLabel: 'Later',
         offer: short.offer,
@@ -169,7 +169,7 @@
       body,
       detail,
       candidateLines,
-      footer: '"Later" keeps the files and asks again at the next start.',
+      footer: '"Later" keeps the files and asks again next time you open AvaNevis.',
       primaryLabel: 'Recover now',
       secondaryLabel: 'Later',
       offer: null,
@@ -327,10 +327,10 @@
       const rest = reason || 'Your audio files were kept.';
       let text;
       if (failedCount > 0 && finished > 0) {
-        text = `${finished} of ${batchSize} recordings recovered. ${failedCount} still need${failedCount === 1 ? 's' : ''} another try. ${rest}`;
+        text = `${finished} of ${batchSize} recordings recovered. ${failedCount} couldn’t be recovered yet. ${rest}`;
       } else if (failedCount > 1 || count > 1) {
         const retries = failedCount || count;
-        text = `${retries} recording${retries === 1 ? '' : 's'} still need${retries === 1 ? 's' : ''} another try. ${rest}`;
+        text = `${retries} recording${retries === 1 ? '' : 's'} couldn’t be recovered yet. ${rest}`;
       } else {
         text = reason || "Couldn't finish recovering — your audio files were kept.";
       }

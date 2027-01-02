@@ -322,7 +322,7 @@ function renderOnboardingAddonsStep(view) {
   const d = view.diarization;
   setSetupAddonMark(document.getElementById('onboarding-diarization-badge'), d);
   renderSetupAddonLine('onboarding-diarization-download-note', d.downloadNote, !d.isEligible || d.isReady);
-  renderSetupAddonLine('onboarding-diarization-requirement', `Unavailable here. ${d.requirementText}`, d.isEligible);
+  renderSetupAddonLine('onboarding-diarization-requirement', `Unavailable on this device. ${d.requirementText}`, d.isEligible);
   renderSetupAddonLine('onboarding-diarization-error', d.errorText, false);
   renderSetupAddonsNote([d, view.summary]);
   announceSetupAddonEnd('diarization', 'Speaker Identification', d);
@@ -337,8 +337,8 @@ function renderOnboardingAddonsStep(view) {
   onboardingSelectedSummaryModelId = s.selectedModelId || '';
   setSetupAddonMark(document.getElementById('onboarding-summary-badge'), s);
   renderSetupAddonLine('onboarding-summary-installed-note', s.isReady && s.installedModelName
-    ? 'Ready on this computer. Manage models in Settings > AI Add-ons.' : '', false);
-  renderSetupAddonLine('onboarding-summary-requirement', `Unavailable here. ${s.requirementText}`, s.isEligible && !s.memoryInsufficient && !s.storageInsufficient);
+    ? 'Ready to use. Manage models in Settings > AI Add-ons.' : '', false);
+  renderSetupAddonLine('onboarding-summary-requirement', `Unavailable on this device. ${s.requirementText}`, s.isEligible && !s.memoryInsufficient && !s.storageInsufficient);
   renderSetupModelChoice(s);
   renderSetupAddonLine('onboarding-summary-error', s.errorText, false);
   setErrorDetailsAfter(document.getElementById('onboarding-summary-error'), s.errorDetails);
@@ -389,7 +389,7 @@ function listSetupModelNames(settings, context) {
   const device = describeSetupDevice();
   return window.languageChoiceHelpers.listUsedModels(settings, context).map(({ engine, modelId }) => {
     const name = window.languageModelHelpers.getModelName(modelId);
-    return engine === ENGINE_PARAKEET && device ? `${name} (${device === 'Processor' ? 'processor' : device})` : name;
+    return engine === ENGINE_PARAKEET && device ? `${name} (${device})` : name;
   });
 }
 

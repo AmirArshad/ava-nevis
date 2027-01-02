@@ -326,7 +326,7 @@
       case 'UPDATE_DISK_FULL':
         return { message: 'There is not enough free space on this computer for the update. Free some space, then try again.', details: '' };
       case 'UPDATE_VERIFICATION_FAILED':
-        return { message: 'The downloaded update did not pass a check, so it was not used. Try again later.', details: '' };
+        return { message: 'The downloaded update failed verification and wasn’t used. Try again later.', details: '' };
       default:
         return { message: raw || failure.fallback, details: '' };
     }

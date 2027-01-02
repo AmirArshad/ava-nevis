@@ -77,7 +77,7 @@ test('the details name each part, its exact bytes, where it comes from and its l
     {
       heading: 'Model: 1,006,809,760 bytes, 1 file',
       lines: [
-        { text: "From AvaNevis's copy · huggingface.co · avanevis/model · revision ", code: 'a'.repeat(40) },
+        { text: "From AvaNevis mirror · huggingface.co · avanevis/model · revision ", code: 'a'.repeat(40) },
         { text: 'Original: huggingface.co · maker/model · revision ', code: 'b'.repeat(40) },
         { text: 'License: Apache 2.0', code: '' },
       ],

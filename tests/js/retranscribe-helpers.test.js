@@ -53,7 +53,7 @@ test('the notes say what the choice loses', () => {
   assert.deepEqual(notes(SMALL, 'fa'), ['Qwen3-ASR doesn’t add speaker names.']);
   for (const code of ['zh', 'yue']) assert.deepEqual(notes(SMALL, code), ['Qwen3-ASR doesn’t add speaker names. Choose TinyASR for speaker names.']);
   assert.deepEqual(notes('tinyasr-fa', 'fa'), []);
-  assert.match(notes('tinyasr-ja', 'ja')[0], /less exact in this language/);
+  assert.match(notes('tinyasr-ja', 'ja')[0], /less accurate in this language/);
   for (const modelId of [PARAKEET, SMALL]) {
     assert.deepEqual(notes(modelId, 'en', { canFindSpeakers: false }), ['No model can add speaker names on this computer.']);
   }

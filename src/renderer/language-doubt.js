@@ -20,7 +20,7 @@ function mountLanguageDoubt() {
   };
   box.append(
     text,
-    button('Retranscribe in another language?', () => window.openRetranscribeWindow(languageDoubt.meeting)),
+    button('Retranscribe…', () => window.openRetranscribeWindow(languageDoubt.meeting)),
     button('Dismiss', () => { void dismissLanguageDoubt(); }),
   );
   document.getElementById('meeting-transcript').before(box);
@@ -54,7 +54,7 @@ async function dismissLanguageDoubt() {
     });
     invalidateMeetingDetailCache(id);
   } catch (error) {
-    const { message, details } = window.errorMessageHelpers.describeError(error, { fallback: 'The notice could not be closed for good. Try again.' });
+    const { message, details } = window.errorMessageHelpers.describeError(error, { fallback: 'Couldn’t dismiss this notice permanently. Try again.' });
     addLog(joinErrorDetails(message, details), 'error');
     showAppToast(message, 'error', undefined, { details });
     invalidateMeetingDetailCache(id);

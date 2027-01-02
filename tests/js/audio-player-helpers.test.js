@@ -36,7 +36,7 @@ test('a file that did not open is not called missing, because the browser report
 });
 
 test('a file that opened and is no audio says so, and playback that broke off says so', () => {
-  assert.deepEqual(shown({ mediaError: { code: 4, message: 'PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed' } }), [`${FAILED} The file cannot be read as audio.`, false]);
+  assert.deepEqual(shown({ mediaError: { code: 4, message: 'PipelineStatus::DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed' } }), [`${FAILED} This file isn’t valid or playable audio.`, false]);
   for (const code of [2, 3]) assert.deepEqual(shown({ mediaError: { code, message: '' } }), ['Playback stopped unexpectedly.', false]);
 });
 

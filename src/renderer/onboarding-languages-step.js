@@ -56,11 +56,11 @@ function createSetupLanguageRow(code, isChosen) {
   const head = createLanguageElement('span', 'setup-language-head');
   head.append(createLanguageElement('span', 'setup-language-name', window.languageModelHelpers.getLanguageName(code)));
   if (isChosen && setupLanguageDraft.usual === code && setupLanguageDraft.codes.length > 1) {
-    head.append(createLanguageElement('span', 'language-tag', 'Usual'));
+    head.append(createLanguageElement('span', 'language-tag', 'Preferred'));
   }
   copy.append(head);
   if (window.languageModelHelpers.isWeakLanguage(code)) {
-    copy.append(createLanguageElement('span', 'setup-language-weak', 'Expect more mistakes in this language.'));
+    copy.append(createLanguageElement('span', 'setup-language-weak', 'Accuracy may be lower for this language.'));
   }
   label.append(box, copy);
   return label;

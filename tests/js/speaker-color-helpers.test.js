@@ -79,7 +79,7 @@ test('the panel has a row for every speaker, and says how many have no name', as
   const view = await open({ 'Speaker 5': 'Wilhelmina Oberhofer' }, HEADER + SPEAKERS.map((speaker, index) => line(`00:0${index}`, `00:0${index}`, speaker)).join(''));
   assert.deepEqual(view.byId('history-speaker-rows').querySelectorAll('label').map((label) => label.textContent), SPEAKERS);
   assert.equal(view.byId('history-speaker-count').textContent, '9 speakers');
-  assert.equal(view.byId('history-speaker-unnamed').textContent, '8 without a name');
+  assert.equal(view.byId('history-speaker-unnamed').textContent, '8 unnamed');
 });
 
 test('a linked name opens its editor and a typed name is plain text', async () => {

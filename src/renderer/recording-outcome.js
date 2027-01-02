@@ -1,7 +1,7 @@
 // Two lines of the Record card: what became of the last recording, until the next start, and why the next one gets no transcript.
 
 /** The line about a recording whose end this window did not see. */
-const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in Library.';
+const ENDED_UNSEEN = 'Recording ended. If audio was saved, it will appear in Library.';
 /** How long History may take to answer before the line appears without a link to the recording. */
 const SAVED_RECORDING_LOOKUP_MS = 5000;
 /** The start, by startRecordingEpoch, whose recording main has saved by itself. The answer to a stop can say it again. */
@@ -221,8 +221,8 @@ function reportFailedRecording(words, details = '', epoch = startRecordingEpoch)
 function reportFailedLookForRecording(epoch, { audioKept = true } = {}) {
   if (savedByMainEpoch === epoch) return; // Main has said meanwhile that it is saved.
   const known = audioKept
-    ? 'The recording may not be in Library yet. The audio is kept on this computer.'
-    : 'Recording ended. If the audio was saved, it may not be in Library yet.';
+    ? 'This recording may not appear in Library yet, but your audio is safely saved.'
+    : 'Recording ended. If audio was saved, it may not appear in Library yet.';
   // A scan is refused while something is being recorded, so Refresh would fail too.
   const open = recordingState === 'idle' ? 'Open' : 'After this recording, open';
   const message = `${known} ${open} Library and select Refresh to look for it.`;

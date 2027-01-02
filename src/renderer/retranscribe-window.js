@@ -59,7 +59,7 @@ function buildRetranscribeWindow(meeting, { word, onClose }) {
   const language = createRetranscribePart('select', 'device-select');
   language.id = 'retranscribe-language';
   language.setAttribute('aria-describedby', 'retranscribe-weak');
-  const weak = createRetranscribePart('p', 'retranscribe-weak', 'Expect more mistakes in this language.');
+  const weak = createRetranscribePart('p', 'retranscribe-weak', 'Accuracy may be lower for this language.');
   weak.id = 'retranscribe-weak';
 
   const modelHeading = createRetranscribePart('h3', '', 'Model');
@@ -194,7 +194,7 @@ function getRetranscribeRowAction({ row, name }) {
   const action = row.actions.find(({ id }) => RETRANSCRIBE_ACTIONS.includes(id));
   if (!action) return null;
   // Nothing else asks before this download, so the button always says how large it is.
-  const size = action.id === 'download' && row.state === 'not-installed' ? ` · ${row.sizeText || 'size not known'}` : '';
+  const size = action.id === 'download' && row.state === 'not-installed' ? ` · ${row.sizeText || 'size unknown'}` : '';
   return { id: action.id, label: `${action.label}${size}`, name: `${action.label} ${name}${size}` };
 }
 
@@ -314,7 +314,7 @@ function announceRetranscribeModel(open, row) {
   if (says === open.said) return;
   open.said = says;
   if (modelBefore !== row.modelId || stateBefore === 'checking') return;
-  const words = row.state === 'downloading' ? `Downloading ${row.name}. You can close this window meanwhile.`
+  const words = row.state === 'downloading' ? `Downloading ${row.name}. You can close this window while it downloads.`
     : (row.state === 'installed' ? `${row.name} is ready.` : row.text);
   writeRetranscribeText(open.parts.news, words);
 }
@@ -374,7 +374,7 @@ async function startRetranscription() {
       takesFailure(error) {
         if (!isOpen()) return false;
         logFailedTranscription(error);
-        open.refusal = window.transcriptionErrorHelpers.describeTranscriptionError(error, { lead: 'Nothing was started.', runLabel: row.name, inWindow: true }).message;
+        open.refusal = window.transcriptionErrorHelpers.describeTranscriptionError(error, { lead: 'Couldn’t start transcription.', runLabel: row.name, inWindow: true }).message;
         return true;
       },
       // The window for the copy stands behind this one.

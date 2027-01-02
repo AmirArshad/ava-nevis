@@ -118,7 +118,7 @@ test('what a recording stores of a failure comes out as a sentence with details,
 });
 
 test('over a kept transcript the box has a heading, the reason once, and says that the text below is the one from before', () => {
-  const kept = 'The transcript from before is kept below.';
+  const kept = 'Your previous transcript is kept below.';
   const place = (meeting, hasText = true) => {
     const { title, message, isError } = getTranscriptPlaceView(meeting, {
       hasText, notice: getMeetingTranscriptionStatusView(meeting), isError: meeting.transcriptionStatus === 'failed',
@@ -342,7 +342,7 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
   });
   assert.equal(overflow.coded, true);
   assert.equal(overflow.code, 'SUMMARY_CONTEXT_OVERFLOW');
-  assert.match(overflow.message, /recording.*too long.*more text/i);
+  assert.match(overflow.message, /recording.*too long.*larger context window/i);
   assert.doesNotMatch(overflow.message, /TRANSCRIPT SECRET|SUMMARY_/);
   assert.equal(overflow.showRepairButton, false);
   assert.equal(overflow.detailsLine, 'Prompt tokens: 34500 · Context size: 32768 · Model: gemma-4-e4b · Runtime: b13368');

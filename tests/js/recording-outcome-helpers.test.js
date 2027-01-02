@@ -114,7 +114,7 @@ test('the reason of a failed stop or save is plain, by its code or number, and t
     [{ code: 'RECORDER_FAILED', message: "Recorder failed: [Errno 13] Permission denied: 'C:\\\\Users\\\\Jane\\\\a.opus'" }, 'A file could not be saved. It may be open in another program or protected.'],
     [new Error("ENOENT: no such file or directory, open '/Users/jane/a.opus'"), 'A file that AvaNevis needs was not found.'],
     [new Error(`${IPC}Recording stop timeout - process took too long to finish`), 'The recorder did not finish saving.'],
-    [new Error('Recording cancel timeout - process took too long to discard'), 'The recorder did not answer in time.'],
+    [new Error('Recording cancel timeout - process took too long to discard'), 'The recorder didn’t respond in time.'],
     [new Error('Recording completed but output file not found.'), 'No audio file was found.'],
     [{ code: 'RECORDER_EXITED', message: 'Broken pipe' }, 'The recorder stopped unexpectedly.'],
     // Not known: nothing is guessed, also not from a word like "device" or "access".
@@ -133,12 +133,12 @@ test('the reason of a failed stop or save is plain, by its code or number, and t
 
 test('a start that failed says what to do, by the cause that the recorder or main names', () => {
   const failed = (reason, message = 'Failed to open microphone stream (device 3): [Errno -9996] Invalid input device') => ({ code: 'STARTUP_FAILED', reason, message });
-  const UNKNOWN = 'Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';
+  const UNKNOWN = 'Couldn’t start recording. Refresh audio devices or restart AvaNevis, then try again.';
   for (const [failure, hostFamily, message] of [
     [failed('MIC_START_FAILED'), 'win32', 'Recording did not start. Can’t open the microphone. Check that it is connected, free and allowed for desktop apps in Windows, then try again.'],
     [failed('MIC_START_FAILED'), 'darwin', 'Recording did not start. Can’t open the microphone. Check that it is connected, free and allowed in System Settings > Privacy & Security > Microphone, then try again.'],
     [failed('MIC_START_FAILED'), 'linux', 'Recording did not start. Can’t open the microphone. Check that it is connected and free, and that PipeWire or PulseAudio is running, then try again.'],
-    [failed('DESKTOP_START_FAILED', 'Failed to open desktop audio stream (device 9): x'), 'win32', 'Recording did not start. Desktop audio could not be opened. Choose another desktop audio source, or record the microphone only.'],
+    [failed('DESKTOP_START_FAILED', 'Failed to open desktop audio stream (device 9): x'), 'win32', 'Recording did not start. Couldn’t record desktop audio. Choose another desktop audio source, or record the microphone only.'],
     [failed('CAPTURE_SPOOL_OPEN_FAILED', 'Failed to open capture spools: [Errno 28] No space left on device'), 'win32', 'Recording did not start. Storage is full. Free some space, then try again.'],
     [failed('START_TIMEOUT', 'Recording failed to start within 10 seconds.'), 'linux', 'Recording did not start. The recorder did not start in time. Check that your audio devices are connected, then try again.'],
     [failed('RECORDER_FAILED', 'Recorder failed: [WinError 5] Access is denied'), 'win32', 'Recording did not start. A file could not be saved. Close other programs that may use it, then try again.'],

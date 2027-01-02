@@ -932,7 +932,7 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   assert.match(view.pane(), /^Transcribing…/);
   push(['7'], 3);
   assert.doesNotMatch(view.pane(), /Transcribing…/);
-  assert.match(view.byId('transcript-retry').textContent, /The transcript from before is kept below/);
+  assert.match(view.byId('transcript-retry').textContent, /Your previous transcript is kept below/);
   assert.equal(view.byId('resume-pending-banner').style.display, 'none');
   assert.match(view.byId('meeting-list').textContent, /Needs confirmation/);
   assert.equal(chip(view).textContent, ACTIVITY_CHIP_LABELS.waits_for_answer);

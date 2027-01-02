@@ -154,7 +154,7 @@ test('a name that is stored after the panel was drawn again is in the new panel'
   draw();
   assert.equal(field('Speaker 1').value, 'Sara', 'what was typed stays');
   const unnamed = () => view.byId('history-speaker-unnamed').textContent;
-  assert.equal(unnamed(), '1 without a name');
+  assert.equal(unnamed(), '1 unnamed');
   await answer(0, true);
   assert.deepEqual([field('Speaker 1').value, field('Speaker 2').value, status()], ['Sara', 'Omid', ['', false]]);
   assert.equal(unnamed(), '');
@@ -213,7 +213,7 @@ test('a name that is stored late does not go to another recording or another tra
 test('the button counts the speakers, and closing the panel stores a typed name also when no field tells that it was left', async () => {
   const { byId, field, saves, answer, page, run, until, status } = panel();
   const [button, box] = [byId('history-speaker-toggle'), byId('history-speaker-bar')];
-  assert.deepEqual([byId('history-speaker-count').textContent, byId('history-speaker-unnamed').textContent], ['2 speakers', '2 without a name']);
+  assert.deepEqual([byId('history-speaker-count').textContent, byId('history-speaker-unnamed').textContent], ['2 speakers', '2 unnamed']);
   assert.deepEqual([button.hidden, button.getAttribute('aria-expanded'), box.hidden], [false, 'true', false]);
   field('Speaker 1').value = '  Sara ';
   button.click();
@@ -221,7 +221,7 @@ test('the button counts the speakers, and closing the panel stores a typed name 
   await until(() => saves.length);
   assert.deepEqual(saves.map(({ change }) => change.speakerNames), [{ 'Speaker 1': 'Sara' }]);
   await answer(0, true);
-  assert.equal(byId('history-speaker-unnamed').textContent, '1 without a name');
+  assert.equal(byId('history-speaker-unnamed').textContent, '1 unnamed');
   button.click();
   assert.deepEqual([box.hidden, status()], [false, ['', false]], 'the word about the last save is not there again');
   page.activateHistoryDetailTab('summary');

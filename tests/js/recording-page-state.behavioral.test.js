@@ -130,7 +130,7 @@ test('news of the recording before does not end or change a start, and is only l
     page.send.onRecordingFailed({ sessionId: 4, code: 'RECORDER_EXITED', message: 'Gone.' });
     page.send.onRecordingWarning({ sessionId: 4, code: 'LOW', level: 'warning', message: 'Disk is slow.', alert: true });
     assert.deepEqual([page.state(), page.messages, page.byId('status-text').textContent], [state, [], before], state);
-    assert.deepEqual(page.logs.slice(-2), ['From the recording before: Gone.', 'From the recording before: Disk is slow.']);
+    assert.deepEqual(page.logs.slice(-2), ['From the previous recording: Gone.', 'From the previous recording: Disk is slow.']);
     // A failure of this start, whose number the page does not know yet, still ends it.
     page.send.onRecordingFailed({ sessionId: 5, code: 'RECORDER_EXITED', message: 'Gone.' });
     assert.equal(page.state(), 'idle');

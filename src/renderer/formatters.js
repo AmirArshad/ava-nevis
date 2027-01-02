@@ -246,8 +246,8 @@
 
   /** What a running download says when it goes on, or had to start again. Otherwise ''. */
   function describeContinuing({ continuedFromBytes = 0, startedAgain = '' } = {}) {
-    if (startedAgain === 'changed') return 'The file changed, so the download started again.';
-    if (startedAgain) return 'The saved part could not be used, so the download started again.';
+    if (startedAgain === 'changed') return 'The file changed on the server, so the download restarted.';
+    if (startedAgain) return 'Couldn’t resume the partial download, so it restarted from the beginning.';
     return continuedFromBytes > 0 ? `Continuing from ${formatBytes(continuedFromBytes)}…` : '';
   }
 

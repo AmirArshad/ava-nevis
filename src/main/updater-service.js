@@ -987,7 +987,7 @@ function createUpdaterService(deps = {}) {
       return {
         ok: false,
         code: 'UPDATE_CONFIRM_AI_INTERRUPT',
-        message: 'Work is still running. Your recordings are saved, and waiting transcriptions continue after the restart. A summary, a Chat answer, a set-up or an export has to be started again.',
+        message: 'Work is still running. Your recordings are saved, and queued transcriptions will continue after restarting. Active summaries, Chat answers, setup tasks, and exports will need to be restarted.',
         state: cloneState(),
       };
     }

@@ -268,7 +268,7 @@ function listCardActions(card) {
   if (['failed', 'no-space'].includes(row.state)) own.push({ id: 'skip', label: 'Dismiss', variant: 'quiet', run: () => runModelAction('skip', row) });
   if (!line) return own;
   return [
-    ...(line.isUsual ? [] : [{ id: 'usual', label: 'Make usual', variant: 'quiet', run: () => makeUsualLanguage(line.code) }]),
+    ...(line.isUsual ? [] : [{ id: 'usual', label: 'Set as preferred', variant: 'quiet', run: () => makeUsualLanguage(line.code) }]),
     ...own,
     ...(line.canRemove ? [{ id: 'remove-language', label: 'Remove language', variant: 'danger', run: () => void askLanguageRemoval(line.code) }] : []),
   ];
@@ -341,10 +341,10 @@ function createLanguageLine(line, card) {
   const head = createLanguageButton('', 'language-line-head', `line:${line.code}`, () => toggleLanguageLine(line.code));
   head.setAttribute('aria-expanded', String(isOpen));
   head.append(createLanguageElement('span', 'language-line-name', line.name));
-  if (line.isUsual) head.append(createLanguageElement('span', 'language-tag', 'Usual'));
+  if (line.isUsual) head.append(createLanguageElement('span', 'language-tag', 'Preferred'));
   head.append(createLanguageElement('span', 'language-line-model', line.shortName), createDisclosureChevron() || '');
   element.append(head);
-  if (line.isWeak) element.append(createLanguageElement('p', 'language-status-line is-warning', 'Expect more mistakes in this language.'));
+  if (line.isWeak) element.append(createLanguageElement('p', 'language-status-line is-warning', 'Accuracy may be lower for this language.'));
   if (isOpen) element.append(createModelCard(card));
   return element;
 }
@@ -554,7 +554,7 @@ async function removeModelOrSay(modelId) {
 async function askModelRemoval(modelId) {
   const { name, installed } = getModelRow(modelId);
   const question = !installed ? {
-    title: `Remove the saved part of ${name}?`, lines: ['The next download starts from the beginning.', 'Saved recordings and transcripts stay in Library.'],
+    title: `Remove partial download for ${name}?`, lines: ['The next download will start over.', 'Saved recordings and transcripts stay in Library.'],
   } : window.languagePageHelpers.describeModelRemoval(getLanguagePreferences(), getLanguageContext(), modelId, {
     isStoreBuild: Boolean(cachedDistributionMode?.isStoreBuild || parakeetEngineStatus?.bundledRuntime), device: parakeetEngineStatus?.device,
   });
@@ -599,14 +599,14 @@ async function stopDownloadOrSay(modelId, code) {
       else await new Promise((resolve) => { setTimeout(resolve, 100); });
     }
     if (!isAsked) {
-      showAppToast(`The download of ${name} could not be stopped, so ${window.languageModelHelpers.getLanguageName(code)} was not removed. Try again.`, 'error');
+      showAppToast(`Couldn’t stop the ${name} download, so ${window.languageModelHelpers.getLanguageName(code)} wasn’t removed. Try again.`, 'error');
       return false;
     }
     // A set-up that another window started leaves the old status here.
     if (!getModelRow(modelId).installed) await recheckModel(engine);
   }
   await forgetSavedPart(modelId);
-  if (getModelRow(modelId).installed) showAppToast(`${name} had already been downloaded. You can remove it under All models.`, 'info');
+  if (getModelRow(modelId).installed) showAppToast(`${name} already finished downloading. You can remove it under All models.`, 'info');
   return true;
 }
 
@@ -701,7 +701,7 @@ function createAddLanguageList() {
     radio.checked = code === picked;
     radio.addEventListener('change', () => { picked = code; showNote(); });
     label.append(radio, createLanguageElement('span', '', helpers.getLanguageName(code)));
-    if (helpers.isWeakLanguage(code)) label.append(createLanguageElement('small', 'language-weak', 'Expect more mistakes in this language.'));
+    if (helpers.isWeakLanguage(code)) label.append(createLanguageElement('small', 'language-weak', 'Accuracy may be lower for this language.'));
     return { code, radio, label };
   });
   const filter = () => {

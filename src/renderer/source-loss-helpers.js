@@ -34,7 +34,7 @@
       const rest = sources.activeDesktop && !sources.desktopMuted
         ? 'Desktop audio is still being recorded.'
         : 'Nothing is being recorded.';
-      text = `No microphone audio is arriving. ${rest} Check the microphone.`;
+      text = `No audio detected from your microphone. ${rest} Check the microphone.`;
     } else if (desktop && sources.activeMic) {
       text = sources.micMuted
         ? 'Desktop audio is not being recorded. The microphone is muted. Nothing is being recorded.'

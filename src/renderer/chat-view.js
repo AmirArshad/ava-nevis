@@ -317,7 +317,7 @@ function renderChatOnboardingAndComposer() {
   }
   if (emptySubtitle) {
     emptySubtitle.textContent = isGeneralMode
-      ? 'Answers use no recordings or links. Change the scope to search your transcripts.'
+      ? 'General chat doesn’t search your recordings or include links. Change the scope to search your transcripts.'
       : (hasRecordings
         ? 'Chat answers in the language you write in, from your saved transcripts.'
         : 'Record or import audio to ask questions about it.');
@@ -469,7 +469,7 @@ function renderChatThreadSidebar() {
     setPlaceholder(
       container,
       chatState.threads.length > 0 ? 'No matching chats'
-        : (chatState.listFailed ? 'Your chats could not be loaded. Open Chat again to try once more.' : 'No chats yet'),
+        : (chatState.listFailed ? 'Couldn’t load your chats. Open Chat again to retry.' : 'No chats yet'),
     );
     restoreDrawerFocusIfNeeded();
     return;

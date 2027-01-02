@@ -44,7 +44,7 @@ test('entries keep the order of main, and buttons are named with their recording
   ]));
   assert.deepEqual(entries.map(({ token, title, restoreName, deleteName }) => [token, title, restoreName, deleteName]), [
     ['b', 'Title b', 'Restore Title b', 'Delete Title b now'],
-    ['a', 'Recording without a title', 'Restore Recording without a title', 'Delete Recording without a title now'],
+    ['a', 'Untitled recording', 'Restore Untitled recording', 'Delete Untitled recording now'],
   ]);
 });
 
@@ -125,9 +125,9 @@ test('a restore says when files have new names, and when Chat may not find the r
   assert.equal(helpers.describeRestored({ ...reply, idChanged: false }), '“Budget review” was restored to Library.');
   assert.equal(helpers.describeRestored({ ...reply, idChanged: false, filesRenamed: true }),
     '“Budget review” was restored to Library. Its files were renamed because the original names were already in use.');
-  assert.equal(helpers.describeRestored(reply), '“Budget review” was restored to Library. Answers in Chat may no longer lead to it.');
+  assert.equal(helpers.describeRestored(reply), '“Budget review” was restored to Library. Existing Chat citations may no longer link to it.');
   assert.equal(helpers.describeRestored({ ...reply, filesRenamed: true }),
-    '“Budget review” was restored to Library. Its files were renamed because the original names were already in use. Answers in Chat may no longer lead to it.');
+    '“Budget review” was restored to Library. Its files were renamed because the original names were already in use. Existing Chat citations may no longer link to it.');
 });
 
 test('a delete says so, or that files are still in use', () => {

@@ -384,7 +384,7 @@ async function recheckOnboardingSystemCuda() {
       await refreshHomeAiAddonPrompt().catch(() => {});
     }
   } catch (error) {
-    onboardingCudaRecheckError = window.errorMessageHelpers.rawErrorText(error) || 'The check did not work.';
+    onboardingCudaRecheckError = window.errorMessageHelpers.rawErrorText(error) || 'Couldn’t check GPU status.';
   } finally {
     onboardingCudaRechecking = false;
     renderOnboardingWizardIfOpen();

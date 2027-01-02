@@ -172,7 +172,7 @@ async function recheckStoreSystemCuda() {
     }
   } catch (error) {
     console.error('Failed to re-check system CUDA:', error);
-    recheckError = window.errorMessageHelpers.rawErrorText(error) || 'The check did not work.';
+    recheckError = window.errorMessageHelpers.rawErrorText(error) || 'Couldn’t check GPU status.';
   } finally {
     isRecheckingSystemCuda = false;
     if (isNewest()) {
@@ -468,7 +468,7 @@ function renderFailedGpuStatus(elements, error) {
   const { statusBadge, gpuDescription, gpuValue1, gpuValue2, gpuRow3, gpuRow4, gpuActions } = elements;
   statusBadge.textContent = 'Error';
   statusBadge.classList.add('disabled');
-  gpuDescription.textContent = 'The GPU could not be checked. Restart AvaNevis, then look here again.';
+  gpuDescription.textContent = 'Couldn’t check GPU status. Restart AvaNevis and try again.';
   setErrorDetailsAfter(gpuDescription, window.errorMessageHelpers.rawErrorText(error));
   if (gpuValue1) {
     gpuValue1.textContent = 'Unavailable';
@@ -542,7 +542,7 @@ async function recheckDirectGpu() {
     if (homePromptContext.platform === 'win32') {
       scan = await window.electronAPI.recheckSystemCuda().catch((error) => {
         console.warn('Could not re-check the NVIDIA GPU:', error);
-        return { driver: { available: false, probeError: (error && error.message) || 'The check did not work.' } };
+        return { driver: { available: false, probeError: (error && error.message) || 'Couldn’t check GPU status.' } };
       });
     }
     await checkGPUStatus(scan);

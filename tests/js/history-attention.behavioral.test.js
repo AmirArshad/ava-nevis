@@ -356,7 +356,7 @@ test('the focus stays on the same recording through a refresh and never lands on
 test('a row whose recording lacks its end passes the choice for exactly that loss', async () => {
   const missingEnd = { key: 'mic:576000', tracks: [{ track: 'mic', seconds: 12, state: 'short' }], ofSeveralTracks: false, secondsLeft: 48 };
   const page = await open({ reply: { ...EMPTY, captures: [waiting('a', { missingEnd }), waiting('b')] } });
-  assert.equal(page.recoverButton('a').textContent, 'Save what is there');
+  assert.equal(page.recoverButton('a').textContent, 'Save available audio');
   page.recoverButton('a').click();
   page.recoverButton('a').click();
   await settle();
@@ -369,7 +369,7 @@ test('"Save again" in a row saves the lost file of that recording, and says so',
     meetings: [meeting(1)],
     recover: async () => ({ success: true, audioPath: 'C:\\r\\1.opus' }),
   });
-  assert.deepEqual(page.titles(), ['The saved file of "Title 1" is gone']);
+  assert.deepEqual(page.titles(), ['"Title 1" is missing its saved audio file']);
   assert.equal(page.banner(), false);
   page.recoverButton('a').click();
   await settle(); await settle();

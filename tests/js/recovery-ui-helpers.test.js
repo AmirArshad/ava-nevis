@@ -178,7 +178,7 @@ test('error banner partial-failure copy distinguishes finished vs remaining', ()
     lastSuccessCount: 1,
   }, 'idle', formatBytes);
   assert.match(view.text, /1 of 2 recordings recovered/);
-  assert.match(view.text, /1 still needs another try/);
+  assert.match(view.text, /1 couldn’t be recovered yet/);
   assert.match(view.text, /audio files were kept\./);
 });
 

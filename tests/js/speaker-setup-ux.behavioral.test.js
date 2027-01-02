@@ -318,7 +318,7 @@ function createSpeakerSetupContext({
       confirmCalls.push(msg);
       return confirmResponses.length ? confirmResponses.shift() : true;
     },
-    SETUP_CANCEL_FAILED: 'The setup could not be canceled and goes on. Try again.',
+    SETUP_CANCEL_FAILED: 'Couldn’t cancel setup — it’s still running. Try again.',
     toasts,
     showAppToast: (message, tone, _action, options) => { toasts.push({ message, tone, ...options }); },
     resolveDownloadsIndicatorModelLabel: () => '',
@@ -739,7 +739,7 @@ test('setupDiarization rejecting with ECONNRESET while manifest stays notConfigu
   const homePrompt = ctx.elements.get('diarization-setup-prompt');
   assert.equal(homePrompt.style.display, 'flex');
   assert.equal(homePrompt.classList.contains('is-error'), true);
-  assert.equal(ctx.elements.get('home-diarization-progress-text').textContent, 'Speaker Identification was not set up. The internet connection did not work. Check it, then try again.');
+  assert.equal(ctx.elements.get('home-diarization-progress-text').textContent, 'Speaker Identification was not set up. Couldn’t connect to the download server. Check your connection and try again.');
   assert.match(ctx.elements.get('diarization-setup-prompt-message').textContent, /^Adds speaker labels to new transcripts/, 'the reason stands there once');
   assert.equal(ctx.aiAddonDownloadState.diarization.details, 'ECONNRESET');
   assert.equal(ctx.elements.get('home-setup-diarization-btn').textContent, 'Retry setup');
@@ -1179,7 +1179,7 @@ test('Summaries & Chat setup failure stays visible past 5s and clears on ready s
   clock.advance(60000);
   assert.equal(ctx.aiAddonDownloadState.summary.error, true);
   assert.equal(ctx.aiAddonDownloadState.summary.active, true);
-  assert.equal(ctx.aiAddonDownloadState.summary.message, 'Summaries & Chat was not set up. The internet connection did not work. Check it, then try again.');
+  assert.equal(ctx.aiAddonDownloadState.summary.message, 'Summaries & Chat was not set up. Couldn’t connect to the download server. Check your connection and try again.');
   assert.equal(ctx.aiAddonDownloadState.summary.details, failMessage);
 
   // Ready status clears the stale failure
