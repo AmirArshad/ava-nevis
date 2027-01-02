@@ -270,7 +270,7 @@ impl TextField {
         cx.notify();
     }
 
-    fn put_caret(&mut self, to: usize, selecting: bool, window: &Window, cx: &mut Context<Self>) {
+    pub(super) fn put_caret(&mut self, to: usize, selecting: bool, window: &Window, cx: &mut Context<Self>) {
         let fixed = if self.reversed {
             self.selected.end
         } else {
@@ -437,7 +437,7 @@ impl TextField {
         }
     }
 
-    fn index_at(&self, at: Point<Pixels>) -> usize {
+    pub(super) fn index_at(&self, at: Point<Pixels>) -> usize {
         let index = self.drawn.as_ref().map_or(0, |(layout, bounds)| {
             layout.index_at(at - bounds.origin, bounds.size.width)
         });
