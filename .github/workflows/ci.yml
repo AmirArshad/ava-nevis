@@ -950,6 +950,10 @@ jobs:
         npm ci --ignore-scripts
         pip install ${{ matrix.python_packages }}
 
+    - name: Stage ffmpeg for the recorder
+      working-directory: .
+      run: node scripts/stage-test-ffmpeg.js
+
     - name: Install Rust toolchain
       # dtolnay/rust-toolchain master as of 2026-12-09 (adds 1.100.1 patch release)
       uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
