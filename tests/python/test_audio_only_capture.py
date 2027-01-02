@@ -19,10 +19,10 @@ from backend.audio.capture_manifest import (
 )
 from backend.audio.capture_recovery import (
     acknowledge_recovery_handoff,
-    audio_only_handoff_hook,
     list_interrupted_captures,
     list_recovery_handoffs,
     recover_capture,
+    recorder_handoff_hook,
     write_recovery_handoff,
 )
 from backend.meeting_manager import MeetingManager
@@ -119,7 +119,7 @@ def test_live_stop_keeps_the_choice_until_history_has_the_recording(tmp_path, mo
     session = _interrupted_audio_only_session(tmp_path)
     recorder = types.SimpleNamespace(audio_only=True, transcription_selection=SELECTION)
     result = spp.finalize_capture(
-        session / MANIFEST_FILENAME, tmp_path / f"{STEM}.opus", before_cleanup=audio_only_handoff_hook(recorder),
+        session / MANIFEST_FILENAME, tmp_path / f"{STEM}.opus", before_cleanup=recorder_handoff_hook(recorder),
     )
     audio = Path(result.final_path)
     assert not session.exists()
@@ -146,12 +146,58 @@ def test_live_stop_keeps_the_choice_until_history_has_the_recording(tmp_path, mo
     assert len(manager.list_meetings()) == 1
 
 
-def test_handoff_hook_is_only_for_audio_only_and_never_fails_a_stop(tmp_path, capsys):
-    assert audio_only_handoff_hook(types.SimpleNamespace()) is None
-    assert audio_only_handoff_hook(types.SimpleNamespace(audio_only=False)) is None
-    hook = audio_only_handoff_hook(types.SimpleNamespace(audio_only=True, transcription_selection=None))
+@pytest.mark.parametrize("choices, kept", [
+    ({}, False),
+    ({"audio_only": False, "transcription_selection": None}, False),
+    ({"audio_only": False, "transcription_selection": SELECTION}, True),
+    ({"audio_only": True, "transcription_selection": None}, True),
+])
+def test_a_stop_leaves_the_choices_when_there_are_any(tmp_path, choices, kept):
+    recorder_handoff_hook(types.SimpleNamespace(**choices))(str(tmp_path / f"{STEM}.opus"), 1.0)
+    assert _handoff(tmp_path).exists() is kept
+
+
+@pytest.mark.parametrize("audio_only", [True, False])
+def test_choices_that_cannot_be_written_never_fail_a_stop(tmp_path, capsys, audio_only):
+    hook = recorder_handoff_hook(types.SimpleNamespace(audio_only=audio_only, transcription_selection=SELECTION))
     hook(str(tmp_path / "missing" / "a.opus"), 1.0)
-    assert "Could not record the audio-only choice" in capsys.readouterr().err
+    assert "Could not record the choices" in capsys.readouterr().err
+
+
+def _stopped(tmp_path) -> Path:
+    """The finished audio of a normal Stop with its handoff, before History has it."""
+    audio = tmp_path / f"{STEM}.wav"
+    shutil.copyfile(ROOT / "tests" / "fixtures" / "speakrs-two-speaker-16k.wav", audio)
+    audio.with_suffix(".md").write_text("# Recording Awaiting Transcription\n", encoding="utf-8")
+    write_recovery_handoff(tmp_path, STEM, str(audio), 14.2, SELECTION)
+    return audio
+
+
+@pytest.mark.parametrize("request_in_history", [SELECTION, None])
+def test_saving_a_recording_uses_its_handoff_up(tmp_path, request_in_history):
+    audio = _stopped(tmp_path)
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    saved = manager.add_meeting(
+        str(audio), str(audio.with_suffix(".md")), duration=14.2, language="fr",
+        transcription_status="pending", transcription_request=request_in_history,
+    )
+    assert Path(saved["audioPath"]).is_file()
+    assert not _handoff(tmp_path).exists()
+    assert manager.scan_and_sync_recordings()["added"] == 0
+
+
+def test_a_handoff_that_outlived_the_save_goes_with_the_next_scan(tmp_path):
+    audio = _stopped(tmp_path)
+    left = _handoff(tmp_path).read_bytes()
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    manager.add_meeting(
+        str(audio), str(audio.with_suffix(".md")), duration=14.2, language="fr",
+        transcription_status="pending", transcription_request=SELECTION,
+    )
+    _handoff(tmp_path).write_bytes(left)  # The app was ended between the save and the removal.
+    assert manager.scan_and_sync_recordings()["added"] == 0
+    assert not _handoff(tmp_path).exists()
+    assert len(manager.list_meetings()) == 1
 
 
 def test_the_scan_stores_the_chosen_engine_and_removes_the_settled_handoffs(tmp_path):

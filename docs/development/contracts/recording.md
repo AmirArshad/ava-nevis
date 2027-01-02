@@ -210,10 +210,11 @@ are the same as for any other recording.
 Recovery results and handoffs for these captures carry `audioOnly: true`. The
 handoff may keep the selection for the language and model labels, but it is never
 returned for staging: the History scan alone consumes it, then removes it once the
-recording is in metadata. A live audio-only stop writes the same handoff before it
-deletes the manifest, so a crash before History is saved keeps the choice. Add
-removes it again.
-The scan also removes a handoff whose audio file is gone, but not while a `complete`
+recording is in metadata. Every stop writes the same handoff before it deletes the
+manifest (`recorder_handoff_hook`, from v0.6.0 on also for a recording that gets a
+transcript), so a crash before History is saved keeps the choice. Add removes it
+again. With the app there, a handoff that cannot be written never fails the stop.
+The scan also removes a handoff of either kind whose audio file is gone, but not while a `complete`
 capture of that name is still there: only the handoff ties the two, so without it the
 recording could not be saved again (`may_need_its_handoff`). Any doubt keeps it, also a
 manifest or an entry of Recently Deleted that cannot be read. A recording that Recently
@@ -273,7 +274,16 @@ discarded, or not in History. It says that audio is kept only when the recorder'
 **A quit waits for History.** Every save of a recording that ended by itself or in a quit is in `pendingHistorySaves`
 until it has its answer, also while a newer recording runs. A quit waits for all of them within the time that a stop
 gets, then asks, and "Quit Anyway" closes the app. The save after a normal Stop, which the page asks for, is not
-among them.
+among them; the one of a stop that also saves is.
+
+**Stop and save as one job** (`stop-and-save.js`, for the window of v0.6.0). `stop-recording` with `{ save: true }` also
+puts the recording into the library, with the tag, language and "audio only" that main knows, and answers with the result of
+the recorder and `saved`, what `finalize-recording-transcription` would have answered. A window that dies meanwhile takes
+nothing with it. Two such stops of one recording share one job. `saved` is missing when there was nothing to save or a quit
+did it (`alreadyPersistedForQuit`). A library that refuses does not fail the stop: `saved.success` is false, with `code` and
+`error`, and the next scan adds the recording. A discard has to name its `sessionId`, so that one that comes during the save
+is refused. Known limit, as above: a helper that is killed before the library has the recording takes the tag with it.
+`native/app/crates/app/tests/recording.rs` ends each side at each of these moments, with the real recorder and made-up devices.
 
 When scan/import creates a meeting without a transcript for a recovered capture, preserve
 the positive finite duration from its matching durable recovery handoff. Check

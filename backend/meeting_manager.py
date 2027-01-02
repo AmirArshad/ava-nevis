@@ -446,7 +446,7 @@ class MeetingManager:
 
         # While the original audio is still there, a scan could import it again and needs the choice.
         if not source_audio.exists():
-            meeting_scan.remove_audio_only_handoff(source_audio)
+            meeting_scan.remove_handoff(source_audio)
 
         if copied_transcript and source_transcript.exists():
             try:
@@ -605,7 +605,7 @@ class MeetingManager:
                 skipped += commit_skipped
             else:
                 known_audio_names = snapshot_audio_names
-            meeting_scan.cleanup_settled_audio_only_handoffs(self.recordings_dir, known_audio_names)
+            meeting_scan.cleanup_settled_handoffs(self.recordings_dir, known_audio_names)
 
             return {
                 'scanned': scanned,

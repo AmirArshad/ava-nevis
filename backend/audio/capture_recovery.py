@@ -455,48 +455,27 @@ def write_recovery_handoff(
     sync_folder(root)
 
 
-def audio_only_handoff_hook(recorder: Any) -> Optional[Callable[[str, float], None]]:
-    """``before_cleanup`` hook that keeps a live recorder's audio-only choice on disk.
+def recorder_handoff_hook(recorder: Any) -> Callable[[str, float], None]:
+    """``before_cleanup`` hook that keeps the choices of a live recorder on disk.
 
-    The manifest that carries the choice is deleted once the audio is final. Until History has the
-    recording, this file is what stops a later scan from importing it as awaiting transcription.
-    Saving the audio matters more, so a failed write never fails the stop.
+    The manifest that holds them is deleted next. Until History has the recording, this file is all that tells a later
+    scan the engine and the language, or that no transcript is wanted: the app can die after the recorder has ended.
+    With the app there, saving the audio matters more, so a failed write never fails the stop. With the app gone nothing
+    receives the result, so it fails the save, and the capture that stays is offered for recovery.
     """
-    if getattr(recorder, "audio_only", False) is not True:
-        return None
 
     def write(audio_path: str, duration: float) -> None:
         try:
             audio = Path(audio_path).resolve(strict=False)
             write_recovery_handoff(
                 audio.parent, audio.stem, str(audio), duration,
-                getattr(recorder, "transcription_selection", None), audio_only=True,
-            )
-        except Exception as exc:  # noqa: BLE001 - best effort by design
-            print(f"Warning: Could not record the audio-only choice: {exc}", file=sys.stderr)
-
-    return write
-
-
-def recorder_handoff_hook(recorder: Any) -> Callable[[str, float], None]:
-    """``before_cleanup`` hook of a live recorder.
-
-    With the app gone nothing receives the result, and the manifest that holds the user's choices
-    is about to be deleted. The handoff then carries them to the next start. A failed write fails
-    the save here, because the capture that stays is offered for recovery.
-    """
-    keep_audio_only_choice = audio_only_handoff_hook(recorder)
-
-    def write(audio_path: str, duration: float) -> None:
-        if app_is_gone():
-            audio = Path(audio_path).resolve(strict=False)
-            write_recovery_handoff(
-                audio.parent, audio.stem, str(audio), duration,
                 getattr(recorder, "transcription_selection", None),
                 audio_only=getattr(recorder, "audio_only", False) is True,
             )
-        elif keep_audio_only_choice is not None:
-            keep_audio_only_choice(audio_path, duration)
+        except Exception as exc:  # noqa: BLE001 - see above
+            if app_is_gone():
+                raise
+            print(f"Warning: Could not record the choices for this recording: {exc}", file=sys.stderr)
 
     return write
 

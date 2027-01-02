@@ -216,6 +216,7 @@ function createRecorderService(deps) {
     checkAudioOutputSupport,
     getMacOSPermissionStatus,
     addMeetingToHistory,
+    finalizeRecordingTranscription = null, // Only for a stop that also saves.
     formatDurationForTranscript,
     getRecordingsDir,
     signalProcessTree = (proc, signal) => proc.kill(signal),
@@ -682,7 +683,7 @@ function createRecorderService(deps) {
     recoverInterruptedCaptures, clearRecordingRuntimeState, consumeQuitPersistedFlag,
     rememberCapturedChoice, attachCapturedTranscriptionSelection, findStorageShortage,
     cancelRecordingProcess, waitForRecordingStop, waitForRecordingCancel,
-    persistRecoveredRecordingAfterUnexpectedExit, getChosenTag,
+    persistRecoveredRecordingAfterUnexpectedExit, getChosenTag, finalizeRecordingTranscription,
   });
 
   return {

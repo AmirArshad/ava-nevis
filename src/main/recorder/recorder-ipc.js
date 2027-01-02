@@ -13,6 +13,7 @@ const { describeRecordingReason, describeStartFailure } = require('../../rendere
 const { normalizeTag } = require('../../renderer/tag-helpers');
 const { createChangeSelection } = require('./change-selection');
 const { createStartRecording } = require('./start-recording');
+const { createStopAndSave } = require('./stop-and-save');
 
 function createRecorderIpc(context) {
   const {
@@ -83,6 +84,41 @@ function createRecorderIpc(context) {
       throw error;
     }
   }
+
+  /** Stops the recorder and gives its result, once a quit that waits for the same one is through. */
+  async function deliverStop() {
+    const result = await stopAndReport();
+    // Close the quit-cancel race: the shared stop promise can resolve while
+    // the forced-quit dialog is still open (before recoverRecordingAfterQuitCanceled
+    // assigns quitStopRecoveryPromise). Await the whole quit workflow so cancel
+    // recovery can mark the path before we return to the renderer.
+    const quitWorkflow = typeof getQuitWorkflowPromise === 'function'
+      ? getQuitWorkflowPromise()
+      : null;
+    if (quitWorkflow) {
+      try {
+        await quitWorkflow;
+      } catch (_) {
+        // Quit workflow errors are already reported on the quit path.
+      }
+    }
+    if (recorderState.quitStopRecoveryPromise) {
+      try {
+        await recorderState.quitStopRecoveryPromise;
+      } catch (_) {
+        // Recovery errors are already reported on the quit path.
+      }
+    }
+    // Quit-cancel recovery may already have persisted this path; tell the
+    // renderer to skip the normal transcribe-and-save flow for the same file.
+    const delivered = consumeQuitPersistedFlag(result);
+    if (delivered?.audioPath && !delivered.cancelled && !delivered.alreadyPersistedForQuit) {
+      rememberCapturedChoice(delivered);
+    }
+    return delivered;
+  }
+
+  const stopAndSave = createStopAndSave({ ...context, deliverStop });
 
   function registerIpc(ipcMain) {
     ipcMain.handle('get-recording-state', async (event) => {
@@ -168,40 +204,10 @@ function createRecorderIpc(context) {
       return result;
     });
 
-    /**
-     * Stop recording
-     */
-    ipcMain.handle('stop-recording', async (event) => {
+    /** With `save` the recording also goes into the library (`saved` in the answer). The page saves it itself. */
+    ipcMain.handle('stop-recording', async (event, options = {}) => {
       assertTrustedRendererSender(event);
-      const result = await stopAndReport();
-      // Close the quit-cancel race: the shared stop promise can resolve while
-      // the forced-quit dialog is still open (before recoverRecordingAfterQuitCanceled
-      // assigns quitStopRecoveryPromise). Await the whole quit workflow so cancel
-      // recovery can mark the path before we return to the renderer.
-      const quitWorkflow = typeof getQuitWorkflowPromise === 'function'
-        ? getQuitWorkflowPromise()
-        : null;
-      if (quitWorkflow) {
-        try {
-          await quitWorkflow;
-        } catch (_) {
-          // Quit workflow errors are already reported on the quit path.
-        }
-      }
-      if (recorderState.quitStopRecoveryPromise) {
-        try {
-          await recorderState.quitStopRecoveryPromise;
-        } catch (_) {
-          // Recovery errors are already reported on the quit path.
-        }
-      }
-      // Quit-cancel recovery may already have persisted this path; tell the
-      // renderer to skip the normal transcribe-and-save flow for the same file.
-      const delivered = consumeQuitPersistedFlag(result);
-      if (delivered?.audioPath && !delivered.cancelled && !delivered.alreadyPersistedForQuit) {
-        rememberCapturedChoice(delivered);
-      }
-      return delivered;
+      return options?.save === true ? stopAndSave() : deliverStop();
     });
 
     ipcMain.handle('cancel-recording', async (event, options = {}) => {

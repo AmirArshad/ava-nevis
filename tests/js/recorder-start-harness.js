@@ -225,7 +225,7 @@ function createStartHarness(t, { platform = 'linux', overrides = {} } = {}) {
     return answer;
   };
   h.start = (options = {}) => call('start-recording', 'start', { micId: 0, loopbackId: 1, isFirstRecording: false, ...options });
-  h.stop = () => call('stop-recording', 'stop');
+  h.stop = (options) => call('stop-recording', 'stop', options);
   h.cancel = () => call('cancel-recording', 'cancel');
 
   /** Writes text, or one JSON message with its newline, to the stdout of a recorder. */

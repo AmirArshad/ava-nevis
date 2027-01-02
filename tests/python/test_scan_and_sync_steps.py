@@ -76,7 +76,7 @@ class _Scan:
         note(scan, "recover_or_cleanup_recorder_temps")
         note(self.manager, "_select_scannable_audio_files")
         note(self.manager, "_save_meetings_unlocked")
-        note(scan, "cleanup_settled_audio_only_handoffs")
+        note(scan, "cleanup_settled_handoffs")
 
     def audio(self, name=NAME, suffix=".opus"):
         path = self.folder / f"{name}{suffix}"
@@ -129,7 +129,7 @@ def test_the_slow_steps_run_outside_the_history_lock(scan, capsys):
         "_metadata_guard in", "reconcile", "_metadata_guard out",
         "recover_or_cleanup_recorder_temps", "_select_scannable_audio_files",
         "_metadata_guard in", "reconcile", "_save_meetings_unlocked", "_metadata_guard out",
-        "cleanup_settled_audio_only_handoffs",
+        "cleanup_settled_handoffs",
         "_scan_recovery_guard out",
     ]
     assert _lines(capsys) == [
@@ -146,7 +146,7 @@ def test_nothing_new_does_not_take_the_history_lock_again(scan):
         "_scan_recovery_guard in",
         "_metadata_guard in", "reconcile", "_metadata_guard out",
         "recover_or_cleanup_recorder_temps", "_select_scannable_audio_files",
-        "cleanup_settled_audio_only_handoffs",
+        "cleanup_settled_handoffs",
         "_scan_recovery_guard out",
     ]
 
@@ -156,7 +156,7 @@ def test_nothing_added_does_not_write_the_history(scan):
     scan.between = audio.unlink
     assert scan.run() == (1, 0, 1)
     assert "_save_meetings_unlocked" not in scan.events
-    assert scan.events[-2:] == ["cleanup_settled_audio_only_handoffs", "_scan_recovery_guard out"]
+    assert scan.events[-2:] == ["cleanup_settled_handoffs", "_scan_recovery_guard out"]
 
 
 def test_every_new_recording_is_saved_in_one_write_newest_name_first(scan, capsys):
@@ -179,7 +179,7 @@ def test_the_clean_up_gets_the_names_that_history_holds(scan, monkeypatch, secon
         scan.audio("meeting_20260714_120000")
     given = []
     monkeypatch.setattr(
-        manager_module.meeting_scan, "cleanup_settled_audio_only_handoffs",
+        manager_module.meeting_scan, "cleanup_settled_handoffs",
         lambda folder, names: given.append((Path(folder), set(names))),
     )
     scan.run()
@@ -607,7 +607,7 @@ def test_a_failed_save_removes_only_the_placeholders_it_made(scan, monkeypatch, 
         scan.run()
     assert not (scan.folder / f"{NAME}.md").exists()
     assert kept.read_text(encoding="utf-8") == TRANSCRIPT
-    assert "cleanup_settled_audio_only_handoffs" not in scan.events
+    assert "cleanup_settled_handoffs" not in scan.events
     assert scan.events[-2:] == ["_metadata_guard out", "_scan_recovery_guard out"]
     assert not [line for line in _lines(capsys) if line.startswith("Added")]
 

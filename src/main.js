@@ -925,6 +925,7 @@ appState.recorderService = createRecorderService({
   checkAudioOutputSupport,
   getMacOSPermissionStatus,
   addMeetingToHistory,
+  finalizeRecordingTranscription: appState.transcriptionService.finalizeRecordingTranscription,
   stageTranscriptionRequest,
   excludeIncompleteTranscription,
   listMeetings,

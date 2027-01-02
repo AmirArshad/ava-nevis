@@ -432,10 +432,12 @@ def test_a_recorder_whose_app_died_saves_by_itself_and_the_next_start_finds_it(t
         assert meeting["transcriptionStatus"] == "pending"
 
 
-def test_a_recorder_with_a_living_app_leaves_no_handoff(tmp_path):
+def test_a_normal_stop_leaves_the_request_beside_the_audio_until_history_has_it(tmp_path):
     recorder = RecorderProcess(
         "linux", tmp_path / f"{STEM}.wav", "--transcription-selection", json.dumps(SELECTION))
     recorder.wait_committed(1)
     recorder.send("stop")
     assert recorder.finish()[-1]["success"] is True
-    assert [path.name for path in tmp_path.iterdir() if path.suffix != ".lock"] == [f"{STEM}.opus"]
+    left = sorted(path.name for path in tmp_path.iterdir() if path.suffix != ".lock")
+    assert left == [f"{STEM}.opus", f"{STEM}.recovery-request.json"]
+    assert [item["transcriptionSelection"] for item in list_recovery_handoffs(tmp_path)] == [SELECTION]

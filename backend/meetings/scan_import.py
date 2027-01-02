@@ -154,9 +154,9 @@ def remove_stored_handoffs(recordings_dir: Path, meetings: List[Dict]) -> None:
                 remove_stored_handoff(audio_file, meeting)
 
 
-def remove_audio_only_handoff(audio_file: Path) -> None:
-    """Drop the handoff once History holds the audio-only state."""
-    if audio_only_handoff(audio_file) is None:
+def remove_handoff(audio_file: Path) -> None:
+    """Drop the handoff of an audio file that History has, or that is gone."""
+    if _read_matching_handoff(audio_file) is None:
         return
     try:
         recovery_handoff_path(audio_file).unlink(missing_ok=True)
@@ -164,10 +164,11 @@ def remove_audio_only_handoff(audio_file: Path) -> None:
         print(f"Warning: Could not remove {recovery_handoff_path(audio_file).name}: {exc}", file=sys.stderr)
 
 
-def cleanup_settled_audio_only_handoffs(recordings_dir: Path, known_audio_names: set) -> None:
-    """Remove audio-only handoffs whose recording is in History already or no longer exists.
+def cleanup_settled_handoffs(recordings_dir: Path, known_audio_names: set) -> None:
+    """Remove the handoffs whose audio no longer exists under that name, and audio-only ones that History has.
 
-    One whose capture is still there stays: without it the recording could not be saved again.
+    One whose capture is still there stays: without it the recording could not be saved again. One with a request that
+    History does not hold stays too, see ``remove_stored_handoffs``.
     """
     from .saved_file_gone import may_need_its_handoff
 
@@ -176,8 +177,11 @@ def cleanup_settled_audio_only_handoffs(recordings_dir: Path, known_audio_names:
         audio_files = [recordings_dir / f"{stem}{suffix}" for suffix in (".opus", ".wav")]
         is_known = any(audio_file.name in known_audio_names for audio_file in audio_files)
         for audio_file in audio_files:
-            if is_known or (not audio_file.exists() and not may_need_its_handoff(recordings_dir, stem)):
-                remove_audio_only_handoff(audio_file)
+            if is_known:
+                if audio_only_handoff(audio_file) is not None:
+                    remove_handoff(audio_file)
+            elif not audio_file.exists() and not may_need_its_handoff(recordings_dir, stem):
+                remove_handoff(audio_file)
 
 
 _OGG_OPUS_RATE = 48000.0

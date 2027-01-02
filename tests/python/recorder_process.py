@@ -26,7 +26,6 @@ import types
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 RATE = 48000
@@ -117,6 +116,8 @@ class RecorderProcess:
                "FAKE_DISCARD": discard, "FAKE_ENCODER": encoder, "FAKE_UNOPENABLE": unopenable,
                "FAKE_DEVICES": json.dumps(devices)}
         if helper_process and os.name == "nt":
+            import pytest  # Not above: the tests of the new app start this file without it.
+
             pytest.skip("the fake macOS helper is a script and needs POSIX pipes")
         self.platform, self.capture = platform, Path(output).with_suffix(".capture")
         self.hold = "--hold-capture" in extra
