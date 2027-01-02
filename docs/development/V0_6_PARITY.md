@@ -4,7 +4,7 @@ v0.6.0 replaces the Electron page (`src/renderer`) with a window written in Rust
 
 - Each line is one thing a person can do, see or lose. **Work in the page** marks logic that lives in the page and must be rebuilt although it is not looks.
 - Old file paths are under `src/`.
-- Keep is the default. `merge` and `drop` are proposals to the owner; `drop (decided)` is already decided.
+- Keep is the default. `merge` and `drop` are proposals to the owner; `(decided)` behind them means the owner agreed.
 - Built, Works and Seen by the owner are filled in as the screens are built.
 - Message wording is not copied here. The old file and the contracts in `docs/development/contracts/` hold the exact texts and the rules behind them.
 
@@ -345,7 +345,7 @@ v0.6.0 replaces the Electron page (`src/renderer`) with a window written in Rust
 | STR-15 | Qwen3-ASR: 0.6B / 1.7B with memory advice and "slows other apps" / "not enough memory" | `renderer/transcription-engine-helpers.js` | keep |  |  |  |
 | STR-16 | Qwen3-ASR custom vocabulary box with character limit; saved on this computer | `renderer/language-page.js` | keep |  |  |  |
 | STR-17 | Repair asks before a repair that downloads again, with size; Parakeet v3 removal messages | `renderer/transcription-engine-settings.js`, `renderer/transcription-engine-helpers.js` | keep |  |  |  |
-| STR-18 | Note on leftover Parakeet v2 files and their size | `renderer/transcription-engine-helpers.js` | keep |  |  |  |
+| STR-18 | Note on leftover Parakeet v2 files and their size | `renderer/transcription-engine-helpers.js` | merge (decided): into one line for files of old versions, with their size and one Remove button. |  |  |  |
 | STR-19 | Progress per model: bytes, percent, speed, "continuing from", restarted | `renderer/language-page.js`, `renderer/formatters.js` | keep |  |  |  |
 | STR-20 | Failures as sentences with Details and Dismiss; focus kept | `renderer/transcription-error-helpers.js`, `renderer/language-page.js` | keep |  |  |  |
 | STR-21 | Microsoft Store: no Qwen3-ASR and fewer languages | `renderer/language-model-helpers.js`, `renderer/transcription-engine-helpers.js` | keep |  |  |  |
@@ -373,7 +373,7 @@ v0.6.0 replaces the Electron page (`src/renderer`) with a window written in Rust
 | SGPU-06 | Guidance with download links (drivers, CUDA 13, cuDNN 9) | `renderer/gpu-status-helpers.js`, `renderer/gpu-settings.js` | keep |  |  |  |
 | SGPU-07 | Microsoft Store panel: components found (driver, Toolkit, cuDNN) | `renderer/gpu-status-helpers.js` | keep |  |  |  |
 | SGPU-08 | Re-check button ("Could not re-check" with Details) | `renderer/gpu-settings.js` | keep |  |  |  |
-| SGPU-09 | "Uninstall GPU libraries" (older AvaNevis CUDA 12 runtime) with a question and result messages | `renderer/gpu-settings.js` | keep |  |  |  |
+| SGPU-09 | "Uninstall GPU libraries" (older AvaNevis CUDA 12 runtime) with a question and result messages | `renderer/gpu-settings.js` | merge (decided): into one line for files of old versions, with their size and one Remove button. |  |  |  |
 | SGPU-10 | **Work in the page.** One GPU check runs at start, shared with Settings, and feeds banners and the set-up | `renderer/gpu-settings.js` | keep |  |  |  |
 
 ## Settings: AI add-ons
@@ -387,7 +387,7 @@ v0.6.0 replaces the Electron page (`src/renderer`) with a window written in Rust
 | SAI-05 | Check setup; Disable and remove… (question) | `renderer/ai-addon-settings.js` | keep |  |  |  |
 | SAI-06 | Speaker Identification graphics guidance and "not supported" forms | `renderer/ai-addon-settings.js`, `renderer/ai-addon-error-helpers.js` | keep |  |  |  |
 | SAI-07 | Summaries & Chat card: status, footprint, notes on pause/resume and that models can be wrong | `renderer/ai-addon-settings.js` | keep |  |  |  |
-| SAI-08 | Card buttons: Set up, Cancel download, Check setup, Disable and remove… (they act on the main model) | `renderer/ai-addon-settings.js` | merge: the model list below offers the same actions per model. |  |  |  |
+| SAI-08 | Card buttons: Set up, Cancel download, Check setup, Disable and remove… (they act on the main model) | `renderer/ai-addon-settings.js` | merge (decided): the model list below offers the same actions per model. |  |  |  |
 | SAI-09 | Summary style: Concise, Balanced, Detailed, Action items | `renderer/ai-addon-settings.js` | keep |  |  |  |
 | SAI-10 | Summary language default | `renderer/ai-addon-settings.js`, `renderer/summary-language-helpers.js` | keep |  |  |  |
 | SAI-11 | Models that need you or are downloading stand first | `renderer/summary-model-library.js` | keep |  |  |  |
@@ -400,8 +400,8 @@ v0.6.0 replaces the Electron page (`src/renderer`) with a window written in Rust
 | SAI-18 | System check: memory, graphics memory, disk; "Check this computer" and failure | `renderer/summary-model-library.js` | keep |  |  |  |
 | SAI-19 | Storage used by models and shared files | `renderer/summary-model-library.js` | keep |  |  |  |
 | SAI-20 | Card states: Setup failed, Paused, Checking, Installing, Removal incomplete, Needs repair, Needs attention | `renderer/summary-model-library.js` | keep |  |  |  |
-| SAI-21 | Retired models: "no longer recommended / suggested replacement", "was replaced by", Remove only | `renderer/summary-model-library.js`, `renderer/ai-addon-ui-helpers.js` | drop (decided) |  |  |  |
-| SAI-22 | Download Log: technical lines of add-on downloads | `renderer/ai-addon-settings.js` | merge: into the Recorder & Transcriber Log, one place for technical text. |  |  |  |
+| SAI-21 | Retired models: "no longer recommended / suggested replacement", "was replaced by", Remove only | `renderer/summary-model-library.js`, `renderer/ai-addon-ui-helpers.js` | merge (decided): into one line for files of old versions, with their size and one Remove button. The notices go. |  |  |  |
+| SAI-22 | Download Log: technical lines of add-on downloads | `renderer/ai-addon-settings.js` | merge (decided): into the Recorder & Transcriber Log, one place for technical text. |  |  |  |
 | SAI-23 | Upgrade card "Upgrade from CUDA 12 to CUDA 13": what is removed and downloaded, sizes, what to expect | `renderer/cuda-migration.js`, `renderer/cuda-migration-helpers.js` | drop (decided) |  |  |  |
 | SAI-24 | Upgrade blockers (recording, transcription, summary, Chat, setup running; computer not suitable; Store) | `renderer/cuda-migration-helpers.js` | drop (decided) |  |  |  |
 | SAI-25 | Upgrade run: steps, progress bar, cancel after current step, retry, dismiss, outcomes, announcements | `renderer/cuda-migration.js`, `renderer/cuda-migration-helpers.js` | drop (decided) |  |  |  |
@@ -443,7 +443,7 @@ v0.6.0 replaces the Electron page (`src/renderer`) with a window written in Rust
 
 | ID | What it does | Old file | Keep / merge / drop | Built | Works | Seen by the owner |
 |---|---|---|---|---|---|---|
-| SABT-01 | App, Electron and Python versions | `renderer/settings-tab.js`, `renderer/index.html` | merge: the Electron row goes with Electron; show the new window's version in its place if wanted. |  |  |  |
+| SABT-01 | App, Electron and Python versions | `renderer/settings-tab.js`, `renderer/index.html` | merge (decided): the Electron row goes with Electron; show the new window's version in its place if wanted. |  |  |  |
 | SABT-02 | Support address: mail link and Copy ("Copied" / "Copy failed") | `renderer/settings-tab.js` | keep |  |  |  |
 | SABT-03 | Privacy policy link | `renderer/index.html` | keep |  |  |  |
 | SABT-04 | Credits for models and libraries, with links; Qwen3-ASR left out in the Store | `renderer/index.html`, `renderer/settings-tab.js` | keep |  |  |  |
@@ -546,7 +546,7 @@ v0.6.0 replaces the Electron page (`src/renderer`) with a window written in Rust
 | DLG-08 | Open file: import picker | `main/audio-import-service.js` | keep |  |  |  |
 | DLG-09 | Save file: transcript (per format), summary, with a safe default name; refuses the app's own folders | `main/file-export-ipc.js` | keep |  |  |  |
 | DLG-10 | Save file: data ZIP | `main/storage/export-archive.js` | keep |  |  |  |
-| DLG-11 | Yes/no and message boxes made by the browser engine (delete chat, set up, remove, clear, failed start, permissions) | `renderer/ai-addon-settings.js`, `renderer/chat-workspace.js`, `renderer/gpu-settings.js`, `renderer/storage-settings.js`, `renderer/recording-session.js`, `renderer/recording-controls.js`, `renderer/transcription-engine-settings.js`, `renderer/app.js` | merge: into the app's own question window, which GPUI needs anyway. |  |  |  |
+| DLG-11 | Yes/no and message boxes made by the browser engine (delete chat, set up, remove, clear, failed start, permissions) | `renderer/ai-addon-settings.js`, `renderer/chat-workspace.js`, `renderer/gpu-settings.js`, `renderer/storage-settings.js`, `renderer/recording-session.js`, `renderer/recording-controls.js`, `renderer/transcription-engine-settings.js`, `renderer/app.js` | merge (decided): into the app's own question window, which GPUI needs anyway. |  |  |  |
 | DLG-12 | The app's own question window: title, text, optional content, buttons; focus starts on Cancel; Escape cancels | `renderer/question-dialog.js` | keep |  |  |  |
 
 ## Keyboard and focus
@@ -580,7 +580,7 @@ v0.6.0 replaces the Electron page (`src/renderer`) with a window written in Rust
 | KEEP-10 | Partial downloads: kept for resume until removed or cleared; unneeded ones removed at start | `main/startup-cleanup.js` | keep |  |  |  |
 | KEEP-11 | Interrupted-setup leftovers and old temporary files are cleaned at start | `main/startup-cleanup.js`, `main/transcription/engine-setup-leftovers.js` | keep |  |  |  |
 | KEEP-12 | Interrupted recordings: raw audio is kept until saved; a discarded one is removed | `renderer/recording-recovery.js` | keep |  |  |  |
-| KEEP-13 | Copy of the settings written for the new app (settings-from-electron.json); the new app must read it once, plus the look and update files | `renderer/settings-tab.js`, `main/settings-copy.js` | drop: only the writing goes; the new app reads the file once and then keeps its own. |  |  |  |
+| KEEP-13 | Copy of the settings written for the new app (settings-from-electron.json); the new app must read it once, plus the look and update files | `renderer/settings-tab.js`, `main/settings-copy.js` | drop (decided): only the writing goes; the new app reads the file once and then keeps its own. |  |  |  |
 | KEEP-14 | **Work in the page.** Settings are forced to disk before an old model is removed | `renderer/model-update-run.js` | keep |  |  |  |
 | KEEP-15 | No access tokens are kept; an old one is deleted at start | `main.js` | keep |  |  |  |
 
@@ -764,29 +764,29 @@ The 37 names of `SETTING_NAMES` and the 3 of `SWITCH_NAMES` (`src/main/settings-
 | `diarizationSetupPromptDismissed` | REC-34 |
 | `summarySetupPromptsDismissed` | REC-35 |
 
-## Proposals for the owner
+## Decided by the owner
 
-**Merge**
-- SAI-08: the Summaries & Chat card has its own Set up, Check and Remove buttons for the main model. The model list already offers them for each model, so keep only the list.
-- SAI-22: put the add-on Download Log into the Recorder & Transcriber Log, so technical text is in one place.
+**Merge** (`2027-01-02`)
+- SAI-08: the Summaries & Chat card loses its own Set up, Check and Remove buttons for the main model. The model list offers them for each model.
+- SAI-22: the add-on Download Log goes into the Recorder & Transcriber Log, so technical text is in one place.
 - DLG-11: the browser's yes/no boxes become the app's own question window.
 - SABT-01: About loses the Electron version and may show the new window's version instead.
+- SGPU-09, STR-18, SAI-21: files of old versions (the CUDA 12 runtime, also on Linux, Parakeet v2, retired summary models) get one line such as "Old files, 2.1 GB" with one Remove button, in place of separate cards and notes. Who still has the CUDA 12 files runs the normal set-up again.
 
-**Drop**
-- KEEP-13: stop writing the settings copy. The new app still reads the last one, once.
+**Drop** (`2027-01-02`)
+- KEEP-13: the new app does not write the settings copy. It reads the last one once, at its first start, and then keeps its own. Going back to `v0.5.7` shows the settings from before.
 - `diarize-transcript`, `install-gpu` and `ensure-compatible-gpu-runtime`: three requests that nothing on screen uses.
 
-**Already decided (drop)**
+**Drop, decided earlier**
 - The CUDA 12 to CUDA 13 upgrade card, its blockers and its run.
 - The clean-up of retired Whisper files (at start and in Settings > Storage), of CUDA leftovers, and the notices about retired summary models.
-- IDs: SAI-21, SAI-23, SAI-24, SAI-25, SAI-26, SSTO-09.
+- The old code for this stays until the owner's computers are checked and clean.
+- IDs: SAI-23, SAI-24, SAI-25, SAI-26, SSTO-09.
 
 ## Not sure
 
-- SGPU-09: the button removes the old CUDA 12 runtime. The repository rules say to keep this uninstall, the owner decided to drop CUDA clean-up. It is marked keep.
-- SAI-21: "drop the clean-up of retired summary models" may mean only the automatic replacing and removing. A person who has such a model installed still needs a way to remove it, and it may still run.
-- STR-18: Parakeet v2 files are also retired files, but the decision did not name them. Marked keep.
-- Dropping the upgrade card leaves Linux installs that still use CUDA 12. It is not clear from the code what they see then besides "Needs repair".
+- A retired summary model may still run until it is removed; what the new app shows for it then is open.
+- What a Linux install that still uses CUDA 12 shows besides "Needs repair" is not clear from the code. It must lead to the normal set-up.
 - WIN-13: zoom is the only text size control. Whether GPUI gives it for free is not known.
 - WIN-10, WIN-18: these are browser safety rules. The trusted link list stays needed; the permission rule may not.
 - Update install and packaging behaviour of a non-Electron app (the update service itself) is outside this table; only what a person sees is listed.

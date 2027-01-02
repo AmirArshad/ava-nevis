@@ -48,7 +48,7 @@ Decided by the owner on `2027-01-02`. The interface moves from Electron to GPUI,
 
 - [x] **Trial on the Mac** (`2027-01-02`): the Library page with 2,000 made-up recordings needs 71 to 87 MB when idle, 108 MB maximized. Selecting text, playing long files and pictures without a window work. GPUI Kit is used.
 - [ ] **Trial, the rest:** Windows and Linux, tray, screen readers, microphone test, older computers.
-- [ ] **Ground:** a list of everything the app can do; pictures of every screen; the current background code runs as a helper of the new window.
+- [x] **Ground** (`2027-01-02`): a list of everything the app can do; pictures of every screen; the current background code runs as a helper of the new window; stop and save are one job; GitHub builds a test package on the three systems and records with it. Tried in a real window on the Mac only.
 - [ ] **Every screen,** compared with the picture of the old one and seen by the owner.
 - [ ] **The background code moves to Rust,** area by area, the recorder last. Then the helper goes.
 - [ ] **Installers and updates:** `v0.5.7` updates itself to `v0.6.0`, and going back to `v0.5.7` keeps the whole library.
