@@ -825,7 +825,7 @@ test('the line follows the transcription of its recording and keeps its buttons'
   page.page.applyTranscriptionQueueState({ seq: 3, jobs: [{ meetingId: '8', status: 'ready' }, { meetingId: '7', status: 'active' }], waitingForUser: [] });
   assert.equal(page.text(), `${SAVED_LINE} · ${WAITING}`, 'still waiting, and another recording is not this one');
   queue(page, 4, 'failed');
-  assert.equal(page.text(), `${SAVED_LINE} · Transcription failed.`);
+  assert.equal(page.text(), `${SAVED_LINE} · Couldn’t transcribe.`);
   queue(page, 5, 'queued');
   assert.equal(page.text(), `${SAVED_LINE} · Waiting to transcribe.`);
   queue(page, 6, 'ready', { meetingId: 7 });

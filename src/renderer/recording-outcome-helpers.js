@@ -6,7 +6,6 @@
       require('./formatters'),
       require('./record-banner-helpers'),
       require('./summary-ui-helpers'),
-      require('./transcription-engine-helpers'),
       require('./app-repair-helpers'),
     );
     return;
@@ -17,7 +16,6 @@
     root.formatters,
     root.recordBannerHelpers,
     root.summaryUiHelpers,
-    root.transcriptionEngineHelpers,
     root.appRepairHelpers,
   );
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildRecordingOutcomeHelpers(
@@ -25,7 +23,6 @@
   { formatElapsedDuration },
   { isParakeetStatusKnown, shouldShowPreRecordParakeetPrompt },
   { isAudioOnlyMeeting },
-  { ENGINE_PARAKEET, ENGINE_QWEN3_ASR, describeQwen3AsrModel, normalizeQwenModelId },
   { getAppRepairAdvice },
 ) {
   /** Why a recording ended before the user stopped it. A code that is not here is not shown. */
@@ -90,17 +87,6 @@
 
   const SETTING_UP_STATES = new Set(['checking-device', 'downloading', 'verifying', 'waiting-for-validation', 'validating']);
 
-  /** The engine of a saved request, or '' when it is not one that this version knows. */
-  function getRequestEngineLabel(request) {
-    if (request?.engine === ENGINE_PARAKEET) return 'Parakeet v3';
-    if (request?.engine === 'tinyasr') return 'TinyASR';
-    if (request?.engine !== ENGINE_QWEN3_ASR) return '';
-    // An unknown model would get the name of the default one.
-    return normalizeQwenModelId(request.modelId) === request.modelId
-      ? `Qwen3-ASR ${describeQwen3AsrModel(request.modelId).shortLabel}`
-      : 'Qwen3-ASR';
-  }
-
   /**
    * What happens to the transcript of a recording that is in History, or null when that is not known.
    * `enqueued` and `audioOnly` are the answer of main, `request` is what was sent to it.
@@ -117,10 +103,8 @@
 
   function describeTranscript(transcript) {
     switch (transcript?.state) {
-      case 'waiting': {
-        const engine = getRequestEngineLabel(transcript.request);
+      case 'waiting':
         return 'Waiting to transcribe.';
-      }
       case 'audio-only':
         return 'Audio only, not transcribed.';
       case 'not-queued':
@@ -128,7 +112,7 @@
       case 'ready':
         return transcript.noSpeech === true ? 'No speech found.' : 'Transcript ready.';
       case 'failed':
-        return 'Transcription failed.';
+        return 'Couldn’t transcribe.';
       default:
         return '';
     }

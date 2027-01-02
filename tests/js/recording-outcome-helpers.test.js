@@ -28,7 +28,7 @@ test('only a transcript that is known to be empty is called silent', () => {
   const words = (transcript) => line({ transcript }).split(' · ').at(-1);
   assert.equal(words({ state: 'ready', noSpeech: true }), 'No speech found.');
   for (const noSpeech of [undefined, null, false, '']) assert.equal(words({ state: 'ready', noSpeech }), 'Transcript ready.');
-  assert.equal(words({ state: 'failed', noSpeech: true }), 'Transcription failed.');
+  assert.equal(words({ state: 'failed', noSpeech: true }), 'Couldn’t transcribe.');
 });
 
 test('one hour and more shows hours, and a length that is not known is left out', () => {
