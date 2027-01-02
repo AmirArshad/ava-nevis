@@ -677,7 +677,7 @@ function createAddLanguageList() {
   const codes = helpers.listOfferedLanguages(context).filter((code) => !chosen.includes(code));
   let picked = codes[0] || '';
   const element = createLanguageElement('div', 'language-add');
-  const search = createLanguageElement('input');
+  const search = createLanguageElement('input', 'setup-search');
   search.type = 'search';
   search.placeholder = 'Search languages';
   search.setAttribute('aria-label', 'Search languages');

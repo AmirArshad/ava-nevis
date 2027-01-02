@@ -324,14 +324,16 @@ def test_sound_behind_a_long_silence_waits_for_the_disk(tmp_path, monkeypatch, s
     monkeypatch.setattr(track_spool, "MAX_SILENCE_CHUNK_BYTES", 40)
     warned = []
     coordinator, spool = make_spool(
-        tmp_path, max_silence_gap_s=None, max_queue_bytes=64, close_join_timeout_s=0.3 if stop_meanwhile else 0.5,
+        tmp_path, max_silence_gap_s=None, max_queue_bytes=64,
+        # All the writes together take longer than this, no single one does, even on a computer that stalls a second.
+        close_join_timeout_s=1.5 if stop_meanwhile else None,
         on_soft_warning=lambda **details: warned.append(details))
     write = spool._write_bytes
 
     def slow_write(payload):
         write(payload)
         writing.set()
-        go_on.wait(10) if not stop_meanwhile else threading.Event().wait(0.06)
+        go_on.wait(10) if not stop_meanwhile else threading.Event().wait(0.15)
 
     spool._write_bytes = slow_write
     pcm = np.full(4, 7, dtype=np.int16).tobytes()

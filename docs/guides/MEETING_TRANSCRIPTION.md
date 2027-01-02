@@ -125,7 +125,7 @@ Transcripts can be exported to disk via Electron's native save dialog:
 - Open a recording on the Record page or in Library and choose **Export transcript…** in the **⋯** menu. **Save summary…** is there too.
 - The default filename is derived from the recording title with filesystem-unsafe characters sanitized.
 - Supported formats: Markdown (`.md`), Plain Text (`.txt`), Structured JSON (`.json`), SubRip Subtitles (`.srt`), and WebVTT Subtitles (`.vtt`).
-- Wired through the `save-transcript-as` IPC, which uses `dialog.showSaveDialog` and writes via `fs.promises.writeFile`. The raw `.md` content from disk is preserved as the export source so `.md` exports keep the original Markdown formatting, while `.json` bundles recording details, optional speaker overlays, Markdown and plain-text transcript with `sourceTranscriptHash`, validated caption cues when fresh, and completed summary data without exposing host file paths.
+- Wired through the `save-transcript-as` IPC, which uses `dialog.showSaveDialog` and replaces the chosen file in one step, so that no half-written file is left. The raw `.md` content from disk is preserved as the export source so `.md` exports keep the original Markdown formatting, while `.json` bundles recording details, optional speaker overlays, Markdown and plain-text transcript with `sourceTranscriptHash`, validated caption cues when fresh, and completed summary data without exposing host file paths.
 
 ## Transcript Retry And Derived Output (v2.10)
 

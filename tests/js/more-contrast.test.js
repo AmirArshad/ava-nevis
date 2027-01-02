@@ -120,6 +120,21 @@ for (const [look, tokens] of Object.entries(LOOKS)) {
   });
 }
 
+test('a ring that turns has one part that differs clearly from the rest, or it seems to stand still', () => {
+  // The ring of a busy button lies on the fill of the button and keeps its own colours.
+  const rings = RULES.filter(({ rule, set }) => set.border && set['border-top-color'] && /\bspin/.test(set.animation) && !/is-loading/.test(rule));
+  assert.ok(rings.length >= 4, `only ${rings.length} rings`);
+  const [, selector, body] = /([^{}]*\.loading-spinner[^{}]*)\{([^}]*)\}/.exec(MORE);
+  const sides = [...body.matchAll(/border-(?:right|bottom|left)-color:\s*([^;]+);/g)].map((match) => match[1]);
+  assert.equal(sides.length, 3);
+  for (const { rule, set } of rings) {
+    assert.ok(selector.split(',').some((name) => rule.endsWith(` ${name.trim()}`)), rule);
+    for (const [look, tokens] of Object.entries(LOOKS)) {
+      for (const side of sides) assert.ok(contrast(resolve(set['border-top-color'], tokens), resolve(side, tokens)) >= 4.5, `${look} ${rule}`);
+    }
+  }
+});
+
 test('the normal looks get nothing of it, and the surfaces stay', () => {
   const queries = [...MORE.matchAll(/@media ([^{]+)\{/g)].map((match) => match[1].trim());
   assert.deepEqual(queries, ['(prefers-contrast: more)', '(prefers-contrast: more) and (prefers-color-scheme: light)']);

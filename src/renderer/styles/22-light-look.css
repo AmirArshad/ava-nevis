@@ -113,7 +113,8 @@
 
   /* The star of the mark is drawn for a dark ground. Turned over, its hue put back. */
   .rail-logo-mark,
-  .home-empty > img {
+  .home-empty > img,
+  .history-empty-logo {
     filter: invert(1) hue-rotate(180deg) brightness(1.19) saturate(1.25);
     mix-blend-mode: darken;
   }
@@ -144,6 +145,11 @@
   .record-split-control:has(.record-button.idle) :is(.record-button, .record-mode-toggle):disabled {
     background: var(--surface-3) !important;
     border-color: var(--hairline-strong) !important;
+  }
+
+  /* The ink above brings back the label of a busy button, which says what happens, so no ring lies over it. */
+  .btn-primary.is-loading:disabled:not(.summary-generation-active)::after {
+    display: none;
   }
 
   /* Stop keeps its label on crimson in every state, also while the recording is saved. */

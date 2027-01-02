@@ -271,6 +271,11 @@
   display: flex;
 }
 
+/* The same field as in the first set-up, without room for its sign. */
+.language-search > .setup-search {
+  padding-inline-start: 12px;
+}
+
 .language-add-list {
   max-height: min(320px, 40vh);
   overflow-y: auto;
