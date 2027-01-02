@@ -158,6 +158,29 @@ fn a_helper_that_dies_in_the_middle_of_requests_leaves_none_waiting_and_can_be_s
 }
 
 #[test]
+fn one_that_hangs_can_be_ended() {
+    let (helper, mut heard) = Helper::start(made_up(
+        "lines((m) => { if (m.start) send({ tell: 'started', details: {} }); else for (;;); });",
+    ));
+    assert_eq!(block_on(heard.next()), Some(Heard::Tell(Tell::Started {})));
+    let asked = helper.call("x", vec![]);
+    helper.end();
+    assert!(gone(&block_on(asked)));
+    assert!(matches!(block_on(heard.next()), Some(Heard::Gone { .. })));
+    helper.end();
+}
+
+#[test]
+fn close_and_quit_are_heard_at_once() {
+    let mut running = Running::new(|_| {});
+    running.wait_for_start();
+    for event in [WindowEvent::Close {}, WindowEvent::Quit {}] {
+        running.helper.tell(event);
+        wait_for(&mut running.heard, |what| matches!(what, Heard::Tell(Tell::Alive {})));
+    }
+}
+
+#[test]
 fn a_program_that_does_not_exist_is_said_with_its_name() {
     let mut missing = made_up("");
     missing.command = "no-such-program-of-avanevis".into();

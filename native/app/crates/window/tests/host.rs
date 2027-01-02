@@ -9,7 +9,7 @@ use std::{
 use avanevis_core::backend::{
     Answer, Backend, Fault, Heard, MessageBox, OpenDialog, Question, SaveDialog, Tell, WindowEvent,
 };
-use avanevis_window::{FirstWord, MainWindow, first_word, main_window};
+use avanevis_window::{FirstWord, MainWindow, SILENCE, START_LIMIT, first_word, first_word_in_time, main_window};
 use futures::{
     FutureExt as _,
     channel::mpsc::{UnboundedSender, unbounded},
@@ -27,6 +27,7 @@ enum Said {
     Told(WindowEvent),
     Answered(u64, Result<Value, Fault>),
     StartedAgain,
+    Ended,
 }
 
 #[derive(Clone, Default)]
@@ -47,6 +48,10 @@ impl Backend for MadeUp {
 
     fn start_again(&self) {
         self.0.borrow_mut().push(Said::StartedAgain);
+    }
+
+    fn end(&self) {
+        self.0.borrow_mut().push(Said::Ended);
     }
 }
 
@@ -314,6 +319,79 @@ async fn without_the_other_side_the_window_closes_at_once(cx: &mut TestAppContex
     opened.say(GONE, cx);
     assert!(opened.close(cx));
     assert_eq!(opened.said(cx), [], "nobody is there to be told");
+}
+
+const SILENT: &str = "AvaNevis isn’t answering";
+
+fn wait(time: std::time::Duration, cx: &mut TestAppContext) -> Option<String> {
+    cx.executor().advance_clock(time);
+    cx.run_until_parked();
+    cx.pending_prompt().map(|(title, _)| title)
+}
+
+#[gpui_kit::test]
+async fn a_helper_that_hangs_can_be_ended_to_leave(cx: &mut TestAppContext) {
+    let opened = open(cx).await;
+    opened.said(cx);
+    opened.close(cx);
+    opened.said(cx);
+    assert_eq!(wait(SILENCE / 2, cx), None, "it has time to answer");
+    opened.close(cx);
+    assert_eq!(opened.said(cx), [Said::Told(WindowEvent::Close {})]);
+    assert_eq!(
+        wait(SILENCE / 2, cx).as_deref(),
+        Some(SILENT),
+        "a second press starts no new wait"
+    );
+    cx.simulate_prompt_answer("Close now");
+    assert!(opened.said(cx).contains(&Said::Ended));
+    opened.say(GONE, cx);
+    assert_eq!(opened.problem(cx), None, "it leaves, and does not offer to start again");
+}
+
+#[gpui_kit::test]
+async fn a_helper_that_hangs_can_be_waited_for(cx: &mut TestAppContext) {
+    let opened = open(cx).await;
+    opened.close(cx);
+    assert_eq!(wait(SILENCE, cx).as_deref(), Some(SILENT));
+    cx.simulate_prompt_answer("Wait");
+    opened.said(cx);
+    assert_eq!(wait(SILENCE * 3, cx), None, "it asks only when somebody wants to leave");
+    opened.close(cx);
+    assert_eq!(wait(SILENCE, cx).as_deref(), Some(SILENT));
+}
+
+#[gpui_kit::test]
+async fn a_helper_that_answers_is_never_ended(cx: &mut TestAppContext) {
+    let opened = open(cx).await;
+    opened.close(cx);
+    opened.say(Heard::Tell(Tell::Alive {}), cx);
+    assert_eq!(wait(SILENCE * 2, cx), None);
+    opened.close(cx);
+    assert_eq!(wait(SILENCE, cx).as_deref(), Some(SILENT));
+    opened.say(Heard::Tell(Tell::Alive {}), cx);
+    cx.simulate_prompt_answer("Close now");
+    assert!(
+        !opened.said(cx).contains(&Said::Ended),
+        "it does what it was told, and may be saving"
+    );
+}
+
+#[gpui_kit::test]
+async fn a_start_without_a_word_ends_at_its_limit(cx: &mut TestAppContext) {
+    let backend = MadeUp::default();
+    let (_other_side, mut heard) = unbounded();
+    let given = backend.clone();
+    let start = cx.spawn(async move |cx| first_word_in_time(&given, &mut heard, &cx).await);
+    cx.run_until_parked();
+    wait(START_LIMIT / 2, cx);
+    assert!(!start.is_ready());
+    wait(START_LIMIT / 2, cx);
+    let FirstWord::Failed(reason) = start.await else {
+        panic!("it has not started");
+    };
+    assert!(reason.contains("does not answer"), "{reason}");
+    assert_eq!(backend.0.take(), [Said::Ended]);
 }
 
 #[gpui_kit::test]

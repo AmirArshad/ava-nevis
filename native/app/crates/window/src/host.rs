@@ -1,6 +1,6 @@
 //! What the other side tells the window and asks of it, and what the window tells it about itself. The only place that
 //! knows both. Screens ask it through [`Host::backend`] and hear its events by subscribing to the host.
-use std::{collections::HashMap, path::Path, rc::Rc};
+use std::{collections::HashMap, path::Path, rc::Rc, time::Duration};
 
 use avanevis_core::backend::{Backend, Fault, Heard, MessageBox, Question, Tell, WindowEvent, WindowOrder};
 use futures::{Stream, StreamExt as _};
@@ -11,6 +11,9 @@ use gpui_kit::{
 use serde_json::{Value, json};
 
 actions!(avanevis, [Quit]);
+
+/// How long the other side may take to say that it has heard Close or Quit. Only one that hangs takes that long.
+pub const SILENCE: Duration = Duration::from_secs(10);
 
 /// An event by the name of its channel.
 pub struct Event {
@@ -26,6 +29,10 @@ pub struct Host {
     open: HashMap<u64, Open>,
     /// The last state, for a helper that is started later.
     told: Option<WindowEvent>,
+    /// From a Close or Quit until anything is heard.
+    silence: Option<Task<()>>,
+    /// The person has ended a helper that hung, in order to leave.
+    is_leaving: bool,
     _watching: [Subscription; 3],
     _hearing: Task<()>,
 }
@@ -55,6 +62,8 @@ impl Host {
                 problem: None,
                 open: HashMap::new(),
                 told: None,
+                silence: None,
+                is_leaving: false,
                 _watching: [
                     cx.observe_window_activation(window, |this, window, _| this.tell_state(window)),
                     cx.observe_window_visibility(window, |this, _, window, _| this.tell_state(window)),
@@ -81,11 +90,15 @@ impl Host {
         });
         let this = host.downgrade();
         window.on_window_should_close(cx, move |_, cx| {
-            this.update(cx, |this, _| this.may_close()).unwrap_or(true)
+            this.update(cx, |this, cx| this.leaves_with(WindowEvent::Close {}, cx))
+                .unwrap_or(true)
         });
         let this = host.downgrade();
         cx.on_action(move |_: &Quit, cx| {
-            if this.update(cx, |this, _| this.quits_itself()).unwrap_or(true) {
+            if this
+                .update(cx, |this, cx| this.leaves_with(WindowEvent::Quit {}, cx))
+                .unwrap_or(true)
+            {
                 cx.quit();
             }
         });
@@ -112,19 +125,45 @@ impl Host {
         }
     }
 
-    /// The other side decides, because it may have a recording to save. Without it there is nothing to wait for.
-    fn may_close(&self) -> bool {
-        if self.problem.is_none() {
-            self.backend.tell(WindowEvent::Close {});
+    /// Whether the window may go at once. The other side decides, because it may have a recording to save. Without it
+    /// there is nothing to wait for.
+    fn leaves_with(&mut self, event: WindowEvent, cx: &mut Context<Self>) -> bool {
+        if self.problem.is_some() {
+            return true;
         }
-        self.problem.is_some()
+        self.backend.tell(event);
+        // One that is waited for already has had its time from the first press on.
+        if self.silence.is_none() {
+            self.silence = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(SILENCE).await;
+                let Ok(ends) = this.update(cx, |this, cx| this.ask_to_end(cx)) else {
+                    return;
+                };
+                let ends = ends.await == Ok(1);
+                let _ = this.update(cx, |this, _| {
+                    if ends {
+                        this.is_leaving = true;
+                        this.backend.end();
+                    }
+                    this.silence = None;
+                });
+            }));
+        }
+        false
     }
 
-    fn quits_itself(&self) -> bool {
-        if self.problem.is_none() {
-            self.backend.tell(WindowEvent::Quit {});
-        }
-        self.problem.is_some()
+    fn ask_to_end(&self, cx: &mut Context<Self>) -> Task<Result<usize, ()>> {
+        let question = MessageBox {
+            kind: "warning".into(),
+            message: "AvaNevis isn’t answering".into(),
+            detail:
+                "You can wait, or close it now. If you were recording, AvaNevis looks for the audio that was saved \
+                     so far when you open it again."
+                    .into(),
+            buttons: vec!["Wait".into(), "Close now".into()],
+            cancel_id: Some(0),
+        };
+        self.prompt(&question, cx)
     }
 
     fn tell_state(&mut self, window: &Window) {
@@ -139,6 +178,8 @@ impl Host {
     }
 
     fn hear(&mut self, what: Heard, cx: &mut Context<Self>) {
+        // Also while the question about it is open: that one then ends nothing.
+        self.silence = None;
         match what {
             Heard::Event { channel, payload } => cx.emit(Event { channel, payload }),
             Heard::Tell(tell) => self.obey(tell, cx),
@@ -146,6 +187,9 @@ impl Host {
             Heard::Gone { code, problem } => {
                 // A dialog that is still there must not answer a question of the next helper with the same number.
                 self.open.clear();
+                if self.is_leaving {
+                    return cx.quit();
+                }
                 self.stop(gone_text(code, problem), cx);
             }
         }
@@ -168,6 +212,7 @@ impl Host {
                     self.backend.tell(state);
                 }
             }
+            Tell::Alive {} => {}
             Tell::AlreadyOpen {} => self.stop("AvaNevis is already open. Quit the one that’s open first.", cx),
             Tell::Refused { message } => self.stop(message, cx),
             Tell::Ended {} => cx.quit(),
@@ -343,6 +388,9 @@ fn path_text(path: &Path) -> Result<&str, Fault> {
 fn dialog_fault(error: impl std::fmt::Display) -> Fault {
     Fault::new(format!("The dialog could not be shown: {error}"))
 }
+
+pub(crate) const NO_ANSWER: &str =
+    "A part of AvaNevis does not answer. Try again. If that does not help, restart the computer.";
 
 pub(crate) fn gone_text(code: Option<i32>, problem: Option<String>) -> String {
     match (problem, code) {

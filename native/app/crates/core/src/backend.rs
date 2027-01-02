@@ -17,6 +17,9 @@ pub trait Backend {
     fn answer(&self, question: u64, answer: Result<Value, Fault>);
     /// Starts it anew after [`Heard::Gone`]. It is heard in the same place as before.
     fn start_again(&self);
+    /// Ends it by force, for one that answers nothing any more. [`Heard::Gone`] follows. A recorder that it has started
+    /// saves by itself, or leaves its audio for the recovery.
+    fn end(&self);
 }
 
 /// Why a request was refused. The text is for people, the code for programs.
@@ -89,6 +92,8 @@ pub enum Heard {
 pub enum Tell {
     /// From here on requests are taken.
     Started {},
+    /// It has heard `Close` or `Quit`. What it does about it can take long, this does not.
+    Alive {},
     /// Another app has the library.
     AlreadyOpen {},
     /// It does not start with what it was given.

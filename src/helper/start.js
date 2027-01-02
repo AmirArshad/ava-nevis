@@ -74,7 +74,11 @@ function take(message) {
   if (message.start) return start(message.start);
   if (!app) throw new Error('The first message has to be "start".');
   if (typeof message.call === 'string') return void answer(message);
-  if (typeof message.window === 'string') return app.tellWindowEvent(message.window, message.details ?? {});
+  if (typeof message.window === 'string') {
+    // Before the work: a window that hears nothing now knows that this process hangs.
+    if (['close', 'quit'].includes(message.window)) send({ tell: 'alive', details: {} });
+    return app.tellWindowEvent(message.window, message.details ?? {});
+  }
   if (message.answer) {
     const question = questions.get(message.answer);
     questions.delete(message.answer);

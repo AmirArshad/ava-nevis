@@ -64,14 +64,32 @@ pub struct Running {
 
 impl Running {
     pub fn new(prepare: impl FnOnce(&Path)) -> Self {
+        Self::with(|profile| {
+            prepare(profile);
+            program(profile)
+        })
+    }
+
+    pub fn with(program: impl FnOnce(&Path) -> Program) -> Self {
         let folder = tempfile::tempdir().expect("a folder");
-        prepare(folder.path());
         let (helper, heard) = Helper::start(program(folder.path()));
         Self { helper, heard, folder }
     }
 
     pub fn profile(&self) -> &Path {
         self.folder.path()
+    }
+
+    /// The line to the helper ends. What it still says is heard until it is gone.
+    pub fn lose_window(&mut self) {
+        let (other, _) = Helper::start(made_up(""));
+        drop(std::mem::replace(&mut self.helper, other));
+    }
+
+    /// A new window on the same library.
+    pub fn open_again(&mut self) {
+        (self.helper, self.heard) = Helper::start(program(self.folder.path()));
+        self.wait_for_start();
     }
 
     pub fn wait_for_start(&mut self) {
@@ -85,8 +103,7 @@ impl Running {
 impl Drop for Running {
     /// Windows deletes no folder that a running helper still uses.
     fn drop(&mut self) {
-        let (other, _) = Helper::start(made_up(""));
-        drop(std::mem::replace(&mut self.helper, other));
+        self.lose_window();
         let end = Instant::now() + Duration::from_secs(20);
         while Instant::now() < end {
             match self.heard.try_recv() {

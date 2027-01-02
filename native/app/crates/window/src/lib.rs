@@ -12,15 +12,20 @@ mod stage;
 pub mod text;
 pub mod theme;
 
-pub use host::{Event, Host, Quit};
+pub use host::{Event, Host, Quit, SILENCE};
 pub use idle::{Idle, QUIET};
 pub use main_window::MainWindow;
 pub use notice::{Notice, Understood};
 
-use std::{rc::Rc, time::Duration};
+use std::{pin::pin, rc::Rc, time::Duration};
 
 use avanevis_core::backend::{Backend, Heard, Tell, WindowEvent};
-use futures::{Stream, StreamExt as _, channel::mpsc::UnboundedReceiver, stream};
+use futures::{
+    Stream, StreamExt as _,
+    channel::mpsc::UnboundedReceiver,
+    future::{Either, select},
+    stream,
+};
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Bounds, Entity, Pixels, QuitMode, Render, Size, TitlebarOptions, Window,
     WindowBounds, WindowOptions, base::input::CursorBlink, px, size,
@@ -31,6 +36,10 @@ use theme::{Look, Theme};
 const MAIN: Size<Pixels> = size(px(1200.), px(800.));
 const NOTICE: Size<Pixels> = size(px(420.), px(190.));
 
+/// How long the start may take before the window says that it does not work. It waits three seconds for another app that
+/// is closing, and a slow disk or a virus scanner can take many more.
+pub const START_LIMIT: Duration = Duration::from_secs(60);
+
 /// Shows the app and comes back when it has ended. `heard` is what the started `backend` says.
 pub fn run(backend: Rc<dyn Backend>, mut heard: UnboundedReceiver<Heard>) {
     let application = gpui_kit::application();
@@ -38,15 +47,16 @@ pub fn run(backend: Rc<dyn Backend>, mut heard: UnboundedReceiver<Heard>) {
     application.on_reopen(move |_| reopened.tell(WindowEvent::Reopen {}));
     application.run(move |cx| {
         prepare(cx);
-        // shortcut: nothing is shown while a helper neither starts nor ends. Give it a time limit if that ever happens.
-        cx.spawn(async move |cx| match first_word(&mut heard).await {
-            FirstWord::Started(early) => {
-                let heard = stream::iter(early).chain(heard);
-                open(MAIN, cx, |window, cx| main_window(backend, heard, window, cx)).await;
-            }
-            FirstWord::AlreadyOpen => open(NOTICE, cx, already_open).await,
-            FirstWord::Failed(reason) => open(NOTICE, cx, |window, cx| not_started(reason, window, cx)).await,
-        })
+        cx.spawn(
+            async move |cx| match first_word_in_time(&*backend, &mut heard, cx).await {
+                FirstWord::Started(early) => {
+                    let heard = stream::iter(early).chain(heard);
+                    open(MAIN, cx, |window, cx| main_window(backend, heard, window, cx)).await;
+                }
+                FirstWord::AlreadyOpen => open(NOTICE, cx, already_open).await,
+                FirstWord::Failed(reason) => open(NOTICE, cx, |window, cx| not_started(reason, window, cx)).await,
+            },
+        )
         .detach();
     });
 }
@@ -99,6 +109,22 @@ pub async fn first_word(heard: &mut (impl Stream<Item = Heard> + Unpin)) -> Firs
         }
     }
     FirstWord::Failed(reason.unwrap_or_else(|| host::gone_text(None, None)))
+}
+
+/// As [`first_word`], but one that says nothing within [`START_LIMIT`] is ended.
+pub async fn first_word_in_time(
+    backend: &dyn Backend,
+    heard: &mut (impl Stream<Item = Heard> + Unpin),
+    cx: &AsyncApp,
+) -> FirstWord {
+    let limit = cx.background_executor().timer(START_LIMIT);
+    match select(pin!(first_word(heard)), limit).await {
+        Either::Left((word, _)) => word,
+        Either::Right(_) => {
+            backend.end();
+            FirstWord::Failed(host::NO_ANSWER.into())
+        }
+    }
 }
 
 fn already_open(window: &mut Window, cx: &mut App) -> Entity<Notice> {

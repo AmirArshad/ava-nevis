@@ -10,6 +10,7 @@ use std::{
         mpsc::{self, Receiver, Sender},
     },
     thread,
+    time::Duration,
 };
 
 use avanevis_core::{
@@ -41,6 +42,7 @@ pub struct Helper {
     program: Program,
     heard: UnboundedSender<Heard>,
     line: SharedLine,
+    process: Process,
 }
 
 /// None while no helper runs.
@@ -53,6 +55,9 @@ struct Line {
     last_id: u64,
 }
 
+/// The process, from its start until it has ended. It can still run when its line is gone.
+type Process = Arc<Mutex<Option<Child>>>;
+
 impl Helper {
     /// Comes back at once. What the helper says, and that it could not be started, is heard in the receiver.
     pub fn start(program: Program) -> (Self, UnboundedReceiver<Heard>) {
@@ -61,6 +66,7 @@ impl Helper {
             program,
             heard,
             line: SharedLine::default(),
+            process: Process::default(),
         };
         helper.start_again();
         (helper, hears)
@@ -133,10 +139,14 @@ impl Backend for Helper {
             *line = Some(new);
         }
         let (program, heard, line) = (self.program.clone(), self.heard.clone(), self.line.clone());
+        let process = self.process.clone();
         // Starting a process can take a moment too, so the thread that reads also does this.
         thread::spawn(move || {
             let gone = match spawn(&program) {
-                Ok((child, input, output)) => listen(child, input, output, lines, &heard, &line),
+                Ok((child, input, output)) => {
+                    *lock(&process) = Some(child);
+                    listen(&process, input, output, lines, &heard, &line)
+                }
                 Err(error) => {
                     lock(&line).take();
                     Heard::Gone {
@@ -148,11 +158,17 @@ impl Backend for Helper {
             let _ = heard.unbounded_send(gone);
         });
     }
+
+    fn end(&self) {
+        if let Some(Err(error)) = lock(&self.process).as_mut().map(Child::kill) {
+            eprintln!("The helper could not be ended: {error}");
+        }
+    }
 }
 
 /// A thread that panics while it holds the lock leaves nothing half done here.
-fn lock(line: &SharedLine) -> MutexGuard<'_, Option<Line>> {
-    line.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// False when the message is too long. A helper that is gone is noticed by the thread that reads.
@@ -187,7 +203,7 @@ fn spawn(program: &Program) -> io::Result<(Child, ChildStdin, impl io::Read + us
 /// Reads until the line ends, and then waits for the end of the process: it may still have a recording to save, and
 /// until then it has the library.
 fn listen(
-    mut child: Child,
+    process: &Process,
     mut input: ChildStdin,
     output: impl io::Read,
     lines: Receiver<Vec<u8>>,
@@ -207,8 +223,25 @@ fn listen(
     // Every waiting request gets its error from this, and the input of the helper is closed.
     lock(line).take();
     Heard::Gone {
-        code: child.wait().ok().and_then(|status| status.code()),
+        code: wait_for_end(process),
         problem: None,
+    }
+}
+
+/// The code of its end. Looks again and again, because a process that is waited for could not be ended meanwhile.
+fn wait_for_end(process: &Process) -> Option<i32> {
+    loop {
+        {
+            let mut running = lock(process);
+            match running.as_mut().map(Child::try_wait) {
+                Some(Ok(None)) => {}
+                ended => {
+                    *running = None;
+                    return ended.and_then(Result::ok).flatten().and_then(|status| status.code());
+                }
+            }
+        }
+        thread::sleep(Duration::from_millis(20));
     }
 }
 
