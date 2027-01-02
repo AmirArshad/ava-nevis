@@ -7,6 +7,7 @@
 
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
+const { availableParallelism } = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const { createElectronTestLaunch } = require('./electron-test-helpers');
@@ -35,11 +36,25 @@ async function readPage(signal, part) {
   }
 }
 
-// Eight pages at once: a hosted Mac under load needs minutes.
+/** Runs `read` for every part, a few at a time: eight windows at once starve a hosted Mac, and the tests beside this one. */
+async function readParts(parts, read) {
+  const results = [];
+  let next = 0;
+  const work = async () => {
+    while (next < parts.length) {
+      const index = next;
+      next += 1;
+      results[index] = await read(parts[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(2, Math.min(parts.length, Math.floor(availableParallelism() / 2))) }, work));
+  return results;
+}
+
 test('Settings, one area at a time', { timeout: 300000 }, async (t) => {
   const shares = [0, 1, 2, 3];
-  const [session, signs, layout, contrast, ...tables] = await Promise.all(
-    ['session', 'signs', 'layout', 'contrast', ...shares.map((share) => `routes,${share},${shares.length}`)].map((part) => readPage(t.signal, part)),
+  const [session, signs, layout, contrast, ...tables] = await readParts(
+    ['session', 'signs', 'layout', 'contrast', ...shares.map((share) => `routes,${share},${shares.length}`)], (part) => readPage(t.signal, part),
   );
   const routes = Object.assign({}, ...tables);
 

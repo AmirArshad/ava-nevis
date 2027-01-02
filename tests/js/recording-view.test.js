@@ -18,7 +18,8 @@ before(async () => {
   try {
     const output = await new Promise((resolve, reject) => {
       const child = spawn(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true });
-      const timer = setTimeout(() => child.kill(), 90000);
+      // A hosted Mac under load needed more than 90 seconds. The kill then reads as ERR_FAILED of the page that loads.
+      const timer = setTimeout(() => child.kill(), 240000);
       let stdout = '';
       let stderr = '';
       child.stdout.on('data', (chunk) => { stdout += chunk; });

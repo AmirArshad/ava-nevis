@@ -14,6 +14,8 @@ const ROOT = path.resolve(__dirname, '../../..');
 const PRELOAD = path.join(ROOT, 'src/preload.js');
 const PAGE = path.join(ROOT, 'src/renderer/index.html');
 const TIMEOUT_MS = 5000;
+/** The start of the whole app: a hosted Mac under load needs more than the 5 seconds of a step. */
+const START_TIMEOUT_MS = 30000;
 
 const MODELS = { broken: 'qwen3.5-9b-q4-k-m', loading: 'gemma-4-12b' };
 const DOWNLOAD = { feature: 'summary', operation: 'setup', phase: 'downloading', percent: 42, downloadedBytes: 3_360_000_000, totalBytes: 8_000_000_000, message: 'Downloading' };
@@ -110,7 +112,7 @@ async function openSettingsPage({ width = 1280, height = 860 } = {}) {
       hold = null;
       await contents.session.clearStorageData({ storages: ['localstorage'] });
       const ready = new Promise((resolve, reject) => {
-        setTimeout(() => reject(new Error('the app did not start')), TIMEOUT_MS).unref();
+        setTimeout(() => reject(new Error('the app did not start')), START_TIMEOUT_MS).unref();
         const listen = ({ message }) => { if (message === 'App initialized') { contents.off('console-message', listen); resolve(); } };
         contents.on('console-message', listen);
       });
