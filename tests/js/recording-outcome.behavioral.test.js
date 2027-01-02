@@ -232,7 +232,7 @@ test('a discard that came too late says so, and the outcome of the recording tak
 
 test('a discard that came too late does not stay silent when the recording could not be looked for', async () => {
   const SAVING = 'The recording had already ended, so it couldn’t be discarded. AvaNevis is saving it.';
-  const NOT_SURE = 'The recording may not be in Library yet. The audio is kept on this device.';
+  const NOT_SURE = 'The recording may not be in Library yet. The audio is kept on this computer.';
   const LOOK = `${NOT_SURE} Open Library and select Refresh to look for it.`;
   /** Discards session 4, whose audio was already saved. `scan` answers the look for it. */
   const discardTooLate = async (options) => {
@@ -566,7 +566,7 @@ function openWithScans(options) {
 }
 
 const OLDER = { ...SAVED, id: '3', audioPath: '/r/older.opus' };
-const KEPT = 'The recording may not be in Library yet. The audio is kept on this device.';
+const KEPT = 'The recording may not be in Library yet. The audio is kept on this computer.';
 const ENDED_UNSEEN = 'Recording ended. If the audio was saved, it appears in Library.';
 /** The ways to a look for a recording: the page, what ends the recording, what the line says until the look ends, and what a failed look says. */
 const LOOKS = {

@@ -10,7 +10,7 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, plain, settle } = require('./renderer-page-helpers');
 
 const SETTINGS = 'avanevis-settings';
-const REMINDER = 'Recording other people may need their permission, depending on local law. Recordings stay on this device.';
+const REMINDER = 'Recording other people may need their permission, depending on local law. Recordings stay on this computer.';
 
 /** A page that is Ready. `started` holds the request of each recorder start, `begun` everything a start does before it. */
 function open({ settings = {}, storage = {}, values = {} } = {}) {

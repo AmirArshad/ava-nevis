@@ -91,7 +91,7 @@ test('the question for one entry names it and its token', () => {
   assert.deepEqual(helpers.buildDeleteQuestion(entry('a', { title: 'Budget review' })), {
     tokens: ['a'],
     title: 'Delete "Budget review" now?',
-    message: ['The audio, transcript and any summary are deleted from this device permanently. This cannot be undone.'],
+    message: ['The audio, transcript and any summary are deleted from this computer permanently. This cannot be undone.'],
     confirm: 'Delete now',
   });
 });

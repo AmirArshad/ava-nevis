@@ -27,7 +27,7 @@ test('a failed set-up says what happened and the next step, in the words of the 
   assert.equal(speaker('Speakrs model directory is invalid.', 'validate').message,
     'The check of Speaker Identification did not succeed. Its files are missing or damaged. Select Set up Speaker Identification.');
   assert.equal(summary('Could not remove the local summary model: EBUSY', 'remove', { name: 'Gemma 4 12B' }).message,
-    'Gemma 4 12B was not removed. Some of its files are still on this device. Close other programs that may use them, then select Retry removal.');
+    'Gemma 4 12B was not removed. Some of its files are still on this computer. Close other programs that may use them, then select Retry removal.');
 });
 
 test('an unknown error gets a general sentence, and its text without the home folder is kept for Details', () => {
@@ -84,7 +84,7 @@ test('a Mac hears nothing about NVIDIA or CUDA, and no other computer about a Ma
 test('a failed removal advises to try the removal again, never a set-up or a repair', () => {
   const left = 'The previous speaker engine could not be removed completely.';
   assert.equal(speaker(left, 'remove').message,
-    'Speaker Identification was not removed. Some of its files are still on this device. Close other programs that may use them, then try to remove it again.');
+    'Speaker Identification was not removed. Some of its files are still on this computer. Close other programs that may use them, then try to remove it again.');
   assert.match(speaker(left).message, /Some files of an earlier version could not be deleted\. .* then set it up again\.$/);
   for (const raw of ['Refusing to traverse a symlinked or non-directory local AI add-on path.', "EBUSY: resource busy or locked, rmdir '/x'", 'boom', 'Speakrs exited with code 1']) {
     assert.doesNotMatch(speaker(raw, 'remove').message, /[Ss]et up|set it up|Repair|Check setup/, raw);

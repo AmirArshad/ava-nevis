@@ -1011,7 +1011,7 @@
         title: isBrokenInstall ? 'Repair Summaries & Chat' : 'Set up Summaries & Chat',
         message: isBrokenInstall
           ? getSummarySetupMessage(summary, { platform, isStoreBuild })
-          : 'Download a Summaries & Chat model to summarize recordings and ask questions about them on this device.',
+          : 'Download a Summaries & Chat model to summarize recordings and ask questions about them on this computer.',
         dismissible: !isBrokenInstall,
         isError: isBrokenInstall,
       };

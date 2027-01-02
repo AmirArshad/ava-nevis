@@ -19,7 +19,7 @@
   const engineErrors = () => root.transcriptionErrorHelpers || load('./transcription-error-helpers');
 
   const MARKS = Object.freeze({
-    checking: 'Checking…', unavailable: 'Can’t run on this device', unknown: 'Could not check', waiting: 'Waiting',
+    checking: 'Checking…', unavailable: 'Can’t run on this computer', unknown: 'Could not check', waiting: 'Waiting',
     downloading: 'Downloading', removing: 'Removing…', failed: 'Download failed', 'no-space': 'Not enough space',
     'needs-repair': 'Needs repair', installed: 'Installed', 'not-installed': 'Not downloaded',
   });

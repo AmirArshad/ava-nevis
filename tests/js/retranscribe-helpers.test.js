@@ -55,7 +55,7 @@ test('the notes say what the choice loses', () => {
   assert.deepEqual(notes('tinyasr-fa', 'fa'), []);
   assert.match(notes('tinyasr-ja', 'ja')[0], /less exact in this language/);
   for (const modelId of [PARAKEET, SMALL]) {
-    assert.deepEqual(notes(modelId, 'en', { canFindSpeakers: false }), ['No model can add speaker names on this device.']);
+    assert.deepEqual(notes(modelId, 'en', { canFindSpeakers: false }), ['No model can add speaker names on this computer.']);
   }
   assert.match(notes(PARAKEET, 'en', { isPartlyReadable: true })[0], /will miss words/);
 });

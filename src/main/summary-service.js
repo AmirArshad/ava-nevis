@@ -682,7 +682,7 @@ function createSummaryService(deps) {
         if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was cancelled.');
         const admittedFit = admittedStatus.features.summary.fit || admittedStatus.summaryLibrary?.models?.find((item) => item.modelId === selectedModelId)?.fit;
         if (admittedFit?.blocked === true) {
-          throw new Error(admittedFit.reason || 'This model cannot run safely on this device.');
+          throw new Error(admittedFit.reason || 'This model cannot run safely on this computer.');
         }
         if (isSummaryRuntimeRepairRequired(
           admittedStatus.features.summary,

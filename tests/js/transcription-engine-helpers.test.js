@@ -200,11 +200,11 @@ test('settings view reports the adapter in use and Parakeet storage (H-2)', () =
   const { buildParakeetSettingsView } = requireHelpers();
   const formatBytes = (bytes) => `${bytes} B`;
   const cases = [
-    [{ status: 'ready', device: 'cpu', storageBytes: 673000000 }, 'CPU (int8)', '673000000 B on this device'],
-    [{ status: 'ready', device: 'cuda', storageBytes: 5 }, 'NVIDIA GPU (CUDA, fp32)', '5 B on this device'],
-    [{ status: 'ready', device: 'metal', storageBytes: 9 }, 'Apple Silicon GPU (Metal)', '9 B on this device'],
+    [{ status: 'ready', device: 'cpu', storageBytes: 673000000 }, 'CPU (int8)', '673000000 B on this computer'],
+    [{ status: 'ready', device: 'cuda', storageBytes: 5 }, 'NVIDIA GPU (CUDA, fp32)', '5 B on this computer'],
+    [{ status: 'ready', device: 'metal', storageBytes: 9 }, 'Apple Silicon GPU (Metal)', '9 B on this computer'],
     [{ status: 'not-installed', device: 'cpu', storageBytes: 0 }, 'CPU (int8)', 'Nothing downloaded yet'],
-    [{ status: 'device-unavailable', device: 'cuda', installed: true, storageBytes: 12 }, 'NVIDIA GPU (CUDA, fp32)', '12 B on this device'],
+    [{ status: 'device-unavailable', device: 'cuda', installed: true, storageBytes: 12 }, 'NVIDIA GPU (CUDA, fp32)', '12 B on this computer'],
     [{ status: 'checking' }, '', ''],
     [{ status: 'unsupported', message: 'Unsupported.' }, '', ''],
   ];
@@ -220,7 +220,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
 
   const directNotInstalled = buildParakeetSettingsView({ status: { status: 'not-installed' } });
   assert.equal(directNotInstalled.runtimeBundled, false);
-  assert.equal(directNotInstalled.statusText, 'Download the Parakeet v3 model and runtime to use it on this device.');
+  assert.equal(directNotInstalled.statusText, 'Download the Parakeet v3 model and runtime to use it on this computer.');
 
   const directDownloading = buildParakeetSettingsView({
     status: { status: 'not-installed' },
@@ -259,7 +259,7 @@ test('buildParakeetSettingsView switches copy to model-only in Store mode while 
       status: { ...(storeOpts.status || {}), status: 'not-installed' },
     });
     assert.equal(notInstalled.runtimeBundled, true);
-    assert.equal(notInstalled.statusText, 'Download the Parakeet v3 model to use it on this device.');
+    assert.equal(notInstalled.statusText, 'Download the Parakeet v3 model to use it on this computer.');
 
     const downloading = buildParakeetSettingsView({
       ...storeOpts,
@@ -299,7 +299,7 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   });
   assert.equal(downloading.progressPercent, 30);
   assert.equal(downloading.progressText, '148.9 MB / 503.3 MB · 13.0 MB/s · 27s left (30%)');
-  assert.match(downloading.setupClarityText, /runs on this device/i);
+  assert.match(downloading.setupClarityText, /runs on this computer/i);
   assert.match(downloading.setupClarityText, /any working Parakeet v3 setup/i);
 
   const notInstalled = buildParakeetSettingsView({
@@ -314,7 +314,7 @@ test('buildParakeetSettingsView surfaces speed/ETA transfer stats and setup clar
   });
   assert.match(consentDirect, /^Model and runtime download: 671 MB \(671,000,000 bytes\)$/m);
   assert.match(consentDirect, /Free disk space needed:/);
-  assert.match(consentDirect, /Audio stays on this device\./);
+  assert.match(consentDirect, /Audio stays on this computer\./);
   assert.doesNotMatch(consentDirect, /no account/i);
   assert.match(consentDirect, /any working Parakeet v3 setup are kept/i);
 
@@ -361,7 +361,7 @@ test('getParakeetRepairConsentMessage and getParakeetReplacementConsentMessage d
   assert.match(replacementPrompt, /Model: 671,000,000 bytes, 1 file/);
   assert.match(replacementPrompt, /huggingface\.co/);
   assert.match(replacementPrompt, /CC BY 4\.0/);
-  assert.match(replacementPrompt, /Audio stays on this device\./);
+  assert.match(replacementPrompt, /Audio stays on this computer\./);
   assert.match(replacementPrompt, /Saved recordings and any working Parakeet v3 setup are kept\./);
 });
 
@@ -384,7 +384,7 @@ test('the Qwen3-ASR rows and the Parakeet view take a download size from the fac
   assert.equal(small.sizeLabel, '1.01 GB');
 
   const ready = buildQwen3AsrSettingsView({ status: { supported: true, models: [{ id: 'qwen3-asr-0.6b', installed: true, ready: true }] } });
-  assert.equal(ready.models[0].metaLine, 'Ready on this device · processor (CPU)');
+  assert.equal(ready.models[0].metaLine, 'Ready on this computer · processor (CPU)');
 
   const offered = (status) => buildParakeetSettingsView({ status }).downloadOffered;
   const downloadFacts = factsOf(1);

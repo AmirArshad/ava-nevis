@@ -81,7 +81,7 @@ function createLlamaServerLifecycle(context) {
       );
       const modelFit = summaryStatus.fit || libraryItem?.fit;
       if (checkFit && modelFit?.blocked === true) {
-        return { eligible: false, reason: modelFit.reason || 'This model cannot run safely on this device.', setupTarget: 'ai-addons', modelId, modelInstalled };
+        return { eligible: false, reason: modelFit.reason || 'This model cannot run safely on this computer.', setupTarget: 'ai-addons', modelId, modelInstalled };
       }
       const modelMeta = modelId ? (getModelById('summary', modelId) || getRetiredSummaryModelById(modelId)) : null;
       const modelName = (modelMeta && (modelMeta.label || modelMeta.name)) || modelId || null;

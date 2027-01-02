@@ -262,7 +262,7 @@ const CASES = {
     expect: {
       ends: 'throws disk full',
       record: 'none',
-      shows: 'validating 100%: Verifying the Summaries & Chat model download…',
+      shows: 'validating 100%: Checking the Summaries & Chat model download…',
       files: { runtime: 'new' },
       steps: ['show validating 100%', 'delete weights 0.download', 'delete runtime.backup (locked)'],
     },
@@ -273,7 +273,7 @@ const CASES = {
     expect: {
       ends: 'throws disk full',
       record: 'none',
-      shows: 'validating 100%: Verifying the Summaries & Chat model download…',
+      shows: 'validating 100%: Checking the Summaries & Chat model download…',
       files: { runtime: 'new' },
       steps: ['show validating 100%', 'delete weights 0.download', 'delete runtime.backup (locked)'],
     },
@@ -649,7 +649,7 @@ for (const [kind, column, file] of [['single', 1, 'weights 0'], ['sharded', 2, '
       const checking = Boolean(row[0].phase);
       assert.deepEqual({ ...event }, {
         feature: 'summary', modelId: f.modelId, phase: checking ? 'validating' : 'downloading',
-        message: checking ? 'Verifying the Summaries & Chat model download…' : 'Downloading the Summaries & Chat model…',
+        message: checking ? 'Checking the Summaries & Chat model download…' : 'Downloading the Summaries & Chat model…',
         ...(percent === undefined ? {} : { percent }),
         ...(downloaded === undefined ? {} : { downloadedBytes: downloaded }),
         ...(total === undefined ? {} : { totalBytes: total }),

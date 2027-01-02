@@ -9,7 +9,7 @@ const { buildNetworkNotes } = require('../../src/renderer/settings-network-notes
 
 const DIRECT = 'AvaNevis uses the network for downloads you start, update checks and any automatic update downloads you enable.';
 const STORE = 'AvaNevis uses the network for downloads you start. The store manages updates.';
-const ACCOUNT = 'Anyone signed in to this device with your account can open the recording files.';
+const ACCOUNT = 'Anyone signed in to this computer with your account can open the recording files.';
 const BACKUPS = "Backup or sync tools may copy your recordings. Permanently deleting a recording here doesn't remove those copies.";
 
 const DIRECT_MODE = { distributionMode: 'direct', isStoreBuild: false };
@@ -31,7 +31,7 @@ async function storageGroup(getDistributionMode) {
   const make = (tag, className) => Object.assign(document.createElement(tag), { className });
   const header = make('div', 'setting-header');
   const sentence = make('p', 'setting-description');
-  sentence.textContent = 'All recordings are stored on this device.';
+  sentence.textContent = 'All recordings are stored on this computer.';
   const usage = make('div', 'gpu-info storage-usage-list');
   group.append(header, sentence, usage);
   const setUp = async () => {
@@ -49,7 +49,7 @@ test('the list goes directly under the first sentence, and nothing else moves', 
   assert.deepEqual([first === header, second === sentence, last === usage, group.children.length], [true, true, true, 4]);
   assert.deepEqual([list.tagName, list.className], ['UL', 'setting-description settings-network-notes']);
   assert.deepEqual(lines(), [['LI', DIRECT], ['LI', ACCOUNT], ['LI', BACKUPS]]);
-  assert.equal(sentence.textContent, 'All recordings are stored on this device.');
+  assert.equal(sentence.textContent, 'All recordings are stored on this computer.');
 });
 
 test('the list is there once, however often it is set up', async () => {

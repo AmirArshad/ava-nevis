@@ -70,7 +70,7 @@
     const notes = [];
     if (missesWords) notes.push('Part of the damaged audio is unreadable. The new transcript will miss words from the current one.');
     if (!canFindSpeakers) {
-      notes.push('No model can add speaker names on this device.');
+      notes.push('No model can add speaker names on this computer.');
     } else if (engine === ENGINE_QWEN3_ASR) {
       notes.push(`Qwen3-ASR doesn’t add speaker names.${['zh', 'yue'].includes(language) ? ' Choose TinyASR for speaker names.' : ''}`);
     } else if (engine === ENGINE_TINYASR && COARSE_SPEAKER_LANGUAGES.includes(language)) {

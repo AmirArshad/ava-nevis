@@ -138,7 +138,7 @@ test('files are counted with their size', () => {
   const [empty, same] = build({ leftOut: [{ reason: 'empty', count: 2, totalBytes: 0 }, { reason: 'same-name', count: 1, totalBytes: 2048 }] }).rows;
   assert.deepEqual([...said(empty), empty.facts], ['Empty audio files are not in Library', 'They hold no audio. The files are kept.', ['2 files']]);
   assert.deepEqual([...said(same), same.facts], ['An audio file has the name of another recording',
-    'This device does not tell upper and lower case apart, so the file is not in Library. It is kept. Give it another name, then refresh Library.', ['1 file, 2 KB']]);
+    'This computer does not tell upper and lower case apart, so the file is not in Library. It is kept. Give it another name, then refresh Library.', ['1 file, 2 KB']]);
   const texts = (reason) => [1, 2].map((count) => said(one({ leftOut: [{ reason, count, totalBytes: 1 }] })));
   assert.deepEqual(texts('unreadable-name'), [
     ['An audio file is not in Library', 'The name of this file has letters AvaNevis cannot read. Rename it to use it.'],
@@ -222,7 +222,7 @@ test('a saved recording whose file is gone offers to save it again, in one row',
   assert.equal(view.count, 2);
   const [row, other] = view.rows;
   assert.deepEqual(said(row), ['The saved file of "Planning" is gone',
-    'The original audio is still on this device, so the recording can be saved again.']);
+    'The original audio is still on this computer, so the recording can be saved again.']);
   assert.deepEqual([row.recover.label, row.recover.name, row.recover.saveAgain], ['Save again', 'Save "Planning" again', true]);
   assert.match(other.title, /"Other" has no audio file/);
   const failed = one({ captures: [capture('saved-gone', 'a', { failure: { code: 'SAVE_AGAIN_NOT_POSSIBLE', message: 'x' } })] });

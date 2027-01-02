@@ -117,7 +117,7 @@ test('removing a language with a model of its own offers to remove the model, ti
     box.fire('change');
     const text = await view.answer('remove');
     assert.match(text, /Remove Persian\?/);
-    assert.match(text, /Also remove TinyASR Persian from this device · 38 MB/);
+    assert.match(text, /Also remove TinyASR Persian from this computer · 38 MB/);
     assert.deepEqual(view.calls, removed);
     assert.deepEqual(view.chosen(), ['en', 'fr']);
     assert.equal(view.document.activeElement.dataset.focusKey, 'line:fr', 'the focus is on the line before it');
@@ -129,7 +129,7 @@ test('a shared model stays and the question says so; removing the usual one make
   await view.press('en', 'remove-language');
   const text = await view.answer('remove');
   assert.match(text, /French will become your usual language\./);
-  assert.match(text, /French still uses Parakeet v3\. It will stay on this device\./);
+  assert.match(text, /French still uses Parakeet v3\. It will stay on this computer\./);
   assert.deepEqual([view.calls, view.chosen(), view.page.loadSettings().usualLanguage], [[], ['fr'], 'fr']);
   assert.deepEqual(view.actions('fr').includes('Remove'), false);
 });
@@ -275,7 +275,7 @@ test('"All models" removes a used model only after naming the languages that los
   const view = await open();
   await view.click('remove', PARAKEET);
   const text = await view.answer('remove');
-  assert.match(text, /The Parakeet v3 model and its CPU runtime files will be removed from this device\./);
+  assert.match(text, /The Parakeet v3 model and its CPU runtime files will be removed from this computer\./);
   assert.match(text, /English and French can’t be transcribed until you download a model for them again\./);
   assert.deepEqual(view.calls, [['remove', 'parakeet']]);
   assert.deepEqual(view.chosen(), ['en', 'fr', 'fa']);
@@ -286,7 +286,7 @@ test('a Store build has no Qwen3-ASR and says that a removal of Parakeet deletes
   view.showAll();
   assert.ok(!view.byId('languages-all-list').children.some((card) => card.dataset.modelId === SMALL));
   await view.click('remove', PARAKEET);
-  assert.match(await view.answer('cancel'), /The downloaded Parakeet v3 model will be removed from this device\./);
+  assert.match(await view.answer('cancel'), /The downloaded Parakeet v3 model will be removed from this computer\./);
 });
 
 test('a Mac has no choice between processor and NVIDIA card', async () => {
@@ -303,7 +303,7 @@ test('a missing model says "Download needed", and its download is asked with siz
   await view.press('fa', 'download');
   assert.deepEqual(view.calls, []);
   const question = await view.answer('yes');
-  assert.match(question, /Download TinyASR Persian to this device\?/);
+  assert.match(question, /Download TinyASR Persian to this computer\?/);
   assert.match(question, /38 MB[\s\S]*huggingface\.co/);
   assert.deepEqual(view.calls, [['setup', 'tinyasr-fa']]);
 });

@@ -63,7 +63,7 @@
         [/^TinyASR cannot detect the language, /, job.TINYASR_LANGUAGE_REQUIRED],
         [/^(?:Exact saved|Saved|Unknown) TinyASR /, job.TINYASR_SELECTION_UNAVAILABLE],
         [/^The TinyASR program that ships with AvaNevis /, job.TINYASR_PROGRAM_INVALID],
-        [/^TinyASR model is not on this device\.$/, job.TINYASR_NOT_INSTALLED],
+        [/^TinyASR model is not on this (?:device|computer)\.$/, job.TINYASR_NOT_INSTALLED],
         [/^TinyASR model /, job.TINYASR_ARTIFACT_INVALID],
         [/^TinyASR (?:runtime |validation returned )/, job.TINYASR_RUNTIME_INVALID],
         [/^TinyASR (?:job )?temp directory /, job.TINYASR_PATH_UNSAFE],

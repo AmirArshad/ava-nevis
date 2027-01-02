@@ -102,7 +102,7 @@ async function setupSummaryModel({
     readLatestDeviceMemory, runExclusiveMutation, distributionMode, resourcesPath, isStore,
   };
   const fit = getSummaryModelFit({ model, artifact, availability, runtimeArtifact, deviceMemory: initialDeviceMemory, platform });
-  if (fit.blocked) throw new Error(fit.reason || 'This device cannot safely run the selected summary model.');
+  if (fit.blocked) throw new Error(fit.reason || 'This computer cannot safely run the selected summary model.');
 
   emitSafeProgress(emitProgress, {
     feature: 'summary',

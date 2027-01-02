@@ -442,7 +442,7 @@
 
         let fitLabel = (fit && fit.label) || '';
         if (!fitLabel && fit && fit.status) {
-          if (fit.status === 'fits') fitLabel = 'Fits on this device';
+          if (fit.status === 'fits') fitLabel = 'Fits on this computer';
           else if (fit.status === 'likely_fits') fitLabel = 'Should fit';
           else if (fit.status === 'tight') fitLabel = 'Tight on memory';
           else if (fit.status === 'needs_more_memory') fitLabel = 'Needs more memory';
@@ -451,7 +451,7 @@
         let disabledReason = '';
         if (disabled) {
           if (memoryBlocked) {
-            disabledReason = (fit && fit.reason) || 'This model needs more graphics memory (or shared memory on Mac) than this device has.';
+            disabledReason = (fit && fit.reason) || 'This model needs more graphics memory (or shared memory on Mac) than this computer has.';
           } else if (storageBlocked) {
             disabledReason = (model.storageFit && model.storageFit.reason) || 'Not enough free disk space for this model.';
           }

@@ -701,7 +701,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   created.length = 0;
   ctx.chatState.modelState = { status: 'loaded', modelId: 'qwen3.5-9b-q4-k-m', modelName: 'Qwen3.5 9B' };
   ctx.renderSummaryModelLibrary(library);
-  await created.find((el) => el.tag === 'button' && el.textContent === 'Check this device').click();
+  await created.find((el) => el.tag === 'button' && el.textContent === 'Check this computer').click();
   assert.notEqual(vm.runInContext('summaryDeviceCheckSnapshot', ctx), null);
   created.length = 0;
   ctx.renderSummaryModelLibrary(library);
@@ -731,7 +731,7 @@ test('renderer Settings prompts to unload loaded model, retries on SUMMARY_MODEL
   };
   created.length = 0;
   ctx.renderSummaryModelLibrary(library);
-  const checking = created.find((el) => el.textContent === 'Check this device').click();
+  const checking = created.find((el) => el.textContent === 'Check this computer').click();
   const refreshing = ctx.refreshAiAddonSettings();
   const unloading = created.find((el) => el.textContent === 'Free memory').click();
   try {

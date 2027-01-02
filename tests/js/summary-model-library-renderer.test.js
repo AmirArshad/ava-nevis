@@ -519,7 +519,7 @@ test('device check refreshes all model measurements and remains separate from se
   assert.equal(elements.some((el) => /System RAM —/.test(el.textContent)), false);
   assert.ok(elements.some((el) => el.textContent === 'Free 2 bytes and check again.'));
   assert.equal(elements.find((el) => el.textContent === 'Download').disabled, true);
-  await elements.find((el) => el.textContent === 'Check this device').click();
+  await elements.find((el) => el.textContent === 'Check this computer').click();
   ctx.renderSummaryModelLibrary(status.summaryLibrary);
   assert.ok(elements.some((el) => /Last device check ·.*Not enough free graphics memory/.test(el.textContent)));
   assert.ok(elements.some((el) => /Graphics memory — 8 B total, 4 B free, 6 B recommended/.test(el.textContent)));
@@ -587,7 +587,7 @@ test('rerender after device check reflects live storageFit and confirmation fall
   });
   vm.runInContext(source.slice(source.indexOf('function summaryModelNeedsRepair('), source.indexOf('function chooseSummaryReplacement(')), ctx);
   ctx.renderSummaryModelLibrary({ availableBytes: 50, models: [initialModel] });
-  await elements.find((el) => el.textContent === 'Check this device').click();
+  await elements.find((el) => el.textContent === 'Check this computer').click();
   elements.length = 0;
   ctx.renderSummaryModelLibrary({ availableBytes: 50, models: [installedModel] });
   assert.ok(elements.some((el) => /Last device check ·.*Setup needs no additional disk space/.test(el.textContent)));
@@ -1541,7 +1541,7 @@ test('Store-mode summaryDownloadConfirmation and updateSummaryFootprint show Run
   );
   assert.match(confirmStore, /Model download: 100 MB \(100,000,000 bytes\)/);
   assert.match(confirmStore, /Runtime: Included with app/);
-  assert.match(confirmStore, /Summaries & Chat run on this device\. Your recordings stay on this device\./);
+  assert.match(confirmStore, /Summaries & Chat run on this computer\. Your recordings stay on this computer\./);
   assert.doesNotMatch(confirmStore, /no account/i);
   assert.equal(confirmStore.includes('Runtime download:'), false);
 

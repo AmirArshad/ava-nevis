@@ -138,8 +138,8 @@
 
     const sizeText = formatBytesSafe(formatBytes, recoveryState.totals?.approxBytes);
     const body = count === 1
-      ? 'This recording was not saved. The audio is still on this device and can be recovered into Library.'
-      : `${count} recordings were not saved. The audio is still on this device and can be recovered into Library.`;
+      ? 'This recording was not saved. The audio is still on this computer and can be recovered into Library.'
+      : `${count} recordings were not saved. The audio is still on this computer and can be recovered into Library.`;
 
     // How many recordings it is stands in the sentence above.
     const detail = sizeText ? `About ${sizeText} on disk` : '';

@@ -707,7 +707,7 @@ function admitQwen3AsrSetup({
   if (fit.hardBlocked) {
     throw fail(
       'QWEN3_ASR_INSUFFICIENT_MEMORY',
-      fit.reason || `This device does not have enough memory for ${modelSpec.displayName}.`,
+      fit.reason || `This computer does not have enough memory for ${modelSpec.displayName}.`,
     );
   }
 
@@ -1168,7 +1168,7 @@ async function setupQwen3Asr({
           phase: 'waiting-for-promotion',
           modelId: modelSpec.id,
           runtimeId: runtimeSpec.id,
-          message: 'Waiting for active AI work to finish before finalizing Qwen3-ASR…',
+          message: 'Waiting for other work',
           downloadedBytes: totalDownloadBytes,
           totalBytes: totalDownloadBytes,
           percent: 94,

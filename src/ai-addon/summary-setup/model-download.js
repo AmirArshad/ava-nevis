@@ -49,7 +49,7 @@ async function reuseExistingShard({
     emitSafeProgress(emitProgress, {
       feature: 'summary',
       phase: 'validating',
-      message: 'Verifying the Summaries & Chat model download…',
+      message: 'Checking the Summaries & Chat model download…',
       percent: Math.round(sliceEnd * 100) / 100,
       downloadedBytes: clampBytes(summarySetupState.completedModelBytes, totalModelBytes),
       totalBytes: totalModelBytes || artifact.estimatedSizeBytes,
@@ -169,7 +169,7 @@ async function fetchModelShard({
           feature: 'summary',
           phase: isValidating ? 'validating' : 'downloading',
           message: isValidating
-            ? 'Verifying the Summaries & Chat model download…'
+            ? 'Checking the Summaries & Chat model download…'
             : (isHuggingFaceSummaryArtifact(shardArtifact)
               ? 'Downloading the Summaries & Chat model…'
               : 'Downloading Summaries & Chat files…'),
@@ -214,7 +214,7 @@ async function verifyAndInstallShard({
   emitSafeProgress(emitProgress, {
     feature: 'summary',
     phase: 'validating',
-    message: 'Verifying the Summaries & Chat model download…',
+    message: 'Checking the Summaries & Chat model download…',
     modelId: selectedModelId,
     percent: Math.round(sliceEnd * 100) / 100,
   });

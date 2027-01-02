@@ -119,7 +119,7 @@ function summaryDownloadConfirmation(model, library) {
     `Peak free space needed: ${required == null ? 'unknown' : window.formatters.formatBytesRoundedUp(required)} (Available: ${size(available)})`,
     shortfall ? `Free another ${window.formatters.formatBytesRoundedUp(shortfall)} before setup.` : '',
     '',
-    'Summaries & Chat run on this device. Your recordings stay on this device.',
+    'Summaries & Chat run on this computer. Your recordings stay on this computer.',
     'You can pause at any time and resume later. Existing recordings and any Ready models stay untouched.',
   ].filter((line, index, arr) => line !== '' || index === 1 || (index < arr.length - 1 && arr[index + 1] !== '')).join('\n');
 }
@@ -211,7 +211,7 @@ function formatSummaryModelStateBadge(model, { activeModel, progress, removalInc
     if (progress.terminal && progress.error) return { text: 'Setup failed', tone: 'error' };
     if (progress.terminal && /ready/i.test(progress.message || '')) return { text: 'Ready', tone: 'ready' };
     if (progress.terminal) return { text: progress.message === window.formatters.PAUSED_TEXT ? 'Paused' : 'Cancelled', tone: '' };
-    if (/validat|check/i.test(progress.message || '')) return { text: 'Checking setup…', tone: 'working' };
+    if (/validat|check(?!ing the [^.]*download)/i.test(progress.message || '')) return { text: 'Checking setup…', tone: 'working' };
     if (/extract/i.test(progress.message || '')) return { text: 'Installing…', tone: 'working' };
     if (/download/i.test(progress.message || '')) return { text: 'Downloading…', tone: 'working' };
     return { text: 'Setting up…', tone: 'working' };
@@ -529,13 +529,13 @@ function renderSummaryModelLibrary(library) {
   checkDevice.id = 'summary-check-device';
   checkDevice.disabled = summaryDeviceCheckPending;
   checkDevice.className = 'btn btn-small btn-secondary';
-  checkDevice.textContent = summaryDeviceCheckPending ? 'Checking device…' : 'Check this device';
+  checkDevice.textContent = summaryDeviceCheckPending ? 'Checking computer…' : 'Check this computer';
   checkDevice.addEventListener('click', async () => {
     if (summaryDeviceCheckPending) return;
     const generation = summaryDeviceCheckGeneration;
     summaryDeviceCheckPending = true;
     checkDevice.disabled = true;
-    checkDevice.textContent = 'Checking device…';
+    checkDevice.textContent = 'Checking computer…';
     try {
       const status = await window.electronAPI.getAiAddonStatus({ includeStorageSizes: false, checkDevice: true });
       if (generation !== summaryDeviceCheckGeneration) return;
@@ -546,13 +546,13 @@ function renderSummaryModelLibrary(library) {
       updateHomeAiAddonCTA(status);
     } catch (error) {
       if (generation === summaryDeviceCheckGeneration) {
-        showAppToast('This device could not be checked. Try again.', 'error', undefined, { details: window.errorMessageHelpers.rawErrorText(error) });
+        showAppToast('This computer could not be checked. Try again.', 'error', undefined, { details: window.errorMessageHelpers.rawErrorText(error) });
       }
     } finally {
       summaryDeviceCheckPending = false;
       const currentButton = document.getElementById('summary-check-device') || checkDevice;
       currentButton.disabled = false;
-      currentButton.textContent = 'Check this device';
+      currentButton.textContent = 'Check this computer';
     }
   });
   toolbar.appendChild(checkDevice);
@@ -756,7 +756,7 @@ function createSummaryModelStorageLine(model, { installed, isRestricted, removal
     const reqText = reqBytes != null
       ? `Needs ${formatCompactMemoryBytes(reqBytes)} ${memType}`
       : (model.fit?.reason || 'Requires more memory');
-    const hostPrefix = memType === 'unified memory' ? 'This Mac has' : 'This device has';
+    const hostPrefix = memType === 'unified memory' ? 'This Mac has' : 'This computer has';
     const hostText = model.fit?.totalMemoryBytes != null
       ? `${hostPrefix} ${formatCompactMemoryBytes(model.fit.totalMemoryBytes)}`
       : null;

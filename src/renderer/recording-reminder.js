@@ -20,7 +20,7 @@ async function askRecordingReminder(startControl = null) {
   try {
     const answer = await showQuestionDialog({
       title: 'Before you record',
-      message: 'Recording other people may need their permission, depending on local law. Recordings stay on this device.',
+      message: 'Recording other people may need their permission, depending on local law. Recordings stay on this computer.',
       actions: [
         { id: 'cancel', label: 'Cancel', kind: 'secondary' },
         { id: 'start', label: 'Start recording', kind: 'primary' },

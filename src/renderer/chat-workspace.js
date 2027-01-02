@@ -538,7 +538,7 @@ async function sendChatQuestionText(rawQuestion, { overrideScope = null, restore
   sayInChat('');
   let answered = null;
   chatState.progress = scope.type === 'none'
-    ? { phase: 'generating', message: 'Thinking on this device…' }
+    ? { phase: 'generating', message: 'Thinking on this computer…' }
     : { phase: 'retrieving', message: 'Searching your transcripts…' };
   renderChatOnboardingAndComposer();
   renderChatStream();

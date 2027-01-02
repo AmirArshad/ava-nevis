@@ -103,7 +103,7 @@
     if (choices.getUsualLanguage(settings, context) === code) {
       lines.push(`${getLanguageName(choices.getUsualLanguage(next, context))} will become your usual language.`);
     }
-    const stays = isLoading && !isInstalled ? 'Its download goes on.' : 'It will stay on this device.';
+    const stays = isLoading && !isInstalled ? 'Its download goes on.' : 'It will stay on this computer.';
     const others = isNeeded ? listLanguagesOfModel(next, context, modelId) : [];
     if (others.length === 1) lines.push(`${getLanguageName(others[0])} still uses ${name}. ${stays}`);
     else if (others.length) lines.push(`Other languages still use ${name}. ${stays}`);
@@ -114,10 +114,10 @@
 
   /** What a removal of Parakeet v3 deletes, by how it was set up: `{ isStoreBuild, device }`. */
   function describeParakeetFiles({ isStoreBuild = false, device = '' }) {
-    if (isStoreBuild) return 'The downloaded Parakeet v3 model will be removed from this device.';
+    if (isStoreBuild) return 'The downloaded Parakeet v3 model will be removed from this computer.';
     return device === 'cpu'
-      ? 'The Parakeet v3 model and its CPU runtime files will be removed from this device.'
-      : 'Parakeet v3 and its GPU runtime will be removed from this device.';
+      ? 'The Parakeet v3 model and its CPU runtime files will be removed from this computer.'
+      : 'Parakeet v3 and its GPU runtime will be removed from this computer.';
   }
 
   /** The question before a model is removed from the device. `parakeet` is what describeParakeetFiles reads. */
@@ -125,7 +125,7 @@
     const name = getModelName(modelId);
     const used = listLanguagesOfModel(settings, context, modelId);
     return {
-      title: `Remove ${name} from this device?`,
+      title: `Remove ${name} from this computer?`,
       lines: [
         ...(getModelEngine(modelId) === ENGINE_PARAKEET ? [describeParakeetFiles(parakeet)] : []),
         used.length

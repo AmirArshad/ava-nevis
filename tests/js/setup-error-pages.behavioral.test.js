@@ -87,7 +87,7 @@ test('a failed Check setup and a failed removal of Parakeet say so, and a cancel
   });
   await page.refreshTranscriptionEngineStatus();
   await click('check', PARAKEET);
-  assert.match(toast().shown, /The check of Parakeet v3 did not succeed\. This device ran out of memory\. Close other programs, then try again\./);
+  assert.match(toast().shown, /The check of Parakeet v3 did not succeed\. This computer ran out of memory\. Close other programs, then try again\./);
   assert.deepEqual(toast().details, ['CUDA out of memory. Tried to allocate 2 GiB.']);
   assert.ok(find('repair', PARAKEET), 'the card is as before');
   await click('remove', PARAKEET);

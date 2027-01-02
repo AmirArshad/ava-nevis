@@ -243,7 +243,7 @@ function getModelConsentMessage(model, operation) {
   const view = window.downloadFactsHelpers.describeDownloadFacts(model.downloadFacts);
   const isRepair = operation === 'repair';
   return [
-    `${isRepair ? 'Repair' : 'Download'} ${model.displayName}${isRepair ? '' : ' to this device'}?`,
+    `${isRepair ? 'Repair' : 'Download'} ${model.displayName}${isRepair ? '' : ' to this computer'}?`,
     '',
     view.total.text,
     ...view.sources,

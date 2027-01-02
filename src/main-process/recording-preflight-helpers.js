@@ -54,7 +54,7 @@ function buildQuitRecordingDialogOptions({ quitState, stopErrorMessage, stopResu
   } else if (quitState === 'notDiscarded') {
     title = 'Recording Not Fully Discarded';
     message = 'The recording could not be fully deleted.';
-    detail = 'Part of its audio may still be on this device.';
+    detail = 'Part of its audio may still be on this computer.';
   } else if (quitState === 'notSaved') {
     title = 'Recording Not Saved';
     message = 'The recording could not be saved.';

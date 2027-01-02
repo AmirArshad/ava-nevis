@@ -237,17 +237,17 @@ function onModelUpdateStep() {
 }
 
 function describePartRemoval(row) {
-  if (row.engine === 'speakers') return { title: 'Remove Speaker Identification from this device?', lines: ['New transcripts have no speaker names until you set it up again.', 'Saved recordings, transcripts and speaker names stay in Library.'] };
+  if (row.engine === 'speakers') return { title: 'Remove Speaker Identification from this computer?', lines: ['New transcripts have no speaker names until you set it up again.', 'Saved recordings, transcripts and speaker names stay in Library.'] };
   if (row.engine === 'summary') {
     const names = new Intl.ListFormat('en').format(row.modelIds.map((id) => summaryModelName(id)));
-    return { title: `Remove ${names} from this device?`, lines: [`You can’t make summaries or use Chat with ${row.modelIds.length > 1 ? 'these models' : 'this model'} until you download ${row.modelIds.length > 1 ? 'them' : 'it'} again.`, 'Saved summaries and chats stay in Library.'] };
+    return { title: `Remove ${names} from this computer?`, lines: [`You can’t make summaries or use Chat with ${row.modelIds.length > 1 ? 'these models' : 'this model'} until you download ${row.modelIds.length > 1 ? 'them' : 'it'} again.`, 'Saved summaries and chats stay in Library.'] };
   }
   if (row.target) {
     const place = row.target.device === 'cuda' ? 'NVIDIA card' : 'processor';
     return {
-      title: `Remove ${row.name} from this device?`,
+      title: `Remove ${row.name} from this computer?`,
       lines: [
-        `${row.name} will be removed from this device. You can’t transcribe on the ${place} with Parakeet v3 until you download it again.`,
+        `${row.name} will be removed from this computer. You can’t transcribe on the ${place} with Parakeet v3 until you download it again.`,
         ...(parakeetEngineStatus?.installed || parakeetEngineStatus?.status === 'ready' ? [`${describeParakeetFor(parakeetEngineStatus.device)} stays.`] : []),
         'Saved recordings and transcripts stay in Library.',
       ],
@@ -444,7 +444,7 @@ function describeModelUpdateWindow() {
     return {
       state: run.isRunning ? 'running' : 'failed',
       title: run.isRunning ? 'Update your models' : failedTitle,
-      intro: run.isRunning || !current ? 'Your recordings stay on this device.' : `Your current model still works for ${names}.`,
+      intro: run.isRunning || !current ? 'Your recordings stay on this computer.' : `Your current model still works for ${names}.`,
       rows: run.rows.map((row) => ({ ...row, startNote: '', vocabularyNote: '' })), results: run.results, removals: run.isRunning ? run.shownRemovals : plan.removals, kept: run.kept,
       ...countRemainingUpdate(open), totalLabel: 'Remaining download',
       message: run.isRunning ? '' : [isRest ? 'All other selected updates finished.' : notStarted, `${again} ${open.length > 1 ? 'them' : failed[0].name} to finish.`].filter(Boolean).join(' '),
@@ -460,10 +460,10 @@ function describeModelUpdateWindow() {
   const { shortage } = modelUpdateWindow;
   const button = helpers.describeUpdateButton({ ...plan, isShort: Boolean(shortage) });
   const { downloadBytes, neededBytes, isUpTo } = helpers.countUpdate(plan.rows.filter((row) => row.checked));
-  const free = modelUpdateWindow.availableBytes >= 0 ? ` · ${formatBytes(modelUpdateWindow.availableBytes)} free on this device` : '';
+  const free = modelUpdateWindow.availableBytes >= 0 ? ` · ${formatBytes(modelUpdateWindow.availableBytes)} free on this computer` : '';
   const space = neededBytes ? `${window.formatters.formatBytesRoundedUp(neededBytes)} free space needed${free}` : '';
   return {
-    state: 'review', title: 'Update your models', intro: 'Your recordings stay on this device.', rows: plan.rows, removals: plan.removals, kept: [],
+    state: 'review', title: 'Update your models', intro: 'Your recordings stay on this computer.', rows: plan.rows, removals: plan.removals, kept: [],
     downloadBytes, isUpTo, totalLabel: 'Total download', shortage,
     message: button.disabled && plan.rows.length ? 'Select at least one update to continue.' : space,
     buttons: [{ id: 'close', label: 'Later', kind: 'quiet' }, { id: 'start', label: button.label, kind: 'primary', disabled: button.disabled }],

@@ -1480,7 +1480,7 @@ test('setupSummaryModel keeps validating phase and avoids 100->95 percent regres
       fsModule.writeFileSync(path.join(extractDir, 'llama-cli.exe'), 'bin');
     },
   });
-  const validatingEvents = events.filter((e) => e.phase === 'validating' && e.message === 'Verifying the Summaries & Chat model download…');
+  const validatingEvents = events.filter((e) => e.phase === 'validating' && e.message === 'Checking the Summaries & Chat model download…');
   assert.ok(validatingEvents.length >= 2);
   const postDownloadValidating = events.find((e) => e.message === 'Checking the Summaries & Chat model…');
   assert.equal(postDownloadValidating.percent, 100);
@@ -4563,7 +4563,7 @@ test('Check setup never runs an active model on a per-model legacy runtime while
   const cases = [
     { modelId: 'summary-model', deviceMemory: undefined, validates: false, label: 'active, Repair reachable' },
     { modelId: 'retired-model', deviceMemory: undefined, validates: true, label: 'retired' },
-    { modelId: 'summary-model', deviceMemory: { gpuCompatibility: 'incompatible' }, validates: true, label: 'active, Repair unavailable on this device' },
+    { modelId: 'summary-model', deviceMemory: { gpuCompatibility: 'incompatible' }, validates: true, label: 'active, Repair unavailable on this computer' },
   ];
   for (const { modelId, deviceMemory, validates, label } of cases) {
     const fsModule = createMemoryFs();

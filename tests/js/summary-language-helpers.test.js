@@ -906,7 +906,7 @@ test('Prepare summary handles 0/1/2+ usable models and pre-selects summary-capab
   assert.equal(elements['summary-model-static-label'].hidden, true);
   assert.equal(elements['summary-model-select'].value, 'gemma-4-e4b');
   assert.equal(elements['summary-model-note'].hidden, false);
-  assert.match(elements['summary-model-note'].textContent, /Qwen3\.5 4B is for Chat only on this device/);
+  assert.match(elements['summary-model-note'].textContent, /Qwen3\.5 4B is for Chat only on this computer/);
   elements['summary-language-form'].dispatch('submit');
   const submitted = await pending;
   assert.deepEqual({ ...submitted }, { summaryLanguage: 'en', summaryLanguageSource: 'recording', modelId: 'gemma-4-e4b', template: 'other' });

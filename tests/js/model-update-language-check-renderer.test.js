@@ -39,7 +39,7 @@ test('the language check alone in "Update your models"', { timeout: 300000, conc
       const { first, details, unticked } = seen;
       assert.deepEqual([keys(first), first.title, labels(first)], [[CHECK], 'Update your models', ['Later', 'Update']]);
       assert.equal(first.rows[0].words, 'Language check | 5.8 MB | Can warn you when a recording does not sound like the language you chose. | Details');
-      assert.match(first.total, /5\.8 MB\s+15 MB free space needed · 50 GB free on this device/);
+      assert.match(first.total, /5\.8 MB\s+15 MB free space needed · 50 GB free on this computer/);
       assert.match(details, /Language check: 5,800,000 bytes, 1 file/);
       assert.deepEqual(seen.widths, { 1280: [], 800: [], narrow: [], 'text-125': [], 'narrow-125': [] });
       assert.match(unticked.rows[0].words, /Not offered again\. It comes with the next model that you download or repair\./);

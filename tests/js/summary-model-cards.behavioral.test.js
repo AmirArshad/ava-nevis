@@ -113,7 +113,7 @@ test('each model state shows its badges, texts and buttons', () => {
     ['a disk that the main process calls too full', { ...AVAILABLE, storageFit: { blocked: true, reason: 'Disk full.' } }, {},
       { card: 'is-available-row', badges: ['Fits|'], texts: ['storage: ', SIZE[0], 'error: Disk full.', SIZE[1], ...DETAILS], buttons: ['Download|secondary|off'] }],
     ['a model that needs more memory', LARGE, {},
-      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5 GB download · Needs 16 GB memory · This device has 8 GB'], buttons: [] }],
+      { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: 5 GB download · Needs 16 GB memory · This computer has 8 GB'], buttons: [] }],
     ['the same on a Mac, with fewer facts', { ...LARGE, downloadBytes: null, downloadFacts: null, fit: { status: 'needs_more_memory', blocked: true, minimumRuntimeBytes: 12 * GB, totalMemoryBytes: 8 * GB, memoryType: 'unified memory' } }, {},
       { card: 'is-unavailable is-restricted-row', badges: [], texts: ['storage: Needs 12 GB unified memory · This Mac has 8 GB'], buttons: [] }],
     ['the same with no numbers', { ...LARGE, fit: { status: 'needs_more_memory', blocked: true, reason: 'Too big.' } }, {},
@@ -126,7 +126,7 @@ test('each model state shows its badges, texts and buttons', () => {
 
 test('a card repeats no reason that it shows already', () => {
   const reason = 'Not available on this platform yet.';
-  const said = (name) => `${name} does not run on this device.`;
+  const said = (name) => `${name} does not run on this computer.`;
   // The block of a download stands beside these lines and has its own tests.
   const texts = (model, options) => show(open({ models: [model], ...options }).card()).texts.filter((line) => !line.startsWith('download-facts'));
   const blocked = { status: 'unavailable', blocked: true, reason };
@@ -226,24 +226,24 @@ test('only the latest device check shows its result', async () => {
   page.updateHomeAiAddonCTA = (status) => { calls.push(['home', status.tag]); };
   const check = root.querySelector('#summary-check-device');
   const label = () => [check.textContent, check.disabled, byId('summary-check-device').textContent, byId('summary-check-device').disabled];
-  assert.deepEqual([check.textContent, check.disabled], ['Check this device', false]);
+  assert.deepEqual([check.textContent, check.disabled], ['Check this computer', false]);
   check.fire('click');
   check.fire('click');
   assert.equal(finish.length, 1, 'a second click starts nothing');
-  assert.deepEqual(label().slice(0, 2), ['Checking device…', true]);
+  assert.deepEqual(label().slice(0, 2), ['Checking computer…', true]);
   finish.pop()[0]({ tag: 1, summaryLibrary: { models: [{ modelId: 'b', fit: FIT, storageFit: { requiredBytes: 0 } }] } });
   await settle();
   assert.deepEqual(calls.splice(0), [{ includeStorageSizes: false, checkDevice: true }, ['settings', 1, false], ['home', 1]]);
   assert.deepEqual(plain(run('[...summaryDeviceCheckSnapshot]')), [['b', { fit: FIT, storageFit: { requiredBytes: 0 } }]]);
   assert.equal(run('aiAddonStatusSnapshot').tag, 1);
-  assert.deepEqual(label().slice(2), ['Check this device', false]);
+  assert.deepEqual(label().slice(2), ['Check this computer', false]);
   assert.equal(run('summaryDeviceCheckPending'), false);
 
   for (const [stale, settleWith, expected] of [
     [true, ([resolve]) => resolve({ tag: 2 }), []],
     [true, ([, reject]) => reject(new Error('Late.')), []],
-    [false, ([, reject]) => reject(new Error('No GPU.')), ['toast error: This device could not be checked. Try again.']],
-    [false, ([, reject]) => reject(new Error('')), ['toast error: This device could not be checked. Try again.']],
+    [false, ([, reject]) => reject(new Error('No GPU.')), ['toast error: This computer could not be checked. Try again.']],
+    [false, ([, reject]) => reject(new Error('')), ['toast error: This computer could not be checked. Try again.']],
   ]) {
     check.fire('click');
     calls.length = 0;

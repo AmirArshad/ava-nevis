@@ -668,7 +668,7 @@ async function refreshHomePrompts() {
 
 async function uninstallGPUAcceleration() {
   const confirmed = confirm(
-    'Remove the older AvaNevis CUDA 12 runtime? Other CUDA versions on this device will not be modified.\n\n' +
+    'Remove the older AvaNevis CUDA 12 runtime? Other CUDA versions on this computer will not be modified.\n\n' +
     getLinuxCudaUninstallConfirmSuffix() +
     'Continue?'
   );

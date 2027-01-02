@@ -46,7 +46,7 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
       assert.match(removal.words, /Kept until TinyASR Persian is ready\.$/);
     }
     assert.deepEqual(keys(gone.first), [`missing:${TINY}`, `old:${BIG}`]);
-    assert.match(gone.first.rows[0].words, /38 MB \| Needed for Persian\. It is not on this device\./);
+    assert.match(gone.first.rows[0].words, /38 MB \| Needed for Persian\. It is not on this computer\./);
     assert.match(gone.unticked.rows[0].words, /The download will be offered again\./);
     assert.deepEqual([gone.end.installed, gone.end.title], [[TINY], 'Updates complete'], 'the download comes first, then the old model goes');
   });

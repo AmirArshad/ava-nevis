@@ -307,8 +307,8 @@ function renderChatOnboardingAndComposer() {
   }
   if (emptyKicker) {
     emptyKicker.textContent = isGeneralMode
-      ? 'On this device · No recordings attached'
-      : 'On this device · Linked to timestamps';
+      ? 'On this computer · No recordings attached'
+      : 'On this computer · Linked to timestamps';
   }
   if (emptyHeading) {
     emptyHeading.textContent = isGeneralMode

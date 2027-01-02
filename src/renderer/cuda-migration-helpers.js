@@ -72,7 +72,7 @@
   /** Why a model cannot be upgraded, in plain words. */
   function describeSummaryRepairBlocker(model, name) {
     const fit = model.repairFit || {};
-    return describeFitReason(name, { ...fit, reason: model.repairBlockedReason || fit.reason }) || 'This device does not meet CUDA 13 requirements.';
+    return describeFitReason(name, { ...fit, reason: model.repairBlockedReason || fit.reason }) || 'This computer does not meet CUDA 13 requirements.';
   }
 
   function detectLegacySummaryModels(aiStatus, loadedModelState) {
@@ -327,7 +327,7 @@
 
     if (isStoreBuild) {
       const guidanceBody = platform === 'win32'
-        ? 'This Store version cannot download CUDA runtimes. Install the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this device, then select Re-check system CUDA in GPU Acceleration.'
+        ? 'This Store version cannot download CUDA runtimes. Install the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this computer, then select Re-check system CUDA in GPU Acceleration.'
         : 'This Store version cannot download CUDA runtimes. Update the NVIDIA driver outside AvaNevis. Recordings and transcripts are kept.';
 
       return {
@@ -343,7 +343,7 @@
         showGpuSettingsLink: platform === 'win32',
         badgeText: 'CUDA 12 detected',
         summaryText: platform === 'win32'
-          ? 'CUDA 12 detected. This Store version uses the CUDA 13 Toolkit installed on this device.'
+          ? 'CUDA 12 detected. This Store version uses the CUDA 13 Toolkit installed on this computer.'
           : 'CUDA 12 detected. This Store version cannot upgrade it.',
         guidanceBody,
       };
@@ -388,7 +388,7 @@
 
     const summaryText = canRunMigration
       ? `AvaNevis now uses CUDA 13 for GPU features. Still on CUDA 12: ${detectedParts.join(', ')}.`
-      : `Still on CUDA 12: ${detectedParts.join(', ')}. This device cannot upgrade them to CUDA 13 yet, and GPU add-ons do not fall back to the CPU.`;
+      : `Still on CUDA 12: ${detectedParts.join(', ')}. This computer cannot upgrade them to CUDA 13 yet, and GPU add-ons do not fall back to the CPU.`;
 
     return {
       ...hiddenBase,
@@ -603,7 +603,7 @@
       'Your recordings, transcripts and Summaries & Chat model files are kept.',
     ];
     if (parakeetItem || repairableSummaries.length > 0) {
-      notes.push('Each add-on’s CUDA 12 runtime is removed only after its CUDA 13 replacement passes a check on this device.');
+      notes.push('Each add-on’s CUDA 12 runtime is removed only after its CUDA 13 replacement passes a check on this computer.');
     }
     if (willRemoveLinuxRuntime && repairableSummaries.length > 0) {
       notes.push('The shared CUDA 12 runtime is removed last. If the upgrade stops early, Summaries & Chat models that are not upgraded keep working on CUDA 12.');

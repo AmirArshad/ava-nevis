@@ -427,7 +427,7 @@ function createAiAddonIpc(deps) {
   async function resolveSummaryCudaStatusForAddonStatus(checkDevice) {
     if (checkDevice && process.platform === 'linux' && process.arch === 'x64') {
       return enqueueGpuResourceAction(() => {
-        if (isQuitCommitted()) throw new Error('Cannot check this device while AvaNevis is quitting.');
+        if (isQuitCommitted()) throw new Error('Cannot check this computer while AvaNevis is quitting.');
         return runWallClockComputeAction({
           timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
           label: 'Summaries & Chat CUDA 13 check',
@@ -442,7 +442,7 @@ function createAiAddonIpc(deps) {
   async function resolveCudaStatusForAddonStatus(checkDevice) {
     if (checkDevice && process.platform === 'linux' && process.arch === 'x64') {
       return enqueueGpuResourceAction(() => {
-        if (isQuitCommitted()) throw new Error('Cannot check this device while AvaNevis is quitting.');
+        if (isQuitCommitted()) throw new Error('Cannot check this computer while AvaNevis is quitting.');
         return runWallClockComputeAction({
           timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
           label: 'Summaries & Chat device check',
@@ -753,7 +753,7 @@ function createAiAddonIpc(deps) {
     };
     if (hasPendingGpuResourceWork()) {
       emitAiAddonProgress({
-        feature: 'diarization', phase: 'validating', message: 'Waiting for other local AI work to finish…', percent: 95,
+        feature: 'diarization', phase: 'validating', message: 'Waiting for other work', percent: 95,
       });
     }
     return new Promise((resolve, reject) => {

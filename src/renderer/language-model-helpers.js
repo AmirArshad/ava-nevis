@@ -200,7 +200,7 @@
     if (engine === ENGINE_TINYASR) return 'Small download that uses little storage and needs no graphics card.';
     return modelId === QWEN3_ASR_DEFAULT_MODEL_ID
       ? 'Smaller download and uses less memory than Qwen3-ASR 1.7B.'
-      : 'More accurate transcripts when this device has enough memory.';
+      : 'More accurate transcripts when this computer has enough memory.';
   }
 
   return {

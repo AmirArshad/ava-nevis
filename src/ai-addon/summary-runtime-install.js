@@ -201,7 +201,7 @@ async function installSummaryRuntime({
       emitSafeProgress(emitProgress, {
         feature: 'summary',
         phase: 'validating',
-        message: 'Verifying the Summaries & Chat runtime download…',
+        message: 'Checking the Summaries & Chat runtime download…',
         modelId,
         percent: mapRuntimePercent(sliceStart + sliceSpan * 0.95),
       });

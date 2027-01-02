@@ -141,10 +141,10 @@ function createModelCardFacts(card) {
   const lines = [
     // What is on the device is no download. Sources and licenses stand in the lines below.
     facts && !row.installed ? view.total.label : '',
-    row.installedText ? `${row.installedText} on this device` : '',
+    row.installedText ? `${row.installedText} on this computer` : '',
     parakeet?.runsOn ? `Runs on: ${parakeet.runsOn}` : '',
     // The line above already says it when both are the same number.
-    parakeet?.storage && !(row.installed && parakeet.storage === `${row.installedText} on this device`) ? `Storage used: ${parakeet.storage}` : '',
+    parakeet?.storage && !(row.installed && parakeet.storage === `${row.installedText} on this computer`) ? `Storage used: ${parakeet.storage}` : '',
     describeSharedFiles(row.modelId),
     parakeet && getRendererPlatform() !== 'darwin' ? 'Parakeet v3 runs on the CPU (int8) or a supported NVIDIA GPU.' : '',
     parakeet ? 'Existing transcripts in other languages stay readable, searchable and exportable.' : '',
@@ -196,7 +196,7 @@ function createVocabularyField(card) {
     persistTranscriptionEnginePreferences({ qwen3Asr: { contextTerms: clamped } });
   });
   const footer = createLanguageElement('div', 'transcription-vocabulary-footer');
-  footer.append(createLanguageElement('p', 'setting-description', 'Separate names or technical terms with commas or new lines. Saved only on this device. Both Qwen3-ASR models use it.'), count);
+  footer.append(createLanguageElement('p', 'setting-description', 'Separate names or technical terms with commas or new lines. Saved only on this computer. Both Qwen3-ASR models use it.'), count);
   return createDisclosure(`${card.place}:${card.row.modelId}:vocabulary`, 'Custom vocabulary (optional)', card.row.name, [label, input, footer]);
 }
 
@@ -639,7 +639,7 @@ async function askLanguageRemoval(code) {
     box.checked = true;
     box.addEventListener('change', () => { isTicked = box.checked; });
     const label = question.offersStop ? `Also stop the download of ${row.name}`
-      : [`Also remove ${describeRemovedWithModel(row)} from this device`, row.installedText].filter(Boolean).join(' · ');
+      : [`Also remove ${describeRemovedWithModel(row)} from this computer`, row.installedText].filter(Boolean).join(' · ');
     body.append(box, createLanguageElement('span', '', label));
   }
   const answer = await showQuestionDialog({

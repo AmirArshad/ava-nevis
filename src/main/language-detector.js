@@ -95,7 +95,7 @@ function createLanguageDetector({ getUserDataDir, getResourcesPath, fsModule, do
   /** The files alone, for somebody whose models are fine. It fails like the set-up of a model. */
   async function setUp(options) {
     if (!hasTranscriptionModel(getUserDataDir(), fsModule)) {
-      throw Object.assign(new Error('No transcription model is on this device, so the language check is not needed.'), { code: 'LANGUAGE_CHECK_NOT_NEEDED' });
+      throw Object.assign(new Error('No transcription model is on this computer, so the language check is not needed.'), { code: 'LANGUAGE_CHECK_NOT_NEEDED' });
     }
     await downloadMissing(options);
   }

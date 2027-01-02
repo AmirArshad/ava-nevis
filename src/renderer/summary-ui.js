@@ -502,14 +502,14 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
     let modelText = '';
     if (switched) modelText = `Uses ${switched} for this summary only.`;
     else if (chatOnlyDefaultName && model?.modelId === autoSelectedModelId) {
-      modelText = `Using ${model.modelName} for this summary. ${chatOnlyDefaultName} is for Chat only on this device.`;
+      modelText = `Using ${model.modelName} for this summary. ${chatOnlyDefaultName} is for Chat only on this computer.`;
     }
     if (modelNote) {
       modelNote.textContent = modelText;
       modelNote.hidden = !modelText;
     }
     message.textContent = available ? lines.join(' ')
-      : model ? `${model.modelName} is for Chat only on this device. Choose another model for summaries.`
+      : model ? `${model.modelName} is for Chat only on this computer. Choose another model for summaries.`
       : 'Your main model isn’t available. Pick another installed model.';
     const note = available ? helpers.getWeakLanguageNote({ model, language, usableModels, defaultModelId: library?.defaultModelId }) : null;
     if (advice) {

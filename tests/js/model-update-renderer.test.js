@@ -48,7 +48,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     const { first, unticked, done, unnamed, boxNames, widths } = result.full;
     assert.deepEqual(keys(first), ['better:parakeet-tdt-0.6b-v3', 'better:tinyasr-fa', 'speakers', 'summary-runtime', `old:${BIG}`]);
     assert.ok(first.rows[0].words.includes('Auto-detect ends. New recordings start in English.'));
-    assert.match(first.total, /763 MB\s+1\.27 GB free space needed · 50 GB free on this device/);
+    assert.match(first.total, /763 MB\s+1\.27 GB free space needed · 50 GB free on this computer/);
     assert.deepEqual([unnamed, boxNames[1], widths], [0, 'TinyASR Persian', { 1280: [], 800: [], narrow: [], 'text-125': [], 'narrow-125': [] }]);
     const words = Object.fromEntries(unticked.rows.map((row) => [row.key, row.words]));
     assert.ok(words['better:tinyasr-fa'].includes('Keep Qwen3-ASR 1.7B for Persian.'));
@@ -102,7 +102,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     assert.deepEqual([result.declined.settings.declinedLanguageModels, result.declined.disk.calls], [{ fa: 'tinyasr-fa' }, []]);
     for (const view of [result.declined, result.declinedAgain]) assert.deepEqual([view.open, view.line], [false, '']);
     for (const view of [result.later, result.laterAgain]) assert.deepEqual([view.open, view.line], [false, 'Transcription or Summaries & Chat needs attention. | Review updates']);
-    assert.match(result.question, /^Remove Parakeet v3 from this device\?/);
+    assert.match(result.question, /^Remove Parakeet v3 from this computer\?/);
     assert.deepEqual([result.questionCancelled, result.questionBusy], [[3, []], []], 'nothing goes while a job runs');
     assert.deepEqual(result.removed, [['better:tinyasr-fa', `old:${BIG}`], ['remove cpu']]);
     assert.deepEqual([result.lastRow.title, result.lastRow.line], ['Everything is up to date', '']);

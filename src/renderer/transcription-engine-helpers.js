@@ -468,7 +468,7 @@
       if (normalized === 'cuda') return 'graphics card';
       if (normalized === 'metal' || normalized === 'mps') return 'Apple Silicon';
       if (normalized === 'cpu') return 'processor (CPU)';
-      return 'this device';
+      return 'this computer';
     }
 
     function buildQwen3AsrSettingsView({
@@ -491,7 +491,7 @@
       const isUnknown = String((sourceStatus && sourceStatus.status) || '').toLowerCase() === 'unknown';
       const supported = sourceStatus ? sourceStatus.supported !== false && String(sourceStatus.status || '').toLowerCase() !== 'unsupported' : true;
       const unsupportedMessage = !supported
-        ? (describeEngineStatus(ENGINE_QWEN3_ASR, sourceStatus).message || 'Qwen3-ASR can’t run on this device.')
+        ? (describeEngineStatus(ENGINE_QWEN3_ASR, sourceStatus).message || 'Qwen3-ASR can’t run on this computer.')
         : '';
       const device = (sourceStatus && sourceStatus.device) || 'cpu';
       const deviceLabel = describeQwenDeviceShort(device);
@@ -523,12 +523,12 @@
           fitBadgeTone = 'muted';
           fitNote = unsupportedMessage;
         } else if (isChecking) {
-          fitBadge = 'Checking device…';
+          fitBadge = 'Checking computer…';
           fitBadgeTone = 'muted';
         } else if (hardBlocked) {
           fitBadge = 'Needs more memory';
           fitBadgeTone = 'warn';
-          fitNote = (fit && fit.reason) || `This device doesn’t have enough free memory for Qwen3-ASR ${meta.shortLabel}. Choose 0.6B instead.`;
+          fitNote = (fit && fit.reason) || `This computer doesn’t have enough free memory for Qwen3-ASR ${meta.shortLabel}. Choose 0.6B instead.`;
         } else if (fitStatus === 'tight') {
           fitBadge = 'Low memory';
           fitBadgeTone = 'warn';
@@ -572,9 +572,9 @@
         let statusBadgeTone = '';
         if (isBusy) {
           statusBadgeTone = 'installing';
-          if (state === 'verifying') statusBadge = 'Checking files…';
-          else if (state === 'waiting-for-validation') statusBadge = 'Waiting…';
-          else if (state === 'validating') statusBadge = 'Verifying';
+          if (state === 'verifying') statusBadge = 'Checking download…';
+          else if (state === 'waiting-for-validation') statusBadge = 'Waiting';
+          else if (state === 'validating') statusBadge = 'Checking download';
           else if (state === 'removing') statusBadge = 'Removing';
           else statusBadge = 'Downloading';
         } else if (isActive) {
@@ -598,9 +598,9 @@
         const downloadFacts = rawModel?.downloadFacts || null;
         let metaLine = meta.description;
         if (ready && modelBytes) {
-          metaLine = `${fmt(modelBytes)} on this device · ${deviceLabel}`;
+          metaLine = `${fmt(modelBytes)} on this computer · ${deviceLabel}`;
         } else if (ready) {
-          metaLine = `Ready on this device · ${deviceLabel}`;
+          metaLine = `Ready on this computer · ${deviceLabel}`;
         } else if (downloadFacts || (supported && !isChecking && !isUnknown && !hardBlocked)) {
           const view = downloadFactsHelpers().describeDownloadFacts(downloadFacts);
           // The row shows each source and its licence on a line of its own (white-space: pre-line).
@@ -632,11 +632,11 @@
             ? (progressPercent != null ? `${stats} (${progressPercent}%)` : stats)
             : `Downloading Qwen3-ASR ${meta.shortLabel}…`;
         } else if (state === 'verifying') {
-          progressText = 'Checking files…';
+          progressText = 'Checking download…';
         } else if (state === 'waiting-for-validation') {
-          progressText = 'Waiting for other work to finish…';
+          progressText = 'Waiting for other work';
         } else if (state === 'validating') {
-          progressText = `Verifying Qwen3-ASR ${meta.shortLabel}…`;
+          progressText = 'Checking download…';
         } else if (state === 'removing') {
           progressText = `Removing Qwen3-ASR ${meta.shortLabel}…`;
         }
@@ -847,8 +847,8 @@
         'not-installed': 'Not set up',
         'checking-device': 'Checking GPU',
         downloading: 'Downloading',
-        verifying: 'Verifying',
-        'waiting-for-validation': 'Waiting for AI work',
+        verifying: 'Checking download',
+        'waiting-for-validation': 'Waiting',
         validating: isCpuMode ? 'Testing CPU' : 'Testing GPU',
         ready: 'Ready',
         'repair-required': 'Needs repair',
@@ -864,16 +864,16 @@
           ? 'CPU runtime unavailable. Re-check or repair Parakeet v3.'
           : 'Compatible GPU not found. Re-check or repair Parakeet v3.',
         'not-installed': runtimeBundled
-          ? 'Download the Parakeet v3 model to use it on this device.'
+          ? 'Download the Parakeet v3 model to use it on this computer.'
           : (isCpuMode
-            ? 'Download the Parakeet v3 CPU (int8) model and runtime to use it on this device.'
-            : 'Download the Parakeet v3 model and runtime to use it on this device.'),
+            ? 'Download the Parakeet v3 CPU (int8) model and runtime to use it on this computer.'
+            : 'Download the Parakeet v3 model and runtime to use it on this computer.'),
         'checking-device': 'Checking NVIDIA GPU and CUDA 13 driver…',
         downloading: runtimeBundled
           ? 'Downloading Parakeet v3 model…'
           : 'Downloading Parakeet v3 model and runtime…',
-        verifying: 'Verifying downloaded files…',
-        'waiting-for-validation': 'Waiting for current transcription or AI work to finish…',
+        verifying: 'Checking download…',
+        'waiting-for-validation': 'Waiting for other work',
         validating: isCpuMode
           ? 'Testing Parakeet v3 on your CPU…'
           : 'Testing Parakeet v3 on your GPU…',
@@ -950,7 +950,7 @@
       const hasStorage = sourceStatus.storageBytes != null && sourceStatus.storageBytes !== ''
         && Number.isFinite(storageBytes) && storageBytes >= 0;
       const storageText = hasStorage
-        ? (storageBytes > 0 ? `${formatBytes(storageBytes)} on this device` : 'Nothing downloaded yet')
+        ? (storageBytes > 0 ? `${formatBytes(storageBytes)} on this computer` : 'Nothing downloaded yet')
         : '';
       const setupClarityText = buildParakeetSetupClarityText({
         state,
@@ -964,7 +964,7 @@
         ? Math.max(0, Number(sourceStatus.legacyV2Bytes))
         : 0;
       const legacyV2Notice = legacyV2Installed
-        ? `Parakeet v2 files (${formatBytes(legacyV2Bytes)}) are still on this device. They are removed after you set up Parakeet v3 or remove Parakeet v3.`
+        ? `Parakeet v2 files (${formatBytes(legacyV2Bytes)}) are still on this computer. They are removed after you set up Parakeet v3 or remove Parakeet v3.`
         : '';
 
       const gpuGuidance = (platform && (state === 'device-unavailable' || state === 'unsupported'))
@@ -1061,14 +1061,14 @@
         : '';
 
       if (ACTIVE_SETUP_STATES.has(state)) {
-        return 'Transcription runs on this device. You can pause and resume later. Saved recordings and any working Parakeet v3 setup are kept.';
+        return 'Transcription runs on this computer. You can pause and resume later. Saved recordings and any working Parakeet v3 setup are kept.';
       }
       if (state === 'not-installed' || state === 'repair-required') {
         const isCpuMode = sourceStatus.device === 'cpu';
         const scope = runtimeBundled
           ? 'model files'
           : (isCpuMode ? 'CPU (int8) model and runtime files' : 'model and runtime files');
-        return `${diskNote}Downloads ${scope}. Audio stays on this device. Saved recordings and any working Parakeet v3 setup are kept.`;
+        return `${diskNote}Downloads ${scope}. Audio stays on this computer. Saved recordings and any working Parakeet v3 setup are kept.`;
       }
       if (state === 'ready') {
         return '';
@@ -1087,10 +1087,10 @@
       const isCpuMode = sourceStatus.device === 'cpu';
       const lines = [
         runtimeBundled
-          ? 'Download the Parakeet v3 model to this device?'
+          ? 'Download the Parakeet v3 model to this computer?'
           : (isCpuMode
-            ? 'Download the Parakeet v3 CPU (int8) model and runtime to this device?'
-            : 'Download the Parakeet v3 model and runtime to this device?'),
+            ? 'Download the Parakeet v3 CPU (int8) model and runtime to this computer?'
+            : 'Download the Parakeet v3 model and runtime to this computer?'),
         '',
       ];
       lines.push(
@@ -1104,7 +1104,7 @@
       if (sourceStatus.legacyV2Installed) {
         lines.push('Parakeet v2 files are removed after Parakeet v3 is ready.');
       }
-      lines.push('Audio stays on this device.');
+      lines.push('Audio stays on this computer.');
       lines.push('You can pause at any time and resume later. Saved recordings and any working Parakeet v3 setup are kept.');
       return lines.join('\n');
     }
@@ -1124,7 +1124,7 @@
         ...parts.flatMap((part) => part.lines.map((line) => `${line.text}${line.code}`)),
         '',
         'The model is kept. If a model or voice detection file needs to be downloaded again, AvaNevis will ask first.',
-        'Audio stays on this device.',
+        'Audio stays on this computer.',
         'You can pause at any time and resume later. Saved recordings and any working Parakeet v3 setup are kept.',
       ].join('\n');
     }
@@ -1159,7 +1159,7 @@
       }
       lines.push(
         '',
-        'Audio stays on this device.',
+        'Audio stays on this computer.',
         'You can pause at any time and resume later. Saved recordings and any working Parakeet v3 setup are kept.',
       );
       return lines.join('\n');

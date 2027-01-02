@@ -217,7 +217,7 @@ test('a damaged meetings.json, threads.json or sidecar goes in byte for byte, wi
       assert.deepEqual(files.get('recordings/a.speakers.json'), sidecar);
       const damaged = warning(result, 'DAMAGED_FILE_INCLUDED');
       assert.deepEqual([...damaged.names].sort(), ['a.speakers.json', 'meetings.json', 'threads.json']);
-      assert.match(damaged.message, /may contain folder names of this device/);
+      assert.match(damaged.message, /may contain folder names of this computer/);
     });
   }
 });

@@ -156,18 +156,18 @@ function buildExportWarnings({
   );
   add(
     'DESKTOP_AUDIO_LEFT_OUT', keptDesktop,
-    'One recording was saved without all of its desktop audio. The rest is kept on this device as raw audio and is not in the ZIP:',
-    `${keptDesktop.length} recordings were saved without all of their desktop audio. The rest is kept on this device as raw audio and is not in the ZIP:`,
+    'One recording was saved without all of its desktop audio. The rest is kept on this computer as raw audio and is not in the ZIP:',
+    `${keptDesktop.length} recordings were saved without all of their desktop audio. The rest is kept on this computer as raw audio and is not in the ZIP:`,
   );
   add(
     'AUDIO_WITHOUT_INDEX', withoutIndex,
-    'A folder contains audio without a recording index. The audio may be part of a discarded recording. It is kept on this device and is not in the ZIP:',
-    `${withoutIndex.length} folders contain audio without a recording index. The audio may be part of discarded recordings. It is kept on this device and is not in the ZIP:`,
+    'A folder contains audio without a recording index. The audio may be part of a discarded recording. It is kept on this computer and is not in the ZIP:',
+    `${withoutIndex.length} folders contain audio without a recording index. The audio may be part of discarded recordings. It is kept on this computer and is not in the ZIP:`,
   );
   add(
     'DAMAGED_FILE_INCLUDED', damaged,
-    'One file is damaged. It is in the ZIP as it is and may contain folder names of this device:',
-    `${damaged.length} files are damaged. They are in the ZIP as they are and may contain folder names of this device:`,
+    'One file is damaged. It is in the ZIP as it is and may contain folder names of this computer:',
+    `${damaged.length} files are damaged. They are in the ZIP as they are and may contain folder names of this computer:`,
   );
   add(
     'FILE_MISSING', missing,

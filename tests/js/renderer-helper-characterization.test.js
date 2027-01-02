@@ -686,7 +686,7 @@ test('Download Log keeps exactly 250 entries across single and multiline appends
 
 test('removal confirmations and surfaced reasons use disable/enable wording', () => {
   const appSource = readAppSource();
-  assert.match(appSource, /Disable and remove the Summaries & Chat model from this device\?/);
+  assert.match(appSource, /Disable and remove the Summaries & Chat model from this computer\?/);
   assert.doesNotMatch(appSource, /confirm\('Remove the local summary model/);
   const manifestSource = [
     'manifest-store.js',

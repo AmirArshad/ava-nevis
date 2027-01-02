@@ -1249,7 +1249,7 @@ function setupAiAddonSettingsListeners() {
       if (!canRunControlAction('summary', 'remove')) {
         return;
       }
-      if (!confirm('Disable and remove the Summaries & Chat model from this device? Summaries and Chat will stay off until you enable them again. Your recordings and transcripts are not affected.')) {
+      if (!confirm('Disable and remove the Summaries & Chat model from this computer? Summaries and Chat will stay off until you enable them again. Your recordings and transcripts are not affected.')) {
         return;
       }
       withAiAddonAction('summary', 'remove', removeSummaryBtn, 'Removing…', async () => {

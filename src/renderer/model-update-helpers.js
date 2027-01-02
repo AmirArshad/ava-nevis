@@ -129,7 +129,7 @@
     const languages = pageHelpers.listLanguagesOfModel(settings, context, row.modelId);
     return {
       key: `missing:${row.modelId}`, kind: 'missing', engine: row.engine, modelId: row.modelId, languages: [], name: getModelName(row.modelId), operation: 'install',
-      reason: `Needed for ${languages.length ? listNames(languages) : 'Auto-detect'}. It is not on this device.`,
+      reason: `Needed for ${languages.length ? listNames(languages) : 'Auto-detect'}. It is not on this computer.`,
       sizeBytes: row.sizeBytes, requiredFreeBytes: row.requiredFreeBytes, facts, canRemove: false,
     };
   }

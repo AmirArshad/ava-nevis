@@ -1640,7 +1640,7 @@ test('generate-summary refuses a runtime that needs Repair before spawning summa
       },
       libraryModel: {
         modelId: 'gemma-4-e4b', installed: true, runtimeOutdated: true, repairAvailable: false,
-        repairBlockedReason: 'This device does not meet CUDA 13 requirements.',
+        repairBlockedReason: 'This computer does not meet CUDA 13 requirements.',
       },
     },
   ]) {

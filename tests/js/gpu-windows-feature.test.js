@@ -40,7 +40,7 @@ const notChecked = result({
 const noGpu = (label) => result({
   status: 'no_gpu', action: 'cpu_only', missingPiece: 'NVIDIA GPU and driver',
   reason: `No NVIDIA GPU or driver was detected. ${label} requires an NVIDIA GPU.`,
-  guidance: 'Recording and CPU (int8) transcription do not need an NVIDIA GPU. Install an NVIDIA driver if this device has an NVIDIA GPU.',
+  guidance: 'Recording and CPU (int8) transcription do not need an NVIDIA GPU. Install an NVIDIA driver if this computer has an NVIDIA GPU.',
   links: [DRIVER_LINK],
 });
 const oldGpu = (name) => result({

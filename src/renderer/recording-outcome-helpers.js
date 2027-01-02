@@ -83,7 +83,7 @@
     CAPTURE_SPOOL_OPEN_FAILED: 'The recording files could not be created. Check that the disk has free space and can be written to, then try again.',
     START_TIMEOUT: 'The recorder did not start in time. Check that your audio devices are connected, then try again.',
     RECORDER_NOT_STARTED: `The recorder could not be started. Restart AvaNevis. If that does not help, a part of it may be missing. ${getAppRepairAdvice()}`,
-    TOO_MANY_OPEN_FILES: 'Too many files are open on this device. Close some apps, then try again.',
+    TOO_MANY_OPEN_FILES: 'Too many files are open on this computer. Close some apps, then try again.',
     RECORDER_EXITED: 'The recorder stopped before it was ready. Try again. If that does not help, restart AvaNevis.',
   });
   const START_UNKNOWN = 'Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';

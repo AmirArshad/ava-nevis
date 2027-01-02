@@ -43,7 +43,7 @@
     labelMany: 'Many languages',
     labelEnglish: 'Best in English',
     labelUnstated: 'Other languages may vary',
-    labelChatOnly: 'Chat only on this device',
+    labelChatOnly: 'Chat only on this computer',
   });
 
   /** One sentence of a table with its values: `{ key, values, text }`. */

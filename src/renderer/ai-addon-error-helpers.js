@@ -44,16 +44,16 @@
     [/\[SUMMARY_MODEL_LOADED_IN_MEMORY/, MODEL_IN_MEMORY],
     [/is quitting/, 'AvaNevis was closing. Open it again, then try again.'],
     [/already (?:running|in progress)|still in use|_BUSY\b|^Wait for .*(?:work|transcription) to finish|is queued for transcription/i, BUSY],
-    [/^Unknown (?:summary model|speaker engine)|is not available in the model catalog|^No summary (?:model|setup) artifact is available/, 'This version of AvaNevis does not have this model for this device. Update AvaNevis, then try again.'],
+    [/^Unknown (?:summary model|speaker engine)|is not available in the model catalog|^No summary (?:model|setup) artifact is available/, 'This version of AvaNevis does not have this model for this computer. Update AvaNevis, then try again.'],
     [/ has been replaced by .+ in Settings instead\.$/],
     [/^Choose a replacement default before removing this model\.$/, 'It is your main model. Choose another main model first, then remove this one.'],
     [/^Replacement summary model is not ready\.$/, 'The model that you chose as the new main model is not ready. Choose another one, or select Check setup for it first.'],
     [/^Select an installed, ready summary model\.$|^Check setup for this model before/, 'This model is not ready. Select Check setup for it first.'],
-    [/^(?:Could not remove the local summary model|Removal is incomplete)/, 'Some of its files are still on this device. Close other programs that may use them, then select Retry removal.'],
+    [/^(?:Could not remove the local summary model|Removal is incomplete)/, 'Some of its files are still on this computer. Close other programs that may use them, then select Retry removal.'],
     [/^(?:The previous speaker engine could not be removed|Speakrs is ready\. Retry setup to finish removing)/, 'Some files of an earlier version could not be deleted. Close other programs that may use them, then set it up again.'],
 
     [/^Needs more (?:unified|graphics) memory /],
-    [/^This device cannot safely run the selected summary model\.$/, 'This computer does not have enough memory for this model. Choose a smaller model.'],
+    [/^This (?:device|computer) cannot safely run the selected summary model\.$/, 'This computer does not have enough memory for this model. Choose a smaller model.'],
     [/out of (?:GPU )?memory|could not allocate memory|not enough (?:GPU |graphics )?memory/i, 'Ran out of memory. Close other apps or pick a smaller model, then try again.'],
     [/^Not enough free disk space for the summary model/, 'There is not enough free space on this computer. Free some space, then try again.'],
 
@@ -72,18 +72,18 @@
     [/CUDA (?:\d+ )?Toolkit|cuDNN|No system NVIDIA CUDA/, '{name} needs an NVIDIA card and CUDA 13 Toolkit. Check Settings > GPU Acceleration.'],
     [/^Speaker Identification on macOS requires Apple Silicon/, 'Speaker Identification needs a Mac with Apple Silicon. This Mac can still record audio.'],
     [/^(?:Speaker Identification|Summaries & Chat) on Linux (?:requires?|needs?) /, NEEDS_GPU],
-    [/not supported on this (?:platform|system)|^No verified local runtime|^Linux local summaries require x86_64|^Not available on this platform/, '{name} does not run on this device.'],
+    [/not supported on this (?:platform|system)|^No verified local runtime|^Linux local summaries require x86_64|^Not available on this platform/, '{name} does not run on this computer.'],
     [/did not validate on the required accelerator|requires either CUDA or Metal|unexpected device|did not load the CUDA|CUDA libraries loaded from outside/, '{gpu}'],
     [/timed out|deadline/i, 'It took too long and was stopped. Close other programs, then try again.'],
 
-    [/^(?:Run speaker setup or repair|Summary model artifact is not installed|Set up the required local runtime)/, 'It is not set up on this device.'],
+    [/^(?:Run speaker setup or repair|Summary model artifact is not installed|Set up the required local runtime)/, 'It is not set up on this computer.'],
     [/checksum|hash|size mismatch|not installed|is missing|metadata|escape|unsafe|symlink|symbolic link|loader files|do not point at|directory (?:is|cannot|must)|not found|does not match|outside the (?:managed|local)|executable/i, REPAIR],
     [/runtime validation failed|failed to parse|exited with code|produced (?:no|an|invalid)|diarization failed|generation failed/i, TEST_FAILED],
   ];
 
   /** While something is removed, its files are the ones that are left, and a new set-up is no step. */
   const REMOVAL_TEXTS = [
-    [/^The previous speaker engine could not be removed/, 'Some of its files are still on this device. Close other programs that may use them, then try to remove it again.'],
+    [/^The previous speaker engine could not be removed/, 'Some of its files are still on this computer. Close other programs that may use them, then try to remove it again.'],
     ...ADDON_TEXTS,
   ];
 
@@ -142,14 +142,14 @@
   function describeFitReason(name, fit) {
     if (!fit?.reason || !['runtime_needed', 'unavailable'].includes(fit.status)) return fit?.reason || '';
     const view = describeAddonError(fit.reason, { name });
-    return view.known ? view.message : `${name} cannot run on this device at the moment.`;
+    return view.known ? view.message : `${name} cannot run on this computer at the moment.`;
   }
 
   /** Why the NVIDIA GPU or its driver could not be read. `recheck` is the button that asks again, as it is written there. */
   function describeGpuCheckError(error, { recheck = 'Re-check' } = {}) {
     const view = describeError(error, {
       texts: [
-        [/not found|ENOENT/, 'The NVIDIA driver was not found. If this device has an NVIDIA GPU, install its driver, then select {recheck}.'],
+        [/not found|ENOENT/, 'The NVIDIA driver was not found. If this computer has an NVIDIA GPU, install its driver, then select {recheck}.'],
         [/timed out|did not (?:end|answer) in time/, 'The NVIDIA driver did not answer in time. Restart the computer, then select {recheck}.'],
       ],
       fallback: 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select {recheck}.',

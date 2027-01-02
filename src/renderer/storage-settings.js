@@ -228,7 +228,7 @@ async function removeRetiredWhisperCacheRow(row, button) {
   const confirmed = confirm(
     `Remove ${row.label} (${row.formattedBytes})?\n\n`
     + `This deletes ${row.path || 'the model folder'} from the shared Hugging Face cache. `
-    + 'AvaNevis no longer uses it. If another app on this device uses this Whisper model, it will need to download it again.\n\n'
+    + 'AvaNevis no longer uses it. If another app on this computer uses this Whisper model, it will need to download it again.\n\n'
     + 'Recordings, transcripts, summaries, and other models are not affected.',
   );
   if (!confirmed) return;

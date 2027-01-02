@@ -65,7 +65,7 @@ function getSummaryModelFit({ model, artifact, availability, runtimeArtifact, de
   if (platform === 'win32' && deviceMemory?.gpuCompatibility === 'incompatible') {
     return result('unavailable', 'An NVIDIA GPU is required for this local model.', true);
   }
-  if (total == null) return result('unknown', `Could not read this device’s ${memoryType}. Use Check setup after downloading to test it.`);
+  if (total == null) return result('unknown', `Could not read this computer’s ${memoryType}. Use Check setup after downloading to test it.`);
   const lowFreeVram = !unified && minimumRuntimeBytes && available !== null && available < minimumRuntimeBytes;
   if (unified) {
     const macSafeLimit = Math.min(total * MACOS_MAX_UNIFIED_RATIO, total - MACOS_OS_HEADROOM_BYTES);

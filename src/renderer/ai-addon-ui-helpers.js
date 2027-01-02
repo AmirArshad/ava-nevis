@@ -75,7 +75,7 @@
   }
 
   function getDiarizationRemoveConfirmMessage() {
-    return 'Disable Speaker Identification and remove it from this device?';
+    return 'Disable Speaker Identification and remove it from this computer?';
   }
 
   function isSpeakrsPackagedCliMissingMessage(value) {

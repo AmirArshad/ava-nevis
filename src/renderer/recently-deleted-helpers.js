@@ -125,7 +125,7 @@
     return {
       tokens: [token],
       title: `Delete "${titleOf(title)}" now?`,
-      message: ['The audio, transcript and any summary are deleted from this device permanently. This cannot be undone.'],
+      message: ['The audio, transcript and any summary are deleted from this computer permanently. This cannot be undone.'],
       confirm: 'Delete now',
     };
   }
