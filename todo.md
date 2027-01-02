@@ -16,6 +16,10 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 - [ ] **Two preparations for [`v0.6.0`](#v060--a-lighter-app)** (owner, `2027-01-02`), before the release is frozen:
   - [ ] The settings are also saved to a file, at every start and after every change. Today they are only in the browser storage of the page, which the new app cannot easily read.
   - [ ] A lock on the data folder that the old and the new app both respect, so that they never work on the same recordings at once.
+- [ ] **Three small improvements,** back from `v0.6.1` (owner, `2027-01-02`), so that the new app takes them over with the rest. After the two preparations, before the release is frozen:
+  - [ ] **A click on a time in a summary plays that moment.** Only for times that are the start of a line in the transcript. Decided on `2027-01-01` after the count in `v0.5.7`.
+  - [ ] **Stronger colours for "increase contrast"** in the system's settings, in both looks. Decided on `2027-01-01`.
+  - [ ] **More points in the second try of a long summary:** it has at most 4 a section and then leaves out some topics (87% of the main ones, before 93%). Since repeated text is stopped, 5 or 6 may be safe again.
 
 - [x] **Transcription speed on a slow computer.** Parakeet on the processor spent about 7 s of every transcription on the Omarchy laptop on preparing the model again. The app now keeps the prepared model (0.7 GB, shown in Storage & Data) by itself, where it has measured on that computer that every start gets at least 2 seconds faster; never on a nearly full disk, and it goes with Repair, Remove and an update of the runtime. The text was the same in 28 of 28 comparisons in 7 languages. It helps processors without VNNI; newer ones prepare the model in half a second and get no copy. **Still to try:** the real gain on the laptop, a computer with a hard disk (probably gets no copy, because its first start after a boot would be slower), Windows and the Store version. Reviewed.
 - [x] **A first set-up that people without technical knowledge can follow at a glance:** what the app does in one picture, little text, one obvious way on, what to record as pictures, and a start at the end: "Record something" beside "Import a recording or video". Models, sizes, sources and the graphics card stay one click away. Tried on Linux with made-up data. Still to try on Windows and macOS, in the Store version, with a screen reader, a real microphone test and a real download.
@@ -56,11 +60,8 @@ Moved here from `v0.5.7` and `v0.5.8` by the owner on `2027-01-02`: the Microsof
 
 - [ ] **Mac App Store:** first the sandbox trial (`MAC-3`), with a time limit. Only after a Go: FFmpeg without its GPL parts, llama.cpp in the package, the App Store build.
 - [ ] **Flathub:** first the owner asks the Flathub community whether the app has a chance under its [generative AI policy](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy). Agents do not write the manifest, the pull request or any reply.
-- [ ] **A click on a time in a summary plays that moment.** Only for times that are the start of a line in the transcript. Decided on `2027-01-01` after the count in `v0.5.7`.
-- [ ] **Stronger colours for "increase contrast"** in the system's settings, in both looks. Decided on `2027-01-01`.
 - [ ] **Transcribe the microphone and the computer's sound separately:** first a test on long, realistic conversations, then the owner decides. In the echo test this lost 183 instead of 727 of 1,373 near words, because mixing two voices into one sound costs more words than the echo. It takes about twice as long. Decided on `2027-01-01`.
 - [ ] **Compare Speakrs with a newer speaker model** on the same recordings, one to three people first. Published figures disagree about which is better. Begun in `v0.5.7`, paused by the owner on `2027-01-01` until after that release.
-- [ ] **More points in the second try of a long summary:** it has at most 4 a section and then leaves out some topics (87% of the main ones, before 93%). Since repeated text is stopped, 5 or 6 may be safe again.
 - [ ] **What newcomers stumble over:** two or three people who never saw the app try the app.
 
 ## v0.6.2 — Private sync

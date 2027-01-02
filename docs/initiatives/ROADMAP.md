@@ -241,7 +241,7 @@ The interface moves from Electron to GPUI, a Rust toolkit that draws the window 
 
 ### v0.6.1 — Stores
 
-The Microsoft Store, the AUR and Homebrew, then Flathub and the Mac App Store. Each of the last two starts with a step that can end it: a sandbox trial for Apple, a question to the community for Flathub. Beside them come small improvements: playing the moment that a summary names, stronger colours for people who use increased contrast, and fixes from people who try the app for the first time. The list is in [`todo.md`](../../todo.md).
+The Microsoft Store, the AUR and Homebrew, then Flathub and the Mac App Store. Each of the last two starts with a step that can end it: a sandbox trial for Apple, a question to the community for Flathub. Beside them come fixes from people who try the app for the first time. The list is in [`todo.md`](../../todo.md).
 
 ### v0.6.3 — Storage location & backup restore
 
