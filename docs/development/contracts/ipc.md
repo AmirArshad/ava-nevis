@@ -39,13 +39,13 @@ Styles are `src/renderer/styles/01-…` to `23-…`, linked in the order of thei
 
 - *Stored.* The languages, the usual one and what follows for the models are written once, when the first step is left forward; the later steps read settings only. `onboardingOpenStep` holds the open step. "Set up later", Escape and a click outside write `onboardingCompleted` and keep the step, so the window never comes by itself again and Record offers "Resume setup" while a chosen language misses its model; Finish clears it. A step without `onboardingCompleted` (the app was closed) opens the set-up there. `cuda` and `transcription` of `v0.5.5` open the downloads. `onboardingDownloadStarted` is true only while something that was asked for is missing: after a restart it says "paused", and nothing starts by itself. "Run setup again" never writes the step, and left without Finish it keeps the line of a set-up that was put off. The export leaves both keys out. A stopped download goes on where it was (`v0.5.7`): beside "Resume" stand the line of `describePause` and the saved amount, and "Pause" keeps the part.
 - *Steps (`v0.5.7`).* The titles are "Welcome to AvaNevis" ("Run setup again" on a rerun, without the example), "Download
-  files for your transcript", "What to record", "Optional add-ons" and "What would you like to do?". The example on the
+  transcription models", "What to record", "Optional add-ons" and "What would you like to do?". The example on the
   first step is hidden from screen readers. The sentence under the languages is `describeStart` for what "Continue" would
   store.
-- *Nothing moves while it downloads (`v0.5.7`).* A running download is one still line, "You can carry on. This downloads
-  in the background.", one for both add-ons. No step has a bar. Running, paused, failed and short of space each have a
+- *Nothing moves while it downloads (`v0.5.7`).* A running download is one still line, "You can continue setup while
+  this downloads in the background.", one for both add-ons. No step has a bar. Running, paused, failed and short of space each have a
   line in `.setup-notes`, which stays in sight above the buttons with the total and the free space. A screen reader hears start, end and failure.
-- *Names (`v0.5.7`).* Sentences name the languages or "speech files" (`describeSetupFailure`); the model stands small
+- *Names (`v0.5.7`).* Sentences name the languages or "speech models" (`describeSetupFailure`); the model stands small
   below the languages, in "Download details" and in "Your setup". "Download details" also holds source, version, licence
   and the choice of processor or card, and reads "Error and download details" after a failure.
 - *Space (`v0.5.7`).* `refreshSetupSpace` reads the free space when a step opens, before a download and after each one.
