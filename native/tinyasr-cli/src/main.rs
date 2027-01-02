@@ -29,8 +29,8 @@ use std::io::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
 
-use tinyasr::{Models, Transcription};
 use text::Word;
+use tinyasr::{Models, Transcription};
 use wav::{RATE, Wav};
 
 /// Greedy search. The library's default of 4 lost whole sentences more often (measured for both apps).
@@ -78,25 +78,44 @@ fn main() -> ExitCode {
         }
     };
     // Nobody reads the answer any more: no success, and no panic as with `println!`.
-    if writeln!(std::io::stdout(), "{json}").is_err() { ExitCode::FAILURE } else { code }
+    if writeln!(std::io::stdout(), "{json}").is_err() {
+        ExitCode::FAILURE
+    } else {
+        code
+    }
 }
 
 fn run(arguments: Vec<OsString>) -> Outcome<String> {
     if arguments.first().is_some_and(|first| first == "detect") {
         let [_, audio, detector, voice_activity] = arguments.as_slice() else {
-            return Err((Failure::Usage, "usage: tinyasr-cli detect <wav> <tinylid.bin> <silero_vad.onnx>".to_string()));
+            return Err((
+                Failure::Usage,
+                "usage: tinyasr-cli detect <wav> <tinylid.bin> <silero_vad.onnx>".to_string(),
+            ));
         };
         return detect::run(Path::new(audio), Path::new(detector), Path::new(voice_activity));
     }
     let [audio, model, voice_activity, language] = arguments.as_slice() else {
-        return Err((Failure::Usage, "usage: tinyasr-cli <wav> <model.tzf> <silero_vad.onnx> <language>".to_string()));
+        return Err((
+            Failure::Usage,
+            "usage: tinyasr-cli <wav> <model.tzf> <silero_vad.onnx> <language>".to_string(),
+        ));
     };
     let mut wav = Wav::open(Path::new(audio)).map_err(|message| (Failure::Audio, message))?;
-    let language = language.to_str().ok_or((Failure::Language, "the language is not valid text".to_string()))?;
-    let mut models = Models::load_file(model, voice_activity).map_err(|message| (Failure::Model, message.to_string()))?;
+    let language = language
+        .to_str()
+        .ok_or((Failure::Language, "the language is not valid text".to_string()))?;
+    let mut models =
+        Models::load_file(model, voice_activity).map_err(|message| (Failure::Model, message.to_string()))?;
     // The library would also take "uz" for "uz-Latn". Here only a code that the model names, so that nothing is guessed.
     if !models.langs().contains(&language) {
-        return Err((Failure::Language, format!("this model has no language {language:?}, only: {}", models.langs().join(", "))));
+        return Err((
+            Failure::Language,
+            format!(
+                "this model has no language {language:?}, only: {}",
+                models.langs().join(", ")
+            ),
+        ));
     }
     models.set_threads(threads());
     let words = transcribe(&models, &mut wav, language)?;
@@ -118,7 +137,9 @@ fn transcribe(models: &Models, wav: &mut Wav, language: &str) -> Outcome<Vec<Wor
     let mut pass = Transcription::new(models, language, BEAM).map_err(|message| (Failure::Language, message))?;
     let mut heard = Vec::new();
     for start in (0..wav.len).step_by(BLOCK) {
-        let samples = wav.read(start..wav.len.min(start + BLOCK)).map_err(|message| (Failure::Audio, message))?;
+        let samples = wav
+            .read(start..wav.len.min(start + BLOCK))
+            .map_err(|message| (Failure::Audio, message))?;
         // A second at a time, so that the library never holds much more than it needs.
         for second in samples.chunks(RATE) {
             pass.push(second);
@@ -147,7 +168,12 @@ fn checked(heard: Vec<tinyasr::Word>, duration: f64) -> Outcome<Vec<Word>> {
         // A line break is no word.
         let text = word.text.trim();
         if !text.is_empty() {
-            words.push(Word { text: text.to_string(), start, end, joined: word.join });
+            words.push(Word {
+                text: text.to_string(),
+                start,
+                end,
+                joined: word.join,
+            });
         }
     }
     Ok(words)
@@ -160,7 +186,13 @@ fn success_json(language: &str, duration: f64, words: &[Word]) -> String {
     for (index, word) in words.iter().enumerate() {
         json.push_str(if index == 0 { "{\"text\":" } else { ",{\"text\":" });
         push_string(&mut json, &word.text);
-        let _ = write!(json, ",\"start\":{:.3},\"end\":{:.3}{}}}", word.start, word.end, if word.joined { ",\"join\":true" } else { "" });
+        let _ = write!(
+            json,
+            ",\"start\":{:.3},\"end\":{:.3}{}}}",
+            word.start,
+            word.end,
+            if word.joined { ",\"join\":true" } else { "" }
+        );
     }
     json.push_str("]}");
     json
@@ -192,8 +224,18 @@ mod tests {
     #[test]
     fn json_is_escaped() {
         let words = [
-            Word { text: "a\"\\\n".to_string(), start: 0.12, end: 1.0, joined: false },
-            Word { text: "می‌روم".to_string(), start: 1.0, end: 2.0, joined: true },
+            Word {
+                text: "a\"\\\n".to_string(),
+                start: 0.12,
+                end: 1.0,
+                joined: false,
+            },
+            Word {
+                text: "می‌روم".to_string(),
+                start: 1.0,
+                end: 2.0,
+                joined: true,
+            },
         ];
         assert_eq!(
             success_json("fa", 2.0, &words),
@@ -206,11 +248,31 @@ mod tests {
 
     #[test]
     fn times_stay_in_order_and_inside_the_recording() {
-        let word = |text: &str, start, end| tinyasr::Word { text: text.to_string(), start, end, join: false };
-        let words = checked(vec![word("a", 0.5, 1.0), word("\n", 1.0, 1.0), word(" b", 0.4, 0.2), word("c", 1.9, 2.04)], 2.0).unwrap();
-        let times: Vec<_> = words.iter().map(|w| (w.text.as_str(), (w.start * 100.0).round(), (w.end * 100.0).round())).collect();
+        let word = |text: &str, start, end| tinyasr::Word {
+            text: text.to_string(),
+            start,
+            end,
+            join: false,
+        };
+        let words = checked(
+            vec![
+                word("a", 0.5, 1.0),
+                word("\n", 1.0, 1.0),
+                word(" b", 0.4, 0.2),
+                word("c", 1.9, 2.04),
+            ],
+            2.0,
+        )
+        .unwrap();
+        let times: Vec<_> = words
+            .iter()
+            .map(|w| (w.text.as_str(), (w.start * 100.0).round(), (w.end * 100.0).round()))
+            .collect();
         assert_eq!(times, [("a", 50.0, 100.0), ("b", 100.0, 100.0), ("c", 190.0, 200.0)]);
-        assert_eq!(checked(vec![word("a", f32::NAN, 1.0)], 2.0).unwrap_err().0, Failure::Engine);
+        assert_eq!(
+            checked(vec![word("a", f32::NAN, 1.0)], 2.0).unwrap_err().0,
+            Failure::Engine
+        );
     }
 
     #[test]

@@ -17,10 +17,14 @@ pub struct Wav {
 impl Wav {
     pub fn open(path: &Path) -> Result<Wav, String> {
         let file = File::open(path).map_err(|error| format!("cannot open the WAV file: {error}"))?;
-        let size = file.metadata().map_err(|error| format!("cannot read the WAV file: {error}"))?.len();
+        let size = file
+            .metadata()
+            .map_err(|error| format!("cannot read the WAV file: {error}"))?
+            .len();
         let mut file = BufReader::new(file);
         let mut header = [0u8; 12];
-        file.read_exact(&mut header).map_err(|_| "the WAV file has no header".to_string())?;
+        file.read_exact(&mut header)
+            .map_err(|_| "the WAV file has no header".to_string())?;
         if &header[0..4] != b"RIFF" || &header[8..12] != b"WAVE" {
             return Err("the input is not a RIFF/WAVE file".to_string());
         }
@@ -29,11 +33,15 @@ impl Wav {
             let mut chunk = [0u8; 8];
             match file.read_exact(&mut chunk) {
                 Ok(()) => {}
-                Err(error) if error.kind() == ErrorKind::UnexpectedEof => return Err("the WAV file has no audio data".to_string()),
+                Err(error) if error.kind() == ErrorKind::UnexpectedEof => {
+                    return Err("the WAV file has no audio data".to_string());
+                }
                 Err(error) => return Err(format!("cannot read the WAV file: {error}")),
             }
             let chunk_size = u64::from(u32::from_le_bytes([chunk[4], chunk[5], chunk[6], chunk[7]]));
-            let start = file.stream_position().map_err(|error| format!("cannot read the WAV file: {error}"))?;
+            let start = file
+                .stream_position()
+                .map_err(|error| format!("cannot read the WAV file: {error}"))?;
             match &chunk[0..4] {
                 b"fmt " => {
                     let mut fmt = [0u8; 16];
@@ -59,7 +67,11 @@ impl Wav {
                     if chunk_size % 2 != 0 || start + chunk_size > size {
                         return Err("the WAV file ends before its stated length".to_string());
                     }
-                    return Ok(Wav { file, data_start: start, len: (chunk_size / 2) as usize });
+                    return Ok(Wav {
+                        file,
+                        data_start: start,
+                        len: (chunk_size / 2) as usize,
+                    });
                 }
                 _ => {}
             }
@@ -75,7 +87,12 @@ impl Wav {
             .seek(SeekFrom::Start(self.data_start + range.start as u64 * 2))
             .and_then(|_| self.file.read_exact(&mut bytes))
             .map_err(|error| format!("cannot read the WAV file: {error}"))?;
-        Ok(bytes.chunks_exact(2).map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0).collect())
+        Ok(bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
+            .collect())
     }
 }
 
@@ -138,7 +155,9 @@ pub mod tests {
             ("rate", with(24, 0), "rate="),
             ("bits", with(34, 8), "bits=8"),
         ] {
-            let error = open(name, &bytes).err().unwrap_or_else(|| panic!("{name} was accepted"));
+            let error = open(name, &bytes)
+                .err()
+                .unwrap_or_else(|| panic!("{name} was accepted"));
             assert!(error.contains(reason), "{name}: {error}");
         }
         assert!(Wav::open(Path::new("/no/such/file.wav")).is_err());

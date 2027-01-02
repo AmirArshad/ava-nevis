@@ -68,7 +68,9 @@ fn configure_windows_dll_search() -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn configure_windows_dll_search_with(set_directories: impl FnOnce(u32) -> i32) -> Result<(), String> {
+fn configure_windows_dll_search_with(
+    set_directories: impl FnOnce(u32) -> i32,
+) -> Result<(), String> {
     const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
     if set_directories(LOAD_LIBRARY_SEARCH_SYSTEM32) == 0 {
         return Err("failed to restrict Windows DLL search to System32".to_string());
@@ -276,8 +278,10 @@ fn decode_s16le_wav(path: &Path) -> Result<Vec<f32>, String> {
         return Err("wav data chunk is truncated".to_string());
     }
     Ok(data
-        .chunks_exact(2)
-        .map(|chunk| i16::from_le_bytes([chunk[0], chunk[1]]) as f32 / 32768.0)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|chunk| i16::from_le_bytes(*chunk) as f32 / 32768.0)
         .collect())
 }
 
@@ -367,10 +371,13 @@ mod tests {
     #[test]
     fn windows_dll_search_is_system32_only_and_fails_closed() {
         use super::configure_windows_dll_search_with;
-        assert!(configure_windows_dll_search_with(|flags| {
-            assert_eq!(flags, 0x0000_0800);
-            1
-        }).is_ok());
+        assert!(
+            configure_windows_dll_search_with(|flags| {
+                assert_eq!(flags, 0x0000_0800);
+                1
+            })
+            .is_ok()
+        );
         assert!(configure_windows_dll_search_with(|_| 0).is_err());
     }
     use std::alloc::{GlobalAlloc, Layout, System};

@@ -37,17 +37,42 @@ mod tests {
     use super::*;
 
     fn tidied(texts: &[(&str, bool)]) -> String {
-        let mut words: Vec<Word> = texts.iter().map(|&(text, joined)| Word { text: text.to_string(), start: 0.0, end: 0.3, joined }).collect();
+        let mut words: Vec<Word> = texts
+            .iter()
+            .map(|&(text, joined)| Word {
+                text: text.to_string(),
+                start: 0.0,
+                end: 0.3,
+                joined,
+            })
+            .collect();
         tidy(&mut words);
-        words.iter().map(|w| format!("{}{}", if w.joined { "" } else { " " }, w.text)).collect()
+        words
+            .iter()
+            .map(|w| format!("{}{}", if w.joined { "" } else { " " }, w.text))
+            .collect()
     }
 
     #[test]
     fn words_are_written_together_as_the_language_does() {
-        assert_eq!(tidied(&[("出てくるでしょう。.", false), ("また", false), ("PH", false), ("です。...", false)]), " 出てくるでしょう。またPHです。");
+        assert_eq!(
+            tidied(&[
+                ("出てくるでしょう。.", false),
+                ("また", false),
+                ("PH", false),
+                ("です。...", false)
+            ]),
+            " 出てくるでしょう。またPHです。"
+        );
         assert_eq!(tidied(&[("这", true), ("是。", true), ("钙", false)]), " 这是。钙");
-        assert_eq!(tidied(&[("염", false), ("소", true), ("사", false), ("육.", true)]), " 염소 사육.");
+        assert_eq!(
+            tidied(&[("염", false), ("소", true), ("사", false), ("육.", true)]),
+            " 염소 사육."
+        );
         assert_eq!(tidied(&[("ရှုတ်ချထားသည်။.", false), ("သေချာ", false)]), " ရှုတ်ချထားသည်။ သေချာ");
-        assert_eq!(tidied(&[("Well...", false), ("yes.", false), ("है.", false)]), " Well... yes. है.");
+        assert_eq!(
+            tidied(&[("Well...", false), ("yes.", false), ("है.", false)]),
+            " Well... yes. है."
+        );
     }
 }

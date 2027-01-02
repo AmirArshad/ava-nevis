@@ -39,7 +39,9 @@ pub fn run(audio: &Path, detector: &Path, voice_activity: &Path) -> Outcome<Stri
     };
     for block in spread(wav.len.div_ceil(PIECE)) {
         let start = block * PIECE;
-        let samples = wav.read(start..wav.len.min(start + PIECE)).map_err(|message| (Failure::Audio, message))?;
+        let samples = wav
+            .read(start..wav.len.min(start + PIECE))
+            .map_err(|message| (Failure::Audio, message))?;
         speech.extend(model.speech(&samples).unwrap_or_default());
         while speech.len() >= PIECE {
             hear(&speech[..PIECE], &mut heard);
@@ -54,9 +56,16 @@ pub fn run(audio: &Path, detector: &Path, voice_activity: &Path) -> Outcome<Stri
     }
     let mean: Vec<f32> = sum.iter().map(|total| (total / heard.max(1) as f64) as f32).collect();
     if mean.iter().any(|p| !p.is_finite()) {
-        return Err((Failure::Engine, "the language detector returned an invalid number".to_string()));
+        return Err((
+            Failure::Engine,
+            "the language detector returned an invalid number".to_string(),
+        ));
     }
-    let languages = if heard == 0 { Vec::new() } else { model.top(&mean, NAMED) };
+    let languages = if heard == 0 {
+        Vec::new()
+    } else {
+        model.top(&mean, NAMED)
+    };
     Ok(answer(wav.len, heard, &languages))
 }
 
@@ -64,14 +73,30 @@ pub fn run(audio: &Path, detector: &Path, voice_activity: &Path) -> Outcome<Stri
 fn spread(count: usize) -> impl Iterator<Item = usize> {
     let size = count.next_power_of_two();
     let bits = size.trailing_zeros();
-    (0..size).map(move |i| if bits == 0 { i } else { i.reverse_bits() >> (usize::BITS - bits) }).filter(move |&i| i < count)
+    (0..size)
+        .map(move |i| {
+            if bits == 0 {
+                i
+            } else {
+                i.reverse_bits() >> (usize::BITS - bits)
+            }
+        })
+        .filter(move |&i| i < count)
 }
 
 fn answer(samples: usize, speech: usize, languages: &[(&str, f32)]) -> String {
     let seconds = |count: usize| count as f64 / RATE as f64;
-    let mut json = format!("{{\"success\":true,\"duration\":{:.3},\"speech\":{:.3},\"languages\":[", seconds(samples), seconds(speech));
+    let mut json = format!(
+        "{{\"success\":true,\"duration\":{:.3},\"speech\":{:.3},\"languages\":[",
+        seconds(samples),
+        seconds(speech)
+    );
     for (index, (language, certainty)) in languages.iter().enumerate() {
-        json.push_str(if index == 0 { "{\"language\":" } else { ",{\"language\":" });
+        json.push_str(if index == 0 {
+            "{\"language\":"
+        } else {
+            ",{\"language\":"
+        });
         push_string(&mut json, language);
         let _ = write!(json, ",\"certainty\":{certainty:.4}}}");
     }
@@ -91,7 +116,10 @@ mod tests {
         for count in [2, 3, 5, 100, 361] {
             let mut blocks: Vec<usize> = spread(count).collect();
             // The first four reach over most of the recording.
-            assert!(count < 5 || blocks[..4].iter().max() >= Some(&(count / 2)), "{blocks:?}");
+            assert!(
+                count < 5 || blocks[..4].iter().max() >= Some(&(count / 2)),
+                "{blocks:?}"
+            );
             blocks.sort_unstable();
             assert!(blocks.into_iter().eq(0..count));
         }
@@ -104,6 +132,9 @@ mod tests {
             "{\"success\":true,\"duration\":12.000,\"speech\":8.050,\"languages\":[\
              {\"language\":\"fa\",\"certainty\":0.9812},{\"language\":\"ku-Sorani\",\"certainty\":0.0100}]}"
         );
-        assert_eq!(answer(RATE, 0, &[]), "{\"success\":true,\"duration\":1.000,\"speech\":0.000,\"languages\":[]}");
+        assert_eq!(
+            answer(RATE, 0, &[]),
+            "{\"success\":true,\"duration\":1.000,\"speech\":0.000,\"languages\":[]}"
+        );
     }
 }
