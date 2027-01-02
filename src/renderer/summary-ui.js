@@ -28,7 +28,7 @@ const SUMMARY_REFUSALS = [
   [/^This model can’t write a summary in that language/],
   [/^Cannot generate a summary while the app is quitting/],
   [NO_TRANSCRIPT_RE, 'This recording has no transcript to summarize.'],
-  [/^Summaries & Chat on Linux need an NVIDIA GPU/, 'Summaries & Chat on Linux need an NVIDIA GPU with a driver that supports CUDA 13.'],
+  [/^Summaries & Chat on Linux need an NVIDIA GPU/, 'Summaries & Chat need an NVIDIA card with driver 580.65.06 or newer (CUDA 13).'],
   [/^Choose an installed model/, 'Choose an installed model in Settings > AI Add-ons.'],
 ];
 

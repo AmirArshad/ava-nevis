@@ -49,7 +49,7 @@ test('a failure says what did not happen, why, and the next step', () => {
     [new Error("Error invoking remote method 'get-transcription-engine-status': TypeError: x is not a function"), { action: 'status' },
       `AvaNevis could not check Parakeet v3. ${GENERAL}`],
     [{ code: 'PARAKEET_GPU_UNAVAILABLE', message: 'NVIDIA driver 535.10 does not support CUDA 13.' }, {},
-      'Parakeet v3 was not set up. The NVIDIA driver is too old. Update it, restart the computer, then try again.'],
+      'Parakeet v3 was not set up. The NVIDIA driver is too old. Update it, restart your computer and try again.'],
   ];
   for (const [error, options, message] of cases) assert.equal(describe(error, options).message, message);
   const unknown = describe(new Error("Error invoking remote method 'x': Error: spawn /home/ann/avanevis/python EIO"));
@@ -64,9 +64,9 @@ test('only the Store version sends a person to CUDA 13, because the direct versi
     const mac = [describe({ code }, { engine, platform: 'darwin' }), describeTranscriptionError(code, { platform: 'darwin', isStoreBuild: false })];
     for (const { message } of direct) {
       assert.doesNotMatch(message, /CUDA/);
-      assert.match(message, /Update the NVIDIA driver/);
+      assert.match(message, /Update the driver(?:, restart your computer| and restart)/);
     }
-    for (const { message } of store) assert.match(message, /NVIDIA driver, CUDA 13 and cuDNN 9 in Settings > GPU Acceleration/);
+    for (const { message } of store) assert.match(message, /driver, CUDA 13 and cuDNN 9 in Settings > GPU Acceleration/);
     for (const { message } of mac) assert.doesNotMatch(message, /NVIDIA|CUDA|CPU/);
   }
 });
@@ -74,7 +74,7 @@ test('only the Store version sends a person to CUDA 13, because the direct versi
 test('a path that is too long for Windows has no advice that cannot help', () => {
   // Main refuses the path by its length, whatever Windows is set to.
   const view = describe({ code: 'PARAKEET_PATH_TOO_LONG', message: 'Parakeet GPU runtime path exceeds Windows path length limits (273 > 259 chars for cudart64_13.dll). Use a shorter user-data directory.' }, { platform: 'win32' });
-  assert.equal(view.message, 'Parakeet v3 was not set up. The path of the AvaNevis folder is too long for its GPU files. Choose the CPU option in Settings > Transcription.');
+  assert.equal(view.message, 'Parakeet v3 was not set up. The AvaNevis folder path is too long for graphics files. Switch to processor in Settings > Transcription.');
   assert.doesNotMatch(describeTranscriptionError('PARAKEET_PATH_TOO_LONG', { platform: 'win32' }).message, /long paths/);
 });
 
@@ -109,7 +109,7 @@ test('a status without an action reads as a whole sentence about the engine', ()
   assert.equal(status('An earlier Parakeet runtime is installed. Use Repair in Settings to download the one this version of AvaNevis needs.', 'PARAKEET_ARTIFACT_INVALID'),
     'AvaNevis was updated, so Parakeet v3 needs a one-time repair. Select Repair.');
   assert.equal(status('Parakeet runtime was built for cp313.', 'PARAKEET_ARTIFACT_INVALID'), 'Parakeet v3 files are missing or damaged. Select Repair.');
-  assert.equal(status('Qwen3-ASR requires Windows 10/11 x64.', 'QWEN3_ASR_UNSUPPORTED_TARGET', 'qwen3-asr'), 'Qwen3-ASR does not run on this device. Choose Parakeet v3 instead.');
+  assert.equal(status('Qwen3-ASR requires Windows 10/11 x64.', 'QWEN3_ASR_UNSUPPORTED_TARGET', 'qwen3-asr'), 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 instead.');
 });
 
 test('the texts of a failed download in main are the texts that the page knows', () => {

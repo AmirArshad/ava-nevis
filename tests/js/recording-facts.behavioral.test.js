@@ -76,7 +76,7 @@ test('a recording that the app ended by itself has no transcript, and says why i
   const waiting = { transcript, transcriptionResult: undefined, transcriptionStatus: 'pending', transcriptionRequest: { engine: 'parakeet', language: 'en' } };
   const view = open([waiting, { ...waiting, transcriptionStatus: 'completed' }, { ...waiting, transcriptionStatus: 'failed', transcriptionError: 'boom' }]);
   view.set({ parakeetEngineStatus: { status: 'ready' } });
-  for (const [id, said] of [['m1', /^Waiting to transcribe\.$/], ['m2', /^This recording has no transcript\.$/], ['m3', /^Transcription failed/]]) {
+  for (const [id, said] of [['m1', /^Waiting to transcribe\.$/], ['m2', /^This recording has no transcript\.$/], ['m3', /^Couldn’t transcribe/]]) {
     await view.select(id);
     const text = view.byId('meeting-transcript').textContent;
     assert.ok(text.startsWith(`${reason} `), text);

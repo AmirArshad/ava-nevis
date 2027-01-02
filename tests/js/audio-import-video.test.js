@@ -577,7 +577,7 @@ describe('importing a video', { concurrency: 4 }, () => {
         success: false, code: 'IMPORT_NO_SPACE', error: 'This import needs about 2 MB free. Free up disk space, then try again.', audioTracks: 1,
       }, ending);
       assert.deepEqual((await start(`long.${ending}`, { limits: { maxOutputBytes: 20000 } })).reply, {
-        success: false, code: 'IMPORT_TOO_LARGE', error: 'Can’t import this file. It would take more than 50 GB when converted. Choose another file.', audioTracks: 1,
+        success: false, code: 'IMPORT_TOO_LARGE', error: 'This file is too large to import (over 50 GB when converted). Choose a smaller file.', audioTracks: 1,
       }, ending);
     });
     // Without a length in its header the limit shows only while the file is converted.

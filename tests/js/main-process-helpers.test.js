@@ -1816,7 +1816,7 @@ test('buildMacOSPermissionCheckFailureStatus fails closed for recording prefligh
   assert.equal(result.screen_recording.skipped, true);
   assert.equal(result.system_audio_recording.probed, false);
   assert.equal(result.desktop_audio.available, false);
-  assert.match(result.desktop_audio.error, /preflight could not be verified/);
+  assert.match(result.desktop_audio.error, /check the macOS audio permissions/);
 });
 
 
@@ -1982,7 +1982,7 @@ test('buildRecordingPreflightReport keeps the default mode blocked by both macOS
     assert.equal(result.permissionStatus.missingDesktopAudio, true);
     // Unchanged default guidance.
     assert.match(result.errorMessage, /Privacy & Security > Microphone/);
-    assert.match(result.errorMessage, /keep System Audio \(ScreenCaptureKit\) selected/);
+    assert.match(result.errorMessage, /keep System Audio selected/);
   }
 });
 
@@ -2037,10 +2037,10 @@ test('buildRecordingPreflightReport guidance omits the unrequested source', () =
 
   const micOnly = buildRecordingPreflightReport({ ...base, captureMode: 'mic-only' });
   assert.match(micOnly.errorMessage, /Privacy & Security > Microphone/);
-  assert.doesNotMatch(micOnly.errorMessage, /ScreenCaptureKit/);
+  assert.doesNotMatch(micOnly.errorMessage, /keep System Audio selected/);
 
   const desktopOnly = buildRecordingPreflightReport({ ...base, captureMode: 'desktop-only' });
-  assert.match(desktopOnly.errorMessage, /ScreenCaptureKit/);
+  assert.match(desktopOnly.errorMessage, /keep System Audio selected/);
   assert.doesNotMatch(desktopOnly.errorMessage, /Privacy & Security > Microphone/);
 
   const linuxDesktopOnly = buildRecordingPreflightReport({

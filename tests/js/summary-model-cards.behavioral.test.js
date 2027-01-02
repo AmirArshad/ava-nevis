@@ -313,7 +313,7 @@ test('a download asks first, unloads another model when that is needed, and repo
     ['main finds a loaded model, unloaded', { ipc: [loadedError()], unload: [true] }, [ASK, ...setup(), ...FREE, ['unload', 'A local model', 'Beta'], ...setup(UNLOAD), done, ...FINISH, ...REFRESH]],
     ['main names the loaded model', { ipc: [Object.assign(loadedError('a'), { loadedModelName: 'Named' })], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Named', 'Beta']]],
     ['the chat state names the loaded model', { chat: { modelName: 'Chat model' }, ipc: [loadedError()], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Chat model', 'Beta']]],
-    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError('a')] }, [ASK, ['unload', 'Other', 'Beta'], ...setup(UNLOAD), ['indicator error', 'summary', 'Loaded.', 'b'], ...setupEnded(100, 'Beta was not set up. Another model is still in memory. Select Free memory on its card, then try again.', 'Loaded.'), ...REFRESH]],
+    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError('a')] }, [ASK, ['unload', 'Other', 'Beta'], ...setup(UNLOAD), ['indicator error', 'summary', 'Loaded.', 'b'], ...setupEnded(100, 'Beta was not set up. Another model is still loaded. Select Free memory on its card, then try again.', 'Loaded.'), ...REFRESH]],
     ['cancelled', { ipc: [cancelled()] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Stop.'), ...REFRESH]],
     ['cancelled without a text', { ipc: [Object.assign(cancelled(), { message: '' })] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Summaries & Chat setup was cancelled.'), ...REFRESH]],
     ['failed', { ipc: [new Error('')] }, [ASK, ...setup(), ['indicator error', 'summary', 'Setup failed.', 'b'], ...setupEnded(100, 'Beta was not set up. Try again. If it still fails, restart AvaNevis.', ''), ...REFRESH]],
@@ -346,7 +346,7 @@ test('a new default model is offered only when it can be used, and may need an u
     ['main finds a loaded model', { ipc: [loadedError('q')], unload: [true] }, [send(), ['unload', 'q', 'Zeta'], send(UNLOAD), ...REFRESH]],
     ['main names the loaded model, kept', { ipc: [Object.assign(loadedError('q'), { loadedModelName: 'Named' })], unload: [false] }, [send(), ['unload', 'Named', 'Zeta']]],
     ['main gives no name', { ipc: [loadedError()], unload: [false] }, [send(), ['unload', 'A local model', 'Zeta']]],
-    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError()] }, [['unload', 'Other', 'Zeta'], send(UNLOAD), 'toast error: Zeta could not be changed. Another model is still in memory. Select Free memory on its card, then try again.', REFRESH[0]]],
+    ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError()] }, [['unload', 'Other', 'Zeta'], send(UNLOAD), 'toast error: Zeta could not be changed. Another model is still loaded. Select Free memory on its card, then try again.', REFRESH[0]]],
     ['failed', { ipc: [new Error('')] }, [send(), 'toast error: Zeta could not be changed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
   ]) {
     assert.deepEqual((await click('Use as main model', { model, ...options })).calls, expected, name);

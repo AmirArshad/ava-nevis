@@ -64,9 +64,9 @@
 
   /** What else can hold a microphone back, by system. */
   const MICROPHONE_CHECKS = {
-    win32: 'that no other app is using it and that Windows lets desktop apps use the microphone',
-    darwin: 'that no other app is using it and that AvaNevis may use it in System Settings > Privacy & Security > Microphone',
-    linux: 'that no other app is using it and that PipeWire or PulseAudio is running',
+    win32: 'connected, free and allowed for desktop apps in Windows',
+    darwin: 'connected, free and allowed in System Settings > Privacy & Security > Microphone',
+    linux: 'connected and free, and that PipeWire or PulseAudio is running',
   };
 
   /** Why a start failed and what to do, by the code of the recorder or of main. */
@@ -76,7 +76,7 @@
     DESKTOP_START_FAILED: 'Desktop audio could not be opened. Choose another desktop audio source, or record the microphone only.',
     DESKTOP_START_TIMEOUT: 'Desktop audio did not start in time. Try again, or record the microphone only.',
     DESKTOP_NOT_FOUND: 'The selected desktop audio source was not found. Refresh devices and choose it again.',
-    PERMISSION_DENIED: 'macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.',
+    PERMISSION_DENIED: 'macOS blocked desktop audio. Allow AvaNevis in System Settings > Privacy & Security, then try again.',
     NO_DESKTOP_AUDIO_BACKEND: `A part of AvaNevis that records desktop audio is missing. ${getAppRepairAdvice()} You can also record the microphone only.`,
     DEVICE_QUERY_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
     DEVICE_ENUMERATION_FAILED: 'The audio devices could not be read. Refresh the audio devices or restart AvaNevis, then try again.',
@@ -169,7 +169,7 @@
 
   function getStartSentence(cause, hostFamily) {
     if (cause === 'MIC_START_FAILED') {
-      return `The microphone could not be opened. Check that it is connected, ${MICROPHONE_CHECKS[hostFamily] || MICROPHONE_CHECKS.linux}, then try again.`;
+      return `Can’t open the microphone. Check that it is ${MICROPHONE_CHECKS[hostFamily] || MICROPHONE_CHECKS.linux}, then try again.`;
     }
     const sentences = getStartSentences();
     return Object.hasOwn(sentences, cause) ? sentences[cause] : '';

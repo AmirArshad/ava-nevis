@@ -365,8 +365,8 @@ test('after two failed attempts the code of the cause decides what the user is t
   const before = (text) => [...FIRST, ...FAILED_ONCE, ...attempt({ isLastAttempt: true }), 'countdown cancelled', 'cancel active countdown', `error: Recording failed after 2 attempts: ${text}`];
   const not = 'Recording did not start. ';
   const unknown = 'alert Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';
-  const denied = `confirm ${not}macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.`;
-  const mic = `alert ${not}The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.`;
+  const denied = `confirm ${not}macOS blocked desktop audio. Allow AvaNevis in System Settings > Privacy & Security, then try again.`;
+  const mic = `alert ${not}Can’t open the microphone. Check that it is connected, free and allowed for desktop apps in Windows, then try again.`;
   for (const [answer, options, after] of [
     [failed('PERMISSION_DENIED', 'Screen capture was denied'), { platform: 'MacIntel' }, [denied, 'open settings screen']],
     [failed('PERMISSION_DENIED', 'Screen capture was denied'), { platform: 'MacIntel', confirm: false }, [denied]],

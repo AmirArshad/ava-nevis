@@ -17,7 +17,7 @@ test('a failed set-up says what happened and the next step, in the words of the 
     ['Download failed: could not connect to the download server. Check your connection and try again.', 'The download server could not be reached. Check your internet connection, then try again.'],
     ['Download failed: could not verify the file. Try again.', 'The downloaded files did not pass a check, so they were not used. Try again.'],
     ['Not enough free disk space for the summary model download and setup.', 'There is not enough free space on this computer. Free some space, then try again.'],
-    ['Failed to inspect llama.cpp runtime archive: tar exited with code 2.', 'The downloaded files could not be unpacked. Check the free space on this computer, then try again.'],
+    ['Failed to inspect llama.cpp runtime archive: tar exited with code 2.', 'Couldn’t unpack the downloaded files. Check free space, then try again.'],
     ['Summary runtime file hash mismatch: bin/llama-cli', 'Its files are missing or damaged. Try again.'],
     ['llama.cpp runtime validation failed.', 'It did not pass the test of its files. Restart AvaNevis, then try again.'],
     ['Setup is already running.', 'Other work with a local model is still running. Wait until it has finished, then try again.'],
@@ -109,11 +109,11 @@ test('a GPU check that failed says what to do about the driver', () => {
 
 test('the Store version says what Speaker Identification and Summaries & Chat need on a computer whose GPU cannot run them', () => {
   const distributionMode = { distributionMode: 'store', isStoreBuild: true, allowsRuntimeCodeDownload: false };
-  const tooOld = (name) => `This NVIDIA GPU is too old. ${name} needs a GTX 16 or RTX 20 series GPU, or a newer one.`;
-  const noToolkit = 'Summaries & Chat needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.';
-  const oldDriver = 'The NVIDIA driver is too old. Update it, restart the computer, then select Re-check in Settings > GPU Acceleration.';
+  const tooOld = (name) => `${name} needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).`;
+  const noToolkit = 'Summaries & Chat needs an NVIDIA card and CUDA 13 Toolkit. Check Settings > GPU Acceleration.';
+  const oldDriver = 'The NVIDIA driver is too old. Update it, restart, then select Re-check in Settings > GPU Acceleration.';
   for (const [driver, speakers, summaries] of [
-    [{ available: false }, 'No NVIDIA GPU was found. Speaker Identification needs an NVIDIA GPU and its driver.', noToolkit],
+    [{ available: false }, 'No NVIDIA graphics card was found. Speaker Identification needs one and its driver.', noToolkit],
     [{ available: true, gpuName: 'NVIDIA GeForce GTX 1080', driverVersion: '580.10', maxCudaVersion: '13.0', maxCudaMajor: 13, computeCapability: 6.1 },
       tooOld('Speaker Identification'), tooOld('Summaries & Chat')],
     [{ available: true, gpuName: 'NVIDIA GeForce RTX 3060', driverVersion: '472.12', maxCudaVersion: '11.4', maxCudaMajor: 11, computeCapability: 8.6 }, oldDriver, oldDriver],

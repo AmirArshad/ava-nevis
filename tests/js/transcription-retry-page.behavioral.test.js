@@ -384,8 +384,8 @@ test('Parakeet is named when it runs although Qwen3-ASR is chosen and nothing us
     assert.equal(expected.button.textContent, 'Retry transcription');
   }
   for (const [options, engine] of [
-    [{ parakeet: { status: 'ready' }, qwen: broken }, /with Parakeet v3 instead\./],
-    [{}, /with Qwen3-ASR 0\.6B in English instead\./],
+    [{ parakeet: { status: 'ready' }, qwen: broken }, /Retry to transcribe with Parakeet v3\./],
+    [{}, /Retry to transcribe with Qwen3-ASR 0\.6B in English\./],
   ]) {
     const view = open({ meeting: failed(whisper), ...options });
     await view.page.selectMeeting('7');
@@ -925,7 +925,7 @@ test('the export window gives the reason that main saved with the recording, bec
   view.retries[0].reject(new Error("Error invoking remote method 'retry-transcription': Error: std::bad_alloc"));
   await settle();
   await settle();
-  assert.match(view.byId('transcript-export-error').textContent, /^Transcription failed\. Parakeet v3 ran out of memory\. /);
+  assert.match(view.byId('transcript-export-error').textContent, /^Couldn’t transcribe this recording\. Ran out of memory\. /);
 });
 
 test('a Retry transcription that main refuses from Home, or after the export window was closed, says so in an error that stays', async () => {
@@ -941,9 +941,9 @@ test('a Retry transcription that main refuses from Home, or after the export win
   };
   for (const { meeting, press } of [fromHome, fromExport]) {
     for (const [text, expected] of [
-      ['Audio file was not found.', /^Transcription of "Standup" failed\. The audio file for this recording could not be found\. It may have been moved or deleted\. If it was moved, put it back /],
-      ['Set up Parakeet v3 in Settings > Transcription first.', /^Transcription of "Standup" failed\. Set up Parakeet v3 in Settings > Transcription first\.$/],
-      ['Transcription request was not saved.', /^Transcription of "Standup" failed\. The request to transcribe was not saved\. /],
+      ['Audio file was not found.', /^Couldn’t transcribe "Standup"\. Audio file not found\. It may have been moved or deleted\. If you moved it, put it back /],
+      ['Set up Parakeet v3 in Settings > Transcription first.', /^Couldn’t transcribe "Standup"\. Set up Parakeet v3 in Settings > Transcription first\.$/],
+      ['Transcription request was not saved.', /^Couldn’t transcribe "Standup"\. The request to transcribe was not saved\. /],
       ['Cancelled by user', null],
       ['Meeting was deleted before transcription finished.', null],
     ]) {
@@ -1006,9 +1006,9 @@ test('a transcription that failed because its TinyASR model is not there says wh
   const meeting = failed({ language: 'fa', transcriptionError: 'TinyASR model files are missing or damaged.', transcriptionRequest: request });
   const missing = open({ meeting, activeEngine: 'parakeet' });
   await missing.page.selectMeeting('7');
-  assert.match(missing.pane(), /^Transcription failed\. Download speech files to transcribe this recording\./);
+  assert.match(missing.pane(), /^Couldn’t transcribe\. Download speech files to transcribe this recording\./);
   // The model is there, so its files are what was wrong.
   const damaged = open({ meeting, activeEngine: 'parakeet', tiny: TINY_READY });
   await damaged.page.selectMeeting('7');
-  assert.match(damaged.pane(), /TinyASR files are missing or damaged/);
+  assert.match(damaged.pane(), /Speech files are missing or damaged/);
 });

@@ -378,7 +378,7 @@ async function retranscribeMeetingForCaptions(meetingId) {
     const refreshed = isShown() ? await fetchMeetingDetailsCoalesced(id).catch(() => null) : null;
     if (isShown()) refreshTranscriptExportContext(refreshed);
     if (isShown()) {
-      const { message, details } = window.transcriptionErrorHelpers.describeTranscriptionError(error, { runLabel: retry?.runLabel });
+      const { message, details } = window.transcriptionErrorHelpers.describeTranscriptionError(error, { lead: 'Couldn’t transcribe this recording.', runLabel: retry?.runLabel });
       showTranscriptExportError(message, details);
       logFailedTranscription(error);
     } else {

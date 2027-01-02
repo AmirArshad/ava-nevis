@@ -147,9 +147,9 @@
       const stored = String(meeting.transcriptionError || '').trim();
       // Python stores this text when it was told nothing.
       if (!stored || stored === 'Transcription failed.') {
-        return say('Transcription failed for this recording.');
+        return say('This recording couldn’t be transcribed.');
       }
-      const { message, details, endedByPerson } = getTranscriptionErrorHelpers().describeTranscriptionError(stored, { runLabel, missingModel });
+      const { message, details, endedByPerson } = getTranscriptionErrorHelpers().describeTranscriptionError(stored, { lead: 'Couldn’t transcribe.', runLabel, missingModel });
       return { message, details, endedByPerson };
     }
     if (meeting.transcriptionStatus === 'pending') {
@@ -192,7 +192,7 @@
 
   /** What stands under the heading over a kept transcript: the reason without what the heading says, and what is below. */
   function getKeptTranscriptLine(message) {
-    const reason = message.replace(/^(?:Transcription failed(?: for this recording)?\.|The new transcription didn’t finish, .*)\s*/, '');
+    const reason = message.replace(/^(?:Couldn’t transcribe\.|This recording couldn’t be transcribed\.|The new transcription didn’t finish, .*)\s*/, '');
     if (reason === getTranscriptionErrorHelpers().TRANSCRIPTION_ERROR_SENTENCES.RECORDING_PARTLY_READABLE) {
       return 'The transcript below is unchanged. A retry would miss words in the damaged audio.';
     }
@@ -265,11 +265,11 @@
   ]);
   const SUMMARY_FAILURE_COPY = Object.freeze({
     SUMMARY_CONTEXT_OVERFLOW: Object.freeze({
-      message: 'This recording is too long for this model. Choose a model that can take more text, or summarize a shorter recording.',
+      message: 'This recording is too long for this model. Choose a model that takes more text, or a shorter recording.',
       showRepairButton: false,
     }),
     SUMMARY_REQUEST_REJECTED: Object.freeze({
-      message: 'The summary software couldn’t run this request. Repair this model in Settings > AI Add-ons.',
+      message: 'Couldn’t run the summary. Repair this model in Settings > AI Add-ons.',
       showRepairButton: true,
     }),
     SUMMARY_SERVER_ERROR: Object.freeze({

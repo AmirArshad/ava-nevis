@@ -416,7 +416,7 @@ test('one track says nothing, and a recording that was saved without a transcrip
 test('a video that fails says video, and the line under its name is the usual one again', async () => {
   for (const [code, audioTracks, sentence] of [
     ['IMPORT_NO_AUDIO_TRACK', undefined, 'This video has no audio track. Choose a video with audio.'],
-    ['IMPORT_INVALID_AUDIO', 3, 'AvaNevis couldn’t read the audio in this video. Only the first of 3 audio tracks was tried. Choose another file, or export a new copy of the video.'],
+    ['IMPORT_INVALID_AUDIO', 3, 'Couldn’t read the audio in this video. Only the first of 3 audio tracks was tried. Export a new copy or choose another file.'],
   ]) {
     const reply = later();
     const loaded = await open({ files: [VIDEO], start: [reply.promise] });

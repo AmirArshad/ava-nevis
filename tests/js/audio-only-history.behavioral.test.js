@@ -373,7 +373,7 @@ test('a running audio-only transcription keeps its busy state on its own recordi
   assert.equal(h.button.textContent, 'Retry transcription');
   assert.equal(h.button.disabled, false);
   assert.equal(h.button.getAttribute('aria-busy'), null);
-  assert.match(h.notice(), /^Transcription failed\. Parakeet v3 is damaged or could not start\./);
+  assert.match(h.notice(), /^Couldn’t transcribe\. Transcription couldn’t start\./);
 });
 
 test('a rejected audio-only transcription returns to Transcribe', async () => {

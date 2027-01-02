@@ -284,7 +284,7 @@ test('where no transcript stands there is one sentence, at most one line under i
   const view = journey('noTranscriptYet');
   assert.deepEqual(view.r3, ['Not transcribed yet.', 'Transcribes on this computer.', '[Transcribe]']);
   assert.deepEqual(view.r5, ['This recording has no transcript.']);
-  assert.match(view.r6[0], /^Transcription failed/);
+  assert.match(view.r6[0], /^Couldn’t transcribe/);
   assert.deepEqual(view.r6.slice(1), ['Uses Parakeet v3.', '[Retry transcription]', '[Choose another model]']);
   assert.deepEqual(view.onHome, view.r6);
   assert.deepEqual(view.summary, ['To make a summary, transcribe this recording first.']);

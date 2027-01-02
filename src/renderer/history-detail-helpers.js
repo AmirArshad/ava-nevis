@@ -1069,7 +1069,7 @@
     if (meetingDiarization && meetingDiarization.status === 'error') {
       const rawError = String(meetingDiarization.error || '').trim();
       const recoveryHint = diarization && diarization.status === 'ready'
-        ? 'It is set up on this device now. To get speaker labels for this recording, import its audio as a new recording. Close other programs that use the GPU first.'
+        ? 'Speaker Identification is ready now. Close apps that use the graphics card, then import this audio as a new recording to get speaker labels.'
         : (diarization
           ? getDiarizationSetupMessage(diarization, { platform, isStoreBuild })
           : 'Open Settings to review Speaker Identification setup.');

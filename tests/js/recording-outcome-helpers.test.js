@@ -135,9 +135,9 @@ test('a start that failed says what to do, by the cause that the recorder or mai
   const failed = (reason, message = 'Failed to open microphone stream (device 3): [Errno -9996] Invalid input device') => ({ code: 'STARTUP_FAILED', reason, message });
   const UNKNOWN = 'Recording did not start, for an unknown reason. Refresh the audio devices or restart AvaNevis, then try again.';
   for (const [failure, hostFamily, message] of [
-    [failed('MIC_START_FAILED'), 'win32', 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.'],
-    [failed('MIC_START_FAILED'), 'darwin', 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that AvaNevis may use it in System Settings > Privacy & Security > Microphone, then try again.'],
-    [failed('MIC_START_FAILED'), 'linux', 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that PipeWire or PulseAudio is running, then try again.'],
+    [failed('MIC_START_FAILED'), 'win32', 'Recording did not start. Can’t open the microphone. Check that it is connected, free and allowed for desktop apps in Windows, then try again.'],
+    [failed('MIC_START_FAILED'), 'darwin', 'Recording did not start. Can’t open the microphone. Check that it is connected, free and allowed in System Settings > Privacy & Security > Microphone, then try again.'],
+    [failed('MIC_START_FAILED'), 'linux', 'Recording did not start. Can’t open the microphone. Check that it is connected and free, and that PipeWire or PulseAudio is running, then try again.'],
     [failed('DESKTOP_START_FAILED', 'Failed to open desktop audio stream (device 9): x'), 'win32', 'Recording did not start. Desktop audio could not be opened. Choose another desktop audio source, or record the microphone only.'],
     [failed('CAPTURE_SPOOL_OPEN_FAILED', 'Failed to open capture spools: [Errno 28] No space left on device'), 'win32', 'Recording did not start. Storage is full. Free some space, then try again.'],
     [failed('START_TIMEOUT', 'Recording failed to start within 10 seconds.'), 'linux', 'Recording did not start. The recorder did not start in time. Check that your audio devices are connected, then try again.'],
@@ -155,7 +155,7 @@ test('a start that failed says what to do, by the cause that the recorder or mai
   }
   // Only a denied permission offers System Settings.
   assert.deepEqual(describeStartFailure(failed('PERMISSION_DENIED', 'Screen capture was denied'), 'darwin'), {
-    message: 'Recording did not start. macOS has not allowed AvaNevis to record desktop audio. Allow it in System Settings > Privacy & Security, then try again.',
+    message: 'Recording did not start. macOS blocked desktop audio. Allow AvaNevis in System Settings > Privacy & Security, then try again.',
     details: 'Screen capture was denied',
     needsPermission: true,
   });

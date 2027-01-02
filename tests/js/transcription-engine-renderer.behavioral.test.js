@@ -235,7 +235,7 @@ test('getCachedDistributionMode does not cache direct fallback on IPC rejection 
 
 test('Decision T2 UI copy makes clear Parakeet v3 auto-detects spoken language and choosing a language only labels the recording', () => {
   const html = readUtf8(path.join(ROOT, 'src/renderer/index.html'));
-  assert.match(html, /title="Parakeet v3 detects the language automatically\."/);
+  assert.match(html, /title="Detects the spoken language automatically\."/);
   assert.match(html, /New recordings start with this choice\. Parakeet v3 detects the language automatically\./);
 });
 

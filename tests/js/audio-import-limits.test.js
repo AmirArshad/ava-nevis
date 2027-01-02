@@ -226,7 +226,7 @@ test('a conversion stops at the size limit', async (t) => {
   const { write, start } = await setUp(t, { limits: { maxOutputBytes: 100000 } });
   await write('large.wav', noiseWav(60));
   assert.deepEqual(await start('large.wav'),
-    refused('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted. Choose another file.', 1));
+    refused('IMPORT_TOO_LARGE', 'This file is too large to import (over 50 GB when converted). Choose a smaller file.', 1));
 });
 
 // --- a conversion that does not move --------------------------------------------------------------

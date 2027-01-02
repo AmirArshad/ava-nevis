@@ -1166,7 +1166,7 @@ async function runMeetingTranscription(meeting, retry, {
 function reportFailedTranscription(error, { meetingId, title, runLabel, named = false }) {
   logFailedTranscription(error);
   const { message, details, endedByPerson } = window.transcriptionErrorHelpers.describeTranscriptionError(error, {
-    lead: title && (named || String(currentMeetingId) !== meetingId) ? `Transcription of "${title}" failed.` : undefined, runLabel,
+    lead: title && (named || String(currentMeetingId) !== meetingId) ? `Couldn’t transcribe "${title}".` : 'Couldn’t transcribe this recording.', runLabel,
   });
   if (!endedByPerson) showAppToast(message, 'error', undefined, { details });
 }

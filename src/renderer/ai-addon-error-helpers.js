@@ -16,13 +16,13 @@
   const FALLBACK = 'Try again. If it still fails, restart AvaNevis.';
   const OFFLINE = 'The internet connection did not work. Check it, then try again.';
   const REPAIR = 'Its files are missing or damaged. {repair}';
-  const NO_GPU = 'No NVIDIA GPU was found. {name} needs an NVIDIA GPU and its driver.';
-  const NEEDS_GPU = '{name} needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.';
-  const OLD_GPU = 'This NVIDIA GPU is too old. {name} needs a GTX 16 or RTX 20 series GPU, or a newer one.';
-  const OLD_DRIVER = 'The NVIDIA driver is too old. Update it, restart the computer, then select Re-check in Settings > GPU Acceleration.';
-  const GPU_NOT_READ = 'The NVIDIA GPU could not be checked. Select Re-check in Settings > GPU Acceleration.';
+  const NO_GPU = 'No NVIDIA graphics card was found. {name} needs one and its driver.';
+  const NEEDS_GPU = '{name} needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and a current driver.';
+  const OLD_GPU = '{name} needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).';
+  const OLD_DRIVER = 'The NVIDIA driver is too old. Update it, restart, then select Re-check in Settings > GPU Acceleration.';
+  const GPU_NOT_READ = 'Couldn’t check the NVIDIA card. Select Re-check in Settings > GPU Acceleration.';
   const TEST_FAILED = 'It did not pass the test of its files. Restart AvaNevis, then {checkAgain}.';
-  const MODEL_IN_MEMORY = 'Another model is still in memory. Select Free memory on its card, then try again.';
+  const MODEL_IN_MEMORY = 'Another model is still loaded. Select Free memory on its card, then try again.';
   const BUSY = 'Other work with a local model is still running. Wait until it has finished, then try again.';
 
   /** `[pattern, sentence]` for the texts of main; the first that fits counts. Without a sentence a text is already plain. */
@@ -53,15 +53,15 @@
     [/^(?:The previous speaker engine could not be removed|Speakrs is ready\. Retry setup to finish removing)/, 'Some files of an earlier version could not be deleted. Close other programs that may use them, then set it up again.'],
 
     [/^Needs more (?:unified|graphics) memory /],
-    [/^This device cannot safely run the selected summary model\.$/, 'This device does not have enough memory for this model. Choose a smaller model.'],
-    [/out of (?:GPU )?memory|could not allocate memory|not enough (?:GPU |graphics )?memory/i, 'This device ran out of memory. Close other programs or choose a smaller model, then try again.'],
+    [/^This device cannot safely run the selected summary model\.$/, 'This computer does not have enough memory for this model. Choose a smaller model.'],
+    [/out of (?:GPU )?memory|could not allocate memory|not enough (?:GPU |graphics )?memory/i, 'Ran out of memory. Close other apps or pick a smaller model, then try again.'],
     [/^Not enough free disk space for the summary model/, 'There is not enough free space on this computer. Free some space, then try again.'],
 
-    [/Store builds? (?:cannot download|does not)|disabled in Store builds/, '{name} needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.'],
+    [/Store builds? (?:cannot download|does not)|disabled in Store builds/, '{name} needs an NVIDIA card and CUDA 13 Toolkit. Check Settings > GPU Acceleration.'],
     [/Intel Macs are not supported/, '{name} needs a Mac with Apple Silicon. This Mac can still record audio.'],
-    [/Failed to (?:inspect|extract) |extraction worker exited|extraction .*did not produce|did not produce the expected executable/i, 'The downloaded files could not be unpacked. Check the free space on this computer, then try again.'],
+    [/Failed to (?:inspect|extract) |extraction worker exited|extraction .*did not produce|did not produce the expected executable/i, 'Couldn’t unpack the downloaded files. Check free space, then try again.'],
     [/cannot be read|cannot (?:inspect|resolve|validate)|cache validation failed|library path is not a directory|archive format|Unexpected CUDA loader/, REPAIR],
-    [/^(?:The )?NVIDIA GPU has not been checked yet/, 'The NVIDIA GPU has not been checked yet. Select Re-check in Settings > GPU Acceleration.'],
+    [/^(?:The )?NVIDIA GPU has not been checked yet/, 'The NVIDIA card has not been checked yet. Select Re-check in Settings > GPU Acceleration.'],
     [/could not check which CUDA libraries|could not read the model process memory map/, TEST_FAILED],
 
     [/nvidia-smi was not found/, NEEDS_GPU],
@@ -69,7 +69,7 @@
     [/No NVIDIA GPU (?:was found|or driver was detected)|^An NVIDIA GPU is required|requires? (?:a compatible|an) NVIDIA GPU and driver\.$/i, NO_GPU],
     [/older than (?:Turing|.* supports)|not supported by CUDA 13/, OLD_GPU],
     [/NVIDIA driver .*(?:too old|does not support CUDA)|^Update your NVIDIA driver|requires a driver that supports CUDA/, OLD_DRIVER],
-    [/CUDA (?:\d+ )?Toolkit|cuDNN|No system NVIDIA CUDA/, '{name} needs an NVIDIA GPU and the CUDA 13 Toolkit. See Settings > GPU Acceleration for what is missing.'],
+    [/CUDA (?:\d+ )?Toolkit|cuDNN|No system NVIDIA CUDA/, '{name} needs an NVIDIA card and CUDA 13 Toolkit. Check Settings > GPU Acceleration.'],
     [/^Speaker Identification on macOS requires Apple Silicon/, 'Speaker Identification needs a Mac with Apple Silicon. This Mac can still record audio.'],
     [/^(?:Speaker Identification|Summaries & Chat) on Linux (?:requires?|needs?) /, NEEDS_GPU],
     [/not supported on this (?:platform|system)|^No verified local runtime|^Linux local summaries require x86_64|^Not available on this platform/, '{name} does not run on this device.'],

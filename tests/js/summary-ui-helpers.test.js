@@ -39,11 +39,11 @@ function said(meeting, texts) {
 test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed', () => {
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'boom' }),
-    `Transcription failed. ${RETRY_OR_CHANGE}`,
+    `Couldn’t transcribe. ${RETRY_OR_CHANGE}`,
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed' }),
-    'Transcription failed for this recording.',
+    'This recording couldn’t be transcribed.',
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),
@@ -61,15 +61,15 @@ test('stored Parakeet GPU failures give the next step for each platform', (t) =>
   let platform = 'Win32';
   t.mock.getter(globalThis, 'navigator', () => ({ platform }));
   const gpu = getMeetingTranscriptionStatusMessage(failed);
-  assert.match(gpu, /NVIDIA GPU and does not switch to CPU on its own/);
+  assert.match(gpu, /Couldn’t use the NVIDIA card\. .* switch to processor/);
   platform = 'MacIntel';
   assert.equal(getMeetingTranscriptionStatusMessage(failed),
-    'Transcription failed. Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.');
+    'Couldn’t transcribe. Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry.');
 });
 
 test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes into next steps', () => {
   const repair = getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_ARTIFACT_INVALID' });
-  assert.match(repair, /^Transcription failed\. .*select Repair, then retry the transcription\.$/);
+  assert.match(repair, /^Couldn’t transcribe\. Speech files are missing or damaged\. Repair them in Settings > Transcription, then retry\.$/);
   assert.doesNotMatch(repair, /PARAKEET_/);
   for (const code of [
     'PARAKEET_RUNTIME_INVALID', 'PARAKEET_SELECTION_UNAVAILABLE', 'PARAKEET_NOT_INSTALLED',
@@ -82,20 +82,20 @@ test('getMeetingTranscriptionStatusMessage turns stored Parakeet failure codes i
   }
   assert.match(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_UNSUPPORTED_LANGUAGE' }),
-    /25 European languages\. Select Choose another model\.$/,
+    /can’t transcribe the saved language\. Select Choose another model\.$/,
   );
   assert.match(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'WHISPER_RETIRED' }),
-    /Whisper is no longer included, so transcribe this recording with a current transcription model instead\./,
+    /Whisper was retired\. Retry to transcribe with a current transcription model\./,
   );
   // Inherited keys and unknown codes get the general next step.
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'toString' }),
-    `Transcription failed. ${RETRY_OR_CHANGE}`,
+    `Couldn’t transcribe. ${RETRY_OR_CHANGE}`,
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'failed', transcriptionError: 'PARAKEET_OUT_OF_MEMORY' }),
-    'Transcription failed. Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.',
+    'Couldn’t transcribe. Ran out of memory. Close other apps and retry. Your recording is still saved, and any earlier transcript was kept.',
   );
   assert.equal(getMeetingTranscriptionStatusMessage(null), '');
 });
@@ -107,11 +107,11 @@ test('what a recording stores of a failure comes out as a sentence with details,
     transcriptionError: 'Failed to read C:\\Users\\mina\\AppData\\recordings\\a.wav: broken',
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(code), {
-    message: 'Transcription failed. Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, select Choose another model.',
+    message: 'Couldn’t transcribe. Transcription stopped early. Close other apps to free memory, then retry.',
     details: 'QWEN3_ASR_PROCESS_FAILED', endedByPerson: false,
   });
   assert.deepEqual(getMeetingTranscriptionStatusView(raw), {
-    message: `Transcription failed. ${RETRY_OR_CHANGE}`,
+    message: `Couldn’t transcribe. ${RETRY_OR_CHANGE}`,
     details: 'Failed to read ~\\AppData\\recordings\\a.wav: broken', endedByPerson: false,
   });
   assert.equal(raw.transcriptionError.includes('mina'), true, 'the stored text stays');
@@ -129,14 +129,14 @@ test('over a kept transcript the box has a heading, the reason once, and says th
   assert.deepEqual(place(failed('boom')), ['The new transcription failed', `${RETRY_OR_CHANGE} ${kept}`, true]);
   assert.deepEqual(place(failed('')), ['The new transcription failed', kept, true]);
   const outOfMemory = place(failed('PARAKEET_OUT_OF_MEMORY'));
-  assert.match(outOfMemory[1], /ran out of memory\. .* any earlier transcript was kept\.$/, 'not said twice');
+  assert.match(outOfMemory[1], /^Ran out of memory\. .* any earlier transcript was kept\.$/, 'not said twice');
   assert.equal(place(failed('RECORDING_PARTLY_READABLE'))[1], 'The transcript below is unchanged. A retry would miss words in the damaged audio.');
   // Who cancelled it made no error, and a job that did not finish is none either.
   assert.deepEqual(place(failed('Cancelled by user')).filter((_, index) => index !== 1), ['The new transcription didn’t finish', false]);
   const interrupted = { transcriptionStatus: 'pending', transcriptionResult: {}, transcript: 'Text' };
   assert.deepEqual(place(interrupted), ['The new transcription didn’t finish', kept, false]);
   // Without a transcript the sentence stands alone, as it is.
-  assert.deepEqual(place(failed('boom'), false), [undefined, `Transcription failed. ${RETRY_OR_CHANGE}`, true]);
+  assert.deepEqual(place(failed('boom'), false), [undefined, `Couldn’t transcribe. ${RETRY_OR_CHANGE}`, true]);
 });
 
 test('only a failure has details', () => {
@@ -359,7 +359,7 @@ test('formatSummaryFailureView maps each summary error code to a plain sentence 
     fallbackMessage: 'raw server text',
   });
   assert.equal(rejected.coded, true);
-  assert.match(rejected.message, /couldn’t run this request.*Repair/i);
+  assert.match(rejected.message, /Couldn’t run the summary\. Repair this model/);
   assert.doesNotMatch(rejected.message, /raw server text|SUMMARY_/);
   assert.equal(rejected.showRepairButton, true);
   assert.equal(rejected.detailsLine, 'Error type: invalid_request_error · HTTP 400 · Model: gemma-4-e4b · Runtime: b13023');

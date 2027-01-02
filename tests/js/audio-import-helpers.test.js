@@ -38,7 +38,7 @@ test('the result counts the tracks in two sentences, and says nothing about one 
 });
 
 test('a failure becomes the sentence of the window and the button that can help', () => {
-  const invalidVideo = 'AvaNevis couldn’t read the audio in this video. Choose another file, or export a new copy of the video.';
+  const invalidVideo = 'Couldn’t read the audio in this video. Export a new copy or choose another file.';
   const invalidAudio = 'AvaNevis couldn’t read the audio in this file. Choose another file.';
   const disk = 'Not enough free disk space to save this recording. Free up space, then try again.';
   const decoder = 'The audio reader couldn’t start. Get AvaNevis again from where you installed it. Do not uninstall it first, because that can delete your recordings. Then try again.';
@@ -53,7 +53,7 @@ test('a failure becomes the sentence of the window and the button that can help'
     [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'video', invalidVideo, 'choose'],
     [{ code: 'IMPORT_INVALID_AUDIO', error: 'x' }, 'audio', invalidAudio, 'choose'],
     [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 1 }, 'audio', invalidAudio, 'choose'],
-    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 3 }, 'video', 'AvaNevis couldn’t read the audio in this video. Only the first of 3 audio tracks was tried. Choose another file, or export a new copy of the video.', 'choose'],
+    [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 3 }, 'video', 'Couldn’t read the audio in this video. Only the first of 3 audio tracks was tried. Export a new copy or choose another file.', 'choose'],
     [{ code: 'IMPORT_INVALID_AUDIO', audioTracks: 2 }, 'audio', 'AvaNevis couldn’t read the audio in this file. Only the first of 2 audio tracks was tried. Choose another file.', 'choose'],
     [{ code: 'IMPORT_INVALID_TAG', error: 'bad tag' }, 'video', 'That recording tag isn’t valid. Choose another tag, then try again.', 'retry'],
     [{ code: 'IMPORT_FAILED', error: 'Could not import this file.' }, 'video', GENERAL, 'retry'],

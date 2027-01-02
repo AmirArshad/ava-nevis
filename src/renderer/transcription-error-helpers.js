@@ -12,25 +12,33 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ DOWNLOAD_FAULT_TEXTS, describeError, rawErrorText }, { MICROSOFT_STORE_ADVICE, getAppRepairAdvice, isStoreVersion }, getPlatformHelpers) {
   // The open recording and the menu of its row have this button after a failure.
   const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, select Choose another model.';
-  const REPAIR_AND_RETRY = 'Open Settings > Transcription, select Repair, then retry the transcription.';
-  const repairAfterUpdate = (engine) => `AvaNevis was updated, so ${engine} needs a one-time repair. ${REPAIR_AND_RETRY}`;
-  const FILE_IN_USE = 'AvaNevis could not open or save one of the files it needs. Close other programs that may use it, then retry the transcription.';
-  const CATALOG_DAMAGED = 'The list of Qwen3-ASR downloads that comes with AvaNevis is damaged. Update AvaNevis, then try again.';
+  const REPAIR_AND_RETRY = 'Repair them in Settings > Transcription, then retry.';
+  const REPAIR_AFTER_UPDATE = 'Speech files need a one-time repair after updating. Repair them in Settings > Transcription, then retry.';
+  const FILES_DAMAGED = `Speech files are missing or damaged. ${REPAIR_AND_RETRY}`;
+  const NOT_SET_UP = 'Speech files aren’t set up yet. Set them up, then retry.';
+  const DID_NOT_START = 'Transcription couldn’t start. Repair speech files in Settings > Transcription, then retry.';
+  const STOPPED_EARLY = 'Transcription stopped early. Close other apps to free memory, then retry.';
+  const UNUSABLE = 'Transcription gave an unusable result. Retry, or choose another model.';
+  const SELECTION_GONE = 'The saved speech setup is gone. Set it up in Settings > Transcription, then retry.';
+  const OTHER_LANGUAGE = 'This setup can’t transcribe the saved language. Select Choose another model.';
+  const TEMP_UNSAFE = 'The temporary folder failed a safety check. Retry, or choose another model.';
+  const FILE_IN_USE = 'A needed file couldn’t be opened or saved. Close other apps, then retry.';
+  const CATALOG_DAMAGED = 'The app’s download list is damaged. Update AvaNevis and try again.';
 
   /** The sentences of TinyASR: `job` and `setup` by code, `texts` for what main throws without one, `engine` for a set-up. */
   function buildTinyAsrErrorTexts() {
     const job = {
-      TINYASR_NOT_INSTALLED: 'The TinyASR model for this language is not on this device. Download it, then retry the transcription.',
-      TINYASR_ARTIFACT_INVALID: `TinyASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
-      TINYASR_RUNTIME_INVALID: `TinyASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
+      TINYASR_NOT_INSTALLED: NOT_SET_UP,
+      TINYASR_ARTIFACT_INVALID: FILES_DAMAGED,
+      TINYASR_RUNTIME_INVALID: DID_NOT_START,
       TINYASR_PROGRAM_INVALID: 'A part of AvaNevis is missing or damaged. {repairApp} Then retry the transcription.',
-      TINYASR_SELECTION_UNAVAILABLE: 'The TinyASR model chosen for this recording is not in this version of AvaNevis. Retry the transcription to use the current one.',
-      TINYASR_UNSUPPORTED_LANGUAGE: 'TinyASR can’t transcribe the language saved with this recording. Select Choose another model.',
-      TINYASR_LANGUAGE_REQUIRED: 'TinyASR can’t detect the language, and none is saved with this recording. Select Choose another model, then choose the language.',
-      TINYASR_AUDIO_INVALID: 'TinyASR could not read the audio of this recording. Check that the disk has free space and that the recording plays, then retry the transcription.',
-      TINYASR_PATH_UNSAFE: `TinyASR did not start, because its folder for temporary files did not pass a safety check. ${RETRY_OR_CHANGE}`,
-      TINYASR_PROCESS_FAILED: 'TinyASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, select Choose another model.',
-      TINYASR_INVALID_OUTPUT: `TinyASR did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
+      TINYASR_SELECTION_UNAVAILABLE: 'The model chosen for this recording isn’t in this version of AvaNevis. Retry to use the current one.',
+      TINYASR_UNSUPPORTED_LANGUAGE: OTHER_LANGUAGE,
+      TINYASR_LANGUAGE_REQUIRED: 'No language is saved for this recording. Select Choose another model, then choose the language.',
+      TINYASR_AUDIO_INVALID: 'Couldn’t read this recording’s audio. Check that it plays and the disk has space, then retry.',
+      TINYASR_PATH_UNSAFE: TEMP_UNSAFE,
+      TINYASR_PROCESS_FAILED: STOPPED_EARLY,
+      TINYASR_INVALID_OUTPUT: UNUSABLE,
     };
     return {
       job,
@@ -40,7 +48,7 @@
         TINYASR_SETUP_INVALID: 'TinyASR could not be set up, because its files or its folder did not pass a check. Run Repair in Settings > Transcription.',
       },
       engine: {
-        TINYASR_NOT_INSTALLED: 'Its files are not on this device. Select Download.',
+        TINYASR_NOT_INSTALLED: 'Its files are not on this computer. Select Download.',
         TINYASR_AUDIO_INVALID: 'Its test did not give a result that can be used. Try again.',
         TINYASR_INVALID_OUTPUT: 'Its test did not give a result that can be used. Try again.',
         TINYASR_PATH_UNSAFE: 'Its folder for temporary files did not pass a safety check. Restart the computer, then try again.',
@@ -66,66 +74,66 @@
 
   const TINYASR = buildTinyAsrErrorTexts();
 
-  /** Codes that a job can leave on a recording. Each sentence follows "Transcription failed." */
+  /** Codes that a job can leave on a recording. Which model it was stands in Details. */
   const JOB_SENTENCES = {
-    PARAKEET_ARTIFACT_INVALID: `Parakeet v3 files are missing or damaged. ${REPAIR_AND_RETRY}`,
-    PARAKEET_REPAIR_NEEDED: repairAfterUpdate('Parakeet v3'),
-    PARAKEET_RUNTIME_INVALID: `Parakeet v3 is damaged or could not start. ${REPAIR_AND_RETRY}`,
-    PARAKEET_CPU_UNAVAILABLE: `Parakeet v3 could not start on the CPU. ${REPAIR_AND_RETRY}`,
-    PARAKEET_GPU_UNAVAILABLE: 'Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose the CPU option in Settings > Transcription. Then retry the transcription.',
-    PARAKEET_SELECTION_UNAVAILABLE: 'The Parakeet v3 setup used for this recording is no longer installed. Set up Parakeet v3 in Settings > Transcription, then retry the transcription.',
-    PARAKEET_NOT_INSTALLED: 'Parakeet v3 is not set up on this device. Set it up in Settings > Transcription, then retry the transcription.',
-    PARAKEET_UNSUPPORTED_LANGUAGE: 'Parakeet v3 can’t transcribe the language saved with this recording. It transcribes 25 European languages. Select Choose another model.',
-    PARAKEET_UNSUPPORTED_TARGET: 'Parakeet v3 does not run on this device. It needs 64-bit Windows or Linux.',
-    PARAKEET_OUT_OF_MEMORY: 'Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.',
-    PARAKEET_INVALID_OUTPUT: `Parakeet v3 did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
-    PARAKEET_GUIDED_NO_WINDOWS: 'Speaker Identification found no speech that Parakeet v3 could use. Retry the transcription.',
-    PARAKEET_GUIDED_TEMP_FAILED: 'Parakeet v3 could not save its temporary files. Check that the disk has free space, then retry the transcription.',
+    PARAKEET_ARTIFACT_INVALID: FILES_DAMAGED,
+    PARAKEET_REPAIR_NEEDED: REPAIR_AFTER_UPDATE,
+    PARAKEET_RUNTIME_INVALID: DID_NOT_START,
+    PARAKEET_CPU_UNAVAILABLE: 'Transcription couldn’t start on the processor. Repair speech files in Settings > Transcription, then retry.',
+    PARAKEET_GPU_UNAVAILABLE: 'Couldn’t use the NVIDIA card. Update the driver and restart, or switch to processor in Settings, then retry.',
+    PARAKEET_SELECTION_UNAVAILABLE: SELECTION_GONE,
+    PARAKEET_NOT_INSTALLED: NOT_SET_UP,
+    PARAKEET_UNSUPPORTED_LANGUAGE: OTHER_LANGUAGE,
+    PARAKEET_UNSUPPORTED_TARGET: 'Transcription needs 64-bit Windows or Linux.',
+    PARAKEET_OUT_OF_MEMORY: 'Ran out of memory. Close other apps and retry. Your recording is still saved, and any earlier transcript was kept.',
+    PARAKEET_INVALID_OUTPUT: UNUSABLE,
+    PARAKEET_GUIDED_NO_WINDOWS: 'Speaker Identification found no usable speech. Retry the transcription.',
+    PARAKEET_GUIDED_TEMP_FAILED: 'Couldn’t save temporary files. Check free disk space, then retry.',
 
-    QWEN3_ASR_ARTIFACT_INVALID: `Qwen3-ASR files are missing or damaged. ${REPAIR_AND_RETRY}`,
-    QWEN3_ASR_REPAIR_NEEDED: repairAfterUpdate('Qwen3-ASR'),
-    QWEN3_ASR_RUNTIME_INVALID: `Qwen3-ASR is damaged or could not start. ${REPAIR_AND_RETRY}`,
-    QWEN3_ASR_GPU_UNAVAILABLE: 'Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, then retry the transcription. Or select Choose another model.',
-    QWEN3_ASR_SELECTION_UNAVAILABLE: 'The Qwen3-ASR setup used for this recording is no longer available. Set up Qwen3-ASR in Settings > Transcription, then retry the transcription.',
-    QWEN3_ASR_UNSUPPORTED_LANGUAGE: 'Qwen3-ASR can’t transcribe the language saved with this recording. Select Choose another model.',
-    QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this device. Select Choose another model.',
-    QWEN3_ASR_PATH_UNSAFE: `Qwen3-ASR did not start, because its folder for temporary files did not pass a safety check. ${RETRY_OR_CHANGE}`,
-    QWEN3_ASR_PROCESS_FAILED: 'Qwen3-ASR stopped before it finished. Close other programs to free memory, then retry the transcription. If it still fails, select Choose another model.',
-    QWEN3_ASR_INVALID_OUTPUT: `Qwen3-ASR did not return a transcript that can be used. ${RETRY_OR_CHANGE}`,
+    QWEN3_ASR_ARTIFACT_INVALID: FILES_DAMAGED,
+    QWEN3_ASR_REPAIR_NEEDED: REPAIR_AFTER_UPDATE,
+    QWEN3_ASR_RUNTIME_INVALID: DID_NOT_START,
+    QWEN3_ASR_GPU_UNAVAILABLE: 'Couldn’t use the NVIDIA card. Update the driver and restart, then retry. Or select Choose another model.',
+    QWEN3_ASR_SELECTION_UNAVAILABLE: SELECTION_GONE,
+    QWEN3_ASR_UNSUPPORTED_LANGUAGE: OTHER_LANGUAGE,
+    QWEN3_ASR_UNSUPPORTED_TARGET: 'This model doesn’t run on this computer. Select Choose another model.',
+    QWEN3_ASR_PATH_UNSAFE: TEMP_UNSAFE,
+    QWEN3_ASR_PROCESS_FAILED: STOPPED_EARLY,
+    QWEN3_ASR_INVALID_OUTPUT: UNUSABLE,
 
     ...TINYASR.job,
 
-    WHISPER_RETIRED: 'Whisper is no longer included, so transcribe this recording with {engine} instead. Existing transcripts stay readable.',
-    STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version of AvaNevis can’t use this engine. Select Choose another model.',
+    WHISPER_RETIRED: 'Whisper was retired. Retry to transcribe with {engine}. Existing transcripts stay readable.',
+    STORE_RUNTIME_DOWNLOAD_DISABLED: 'The Microsoft Store version can’t use this model. Select Choose another model.',
     STORE_BUNDLED_RUNTIME_MISSING: `A part of AvaNevis is missing or damaged. ${MICROSOFT_STORE_ADVICE} Then retry the transcription.`,
-    MODEL_JOB_STILL_RUNNING: 'A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then retry the transcription.',
-    MODEL_JOB_CHECK_FAILED: 'AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then retry the transcription.',
+    MODEL_JOB_STILL_RUNNING: 'Earlier AI work is still running. Restart your computer, then retry.',
+    MODEL_JOB_CHECK_FAILED: 'Couldn’t check for earlier AI work. Close apps that use AvaNevis files, then retry.',
     RECORDING_PARTLY_READABLE: 'Damaged audio would leave gaps, so the existing transcript was kept.',
-    AI_ADDON_SETUP_CANCELLED: 'The check of the transcription engine was stopped early. Retry the transcription.',
-    PENDING_MEETING_PERSIST_FAILED: 'The request to transcribe was not saved. Check that the disk has free space, then retry the transcription.',
-    ENOSPC: 'The disk is full. Free some space, then retry the transcription.',
+    AI_ADDON_SETUP_CANCELLED: 'The transcription check was stopped early. Retry the transcription.',
+    PENDING_MEETING_PERSIST_FAILED: 'The request to transcribe was not saved. Check free disk space, then retry.',
+    ENOSPC: 'The disk is full. Free some space, then retry.',
     ...Object.fromEntries(['EACCES', 'EBUSY', 'EPERM'].map((code) => [code, FILE_IN_USE])),
-    ENOENT: `A file that the transcription needs was not found. ${REPAIR_AND_RETRY}`,
+    ENOENT: 'A needed file was not found. Repair speech files in Settings > Transcription, then retry.',
   };
 
   /** Only the Store version uses the CUDA that a person installs; the direct version downloads its own. */
-  const STORE_GPU_CHECK = 'Check the NVIDIA driver, CUDA 13 and cuDNN 9 in Settings > GPU Acceleration';
+  const STORE_GPU_CHECK = 'Check the driver, CUDA 13 and cuDNN 9 in Settings > GPU Acceleration';
   const STORE_SENTENCES = new Map([JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE]
-    .map((sentence) => [sentence, sentence.replace('Update the NVIDIA driver and restart the computer', STORE_GPU_CHECK)]));
+    .map((sentence) => [sentence, sentence.replace('Update the driver and restart', STORE_GPU_CHECK)]));
 
   /** What a Mac says instead: it has no NVIDIA driver, no CUDA, and no CPU option. */
   const MAC_SENTENCES = new Map([
-    [JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET, 'Parakeet v3 does not run on this device. It needs a Mac with Apple Silicon and macOS 15 or newer.'],
-    [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.'],
-    [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription. Or select Choose another model.'],
+    [JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET, 'Transcription needs Apple Silicon and macOS 15 or newer.'],
+    [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry.'],
+    [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry. Or select Choose another model.'],
   ]);
 
   /** Codes of a set-up, a repair or a removal. Settings shows them with the text of main. */
   const SETUP_SENTENCES = {
-    PARAKEET_PATH_TOO_LONG: 'The AvaNevis folder path is too long for the Parakeet v3 GPU files. Choose the CPU option in Settings > Transcription.',
+    PARAKEET_PATH_TOO_LONG: 'The AvaNevis folder path is too long for graphics files. Switch to processor in Settings > Transcription.',
     PARAKEET_SETUP_BUSY: 'Parakeet v3 is in use or being set up. Wait until that has finished, then try again.',
     PARAKEET_SETUP_CANCELLED: 'Parakeet v3 setup was cancelled. Start it again in Settings > Transcription.',
-    QWEN3_ASR_INSUFFICIENT_MEMORY: 'This device does not have enough memory for this Qwen3-ASR model. Choose a smaller model or Parakeet v3 in Settings > Transcription.',
+    QWEN3_ASR_INSUFFICIENT_MEMORY: 'This computer does not have enough memory for this model. Choose a smaller one in Settings > Transcription.',
     QWEN3_ASR_REMOVE_REFUSED: 'Qwen3-ASR could not be removed. Close other programs that may use its files, then try again.',
     QWEN3_ASR_SETUP_BUSY: 'Qwen3-ASR is in use or being set up. Wait until that has finished, then try again.',
     QWEN3_ASR_SETUP_CANCELLED: 'Qwen3-ASR setup was cancelled. Start it again in Settings > Transcription.',
@@ -137,7 +145,7 @@
   };
 
   // A cancel can come too late to say for certain that the transcript from before is in place, so it does not say so.
-  const CANCELLED = 'This transcription was cancelled. The recording is still saved. Retry the transcription when you are ready.';
+  const CANCELLED = 'Transcription cancelled. Your recording is still saved. Retry anytime.';
   /** Codes whose sentence is the whole message, because "Transcription failed." would be untrue before it. */
   const WHOLE_SENTENCES = {
     TRANSCRIPTION_CANCELLED: CANCELLED,
@@ -164,12 +172,12 @@
     [/^A model from an earlier start of AvaNevis /, JOB_SENTENCES.MODEL_JOB_STILL_RUNNING],
     [/^AvaNevis could not check whether a model from an earlier start is still running\. /, JOB_SENTENCES.MODEL_JOB_CHECK_FAILED],
     [/^Only a part of this recording can be read, /, JOB_SENTENCES.RECORDING_PARTLY_READABLE],
-    [/^Audio file was not found\.$/, 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
+    [/^Audio file was not found\.$/, 'Audio file not found. It may have been moved or deleted. If you moved it, put it back in the recordings folder, then retry.'],
     [/^Transcription request was not saved\.$/, JOB_SENTENCES.PENDING_MEETING_PERSIST_FAILED],
-    [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, select Choose another model.'],
+    [/transcription[\w -]* (?:timed out after [^.]+|deadline expired)\.$/i, 'Transcription timed out. Close other apps and retry, or choose another model.'],
     [/ was (?:terminated|skipped) because the app is quitting\.$/, 'AvaNevis was closed before the transcription finished. Retry the transcription.'],
     [/^Audio file must be in the recordings directory\.$/, 'This recording points to an audio file outside the recordings folder, so AvaNevis can’t use it.'],
-    [/^Meeting transcript file was not found\.$/, 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
+    [/^Meeting transcript file was not found\.$/, 'Transcript file not found. It may have been moved or deleted. If you moved it, put it back in the recordings folder, then retry.'],
     [/^Meeting transcript must be a Markdown file in the recordings directory\.$/, 'This recording points to a transcript file outside the recordings folder, so AvaNevis can’t use it.'],
     [/^Meeting is missing audio or transcript path\.$/, 'AvaNevis does not know where the audio file or the transcript file of this recording is, so it can’t transcribe it.'],
     [/^Meeting not found(?:\.|: \S+)$/, 'This recording is no longer in Library.'],
@@ -221,6 +229,11 @@
       [/select Choose another model/g, 'choose another model above'],
       [/Select Retry\./g, 'Try again.'],
       [/Retry the transcription/g, 'Try again'],
+      [/Retry, or choose another model\./g, 'Try again, or choose another model above.'],
+      [/Retry anytime\./g, 'Try again anytime.'],
+      [/Retry to /g, 'Try again to '],
+      [/then retry\./g, 'then try again.'],
+      [/and retry\b/g, 'and try again'],
       [/retry the transcription/g, 'try again'],
     ].reduce((text, [pattern, words]) => text.replace(pattern, words), sentence);
   }
@@ -251,7 +264,7 @@
     return {
       code: view.code,
       known: view.known,
-      message: (inWindow ? sayInWindow : String)(whole ? sentence : `${lead} ${sentence}`),
+      message: (inWindow ? sayInWindow : String)(whole || !lead ? sentence : `${lead} ${sentence}`),
       // A text of the app that has its own sentence tells nothing more.
       details: isOwnText ? '' : (view.details || (shown === said ? '' : said)),
       endedByPerson: [CANCELLED, WHOLE_SENTENCES.TRANSCRIPTION_DELETED].includes(view.message),
@@ -270,15 +283,15 @@
   };
   const ENGINE_FALLBACK = 'Try again. If it still fails, restart AvaNevis.';
   const DOWNLOAD_AGAIN = 'The downloaded files did not pass a check, so they were not used. Try again.';
-  const NOT_STARTED = 'It could not start on this device. Restart AvaNevis, then try again.';
+  const NOT_STARTED = 'It could not start on this computer. Restart AvaNevis, then try again.';
 
   /** Why, and what to do. The text of main counts before its code, because it often knows more. */
   const ENGINE_TEXTS = [
     ...DOWNLOAD_FAULT_TEXTS,
     // Main could not read how old the GPU is, which says nothing about its age.
-    [/could not be verified as compatible|GPU (?:status could not be checked|check failed)\.$|^(?:The NVIDIA GPU could not be checked|NVIDIA GPU and CUDA readiness have not)/, 'The NVIDIA GPU could not be checked. Restart the computer, then try again.{orCpu}'],
-    [/is older than CUDA 13 supports|is not supported by CUDA 13|requires a Turing or newer/, 'It needs a newer NVIDIA GPU (GTX 16 or RTX 20 series, or later).{orCpu}'],
-    [/NVIDIA driver .*(?:is too old|does not support CUDA 13)/, 'The NVIDIA driver is too old. Update it, restart the computer, then try again.'],
+    [/could not be verified as compatible|GPU (?:status could not be checked|check failed)\.$|^(?:The NVIDIA GPU could not be checked|NVIDIA GPU and CUDA readiness have not)/, 'Couldn’t check the NVIDIA card. Restart your computer and try again.{orCpu}'],
+    [/is older than CUDA 13 supports|is not supported by CUDA 13|requires a Turing or newer/, 'It needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).{orCpu}'],
+    [/NVIDIA driver .*(?:is too old|does not support CUDA 13)/, 'The NVIDIA driver is too old. Update it, restart your computer and try again.'],
     [/^No NVIDIA GPU /, 'No NVIDIA GPU was found.{orCpu}'],
     [/timed out|did not end in time|deadline/i, 'It took too long and was stopped. Close other programs, then try again.'],
     [/^An earlier Parakeet (?:model|runtime) is installed\./, 'AvaNevis was updated, so {engine} needs a one-time repair. Select Repair.'],
@@ -289,19 +302,19 @@
 
   const BUSY = 'A transcription engine is in use or being set up. Wait until that has finished, then try again.';
   const ENGINE_CODES = {
-    PARAKEET_NOT_INSTALLED: 'It is not set up on this device. Set it up in Settings > Transcription.',
-    PARAKEET_SELECTION_UNAVAILABLE: 'This version of it is not available for this device. Choose another one in Settings > Transcription.',
-    PARAKEET_OUT_OF_MEMORY: 'This device ran out of memory. Close other programs, then try again.',
-    PARAKEET_PATH_TOO_LONG: 'The path of the AvaNevis folder is too long for its GPU files. Choose the CPU option in Settings > Transcription.',
+    PARAKEET_NOT_INSTALLED: 'It is not set up on this computer. Set it up in Settings > Transcription.',
+    PARAKEET_SELECTION_UNAVAILABLE: 'This version of it is not available for this computer. Choose another one in Settings > Transcription.',
+    PARAKEET_OUT_OF_MEMORY: 'This computer ran out of memory. Close other programs, then try again.',
+    PARAKEET_PATH_TOO_LONG: 'The AvaNevis folder path is too long for graphics files. Switch to processor in Settings > Transcription.',
     PARAKEET_SETUP_BUSY: BUSY,
     PARAKEET_DOWNLOAD_CONSENT_REQUIRED: 'More files are needed, but their size is not known, so nothing was downloaded. Restart AvaNevis, then try again.',
     PARAKEET_INVALID_OUTPUT: 'Its test did not give a result that can be used. Try again.',
-    QWEN3_ASR_INSUFFICIENT_MEMORY: 'This device does not have enough memory for this model. Choose a smaller model or Parakeet v3.',
+    QWEN3_ASR_INSUFFICIENT_MEMORY: 'This computer does not have enough memory for this model. Choose a smaller one.',
     QWEN3_ASR_INVALID_OUTPUT: 'Its test did not give a result that can be used. Try again.',
     QWEN3_ASR_PATH_UNSAFE: 'Its folder for temporary files did not pass a safety check. Restart the computer, then try again.',
     QWEN3_ASR_PROCESS_FAILED: 'Its test stopped early. Close other programs to free memory, then try again.',
     QWEN3_ASR_REMOVE_REFUSED: 'Close other programs that may use its files, then try again.',
-    QWEN3_ASR_SELECTION_UNAVAILABLE: 'This version of it is not available for this device. Choose another one in Settings > Transcription.',
+    QWEN3_ASR_SELECTION_UNAVAILABLE: 'This version of it is not available for this computer. Choose another one in Settings > Transcription.',
     QWEN3_ASR_SETUP_BUSY: BUSY,
     QWEN3_ASR_SETUP_INVALID: 'Its folder or its files did not pass a check. Restart AvaNevis, then try again.',
     ...TINYASR.engine,
@@ -336,9 +349,9 @@
   };
 
   function describeGpuFault(engine, { platform, isStoreBuild }) {
-    if (platform === 'darwin') return 'It could not use this Mac’s GPU. Restart AvaNevis, then try again.';
-    const step = isStoreBuild ? STORE_GPU_CHECK : 'Update the NVIDIA driver, restart the computer';
-    return `It could not use the NVIDIA GPU. ${step}, then try again.{orCpu}`;
+    if (platform === 'darwin') return 'It could not use this Mac’s graphics. Restart AvaNevis, then try again.';
+    const step = isStoreBuild ? STORE_GPU_CHECK : 'Update the driver, restart your computer';
+    return `It could not use the NVIDIA card. ${step}, then try again.{orCpu}`;
   }
 
   /** A Mac has no NVIDIA GPU, so what says something about one is about its own. */
@@ -365,15 +378,15 @@
         PARAKEET_GPU_UNAVAILABLE: gpuFault,
         QWEN3_ASR_GPU_UNAVAILABLE: gpuFault,
         PARAKEET_UNSUPPORTED_TARGET: JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET,
-        QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this device. Choose Parakeet v3 instead.',
+        QWEN3_ASR_UNSUPPORTED_TARGET: 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 instead.',
       },
       // An error without a code that a transcription can meet too.
       texts: [[/^Parakeet (?:requires|is not available)/, JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET],
-        [/^Qwen3-ASR (?:requires|is not available)/, 'Qwen3-ASR does not run on this device. Choose Parakeet v3 instead.']],
+        [/^Qwen3-ASR (?:requires|is not available)/, 'Qwen3-ASR does not run on this computer. Choose Parakeet v3 instead.']],
       fallback: ENGINE_FALLBACK,
     });
     const view = platform === 'darwin' ? { ...found, message: getMacSentence(found.message, gpuFault) } : found;
-    const orCpu = engine === 'parakeet' && platform !== 'darwin' ? ' You can also choose the CPU option in Settings > Transcription.' : '';
+    const orCpu = engine === 'parakeet' && platform !== 'darwin' ? ' You can also switch to processor in Settings > Transcription.' : '';
     const fill = (text) => text.replaceAll('{engine}', ENGINE_LABELS[error?.modelId] || ENGINE_LABELS[engine] || 'The transcription engine')
       .replace('{orCpu}', orCpu).replace('{repairApp}', () => getAppRepairAdvice());
     const lead = ENGINE_LEADS[action];

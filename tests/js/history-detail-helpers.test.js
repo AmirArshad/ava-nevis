@@ -36,7 +36,7 @@ const {
 Object.defineProperty(globalThis.navigator, 'platform', { value: 'Linux x86_64', configurable: true });
 
 /** What an add-on needs, for a computer without it. */
-const needs = (name) => `${name} needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.`;
+const needs = (name) => `${name} needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and a current driver.`;
 
 test('parseTranscriptMarkdownSegments renders saved speaker labels from Markdown', () => {
   const segments = parseTranscriptMarkdownSegments(`# Meeting Transcription
@@ -107,7 +107,7 @@ test('setup messages explain graceful degradation paths', () => {
         reason: 'Speaker Identification on Linux requires the managed CUDA 12 runtime and a working NVIDIA GPU. CPU-only Speaker Identification is not supported.',
       },
     }),
-    'Speaker Identification needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.',
+    'Speaker Identification needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and a current driver.',
   );
   assert.match(
     getSummarySetupMessage({
@@ -696,7 +696,7 @@ test('getDiarizationSetupMessage includes platform-aware notConfigured and error
     { status: 'error', error: 'NVIDIA driver 470.10 is too old for Speaker Identification. Update it to 525.60.13 or newer.' },
     { platform: 'linux' },
   );
-  assert.match(linuxCudaError, /^The NVIDIA driver is too old\. Update it, restart the computer/);
+  assert.match(linuxCudaError, /^The NVIDIA driver is too old\. Update it, restart/);
   assert.doesNotMatch(linuxCudaError, /CUDA/);
 
   const transientError = getDiarizationSetupMessage(
@@ -799,7 +799,7 @@ test('buildRecordingSpeakerSetupGuidance handles error, setup-hint, and historic
   assert.equal(errGuidance.actionLabel, 'Open Speaker Identification');
   assert.equal(errGuidance.message, 'Speaker Identification failed for this recording. The transcript was saved without speaker labels.');
   assert.equal(errGuidance.details, 'Driver reset during run.', 'the stored text stands behind Details');
-  assert.match(errGuidance.recoveryHint, /^No NVIDIA GPU was found\. Speaker Identification needs/);
+  assert.match(errGuidance.recoveryHint, /^No NVIDIA graphics card was found\. Speaker Identification needs/);
 
   // Legacy Pyannote or named speaker recording suppresses banner so #history-speaker-bar stays primary
   assert.equal(buildRecordingSpeakerSetupGuidance({
@@ -836,7 +836,7 @@ test('buildRecordingSpeakerSetupGuidance handles error, setup-hint, and historic
   assert.equal(readyRecovery.kind, 'error');
   assert.equal(
     readyRecovery.recoveryHint,
-    'It is set up on this device now. To get speaker labels for this recording, import its audio as a new recording. Close other programs that use the GPU first.',
+    'Speaker Identification is ready now. Close apps that use the graphics card, then import this audio as a new recording to get speaker labels.',
   );
   assert.doesNotMatch(readyRecovery.recoveryHint, /added automatically to new transcripts/i);
 });

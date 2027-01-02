@@ -953,7 +953,7 @@ test('late cancel refusal preserves a real terminal failure', async () => {
   await cancel;
   assert.equal(ctx.aiAddonDownloadState.diarization.terminal, true);
   assert.equal(ctx.aiAddonDownloadState.diarization.error, true);
-  assert.match(ctx.aiAddonDownloadState.diarization.message, /^Speaker Identification was not set up\. The NVIDIA GPU could not be checked\./);
+  assert.match(ctx.aiAddonDownloadState.diarization.message, /^Speaker Identification was not set up\. Couldn’t check the NVIDIA card\./);
   assert.equal(ctx.aiAddonDownloadState.diarization.details, 'Driver probe failed.');
   ctx.clearAiAddonProgressHideTimer('diarization');
 });

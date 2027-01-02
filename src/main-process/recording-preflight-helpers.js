@@ -113,8 +113,8 @@ function buildMacOSPermissionCheckFailureStatus(warning) {
     system_audio_recording: { granted: null, probed: false },
     desktop_audio: {
       available: false,
-      error: 'macOS recording permission and desktop-audio preflight could not be verified.',
-      help: 'Restart AvaNevis. If this persists, reinstall the app or rebuild the macOS package.',
+      error: 'Couldn’t check the macOS audio permissions.',
+      help: 'Restart AvaNevis. If it happens again, reinstall the app.',
     },
   };
 }
@@ -138,7 +138,7 @@ function buildRecordingPreflightReport({
   let permissionStatus = null;
 
   if (deviceCheck.valid === false && errors.length === 0) {
-    errors.push('Selected audio devices failed validation.');
+    errors.push('Couldn’t use the selected audio devices. Refresh devices and try again.');
   }
 
   if (diskCheck?.level) {
@@ -220,7 +220,7 @@ function buildRecordingPreflightReport({
       ? 'If the microphone is missing, start PulseAudio or PipeWire and refresh devices.'
       : 'Reconnect the selected microphone if it was unplugged.';
   const desktopGuidance = isMac
-    ? 'For desktop audio on macOS, keep System Audio (ScreenCaptureKit) selected.'
+    ? 'For macOS desktop audio, keep System Audio selected.'
     : platform === 'linux'
       ? 'Desktop audio uses the selected output monitor. No screen-sharing permission is required.'
       : 'Reconnect the selected desktop audio device if it was unplugged.';

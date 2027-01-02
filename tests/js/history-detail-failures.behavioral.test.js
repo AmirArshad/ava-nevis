@@ -274,17 +274,17 @@ test('a transcription that could not run says why and what to do', async () => {
   const view = await retrying();
   const gpu = thrownText('PARAKEET_GPU_UNAVAILABLE', 'for this attempt');
   await view.run(gpu, 'PARAKEET_GPU_UNAVAILABLE');
-  assert.match(view.error(), /^Transcription failed\. Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own\. /);
+  assert.match(view.error(), /^Couldn’t transcribe this recording\. Couldn’t use the NVIDIA card\. /);
   assert.equal(view.raw(), gpu, 'Details and the log keep the words of main');
   assert.equal(view.logs.at(-1), `Transcription failed: ${gpu}`);
   await view.page.selectMeeting('7');
-  assert.equal(view.error(), view.pane.querySelector('[data-retry-notice="true"]').textContent, 'the error and the pane say the same');
+  assert.equal(view.error().replace('Couldn’t transcribe this recording.', 'Couldn’t transcribe.'), view.pane.querySelector('[data-retry-notice="true"]').textContent, 'the error and the pane say the same');
 
   // A refusal comes before anything is saved, and its text is all there is.
   await view.run('Set up Parakeet v3 in Settings > Transcription first.');
-  assert.equal(view.error(), 'Transcription failed. Set up Parakeet v3 in Settings > Transcription first.');
+  assert.equal(view.error(), 'Couldn’t transcribe this recording. Set up Parakeet v3 in Settings > Transcription first.');
   await view.run('spawn C:\\Users\\mina\\ffmpeg.exe ENOENT');
-  assert.match(view.error(), /^Transcription failed\. /);
+  assert.match(view.error(), /^Couldn’t transcribe this recording\. /);
   assert.equal(view.raw(), 'spawn ~\\ffmpeg.exe ENOENT');
   assert.equal(view.logs.at(-1), 'Transcription failed: spawn ~\\ffmpeg.exe ENOENT');
 
@@ -298,33 +298,33 @@ test('a transcription that could not run says why and what to do', async () => {
   await view.page.selectMeeting('8');
   view.end('boom');
   await ended;
-  assert.match(view.error(), /^Transcription of "Budget review" failed\. /, 'another recording is open by now');
+  assert.match(view.error(), /^Couldn’t transcribe "Budget review"\. /, 'another recording is open by now');
 });
 
 test('on a Mac neither the error nor the recording speaks of an NVIDIA GPU or a CPU option', async () => {
   const view = await retrying();
   view.page.navigator.platform = 'MacIntel';
   await view.run('PARAKEET_GPU_UNAVAILABLE', 'PARAKEET_GPU_UNAVAILABLE');
-  const expected = 'Transcription failed. Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.';
+  const expected = 'Couldn’t transcribe this recording. Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry.';
   assert.equal(view.error(), expected);
   await view.page.selectMeeting('7');
-  assert.equal(view.pane.querySelector('[data-retry-notice="true"]').textContent, expected);
+  assert.equal(view.pane.querySelector('[data-retry-notice="true"]').textContent, expected.replace('this recording', '').replace(' .', '.'));
 });
 
 test('what the engine printed gives way to the code that main saved with the recording', async () => {
   const view = await retrying();
   await view.run('ggml_abort: not enough space in the buffer', 'QWEN3_ASR_PROCESS_FAILED');
-  assert.match(view.error(), /^Transcription failed\. Qwen3-ASR stopped before it finished\. Close other programs to free memory, /);
+  assert.match(view.error(), /^Couldn’t transcribe this recording\. Transcription stopped early\. Close other apps to free memory, /);
   assert.equal(view.raw(), 'ggml_abort: not enough space in the buffer');
   // The same text can stand for more than one code.
   await view.run(thrownText('PARAKEET_SELECTION_UNAVAILABLE', 'runtime or model'), 'PARAKEET_ARTIFACT_INVALID');
-  assert.match(view.error(), /^Transcription failed\. Parakeet v3 files are missing or damaged\. .*select Repair, /);
+  assert.match(view.error(), /^Couldn’t transcribe this recording\. Speech files are missing or damaged\. Repair them /);
 });
 
 test('the reason of an earlier attempt is never given for a refusal that saved nothing', async () => {
   const view = await retrying({ transcriptionError: 'PARAKEET_GPU_UNAVAILABLE' });
   await view.run('Audio file was not found.');
-  assert.match(view.error(), /^Transcription failed\. The audio file for this recording could not be found\./);
+  assert.match(view.error(), /^Couldn’t transcribe this recording\. Audio file not found\./);
   await view.run('a text nobody knows');
   assert.doesNotMatch(view.error(), /GPU/);
   // After a failure that was saved, that one is the earlier attempt.
@@ -337,13 +337,13 @@ test('when the recording cannot be read again, the text of main still finds its 
   const view = await retrying();
   view.page.window.electronAPI.getMeeting = async () => { throw new Error('no answer'); };
   await view.run(thrownText('QWEN3_ASR_SELECTION_UNAVAILABLE', 'Saved'));
-  assert.match(view.error(), /^Transcription failed\. The Qwen3-ASR setup used for this recording is no longer available\. Set up Qwen3-ASR /);
+  assert.match(view.error(), /^Couldn’t transcribe this recording\. The saved speech setup is gone\. Set it up /);
 });
 
 test('the raw text of an unknown failure can be opened where the recording says that it failed', async () => {
   const view = await open({ meeting: { ...MEETING, transcriptionStatus: 'failed', transcriptionError: 'ffmpeg failed for C:\\Users\\mina\\a.opus' } });
   const notice = view.pane.querySelector('[data-retry-notice="true"]');
-  assert.match(notice.textContent, /^Transcription failed\. /);
+  assert.match(notice.textContent, /^Couldn’t transcribe\. Retry the transcription\. /);
   assert.doesNotMatch(notice.textContent, /ffmpeg/);
   assert.equal(view.pane.querySelectorAll('pre').length, 1);
   assert.equal(view.pane.querySelector('pre').textContent, 'ffmpeg failed for ~\\a.opus');
@@ -375,7 +375,7 @@ test('why a Retry transcription failed stands above the transcript that was kept
   // The page writes the sentence again when a status or a new failure comes, in the same place.
   view.run("meetings[0].transcriptionError = 'PARAKEET_NOT_INSTALLED'");
   view.page.refreshCurrentMeetingAudioOnlyUI();
-  assert.match(box.textContent, /^The new transcription failedParakeet v3 is not set up on this device/);
+  assert.match(box.textContent, /^The new transcription failedSpeech files aren’t set up yet/);
   assert.equal(box.querySelector('pre').textContent, 'PARAKEET_NOT_INSTALLED');
   assert.deepEqual([parts(box), segments()], [['transcript-state-title', 'placeholder', 'error-details'], [segment, segment]]);
   view.run("meetings[0].transcriptionError = 'Cancelled by user'");

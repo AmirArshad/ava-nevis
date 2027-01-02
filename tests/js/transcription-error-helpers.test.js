@@ -61,12 +61,12 @@ test('every text that main throws gets the sentence of its code, because the cod
 });
 
 test('a model of an earlier start that could not be ended is named', () => {
-  const expected = 'Transcription failed. A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then retry the transcription.';
+  const expected = 'Transcription failed. Earlier AI work is still running. Restart your computer, then retry.';
   for (const error of ['MODEL_JOB_STILL_RUNNING', received('A model from an earlier start of AvaNevis is still running and could not be stopped. Restart the computer, then try again.')]) {
     assert.equal(describeTranscriptionError(error).message, expected);
   }
   const checkFailed = 'AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then try again.';
-  const expectedCheckFailed = 'Transcription failed. AvaNevis could not check whether a model from an earlier start is still running. Close other programs using its files, then retry the transcription.';
+  const expectedCheckFailed = 'Transcription failed. Couldn’t check for earlier AI work. Close apps that use AvaNevis files, then retry.';
   for (const error of ['MODEL_JOB_CHECK_FAILED', Object.assign(new Error(checkFailed), { code: 'MODEL_JOB_CHECK_FAILED' }), received(checkFailed)]) {
     assert.equal(describeTranscriptionError(error).message, expectedCheckFailed);
   }
@@ -84,9 +84,9 @@ test('a computer that an engine does not support is told so', () => {
 test('files of a recording that main cannot use are named, instead of another engine', () => {
   const guards = readUtf8(`${ROOT}/src/main/recording-path-guards.js`) + readUtf8(`${ROOT}/src/main/transcription/job-ipc.js`);
   for (const [text, expected] of [
-    ['Audio file was not found.', 'The audio file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
+    ['Audio file was not found.', 'Audio file not found. It may have been moved or deleted. If you moved it, put it back in the recordings folder, then retry.'],
     ['Audio file must be in the recordings directory.', 'This recording points to an audio file outside the recordings folder, so AvaNevis can’t use it.'],
-    ['Meeting transcript file was not found.', 'The transcript file for this recording could not be found. It may have been moved or deleted. If it was moved, put it back in the recordings folder, then retry the transcription.'],
+    ['Meeting transcript file was not found.', 'Transcript file not found. It may have been moved or deleted. If you moved it, put it back in the recordings folder, then retry.'],
     ['Meeting transcript must be a Markdown file in the recordings directory.', 'This recording points to a transcript file outside the recordings folder, so AvaNevis can’t use it.'],
     ['Meeting is missing audio or transcript path.', 'AvaNevis does not know where the audio file or the transcript file of this recording is, so it can’t transcribe it.'],
   ]) {
@@ -107,9 +107,8 @@ test('every engine code has a sentence without a code in it, and stays readable 
       assert.equal(view.known, true, code);
       assert.equal(view.details, code);
       assert.match(view.message, /^Transcription failed\. .+\.$/);
-      // The program of TinyASR is a part of the app, not of a set-up.
-      const named = code === 'TINYASR_PROGRAM_INVALID' ? 'AvaNevis' : { PARAKEET: 'Parakeet', QWEN3_ASR: 'Qwen3-ASR', TINYASR: 'TinyASR' }[engine];
-      assert.ok(view.message.includes(named), `${code} names its engine`);
+      // Which model it was stands in Details, not in the sentence.
+      if (!/_SETUP_|REMOVE_REFUSED|INSUFFICIENT_MEMORY|PATH_TOO_LONG|_LOCK_|URL_DISALLOWED/.test(code)) assert.doesNotMatch(view.message, /Parakeet|Qwen|TinyASR/, code);
     }
   }
   for (const [code, sentence] of Object.entries(TRANSCRIPTION_ERROR_SENTENCES)) {
@@ -120,30 +119,30 @@ test('every engine code has a sentence without a code in it, and stays readable 
 test('damaged files say Repair', () => {
   for (const code of ['PARAKEET_ARTIFACT_INVALID', 'PARAKEET_RUNTIME_INVALID', 'QWEN3_ASR_ARTIFACT_INVALID', 'QWEN3_ASR_RUNTIME_INVALID',
     'TINYASR_ARTIFACT_INVALID', 'TINYASR_RUNTIME_INVALID']) {
-    assert.match(describeTranscriptionError(code).message, /Open Settings > Transcription, select Repair, then retry the transcription\.$/);
+    assert.match(describeTranscriptionError(code).message, /Repair (?:them|speech files) in Settings > Transcription, then retry\.$/);
   }
 });
 
 test('a TinyASR model that was never downloaded is not called damaged, and the page names it when it knows it', () => {
   const missingModel = 'Download TinyASR Persian to transcribe this recording.';
   for (const error of ['TINYASR_NOT_INSTALLED', 'TinyASR model is not on this device.']) {
-    assert.equal(describeTranscriptionError(error).message, 'Transcription failed. The TinyASR model for this language is not on this device. Download it, then retry the transcription.');
+    assert.equal(describeTranscriptionError(error).message, 'Transcription failed. Speech files aren’t set up yet. Set them up, then retry.');
     assert.equal(describeTranscriptionError(error, { missingModel }).message, `Transcription failed. ${missingModel}`);
   }
 });
 
 test('an engine from before an app update asks for Repair and is not called damaged', () => {
-  for (const [code, engine] of [['PARAKEET_REPAIR_NEEDED', 'Parakeet v3'], ['QWEN3_ASR_REPAIR_NEEDED', 'Qwen3-ASR']]) {
-    assert.equal(describeTranscriptionError(code).message, `Transcription failed. AvaNevis was updated, so ${engine} needs a one-time repair. Open Settings > Transcription, select Repair, then retry the transcription.`);
+  for (const code of ['PARAKEET_REPAIR_NEEDED', 'QWEN3_ASR_REPAIR_NEEDED']) {
+    assert.equal(describeTranscriptionError(code).message, 'Transcription failed. Speech files need a one-time repair after updating. Repair them in Settings > Transcription, then retry.');
   }
 });
 
 test('a GPU that could not be used is explained for the computer at hand, whether main sends the code or its text', () => {
-  const parakeet = 'Transcription failed. Parakeet v3 could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, or choose the CPU option in Settings > Transcription. Then retry the transcription.';
-  const qwen = 'Transcription failed. Qwen3-ASR could not use the NVIDIA GPU and does not switch to CPU on its own. Update the NVIDIA driver and restart the computer, then retry the transcription. Or select Choose another model.';
+  const parakeet = 'Transcription failed. Couldn’t use the NVIDIA card. Update the driver and restart, or switch to processor in Settings, then retry.';
+  const qwen = 'Transcription failed. Couldn’t use the NVIDIA card. Update the driver and restart, then retry. Or select Choose another model.';
   // A Mac has no NVIDIA driver, no CUDA and no CPU option.
-  const parakeetMac = 'Transcription failed. Parakeet v3 could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription.';
-  const qwenMac = 'Transcription failed. Qwen3-ASR could not use this Mac’s GPU. Restart AvaNevis, then retry the transcription. Or select Choose another model.';
+  const parakeetMac = 'Transcription failed. Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry.';
+  const qwenMac = 'Transcription failed. Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry. Or select Choose another model.';
   for (const [platform, forParakeet, forQwen] of [
     ['win32', parakeet, qwen], ['linux', parakeet, qwen], ['unknown', parakeet, qwen], ['darwin', parakeetMac, qwenMac],
   ]) {
@@ -172,8 +171,8 @@ test('a plain text of main that names the next step stays as it is', () => {
 test('a cancel, a second start and a recording that is gone are not called failed', () => {
   for (const [error, expected] of [
     // Nobody can tell for every cancel that the transcript from before is in place, so none says it.
-    ['Cancelled by user', /^This transcription was cancelled\. The recording is still saved\. Retry the transcription when you are ready\.$/],
-    ['TRANSCRIPTION_CANCELLED', /^This transcription was cancelled\. The recording is still saved\. Retry the transcription when you are ready\.$/],
+    ['Cancelled by user', /^Transcription cancelled\. Your recording is still saved\. Retry anytime\.$/],
+    ['TRANSCRIPTION_CANCELLED', /^Transcription cancelled\. Your recording is still saved\. Retry anytime\.$/],
     ['A transcription job is already in progress for this meeting.', /^This recording is already being transcribed\./],
     ['Meeting was deleted before transcription finished.', /^This recording was deleted/],
   ]) {
@@ -186,9 +185,9 @@ test('a cancel, a second start and a recording that is gone are not called faile
 
 test('a time-out of the transcription is explained, one of another step is not taken for it', () => {
   assert.equal(describeTranscriptionError('Transcription retry timed out after 40 minutes.').message,
-    'Transcription failed. Transcription took too long and was stopped. Close other programs, then retry the transcription. If it still fails, select Choose another model.');
+    'Transcription failed. Transcription timed out. Close other apps and retry, or choose another model.');
   for (const label of ['Parakeet', 'Qwen3-ASR']) {
-    assert.match(describeTranscriptionError(received(`${label} transcription deadline expired.`)).message, /^Transcription failed\. Transcription took too long /);
+    assert.match(describeTranscriptionError(received(`${label} transcription deadline expired.`)).message, /^Transcription failed\. Transcription timed out\. /);
   }
   assert.equal(describeTranscriptionError('Meeting lookup timed out after 1 minute.').message, GENERAL);
 });
@@ -201,8 +200,8 @@ test('an unknown text gets the general next step, and its details name no user',
 });
 
 test('the engine that would run is named where a sentence has a place for it', () => {
-  assert.match(describeTranscriptionError('WHISPER_RETIRED', { runLabel: 'Parakeet v3' }).message, /with Parakeet v3 instead/);
-  assert.match(describeTranscriptionError('WHISPER_RETIRED').message, /with a current transcription model instead/);
+  assert.match(describeTranscriptionError('WHISPER_RETIRED', { runLabel: 'Parakeet v3' }).message, /transcribe with Parakeet v3\./);
+  assert.match(describeTranscriptionError('WHISPER_RETIRED').message, /transcribe with a current transcription model\./);
 });
 
 /** What main answers when the chosen engine cannot take a recording whose request was kept after a failed save. */
@@ -246,7 +245,7 @@ test('the stored text about too little memory is shown in the words of its code'
   // Main has this text in the library too, so it stays as it is written there.
   const view = describeTranscriptionError('Parakeet ran out of memory. Close other applications and retry. Your recording and previous transcript are preserved.');
   assert.deepEqual([view.message, view.details], [
-    'Transcription failed. Parakeet v3 ran out of memory. Close other programs, then retry the transcription. Your recording is still saved, and any earlier transcript was kept.', '',
+    'Transcription failed. Ran out of memory. Close other apps and retry. Your recording is still saved, and any earlier transcript was kept.', '',
   ]);
   assert.equal(describeTranscriptionError('PARAKEET_OUT_OF_MEMORY').message, view.message);
 });

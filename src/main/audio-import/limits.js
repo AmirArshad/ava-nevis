@@ -26,7 +26,7 @@ function refusal(code, message) {
 const refusals = {
   sampleRate: () => refusal('IMPORT_SAMPLE_RATE', 'This file’s sample rate must be 1,000 to 384,000 Hz. Choose another file.'),
   tooLong: () => refusal('IMPORT_TOO_LONG', 'This file is longer than 7 days and can’t be imported. Choose a shorter file.'),
-  tooLarge: () => refusal('IMPORT_TOO_LARGE', 'Can’t import this file. It would take more than 50 GB when converted. Choose another file.'),
+  tooLarge: () => refusal('IMPORT_TOO_LARGE', 'This file is too large to import (over 50 GB when converted). Choose a smaller file.'),
   noSpace: ({ needed, free }) => refusal('IMPORT_NO_SPACE',
     `This import needs ${needed > free ? `about ${formatSpace(needed)}` : `more than ${formatSpace(free)}`} free. Free up disk space, then try again.`),
   noAudioTrack: () => refusal('IMPORT_NO_AUDIO_TRACK', 'This file has no audio track. Choose another file.'),

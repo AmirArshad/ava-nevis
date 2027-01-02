@@ -48,7 +48,7 @@
     const tracks = countTracks(failure?.audioTracks);
     const trackNote = tracks ? ` Only the first of ${tracks} audio tracks was tried.` : '';
     const unreadable = isVideo
-      ? `AvaNevis couldn’t read the audio in this video.${trackNote} Choose another file, or export a new copy of the video.`
+      ? `Couldn’t read the audio in this video.${trackNote} Export a new copy or choose another file.`
       : `AvaNevis couldn’t read the audio in this file.${trackNote} Choose another file.`;
     const sentences = {
       ENOSPC: 'Not enough free disk space to save this recording. Free up space, then try again.',
