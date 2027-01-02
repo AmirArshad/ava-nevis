@@ -84,19 +84,37 @@
   /** Whether one of the downloads goes on where it was stopped. */
   const hasSavedPart = (models) => models.some(({ row }) => row.savedBytes > 0 && row.actions?.some((item) => item.label === 'Resume'));
 
-  /** The sentence about too little space, with the numbers. `hasSaved` says that a download goes on. `available` below 0 or unknown says nothing. */
-  function describeShortage(needed, available, hasSaved = false) {
+  /** The sentence about too little space, with the numbers. `available` below 0 or unknown says nothing. */
+  function describeShortage(needed, available) {
     if (!(available >= 0) || !(needed > available)) return '';
-    if (hasSaved) return formatters.describeSavedShortage(needed, available);
     return `Not enough free space on this computer. ${formatters.formatBytesRoundedUp(needed)} needed · ${formatters.formatBytes(available)} free.`;
   }
 
-  /** The name of the button that downloads `wanted`, or '' when there is nothing to download. */
+  /** The same in the set-up, where "Check again" stands beside it. A free space that is not known (null) says nothing. */
+  function describeSetupShortage(needed, available) {
+    if (available === null || !(available >= 0) || !(needed > available)) return '';
+    return `Only ${formatters.formatBytes(available)} free. Free up ${formatters.formatBytesRoundedUp(needed - available)}, then check again.`;
+  }
+
+  const CHECK_CONNECTION = 'Check your connection and try again.';
+
+  /** What failed, with the languages in place of the model, which stands in "Details". */
+  function describeSetupFailure(title, row) {
+    // The row starts with the model ("Parakeet v3 was not set up.") or repeats that it failed.
+    let reason = String(row.text || '').replace(/^[^.]*(?:\.\d[^.]*)* was not (?:set up|repaired)\.\s*/, '').replace(/^Download failed\.\s*/, '')
+      || CHECK_CONNECTION;
+    // What exactly happened to the connection stands in "Details".
+    if (/internet connection/i.test(reason)) reason = CHECK_CONNECTION;
+    const isRepair = Boolean(row.actions?.some((item) => item.id === 'repair'));
+    const isDownload = /download|connection|server|free space/i.test(reason);
+    return `Couldn’t ${isRepair ? 'repair' : (isDownload ? 'download' : 'set up')} ${title}. ${reason}`;
+  }
+
+  /** The name of the button that downloads `wanted`, or only checks the space when that is too small, or '' when there is nothing to download. */
   function describeDownload(wanted, shortage, isPaused) {
     if (wanted.length === 0) return '';
-    const failed = wanted.filter(({ row }) => FAILED.includes(row.state));
-    if (shortage || failed.some(({ row }) => row.state === 'no-space')) return hasSavedPart(wanted) ? 'Resume' : 'Try again';
-    if (failed.length) return failed.length === 1 ? 'Try again' : 'Retry downloads';
+    if (shortage || wanted.some(({ row }) => row.state === 'no-space')) return 'Check again';
+    if (wanted.some(({ row }) => row.state === 'failed')) return 'Try again';
     if (isPaused || hasSavedPart(wanted)) return 'Resume';
     return wanted.length === 1 ? 'Download' : 'Download all';
   }
@@ -135,6 +153,8 @@
     sumDownload,
     neededBytes,
     describeShortage,
+    describeSetupShortage,
+    describeSetupFailure,
     hasSavedPart,
     describeButtons,
     describePause,

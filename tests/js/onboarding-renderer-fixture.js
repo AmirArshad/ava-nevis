@@ -1,6 +1,7 @@
 'use strict';
 
-// Drives the first set-up of the real page in a hidden window: --part=first is steps 1 and 2, --part=rest what follows.
+// Drives the first set-up of the real page in a hidden window: --part=first is steps 1 and 2, --part=again step 2 once
+// more, --part=rest steps 3 to 5 and --part=running what is left while it downloads.
 // --pictures=<dir> also saves a picture of each state.
 
 const { app, BrowserWindow } = require('electron');
@@ -54,7 +55,8 @@ app.whenReady().then(async () => {
       count: document.getElementById('onboarding-wizard-count').textContent,
       buttons: [...document.querySelectorAll('.onboarding-wizard-footer button')].filter(shown).map((b) => b.textContent.trim()),
       models: [...panel.querySelectorAll('.setup-model')].map((item) => item.getAttribute('aria-label')),
-      runsOn: [...panel.querySelectorAll('.setup-details > summary')].map((s) => s.textContent).filter((t) => t.startsWith('Uses:')),
+      // The choice of a card, and what the closed details say about it.
+      runsOn: [...panel.querySelectorAll('.setup-model')].filter((item) => item.querySelector('select')).map((item) => item.querySelector('summary').textContent),
       cardCheck: shown(document.getElementById('onboarding-cuda-box')),
       total: shown(document.getElementById('onboarding-download-total')) ? document.getElementById('onboarding-download-total-size').textContent : '',
     };
@@ -75,7 +77,7 @@ app.whenReady().then(async () => {
   const pausePlaces = async (name = 'running') => {
     const found = {};
     win.webContents.debugger.attach('1.3');
-    for (const [size, width, zoom] of [['1280', 1280, 1], ['800', 800, 1], ['800-text-125', 800, 1.25], ['1280-text-125', 1280, 1.25]]) {
+    for (const [size, width, zoom] of [['1280', 1280, 1], ['800', 800, 1], ['800-text-150', 800, 1.5]]) {
       await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: Math.round(width / zoom), height: Math.round(860 / zoom), deviceScaleFactor: zoom, mobile: false });
       await wait(300);
       found[size] = await js(`(() => {
@@ -155,7 +157,7 @@ app.whenReady().then(async () => {
   }))()`);
   const finishText = () => js(`(() => ({
     note: document.getElementById('onboarding-finish-note').hidden ? '' : document.getElementById('onboarding-finish-note').innerText.trim(),
-    lines: ['onboarding-finish-languages', 'onboarding-finish-start', 'onboarding-finish-audio'].map((id) => document.getElementById(id).textContent),
+    lines: ['onboarding-finish-languages', 'onboarding-finish-start', 'onboarding-finish-audio', 'onboarding-finish-transcription'].map((id) => document.getElementById(id).textContent),
   }))()`);
   const chooseMic = () => js(`(() => { const select = document.getElementById('onboarding-mic-select'); select.value = 'mic-1'; select.dispatchEvent(new Event('change')); })()`);
   const tick = (id) => js(`document.getElementById('${id}').click()`);
@@ -300,10 +302,10 @@ app.whenReady().then(async () => {
       await onwards();
       result.failed = { before: await step() };
       await click('onboarding-download-btn');
-      await until(`document.getElementById('onboarding-download-btn').textContent === 'Try again' || document.getElementById('onboarding-download-btn').textContent.startsWith('Retry')`);
+      await until(`document.getElementById('onboarding-download-btn').textContent === 'Try again'`);
       await wait(200);
       result.failed.after = await step();
-      result.failed.line = await js(`document.querySelector('.setup-model .language-status-line').textContent`);
+      result.failed.line = await text('onboarding-download-failed');
       result.failed.tried = (await setups()).map((item) => item.id);
       await picture('2-downloads-failed');
       await click('onboarding-download-btn');
@@ -320,7 +322,7 @@ app.whenReady().then(async () => {
       await choose(['fa']);
       await onwards();
       await click('onboarding-download-btn');
-      await until(`document.getElementById('onboarding-download-btn').textContent === 'Retry downloads'`);
+      await until(`document.getElementById('onboarding-download-btn').textContent === 'Try again'`);
       result.offline = await step();
       await picture('2-downloads-no-network');
 
@@ -332,7 +334,7 @@ app.whenReady().then(async () => {
       await onwards();
       await click('onboarding-download-btn');
       await wait(300);
-      result.space = { after: await step(), line: await text('onboarding-download-shortage'), setups: await setups() };
+      result.space = { free: await text('onboarding-download-free'), after: await step(), line: await text('onboarding-download-shortage'), setups: await setups() };
       await picture('2-downloads-no-space');
       await click('onboarding-download-without-btn');
       await wait(200);
@@ -346,7 +348,7 @@ app.whenReady().then(async () => {
       await onwards();
       await click('onboarding-download-btn');
       await wait(400);
-      result.left = { running: await step(), progress: await text('onboarding-download-progress') };
+      result.left = { running: await step(), progress: await text('onboarding-download-progress-text') };
       const described = () => js(`['onboarding-download-pause-btn', 'onboarding-download-btn'].map((id) => {
         const by = document.getElementById(id).getAttribute('aria-describedby');
         return by && document.getElementById(by).textContent;
@@ -395,6 +397,7 @@ app.whenReady().then(async () => {
       result.rerun.stored = await settings();
       result.rerun.setups = await setups();
 
+    } else if (part === 'again') {
       // ---- Step 2 again: what a second look found. ----
 
       // Two TinyASR models share a file: it is counted once. A damaged model and one that could not be checked.
@@ -445,12 +448,19 @@ app.whenReady().then(async () => {
       await wait(500);
       result.resumed = { step: await step(), setups: (await setups()).map((item) => item.id) };
       await picture('2-downloads-resumed');
-    } else {
+    } else if (part === 'rest') {
       // ---- Steps 3 to 5. ----
 
-      await goTo('settings', { gpu: true }, ['fa']);
+      await goTo('settings', { gpu: true, rate: 48000 }, ['fa']);
       await chooseMic();
-      result.audio = { step: await step(), mic: await tabTo('Microphone'), test: await tabTo('Test mic'), what: await tabTo('What to record'), unnamed: await unnamed() };
+      result.audio = { step: await step(), mic: await tabTo('Microphone'), test: await tabTo('Test mic'), unnamed: await unnamed() };
+      // The sources are radios: Tab reaches the chosen one and the arrows choose.
+      const capture = () => js(`[document.querySelector('[name="onboarding-capture-mode"]:checked').value, JSON.parse(localStorage.getItem('avanevis-settings')).defaultCaptureMode || '', document.getElementById('onboarding-mic-section').getClientRects().length > 0]`);
+      result.audio.source = await tabTo('Mic and desktop audio');
+      result.audio.sources = [await capture()];
+      for (const arrow of ['Right', 'Right', 'Left']) { await key(arrow); result.audio.sources.push(await capture()); }
+      result.audio.rate = await js(`[document.getElementById('onboarding-mic-select').selectedOptions[0].textContent, document.getElementById('onboarding-audio-rate').textContent]`);
+      await key('Left');
       result.audio.widths = await widths('3-audio');
       await picture('3-audio');
       await onwards();
@@ -522,6 +532,18 @@ app.whenReady().then(async () => {
       result.missing = await finishText();
       await picture('5-finish-missing');
 
+      // "Record something" opens Record and records nothing, also while Enter is still held down.
+      await goTo('finish', {});
+      result.started = { reached: await tabTo('Record something') };
+      for (const isAutoRepeat of [false, true, true]) {
+        win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Enter', isAutoRepeat });
+        win.webContents.sendInputEvent({ type: 'char', keyCode: '\r', isAutoRepeat });
+      }
+      await wait(300);
+      Object.assign(result.started, await js(`({ closed: document.getElementById('onboarding-wizard-modal').classList.contains('hidden'),
+        tab: document.querySelector('.tab-pane.active').id, state: recordingState, focus: document.activeElement.tagName })`));
+      win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+
       // At each of the last steps: the app ends there and the next start goes on there; "Set up later" is final.
       result.cut = [];
       result.later3 = [];
@@ -530,17 +552,18 @@ app.whenReady().then(async () => {
         await start({ gpu: true }, { keep: true });
         await opened();
         result.cut.push((await step()).id);
-        await click('onboarding-wizard-skip-btn');
+        await key('Escape');
         const stored = await settings();
         result.later3.push([stored.onboardingCompleted, stored.onboardingOpenStep]);
       }
+    } else {
       // ---- "Continue" while step 2 downloads. ----
 
       const backwards = async () => { await click('onboarding-wizard-back-btn'); await wait(250); };
       const finishState = () => js(`(() => {
         const lines = (id) => { const el = document.getElementById(id); return el && !el.hidden && el.offsetParent ? el.innerText.trim().split('\\n').filter(Boolean) : []; };
         return { note: lines('onboarding-finish-note'), problems: lines('onboarding-finish-problem-list'),
-          retry: Boolean(document.getElementById('onboarding-finish-retry-btn')?.offsetParent) };
+          retry: document.getElementById('onboarding-finish-retry-btn').offsetParent ? document.getElementById('onboarding-finish-retry-btn').textContent : '' };
       })()`);
       /** English and Persian, "Download all" pressed; the Parakeet download does not end by itself. */
       const download = async (scenario = {}) => {
@@ -571,7 +594,7 @@ app.whenReady().then(async () => {
       result.on.last = await finishState();
       await picture('5-finish-downloading');
       for (let i = 0; i < 3; i += 1) await backwards();
-      result.on.back = { step: await step(), progress: await text('onboarding-download-progress') };
+      result.on.back = { step: await step(), progress: await text('onboarding-download-progress-text') };
       await toEnd();
       await end();
       await wait(600);

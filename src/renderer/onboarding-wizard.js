@@ -18,6 +18,11 @@ function renderOnboardingWizardIfOpen() {
 }
 
 function handleOnboardingWizardKeydown(event) {
+  // A button can turn into another one under a key that is held down, and "Check again" into "Download".
+  if (onboardingWizardOpen && event.key === 'Enter' && event.repeat && event.target?.closest?.('button')) {
+    event.preventDefault();
+    return;
+  }
   if (!onboardingWizardOpen || event.key !== 'Escape' || document.getElementById('onboarding-wizard-modal')?.inert) return;
   event.preventDefault();
   event.stopPropagation();
@@ -48,6 +53,7 @@ function goToOnboardingStep(nextIndex) {
   onboardingWizardStepIndex = clamped;
   saveOpenOnboardingStep();
   if (onboardingWizardSteps[clamped].id === 'downloads') refreshSetupModelStates();
+  if (clamped > 0) void refreshSetupSpace();
   renderOnboardingWizard();
   announceOnboardingStep(onboardingWizardSteps, onboardingWizardStepIndex);
   document.getElementById('onboarding-wizard-step-title')?.focus?.();
@@ -65,7 +71,7 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null, op
   if (typeof computeOnboardingSteps !== 'function') return false;
 
   onboardingWizardMode = mode === 'rerun' ? 'rerun' : 'first-launch';
-  onboardingWizardSteps = computeOnboardingSteps();
+  onboardingWizardSteps = computeOnboardingSteps({ isRerun: onboardingWizardMode === 'rerun' });
   // A download that runs was left there: open where it is.
   const startStep = openStep || (modelSetupRunner.list().length ? 'downloads' : '');
   onboardingWizardStepIndex = startStep ? findOnboardingResumeIndex(onboardingWizardSteps, startStep) : 0;
@@ -76,6 +82,7 @@ function openOnboardingWizard({ mode = 'first-launch', triggerElement = null, op
   onboardingAddonPicks = { diarization: false, summary: false };
   onboardingCudaRecheckError = '';
   refreshSetupModelStates();
+  void refreshSetupSpace();
 
   if (!onboardingWizardOpen) {
     onboardingWizardTriggerEl = triggerElement || document.activeElement || null;
@@ -134,6 +141,16 @@ function closeOnboardingWizard({ finished = false, restoreFocus = true } = {}) {
   if (restoreFocus && trigger && trigger.isConnected && typeof trigger.focus === 'function' && !trigger.disabled) {
     trigger.focus();
   }
+}
+
+/** The two ways on from the last step: both finish the set-up. Neither records, and the import is the one of the app. */
+function startFromOnboarding(action) {
+  closeOnboardingWizard({ finished: true, restoreFocus: false });
+  activateTab('record');
+  // The heading and not "Start recording": a key that is still down would press it.
+  focusTabHeading('record');
+  // A cancelled choice of a file gives the focus back to that place.
+  if (action === 'import') triggerAudioImportFromUi?.(document.activeElement);
 }
 
 /** "Resume setup" on Record: for a first setup that was put off, while a chosen language misses its model. */
@@ -395,9 +412,15 @@ function setupOnboardingWizardControls() {
   document.getElementById('onboarding-wizard-finish-btn')?.addEventListener('click', () => {
     closeOnboardingWizard({ finished: true, restoreFocus: true });
   });
-  document.getElementById('onboarding-download-btn')?.addEventListener('click', () => {
+  document.getElementById('onboarding-download-btn')?.addEventListener('click', (event) => {
     if (onboardingWizardSteps[onboardingWizardStepIndex]?.id === 'addons') startSetupAddons();
-    else void startSetupDownloads();
+    else void pressSetupDownload(event);
+  });
+  for (const action of ['record', 'import']) {
+    document.getElementById(`onboarding-start-${action}-btn`)?.addEventListener('click', () => startFromOnboarding(action));
+  }
+  document.getElementById('onboarding-finish-retry-btn')?.addEventListener('click', (event) => {
+    void pressSetupDownload(event);
   });
   document.getElementById('onboarding-download-pause-btn')?.addEventListener('click', () => {
     void pauseSetupDownloads();
@@ -427,7 +450,9 @@ function setupOnboardingWizardControls() {
       onboardingAddonPicks[feature] = box.checked;
       renderOnboardingWizard();
     });
-    const summary = document.getElementById(`onboarding-${feature}-details`)?.querySelector?.('summary');
+  }
+  for (const id of ['cuda-details', 'audio-details', 'diarization-details', 'summary-details', 'finish-setup']) {
+    const summary = document.getElementById(`onboarding-${id}`)?.querySelector?.('summary');
     const chevron = summary && typeof createDisclosureChevron === 'function' ? createDisclosureChevron() : null;
     if (chevron) summary.prepend(chevron);
   }
@@ -464,17 +489,18 @@ function setupOnboardingWizardControls() {
     void triggerOnboardingMicPreflight();
   });
 
-  document.getElementById('onboarding-capture-mode')?.addEventListener('change', (event) => {
-    const nextMode = String(event.target?.value || 'mic-and-desktop');
-    saveSettings({ defaultCaptureMode: nextMode });
-    if (nextMode === 'desktop-only' && typeof stopMicPreflight === 'function') {
-      void stopMicPreflight({ retainResult: false });
-    }
-    if (typeof syncRecordingAndExportSettingsControls === 'function') {
-      syncRecordingAndExportSettingsControls();
-    }
-    syncOnboardingMicPreflightState(micPreflightSnapshot);
-  });
+  for (const mode of SETUP_CAPTURE_MODES) {
+    document.getElementById(`onboarding-capture-${mode}`)?.addEventListener('change', () => {
+      saveSettings({ defaultCaptureMode: mode });
+      if (mode === 'desktop-only' && typeof stopMicPreflight === 'function') {
+        void stopMicPreflight({ retainResult: false });
+      }
+      if (typeof syncRecordingAndExportSettingsControls === 'function') {
+        syncRecordingAndExportSettingsControls();
+      }
+      renderOnboardingSettingsStep();
+    });
+  }
 
   document.getElementById('settings-rerun-onboarding-btn')?.addEventListener('click', (event) => {
     const btn = event.currentTarget;

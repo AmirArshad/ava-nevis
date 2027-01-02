@@ -85,8 +85,11 @@ test('the add-ons step gives the first reason an add-on is not available', () =>
   const blocked = { availability: { supported: false, reason: 'sm_61 < sm_75' } };
   assert.equal(requirement('diarization', { diarization: blocked }), 'Needs a Mac with Apple Silicon.');
   assert.equal(requirement('summary', { summary: blocked }), 'Needs a Mac with Apple Silicon.');
-  assert.match(requirement('diarization', linux('470.10')), /^Needs a GTX 16, RTX 20 or newer NVIDIA card \(Turing or newer\) and driver \S+ or newer\.$/);
-  assert.match(requirement('summary', linux('550.10')), /^Needs a GTX 16, RTX 20 or newer NVIDIA card \(Turing or newer\) and driver \S+ or newer\.$/);
+  assert.equal(requirement('diarization', linux('470.10')), 'Update the NVIDIA driver to 525.60.13 or newer, then restart AvaNevis.');
+  assert.equal(requirement('summary', linux('550.10')), 'Update the NVIDIA driver to 580.65.06 or newer (CUDA 13), then restart AvaNevis.');
+  const oldCard = linux('550.10');
+  oldCard.gpuInfo = { ...oldCard.gpuInfo, computeCapability: '6.1' };
+  assert.doesNotMatch(requirement('summary', oldCard), /^Update/, 'a newer driver does not help an old card');
   assert.equal(addonsView(linux('550.10')).diarization.isEligible, true);
   assert.match(requirement('diarization', { platform: 'win32', arch: 'x64', gpuInfo: { hasGPU: false } }), /needs a compatible NVIDIA GPU and driver/);
   assert.match(requirement('summary', { platform: 'win32', arch: 'x64', gpuInfo: { hasGPU: false } }), /require an NVIDIA GPU and driver/);

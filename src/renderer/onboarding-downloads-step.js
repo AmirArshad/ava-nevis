@@ -7,8 +7,8 @@ const setupDownloads = {
   /** Models that this step downloaded: they stay in the list with their mark. */
   finished: new Set(),
   isPaused: false,
-  /** The sentence about too little space, after a press that found it. */
-  shortage: '',
+  /** The free space at the last look, or null when it is not known. Downloads that ran since only lower what is needed. */
+  freeBytes: null,
   /** The failures that a screen reader has heard on the last step. */
   announced: new Set(),
   /** The disclosures a person opened, so that a redraw leaves them open. */
@@ -26,7 +26,18 @@ function resetSetupDownloads() {
   setupDownloads.states.clear();
   setupDownloads.announced.clear();
   setupDownloads.isPaused = false;
-  setupDownloads.shortage = '';
+}
+
+/** Looks at the free space, for the line under the total and for the check before a download. */
+async function refreshSetupSpace() {
+  const space = await window.electronAPI.getFreeDiskSpace?.().catch(() => null);
+  setupDownloads.freeBytes = space?.availableBytes >= 0 ? space.availableBytes : null;
+  renderOnboardingWizardIfOpen();
+}
+
+/** "48 GB free on this computer", or '' while the space is not known. */
+function describeSetupSpace() {
+  return setupDownloads.freeBytes === null ? '' : `${window.formatters.formatBytes(setupDownloads.freeBytes)} free on this computer`;
 }
 
 /** Reads the state of the engines that are not read yet. TinyASR tells nobody by itself. */
@@ -79,6 +90,13 @@ function describeSetupRunsOn(ctx) {
   return canUse || chosen.device === 'cuda' ? { ...adapters, chosenId: chosen.adapterId, device: chosen.device } : null;
 }
 
+/** Where Parakeet v3 runs, in words, or '' where that is no question: on a Mac, or before the first answer. */
+function describeSetupDevice() {
+  const adapters = listParakeetAdapters();
+  const device = (adapters?.options.find((item) => item.adapterId === adapters.chosenId) || adapters?.options[0])?.device;
+  return { cpu: 'Processor', cuda: 'NVIDIA graphics card' }[device] || '';
+}
+
 // ---- Drawing ----
 
 function createSetupDisclosure(key, label, name, children) {
@@ -98,10 +116,11 @@ function createSetupDisclosure(key, label, name, children) {
   return details;
 }
 
-function createRunsOnDisclosure(runsOn, row, title) {
+/** The choice of processor or NVIDIA card, first in the details of the download that it belongs to. */
+function createRunsOnField(runsOn, row) {
+  const label = createLanguageElement('label', 'setup-detail-row');
   const select = createLanguageElement('select', 'device-select');
   select.dataset.focusKey = `runs-on-select:${row.modelId}`;
-  select.setAttribute('aria-label', 'Run transcription on');
   for (const item of runsOn.options) {
     const option = createLanguageElement('option', '', item.device === 'cpu' ? 'Processor' : 'NVIDIA graphics card');
     option.value = item.adapterId;
@@ -109,11 +128,9 @@ function createRunsOnDisclosure(runsOn, row, title) {
   }
   select.value = runsOn.chosenId;
   select.disabled = row.state === 'waiting' || row.state === 'downloading';
-  select.addEventListener('change', () => {
-    setupDownloads.shortage = '';
-    chooseParakeetAdapter(select.value, runsOn.options);
-  });
-  return createSetupDisclosure(`runs-on:${row.modelId}`, `Uses: ${runsOn.device === 'cpu' ? 'processor' : 'NVIDIA graphics card'}`, title, [select]);
+  select.addEventListener('change', () => chooseParakeetAdapter(select.value, runsOn.options));
+  label.append(createLanguageElement('strong', '', `Run ${row.name} on`), select);
+  return label;
 }
 
 /** What main says about the download of a model, or null. */
@@ -124,11 +141,18 @@ function getSetupModelFacts(row) {
   return own?.downloadFacts || own?.modelFacts || null;
 }
 
-/** Source, version and licence of the download. After a failure its technical text stands first, as "Details". */
-function createSetupDetails(row, title) {
-  const facts = getSetupModelFacts(row);
-  const lines = [createErrorDetails(row.details), ...buildDownloadDetailNodes(facts, { name: row.name })].filter(Boolean);
-  return lines.length ? createSetupDisclosure(`details:${row.modelId}`, row.details ? 'Details' : 'Download details', title, lines) : null;
+/**
+ * Behind one line: where the model runs, and the source, version and licence of the download. After a failure its
+ * technical text stands first, as "Details".
+ */
+function createSetupDetails(row, title, { runsOn = null, device = '' } = {}) {
+  const lines = [
+    createErrorDetails(row.details),
+    runsOn && createRunsOnField(runsOn, row),
+    ...buildDownloadDetailNodes(getSetupModelFacts(row), { name: row.name }),
+  ].filter(Boolean);
+  const label = row.details ? 'Details' : ['Download details', device].filter(Boolean).join(' · ');
+  return lines.length ? createSetupDisclosure(`details:${row.modelId}`, label, title, lines) : null;
 }
 
 /** The state beside a model. Nothing is in use while the set-up runs, so a model that is there is "Installed". */
@@ -138,13 +162,11 @@ function describeSetupMark(row) {
 }
 
 /** What a download is for: the languages that need it, or the name of a model that none of them needs yet. */
-function describeSetupTitle({ row, languages }) {
-  if (!languages.length) return row.name;
-  const names = languages.map((code) => window.languageModelHelpers.getLanguageName(code));
-  return new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
-}
+const listSetupNames = ({ row, languages }) => (languages.length ? languages.map((code) => window.languageModelHelpers.getLanguageName(code)) : [row.name]);
 
-function createSetupModel({ modelId, row, languages, sizeText }, runsOn) {
+const describeSetupTitle = (model) => new Intl.ListFormat('en', { type: 'conjunction' }).format(listSetupNames(model));
+
+function createSetupModel({ modelId, row, languages, sizeText }, { runsOn, device }) {
   const title = describeSetupTitle({ row, languages });
   const item = createLanguageElement('li', 'setup-model');
   item.dataset.modelId = modelId;
@@ -156,6 +178,8 @@ function createSetupModel({ modelId, row, languages, sizeText }, runsOn) {
   const head = createLanguageElement('div', 'setup-model-head');
   const badge = createLanguageElement('span', `language-mark is-${mark.tone}`);
   badge.append(createMarkIcon(mark.icon), createLanguageElement('span', '', mark.text));
+  // The total and the button below say that it is still to be downloaded.
+  badge.hidden = row.state === 'not-installed' && !row.isPaused;
   head.append(createLanguageElement('span', 'setup-model-name', title), badge, createLanguageElement('span', 'setup-model-size', sizeText));
   item.append(head);
   if (title !== row.name) item.append(createLanguageElement('p', 'setup-model-product', row.name));
@@ -163,16 +187,15 @@ function createSetupModel({ modelId, row, languages, sizeText }, runsOn) {
   const reason = modelId === window.languageModelHelpers.QWEN3_ASR_DEFAULT_MODEL_ID
     ? 'Smaller download and uses less memory.' : window.languageModelHelpers.getModelReason(modelId);
   item.append(createLanguageElement('p', 'setup-model-reason', reason));
-  // The running download has its line under the total, and so has a paused one.
-  if (row.text && !row.isPaused && !['checking', 'waiting', 'downloading'].includes(row.state)) {
-    const tone = row.state === 'failed' ? 'error' : 'warning';
+  // What runs, was paused or failed has its line under the total.
+  if (row.text && !row.isPaused && !['checking', 'waiting', 'downloading', 'failed'].includes(row.state)) {
     // This page has no "Repair" button: the download below does it.
     const text = row.state === 'needs-repair' ? 'Speech files are missing or damaged. Downloading repairs them.' : row.text;
-    item.append(createLanguageElement('p', `language-status-line is-${tone}`, text));
+    item.append(createLanguageElement('p', 'language-status-line is-warning', text));
   }
   if (row.note) item.append(createLanguageElement('p', 'language-status-line is-warning', row.note));
-  if (runsOn && row.engine === ENGINE_PARAKEET && !row.installed) item.append(createRunsOnDisclosure(runsOn, row, title));
-  const details = createSetupDetails(row, title);
+  const isParakeet = row.engine === ENGINE_PARAKEET;
+  const details = createSetupDetails(row, title, { runsOn: isParakeet && !row.installed ? runsOn : null, device: isParakeet ? device : '' });
   if (details) item.append(details);
   if (row.state === 'unknown') {
     const again = createLanguageButton('Re-check', 'btn btn-small btn-secondary', `recheck:${modelId}`, () => void recheckModel(row.engine));
@@ -192,45 +215,24 @@ function createSetupOtherModels(optional) {
     box.addEventListener('change', () => {
       if (box.checked) setupDownloads.extras.add(row.modelId);
       else setupDownloads.extras.delete(row.modelId);
-      setupDownloads.shortage = '';
       renderOnboardingWizard();
     });
     label.append(box, createLanguageElement('span', '', [row.name, row.sizeText].filter(Boolean).join(' · ')));
-    return label;
+    const choice = createLanguageElement('div', 'setup-other');
+    choice.append(...[label, createLanguageElement('p', '', window.languageModelHelpers.getModelReason(row.modelId)), createSetupDetails(row, row.name)].filter(Boolean));
+    return choice;
   });
-  return createSetupDisclosure('others', 'Add another model', '', choices);
+  return createSetupDisclosure('others', 'Other transcription models', '', choices);
 }
 
 /** The one line of a download that runs: nothing here moves or counts, so nobody thinks they have to wait. */
 const SETUP_BACKGROUND_TEXT = 'You can carry on. This downloads in the background.';
 
-/**
- * A running download is one still line; the top bar shows how far it is. A paused or stopped one keeps its
- * amount and bar, which do not move.
- */
-function renderSetupProgress(model, { isRunning = false, isStopping = false } = {}) {
-  const row = model?.row;
-  const wrap = document.getElementById('onboarding-download-progress');
-  const isStill = isRunning || isStopping;
-  wrap.hidden = !row && !isStill;
-  const text = document.getElementById('onboarding-download-progress-text');
-  if (wrap.hidden) {
-    // Written again at the next start, so that a screen reader hears it then.
-    text.textContent = '';
-    return;
-  }
-  // What is paused says so in the line below, which is read out.
-  const line = isStopping ? 'Stopping…' : (isRunning ? SETUP_BACKGROUND_TEXT : describeSetupTitle(model));
-  if (text.textContent !== line) text.textContent = line;
-  document.getElementById('onboarding-download-progress-amount').textContent = isStill ? '' : row.amountText;
-  const track = document.getElementById('onboarding-download-progress-track');
-  track.hidden = isStill;
-  if (isStill) return;
-  const bar = document.getElementById('onboarding-download-progress-bar');
-  bar.classList.toggle('is-indeterminate', row.percent === null);
-  bar.style.width = row.percent === null ? '28%' : `${row.percent}%`;
-  if (row.percent === null) track.removeAttribute('aria-valuenow');
-  else track.setAttribute('aria-valuenow', String(row.percent));
+/** Writes a line of the set-up and hides it when it is empty. A live region is written only when it says something else. */
+function setSetupLine(id, text) {
+  const line = document.getElementById(id);
+  if (line.textContent !== text) line.textContent = text;
+  line.hidden = !text;
 }
 
 /** Says each change of a model's state once, not each percent. */
@@ -265,21 +267,20 @@ function renderSetupDownloads(ctx) {
   const models = listed.map((model, index) => ({
     ...model, sizeText: (counted[index] && window.downloadFactsHelpers.formatDownloadSize(counted[index])) || model.row.sizeText,
   }));
-  const running = models.find(({ row }) => row.state === 'downloading') || null;
   const isBusy = models.some(({ row }) => helpers.RUNNING.includes(row.state));
-  const runsOn = describeSetupRunsOn(ctx);
+  const place = { runsOn: describeSetupRunsOn(ctx), device: describeSetupDevice() };
   announceSetupStates(models);
 
   const list = document.getElementById('onboarding-download-list');
   const signature = JSON.stringify([
     models.map(({ row, languages, sizeText }) => [row.modelId, row.state, row.mark, sizeText, row.note, row.details, row.installed, languages,
       row.state === 'downloading' ? '' : row.text]),
-    runsOn, isBusy, optional.map((row) => [row.modelId, row.sizeText, setupDownloads.extras.has(row.modelId)]),
+    place, isBusy, optional.map((row) => [row.modelId, row.sizeText, setupDownloads.extras.has(row.modelId)]),
     [parakeetEngineStatus?.downloadFacts, qwenEngineStatus?.status, tinyAsrEngineStatus?.status],
   ]);
   if (list.dataset.signature !== signature) {
     list.dataset.signature = signature;
-    list.replaceChildren(...models.map((model) => createSetupModel(model, runsOn)));
+    list.replaceChildren(...models.map((model) => createSetupModel(model, place)));
     const others = document.getElementById('onboarding-download-others');
     others.replaceChildren(...(!isBusy && optional.length ? [createSetupOtherModels(optional)] : []));
     others.hidden = others.children.length === 0;
@@ -290,32 +291,50 @@ function renderSetupDownloads(ctx) {
   const total = helpers.sumDownload(models);
   document.getElementById('onboarding-download-total').hidden = total === 0;
   document.getElementById('onboarding-download-total-size').textContent = window.downloadFactsHelpers.formatDownloadSize(total) || '';
-  renderSetupProgress(running || models.find(({ row }) => row.amountText) || null, {
-    isRunning: isBusy, isStopping: models.some(({ row }) => row.isStopping),
-  });
+  document.getElementById('onboarding-download-free').textContent = describeSetupSpace();
+  // A running download is one still line; the top bar shows how far it is.
+  setSetupLine('onboarding-download-progress-text', models.some(({ row }) => row.isStopping) ? 'Stopping…' : (isBusy ? SETUP_BACKGROUND_TEXT : ''));
+  setSetupLine('onboarding-download-failed', models.filter(({ row }) => row.state === 'failed')
+    .map((model) => helpers.describeSetupFailure(describeSetupTitle(model), model.row)).join('\n'));
   renderSetupCardCheck(ctx, used);
 
-  const wanted = helpers.listWanted(models);
-  if (wanted.length === 0) setupDownloads.shortage = '';
-  const buttons = helpers.describeButtons({ models, shortage: setupDownloads.shortage, isPaused: isSetupDownloadPaused() });
-  const shortage = document.getElementById('onboarding-download-shortage');
-  shortage.textContent = setupDownloads.shortage;
-  shortage.hidden = !setupDownloads.shortage;
-  const pause = document.getElementById('onboarding-download-paused');
-  const pauseText = helpers.describePause({ ...buttons, shortage: setupDownloads.shortage, wasPaused: setupDownloads.isPaused });
-  // A live region: it is written only when it says something else.
-  if (pause.textContent !== pauseText) pause.textContent = pauseText;
-  pause.hidden = !pauseText;
+  const shortage = describeMissingSpace(models);
+  setSetupLine('onboarding-download-shortage', shortage);
+  const buttons = helpers.describeButtons({ models, shortage, isPaused: isSetupDownloadPaused() });
+  const paused = models.filter(({ row }) => row.amountText);
+  const amount = paused.map((model) => (models.length > 1 ? `${describeSetupTitle(model)}: ` : '') + model.row.amountText).join(' · ');
+  const pauseText = helpers.describePause({ ...buttons, shortage, wasPaused: setupDownloads.isPaused });
+  setSetupLine('onboarding-download-paused', [pauseText, pauseText && amount].filter(Boolean).join(' '));
   return buttons;
 }
 
 // ---- What a person does ----
 
-/** Why all of them together do not fit, or ''. A free space that cannot be read stops nothing. */
-async function readSetupShortage(models) {
-  const space = await window.electronAPI.getFreeDiskSpace().catch(() => null);
-  const { describeShortage, hasSavedPart, neededBytes } = window.onboardingDownloadsHelpers;
-  return describeShortage(neededBytes(models), space?.availableBytes, hasSavedPart(models));
+/** Why all that is still to arrive does not fit, or ''. A free space that cannot be read stops nothing. */
+function describeMissingSpace(models) {
+  const { describeSetupShortage, listRemaining, neededBytes } = window.onboardingDownloadsHelpers;
+  return describeSetupShortage(neededBytes(listRemaining(models)), setupDownloads.freeBytes);
+}
+
+const listSetupWithFacts = () => describeSetupDownloads().models.map((model) => ({ ...model, facts: getSetupModelFacts(model.row) }));
+
+/** The button under the list, and the one of the last step: "Check again" only looks at the space, the others download. */
+async function pressSetupDownload(event) {
+  // The second half of a double click would press the button that the first one brought.
+  if (event.detail > 1) return;
+  const models = listSetupWithFacts();
+  const noSpace = models.filter(({ row }) => row.state === 'no-space');
+  if (!describeMissingSpace(models) && !noSpace.length) {
+    await startSetupDownloads();
+    return;
+  }
+  await refreshSetupSpace();
+  const shortage = describeMissingSpace(listSetupWithFacts());
+  if (!shortage) for (const { row } of noSpace) clearModelSetupFailure(row.modelId);
+  const output = document.getElementById('onboarding-download-announcer');
+  output.textContent = '';
+  output.textContent = shortage || 'There is enough free space now.';
+  renderOnboardingWizardIfOpen();
 }
 
 /** Downloads everything in the list that is missing. A failure does not stop the others. */
@@ -323,10 +342,10 @@ async function startSetupDownloads() {
   if (setupDownloads.isStarting) return;
   setupDownloads.isStarting = true;
   try {
-    const listed = describeSetupDownloads().models.map((model) => ({ ...model, facts: getSetupModelFacts(model.row) }));
+    const listed = listSetupWithFacts();
     const wanted = window.onboardingDownloadsHelpers.listWanted(listed);
-    setupDownloads.shortage = await readSetupShortage(window.onboardingDownloadsHelpers.listRemaining(listed));
-    if (setupDownloads.shortage || !onboardingWizardOpen) return;
+    await refreshSetupSpace();
+    if (describeMissingSpace(listed) || !onboardingWizardOpen) return;
     setupDownloads.isPaused = false;
     // The shown choice is the one that is used, so that an NVIDIA card is never replaced by the processor in silence.
     const runsOn = describeSetupRunsOn(getOnboardingHardwareContext());
@@ -344,6 +363,8 @@ async function startSetupDownloads() {
           forgetSetupDownloadStart();
         }
         renderOnboardingWizardIfOpen();
+        // What arrived has taken its room.
+        void refreshSetupSpace();
       });
     }
   } finally {

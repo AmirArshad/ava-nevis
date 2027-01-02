@@ -80,6 +80,7 @@ function populateSelect(select, placeholder, devices, { defaultId = null } = {})
       option.dataset.deviceName = String(device.name || '');
       option.dataset.hostApi = String(device.host_api || '');
       option.dataset.isDefault = String(isDefault);
+      option.dataset.sampleRate = String(device.sample_rate || '');
     }
     select.appendChild(option);
   });

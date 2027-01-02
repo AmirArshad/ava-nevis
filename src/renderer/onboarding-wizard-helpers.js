@@ -51,33 +51,39 @@
     languages: Object.freeze({
       id: 'languages',
       shortLabel: 'Languages',
-      title: 'Languages',
-      description: 'Choose the languages you record. You can change them later in Settings.',
+      title: 'Welcome to AvaNevis',
+      description: 'Record audio or import a recording or video. Get a transcript on this computer. Optional add-ons let you label speakers, get summaries and ask questions.',
     }),
     downloads: Object.freeze({
       id: 'downloads',
       shortLabel: 'Downloads',
-      title: 'What we’ll download and why',
-      description: 'Audio stays on this computer. Shared files download once.',
+      title: 'Download files for your transcript',
+      description: 'Your audio stays on this computer. Shared files download once.',
     }),
     settings: Object.freeze({
       id: 'settings',
-      shortLabel: 'Audio',
-      title: 'Audio',
-      description: '',
+      shortLabel: 'What to record',
+      title: 'What to record',
+      description: 'Choose what goes into new recordings. You can change this later in Settings.',
     }),
     addons: Object.freeze({
       id: 'addons',
       shortLabel: 'Add-ons',
-      title: 'Add-ons',
-      description: 'Optional. You can add these later in Settings.',
+      title: 'Optional add-ons',
+      description: 'Choose what you want to use on this computer. You can add these later in Settings.',
     }),
     finish: Object.freeze({
       id: 'finish',
-      shortLabel: 'Finish',
-      title: 'Ready to record',
+      shortLabel: 'Start',
+      title: 'What would you like to do?',
       description: '',
     }),
+  });
+
+  /** The first step of "Run setup again": nobody is welcomed twice. */
+  const RERUN_START = Object.freeze({
+    title: 'Run setup again',
+    description: 'Your recordings stay as they are. Review your choices for new recordings.',
   });
 
   // ==========================================================================
@@ -330,9 +336,10 @@
   }
 
   /** The five steps of the setup, the same for every computer. */
-  function computeOnboardingSteps() {
+  function computeOnboardingSteps({ isRerun = false } = {}) {
     return ONBOARDING_STEP_IDS.map((id, index) => ({
       ...STEP_CATALOG[id],
+      ...(isRerun && index === 0 ? RERUN_START : {}),
       index,
       stepNumber: index + 1,
       totalSteps: ONBOARDING_STEP_IDS.length,

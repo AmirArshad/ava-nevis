@@ -214,6 +214,7 @@ test('the microphone list keeps its entries until the devices change, and follow
   main.value = '';
   page.renderOnboardingWizard();
   assert.equal(audioRow(), 'No microphone chosen. Choose one on the Record page.');
+  assert.match(byId('onboarding-finish-note').textContent, /No microphone chosen/, 'in sight, not only under "Your setup"');
 });
 
 test('devices that are found while the last step is open appear in it', () => {
@@ -264,7 +265,6 @@ async function openDownloadsStep(languages, electronAPI = {}) {
     models: () => [...run('describeSetupDownloads().models.map(({ modelId }) => modelId)')],
     buttons: () => ['download-btn', 'download-pause-btn'].map(shown),
     says: () => byId('onboarding-download-progress-text').textContent,
-    still: () => [byId('onboarding-download-progress-text').textContent, byId('onboarding-download-progress-amount').textContent, byId('onboarding-download-progress-track').hidden],
   };
 }
 
@@ -301,21 +301,21 @@ test('a screen reader hears the start and the failure of a download, and no perc
   assert.notEqual(view.says(), STILL);
 });
 
-test('an add-on that downloads is the same still line, and its end is said once', async () => {
+test('add-ons that download share one still line, and the end of each is said once', async () => {
   const view = await openDownloadsStep(['fa']);
-  const draw = (visible, extra = {}) => view.run(`(() => {
-    const view = { statusBadge: 'Ready', progress: { visible: ${visible}, percent: 40, text: 'Downloading 40%', ...${JSON.stringify(extra)} } };
-    renderSetupAddonProgress('summary', view.progress);
-    announceSetupAddonEnd('summary', 'Summaries & Chat', view);
+  const draw = (...running) => view.run(`(() => {
+    const views = ${JSON.stringify(running)}.map((progress) => ({ statusBadge: 'Ready', progress }));
+    renderSetupAddonsNote(views);
+    announceSetupAddonEnd('summary', 'Summaries & Chat', views[1]);
   })()`);
-  draw(true);
-  assert.equal(view.byId('onboarding-summary-progress-text').textContent, STILL);
-  assert.equal(view.byId('onboarding-summary-progress-track').hidden, true);
-  draw(true, { isStopping: true });
-  assert.equal(view.byId('onboarding-summary-progress-text').textContent, 'Stopping…');
-  draw(false);
+  const note = () => view.byId('onboarding-addons-note');
+  draw({ visible: true }, { visible: true, percent: 40, text: 'Downloading 40%' });
+  assert.deepEqual([note().hidden, note().textContent], [false, STILL]);
+  draw({ visible: false }, { visible: true, isStopping: true });
+  assert.equal(note().textContent, 'Stopping…');
+  draw({ visible: false }, { visible: false });
   assert.equal(view.byId('onboarding-download-announcer').textContent, 'Summaries & Chat: Ready.');
-  assert.equal(view.byId('onboarding-summary-progress').hidden, true);
+  assert.deepEqual([note().hidden, note().textContent], [true, '']);
 });
 
 test('after "Pause" the step says that the download is stopping, and offers no other until it has ended', async () => {
@@ -327,13 +327,13 @@ test('after "Pause" the step says that the download is stopping, and offers no o
     const progress = { engine, ...(engine === 'tinyasr' ? { modelId } : {}), operationId: 'op', operation: 'install', phase: 'downloading', downloadedBytes: 43, totalBytes: 100, cancellable: true };
     view.page.handleParakeetSetupProgress(progress);
     assert.deepEqual(view.buttons(), ['', 'Pause'], engine);
-    assert.deepEqual(view.still(), [STILL, '', true], 'one still line, no bar and no numbers');
+    assert.equal(view.says(), STILL, 'one still line, no numbers');
     view.page.handleParakeetSetupProgress({ ...progress, downloadedBytes: 80 });
-    assert.deepEqual(view.still(), [STILL, '', true]);
+    assert.equal(view.says(), STILL);
     view.byId('onboarding-download-pause-btn').click();
     await view.wait();
     view.page.handleParakeetSetupProgress(progress);
-    assert.deepEqual(view.still(), ['Stopping…', '', true]);
+    assert.equal(view.says(), 'Stopping…');
     assert.deepEqual(view.buttons(), ['', 'Stopping…'], engine);
     assert.equal(view.byId('onboarding-download-pause-btn').getAttribute('aria-disabled'), 'true');
     view.byId('onboarding-download-pause-btn').click();
@@ -359,4 +359,141 @@ test('a "Pause" that main could not be asked for says so, and the download is sh
   await view.wait();
   assert.match(view.byId('app-toast').textContent, /The setup could not be cancelled and goes on\. Try again\./);
   assert.deepEqual([view.says(), view.buttons()], [STILL, ['', 'Pause']]);
+});
+
+/** A view at the last step with what the two start actions reach. */
+async function openLastStep(electronAPI) {
+  const view = await openDownloadsStep(['en', 'fr'], electronAPI);
+  const reached = [];
+  view.page.startRecording = () => reached.push('recording');
+  view.page.activateTab = (tab) => reached.push(`tab ${tab}`);
+  view.page.focusTabHeading = (tab) => { reached.push(`heading ${tab}`); view.byId('record-heading').focus(); };
+  view.run('triggerAudioImportFromUi = (opener) => globalThis.noteImport(opener)');
+  view.page.noteImport = (opener) => reached.push(`import for ${opener.id}, set-up ${view.run('onboardingWizardOpen') ? 'open' : 'closed'}`);
+  view.page.goToOnboardingStep(4);
+  await view.wait();
+  return { ...view, reached, text: (id) => (view.byId(id).hidden ? '' : view.byId(id).textContent) };
+}
+
+test('"Record something" opens Record and starts nothing, "Import" opens the import of the app; both finish the set-up', async () => {
+  for (const [button, expected] of [
+    ['onboarding-start-record-btn', ['tab record', 'heading record']],
+    ['onboarding-start-import-btn', ['tab record', 'heading record', 'import for record-heading, set-up closed']],
+  ]) {
+    const view = await openLastStep();
+    view.page.saveSettings({ onboardingOpenStep: 'finish', onboardingDownloadStarted: true });
+    view.byId(button).click();
+    await view.wait();
+    assert.deepEqual(view.reached, expected);
+    assert.equal(view.run('onboardingWizardOpen'), false);
+    const { onboardingCompleted, onboardingOpenStep, onboardingDownloadStarted } = view.page.loadSettings();
+    assert.deepEqual([onboardingCompleted, onboardingOpenStep, onboardingDownloadStarted], [true, '', false]);
+    assert.deepEqual(view.changes(), []);
+  }
+});
+
+test('a key that is held down presses no button that came in the place of another', () => {
+  const { page, document } = openPage();
+  page.openOnboardingWizard({ mode: 'rerun' });
+  const button = document.createElement('button');
+  const press = (init) => {
+    const event = { key: 'Enter', target: button, prevented: false, preventDefault() { event.prevented = true; }, stopPropagation() {}, ...init };
+    page.handleOnboardingWizardKeydown(event);
+    return event.prevented;
+  };
+  assert.deepEqual([press({ repeat: false }), press({ repeat: true })], [false, true]);
+});
+
+test('"Desktop audio only" ends a running test and hides what belongs to the microphone', () => {
+  const { page, byId } = openPage();
+  let stopped = 0;
+  page.openOnboardingWizard({ mode: 'rerun' });
+  page.goToOnboardingStep(2);
+  page.stopMicPreflight = async () => { stopped += 1; };
+  const choose = (mode) => { byId(`onboarding-capture-${mode}`).checked = true; byId(`onboarding-capture-${mode}`).fire('change'); };
+  assert.equal(byId('onboarding-mic-section').hidden, false);
+  choose('desktop-only');
+  assert.equal(page.loadSettings().defaultCaptureMode, 'desktop-only');
+  assert.ok(stopped > 0);
+  assert.equal(byId('onboarding-mic-section').hidden, true);
+  choose('mic-only');
+  assert.deepEqual([page.loadSettings().defaultCaptureMode, byId('onboarding-mic-section').hidden], ['mic-only', false]);
+});
+
+test('"Run setup again" says that the recordings stay, shows no example and can be closed', () => {
+  for (const [mode, title, later] of [['first-launch', 'Welcome to AvaNevis', 'Set up later'], ['rerun', 'Run setup again', 'Close']]) {
+    const { page, byId } = openPage();
+    page.openOnboardingWizard({ mode });
+    assert.deepEqual([byId('onboarding-wizard-step-title').textContent, byId('onboarding-wizard-skip-btn').textContent, byId('onboarding-example').hidden],
+      [title, later, mode === 'rerun']);
+    if (mode === 'rerun') assert.match(byId('onboarding-wizard-step-desc').textContent, /^Your recordings stay as they are\./);
+    page.goToOnboardingStep(4);
+    assert.equal(byId('onboarding-wizard-skip-btn').hidden, true, 'the last step ends with "Finish"');
+  }
+});
+
+test('with too little space "Check again" only checks, and the download is a press of its own', async () => {
+  let availableBytes = 10e6;
+  const view = await openDownloadsStep(['fa'], { getFreeDiskSpace: async () => ({ availableBytes }) });
+  const button = view.byId('onboarding-download-btn');
+  const shortage = () => view.byId('onboarding-download-shortage');
+  assert.deepEqual([button.textContent, shortage().textContent], ['Check again', 'Only 10 MB free. Free up 28 MB, then check again.']);
+  button.click();
+  await view.wait();
+  assert.equal(button.textContent, 'Check again');
+  availableBytes = 48e9;
+  button.click();
+  await view.wait();
+  assert.deepEqual([button.textContent, shortage().hidden, view.byId('onboarding-download-free').textContent], ['Download', true, '48 GB free on this computer']);
+  button.fire('click', { detail: 2 });
+  await view.wait();
+  assert.deepEqual(view.changes(), [], 'the second half of a double click downloads nothing');
+  button.click();
+  await view.wait();
+  assert.deepEqual(view.changes(), ['setupTranscriptionEngine']);
+});
+
+test('"Skip for now" goes on and fetches nothing, on the downloads and with a ticked add-on', async () => {
+  const view = await openDownloadsStep(['fa']);
+  const skip = view.byId('onboarding-download-without-btn');
+  assert.equal(skip.hidden, false);
+  skip.click();
+  view.page.goToOnboardingStep(3);
+  view.run('onboardingAddonPicks.diarization = true');
+  view.page.getOnboardingAddonsView = () => null;
+  view.page.renderOnboardingAddonsStep = () => ({ download: 'Download and continue', onward: false, pause: false, without: true });
+  view.page.renderOnboardingWizard();
+  assert.equal(skip.hidden, false);
+  skip.click();
+  await view.wait();
+  assert.equal(view.run('onboardingWizardStepIndex'), 4);
+  assert.deepEqual(view.changes(), []);
+});
+
+test('the last step names the languages of a download that runs, failed or was paused, with the button that helps', async () => {
+  const view = await openLastStep();
+  const missing = 'Speech files for English and French still need a download. You can record now and set up transcription later on Record or in Settings.';
+  assert.equal(view.text('onboarding-finish-note').startsWith(missing), true, view.text('onboarding-finish-note'));
+  view.page.goToOnboardingStep(1);
+  view.byId('onboarding-download-btn').click();
+  await view.wait();
+  view.page.goToOnboardingStep(4);
+  assert.match(view.text('onboarding-finish-note'), /^Speech files for English and French are downloading\. You can record now\./);
+  view.ends.parakeet({ ok: false, code: 'PARAKEET_DOWNLOAD_FAILED', message: 'Download failed: could not connect to the download server.' });
+  await view.wait();
+  assert.match(view.text('onboarding-finish-problem-list'), /^Couldn’t download English and French\. .*connection and try again\.$/);
+  const retry = view.byId('onboarding-finish-retry-btn');
+  assert.equal(retry.textContent, 'Try again');
+  retry.click();
+  await view.wait();
+  await view.wait();
+  assert.equal(view.changes().filter((name) => name === 'setupTranscriptionEngine').length, 2);
+  view.page.goToOnboardingStep(1);
+  view.byId('onboarding-download-pause-btn').click();
+  await view.wait();
+  view.ends.parakeet({ ok: false, code: 'PARAKEET_SETUP_CANCELLED', message: 'Stopped.' });
+  await view.wait();
+  view.page.goToOnboardingStep(4);
+  assert.match(view.text('onboarding-finish-problem-list'), /^Speech files for English and French are paused\./);
+  assert.equal(retry.textContent, 'Resume');
 });

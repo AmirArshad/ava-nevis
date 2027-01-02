@@ -62,16 +62,6 @@ function getOnboardingModalFocusableElements(modal) {
   });
 }
 
-function setOnboardingBadge(el, label, tone) {
-  if (!el) return;
-  el.textContent = label || '';
-  el.classList.remove('enabled', 'disabled', 'installing');
-  if (tone === 'ready') el.classList.add('enabled');
-  else if (tone === 'active') el.classList.add('installing');
-  // 'disabled' is the amber warning style. Optional and unavailable items keep the neutral badge.
-  else if (tone === 'warning') el.classList.add('disabled');
-}
-
 function announceOnboardingStep(steps, index) {
   const liveEl = document.getElementById('onboarding-wizard-live');
   if (!liveEl) return;
@@ -101,14 +91,28 @@ function syncOnboardingAudioDevices() {
     modalSelect.replaceChildren(...options.map((opt) => {
       const clone = document.createElement('option');
       clone.value = String(opt.value);
-      clone.textContent = opt.textContent;
+      clone.textContent = getSetupMicLabel(opt, options);
       if (opt.dataset?.deviceName) clone.dataset.deviceName = opt.dataset.deviceName;
       if (opt.dataset?.hostApi) clone.dataset.hostApi = opt.dataset.hostApi;
       if (opt.dataset?.isDefault) clone.dataset.isDefault = opt.dataset.isDefault;
+      if (opt.dataset?.sampleRate) clone.dataset.sampleRate = opt.dataset.sampleRate;
       return clone;
     }));
   }
   modalSelect.value = String(mainMic.value || '');
+  const shown = Array.from(modalSelect.options || []).find((opt) => opt.value === modalSelect.value);
+  const rate = Number(shown?.dataset?.sampleRate) || 0;
+  document.getElementById('onboarding-audio-details').hidden = !rate;
+  document.getElementById('onboarding-audio-name').textContent = rate ? shown.textContent : '';
+  document.getElementById('onboarding-audio-rate').textContent = rate ? `${rate.toLocaleString('en-US')} Hz` : '';
+}
+
+const SAMPLE_RATE_END = /\s*\(\d+ Hz\)/;
+
+/** The name of a microphone without its rate, which stands in "Audio details", unless the rate tells two apart. */
+function getSetupMicLabel(option, options) {
+  const label = option.textContent.replace(SAMPLE_RATE_END, '');
+  return options.some((other) => other !== option && other.textContent.replace(SAMPLE_RATE_END, '') === label) ? option.textContent : label;
 }
 
 function syncOnboardingMicPreflightState(snapshot) {
@@ -155,16 +159,18 @@ function renderOnboardingCudaStep(ctx) {
     recheckError: onboardingCudaRecheckError,
   });
 
-  setOnboardingBadge(document.getElementById('onboarding-cuda-badge'), view.badgeText, view.badgeTone);
-  const summaryEl = document.getElementById('onboarding-cuda-summary');
-  if (summaryEl) summaryEl.textContent = view.summary || '';
+  const badge = document.getElementById('onboarding-cuda-badge');
+  badge.textContent = view.badgeText;
+  badge.classList.toggle('is-warning', view.badgeTone === 'warning');
+  document.getElementById('onboarding-cuda-card').textContent = view.cardLine;
+  document.getElementById('onboarding-cuda-details').hidden = view.components.length === 0;
 
   const compEl = document.getElementById('onboarding-cuda-components');
   if (compEl) {
     const frag = document.createDocumentFragment();
     for (const item of view.components || []) {
       const row = document.createElement('div');
-      row.className = 'onboarding-kv-row';
+      row.className = 'setup-detail-row';
       const label = document.createElement('span');
       label.className = 'onboarding-kv-label';
       label.textContent = item.label;
@@ -180,9 +186,7 @@ function renderOnboardingCudaStep(ctx) {
     compEl.replaceChildren(frag);
   }
 
-  const titleEl = document.getElementById('onboarding-cuda-guidance-title');
   const bodyEl = document.getElementById('onboarding-cuda-guidance-body');
-  if (titleEl) titleEl.textContent = view.guidanceTitle || '';
   if (bodyEl) {
     bodyEl.textContent = view.guidanceBody || '';
     setErrorDetailsAfter(bodyEl, view.guidanceDetails);
@@ -194,11 +198,8 @@ function renderOnboardingCudaStep(ctx) {
     linksEl.hidden = !view.links || view.links.length === 0;
   }
 
-  const legacyEl = document.getElementById('onboarding-cuda-legacy-note');
-  if (legacyEl) {
-    legacyEl.textContent = view.legacyCudaNote || '';
-    legacyEl.hidden = !view.legacyCudaNote;
-  }
+  setSetupLine('onboarding-cuda-speaker-note', view.speakerNote);
+  setSetupLine('onboarding-cuda-legacy-note', view.legacyCudaNote);
 
   const recheckBtn = document.getElementById('onboarding-cuda-recheck-btn');
   if (recheckBtn) {
@@ -213,15 +214,17 @@ function renderOnboardingCudaStep(ctx) {
   }
 }
 
+const SETUP_CAPTURE_MODES = Object.freeze(['mic-and-desktop', 'mic-only', 'desktop-only']);
+
 function renderOnboardingSettingsStep() {
   syncOnboardingAudioDevices();
   const prefs = typeof normalizeSettingsPreferences === 'function'
     ? normalizeSettingsPreferences(loadSettings())
     : { defaultCaptureMode: 'mic-and-desktop' };
-  const captureEl = document.getElementById('onboarding-capture-mode');
-  if (captureEl) {
-    captureEl.value = prefs.defaultCaptureMode || 'mic-and-desktop';
+  for (const mode of SETUP_CAPTURE_MODES) {
+    document.getElementById(`onboarding-capture-${mode}`).checked = mode === (prefs.defaultCaptureMode || 'mic-and-desktop');
   }
+  document.getElementById('onboarding-mic-section').hidden = prefs.defaultCaptureMode === 'desktop-only';
   syncOnboardingMicPreflightState(typeof micPreflightSnapshot !== 'undefined' ? micPreflightSnapshot : null);
 }
 
@@ -237,11 +240,11 @@ function getOnboardingAddonsView(ctx) {
   });
 }
 
-/** The state beside an add-on's name. An add-on that can only be downloaded needs no mark: the box says it. */
+/** The state beside an add-on's name. What can be downloaded needs no mark, and an add-on that cannot run says why below. */
 function setSetupAddonMark(el, view) {
   if (!el) return;
   const tone = view.statusTone === 'ready' ? 'using' : view.statusTone === 'active' ? 'busy'
-    : (view.statusTone === 'warning' || view.statusBadge === 'Unavailable' ? 'warning' : '');
+    : (view.statusTone === 'warning' ? 'warning' : '');
   el.hidden = !tone;
   if (!tone || el.dataset.mark === `${tone}:${view.statusBadge}`) return;
   el.dataset.mark = `${tone}:${view.statusBadge}`;
@@ -298,15 +301,10 @@ function announceSetupAddonEnd(feature, name, view) {
   if (output) output.textContent = `${name}: Ready.`;
 }
 
-function renderSetupAddonProgress(feature, progress) {
-  const wrap = document.getElementById(`onboarding-${feature}-progress`);
-  const track = document.getElementById(`onboarding-${feature}-progress-track`);
-  const text = document.getElementById(`onboarding-${feature}-progress-text`);
-  if (wrap) wrap.hidden = !progress.visible;
-  // As on the downloads step: one still line, and the top bar shows how far it is.
-  if (track) track.hidden = true;
-  const line = progress.isStopping ? 'Stopping…' : SETUP_BACKGROUND_TEXT;
-  if (text && text.textContent !== line) text.textContent = line;
+/** As on the downloads step: one still line for both add-ons, and the top bar shows how far they are. */
+function renderSetupAddonsNote(views) {
+  const running = views.map((view) => view.progress).filter((progress) => progress.visible);
+  setSetupLine('onboarding-addons-note', running.length === 0 ? '' : (running.every((progress) => progress.isStopping) ? 'Stopping…' : SETUP_BACKGROUND_TEXT));
 }
 
 function renderSetupAddonCancel(feature, view) {
@@ -324,9 +322,9 @@ function renderOnboardingAddonsStep(view) {
   const d = view.diarization;
   setSetupAddonMark(document.getElementById('onboarding-diarization-badge'), d);
   renderSetupAddonLine('onboarding-diarization-download-note', d.downloadNote, !d.isEligible || d.isReady);
-  renderSetupAddonLine('onboarding-diarization-requirement', d.requirementText, d.isEligible);
+  renderSetupAddonLine('onboarding-diarization-requirement', `Unavailable here. ${d.requirementText}`, d.isEligible);
   renderSetupAddonLine('onboarding-diarization-error', d.errorText, false);
-  renderSetupAddonProgress('diarization', d.progress);
+  renderSetupAddonsNote([d, view.summary]);
   announceSetupAddonEnd('diarization', 'Speaker Identification', d);
   renderSetupAddonCancel('diarization', d);
   renderSetupAddonFacts('diarization', 'Speaker Identification', d.downloadFacts, d.showSetupButton, d.errorDetails);
@@ -340,11 +338,10 @@ function renderOnboardingAddonsStep(view) {
   setSetupAddonMark(document.getElementById('onboarding-summary-badge'), s);
   renderSetupAddonLine('onboarding-summary-installed-note', s.isReady && s.installedModelName
     ? 'Ready on this computer. Manage models in Settings > AI Add-ons.' : '', false);
-  renderSetupAddonLine('onboarding-summary-requirement', s.requirementText, s.isEligible && !s.memoryInsufficient && !s.storageInsufficient);
+  renderSetupAddonLine('onboarding-summary-requirement', `Unavailable here. ${s.requirementText}`, s.isEligible && !s.memoryInsufficient && !s.storageInsufficient);
   renderSetupModelChoice(s);
   renderSetupAddonLine('onboarding-summary-error', s.errorText, false);
   setErrorDetailsAfter(document.getElementById('onboarding-summary-error'), s.errorDetails);
-  renderSetupAddonProgress('summary', s.progress);
   announceSetupAddonEnd('summary', 'Summaries & Chat', s);
   renderSetupAddonCancel('summary', s);
   renderSetupAddonFacts('summary', s.selectedModelName || 'Summaries & Chat', s.downloadFacts, s.showSetupButton);
@@ -356,9 +353,10 @@ function renderOnboardingAddonsStep(view) {
   if (total) total.hidden = dBytes + sBytes === 0;
   const totalSize = document.getElementById('onboarding-addons-total-size');
   if (totalSize) totalSize.textContent = window.downloadFactsHelpers.formatDownloadSize(dBytes + sBytes) || '';
+  document.getElementById('onboarding-addons-free').textContent = describeSetupSpace();
 
   const isAnyPicked = listPickedSetupAddons(view).length > 0;
-  return { download: isAnyPicked ? 'Download and continue' : '', onward: !isAnyPicked, pause: false, without: false };
+  return { download: isAnyPicked ? 'Download and continue' : '', onward: !isAnyPicked, pause: false, without: isAnyPicked };
 }
 
 /** The add-ons that the button below downloads. */
@@ -366,33 +364,33 @@ function listPickedSetupAddons(view) {
   return ['diarization', 'summary'].filter((feature) => onboardingAddonPicks[feature] === true && view[feature].showSetupButton);
 }
 
-/** The box above the note for what failed, with its "Try again". It is made at the first failure. */
-function getSetupProblemsBox() {
-  const known = document.getElementById('onboarding-finish-problems');
-  if (known) return known;
-  const box = createLanguageElement('div', 'setup-problems');
-  box.id = 'onboarding-finish-problems';
-  const list = createLanguageElement('div', 'setup-problem-list');
-  list.id = 'onboarding-finish-problem-list';
-  const again = createLanguageButton('Try again', 'btn btn-small btn-secondary', 'finish:retry', () => void startSetupDownloads());
-  again.id = 'onboarding-finish-retry-btn';
-  box.append(list, again);
-  document.getElementById('onboarding-finish-note').before(box);
-  return box;
-}
-
-/** What failed on the last step. A screen reader hears each failure once. */
-function renderSetupProblems(problems) {
-  getSetupProblemsBox().hidden = problems.length === 0;
+/** What failed or waits on the last step. A screen reader hears each line once. */
+function renderSetupProblems({ problems, paused, action }) {
+  const lines = [...problems, paused].filter(Boolean);
+  const box = document.getElementById('onboarding-finish-problems');
+  box.hidden = lines.length === 0;
+  box.classList.toggle('is-error', problems.length > 0);
+  const again = document.getElementById('onboarding-finish-retry-btn');
+  if (again.textContent !== action) again.textContent = action;
+  again.hidden = !action;
   const list = document.getElementById('onboarding-finish-problem-list');
-  const signature = JSON.stringify(problems);
+  const signature = JSON.stringify(lines);
   if (list.dataset.signature !== signature) {
     list.dataset.signature = signature;
-    list.replaceChildren(...problems.map((text) => createLanguageElement('p', 'language-status-line is-warning', text)));
+    list.replaceChildren(...lines.map((text) => createLanguageElement('p', '', text)));
   }
-  const news = problems.filter((text) => !setupDownloads.announced.has(text));
-  setupDownloads.announced = new Set(problems);
+  const news = lines.filter((text) => !setupDownloads.announced.has(text));
+  setupDownloads.announced = new Set(lines);
   if (news.length) document.getElementById('onboarding-download-announcer').textContent = news.join(' ');
+}
+
+/** The models that transcribe the chosen languages, and what Parakeet v3 runs on. */
+function listSetupModelNames(settings, context) {
+  const device = describeSetupDevice();
+  return window.languageChoiceHelpers.listUsedModels(settings, context).map(({ engine, modelId }) => {
+    const name = window.languageModelHelpers.getModelName(modelId);
+    return engine === ENGINE_PARAKEET && device ? `${name} (${device === 'Processor' ? 'processor' : device})` : name;
+  });
 }
 
 function renderOnboardingFinishStep(ctx) {
@@ -406,27 +404,25 @@ function renderOnboardingFinishStep(ctx) {
   // Else a screen reader finds what the downloads step said last, for example a download that has ended.
   announceSetupStates(models);
   const view = buildOnboardingFinishStepView({
-    models: models.map(({ row }) => row),
+    models: models.map((model) => ({ ...model.row, names: listSetupNames(model) })),
     isPaused: isSetupDownloadPaused(),
-    shortage: setupDownloads.shortage,
+    shortage: describeMissingSpace(models.map((model) => ({ ...model, facts: getSetupModelFacts(model.row) }))),
     addonsView: getOnboardingAddonsView(ctx),
     selectedMicId: String(mainMic?.value || ''),
-    selectedMicName: selectedOpt ? String(selectedOpt.textContent || '').trim() : '',
+    selectedMicName: String(selectedOpt?.dataset?.deviceName || selectedOpt?.textContent || '').trim(),
     defaultCaptureMode: normalizeSettingsPreferences(loadSettings()).defaultCaptureMode,
     languageNames: window.languageChoiceHelpers.getChosenLanguages(settings, context)
       .map((code) => window.languageModelHelpers.getLanguageName(code)),
+    modelNames: listSetupModelNames(settings, context),
     startSentence: window.languagePageHelpers.describeStart(settings, context),
   });
 
-  const note = document.getElementById('onboarding-finish-note');
-  const noteText = view.notes.join('\n');
-  // A live region: it is written only when it says something else.
-  if (note.textContent !== noteText) note.textContent = noteText;
-  note.hidden = !noteText;
-  renderSetupProblems(view.problems);
+  setSetupLine('onboarding-finish-note', view.note);
+  renderSetupProblems(view);
   document.getElementById('onboarding-finish-languages').textContent = view.languages;
   document.getElementById('onboarding-finish-start').textContent = view.start;
   document.getElementById('onboarding-finish-audio').textContent = view.audio;
+  document.getElementById('onboarding-finish-transcription').textContent = view.transcription;
 }
 
 function renderOnboardingStepper(view) {
@@ -497,6 +493,8 @@ function renderOnboardingFooter(stepId, idx, buttons) {
     if (label) button.textContent = label;
   };
   show('onboarding-wizard-back-btn', idx > 0);
+  // The last step ends with "Finish"; Escape and a click outside still put the set-up off.
+  show('onboarding-wizard-skip-btn', !isLast, onboardingWizardMode === 'rerun' ? 'Close' : 'Set up later');
   show('onboarding-download-without-btn', Boolean(buttons?.without));
   const isStopping = buttons?.pause === 'stopping';
   show('onboarding-download-pause-btn', Boolean(buttons?.pause), isStopping ? 'Stopping…' : 'Pause');

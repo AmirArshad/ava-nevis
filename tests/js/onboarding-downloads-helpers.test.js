@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  countDownloads, describeButtons, describePause, describeShortage, listRemaining, listSetupModels, neededBytes, sumDownload,
+  countDownloads, describeButtons, describePause, describeSetupFailure, describeSetupShortage, describeShortage, listRemaining, listSetupModels, neededBytes, sumDownload,
 } = require('../../src/renderer/onboarding-downloads-helpers');
 
 const row = (state, extra = {}) => ({ state, name: 'TinyASR Persian', ready: state === 'installed', ...extra });
@@ -38,7 +38,7 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
   for (const [models, extra, label] of [
     [[model('downloading'), model('not-installed')], { isPaused: true }, 'Download'],
     [[model('downloading'), model('failed')], {}, 'Try again'],
-    [[model('downloading'), model('not-installed')], { shortage: 'Not enough' }, 'Try again'],
+    [[model('downloading'), model('not-installed')], { shortage: 'Not enough' }, 'Check again'],
   ]) {
     assert.deepEqual(buttons(models, extra), { ...off, download: label, pause: true, onward: true }, label);
   }
@@ -49,12 +49,12 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
     [[model('not-installed')], { isPaused: true }, 'Resume'],
     [[model('not-installed', PART), model('not-installed')], {}, 'Resume'],
     [[model('not-installed', { savedBytes: 5, actions: [{ id: 'download', label: 'Download' }] })], {}, 'Download'],
-    [[model('no-space', PART)], {}, 'Resume'],
-    [[model('not-installed', PART)], { shortage: 'Not enough' }, 'Resume'],
+    [[model('no-space', PART)], {}, 'Check again'],
+    [[model('not-installed', PART)], { shortage: 'Not enough' }, 'Check again'],
     [[model('failed'), model('not-installed')], {}, 'Try again'],
-    [[model('failed'), model('failed')], {}, 'Retry downloads'],
-    [[model('no-space')], {}, 'Try again'],
-    [[model('not-installed')], { shortage: 'Not enough' }, 'Try again'],
+    [[model('failed'), model('failed')], {}, 'Try again'],
+    [[model('no-space')], {}, 'Check again'],
+    [[model('not-installed')], { shortage: 'Not enough' }, 'Check again'],
     [[model('checking')], {}, 'Checking…'],
   ]) {
     assert.deepEqual(buttons(models, extra), { ...off, download: label, without: true }, label);
@@ -74,7 +74,6 @@ test('of a saved part neither the download nor its room is counted again', () =>
     model('downloading', { sizeBytes: 100, savedBytes: 40, requiredFreeBytes: 110, percent: 60 })];
   assert.equal(neededBytes(listRemaining(list.slice(0, 1))), 110);
   assert.equal(neededBytes(listRemaining(list.slice(1))), 90);
-  assert.equal(describeShortage(500e6, 300e6, true), 'Not enough space. Free up 200 MB on this computer, then resume.');
 });
 
 test('a file that two models share is counted once, and a model that is not downloaded here not at all', () => {
@@ -89,4 +88,17 @@ test('the space check counts all that is still to arrive, and of the running dow
   const list = [model('downloading', { sizeBytes: 100, requiredFreeBytes: 150, percent: 40 }), model('waiting', { sizeBytes: 40, requiredFreeBytes: 40 }),
     model('not-installed', { sizeBytes: 10, requiredFreeBytes: 10 }), model('installed', { sizeBytes: 999 })];
   assert.equal(neededBytes(listRemaining(list)), 60 + 40 + 10 + 50);
+});
+
+test('a failure names the languages and the reason, and too little space what to free', () => {
+  const say = (text, extra) => describeSetupFailure('English and French', row('failed', { text, ...extra }));
+  assert.equal(say('Download failed. Check your connection and try again.'), 'Couldn’t download English and French. Check your connection and try again.');
+  assert.equal(say(''), 'Couldn’t download English and French. Check your connection and try again.');
+  assert.equal(say('Parakeet v3 was not set up. Can’t reach the download server. Check your internet connection and try again.'),
+    'Couldn’t download English and French. Check your connection and try again.', 'the rest is in Details');
+  assert.equal(say('The downloaded files failed a check and weren’t used. Try again.'), 'Couldn’t download English and French. The downloaded files failed a check and weren’t used. Try again.');
+  assert.equal(say('TinyASR was not set up. Its test stopped early. Try again.'), 'Couldn’t set up English and French. Its test stopped early. Try again.');
+  assert.equal(say('TinyASR was not repaired. Its test stopped early. Try again.', { actions: [{ id: 'repair' }] }), 'Couldn’t repair English and French. Its test stopped early. Try again.');
+  assert.equal(describeSetupShortage(673e6, 210e6), 'Only 210 MB free. Free up 463 MB, then check again.');
+  for (const free of [null, undefined, -1, 673e6]) assert.equal(describeSetupShortage(673e6, free), '', String(free));
 });

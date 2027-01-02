@@ -3,14 +3,22 @@
    ============================================================================ */
 
 #onboarding-wizard-modal .onboarding-wizard-content {
-  max-width: 660px;
+  --modal-gutter: clamp(16px, 4vw, 24px);
+  max-width: 720px;
 }
+
+/* One size for what is read here, also in the parts that Settings and "Update your models" draw smaller. */
+#onboarding-wizard-modal :is(p, label, .setup-model-head, .setup-details, .setup-total, .language-status-line) { font-size: 14px; }
+#onboarding-wizard-modal .setup-model-product { font-family: var(--font-reading); font-size: 12.5px; }
+#onboarding-wizard-modal .modal-header h2 { font-size: 20px; line-height: 1.3; letter-spacing: -0.02em; }
+#onboarding-wizard-modal .modal-actions .btn,
+#onboarding-wizard-modal .onboarding-mic-row .btn { font-size: 14px; }
 
 .onboarding-wizard-header {
   display: flex;
   flex-direction: column;
   padding-top: var(--space-2);
-  gap: var(--space-1);
+  gap: 6px;
 }
 
 .onboarding-wizard-header-top {
@@ -18,6 +26,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  /* The last step has no button here. */
+  min-height: 30px;
 }
 
 /* With a wide font the marks of the steps go below "Step 1 of 5", so that "Set up later" keeps its place. */
@@ -28,7 +38,7 @@
   align-items: center;
   gap: var(--space-1) var(--space-3);
   color: var(--text-secondary);
-  font: 500 11.5px/1.4 var(--font-sans);
+  font: 500 12.5px/1.4 var(--font-sans);
   white-space: nowrap;
 }
 
@@ -56,9 +66,10 @@
   background: var(--accent);
 }
 
-.onboarding-step-desc {
+.onboarding-wizard-header .onboarding-step-desc {
   margin: 0;
   max-width: none;
+  color: var(--text-secondary);
 }
 
 /* Script focuses these headings for screen readers. Forced colors makes the outline visible. */
@@ -96,79 +107,8 @@
   max-width: none;
 }
 
-.onboarding-wizard-body .setting-badge {
-  flex: none;
-  white-space: nowrap;
-}
-
 .onboarding-step-panel[hidden] {
   display: none;
-}
-
-.onboarding-card {
-  background: var(--surface-2);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  padding: 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.onboarding-card-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.onboarding-card-header h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.onboarding-sub-note {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--text-secondary);
-}
-
-.onboarding-note-box {
-  padding: 10px 12px;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--hairline);
-  background: var(--surface-1);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.onboarding-note-title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.onboarding-kv-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.onboarding-kv-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: 12.5px;
-  padding: 6px 10px;
-  border-radius: var(--r-xs);
-  background: var(--surface-1);
-  border: 1px solid var(--hairline);
 }
 
 .onboarding-kv-label {
@@ -193,29 +133,6 @@
   color: var(--amber);
 }
 
-.onboarding-progress {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.onboarding-progress .progress-text {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
-.onboarding-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.onboarding-card-actions:empty {
-  display: none;
-}
-
 .onboarding-mic-row {
   display: flex;
   align-items: center;
@@ -227,23 +144,20 @@
   min-width: 0;
 }
 
-/* Narrow: the microphone's name has the whole row, its test button stands below. */
-@media (max-width: 560px) {
-  .onboarding-mic-row { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-  .onboarding-mic-row .device-select { flex: none; width: 100%; }
+.onboarding-mic-preflight-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-secondary);
+  font-size: 14px;
 }
 
-.onboarding-mic-preflight-status {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  margin-top: 8px;
-  padding: 6px 10px;
-  border-radius: var(--r-xs);
-  background: var(--surface-1);
-  border: 1px solid var(--hairline);
-}
+.onboarding-mic-preflight-status .mic-preflight-meter { flex: none; width: 100px; height: 6px; }
+.onboarding-mic-preflight-status[data-state="detected"] { color: var(--emerald); }
+.onboarding-mic-preflight-status[data-state="detected"] .mic-preflight-meter-fill { background: var(--emerald); }
+.onboarding-mic-preflight-status[data-state="silent"] { color: var(--amber); }
+.onboarding-mic-preflight-status[data-state="silent"] .mic-preflight-meter-fill { background: var(--amber); }
+.onboarding-mic-preflight-status[data-state="error"] { color: var(--crimson); }
 
 .onboarding-wizard-footer {
   justify-content: space-between;
@@ -260,7 +174,6 @@
 @media (prefers-reduced-motion: reduce) {
   #onboarding-wizard-modal,
   #onboarding-wizard-modal .modal-content,
-  .onboarding-progress .progress-bar,
   .setup-details > summary .summary-library-chevron {
     transition: none;
     animation: none;
@@ -268,7 +181,41 @@
 }
 
 /* ---- Step 1: languages ----
-   One rhythm in both steps: --space-3 between blocks, --space-2 inside a block. */
+   One rhythm in all steps: --space-3 between blocks, --space-2 inside a block. */
+
+/* What the app does, as a picture: no border that invites a press, and nothing in it can be used. */
+.setup-example {
+  display: grid;
+  grid-template-columns: 0.94fr 1.1fr 1fr;
+  flex: none;
+  padding: var(--space-4) 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+  user-select: none;
+  cursor: default;
+}
+
+.setup-example[hidden] { display: none; }
+.setup-example > div { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: 0 var(--space-4); }
+.setup-example > div + div { border-inline-start: 1px solid var(--hairline); }
+.setup-example b { color: var(--text-primary); font-weight: 600; }
+.setup-example svg { flex: none; color: var(--accent); }
+.setup-example .setup-wave { width: 100%; height: 28px; }
+.setup-example-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.setup-voice { display: flex; align-items: baseline; gap: var(--space-2); color: var(--speaker-1); font-family: var(--font-reading); }
+.setup-voice::before { content: ""; flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.setup-voice + .setup-voice { color: var(--speaker-2); }
+.setup-voice > span { color: var(--text-primary); }
+/* As a question stands in Chat. */
+.setup-asked { align-self: flex-end; padding: 2px 10px; border-radius: 10px 10px 3px 10px; background: var(--surface-4); color: var(--text-primary); }
+.setup-typed { font-family: var(--font-reading); font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
+
+.onboarding-wizard-body .setup-language-summary .setting-description { color: var(--text-secondary); }
+#onboarding-wizard-modal .setup-heading { margin: 0; color: var(--text-primary); font: 600 15px/1.4 var(--font-sans); letter-spacing: normal; text-transform: none; }
+.onboarding-step-panel > .setup-plain { margin: 0; color: var(--text-secondary); line-height: 1.45; }
 
 .onboarding-later-btn { flex: none; }
 
@@ -293,6 +240,9 @@
   /* Its padding and border: the word starts on the edge of the text above. */
   margin-inline-start: -15px;
 }
+.onboarding-wizard-footer #onboarding-wizard-finish-btn { white-space: nowrap; }
+/* "Finish" is as quiet as "Back", and its word ends on the other edge. */
+.onboarding-wizard-nav-actions:has(> #onboarding-wizard-finish-btn:not([hidden])) { margin-inline-end: -15px; }
 
 .onboarding-wizard-footer .btn-quiet:hover:not(:disabled),
 .onboarding-wizard-header .btn-quiet:hover:not(:disabled) {
@@ -310,15 +260,18 @@
 .setup-language-summary > [hidden],
 #onboarding-language-empty:empty { display: none; }
 
+.setup-search-field { position: relative; display: flex; flex: none; }
+.setup-search-field > svg { position: absolute; inset-inline-start: 11px; top: calc(50% - 9px); color: var(--text-secondary); pointer-events: none; }
+
 .setup-search {
-  flex: none;
+  flex: 1;
   min-width: 0;
-  padding: 9px 12px;
+  padding: 9px 12px 9px 38px;
   background: var(--surface-1);
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--text-quaternary);
   border-radius: var(--r-sm);
   color: var(--text-primary);
-  font: 13px var(--font-sans);
+  font: 14px var(--font-sans);
 }
 
 /* The border stands on a box that does not scroll, so that it is whole at every position of the list. */
@@ -333,9 +286,12 @@
 .setup-language-list {
   overflow-x: hidden;
   overflow-y: auto;
-  max-height: min(280px, 34vh);
-  min-height: 120px;
+  /* In a low window or with large text the list gives its room to what stands below it. */
+  max-height: clamp(84px, 35vh - 125px, 176px);
   min-inline-size: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  scrollbar-gutter: stable;
 }
 
 .setup-language-frame:has(> .setup-language-list[hidden]), .setup-language-list[hidden] { display: none; }
@@ -344,22 +300,25 @@
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
+  min-width: 0;
   margin: 0;
   padding: 10px var(--space-3);
+  border-block-end: 1px solid var(--hairline-soft);
   color: var(--text-primary);
-  font: 400 13px/18px var(--font-sans);
+  font: 400 14px/18px var(--font-sans);
   letter-spacing: normal;
   text-transform: none;
   cursor: pointer;
 }
 
-.setup-language + .setup-language { border-top: 1px solid var(--hairline-soft); }
+.setup-language:nth-child(odd) { border-inline-end: 1px solid var(--hairline-soft); }
 .setup-language.is-chosen { background: var(--accent-soft); }
 .setup-language:focus-within, .setup-search:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .setup-language input { flex: none; width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--accent); }
-.setup-language-copy { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
-.setup-language-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
-.setup-language-name { font-weight: 600; }
+.setup-language-copy { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.setup-language-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0 var(--space-2); }
+.setup-language-head .language-tag { padding: 0; border: 0; background: none; color: var(--text-secondary); font: 400 13px/18px var(--font-sans); }
+.setup-language.is-chosen .setup-language-name { font-weight: 600; }
 .setup-language-weak { color: var(--amber); font-size: 12px; }
 
 .setup-language-summary {
@@ -371,9 +330,9 @@
   min-height: 34px;
 }
 
-.setup-usual { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin-inline-start: auto; font-size: 13px; }
-.onboarding-wizard-body .setup-usual label { margin: 0; white-space: nowrap; }
-.setup-usual .device-select { width: auto; min-width: 160px; }
+.setup-usual { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); margin-inline-start: auto; }
+.onboarding-wizard-body .setup-usual label { margin: 0; color: var(--text-primary); white-space: nowrap; }
+.setup-usual .device-select { width: auto; min-width: 120px; }
 
 /* ---- Step 2: downloads ---- */
 
@@ -450,11 +409,13 @@
 .setup-details[open] > summary .summary-library-chevron { transform: rotate(90deg); }
 
 /* 14px of chevron and its gap: the content starts where the words of the summary start. */
+.setup-details-body { padding: var(--space-2) 0 0 calc(14px + var(--space-2)); }
+#onboarding-wizard-modal .setup-details-body { margin-block-start: var(--space-2); padding: 14px; border-radius: var(--r-sm); background: var(--surface-2); }
+
 .setup-details-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: var(--space-2) 0 0 calc(14px + var(--space-2));
   color: var(--text-secondary);
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -465,18 +426,13 @@
 .setup-details-body .device-select { align-self: flex-start; min-width: 180px; max-width: 100%; }
 .setup-details-body a { color: var(--accent-strong); }
 
-#onboarding-download-others { border-top: 1px solid var(--hairline); padding-top: var(--space-3); }
-/* "Add another model" is an action of its own, not a line of the model above: it looks like a button. */
-#onboarding-download-others .setup-details > summary {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-sm);
-  background: var(--surface-3);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-#onboarding-download-others .setup-details > summary:hover { border-color: var(--accent); }
-#onboarding-download-others .setup-details-body { padding-inline-start: var(--space-3); }
+.setup-other { display: flex; flex-direction: column; gap: var(--space-1); }
+.setup-other > p, .setup-other > .setup-details { margin-inline-start: calc(16px + var(--space-2)); align-self: auto; }
+.setup-details-body .setup-details-body { background: none; padding-inline: 0; }
+/* One line of the details: its name, and the choice or the value at the end. */
+.setup-detail-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1) var(--space-4); margin: 0; }
+#onboarding-wizard-modal .setup-details-body strong { color: var(--text-primary); font-weight: 600; letter-spacing: normal; text-transform: none; }
+.setup-detail-row .device-select { width: auto; min-width: 180px; }
 #onboarding-download-others[hidden], #onboarding-cuda-box[hidden], #onboarding-download-total[hidden] { display: none; }
 .setup-models + #onboarding-download-none { margin: 0; }
 
@@ -497,13 +453,16 @@
 .setup-total {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-3);
   padding-top: var(--space-3);
   border-top: 1px solid var(--hairline);
-  font-size: 13px;
+  color: var(--text-primary);
   font-weight: 600;
   line-height: 20px;
 }
+
+.setup-total { flex-wrap: wrap; gap: 2px var(--space-3); }
+.setup-free { flex-basis: 100%; color: var(--text-secondary); font-size: 13px; font-weight: 400; }
+.setup-free:empty { display: none; }
 
 /* The list and the total close each other; the panel's gap is enough between them. */
 .setup-models .setup-model:first-child { border-top: 0; padding-top: 0; }
@@ -522,8 +481,48 @@
 }
 
 .setup-box p { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-.setup-box .setup-box-title { color: var(--text-primary); font-weight: 600; }
-.onboarding-mic-preflight-status { margin-top: var(--space-2); }
+.setup-box .setup-typed { color: var(--text-primary); font-size: 13px; }
+.setup-box h3.setup-model-name { margin: 0; color: var(--text-primary); font-family: var(--font-sans); font-size: 14px; }
+.setup-box { gap: var(--space-2); }
+.setup-card-state { margin-inline-start: auto; }
+.setup-card-state.is-warning { color: var(--amber); }
+.setup-card-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2) var(--space-5); }
+
+/* Step 3 chooses with radios, step 5 acts with buttons: the same tiles, and only a tile of step 3 shows a radio. */
+.setup-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3); }
+.setup-tiles.is-start { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+#onboarding-wizard-modal .setup-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 22px var(--space-3) 18px;
+  border: 1px solid var(--text-quaternary);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font: 600 14px/20px var(--font-sans);
+  letter-spacing: normal;
+  text-align: center;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.setup-tile > input { position: absolute; inset: 12px auto auto 12px; width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.setup-tile-art { display: flex; align-items: center; gap: var(--space-1); min-height: 40px; color: var(--accent); }
+#onboarding-wizard-modal .setup-tile:hover { background: var(--surface-2); }
+#onboarding-wizard-modal .setup-tile:has(:checked) { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+#onboarding-wizard-modal .setup-tile:has(:focus-visible) { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+#onboarding-wizard-modal .is-start .setup-tile { padding-block: 24px 22px; border-color: var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-size: 15px; }
+#onboarding-wizard-modal .is-start .setup-tile:hover { background: var(--surface-3); }
+
+.setup-mic { display: flex; flex-direction: column; gap: var(--space-2); margin-block-start: var(--space-2); }
+.setup-mic[hidden] { display: none; }
 
 .setup-note {
   margin: 0;
@@ -531,11 +530,18 @@
   border-inline-start: 2px solid var(--accent);
   border-radius: var(--r-xs);
   background: var(--surface-2);
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--text-primary);
   line-height: 1.45;
   white-space: pre-line;
+  overflow-wrap: anywhere;
 }
+
+/* What runs, was paused or failed stays in sight above the buttons, however long the step is. */
+.setup-notes { position: sticky; bottom: 0; z-index: 1; display: flex; flex-direction: column; gap: var(--space-2); }
+.setup-notes:not(:has(> :not([hidden]))) { display: none; }
+
+.setup-note.is-warning { border-color: var(--amber); color: var(--amber); }
+.setup-note.is-error { border-color: var(--crimson); color: var(--crimson); }
 
 .onboarding-wizard-body .setup-addon-pick {
   display: flex;
@@ -563,7 +569,6 @@
 }
 
 .setup-addon-body > p { margin: 0; }
-.setup-addon-body > .onboarding-progress { align-self: stretch; }
 .setup-details-body .language-model-pair { color: var(--text-primary); }
 .setup-details-lines { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); text-align: start; }
 .setup-details-lines > p { margin: 0; }
@@ -572,10 +577,10 @@
 .setup-details-lines:empty { display: none; }
 .setup-model-head > [hidden], .setup-addon-body > [hidden], .setup-details-body > [hidden], .setup-note[hidden] { display: none; }
 
-/* A download that failed: each reason, and the one button for all of them. */
-.setup-problems { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.setup-problems[hidden] { display: none; }
-.setup-problem-list { display: flex; flex-direction: column; gap: var(--space-2); overflow-wrap: anywhere; }
+/* A download that failed or waits: each line, and the one button for all of them. */
+.setup-problems { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+.setup-problem-list { display: flex; flex: 1 1 260px; flex-direction: column; gap: var(--space-2); }
+.setup-problem-list p { margin: 0; }
 
 /* ---- Shared ---- */
 
@@ -604,13 +609,31 @@
 .download-facts a { color: var(--accent-strong); }
 @media (max-width: 560px) {
   .language-model-pair { grid-template-columns: minmax(0, 1fr); }
-  /* One button per line, in the order of the keyboard. */
-  .onboarding-wizard-footer,
-  .onboarding-wizard-nav-actions { flex-direction: column; align-items: stretch; gap: var(--space-2); }
-  .onboarding-wizard-nav-actions { margin-left: 0; }
-  .onboarding-wizard-footer #onboarding-wizard-back-btn { margin-inline-start: 0; }
+  .onboarding-wizard-nav-actions { flex-wrap: wrap; justify-content: flex-end; }
+  #onboarding-wizard-modal .modal-header { padding-block: var(--space-1) var(--space-2); }
+  #onboarding-wizard-modal .modal-body { padding-block: var(--space-3); }
+  #onboarding-wizard-modal .modal-actions { padding-block: var(--space-2); }
+  .onboarding-step-panel[data-onboarding-step="languages"]:not([hidden]) { gap: var(--space-2); }
+  .setup-language-summary { min-height: 0; }
+  .setup-example { padding-block: 10px; font-size: 12.5px; }
+  .setup-example > div { gap: 6px; padding-inline: 10px; }
+  .setup-example .setup-wave { height: 22px; }
+  /* A source is one row with its radio, sign and words. */
+  .setup-tiles:not(.is-start) { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+  #onboarding-wizard-modal .setup-tiles:not(.is-start) .setup-tile { flex-direction: row; justify-content: flex-start; padding: 6px var(--space-3); text-align: start; }
+  .setup-tile > input { position: static; flex: none; }
+  .setup-tiles:not(.is-start) .setup-tile-art { justify-content: center; min-width: 104px; zoom: 0.8; }
   /* The size stays beside the name; the state goes below them. */
   .setup-model-head .language-mark { order: 1; flex-basis: 100%; }
+}
+
+@media (max-width: 440px) {
+  .setup-example, .setup-language-list { grid-template-columns: minmax(0, 1fr); }
+  .setup-example > div + div { margin-block-start: 10px; border-inline-start: 0; }
+  .setup-language:nth-child(odd) { border-inline-end: 0; }
+  .setup-tiles.is-start { grid-template-columns: minmax(0, 1fr); }
+  .onboarding-mic-row { flex-wrap: wrap; }
+  .onboarding-mic-row .device-select { flex-basis: 100%; }
 }
 
 /* ---- "Resume setup" on Record ---- */
@@ -629,5 +652,3 @@
 }
 .setup-resume[hidden] { display: none; }
 .setup-resume p { margin: 0; font-size: 13px; }
-
-.onboarding-progress .progress-bar-container[hidden] { display: none; }

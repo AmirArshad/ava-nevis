@@ -242,9 +242,11 @@ test('setup goes on at the open step, also at one that an earlier version had', 
 
 test('the setup has the same five steps on every computer', () => {
   assert.deepEqual(computeOnboardingSteps().map((step) => [step.id, step.title, step.stepNumber]), [
-    ['languages', 'Languages', 1], ['downloads', 'What we’ll download and why', 2], ['settings', 'Audio', 3],
-    ['addons', 'Add-ons', 4], ['finish', 'Ready to record', 5],
+    ['languages', 'Welcome to AvaNevis', 1], ['downloads', 'Download files for your transcript', 2], ['settings', 'What to record', 3],
+    ['addons', 'Optional add-ons', 4], ['finish', 'What would you like to do?', 5],
   ]);
+  const again = computeOnboardingSteps({ isRerun: true });
+  assert.deepEqual([again[0].title, again[1].title], ['Run setup again', 'Download files for your transcript']);
 });
 
 test('buildOnboardingCudaStepView produces Store-safe guidance and legacy CUDA 12 note', () => {
@@ -269,8 +271,10 @@ test('buildOnboardingCudaStepView produces Store-safe guidance and legacy CUDA 1
   assert.equal(storeView.isStoreBuild, true);
   assert.ok(storeView.components.length >= 3);
   assert.ok(storeView.links.some((link) => link.url === 'https://developer.nvidia.com/cuda-downloads'));
-  assertStoreCopyClean(storeView.summary, 'store cuda summary');
   assertStoreCopyClean(storeView.guidanceBody, 'store cuda guidance');
+  assert.equal(storeView.badgeText, 'Software needed');
+  assert.match(storeView.guidanceBody, /^For faster transcripts and Summaries & Chat, install NVIDIA’s software \(CUDA 13 Toolkit and cuDNN 9 for CUDA 13\)\./);
+  assert.equal(storeView.cardLine, 'RTX 4070 · Driver 581.00');
 
   const linuxLegacyView = buildOnboardingCudaStepView({
     platform: 'linux',
@@ -282,6 +286,27 @@ test('buildOnboardingCudaStepView produces Store-safe guidance and legacy CUDA 1
   assert.equal(linuxLegacyView.hasLegacyCuda12, true);
   assert.equal(linuxLegacyView.showOpenSettingsLink, true);
   assert.match(linuxLegacyView.legacyCudaNote, /CUDA 12/i);
+});
+
+test('the check of the card names what is missing in the Store, and the driver to get everywhere', () => {
+  const store = (systemCuda, extra = {}) => buildOnboardingCudaStepView({
+    platform: 'win32', isStoreBuild: true, gpuInfo: { hasGPU: true }, ...extra,
+    systemCuda: { overallStatus: 'partial', driver: { available: true, driverVersion: '581.00', gpuName: 'RTX 4070' }, ...systemCuda },
+  });
+  const ready = { ready: true };
+  const onlyCudnn = store({ cuda13: { version: '13.0' }, backends: { llamaCpp: ready, speakrs: ready, parakeetGpu: { ready: false, status: 'missing_cudnn' } } });
+  assert.equal(onlyCudnn.guidanceBody, 'For faster transcripts, install NVIDIA’s software (cuDNN 9 for CUDA 13). In the Microsoft Store version, install this software separately.');
+  const old = { status: 'driver_too_old', ready: false };
+  const oldStore = store({ overallStatus: 'driver_too_old', backends: { llamaCpp: old, parakeetGpu: old, speakrs: ready } });
+  assert.deepEqual([oldStore.badgeText, oldStore.links.map((link) => link.label)], ['Driver update needed', ['Download NVIDIA drivers']]);
+  assert.match(oldStore.guidanceBody, /update the NVIDIA driver to 580\.00 or newer \(CUDA 13\)\. Then restart AvaNevis\./);
+  const failed = store({ backends: {} }, { recheckError: 'EPERM' });
+  assert.ok(failed.guidanceDetails.includes('EPERM'), 'a check that failed says so, with its text');
+  assert.equal(store({ backends: {} }, { isRechecking: true }).badgeText, 'Checking…');
+
+  const linux = (driverVersion) => buildOnboardingCudaStepView({ platform: 'linux', gpuInfo: { hasGPU: true, gpuName: 'RTX 4070', computeCapability: '8.9', driverVersion } });
+  assert.match(linux('575.64').guidanceBody, /update the NVIDIA driver to 580\.65\.06 or newer/);
+  assert.deepEqual([linux('575.64').speakerNote, linux('470.10').speakerNote], ['Speaker Identification can use this driver.', '']);
 });
 
 // ============================================================================
@@ -321,7 +346,7 @@ test('buildOnboardingAddonsStepView enforces independent Linux Speakrs vs Summar
   assert.equal(linuxDriver550.summary.isEligible, false);
   assert.equal(linuxDriver550.summary.showSetupButton, false);
   assert.equal(linuxDriver550.summary.showModelPicker, false);
-  assert.match(linuxDriver550.summary.requirementText, /^The NVIDIA driver is too old\. Update it/);
+  assert.equal(linuxDriver550.summary.requirementText, 'Update the NVIDIA driver to 580.65.06 or newer (CUDA 13), then restart AvaNevis.');
   assert.doesNotMatch(linuxDriver550.summary.requirementText, /cpu fallback|cloud/i);
 
   // CPU-only Windows -> both read-only with NO setup buttons, no CPU/cloud alternatives
@@ -499,6 +524,11 @@ function readReducedMotionRules(css) {
   }).join('\n');
 }
 
+const ENGLISH = { name: 'Parakeet v3', names: ['English', 'French'] };
+const PERSIAN = { name: 'TinyASR Persian', names: ['Persian'] };
+const LATER = 'You can record now and set up transcription later on Record or in Settings.';
+const finish = (options) => buildOnboardingFinishStepView({ selectedMicId: '0', selectedMicName: 'Desk mic', ...options });
+
 test('the last step says that downloads go on, with a model or an add-on under way', () => {
   const running = buildOnboardingAddonsStepView({
     platform: 'darwin',
@@ -507,62 +537,65 @@ test('the last step says that downloads go on, with a model or an add-on under w
       summary: { status: 'notConfigured', availability: { supported: true } } } },
     summaryProgress: { active: true, message: 'Downloading…' },
   });
-  const going = 'Downloads continue in the background. Check progress in Downloads.';
-  const loading = buildOnboardingFinishStepView({ models: [{ name: 'Parakeet v3', state: 'downloading' }, { name: 'TinyASR Persian', state: 'waiting' }] });
-  assert.deepEqual([loading.notes, loading.problems], [['Still downloading: Parakeet v3, TinyASR Persian.', going], []]);
-  assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'installed', ready: true }], addonsView: running }).notes, [going]);
+  const loading = finish({ models: [{ ...ENGLISH, state: 'downloading' }, { ...PERSIAN, state: 'waiting' }] });
+  assert.deepEqual([loading.note, loading.problems, loading.action], ['Speech files for English, French, and Persian are downloading. You can record now.', [], '']);
+  assert.equal(finish({ models: [{ ...ENGLISH, state: 'installed', ready: true }], addonsView: running }).note, 'Your selected add-ons are downloading. You can record now.');
 });
 
 test('the last step says what is recorded, and asks for a microphone only where one is needed', () => {
-  const audio = (options) => buildOnboardingFinishStepView(options).audio;
+  const audio = (options) => buildOnboardingFinishStepView(options);
   const prompt = { selectedMicId: '', selectedMicName: 'Select microphone…' };
   const notChosen = 'No microphone chosen. Choose one on the Record page.';
-  assert.equal(audio({ ...prompt, defaultCaptureMode: 'mic-and-desktop' }), notChosen);
-  assert.equal(audio({ ...prompt, defaultCaptureMode: 'mic-only' }), notChosen);
-  assert.equal(audio({ ...prompt, defaultCaptureMode: 'desktop-only' }), 'Desktop audio only');
+  for (const defaultCaptureMode of ['mic-and-desktop', 'mic-only']) {
+    const view = audio({ ...prompt, defaultCaptureMode });
+    assert.deepEqual([view.audio, view.note], [notChosen, notChosen]);
+  }
+  const desktop = audio({ ...prompt, defaultCaptureMode: 'desktop-only' });
+  assert.deepEqual([desktop.audio, desktop.note], ['Desktop audio only', '']);
   // "0" is the ID of a device.
-  assert.equal(audio({ selectedMicId: '0', selectedMicName: 'Desk mic', defaultCaptureMode: 'mic-only' }), 'Desk mic');
-  assert.equal(audio({ selectedMicId: '0', selectedMicName: 'Desk mic' }), 'Desk mic and desktop audio');
+  assert.equal(audio({ selectedMicId: '0', selectedMicName: 'Desk mic', defaultCaptureMode: 'mic-only' }).audio, 'Desk mic');
+  assert.equal(audio({ selectedMicId: '0', selectedMicName: 'Desk mic' }).audio, 'Desk mic and desktop audio');
 });
 
-test('the last step names the languages and their start, and says when a model is missing', () => {
-  const view = buildOnboardingFinishStepView({
-    models: [{ state: 'installed', ready: true }, { name: 'TinyASR Persian', state: 'not-installed', ready: false }],
+test('the last step sums up the choices, and says when speech files are missing', () => {
+  const view = finish({
+    models: [{ ...ENGLISH, state: 'installed', ready: true }, { ...PERSIAN, state: 'not-installed', ready: false }],
     languageNames: ['English', 'Persian'],
     startSentence: 'New recordings start in English.',
+    modelNames: ['Parakeet v3 (processor)', 'TinyASR Persian'],
   });
-  assert.deepEqual([view.languages, view.start], ['English, Persian', 'New recordings start in English.']);
-  const later = 'You can record audio now. Set up transcription on Record or in Settings to transcribe.';
-  assert.deepEqual(view.notes, ['Not downloaded: TinyASR Persian.', later]);
-  assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'checking', ready: false }] }).notes, [], 'not read yet');
+  assert.deepEqual([view.languages, view.start, view.transcription],
+    ['English and Persian', 'New recordings start in English.', 'Transcription · Parakeet v3 (processor) and TinyASR Persian']);
+  assert.equal(view.note, `Speech files for Persian still need a download. ${LATER}`);
+  assert.equal(view.action, '', 'skipped is no failure');
+  assert.equal(finish({ models: [{ ...PERSIAN, state: 'checking', ready: false }] }).note, '', 'not read yet');
 
   const failed = buildOnboardingAddonsStepView({ diarizationProgress: { active: true, terminal: true, error: true, message: 'No connection.' } });
-  assert.deepEqual(buildOnboardingFinishStepView({ addonsView: failed }).notes,
-    ['Speaker Identification setup failed. Try again in Settings > AI Add-ons.']);
+  assert.equal(finish({ addonsView: failed }).note, 'Speaker Identification setup failed. Try again in Settings > AI Add-ons.');
 });
 
-test('the last step says what waits, what needs repair and what failed, with the reason', () => {
-  const later = 'You can record audio now. Set up transcription on Record or in Settings to transcribe.';
-  const paused = buildOnboardingFinishStepView({
+test('the last step says what waits, what needs repair and what failed, with the button that helps', () => {
+  const paused = finish({
     isPaused: true,
-    models: [{ name: 'Parakeet v3', state: 'not-installed' }, { name: 'TinyASR Persian', state: 'needs-repair' }, { name: 'TinyASR Japanese', state: 'unknown', text: 'AvaNevis could not check TinyASR.' }],
+    models: [{ ...ENGLISH, state: 'not-installed', amountText: '280 of 673 MB' }, { ...PERSIAN, state: 'needs-repair' }, { name: 'TinyASR Japanese', names: ['Japanese'], state: 'unknown', text: 'AvaNevis could not check TinyASR.' }],
   });
-  assert.deepEqual(paused.notes, ['Download paused: Parakeet v3.', 'Needs repair: TinyASR Persian.', 'AvaNevis could not check TinyASR.', later]);
-  assert.deepEqual(paused.problems, []);
+  assert.equal(paused.paused, 'Speech files for English and French are paused. 280 of 673 MB');
+  assert.equal(paused.note, `Speech files for Persian need repair. AvaNevis could not check TinyASR. ${LATER}`);
+  assert.deepEqual([paused.problems, paused.action], [[], 'Resume']);
 
-  const failed = buildOnboardingFinishStepView({
-    models: [{ name: 'Parakeet v3', state: 'failed', text: 'Parakeet v3 was not set up. The download server could not be reached.' },
-      { name: 'Qwen3-ASR 0.6B', state: 'failed', text: 'Download failed. Check your connection and try again.' }, { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this computer.' }],
+  const failed = finish({
+    models: [{ ...ENGLISH, state: 'failed', text: 'Parakeet v3 was not set up. Can’t reach the download server. Check your internet connection and try again.' },
+      { ...PERSIAN, state: 'failed', text: 'Download failed. Check your connection and try again.' }],
   });
-  assert.deepEqual(failed.problems, ['Parakeet v3: The download server could not be reached.', 'Qwen3-ASR 0.6B: Download failed. Check your connection and try again.', 'TinyASR Persian: Not enough free space on this computer.']);
-  assert.deepEqual(failed.notes, [later]);
-  assert.deepEqual(buildOnboardingFinishStepView({ shortage: 'Not enough free space.' }).problems, ['Not enough free space.']);
-  const full = buildOnboardingFinishStepView({
-    shortage: 'Not enough free space on this computer. 821.5 MB needed · 41.9 MB free.',
-    models: [{ name: 'Parakeet v3', state: 'failed', text: 'Not enough free space on this computer. Free some space and try again.' },
-      { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this computer. 92.1 MB needed · 42 MB free.' }, { name: 'TinyASR Arabic', state: 'failed', text: 'The download server could not be reached.' }],
+  assert.deepEqual(failed.problems, ['Couldn’t download English and French. Check your connection and try again.',
+    'Couldn’t download Persian. Check your connection and try again.']);
+  assert.deepEqual([failed.note, failed.action], ['', 'Try again']);
+  const full = finish({
+    shortage: 'Only 210 MB free. Free up 463 MB, then check again.',
+    models: [{ ...ENGLISH, state: 'failed', text: 'Not enough free space on this computer. Free some space and try again.' },
+      { ...PERSIAN, state: 'no-space', text: 'Not enough free space on this computer. 92.1 MB needed · 42 MB free.' }],
   });
-  assert.deepEqual(full.problems, ['TinyASR Arabic: The download server could not be reached.', 'Not enough free space on this computer. 821.5 MB needed · 41.9 MB free.'], 'space is said once, for all of them');
+  assert.deepEqual([full.problems, full.action], [['Only 210 MB free. Free up 463 MB, then check again.'], 'Check again'], 'space is said once, for all of them');
 });
 
 test('the stepper shows the count, finished and current segments, and step names for screen readers', () => {
@@ -689,7 +722,7 @@ test('a running Linux CUDA probe is not treated as an unsupported GPU', () => {
   assert.equal(shouldShowOnboardingCudaStep({ ...linux, aiStatus: blocked }), true);
 
   const view = buildOnboardingCudaStepView({ ...linux, aiStatus: blocked });
-  assert.match(view.guidanceTitle, /isn’t available/);
+  assert.equal(view.badgeText, 'Check graphics card');
   assert.match(view.guidanceBody, /580\.65\.06/);
   assert.ok(view.links.some((link) => /nvidia\.com/i.test(link.url) && /driver/i.test(link.label)));
 });

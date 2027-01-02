@@ -389,13 +389,20 @@
             </div>
             <button type="button" id="onboarding-wizard-skip-btn" class="btn btn-small btn-quiet onboarding-later-btn" title="Set up later (Esc)">Set up later</button>
           </div>
-          <h2 id="onboarding-wizard-step-title" tabindex="-1">Languages</h2>
+          <h2 id="onboarding-wizard-step-title" tabindex="-1">Welcome to AvaNevis</h2>
           <p id="onboarding-wizard-step-desc" class="setting-description onboarding-step-desc"></p>
         </div>
 
         <div class="modal-body onboarding-wizard-body">
           <section id="onboarding-step-languages" class="onboarding-step-panel" data-onboarding-step="languages" hidden>
-            <input type="search" id="onboarding-language-search" class="setup-search" aria-label="Search languages" placeholder="Search languages" />
+            <!-- A picture of what the app does. Nothing in it can be used, and the description says the same. -->
+            <div id="onboarding-example" class="setup-example" aria-hidden="true">
+              <div><b>Record or import</b><svg class="setup-wave" viewBox="0 0 164 32" preserveAspectRatio="none" fill="none" stroke="currentColor" stroke-width="2.7" stroke-linecap="round"><path d="M2 14v4 M6 13v6 M10 10v12 M14 7v18 M18 12v8 M22 6v20 M26 2v28 M30 10v12 M34 6v20 M38 8v16 M42 13v6 M46 14v4 M50 12v8 M54 9v14 M58 12v8 M62 7v18 M66 2v28 M70 6v20 M74 10v12 M78 13v6 M82 15v2 M86 14v4 M90 10v12 M94 12v8 M98 6v20 M102 9v14 M106 13v6 M110 10v12 M114 5v22 M118 2v28 M122 8v16 M126 13v6 M130 11v10 M134 14v4 M138 15v2 M142 12v8 M146 10v12 M150 13v6 M154 14v4 M158 15v2 M162 14v4" /></svg><span class="setup-example-line"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg><span class="setup-typed">00:08</span><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H5v20h14V7zM14 2v5h5M8 14h2l1-3 2 6 1-3h2" /></svg></span></div>
+              <div><b>Transcript</b><span class="setup-voice">Sam<span>Lunch?</span></span><span class="setup-voice">Jo<span>At noon.</span></span></div>
+              <div><b>Summaries &amp; Chat</b><span class="setup-asked">When is lunch?</span><span class="setup-typed">Noon. 00:06</span></div>
+            </div>
+            <h3 class="setup-heading">Which languages do you use?</h3>
+            <div class="setup-search-field"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6" /></svg><input type="search" id="onboarding-language-search" class="setup-search" aria-label="Search languages" placeholder="Search languages" /></div>
             <div class="setup-language-frame"><div id="onboarding-language-list" class="setup-language-list" role="group" aria-label="Languages you record"></div></div>
             <p id="onboarding-language-empty" class="setting-description" role="status"></p>
             <div class="setup-language-summary">
@@ -405,63 +412,54 @@
                 <select id="onboarding-usual-language" class="device-select"></select>
               </span>
             </div>
+            <p id="onboarding-language-start" class="setup-plain"></p>
           </section>
 
           <section id="onboarding-step-downloads" class="onboarding-step-panel" data-onboarding-step="downloads" hidden>
             <ul id="onboarding-download-list" class="setup-models"></ul>
             <p id="onboarding-download-none" class="setting-description" hidden>Your selected languages are ready.</p>
             <div id="onboarding-download-others" hidden></div>
-            <div id="onboarding-download-total" class="setup-total"><span>Total download</span><span id="onboarding-download-total-size" class="setup-model-size"></span></div>
-            <div id="onboarding-download-progress" class="onboarding-progress" hidden>
-              <p class="progress-text download-line"><span id="onboarding-download-progress-text"></span><span id="onboarding-download-progress-amount" class="download-amount"></span></p>
-              <div id="onboarding-download-progress-track" class="progress-bar-container" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100">
-                <div id="onboarding-download-progress-bar" class="progress-bar"></div>
-              </div>
-            </div>
-            <p id="onboarding-download-shortage" class="language-status-line is-warning" role="alert" hidden></p>
-            <p id="onboarding-download-paused" class="setting-description" role="status" hidden></p>
-            <div id="onboarding-cuda-box" class="onboarding-card" hidden>
-              <div class="onboarding-card-header">
-                <h3>Graphics card (NVIDIA CUDA 13)</h3>
-                <span id="onboarding-cuda-badge" class="setting-badge">Checking</span>
-              </div>
-              <p id="onboarding-cuda-summary" class="setting-description"></p>
-              <div id="onboarding-cuda-components" class="onboarding-kv-list"></div>
-              <div id="onboarding-cuda-guidance" class="onboarding-note-box">
-                <h4 id="onboarding-cuda-guidance-title" class="onboarding-note-title"></h4>
-                <p id="onboarding-cuda-guidance-body" class="setting-description"></p>
+            <div id="onboarding-cuda-box" class="setup-box" hidden>
+              <div class="setup-model-head"><h3 class="setup-model-name">Graphics card</h3><span id="onboarding-cuda-badge" class="setup-card-state"></span></div>
+              <p id="onboarding-cuda-card" class="setup-typed"></p>
+              <p>You can use the processor now.</p>
+              <p id="onboarding-cuda-guidance-body"></p>
+              <p id="onboarding-cuda-speaker-note" hidden></p>
+              <p id="onboarding-cuda-legacy-note" hidden></p>
+              <div class="setup-card-actions">
                 <div id="onboarding-cuda-links" class="store-gpu-links"></div>
-              </div>
-              <p id="onboarding-cuda-legacy-note" class="setting-description onboarding-sub-note" hidden></p>
-              <div class="onboarding-card-actions">
                 <button type="button" id="onboarding-cuda-recheck-btn" class="btn btn-secondary btn-small" hidden>Re-check graphics software (CUDA)</button>
                 <button type="button" id="onboarding-cuda-open-settings-btn" class="btn btn-secondary btn-small" hidden>Open AI Add-ons</button>
               </div>
+              <details id="onboarding-cuda-details" class="setup-details" hidden><summary><span>Graphics card details</span></summary><div id="onboarding-cuda-components" class="setup-details-body"></div></details>
             </div>
+            <div id="onboarding-download-total" class="setup-total"><span>Total download</span><span id="onboarding-download-total-size" class="setup-model-size"></span><span id="onboarding-download-free" class="setup-free"></span></div>
+            <div class="setup-notes"><p id="onboarding-download-progress-text" class="setup-note" hidden></p>
+            <p id="onboarding-download-failed" class="setup-note is-error" hidden></p>
+            <p id="onboarding-download-shortage" class="setup-note is-warning" role="alert" hidden></p>
+            <p id="onboarding-download-paused" class="setup-note" role="status" hidden></p></div>
           </section>
 
           <section id="onboarding-step-settings" class="onboarding-step-panel" data-onboarding-step="settings" hidden>
-            <div class="setup-box">
-              <div class="ai-addon-field">
-                <label for="onboarding-mic-select">Microphone</label>
-                <div class="onboarding-mic-row">
-                  <select id="onboarding-mic-select" class="device-select">
-<option value="">Loading…</option></select>
-                  <button type="button" id="onboarding-mic-preflight-btn" class="btn btn-secondary btn-small" aria-controls="onboarding-mic-preflight-status" aria-pressed="false">Test mic</button>
-                </div>
-                <div id="onboarding-mic-preflight-status" class="onboarding-mic-preflight-status" data-state="idle" role="status" aria-live="polite" hidden>
-                  <div class="mic-preflight-meter" aria-hidden="true">
-                    <div id="onboarding-mic-preflight-meter-fill" class="mic-preflight-meter-fill"></div>
-                  </div>
-                  <span id="onboarding-mic-preflight-text" class="mic-preflight-text"></span>
-                </div>
+            <div class="setup-tiles" role="radiogroup" aria-labelledby="onboarding-wizard-step-title">
+              <label class="setup-tile"><input type="radio" name="onboarding-capture-mode" id="onboarding-capture-mic-and-desktop" value="mic-and-desktop" /><span class="setup-tile-art"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14" /></svg><svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M12 18v3M8 21h8M6 11h2l2-4 3 8 2-5 1 1h2" /></svg></span><span>Mic and desktop audio</span></label>
+              <label class="setup-tile"><input type="radio" name="onboarding-capture-mode" id="onboarding-capture-mic-only" value="mic-only" /><span class="setup-tile-art"><svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg></span><span>Microphone only</span></label>
+              <label class="setup-tile"><input type="radio" name="onboarding-capture-mode" id="onboarding-capture-desktop-only" value="desktop-only" /><span class="setup-tile-art"><svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M12 18v3M8 21h8M6 11h2l2-4 3 8 2-5 1 1h2" /></svg></span><span>Desktop audio only</span></label>
+            </div>
+            <div id="onboarding-mic-section" class="setup-mic">
+              <label for="onboarding-mic-select" class="setup-heading">Microphone</label>
+              <div class="onboarding-mic-row">
+                <select id="onboarding-mic-select" class="device-select"><option value="">Loading…</option></select>
+                <button type="button" id="onboarding-mic-preflight-btn" class="btn btn-secondary" aria-controls="onboarding-mic-preflight-status" aria-pressed="false">Test mic</button>
               </div>
-              <div class="ai-addon-field">
-                <label for="onboarding-capture-mode">What to record</label>
-                <select id="onboarding-capture-mode" class="device-select">
-                  <option value="mic-and-desktop">Mic and desktop audio</option><option value="mic-only">Microphone only</option><option value="desktop-only">Desktop audio only</option>
-                </select>
+              <div id="onboarding-mic-preflight-status" class="onboarding-mic-preflight-status" data-state="idle" role="status" aria-live="polite" hidden>
+                <div class="mic-preflight-meter" aria-hidden="true"><div id="onboarding-mic-preflight-meter-fill" class="mic-preflight-meter-fill"></div></div>
+                <span id="onboarding-mic-preflight-text"></span>
               </div>
+              <details id="onboarding-audio-details" class="setup-details" hidden><summary><span>Audio details</span></summary><div class="setup-details-body">
+                <div class="setup-detail-row"><strong id="onboarding-audio-name"></strong><span id="onboarding-audio-rate" class="setup-typed"></span></div>
+                <p>Sample rate reported by this microphone.</p>
+              </div></details>
             </div>
           </section>
 
@@ -469,20 +467,14 @@
             <ul class="setup-models">
               <li id="onboarding-addon-diarization" class="setup-model">
                 <div class="setup-model-head">
-                  <label class="setup-addon-pick"><input type="checkbox" id="onboarding-diarization-pick" data-focus-key="addon:diarization" /><span class="setup-model-name">Speaker Identification</span></label>
+                  <label class="setup-addon-pick"><input type="checkbox" id="onboarding-diarization-pick" aria-describedby="onboarding-diarization-requirement" data-focus-key="addon:diarization" /><span class="setup-model-name">Speaker Identification</span></label>
                   <span id="onboarding-diarization-badge" class="language-mark" hidden></span>
                   <span id="onboarding-diarization-size" class="setup-model-size"></span>
                 </div>
                 <div class="setup-addon-body">
-                  <p class="setup-model-reason">Separates voices so you can name speakers.</p>
+                  <p class="setup-model-reason">Separates voices so you can name speakers in the transcript.</p>
                   <p id="onboarding-diarization-requirement" class="language-status-line is-warning" hidden></p>
                   <p id="onboarding-diarization-error" class="modal-inline-error" role="alert" hidden></p>
-                <div id="onboarding-diarization-progress" class="onboarding-progress" hidden>
-                  <p id="onboarding-diarization-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Speaker Identification…</p>
-                  <div id="onboarding-diarization-progress-track" class="progress-bar-container" role="progressbar" aria-label="Speaker Identification setup progress" aria-valuemin="0" aria-valuemax="100">
-                    <div id="onboarding-diarization-progress-bar" class="progress-bar"></div>
-                  </div>
-                </div>
                   <button type="button" id="onboarding-diarization-cancel-btn" class="btn btn-secondary btn-small" data-focus-key="cancel:diarization" hidden>Cancel</button>
                   <details id="onboarding-diarization-details" class="setup-details">
                     <summary aria-label="Download details, Speaker Identification"><span>Download details</span></summary>
@@ -495,22 +487,16 @@
               </li>
               <li id="onboarding-addon-summary" class="setup-model">
                 <div class="setup-model-head">
-                  <label class="setup-addon-pick"><input type="checkbox" id="onboarding-summary-pick" data-focus-key="addon:summary" /><span class="setup-model-name">Summaries &amp; Chat</span></label>
+                  <label class="setup-addon-pick"><input type="checkbox" id="onboarding-summary-pick" aria-describedby="onboarding-summary-requirement" data-focus-key="addon:summary" /><span class="setup-model-name">Summaries &amp; Chat</span></label>
                   <span id="onboarding-summary-badge" class="language-mark" hidden></span>
                   <span id="onboarding-summary-size" class="setup-model-size"></span>
                 </div>
                 <div class="setup-addon-body">
-                  <p class="setup-model-reason">Summarizes recordings and answers questions about them.</p>
+                  <p class="setup-model-reason">Get a summary or ask questions about your recordings.</p>
                   <p id="onboarding-summary-installed-note" class="setup-model-reason" hidden></p>
                   <p id="onboarding-summary-requirement" class="language-status-line is-warning" hidden></p>
                   <p id="onboarding-model-language-note" class="setup-model-reason" role="status"></p>
                   <p id="onboarding-summary-error" class="modal-inline-error" role="alert" hidden></p>
-                <div id="onboarding-summary-progress" class="onboarding-progress" hidden>
-                  <p id="onboarding-summary-progress-text" class="progress-text" role="status" aria-live="polite">Setting up Summaries &amp; Chat…</p>
-                  <div id="onboarding-summary-progress-track" class="progress-bar-container" role="progressbar" aria-label="Summaries &amp; Chat setup progress" aria-valuemin="0" aria-valuemax="100">
-                    <div id="onboarding-summary-progress-bar" class="progress-bar"></div>
-                  </div>
-                </div>
                   <button type="button" id="onboarding-summary-cancel-btn" class="btn btn-secondary btn-small" data-focus-key="cancel:summary" hidden>Cancel</button>
                   <details id="onboarding-summary-details" class="setup-details">
                     <summary><span id="onboarding-summary-details-label">Model and summary language</span></summary>
@@ -526,27 +512,37 @@
                 </div>
               </li>
             </ul>
-            <div id="onboarding-addons-total" class="setup-total" hidden><span>Total download</span><span id="onboarding-addons-total-size" class="setup-model-size"></span></div>
+            <div id="onboarding-addons-total" class="setup-total" hidden><span>Total download</span><span id="onboarding-addons-total-size" class="setup-model-size"></span><span id="onboarding-addons-free" class="setup-free"></span></div>
+            <div class="setup-notes"><p id="onboarding-addons-note" class="setup-note" role="status" hidden></p></div>
           </section>
 
           <section id="onboarding-step-finish" class="onboarding-step-panel" data-onboarding-step="finish" hidden>
+            <div class="setup-tiles is-start">
+              <button type="button" id="onboarding-start-record-btn" class="setup-tile"><span class="setup-tile-art"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg></span><span>Record something</span></button>
+              <button type="button" id="onboarding-start-import-btn" class="setup-tile"><span class="setup-tile-art"><svg aria-hidden="true" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H5v20h14V7zM14 2v5h5M8 14h2l1-3 2 6 1-3h2" /></svg></span><span>Import a recording or video</span></button>
+            </div>
+            <div id="onboarding-finish-problems" class="setup-note setup-problems" hidden>
+              <div id="onboarding-finish-problem-list" class="setup-problem-list"></div>
+              <button type="button" id="onboarding-finish-retry-btn" class="btn btn-small btn-secondary">Try again</button>
+            </div>
             <p id="onboarding-finish-note" class="setup-note" role="status" hidden></p>
-            <div class="setup-box">
-              <p id="onboarding-finish-languages" class="setup-box-title"></p>
+            <details id="onboarding-finish-setup" class="setup-details"><summary><span>Your setup</span></summary><div class="setup-details-body">
+              <strong id="onboarding-finish-languages"></strong>
               <p id="onboarding-finish-start"></p>
               <p id="onboarding-finish-audio"></p>
-            </div>
+              <p id="onboarding-finish-transcription"></p>
+            </div></details>
           </section>
         </div>
 
         <div class="modal-actions onboarding-wizard-footer">
           <button type="button" id="onboarding-wizard-back-btn" class="btn btn-quiet">Back</button>
           <div class="onboarding-wizard-nav-actions">
-            <button type="button" id="onboarding-download-without-btn" class="btn btn-quiet" hidden>Continue without downloading</button>
+            <button type="button" id="onboarding-download-without-btn" class="btn btn-quiet" hidden>Skip for now</button>
             <button type="button" id="onboarding-download-pause-btn" class="btn btn-quiet" hidden>Pause</button>
-            <button type="button" id="onboarding-download-btn" class="btn btn-primary" hidden>Download all</button>
+            <button type="button" id="onboarding-download-btn" class="btn btn-primary" hidden>Download</button>
             <button type="button" id="onboarding-wizard-next-btn" class="btn btn-primary">Continue</button>
-            <button type="button" id="onboarding-wizard-finish-btn" class="btn btn-primary" hidden>Finish</button>
+            <button type="button" id="onboarding-wizard-finish-btn" class="btn btn-quiet" hidden>Finish</button>
           </div>
         </div>
       </div>

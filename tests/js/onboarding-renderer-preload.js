@@ -12,6 +12,8 @@ sessionStorage.setItem('started', '1');
 const MB = 1e6;
 const installed = new Set(JSON.parse(localStorage.getItem('fake-installed') || '[]'));
 const setups = [];
+/** With `saves` in the scenario a stopped Parakeet download keeps this much. */
+let saved = 0;
 const hanging = new Map();
 const hangingModels = new Map();
 const listeners = [];
@@ -34,7 +36,7 @@ const model = (id) => ({
   modelBytes: sizeOf(id), fit: { status: 'fits' },
 });
 const adapter = (adapterId, device) => ({
-  adapterId, device, downloadBytes: sizeOf('parakeet-tdt-0.6b-v3'), downloadFacts: factsOf(sizeOf('parakeet-tdt-0.6b-v3')),
+  adapterId, device, downloadBytes: sizeOf('parakeet-tdt-0.6b-v3'), downloadFacts: factsOf(sizeOf('parakeet-tdt-0.6b-v3'), saved ? { savedBytes: saved } : {}),
   requiredFreeBytes: sizeOf('parakeet-tdt-0.6b-v3') + 500 * MB,
 });
 const chosenAdapter = () => {
@@ -133,6 +135,15 @@ function end(engine, code = '') {
   scenario.hang = (scenario.hang || []).filter((other) => other !== id);
 }
 
+/** A Store build with an NVIDIA card and none of NVIDIA's own software. */
+const missing = { ready: false, status: 'missing_cuda_toolkit' };
+const storeCuda = scenario.storeCuda ? {
+  overallStatus: 'missing_components',
+  driver: { available: true, driverVersion: '590.00', gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9' },
+  cudnn9: { found: false },
+  backends: { speakrs: { ready: true }, llamaCpp: { ...missing, code: 'MISSING_CUDA_TOOLKIT', cudaMajor: 13 }, parakeetGpu: { ...missing, code: 'MISSING_CUDA_13', guidance: 'Install CUDA 13.' } },
+} : null;
+
 const api = {
   fake: { setups: () => setups, installed: () => [...installed], addonCalls: () => addonCalls, end },
   getAiAddonStatus: async () => aiStatus(),
@@ -144,11 +155,13 @@ const api = {
   getArch: async () => arch,
   getDistributionMode: async () => ({ distributionMode: isStore ? 'store' : 'direct', isStoreBuild: isStore }),
   checkGPU: async () => (scenario.gpu ? { hasGPU: true, gpuName: 'NVIDIA GeForce RTX 4070', computeCapability: '8.9', driverVersion: scenario.driver || '590.00' } : { hasGPU: false }),
+  recheckSystemCuda: async () => storeCuda,
   getFreeDiskSpace: async () => ({ success: true, availableBytes: scenario.freeBytes ?? 50e9 }),
   getTranscriptionEngineStatus: async (options) => engineStatus(options),
   setupTranscriptionEngine: setup,
   onTranscriptionEngineSetupProgress: (listener) => { listeners.push(listener); return () => {}; },
   cancelTranscriptionEngineSetup: async ({ engine = 'parakeet' } = {}) => {
+    if (scenario.saves) saved = scenario.saves;
     hanging.get(engine)?.({ ok: false, code: `${engine === 'tinyasr' ? 'TINYASR' : engine === 'qwen3-asr' ? 'QWEN3_ASR' : 'PARAKEET'}_SETUP_CANCELLED`, message: 'Cancelled.' });
     hanging.delete(engine);
     listeners.forEach((listener) => listener({ engine, operationId: 'op-1', operation: 'install', phase: 'cancelled' }));
@@ -157,7 +170,7 @@ const api = {
   getActiveDownloadsState: async () => ({ items: [] }),
   listMeetings: async () => [],
   // Without a microphone the app asks on macOS for permission, in a dialog that nobody can answer in a hidden window.
-  getAudioDevices: async () => ({ inputs: [{ id: 'mic-1', name: 'Test microphone' }], loopbacks: [] }),
+  getAudioDevices: async () => ({ inputs: [{ id: 'mic-1', name: 'USB microphone', ...(scenario.rate ? { sample_rate: scenario.rate } : {}) }], loopbacks: [] }),
 };
 window.electronAPI = new Proxy(api, {
   get(target, key) {

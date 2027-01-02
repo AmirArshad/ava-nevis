@@ -89,12 +89,15 @@ function renderSetupLanguages() {
   field.hidden = chosen.length < 2;
   const select = document.getElementById('onboarding-usual-language');
   fillLanguageGroups(select, [{ label: '', options: chosen.map((code) => ({ value: code, label: models.getLanguageName(code) })) }], draft.usual);
+  // The same sentence as in Settings, for what "Continue" would store.
+  const start = document.getElementById('onboarding-language-start');
+  start.textContent = window.languagePageHelpers.describeStart(describeSetupLanguageChange().next, getLanguageContext());
+  document.getElementById('onboarding-example').hidden = onboardingWizardMode === 'rerun';
 }
 
-/** Stores the languages, the usual one and what follows for the models, in one step. */
-function storeSetupLanguages() {
+/** What the ticked languages change: `change` for the models, `usual` for the usual one, and the preferences after both. */
+function describeSetupLanguageChange() {
   const draft = setupLanguageDraft;
-  if (!draft) return false;
   const choices = window.languageChoiceHelpers;
   const prefs = getLanguagePreferences();
   const context = getLanguageContext();
@@ -102,6 +105,13 @@ function storeSetupLanguages() {
   const next = { ...prefs, ...change };
   const usual = draft.usual && draft.usual !== choices.getUsualLanguage(next, context)
     ? choices.setUsualLanguage(next, draft.usual, context) : null;
+  return { change, usual, next: { ...next, ...usual } };
+}
+
+/** Stores the languages, the usual one and what follows for the models, in one step. */
+function storeSetupLanguages() {
+  if (!setupLanguageDraft) return false;
+  const { change, usual } = describeSetupLanguageChange();
   if (change || usual) saveLanguageChange({ ...change, ...usual });
   return Boolean(change);
 }
