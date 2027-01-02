@@ -1,10 +1,16 @@
 //! The look of the window and of the Kit's components, which keep a theme of their own.
+use std::time::Duration;
+
 use avanevis_window::theme::{Look, Theme};
-use gpui_kit::{Hsla, TestAppContext, WindowAppearance, component};
+use gpui_kit::{Hsla, TestAppContext, WindowAppearance, base::input::CursorBlink, component};
 
 #[gpui_kit::test]
 fn the_components_take_every_look_too(cx: &mut TestAppContext) {
     cx.update(avanevis_window::prepare);
+    let expected_blink = CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10));
+    cx.update(|cx| {
+        assert_eq!(component::Theme::global(cx).cursor_blink, expected_blink);
+    });
     for (appearance, more_contrast) in [
         (WindowAppearance::Dark, false),
         (WindowAppearance::Light, false),
@@ -20,6 +26,7 @@ fn the_components_take_every_look_too(cx: &mut TestAppContext) {
             assert_eq!(kit.colors.background, Hsla::from(ours.colours.surface_0));
             // A button paints from this copy of the colours.
             assert_eq!(kit.tokens.button_primary, Hsla::from(ours.colours.accent).into());
+            assert_eq!(kit.cursor_blink, expected_blink);
         });
     }
 }

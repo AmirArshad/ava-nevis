@@ -187,6 +187,9 @@ impl Host {
             // GPUI does not say it. A minimized window is not visible, and every use in `src/main` asks for both.
             is_minimized: false,
         };
+        if self.told.as_ref() == Some(&state) {
+            return;
+        }
         self.backend.tell(state.clone());
         self.told = Some(state);
     }

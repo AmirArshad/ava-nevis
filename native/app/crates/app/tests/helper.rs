@@ -4,7 +4,7 @@ mod common;
 
 use std::time::Duration;
 
-use avanevis::helper::{GONE, Helper};
+use avanevis::helper::{BUSY, GONE, Helper};
 use avanevis_core::{
     backend::{Backend as _, Fault, Heard, MessageBox, Question, Tell, WindowEvent, WindowOrder},
     line::MAX_LINE_BYTES,
@@ -128,15 +128,21 @@ fn a_helper_that_dies_in_the_middle_of_requests_leaves_none_waiting_and_can_be_s
            if (m.call === 'id') send({ id: m.id, value: m.id });
          });",
     ));
+    let mut prev_id = 0u64;
     for _ in 0..2 {
         assert_eq!(block_on(heard.next()), Some(Heard::Tell(Tell::Started {})));
-        assert_eq!(block_on(helper.call("id", vec![])), Ok(Some(json!(1))));
+        let first = block_on(helper.call("id", vec![]))
+            .expect("first id")
+            .and_then(|v| v.as_u64())
+            .expect("numeric id");
+        assert!(first > prev_id, "request IDs stay strictly monotonic across restarts");
         helper.start_again();
         assert_eq!(
             block_on(helper.call("id", vec![])),
-            Ok(Some(json!(2))),
+            Ok(Some(json!(first + 1))),
             "a running one is left alone"
         );
+        prev_id = first + 1;
         let asked = future::join(helper.call("slow", vec![]), helper.call("die", vec![]));
         let (slow, die) = block_on(asked);
         assert!(gone(&slow) && gone(&die), "{slow:?} {die:?}");
@@ -261,4 +267,185 @@ fn asking_does_not_wait_for_the_process() {
     helper.tell(WindowEvent::Ready {});
     assert!(before.elapsed() < Duration::from_millis(500), "{:?}", before.elapsed());
     assert_eq!(block_on(answer), Ok(None));
+}
+
+#[test]
+fn broken_stdout_with_blocked_stdin_still_terminates_and_delivers_gone() {
+    // Helper pauses stdin (never reads it, so the OS pipe fills and blocks the writer thread),
+    // then emits corrupt stdout and refuses to exit on its own.
+    let (helper, mut heard) = Helper::start(made_up(
+        "process.stdin.pause();
+         send({ tell: 'started', details: {} });
+         setTimeout(() => { console.log('not json'); }, 150);
+         setInterval(() => {}, 10_000);",
+    ));
+    assert_eq!(block_on(heard.next()), Some(Heard::Tell(Tell::Started {})));
+    // Fill the OS stdin pipe buffer so the writer thread blocks in `write_all` holding `ChildStdin`.
+    let big = json!("x".repeat(128 * 1024));
+    let mut pending = Vec::new();
+    for _ in 0..80 {
+        pending.push(helper.call("flood", vec![big.clone()]));
+    }
+    let started = std::time::Instant::now();
+    let end = wait_for(&mut heard, is_gone);
+    assert!(is_gone(&end), "{end:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "wait_for_end hung: {:?}",
+        started.elapsed()
+    );
+    for answer in pending {
+        let result = block_on(answer);
+        assert!(
+            matches!(&result, Err(fault) if matches!(fault.code.as_deref(), Some(GONE | BUSY))),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
+fn ending_immediately_after_start_does_not_miss_the_spawned_child() {
+    let (helper, mut heard) = Helper::start(made_up(
+        "process.stdin.pause();
+         setInterval(() => {}, 10_000);",
+    ));
+    // Call `end()` immediately, racing with `spawn()` on the background thread.
+    helper.end();
+    let started = std::time::Instant::now();
+    let end = wait_for(&mut heard, is_gone);
+    assert!(is_gone(&end), "{end:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(10),
+        "early end() missed child: {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn bounded_outbound_channel_returns_busy_without_blocking_when_helper_stalls() {
+    let (helper, mut heard) = Helper::start(made_up(
+        "process.stdin.pause();
+         send({ tell: 'started', details: {} });
+         setInterval(() => {}, 10_000);",
+    ));
+    assert_eq!(block_on(heard.next()), Some(Heard::Tell(Tell::Started {})));
+    let big = json!("x".repeat(128 * 1024));
+    let before = std::time::Instant::now();
+    let mut saw_busy = false;
+    for _ in 0..200 {
+        let answer = helper.call("flood", vec![big.clone()]);
+        if let Some(Err(fault)) = answer.now_or_never()
+            && fault.code.as_deref() == Some(BUSY)
+        {
+            saw_busy = true;
+            break;
+        }
+    }
+    assert!(saw_busy, "expected bounded outbound channel to return {BUSY}");
+    assert!(before.elapsed() < Duration::from_secs(2), "{:?}", before.elapsed());
+    helper.end();
+    wait_for(&mut heard, is_gone);
+}
+
+#[test]
+fn control_messages_and_latest_state_still_deliver_after_requests_hit_busy() {
+    let (helper, mut heard) = Helper::start(made_up(
+        "process.stdin.pause();
+         send({ tell: 'started', details: {} });
+         setTimeout(() => {
+           process.stdin.resume();
+           lines((m) => {
+             if (m.window === 'close') send({ event: 'got-close' });
+             if (m.answer === 42) send({ event: 'got-answer', payload: m.value });
+             if (m.window === 'state') send({ event: 'got-state', payload: m.details });
+           });
+         }, 300);",
+    ));
+    assert_eq!(block_on(heard.next()), Some(Heard::Tell(Tell::Started {})));
+    let big = json!("x".repeat(128 * 1024));
+    let mut saw_busy = false;
+    for _ in 0..200 {
+        let answer = helper.call("flood", vec![big.clone()]);
+        if let Some(Err(fault)) = answer.now_or_never()
+            && fault.code.as_deref() == Some(BUSY)
+        {
+            saw_busy = true;
+            break;
+        }
+    }
+    assert!(saw_busy, "request lane must be saturated");
+
+    // Control messages and latest window state must not be dropped while the request lane is full.
+    helper.tell(WindowEvent::Close {});
+    helper.answer(42, Ok(json!({ "ok": true })));
+    helper.tell(WindowEvent::State {
+        is_focused: false,
+        is_visible: true,
+        is_minimized: false,
+    });
+    helper.tell(WindowEvent::State {
+        is_focused: true,
+        is_visible: true,
+        is_minimized: false,
+    });
+
+    let (mut got_close, mut got_answer, mut last_state) = (false, false, None);
+    while !(got_close && got_answer && last_state.is_some()) {
+        match block_on(heard.next()) {
+            Some(Heard::Event { channel, payload }) => match channel.as_str() {
+                "got-close" => got_close = true,
+                "got-answer" => {
+                    assert_eq!(payload, Some(json!({ "ok": true })));
+                    got_answer = true;
+                }
+                "got-state" => last_state = payload,
+                _ => {}
+            },
+            other => panic!("unexpected event while waiting for control delivery: {other:?}"),
+        }
+    }
+    assert_eq!(
+        last_state,
+        Some(json!({ "isFocused": true, "isVisible": true, "isMinimized": false }))
+    );
+    helper.end();
+    wait_for(&mut heard, is_gone);
+}
+
+#[test]
+fn restarting_while_previous_session_is_still_exiting_does_not_clobber_new_session() {
+    // Emit corrupt stdout so the old session closes its line and enters `wait_for_end`,
+    // while keeping the old process alive briefly before exiting on its own.
+    let (helper, mut heard) = Helper::start(made_up(
+        "lines((m) => {
+           if (m.start) send({ tell: 'started', details: {} });
+           if (m.call === 'break-slow') {
+             console.log('not json');
+             setTimeout(() => process.exit(0), 400);
+           }
+           if (m.call === 'ping') send({ id: m.id, value: m.id });
+         });",
+    ));
+    assert_eq!(block_on(heard.next()), Some(Heard::Tell(Tell::Started {})));
+    let first_id = block_on(helper.call("ping", vec![]))
+        .expect("first ping")
+        .and_then(|v| v.as_u64())
+        .expect("id");
+    // Trigger broken stdout; `call` returns GONE as soon as `session.close()` runs (before `wait_for_end` finishes).
+    assert!(gone(&block_on(helper.call("break-slow", vec![]))));
+    // Immediately restart while the old session's `wait_for_end` is still running.
+    helper.start_again();
+    wait_for(&mut heard, |what| what == &Heard::Tell(Tell::Started {}));
+    // Wait past the old process exit to prove its `wait_for_end` did not clear or kill the replacement session.
+    std::thread::sleep(Duration::from_millis(500));
+    let second_id = block_on(helper.call("ping", vec![]))
+        .expect("replacement session must stay alive")
+        .and_then(|v| v.as_u64())
+        .expect("id");
+    assert!(
+        second_id > first_id,
+        "IDs must stay monotonic: {second_id} vs {first_id}"
+    );
+    helper.end();
+    wait_for(&mut heard, is_gone);
 }

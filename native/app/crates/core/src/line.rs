@@ -1,5 +1,7 @@
 //! The line between the window and the helper: one JSON object on each line of standard input and output. The contract
 //! is in `docs/development/contracts/ipc.md`, "The helper of the new window"; the other end is `src/helper/messages.js`.
+use std::io;
+
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, error::Category, json};
 
@@ -37,25 +39,107 @@ pub enum ToHelper<'a> {
     },
 }
 
+#[derive(Serialize)]
+struct StartBody<'a> {
+    protocol: u32,
+    #[serde(flatten)]
+    start: &'a Start,
+}
+
+#[derive(Serialize)]
+struct StartMessage<'a> {
+    start: StartBody<'a>,
+}
+
+#[derive(Serialize)]
+struct CallMessage<'a> {
+    id: u64,
+    call: &'a str,
+    args: &'a [Value],
+}
+
+#[derive(Serialize)]
+struct AnswerOk<'a> {
+    answer: u64,
+    value: &'a Value,
+}
+
+#[derive(Serialize)]
+struct AnswerErr<'a> {
+    answer: u64,
+    error: &'a Fault,
+}
+
+/// Stops serialization as soon as the line would exceed `limit`, without allocating the rest.
+struct LimitedWriter {
+    buf: Vec<u8>,
+    limit: usize,
+}
+
+impl LimitedWriter {
+    fn new(limit: usize) -> Self {
+        Self { buf: Vec::new(), limit }
+    }
+}
+
+impl io::Write for LimitedWriter {
+    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
+        if self.buf.len().saturating_add(chunk.len()) > self.limit {
+            return Err(io::Error::other("line too long"));
+        }
+        self.buf.extend_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 impl ToHelper<'_> {
     /// The message with the end of its line. None when it is too long to be sent.
     pub fn to_line(&self) -> Option<Vec<u8>> {
-        let message = match self {
-            Self::Start(start) => {
-                let mut start = json!(start);
-                start["protocol"] = json!(PROTOCOL);
-                json!({ "start": start })
-            }
-            Self::Call { id, channel, args } => json!({ "id": id, "call": channel, "args": args }),
-            Self::Window(event) => json!(event),
+        // Reserve one byte for the trailing newline so the finished line is at most `MAX_LINE_BYTES`.
+        let mut writer = LimitedWriter::new(MAX_LINE_BYTES - 1);
+        let written = match self {
+            Self::Start(start) => serde_json::to_writer(
+                &mut writer,
+                &StartMessage {
+                    start: StartBody {
+                        protocol: PROTOCOL,
+                        start,
+                    },
+                },
+            ),
+            Self::Call { id, channel, args } => serde_json::to_writer(
+                &mut writer,
+                &CallMessage {
+                    id: *id,
+                    call: channel,
+                    args,
+                },
+            ),
+            Self::Window(event) => serde_json::to_writer(&mut writer, event),
             Self::Answer { question, answer } => match answer {
-                Ok(value) => json!({ "answer": question, "value": value }),
-                Err(fault) => json!({ "answer": question, "error": fault }),
+                Ok(value) => serde_json::to_writer(
+                    &mut writer,
+                    &AnswerOk {
+                        answer: *question,
+                        value,
+                    },
+                ),
+                Err(fault) => serde_json::to_writer(
+                    &mut writer,
+                    &AnswerErr {
+                        answer: *question,
+                        error: fault,
+                    },
+                ),
             },
         };
-        let mut line = message.to_string().into_bytes();
-        line.push(b'\n');
-        (line.len() <= MAX_LINE_BYTES).then_some(line)
+        written.ok()?;
+        writer.buf.push(b'\n');
+        Some(writer.buf)
     }
 }
 
@@ -316,12 +400,51 @@ mod tests {
             answer: Err(Fault::new("no")),
         };
         assert_eq!(written(refused), json!({ "answer": 5, "error": { "message": "no" } }));
+        let answered_null = ToHelper::Answer {
+            question: 6,
+            answer: Ok(Value::Null),
+        };
+        assert_eq!(written(answered_null), json!({ "answer": 6, "value": null }));
         let long = [json!("x".repeat(MAX_LINE_BYTES))];
         assert_eq!(
             ToHelper::Call {
                 id: 1,
                 channel: "c",
                 args: &long
+            }
+            .to_line(),
+            None
+        );
+    }
+
+    #[test]
+    fn enforces_exact_max_line_bytes_boundary() {
+        // `{"id":1,"call":"c","args":[""]}\n` is 32 bytes; adding `n` ASCII chars gives `32 + n` bytes.
+        let overhead = ToHelper::Call {
+            id: 1,
+            channel: "c",
+            args: &[json!("")],
+        }
+        .to_line()
+        .expect("empty arg fits")
+        .len();
+        let exact_arg = [json!("x".repeat(MAX_LINE_BYTES - overhead))];
+        let exact = ToHelper::Call {
+            id: 1,
+            channel: "c",
+            args: &exact_arg,
+        }
+        .to_line()
+        .expect("exact boundary fits");
+        assert_eq!(exact.len(), MAX_LINE_BYTES);
+        assert_eq!(exact.last(), Some(&b'\n'));
+
+        let over_arg = [json!("x".repeat(MAX_LINE_BYTES - overhead + 1))];
+        assert_eq!(
+            ToHelper::Call {
+                id: 1,
+                channel: "c",
+                args: &over_arg,
             }
             .to_line(),
             None

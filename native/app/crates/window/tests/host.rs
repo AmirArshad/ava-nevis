@@ -164,6 +164,11 @@ async fn says_that_it_is_ready_and_how_it_is(cx: &mut TestAppContext) {
         matches!(hidden[..], [Said::Told(WindowEvent::State { is_visible: false, .. })]),
         "{hidden:?}"
     );
+    assert_eq!(
+        seen(WindowVisibility::Hidden, cx),
+        [],
+        "unchanged state is not sent twice"
+    );
 }
 
 #[gpui_kit::test]

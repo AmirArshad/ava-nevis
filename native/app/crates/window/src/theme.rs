@@ -1,6 +1,8 @@
 //! Every colour, size and space of the app. The values are those of the page before v0.6.0 (`src/renderer/styles/01`, `22`
 //! and `23`), and `tests/js/more-contrast.test.js` compares the two for as long as that page exists.
-use gpui_kit::{App, Global, Hsla, Pixels, Rgba, WindowAppearance, component, px};
+use std::time::Duration;
+
+use gpui_kit::{App, Global, Hsla, Pixels, Rgba, WindowAppearance, base::input::CursorBlink, component, px};
 
 /// Which of the four looks is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -239,6 +241,9 @@ impl Theme {
         kit.radius_lg = RADIUS_LG;
         kit.font_size = TEXT_LG;
         kit.mono_font_size = TEXT_MD;
+        // A caret that blinks for ever makes the Mac hold about 120 MB for drawing, for as long as a field has the
+        // focus. Setting it here keeps it across every look change and avoids a second theme update at startup.
+        kit.cursor_blink = CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10));
         let to = &mut kit.colors;
         for (to, from) in [
             (&mut to.background, c.surface_0),

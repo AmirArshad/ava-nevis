@@ -12,9 +12,9 @@ use avanevis::{
 };
 use avanevis_core::{
     backend::{Heard, Tell},
+    heard::{HeardReceiver, TryRecvError},
     line::Start,
 };
-use futures::channel::mpsc::{TryRecvError, UnboundedReceiver};
 use tempfile::TempDir;
 
 pub fn repository() -> PathBuf {
@@ -64,7 +64,7 @@ pub fn made_up(script: &str) -> Program {
 /// A helper, what it says, and its profile. The fields are dropped in this order.
 pub struct Running {
     pub helper: Helper,
-    pub heard: UnboundedReceiver<Heard>,
+    pub heard: HeardReceiver,
     folder: TempDir,
 }
 
@@ -121,7 +121,7 @@ impl Drop for Running {
     }
 }
 
-pub fn wait_for(heard: &mut UnboundedReceiver<Heard>, is_it: impl Fn(&Heard) -> bool) -> Heard {
+pub fn wait_for(heard: &mut HeardReceiver, is_it: impl Fn(&Heard) -> bool) -> Heard {
     let end = Instant::now() + Duration::from_secs(60);
     loop {
         match heard.try_recv() {

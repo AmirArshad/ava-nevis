@@ -22,13 +22,12 @@ use std::{pin::pin, rc::Rc, time::Duration};
 use avanevis_core::backend::{Backend, Heard, Tell, WindowEvent};
 use futures::{
     Stream, StreamExt as _,
-    channel::mpsc::UnboundedReceiver,
     future::{Either, select},
     stream,
 };
 use gpui_kit::{
     App, AppContext as _, AsyncApp, Bounds, Entity, Pixels, QuitMode, Render, Size, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, base::input::CursorBlink, px, size,
+    WindowBounds, WindowOptions, px, size,
 };
 
 use theme::{Look, Theme};
@@ -41,7 +40,7 @@ const NOTICE: Size<Pixels> = size(px(420.), px(190.));
 pub const START_LIMIT: Duration = Duration::from_secs(60);
 
 /// Shows the app and comes back when it has ended. `heard` is what the started `backend` says.
-pub fn run(backend: Rc<dyn Backend>, mut heard: UnboundedReceiver<Heard>) {
+pub fn run(backend: Rc<dyn Backend>, mut heard: impl Stream<Item = Heard> + Unpin + 'static) {
     let application = gpui_kit::application();
     let reopened = backend.clone();
     application.on_reopen(move |_| reopened.tell(WindowEvent::Reopen {}));
@@ -156,11 +155,6 @@ pub fn prepare(cx: &mut App) {
     fonts::load(cx);
     text::bind_keys(cx);
     Theme::show(Look::of(cx.window_appearance(), false), cx);
-    // A caret that blinks for ever makes the Mac hold about 120 MB for drawing, for as long as a field has the focus.
-    // It has to be this theme: the one in `base` is made anew from it at every change of the look.
-    gpui_kit::component::Theme::update(cx, |kit| {
-        kit.cursor_blink = CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10));
-    });
 }
 
 /// Changes the look whenever the system changes its own.
