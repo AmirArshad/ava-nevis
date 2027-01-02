@@ -545,7 +545,7 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
       form.removeEventListener('submit', onSubmit);
       select.removeEventListener('change', update);
       cancel.removeEventListener('click', onCancel);
-      modal.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey);
       closeSummaryLanguageConfirmation = null;
       if (previousFocus?.isConnected) previousFocus.focus();
       resolve(language);
@@ -613,7 +613,9 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
     };
     const onCancel = () => close(null);
     const onKey = (event) => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(null); }
+      if (event.defaultPrevented) return;
+      if (modal.classList.contains('hidden') || modal.inert || (typeof isPageLocked === 'function' && isPageLocked())) return;
+      if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(null); return; }
       if (event.key !== 'Tab') return;
       const elements = [...modal.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled)')]
         .filter((element) => !element.closest('[hidden]'));
@@ -636,7 +638,7 @@ function prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library 
       openSettingsAtSummaryAddon();
     }, { signal: controller.signal });
     cancel.addEventListener('click', onCancel);
-    modal.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey);
   });
 }
 

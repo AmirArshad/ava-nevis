@@ -427,9 +427,12 @@ function setupTranscriptExportDialog() {
     }
   });
 
-  modal.addEventListener('keydown', (event) => {
+  document.addEventListener('keydown', (event) => {
+    if (event.defaultPrevented) return;
+    if (modal.classList.contains('hidden') || modal.inert || (typeof isPageLocked === 'function' && isPageLocked())) return;
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopImmediatePropagation();
       closeTranscriptExportDialog();
       return;
     }
@@ -441,7 +444,7 @@ function setupTranscriptExportDialog() {
     if (event.shiftKey && activeIndex <= 0) {
       event.preventDefault();
       focusables[focusables.length - 1].focus();
-    } else if (!event.shiftKey && activeIndex === focusables.length - 1) {
+    } else if (!event.shiftKey && (activeIndex === -1 || activeIndex === focusables.length - 1)) {
       event.preventDefault();
       focusables[0].focus();
     }

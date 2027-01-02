@@ -229,7 +229,7 @@ test('a key that is still held does not answer the question about the engine', a
   void page.page.startRecording('mic-only');
   await settle();
   assert.equal(page.run('parakeetPreRecordModalOpen'), true);
-  const key = (repeat) => { let stopped = false; modal.fire('keydown', { key: 'Enter', repeat, preventDefault: () => { stopped = true; } }); return stopped; };
+  const key = (repeat) => { let stopped = false; page.document.fire('keydown', { key: 'Enter', repeat, preventDefault: () => { stopped = true; } }); return stopped; };
   assert.deepEqual([key(true), key(false)], [true, false], 'only a new press reaches the button');
   assert.equal(page.run('parakeetPreRecordModalOpen'), true);
   page.byId('parakeet-pre-record-audio-only-btn').click();

@@ -23,6 +23,7 @@ function renderTranscriptionEngineSettings() {
   if (typeof renderLanguagePage === 'function') renderLanguagePage();
   if (typeof syncCudaMigrationActivity === 'function') syncCudaMigrationActivity();
   if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
+  if (typeof refreshAudioImportDialogIfOpen === 'function') refreshAudioImportDialogIfOpen();
 }
 
 function isQwenActionBlocked() {
@@ -159,6 +160,7 @@ function handleQwen3AsrSetupProgress(event) {
       }
       renderLanguagePage();
       if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
+      if (typeof refreshAudioImportDialogIfOpen === 'function') refreshAudioImportDialogIfOpen();
       void refreshQwen3AsrEngineStatus();
     }
     return;
@@ -447,6 +449,7 @@ function handleParakeetSetupProgress(event) {
     setDownloadsIndicatorState(window.downloadsIndicatorHelpers.applyTinyAsrProgress(downloadsIndicatorState, event));
     if (typeof renderLanguagePage === 'function') renderLanguagePage();
     if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
+    if (typeof refreshAudioImportDialogIfOpen === 'function') refreshAudioImportDialogIfOpen();
     // A set-up that this window started reads the status itself.
     if (event.phase === 'completed' && !tinyAsrOperations.has(event.modelId)) void refreshTinyAsrEngineStatus();
     return;

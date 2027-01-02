@@ -23,6 +23,7 @@ async function refreshTinyAsrEngineStatus() {
   if (epoch !== refreshTinyAsrEngineStatus._epoch) return tinyAsrEngineStatus;
   tinyAsrEngineStatus = Array.isArray(status?.models) ? status : { engine: ENGINE_TINYASR, status: 'unknown', models: [] };
   updateHomeAiAddonCTA(aiAddonStatusSnapshot);
+  if (typeof refreshAudioImportDialogIfOpen === 'function') refreshAudioImportDialogIfOpen();
   return tinyAsrEngineStatus;
 }
 
@@ -136,6 +137,7 @@ const modelSetupRunner = createModelSetupRunner({
     updateHomeAiAddonCTA(aiAddonStatusSnapshot);
     renderLanguagePage();
     if (typeof renderOnboardingWizardIfOpen === 'function') renderOnboardingWizardIfOpen();
+    if (typeof refreshAudioImportDialogIfOpen === 'function') refreshAudioImportDialogIfOpen();
   },
 });
 
@@ -156,6 +158,7 @@ function clearModelSetupFailure(modelId) {
 async function removeTinyAsrModel(modelId) {
   tinyAsrRemovals.add(modelId);
   renderLanguagePage();
+  if (typeof refreshAudioImportDialogIfOpen === 'function') refreshAudioImportDialogIfOpen();
   let failure = null;
   try {
     const result = await window.electronAPI.removeTranscriptionEngine({ engine: ENGINE_TINYASR, modelId });

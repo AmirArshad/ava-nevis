@@ -14,6 +14,7 @@ const setupDownloads = {
   /** The disclosures a person opened, so that a redraw leaves them open. */
   open: new Set(),
   states: new Map(),
+  startingAttempt: null,
 };
 
 /** A new run of the set-up: what was ticked, finished or short before belongs to the one before. */
@@ -26,6 +27,7 @@ function resetSetupDownloads() {
   setupDownloads.states.clear();
   setupDownloads.announced.clear();
   setupDownloads.isPaused = false;
+  setupDownloads.startingAttempt = null;
 }
 
 /** Looks at the free space, for the line under the total and for the check before a download. */
@@ -318,6 +320,7 @@ function describeMissingSpace(models) {
 }
 
 const listSetupWithFacts = () => describeSetupDownloads().models.map((model) => ({ ...model, facts: getSetupModelFacts(model.row) }));
+const getSetupWantedIds = (models) => window.onboardingDownloadsHelpers.listWanted(models).map(({ row }) => row.modelId).sort().join('\n');
 
 /** The button under the list, and the one of the last step: "Check again" only looks at the space, the others download. */
 async function pressSetupDownload(event) {
@@ -329,8 +332,13 @@ async function pressSetupDownload(event) {
     await startSetupDownloads();
     return;
   }
+  const startStep = onboardingWizardSteps[onboardingWizardStepIndex]?.id;
+  const wantedIds = getSetupWantedIds(models);
   await refreshSetupSpace();
-  const shortage = describeMissingSpace(listSetupWithFacts());
+  if (!onboardingWizardOpen || onboardingWizardSteps[onboardingWizardStepIndex]?.id !== startStep) return;
+  const currentModels = listSetupWithFacts();
+  if (getSetupWantedIds(currentModels) !== wantedIds) return;
+  const shortage = describeMissingSpace(currentModels);
   if (!shortage) for (const { row } of noSpace) clearModelSetupFailure(row.modelId);
   const output = document.getElementById('onboarding-download-announcer');
   output.textContent = '';
@@ -340,22 +348,36 @@ async function pressSetupDownload(event) {
 
 /** Downloads everything in the list that is missing. A failure does not stop the others. */
 async function startSetupDownloads() {
-  if (setupDownloads.isStarting) return;
-  setupDownloads.isStarting = true;
+  const startStep = onboardingWizardSteps[onboardingWizardStepIndex]?.id;
+  const listed = listSetupWithFacts();
+  const wantedIds = getSetupWantedIds(listed);
+  if (setupDownloads.startingAttempt
+      && setupDownloads.startingAttempt.step === startStep
+      && setupDownloads.startingAttempt.wantedIds === wantedIds) {
+    return;
+  }
+  const attempt = { step: startStep, wantedIds };
+  setupDownloads.startingAttempt = attempt;
   try {
-    const listed = listSetupWithFacts();
-    const wanted = window.onboardingDownloadsHelpers.listWanted(listed);
     await refreshSetupSpace();
-    if (describeMissingSpace(listed) || !onboardingWizardOpen) return;
+    if (setupDownloads.startingAttempt !== attempt
+        || !onboardingWizardOpen
+        || onboardingWizardSteps[onboardingWizardStepIndex]?.id !== startStep) {
+      return;
+    }
+    const currentListed = listSetupWithFacts();
+    const currentWanted = window.onboardingDownloadsHelpers.listWanted(currentListed);
+    const currentWantedIds = currentWanted.map(({ row }) => row.modelId).sort().join('\n');
+    if (describeMissingSpace(currentListed) || currentWanted.length === 0 || currentWantedIds !== wantedIds) return;
     setupDownloads.isPaused = false;
     // The shown choice is the one that is used, so that an NVIDIA card is never replaced by the processor in silence.
     const runsOn = describeSetupRunsOn(getOnboardingHardwareContext());
-    if (runsOn && wanted.some(({ row }) => row.engine === ENGINE_PARAKEET)) {
+    if (runsOn && currentWanted.some(({ row }) => row.engine === ENGINE_PARAKEET)) {
       persistTranscriptionEnginePreferences({ parakeet: { adapterId: runsOn.chosenId, device: runsOn.device } });
     }
     if (onboardingWizardMode === 'first-launch') saveSettings({ onboardingDownloadStarted: true });
     ensureParakeetSetupProgressListener();
-    for (const { row } of wanted) {
+    for (const { row } of currentWanted) {
       const operation = row.state === 'needs-repair' || row.actions.some((item) => item.id === 'repair') ? 'repair' : 'install';
       clearModelSetupFailure(row.modelId);
       void modelSetupRunner.add({ engine: row.engine, modelId: row.modelId, operation }).then(({ state }) => {
@@ -369,8 +391,10 @@ async function startSetupDownloads() {
       });
     }
   } finally {
-    setupDownloads.isStarting = false;
-    renderOnboardingWizardIfOpen();
+    if (setupDownloads.startingAttempt === attempt) {
+      setupDownloads.startingAttempt = null;
+      renderOnboardingWizardIfOpen();
+    }
   }
 }
 

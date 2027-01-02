@@ -157,7 +157,7 @@ function promptParakeetBeforeRecording(status) {
       parakeetPreRecordModalOpen = false;
       modal.classList.add('hidden');
       unlockBackground();
-      modal.removeEventListener('keydown', onKeydown);
+      document.removeEventListener('keydown', onKeydown);
       modal.removeEventListener('click', onBackdropClick);
       cancelBtn.removeEventListener('click', onCancel);
       audioOnlyBtn.removeEventListener('click', onAudioOnly);
@@ -179,9 +179,10 @@ function promptParakeetBeforeRecording(status) {
       }
     };
     const onKeydown = (event) => {
+      if (event.defaultPrevented || modal.inert) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        event.stopPropagation();
+        event.stopImmediatePropagation();
         finish('cancel', { restoreFocus: true });
         return;
       }
@@ -192,7 +193,7 @@ function promptParakeetBeforeRecording(status) {
       }
     };
 
-    modal.addEventListener('keydown', onKeydown);
+    document.addEventListener('keydown', onKeydown);
     modal.addEventListener('click', onBackdropClick);
     cancelBtn.addEventListener('click', onCancel);
     audioOnlyBtn.addEventListener('click', onAudioOnly);

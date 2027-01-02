@@ -66,10 +66,18 @@ function createFakePage({ missing = [], onListen = () => {}, onUnlisten = () => 
     /** Runs the listeners in order and returns the event with what they did to it. */
     target.fire = (type, init = {}) => {
       const event = {
-        type, target, currentTarget: target, defaultPrevented: false, stopped: false,
-        preventDefault() { event.defaultPrevented = true; }, stopPropagation() { event.stopped = true; }, ...init,
+        type, target, currentTarget: target, defaultPrevented: false, stopped: false, immediateStopped: false,
+        preventDefault() { event.defaultPrevented = true; },
+        stopPropagation() { event.stopped = true; },
+        stopImmediatePropagation() { event.stopped = true; event.immediateStopped = true; },
+        ...init,
       };
-      event.results = target.listeners.filter((entry) => entry.type === type).map((entry) => entry.handler(event));
+      event.results = [];
+      for (const entry of [...target.listeners]) {
+        if (entry.type !== type) continue;
+        event.results.push(entry.handler(event));
+        if (event.immediateStopped) break;
+      }
       return event;
     };
     return target;

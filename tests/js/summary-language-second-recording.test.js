@@ -188,3 +188,41 @@ test('a summary cancelled while its transcript is read opens no window', async (
   assert.equal(byId('summary-language-modal').classList.contains('hidden'), true);
   assert.equal(requests.length, 0);
 });
+
+test('summary language dialog handles Escape and Tab on document after focus moves to body, unless locked or inert', async () => {
+  const policy = getSummaryLanguagePolicy('qwen3.5-9b-q4-k-m', 'darwin', 'arm64');
+  const { page, document, run, byId } = openSummaryPage({
+    first: { id: 'first', title: 'First', transcript: 'Hello everyone.', language: 'en', detectedLanguage: 'en' },
+  }, policy);
+  const modal = byId('summary-language-modal');
+  const select = byId('summary-transcript-language');
+  const cancel = byId('summary-language-cancel');
+  modal.querySelectorAll = () => [select, cancel];
+  const listenersBefore = document.listeners.filter((entry) => entry.type === 'keydown').length;
+
+  const running = page.generateSummaryForMeeting('first');
+  for (let i = 0; i < 2000 && !run('closeSummaryLanguageConfirmation'); i += 1) await nextTurn();
+  document.activeElement = document.body;
+
+  // Locked by another window -> ignore Escape and Tab.
+  const unlock = page.lockBehindWindow(document.createElement('div'));
+  assert.equal(document.fire('keydown', { key: 'Escape' }).defaultPrevented, false);
+  assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, false);
+  assert.equal(modal.classList.contains('hidden'), false);
+  unlock();
+
+  // Inert modal -> ignore Escape.
+  modal.inert = true;
+  assert.equal(document.fire('keydown', { key: 'Escape' }).defaultPrevented, false);
+  assert.equal(modal.classList.contains('hidden'), false);
+  modal.inert = false;
+
+  // Focus on body -> Tab traps into dialog, Escape closes and removes listener.
+  const tabEvent = document.fire('keydown', { key: 'Tab' });
+  assert.deepEqual([tabEvent.defaultPrevented, document.activeElement], [true, select]);
+  document.activeElement = document.body;
+  const escapeEvent = document.fire('keydown', { key: 'Escape' });
+  assert.deepEqual([escapeEvent.defaultPrevented, modal.classList.contains('hidden')], [true, true]);
+  await running;
+  assert.equal(document.listeners.filter((entry) => entry.type === 'keydown').length, listenersBefore);
+});

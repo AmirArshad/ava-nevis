@@ -486,10 +486,10 @@ test('a failed file choice in the open window is said in the window, with the fo
 });
 
 test('the Tab key is left to the browser, which goes round what is not locked', async () => {
-  const { part, submit } = await open({ start: [{ success: false, error: 'Odd.' }] });
+  const { document, part, submit } = await open({ start: [{ success: false, error: 'Odd.' }] });
   await submit();
   part('retry').focus();
-  assert.equal(part('modal').fire('keydown', { key: 'Tab' }).defaultPrevented, false);
+  assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, false);
 });
 
 test('an invalid recording tag keeps the fields visible so the user can pick another tag before retrying', async () => {
@@ -580,4 +580,238 @@ test('an import uses the model of its language, and offers the TinyASR model tha
   await view.submit();
   assert.deepEqual(view.calls.find(([name]) => name === 'start')[1], { language: 'fa', transcriptionSelection: { engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' } });
   assert.equal(view.page.loadSettings().transcriptionLanguage, undefined, 'the choice is for this import');
+});
+
+test('inline Parakeet and Qwen3-ASR setup shows setup-in-progress immediately, while queued, and unblocks when done', async () => {
+  const facts = { downloadFacts: { totalBytes: 632e6, parts: [] } };
+  for (const [name, options, expectedGuidance] of [
+    ['Parakeet', {
+      language: 'en',
+      status: { status: 'not-installed', supported: true, device: 'cpu', ...facts },
+      readyStatus: { engine: 'parakeet', status: 'ready', supported: true, device: 'cpu', ...facts },
+      expectedModelId: 'parakeet-tdt-0.6b-v3',
+    }, 'English is being set up. You can import once it has finished.'],
+    ['Qwen3-ASR', {
+      language: 'zh',
+      status: { status: 'ready', supported: true, device: 'cpu', ...facts },
+      values: { qwenEngineStatus: { status: 'not-installed', supported: true, models: [{ id: SMALL, ready: false, ...facts }] } },
+      readyStatus: { engine: 'qwen3-asr', status: 'ready', supported: true, models: [{ id: SMALL, ready: true, ...facts }] },
+      expectedModelId: SMALL,
+    }, 'Chinese is being set up. You can import once it has finished.'],
+  ]) {
+    let installed = false;
+    const setups = [];
+    const view = await open({
+      language: options.language,
+      status: options.status,
+      values: options.values || {},
+      electronAPI: {
+        getTranscriptionEngineStatus: async ({ engine }) => {
+          if (engine === 'tinyasr') return { status: 'ready', supported: true, models: [] };
+          if (options.expectedModelId === SMALL && engine === 'qwen3-asr') {
+            return installed ? options.readyStatus : options.values.qwenEngineStatus;
+          }
+          return installed ? options.readyStatus : options.status;
+        },
+        setupTranscriptionEngine: (request) => new Promise((resolve) => { setups.push({ request: plain(request), resolve }); }),
+        getFreeDiskSpace: async () => ({ availableBytes: 5e9 }),
+      },
+    });
+    view.page.showQuestionDialog = async () => 'yes';
+    const { part } = view;
+    part('language').value = options.language;
+    part('language').fire('change');
+    assert.equal(part('download').hidden, false, name);
+
+    // Start setup; the immediate 'waiting' state happens before engineOperation is set.
+    const clickPromise = part('download').fire('click');
+    await settle();
+    assert.equal(part('guidance').textContent, expectedGuidance, `${name} immediately after starting`);
+    assert.doesNotMatch(part('guidance').textContent, /Close this window|Settings/, `${name} must not send user to Settings`);
+    assert.deepEqual([part('download').hidden, part('submit').disabled], [true, true], `${name} blocks import while setting up`);
+    await clickPromise;
+
+    assert.equal(setups.length, 1, name);
+    installed = true;
+    setups[0].resolve({ ok: true, status: 'ready' });
+    await settle();
+    await settle();
+    assert.deepEqual([part('guidance').textContent, part('submit').disabled], ['', false], `${name} unblocks when done`);
+  }
+
+  // Reopening Import while Qwen3-ASR is queued behind another download.
+  let qwenInstalled = false;
+  const setups = [];
+  const tinyStatus = (ready) => ({ status: ready ? 'ready' : 'not-installed', supported: true, models: [{ id: 'tinyasr-fa', ready, ...facts }] });
+  const qwenStatus = (ready) => ({ status: ready ? 'ready' : 'not-installed', supported: true, models: [{ id: SMALL, ready, ...facts }] });
+  const view = await open({
+    language: 'zh',
+    status: { status: 'ready', supported: true, device: 'cpu', ...facts },
+    values: { tinyAsrEngineStatus: tinyStatus(false), qwenEngineStatus: qwenStatus(false) },
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => {
+        if (engine === 'tinyasr') return tinyStatus(true);
+        if (engine === 'qwen3-asr') return qwenStatus(qwenInstalled);
+        return { engine: 'parakeet', status: 'ready', supported: true, device: 'cpu', ...facts };
+      },
+      setupTranscriptionEngine: (request) => new Promise((resolve) => { setups.push({ request: plain(request), resolve }); }),
+      getFreeDiskSpace: async () => ({ availableBytes: 5e9 }),
+    },
+  });
+  // First start TinyASR so it occupies the single runner slot, then queue Qwen3-ASR.
+  const firstRun = view.run("modelSetupRunner.add({ engine: 'tinyasr', modelId: 'tinyasr-fa', operation: 'install' })");
+  const secondRun = view.run(`modelSetupRunner.add({ engine: 'qwen3-asr', modelId: '${SMALL}', operation: 'install' })`);
+  await settle();
+  assert.equal(view.run('qwenEngineOperation'), null, 'Qwen3-ASR is still queued behind TinyASR');
+  // Close and reopen Import while Qwen3-ASR is queued.
+  await view.press('cancel');
+  await view.press('button');
+  view.part('language').value = 'zh';
+  view.part('language').fire('change');
+  assert.equal(view.part('guidance').textContent, 'Chinese is being set up. You can import once it has finished.');
+  assert.doesNotMatch(view.part('guidance').textContent, /Close this window|Settings/);
+  assert.deepEqual([view.part('download').hidden, view.part('submit').disabled], [true, true]);
+
+  // Finish TinyASR, then Qwen3-ASR: open Import dialog updates via refreshAudioImportDialogIfOpen.
+  setups[0].resolve({ ok: true });
+  await firstRun;
+  await settle();
+  qwenInstalled = true;
+  setups[1].resolve({ ok: true, status: 'ready' });
+  await secondRun;
+  await settle();
+  assert.deepEqual([view.part('guidance').textContent, view.part('submit').disabled], ['', false]);
+});
+
+test('Escape on document closes the import dialog after clicking plain text, unless inert behind another window', async () => {
+  const view = await open();
+  const modal = view.part('modal');
+  view.document.activeElement = view.document.body;
+
+  modal.inert = true;
+  const blockedEvent = view.document.fire('keydown', { key: 'Escape' });
+  assert.deepEqual([blockedEvent.defaultPrevented, modal.classList.contains('hidden'), view.calls.filter((c) => c === 'cancel').length], [false, false, 0]);
+
+  modal.inert = false;
+  const closeEvent = view.document.fire('keydown', { key: 'Escape' });
+  assert.deepEqual([closeEvent.defaultPrevented, modal.classList.contains('hidden'), view.calls.filter((c) => c === 'cancel').length], [true, true, 1]);
+});
+
+test('one Escape closes only the top stacked dialog when Import sits above the pre-record modal', async () => {
+  const view = await open();
+  const importModal = view.part('modal');
+  const preRecordModal = view.byId('parakeet-pre-record-modal');
+  // Put both modals in document.body so lockBehindWindow toggles inert on the lower one.
+  view.document.body.append(preRecordModal, importModal);
+
+  // Close Import first, open pre-record modal, then open Import on top of it.
+  await view.press('cancel');
+  assert.equal(importModal.classList.contains('hidden'), true);
+  let preRecordResult = null;
+  const preRecordPromise = view.page.promptParakeetBeforeRecording({ status: 'not-installed' }).then((result) => {
+    preRecordResult = result;
+  });
+  assert.equal(preRecordModal.classList.contains('hidden'), false);
+  assert.equal(Boolean(preRecordModal.inert), false);
+
+  await view.press('button');
+  assert.equal(importModal.classList.contains('hidden'), false);
+  assert.equal(importModal.inert, false);
+  assert.equal(preRecordModal.inert, true);
+
+  // First Escape closes Import only and unlocks pre-record modal without closing it.
+  const firstEscape = view.document.fire('keydown', { key: 'Escape' });
+  await settle();
+  assert.deepEqual([
+    firstEscape.defaultPrevented,
+    importModal.classList.contains('hidden'),
+    preRecordModal.classList.contains('hidden'),
+    preRecordModal.inert,
+    preRecordResult,
+  ], [true, true, false, false, null]);
+
+  // Second Escape closes the pre-record modal.
+  const secondEscape = view.document.fire('keydown', { key: 'Escape' });
+  await preRecordPromise;
+  assert.deepEqual([
+    secondEscape.defaultPrevented,
+    preRecordModal.classList.contains('hidden'),
+    preRecordResult?.decision,
+  ], [true, true, 'cancel']);
+});
+
+test('Import unblocks when a download restored from main finishes while the dialog is open', async () => {
+  const facts = { downloadFacts: { totalBytes: 632e6, parts: [] } };
+  let qwenInstalled = false;
+  let onProgress = null;
+  const qwenStatus = (ready) => ({ status: ready ? 'ready' : 'not-installed', supported: true, models: [{ id: SMALL, ready, ...facts }] });
+  const view = await open({
+    language: 'zh',
+    status: { status: 'ready', supported: true, device: 'cpu', ...facts },
+    values: {
+      qwenEngineStatus: qwenStatus(false),
+      qwenEngineSettingsBusy: true,
+      qwenSetupOwnedByRenderer: false,
+      qwenEngineOperation: 'install',
+      qwenEngineOperationModelId: SMALL,
+    },
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => (engine === 'qwen3-asr' ? qwenStatus(qwenInstalled) : { engine: 'parakeet', status: 'ready', supported: true, device: 'cpu', ...facts }),
+      onTranscriptionEngineSetupProgress: (cb) => { onProgress = cb; return () => {}; },
+    },
+  });
+  view.page.ensureParakeetSetupProgressListener();
+  const { part } = view;
+  assert.deepEqual(
+    [part('guidance').textContent, part('submit').disabled, part('download').hidden],
+    ['Chinese is being set up. You can import once it has finished.', true, true],
+  );
+
+  // Restored download completes in main outside modelSetupRunner.
+  qwenInstalled = true;
+  onProgress({ engine: 'qwen3-asr', modelId: SMALL, phase: 'completed' });
+  await settle();
+  await settle();
+  assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden], ['', false, true]);
+});
+
+test('Import blocks during model removal and refreshes when removal finishes, while ready repairs stay unblocked', async () => {
+  const facts = { downloadFacts: { totalBytes: 40e6, parts: [] } };
+  let tinyInstalled = true;
+  const removals = [];
+  const tinyStatus = (ready) => ({ status: ready ? 'ready' : 'not-installed', supported: true, models: [{ id: 'tinyasr-fa', displayName: 'TinyASR Persian', ready, ...facts }] });
+  const view = await open({
+    language: 'fa',
+    status: { status: 'ready', supported: true, device: 'cpu', ...facts },
+    values: { tinyAsrEngineStatus: tinyStatus(true) },
+    electronAPI: {
+      getTranscriptionEngineStatus: async ({ engine }) => (engine === 'tinyasr' ? tinyStatus(tinyInstalled) : { engine: 'parakeet', status: 'ready', supported: true, device: 'cpu', ...facts }),
+      removeTranscriptionEngine: (request) => new Promise((resolve) => { removals.push({ request: plain(request), resolve }); }),
+    },
+  });
+  const { part } = view;
+  assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden], ['', false, true]);
+
+  // Start removal while Import is open.
+  const removePromise = view.page.removeLanguageModel('tinyasr-fa');
+  assert.deepEqual(
+    [part('guidance').textContent, part('submit').disabled, part('download').hidden],
+    ['Persian is being removed.', true, true],
+  );
+
+  // Finish removal: Import updates to offer setup again.
+  tinyInstalled = false;
+  removals[0].resolve({ ok: true });
+  await removePromise;
+  await settle();
+  assert.deepEqual(
+    [part('guidance').textContent, part('submit').disabled, part('download').hidden, part('download').textContent],
+    ['Persian isn’t set up. Set it up here to transcribe this file.', true, false, 'Set up Persian'],
+  );
+
+  // Repairing an already-ready Parakeet installation keeps Import unblocked.
+  view.set({ parakeetEngineOperation: 'repair' });
+  part('language').value = 'en';
+  part('language').fire('change');
+  assert.deepEqual([part('submit').disabled, part('download').hidden], [false, true]);
 });

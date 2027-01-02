@@ -497,3 +497,141 @@ test('the last step names the languages of a download that runs, failed or was p
   assert.match(view.text('onboarding-finish-problem-list'), /^Speech files for English and French are paused\./);
   assert.equal(retry.textContent, 'Resume');
 });
+
+test('going back or changing languages while disk space is checked aborts download without saving or queuing stale models', async () => {
+  // Case 1: click Back to Languages while refreshSetupSpace is pending.
+  let resolveSpace;
+  const viewBack = await openDownloadsStep(['fa'], {
+    getFreeDiskSpace: () => new Promise((resolve) => { resolveSpace = resolve; }),
+  });
+  let persisted = 0;
+  viewBack.page.persistTranscriptionEnginePreferences = () => { persisted += 1; };
+  viewBack.page.saveSettings({ onboardingDownloadStarted: false });
+  viewBack.byId('onboarding-download-btn').click();
+  viewBack.page.goToOnboardingStep(0);
+  resolveSpace({ availableBytes: 1e12 });
+  await viewBack.wait();
+  assert.deepEqual([viewBack.changes(), persisted, viewBack.page.loadSettings().onboardingDownloadStarted], [[], 0, false]);
+
+  // Case 2: go Back, change languages, return to Downloads while refreshSetupSpace is still pending.
+  const changeSpaceResolvers = [];
+  const viewChanged = await openDownloadsStep(['fa'], {
+    getFreeDiskSpace: () => new Promise((resolve) => { changeSpaceResolvers.push(resolve); }),
+  });
+  let persistedChanged = 0;
+  viewChanged.page.persistTranscriptionEnginePreferences = () => { persistedChanged += 1; };
+  viewChanged.page.saveSettings({ onboardingDownloadStarted: false });
+  changeSpaceResolvers.length = 0;
+  viewChanged.byId('onboarding-download-btn').click();
+  assert.equal(changeSpaceResolvers.length, 1);
+  const originalDownloadResolve = changeSpaceResolvers[0];
+  viewChanged.page.goToOnboardingStep(0);
+  viewChanged.page.changeSetupLanguages(['he']);
+  viewChanged.page.goToOnboardingStep(1);
+  persistedChanged = 0;
+  // Resolve the original Download disk check specifically (not the navigation check).
+  originalDownloadResolve({ availableBytes: 1e12 });
+  await viewChanged.wait();
+  assert.deepEqual([viewChanged.changes(), persistedChanged, viewChanged.page.loadSettings().onboardingDownloadStarted], [[], 0, false]);
+});
+
+test('clicking Download after changing languages is not swallowed by an older pending disk check', async () => {
+  const spaceResolvers = [];
+  const startedModels = [];
+  const view = await openDownloadsStep(['fa'], {
+    getFreeDiskSpace: () => new Promise((resolve) => { spaceResolvers.push(resolve); }),
+    setupTranscriptionEngine: (options) => {
+      startedModels.push(options.modelId);
+      return new Promise(() => {});
+    },
+  });
+  spaceResolvers.length = 0;
+
+  // Click Download for Persian; its disk check stays pending.
+  view.byId('onboarding-download-btn').click();
+  assert.equal(spaceResolvers.length, 1);
+  const persianSpaceResolve = spaceResolvers[0];
+
+  // Go Back, switch to Hebrew, return to Downloads, and click Download while Persian's check is still pending.
+  view.page.goToOnboardingStep(0);
+  view.page.changeSetupLanguages(['he']);
+  view.page.goToOnboardingStep(1);
+  const beforeHebrewClick = spaceResolvers.length;
+  view.byId('onboarding-download-btn').click();
+  assert.equal(spaceResolvers.length, beforeHebrewClick + 1);
+  const hebrewSpaceResolve = spaceResolvers.at(-1);
+
+  // Older Persian disk check resolves first: must abort without queuing Persian or cancelling Hebrew's attempt.
+  persianSpaceResolve({ availableBytes: 1e12 });
+  await view.wait();
+  assert.deepEqual(startedModels, []);
+
+  // Newer Hebrew disk check resolves: queues Hebrew.
+  hebrewSpaceResolve({ availableBytes: 1e12 });
+  await view.wait();
+  assert.deepEqual(startedModels, ['tinyasr-he']);
+});
+
+test('Check again after a shortage does not announce or clear old failures if the user navigated away or changed languages', async () => {
+  // Case 1: navigate Back before Check again's disk check resolves.
+  const backResolvers = [];
+  const viewBack = await openDownloadsStep(['fa'], {
+    getFreeDiskSpace: () => new Promise((resolve) => { backResolvers.push(resolve); }),
+  });
+  viewBack.run("modelSetupFailures.set('tinyasr-fa', { operation: 'install', failure: { code: 'INSUFFICIENT_DISK_SPACE', requiredBytes: 5e8, availableBytes: 100 } })");
+  viewBack.page.renderOnboardingWizardIfOpen();
+  viewBack.byId('onboarding-download-announcer').textContent = '';
+  backResolvers.length = 0;
+
+  viewBack.byId('onboarding-download-btn').click();
+  assert.equal(backResolvers.length, 1);
+  viewBack.page.goToOnboardingStep(0);
+  backResolvers[0]({ availableBytes: 1e12 });
+  await viewBack.wait();
+  assert.equal(viewBack.byId('onboarding-download-announcer').textContent, '');
+  assert.equal(viewBack.run("modelSetupFailures.has('tinyasr-fa')"), true);
+
+  // Case 2: go Back, switch language, return to Downloads before Check again's disk check resolves.
+  const changeResolvers = [];
+  const viewChanged = await openDownloadsStep(['fa'], {
+    getFreeDiskSpace: () => new Promise((resolve) => { changeResolvers.push(resolve); }),
+  });
+  viewChanged.run("modelSetupFailures.set('tinyasr-fa', { operation: 'install', failure: { code: 'INSUFFICIENT_DISK_SPACE', requiredBytes: 5e8, availableBytes: 100 } })");
+  viewChanged.page.renderOnboardingWizardIfOpen();
+  viewChanged.byId('onboarding-download-announcer').textContent = '';
+  changeResolvers.length = 0;
+
+  viewChanged.byId('onboarding-download-btn').click();
+  assert.equal(changeResolvers.length, 1);
+  const checkAgainResolve = changeResolvers[0];
+  viewChanged.page.goToOnboardingStep(0);
+  viewChanged.page.changeSetupLanguages(['he']);
+  viewChanged.page.goToOnboardingStep(1);
+  viewChanged.byId('onboarding-download-announcer').textContent = '';
+  checkAgainResolve({ availableBytes: 1e12 });
+  await viewChanged.wait();
+  assert.equal(viewChanged.byId('onboarding-download-announcer').textContent, '');
+  assert.equal(viewChanged.run("modelSetupFailures.has('tinyasr-fa')"), true);
+});
+
+test('retrying from the finish step succeeds when the step and wanted list stay unchanged during disk check', async () => {
+  let resolveSpace;
+  const view = await openLastStep({
+    getFreeDiskSpace: () => new Promise((resolve) => { resolveSpace = resolve; }),
+  });
+  view.page.goToOnboardingStep(1);
+  view.byId('onboarding-download-btn').click();
+  resolveSpace({ availableBytes: 1e12 });
+  await view.wait();
+  view.ends.parakeet({ ok: false, code: 'PARAKEET_DOWNLOAD_FAILED', message: 'Download failed.' });
+  await view.wait();
+  view.page.goToOnboardingStep(4);
+
+  let resolveRetrySpace;
+  view.page.electronAPI.getFreeDiskSpace = () => new Promise((resolve) => { resolveRetrySpace = resolve; });
+  view.byId('onboarding-finish-retry-btn').click();
+  resolveRetrySpace({ availableBytes: 1e12 });
+  await view.wait();
+  await view.wait();
+  assert.equal(view.changes().filter((name) => name === 'setupTranscriptionEngine').length, 2);
+});

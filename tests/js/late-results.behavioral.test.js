@@ -123,6 +123,40 @@ test('a failed re-transcription changes only the export window of its own record
   assert.deepEqual(again(), READY);
 });
 
+test('transcript export dialog handles Escape and Tab on document after focus moves to body, unless locked or inert', () => {
+  const view = exportWindow();
+  const { document, byId, open, isOpen } = view;
+  const modal = byId('transcript-export-modal');
+  open('a');
+  const first = byId('transcript-export-cancel');
+  const last = byId('transcript-export-confirm');
+  modal.querySelectorAll = () => [first, last];
+  document.activeElement = document.body;
+
+  // Locked by another window via lockBehindWindow -> ignore Escape and Tab.
+  const unlock = view.page.lockBehindWindow(document.createElement('div'));
+  assert.equal(document.fire('keydown', { key: 'Escape' }).defaultPrevented, false);
+  assert.equal(document.fire('keydown', { key: 'Tab' }).defaultPrevented, false);
+  assert.equal(isOpen(), true);
+  unlock();
+
+  // Inert modal -> ignore Escape and Tab.
+  modal.inert = true;
+  assert.equal(document.fire('keydown', { key: 'Escape' }).defaultPrevented, false);
+  assert.equal(isOpen(), true);
+  modal.inert = false;
+
+  // Focus on body -> forward Tab wraps into the first focusable, Escape closes.
+  const tabEvent = document.fire('keydown', { key: 'Tab' });
+  assert.deepEqual([tabEvent.defaultPrevented, document.activeElement], [true, first]);
+  document.activeElement = document.body;
+  const shiftTabEvent = document.fire('keydown', { key: 'Tab', shiftKey: true });
+  assert.deepEqual([shiftTabEvent.defaultPrevented, document.activeElement], [true, last]);
+  document.activeElement = document.body;
+  const escapeEvent = document.fire('keydown', { key: 'Escape' });
+  assert.deepEqual([escapeEvent.defaultPrevented, isOpen()], [true, false]);
+});
+
 test('a question about one recording leaves the export window of another one alone', async () => {
   const { page, open, retries, again, run } = exportWindow();
   open('a');

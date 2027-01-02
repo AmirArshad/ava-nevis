@@ -155,3 +155,26 @@ test('start-up reads the status of TinyASR, and that of Qwen3-ASR when a text ca
     assert.deepEqual(calls, [...expected, 'tinyasr'], JSON.stringify([activeEngine, parakeet]));
   }
 });
+
+test('pre-record prompt handles Escape and repeated Enter on document unless inert, and removes its listener on close', async () => {
+  const view = open({ parakeet: NONE });
+  const modal = view.byId('parakeet-pre-record-modal');
+  const listenersBefore = view.document.listeners.filter((entry) => entry.type === 'keydown').length;
+  const asked = view.page.promptParakeetBeforeRecording(view.page.getParakeetRecordStatus());
+  view.document.activeElement = view.document.body;
+
+  modal.inert = true;
+  assert.equal(view.document.fire('keydown', { key: 'Enter', repeat: true }).defaultPrevented, false);
+  assert.equal(view.document.fire('keydown', { key: 'Escape' }).defaultPrevented, false);
+  assert.equal(view.run('parakeetPreRecordModalOpen'), true);
+
+  modal.inert = false;
+  assert.equal(view.document.fire('keydown', { key: 'Enter', repeat: true }).defaultPrevented, true);
+  assert.equal(view.run('parakeetPreRecordModalOpen'), true);
+
+  const escape = view.document.fire('keydown', { key: 'Escape' });
+  assert.equal(escape.defaultPrevented, true);
+  assert.equal((await asked).decision, 'cancel');
+  assert.equal(modal.classList.contains('hidden'), true);
+  assert.equal(view.document.listeners.filter((entry) => entry.type === 'keydown').length, listenersBefore);
+});

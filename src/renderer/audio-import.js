@@ -2,10 +2,12 @@
 
 // Import runs in main; the renderer only keeps the display name and per-file draft.
 let triggerAudioImportFromUi = null;
+let refreshAudioImportDialogIfOpen = null;
 
 const CHECKING_SETUP = 'Checking transcription setup…';
 const IMPORT_SETUP_GUIDANCE = Object.freeze({
   downloading: ({ languageLabel }) => `${languageLabel || 'Transcription'} is being set up. You can import once it has finished.`,
+  removing: ({ languageLabel }) => `${languageLabel || 'Transcription'} is being removed.`,
   'repair-required': () => 'Transcription needs repair. Close this window, repair it in Settings > Transcription, then import again.',
   'device-unavailable': () => 'The device chosen for transcription isn’t available. Close this window, check Settings > Transcription, then import again.',
   unsupported: () => 'Transcription isn’t available on this computer.',
@@ -45,12 +47,19 @@ function getImportGuidance(languageValue) {
     return { text: CHECKING_SETUP, blocked: true };
   }
   const engineStatus = getParakeetRecordStatus(languageValue);
+  const { modelId } = engineStatus;
+  const rowState = modelId ? getModelRow(modelId).state : null;
+  if (rowState === 'removing') {
+    return { text: getImportSetupGuidance({ ...engineStatus, status: 'removing' }, false), blocked: true };
+  }
   if (engineStatus.status !== 'ready') {
-    const { modelId } = engineStatus;
-    const canOffer = modelId && !['unavailable', 'unknown', 'downloading', 'waiting', 'removing'].includes(getModelRow(modelId).state);
+    const guidanceStatus = rowState === 'waiting' || rowState === 'downloading'
+      ? { ...engineStatus, status: 'downloading' }
+      : engineStatus;
+    const canOffer = modelId && !['unavailable', 'unknown', 'downloading', 'waiting', 'removing'].includes(rowState);
     const action = canOffer && { 'not-installed': 'Set up', notConfigured: 'Set up', 'repair-required': 'Repair', corrupt: 'Repair' }[engineStatus.status];
     return {
-      text: getImportSetupGuidance(engineStatus, Boolean(action)),
+      text: getImportSetupGuidance(guidanceStatus, Boolean(action)),
       blocked: true,
       ...(action ? { download: { label: `${action} ${engineStatus.languageLabel || 'transcription'}`, modelId: engineStatus.modelId, language: engineStatus.languageLabel } } : {}),
     };
@@ -290,6 +299,7 @@ function setupAudioImport() {
   }
   /** Reads the status that the chosen language needs and nothing has asked for yet. */
   async function checkLanguageModel() {
+    if (typeof window.electronAPI?.getTranscriptionEngineStatus !== 'function') return;
     const { engine } = getTranscriptionModel(language.value);
     if (engine === ENGINE_QWEN3_ASR) {
       // After a start, nothing has asked for the state of Qwen3-ASR yet, not even while a set-up runs.
@@ -445,6 +455,9 @@ function setupAudioImport() {
     invoker = opener || byId('button');
     void chooseFile();
   };
+  refreshAudioImportDialogIfOpen = () => {
+    if (phase === 'confirm') updateFields();
+  };
   const railButton = byId('rail-button');
   [byId('button'), railButton].forEach((button) => {
     button.addEventListener('click', () => {
@@ -481,9 +494,12 @@ function setupAudioImport() {
     }
     close(); void openImportedMeeting(id);
   });
-  modal.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-  });
+  const handleImportKeydown = (event) => {
+    if (event.defaultPrevented || phase === 'closed' || modal.inert) return;
+    if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); close(); }
+  };
+  document.addEventListener('keydown', handleImportKeydown);
+  registerCleanup(() => document.removeEventListener('keydown', handleImportKeydown));
   let resultQueueSeq = 0;
   function updateResultStatus(queue = transcriptionQueueState) {
     // Why "Import another" could not take a file stays until another file is chosen.
