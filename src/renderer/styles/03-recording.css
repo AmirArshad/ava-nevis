@@ -84,7 +84,7 @@
 .discard-recording-btn {
   margin-left: 0;
   background: linear-gradient(180deg, var(--discard-top) 0%, var(--discard-bottom) 100%);
-  color: var(--on-fill);
+  color: var(--discard-ink, var(--on-fill));
   box-shadow:
     0 1px 0 rgba(var(--shine-rgb), 0.08) inset,
     0 0 0 1px rgba(var(--shine-rgb), 0.04),
@@ -117,7 +117,7 @@
 }
 
 .discard-recording-btn:disabled {
-  opacity: 0.55;
+  opacity: var(--faded-strength, 0.55);
   cursor: not-allowed;
   transform: none;
   filter: none;
@@ -365,12 +365,12 @@
 }
 
 #audio-visualizer .track-mute-btn:disabled {
-  opacity: 0.5;
+  opacity: var(--faded-strength, 0.5);
   cursor: not-allowed;
 }
 
 #audio-visualizer .track-mute-btn.is-pending:disabled {
-  opacity: 0.7;
+  opacity: var(--faded-strength, 0.7);
   cursor: wait;
 }
 
@@ -381,7 +381,7 @@
 #audio-visualizer .track-label svg {
   flex: 0 0 auto;
   color: currentColor;
-  opacity: 0.92;
+  opacity: var(--faded-strength, 0.92);
 }
 
 #audio-visualizer .track-mute-btn svg[hidden],
@@ -401,7 +401,7 @@
 
 #audio-visualizer .visualizer-track.is-muted .waveform-container {
   background: rgba(var(--mute-cover-rgb), 0.72);
-  opacity: 0.8;
+  opacity: var(--faded-strength, 0.8);
 }
 
 .visualizer-track .waveform-container,

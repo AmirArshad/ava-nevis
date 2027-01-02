@@ -1,0 +1,172 @@
+/* "Increase contrast" of the system (prefers-contrast: more), in the dark and the light look: other values for the
+   tokens of 01-foundation.css and 22-light-look.css. Four tokens only stand here, and a rule that names one has its
+   usual value beside it: --line-strength makes a tinted line solid, --faded-strength takes the fading away, --bar-empty
+   keeps the empty part of a bar apart from the full one, --discard-ink is the text of Discard. Text reaches 7 to 1, and
+   large text, the lines of controls, icons and focus rings 4.5 to 1 (tests/js/more-contrast.test.js and
+   more-contrast-renderer.test.js). The surfaces stay, and with them the ground that main gives the window. */
+
+@media (prefers-contrast: more) {
+  :root {
+    --line-strength: 1;
+    --faded-strength: 1;
+    --bar-empty: var(--surface-4);
+
+    --hairline: #9ba4ab;
+    --hairline-soft: #9ba4ab;
+    --hairline-strong: #b4bcc2;
+
+    --text-primary: #ffffff;
+    --text-secondary: #e3e8e5;
+    --text-tertiary: #c9d0cd;
+    --text-quaternary: #b0b8b4;
+
+    --accent: #dccfeb;
+    --accent-strong: #f4eefb;
+    --accent-deep: #c3b2d8;
+    --accent-rgb: 220, 207, 235;
+    --sky: #cdd6f0;
+    --sky-rgb: 205, 214, 240;
+
+    --emerald: #a3e2c3;
+    --emerald-rgb: 163, 226, 195;
+    --crimson: #ffc0c0;
+    --crimson-rgb: 255, 192, 192;
+    --amber: #f5d596;
+    --amber-rgb: 245, 213, 150;
+
+    --speaker-1: #edd9fa;
+    --speaker-2: #b4cffb;
+    --speaker-3: #fabfd8;
+    --speaker-4: #abe8f7;
+    --speaker-5: #dbc3f3;
+    --speaker-6: #f9e3cc;
+
+    --warn: #ffd071;
+    --warn-rgb: 255, 208, 113;
+    --gold-rgb: 250, 212, 140;
+    --alarm-rgb: 255, 181, 181;
+    --notice-line-rgb: 245, 213, 150;
+    --notice-busy-rgb: 245, 213, 150;
+    --notice-spin-rgb: 245, 213, 150;
+    --stone-rgb: 214, 209, 205;
+    --danger-line-rgb: 255, 181, 181;
+    --retry-line-rgb: 255, 181, 181;
+
+    --on-fill: #101214;
+    --discard-ink: #ffffff;
+    --btn-danger-hover-ink: #ffc9c9;
+    --danger-ink: #ffb5b5;
+    --danger-hover-ink: #ffc9c9;
+    --emerald-hover-ink: #cdf7e2;
+    --emerald-hover-fill: #baf0d5;
+    --unload-hover-ink: #ffdede;
+    --notice-amber-ink: #f9dfae;
+    --notice-crimson-ink: #ffc4c4;
+    --callout-amber-ink: #f9dfae;
+    --callout-crimson-ink: #ffc9c9;
+
+    --row-tertiary: #c9d0cd;
+    --row-selected-ink: #e3e8e5;
+    --row-failed-ink: #ffb5b5;
+    --row-line: #9ba4ab;
+
+    --tag-meeting-rgb: 220, 194, 238;
+    --tag-appointment-rgb: 205, 219, 246;
+    --tag-call-rgb: 160, 209, 246;
+    --tag-interview-rgb: 140, 234, 233;
+    --tag-lecture-rgb: 232, 212, 251;
+    --tag-podcast-rgb: 245, 187, 218;
+    --tag-video-rgb: 188, 200, 251;
+    --tag-voice-note-rgb: 122, 225, 166;
+    --tag-brainstorm-rgb: 174, 232, 185;
+    --tag-music-rgb: 248, 198, 82;
+    --tag-other: #c9d0cd;
+  }
+
+  /* The ring of the browser itself is not ours to colour with a token. */
+  summary:where(:focus-visible) {
+    outline: 2px solid var(--accent-strong);
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :root {
+    --hairline: #59616c;
+    --hairline-soft: #59616c;
+    --hairline-strong: #444b55;
+
+    --text-primary: #000000;
+    --text-secondary: #1b1f23;
+    --text-tertiary: #2c3236;
+    --text-quaternary: #454c54;
+
+    --accent: #38274f;
+    --accent-strong: #28183b;
+    --accent-deep: #443259;
+    --accent-rgb: 56, 39, 79;
+    --sky: #222c47;
+    --sky-rgb: 34, 44, 71;
+
+    --emerald: #0b3d27;
+    --emerald-rgb: 11, 61, 39;
+    --crimson: #741115;
+    --crimson-rgb: 116, 17, 21;
+    --amber: #432a03;
+    --amber-rgb: 67, 42, 3;
+
+    --speaker-1: #4a1772;
+    --speaker-2: #162567;
+    --speaker-3: #63153c;
+    --speaker-4: #073b4b;
+    --speaker-5: #0c4106;
+    --speaker-6: #341805;
+
+    --warn: #4d2e00;
+    --warn-rgb: 77, 46, 0;
+    --gold-rgb: 67, 42, 3;
+    --alarm-rgb: 116, 17, 21;
+    --notice-line-rgb: 77, 46, 0;
+    --notice-busy-rgb: 77, 46, 0;
+    --notice-spin-rgb: 67, 42, 3;
+    --stone-rgb: 48, 54, 58;
+    --danger-line-rgb: 116, 17, 21;
+    --retry-line-rgb: 116, 17, 21;
+
+    --on-fill: #ffffff;
+    --discard-ink: #000000;
+    --thumb: #38274f;
+    --btn-danger-hover-ink: #610c10;
+    --danger-ink: #741115;
+    --danger-hover-ink: #610c10;
+    --presence-recording-ink: #610c10;
+    --presence-warn-ink: #432a03;
+    --presence-cancel-ink: #1b1f23;
+    --emerald-hover-ink: #072d1c;
+    --emerald-hover-fill: #072d1c;
+    --notice-amber-ink: #432a03;
+    --notice-crimson-ink: #610c10;
+    --callout-amber-ink: #432a03;
+    --callout-crimson-ink: #610c10;
+    --model-loaded-ink: #072d1c;
+    --unload-hover-ink: #4f0709;
+    --success-ink: #072d1c;
+    --success-line: #0b3d27;
+
+    --row-tertiary: #30363a;
+    --row-selected-ink: #1b1f23;
+    --row-failed-ink: #610c10;
+    --row-line: #59616c;
+
+    --tag-meeting-rgb: 64, 31, 80;
+    --tag-appointment-rgb: 39, 51, 86;
+    --tag-call-rgb: 10, 66, 101;
+    --tag-interview-rgb: 14, 66, 61;
+    --tag-lecture-rgb: 82, 47, 106;
+    --tag-podcast-rgb: 100, 37, 64;
+    --tag-video-rgb: 42, 57, 119;
+    --tag-voice-note-rgb: 4, 70, 40;
+    --tag-brainstorm-rgb: 46, 62, 14;
+    --tag-music-rgb: 84, 54, 6;
+    --tag-other: #30363a;
+  }
+}

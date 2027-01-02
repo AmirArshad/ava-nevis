@@ -22,7 +22,7 @@
 }
 
 .sidebar-search:focus-within .search-shortcut-hint {
-  opacity: 0.45;
+  opacity: var(--faded-strength, 0.45);
 }
 
 /* With words in it, the field shows its own button that clears it in the place of the shortcut. */
@@ -191,7 +191,7 @@
   padding: calc(12px + (1lh - 1cap) / 2) 14px;
   text-box: trim-both cap alphabetic;
   border-radius: var(--r-md);
-  border: 1px solid rgba(var(--amber-rgb), 0.45);
+  border: 1px solid rgba(var(--amber-rgb), var(--line-strength, 0.45));
   border-left: 3px solid var(--amber);
   background: var(--amber-soft);
   color: var(--text-primary);

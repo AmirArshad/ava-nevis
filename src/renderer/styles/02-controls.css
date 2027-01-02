@@ -283,7 +283,7 @@ select.device-select:focus-visible {
 }
 
 select.device-select:disabled {
-  opacity: 0.5;
+  opacity: var(--faded-strength, 0.5);
   cursor: not-allowed;
 }
 
@@ -318,7 +318,7 @@ select.device-select:disabled {
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: var(--faded-strength, 0.5);
   cursor: not-allowed;
   transform: none;
 }
@@ -367,7 +367,7 @@ select.device-select:disabled {
 }
 
 .btn-primary:disabled {
-  opacity: 0.5;
+  opacity: var(--faded-strength, 0.5);
   cursor: not-allowed;
   transform: none;
 }
@@ -385,12 +385,12 @@ select.device-select:disabled {
 .btn-danger {
   background: transparent;
   color: var(--crimson);
-  border-color: rgba(var(--crimson-rgb), 0.25);
+  border-color: rgba(var(--crimson-rgb), var(--line-strength, 0.25));
 }
 
 .btn-danger:hover {
   background: var(--crimson-soft);
-  border-color: rgba(var(--crimson-rgb), 0.4);
+  border-color: rgba(var(--crimson-rgb), var(--line-strength, 0.4));
   color: var(--btn-danger-hover-ink);
 }
 

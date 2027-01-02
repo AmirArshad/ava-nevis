@@ -175,12 +175,12 @@ select.device-select {
 
 .btn-danger {
   color: var(--danger-ink);
-  border-color: rgba(var(--danger-line-rgb), 0.4);
+  border-color: rgba(var(--danger-line-rgb), var(--line-strength, 0.4));
 }
 
 .btn-danger:hover {
   color: var(--danger-hover-ink);
-  border-color: rgba(var(--danger-line-rgb), 0.64);
+  border-color: rgba(var(--danger-line-rgb), var(--line-strength, 0.64));
 }
 
 .recording-section {
@@ -223,7 +223,7 @@ select.device-select {
   color: var(--surface-0);
   background: var(--accent);
   border: 1px solid var(--accent);
-  border-left-color: rgba(var(--surface-0-rgb), 0.16);
+  border-left-color: rgba(var(--surface-0-rgb), var(--line-strength, 0.16));
   box-shadow: none;
   transition-property: color, background-color, border-color, opacity;
 }
@@ -237,7 +237,7 @@ select.device-select {
 }
 
 .record-split-control:has(.record-button.idle) .record-mode-toggle {
-  border-left-color: rgba(var(--surface-0-rgb), 0.24);
+  border-left-color: rgba(var(--surface-0-rgb), var(--line-strength, 0.24));
 }
 
 .record-split-control .record-button.idle:hover:not(:disabled),
@@ -247,7 +247,7 @@ select.device-select {
 }
 
 .record-split-control:has(.record-button.idle) .record-mode-toggle:hover:not(:disabled) {
-  border-left-color: rgba(var(--surface-0-rgb), 0.28);
+  border-left-color: rgba(var(--surface-0-rgb), var(--line-strength, 0.28));
 }
 
 /* One fill for the whole split so Stop and the disclosure cannot drift. */
@@ -262,7 +262,7 @@ select.device-select {
 }
 
 .record-split-control:has(.record-button.recording) .record-mode-toggle {
-  border-left-color: color-mix(in srgb, var(--surface-0) 24%, transparent);
+  border-left-color: rgba(var(--surface-0-rgb), var(--line-strength, 0.24));
 }
 
 /* The fill stays through hover and press: an edge inside the button answers instead. */
@@ -345,7 +345,7 @@ select.device-select {
 
 .selection-toolbar {
   background: var(--accent-soft);
-  border-bottom-color: rgba(var(--accent-rgb), 0.34);
+  border-bottom-color: rgba(var(--accent-rgb), var(--line-strength, 0.34));
   color: var(--accent-strong);
 }
 
@@ -526,21 +526,21 @@ select:dir(rtl),
 }
 
 .setting-badge.enabled {
-  border-color: rgba(var(--emerald-rgb), 0.36);
+  border-color: rgba(var(--emerald-rgb), var(--line-strength, 0.36));
 }
 
 .setting-badge.disabled {
-  border-color: rgba(var(--amber-rgb), 0.38);
+  border-color: rgba(var(--amber-rgb), var(--line-strength, 0.38));
 }
 
 .setting-badge.installing {
-  border-color: rgba(var(--accent-rgb), 0.38);
+  border-color: rgba(var(--accent-rgb), var(--line-strength, 0.38));
 }
 
 .ai-addon-card.is-unsupported {
   background: var(--card-unsupported);
   border-color: var(--hairline);
-  opacity: 0.78;
+  opacity: var(--faded-strength, 0.78);
 }
 
 .modal-overlay {
@@ -861,7 +861,7 @@ select:dir(rtl),
   outline-offset: 2px;
 }
 .import-audio-close-btn:disabled {
-  opacity: 0.4;
+  opacity: var(--faded-strength, 0.4);
   cursor: not-allowed;
 }
 .import-audio-name {
@@ -982,7 +982,7 @@ select:dir(rtl),
   height: 4px;
   overflow: hidden;
   border-radius: var(--r-pill);
-  background: var(--hairline);
+  background: var(--bar-empty, var(--hairline));
 }
 .import-audio-bar-fill {
   height: 100%;
@@ -1036,7 +1036,7 @@ select:dir(rtl),
   font-weight: 400;
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  border: 1px solid rgba(var(--accent-rgb), var(--line-strength, 0.28));
   border-radius: var(--r-pill);
   padding: 1px 7px;
   cursor: pointer;
@@ -1216,19 +1216,19 @@ body:has(> .modal-overlay:not(.hidden)) .app-toast {
 }
 
 .app-toast-card.is-warning {
-  border-color: rgba(var(--amber-rgb), 0.45);
+  border-color: rgba(var(--amber-rgb), var(--line-strength, 0.45));
   border-inline-start: 3px solid var(--amber);
   background: var(--surface-2);
 }
 
 .app-toast-card.is-error {
-  border-color: rgba(var(--crimson-rgb), 0.48);
+  border-color: rgba(var(--crimson-rgb), var(--line-strength, 0.48));
   border-inline-start: 3px solid var(--crimson);
   background: var(--surface-2);
 }
 
 .app-toast-card.is-success {
-  border-color: rgba(var(--emerald-rgb), 0.48);
+  border-color: rgba(var(--emerald-rgb), var(--line-strength, 0.48));
   background: rgba(var(--success-fill-rgb), 0.96);
   color: var(--success-ink);
 }

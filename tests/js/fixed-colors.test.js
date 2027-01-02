@@ -13,7 +13,7 @@ const { ROOT } = require('./source-scan-helpers');
 const { listStyleSheets, readRendererFile } = require('./renderer-source-helpers');
 
 /** The only files where a token may be given a literal colour. */
-const TOKEN_SHEETS = new Set(['styles/01-foundation.css', 'styles/22-light-look.css']);
+const TOKEN_SHEETS = new Set(['styles/01-foundation.css', 'styles/22-light-look.css', 'styles/23-more-contrast.css']);
 
 // Hex, and colour functions that start with a number: rgba(var(--x-rgb), 0.5) is a token.
 const LITERAL = /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(\s*[\d.]/gi;

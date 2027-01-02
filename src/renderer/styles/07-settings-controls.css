@@ -62,7 +62,7 @@
 
 .transcription-engine-toggle:has(input:disabled) {
   cursor: not-allowed;
-  opacity: 0.58;
+  opacity: var(--faded-strength, 0.58);
 }
 
 @keyframes transcription-progress-indeterminate {
@@ -131,7 +131,7 @@
 }
 
 .transcript-export-option.is-disabled {
-  opacity: 0.62;
+  opacity: var(--faded-strength, 0.62);
   cursor: not-allowed;
 }
 
@@ -269,7 +269,7 @@
 }
 
 .diarization-setup-prompt.is-error {
-  border-color: rgba(var(--crimson-rgb), 0.35);
+  border-color: rgba(var(--crimson-rgb), var(--line-strength, 0.35));
   border-left: 3px solid var(--crimson);
 }
 
@@ -278,7 +278,7 @@
 }
 
 .parakeet-setup-banner.is-error {
-  border-color: rgba(var(--crimson-rgb), 0.35);
+  border-color: rgba(var(--crimson-rgb), var(--line-strength, 0.35));
   border-left: 3px solid var(--crimson);
 }
 
@@ -385,7 +385,7 @@
 
 .ai-addon-warning {
   background: rgba(var(--warn-rgb), 0.10);
-  border: 1px solid rgba(var(--warn-rgb), 0.26);
+  border: 1px solid rgba(var(--warn-rgb), var(--line-strength, 0.26));
   border-radius: var(--r-md);
   color: var(--amber);
   font-size: 12px;

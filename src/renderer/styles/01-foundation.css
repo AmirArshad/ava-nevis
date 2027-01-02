@@ -77,7 +77,7 @@
   --accent-rgb: 184, 168, 201;
   --accent-soft: rgba(var(--accent-rgb), 0.14);
   --accent-glow: rgba(var(--accent-rgb), 0.22);
-  --accent-line: rgba(var(--accent-rgb), 0.72);
+  --accent-line: rgba(var(--accent-rgb), var(--line-strength, 0.72));
 
   --emerald: #65ad8a;
   --emerald-soft: rgba(101, 173, 138, 0.13);
@@ -207,7 +207,7 @@
   /* Page titles, the names of recordings and the transcript; the second where the line runs right to left. */
   --font-reading: "Vazirmatn Arabic", var(--font-mono);
   --font-reading-rtl: "Vazirmatn", var(--font-mono);
-  --focus-ring: 0 0 0 3px rgba(var(--accent-rgb), 0.34);
+  --focus-ring: 0 0 0 3px rgba(var(--accent-rgb), var(--line-strength, 0.34));
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
@@ -422,7 +422,7 @@ h5 {
 .rail-btn.active {
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border-color: rgba(var(--accent-rgb), 0.25);
+  border-color: rgba(var(--accent-rgb), var(--line-strength, 0.25));
 }
 
 .rail-btn.active::before {
@@ -546,7 +546,7 @@ body:has(#record-tab.active) .recording-presence {
 
 .recording-presence.recording {
   color: var(--presence-recording-ink);
-  border-color: rgba(var(--alarm-rgb), 0.45);
+  border-color: rgba(var(--alarm-rgb), var(--line-strength, 0.45));
   background: rgba(var(--alarm-rgb), 0.12);
 }
 
@@ -554,19 +554,19 @@ body:has(#record-tab.active) .recording-presence {
 .recording-presence.recording-muted,
 #recording-presence.is-all-muted {
   color: var(--presence-warn-ink);
-  border-color: rgba(var(--warn-rgb), 0.55);
+  border-color: rgba(var(--warn-rgb), var(--line-strength, 0.55));
   background: rgba(var(--warn-rgb), 0.14);
 }
 
 .recording-presence.stopping {
   color: var(--presence-warn-ink);
-  border-color: rgba(var(--warn-rgb), 0.45);
+  border-color: rgba(var(--warn-rgb), var(--line-strength, 0.45));
   background: rgba(var(--warn-rgb), 0.12);
 }
 
 .recording-presence.cancelling {
   color: var(--presence-cancel-ink);
-  border-color: rgba(var(--stone-rgb), 0.45);
+  border-color: rgba(var(--stone-rgb), var(--line-strength, 0.45));
   background: rgba(var(--stone-fill-rgb), 0.14);
 }
 
@@ -580,7 +580,7 @@ body:has(#record-tab.active) .recording-presence {
 
 .recording-presence-time {
   font-variant-numeric: tabular-nums;
-  opacity: 0.92;
+  opacity: var(--faded-strength, 0.92);
 }
 
 /* Interrupted-capture recovery banner (never uses live-capture red treatment) */
@@ -596,7 +596,7 @@ body:has(#record-tab.active) .recording-presence {
   margin: var(--space-4) var(--space-5) 0;
   padding: 10px var(--space-3);
   border-radius: var(--r-md);
-  border: 1px solid rgba(var(--notice-line-rgb), 0.35);
+  border: 1px solid rgba(var(--notice-line-rgb), var(--line-strength, 0.35));
   background: rgba(var(--notice-rgb), 0.12);
   color: var(--text-primary);
   font-size: 13px;
@@ -605,12 +605,12 @@ body:has(#record-tab.active) .recording-presence {
 }
 
 .recording-recovery-banner.recovering {
-  border-color: rgba(var(--notice-busy-rgb), 0.4);
+  border-color: rgba(var(--notice-busy-rgb), var(--line-strength, 0.4));
   background: rgba(var(--notice-rgb), 0.08);
 }
 
 .recording-recovery-banner.error {
-  border-color: rgba(var(--notice-line-rgb), 0.45);
+  border-color: rgba(var(--notice-line-rgb), var(--line-strength, 0.45));
   background: rgba(var(--notice-rgb), 0.14);
 }
 
@@ -629,8 +629,8 @@ body:has(#record-tab.active) .recording-presence {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid rgba(var(--notice-spin-rgb), 0.25);
-  border-top-color: rgba(var(--notice-spin-rgb), 0.85);
+  border: 2px solid rgba(var(--notice-spin-rgb), var(--line-strength, 0.25));
+  border-top-color: rgba(var(--notice-spin-rgb), var(--line-strength, 0.85));
   animation: recording-recovery-spin 0.8s linear infinite;
   flex-shrink: 0;
 }

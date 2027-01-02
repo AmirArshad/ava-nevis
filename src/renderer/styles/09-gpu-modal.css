@@ -102,7 +102,7 @@
 }
 
 .ai-addon-cta.is-error {
-  border-color: rgba(var(--warn-rgb), 0.55);
+  border-color: rgba(var(--warn-rgb), var(--line-strength, 0.55));
 }
 
 .ai-addon-cta .gpu-cta-icon {

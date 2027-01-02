@@ -52,7 +52,9 @@ async function setupAppearance() {
   createAppearanceSection();
   paintAppearance('system');
   // The visualizer draws on a canvas, which does not follow the style sheets.
-  window.matchMedia?.('(prefers-color-scheme: light)').addEventListener?.('change', () => audioVisualizer?.readColors());
+  for (const query of ['(prefers-color-scheme: light)', '(prefers-contrast: more)']) {
+    window.matchMedia?.(query).addEventListener?.('change', () => audioVisualizer?.readColors());
+  }
   const appearance = await window.electronAPI?.getAppearance?.();
   if (appearance) paintAppearance(appearance);
 }

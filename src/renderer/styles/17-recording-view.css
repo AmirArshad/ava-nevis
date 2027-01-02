@@ -451,7 +451,7 @@
 }
 
 .transcript-retry.is-kept.is-error {
-  border-color: rgba(var(--retry-line-rgb), 0.4);
+  border-color: rgba(var(--retry-line-rgb), var(--line-strength, 0.4));
   border-inline-start: 3px solid var(--crimson);
 }
 

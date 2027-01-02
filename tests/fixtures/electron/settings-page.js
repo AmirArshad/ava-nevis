@@ -75,6 +75,7 @@ async function openSettingsPage({ width = 1280, height = 860 } = {}) {
 
   const page = {
     contents,
+    send,
     /** A step that never ends must name itself, not run into the time limit of the whole test. */
     run: (body) => {
       let timer;
@@ -93,8 +94,8 @@ async function openSettingsPage({ width = 1280, height = 860 } = {}) {
       await send('Emulation.setDeviceMetricsOverride', { width: nextWidth, height: nextHeight, deviceScaleFactor: 1, mobile: false });
       await page.frame();
     },
-    async look(scheme) {
-      media = [media[0], { name: 'prefers-color-scheme', value: scheme }];
+    async look(scheme, contrast = 'no-preference') {
+      media = [media[0], { name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-contrast', value: contrast }];
       await send('Emulation.setEmulatedMedia', { features: media });
       await page.frame();
     },
@@ -108,7 +109,7 @@ async function openSettingsPage({ width = 1280, height = 860 } = {}) {
     push: async (channel, payload) => { contents.send(channel, payload); await page.frame(); },
     /** Starts the app anew, with an empty profile. */
     async start(options = {}) {
-      answers = createSettingsAnswers(options);
+      answers = { ...createSettingsAnswers(options), ...options.answers };
       hold = null;
       await contents.session.clearStorageData({ storages: ['localstorage'] });
       const ready = new Promise((resolve, reject) => {

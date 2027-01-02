@@ -99,26 +99,26 @@
   height: 6px;
   border-radius: 50%;
   background: currentColor;
-  opacity: 0.8;
+  opacity: var(--faded-strength, 0.8);
   flex: none;
 }
 
 .setting-badge.enabled {
   background: var(--emerald-soft);
   color: var(--emerald);
-  border-color: rgba(var(--emerald-rgb), 0.25);
+  border-color: rgba(var(--emerald-rgb), var(--line-strength, 0.25));
 }
 
 .setting-badge.disabled {
   background: var(--amber-soft);
   color: var(--amber);
-  border-color: rgba(var(--amber-rgb), 0.25);
+  border-color: rgba(var(--amber-rgb), var(--line-strength, 0.25));
 }
 
 .setting-badge.installing {
   background: var(--accent-soft);
   color: var(--accent-strong);
-  border-color: rgba(var(--accent-rgb), 0.30);
+  border-color: rgba(var(--accent-rgb), var(--line-strength, 0.30));
 }
 
 .setting-badge.installing::before {
@@ -565,7 +565,7 @@
 
 .store-gpu-link-icon {
   flex: 0 0 auto;
-  opacity: 0.72;
+  opacity: var(--faded-strength, 0.72);
 }
 
 .store-gpu-link:hover,
@@ -576,7 +576,7 @@
 
 .store-gpu-link:hover .store-gpu-link-icon,
 .store-gpu-link:focus-visible .store-gpu-link-icon {
-  opacity: 0.95;
+  opacity: var(--faded-strength, 0.95);
 }
 
 .store-gpu-actions {
@@ -587,7 +587,7 @@
 }
 
 .ai-addon-card.is-unsupported {
-  opacity: 0.78;
+  opacity: var(--faded-strength, 0.78);
   background: var(--surface-3);
 }
 

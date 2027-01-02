@@ -39,6 +39,7 @@ class AudioVisualizer {
     this.micColor = '184, 168, 201';
     this.desktopColor = '168, 176, 200';
     this.lostColor = '131, 139, 136';
+    this.leastStrength = 0;
 
     const initialHistorySize = visualizerHistorySize(520);
     this._tracks = {
@@ -165,10 +166,9 @@ class AudioVisualizer {
       return track.gradient;
     }
     const grad = track.ctx.createLinearGradient(0, 0, gradEnd, 0);
-    grad.addColorStop(0, `rgba(${track.color}, 0.38)`);
-    grad.addColorStop(0.2, `rgba(${track.color}, 0.70)`);
-    grad.addColorStop(0.8, `rgba(${track.color}, 0.78)`);
-    grad.addColorStop(1, `rgba(${track.color}, 0.90)`);
+    for (const [place, strength] of [[0, 0.38], [0.2, 0.70], [0.8, 0.78], [1, 0.90]]) {
+      grad.addColorStop(place, `rgba(${track.color}, ${Math.max(strength, this.leastStrength)})`);
+    }
     track.gradient = grad;
     track.gradientHeadX = gradEnd;
     track.gradientColor = track.color;
@@ -394,7 +394,7 @@ class AudioVisualizer {
     }
   }
 
-  /** The colours of the traces come from the look in use, at each start and when the look changes. */
+  /** The colours of the traces come from the look in use, at each start and when the look or the contrast of the system changes. */
   readColors() {
     const lost = ['mic', 'desktop'].filter((id) => this._tracks[id].color === this.lostColor);
     const rootStyles = getComputedStyle(document.documentElement);
@@ -404,6 +404,8 @@ class AudioVisualizer {
     if (lostHex) {
       this.lostColor = lostHex.slice(1).map((part) => parseInt(part, 16)).join(', ');
     }
+    // With more contrast no part of a trace is faint.
+    this.leastStrength = Number(rootStyles.getPropertyValue('--line-strength')) || 0;
     this._tracks.mic.color = lost.includes('mic') ? this.lostColor : this.micColor;
     this._tracks.desktop.color = lost.includes('desktop') ? this.lostColor : this.desktopColor;
     if (this.isRunning && !this._isSuspended()) {
@@ -590,7 +592,7 @@ class AudioVisualizer {
     ctx.clearRect(0, 0, width, height);
 
     if (track.muted) {
-      ctx.strokeStyle = `rgba(${color}, 0.08)`;
+      ctx.strokeStyle = `rgba(${color}, ${Math.max(0.08, this.leastStrength)})`;
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, midY);
@@ -623,7 +625,7 @@ class AudioVisualizer {
     }
 
     // 1. Stationary 1px horizontal centerline at 0.16 opacity.
-    ctx.strokeStyle = `rgba(${color}, 0.16)`;
+    ctx.strokeStyle = `rgba(${color}, ${Math.max(0.16, this.leastStrength)})`;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, midY);

@@ -6,7 +6,7 @@
  * This test applies the page's style sheets to the record controls as the browser would (order,
  * weight of the selector, !important, var(), inherited colours) and measures what comes out.
  * Rules inside @media count as if they applied, so none of them can hide a weaker colour. The one
- * exception is the light look's: both looks are measured, each with its own rules only.
+ * exception is what belongs to a look or to more contrast: each is measured with its own rules only.
  */
 
 const test = require('node:test');
@@ -45,8 +45,8 @@ function parseRules(css, file) {
           const value = line.slice(colon + 1).trim();
           return { name: line.slice(0, colon).trim(), value: value.replace(/\s*!important$/, ''), important: /!important$/.test(value) };
         });
-        const light = open.includes('@media (prefers-color-scheme: light)');
-        rules.push({ file, light, selectors: splitOutside(prelude, /,/), declarations });
+        const query = open.find((outer) => /prefers-(?:color-scheme|contrast)/.test(outer)) || '';
+        rules.push({ file, query, selectors: splitOutside(prelude, /,/), declarations });
       }
       text = '';
     } else if (token === ';' && !open.length) text = '';
@@ -121,8 +121,17 @@ const compareWeights = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
 
 const RULES = listStyleSheets().flatMap((file) => parseRules(readRendererFile(file), file));
 
-const LOOKS = { dark: RULES.filter((rule) => !rule.light), light: RULES };
+/** The rules of a look: each query is a list of parts with "and" between their conditions. */
+const rulesOf = (...holds) => RULES.filter(({ query }) => !query || query.replace('@media ', '').split(',')
+  .some((part) => part.split(' and ').every((condition) => holds.includes(condition.trim()))));
+const LIGHT = '(prefers-color-scheme: light)';
+const MORE = '(prefers-contrast: more)';
+const LOOKS = { dark: rulesOf(), light: rulesOf(LIGHT), 'dark with more contrast': rulesOf(MORE), 'light with more contrast': rulesOf(LIGHT, MORE) };
 let look = 'dark';
+const isLight = () => look.startsWith('light');
+const isMore = () => look.endsWith('contrast');
+/** What a text of this size should reach. */
+const readable = () => (isMore() ? 7 : READABLE);
 /** One test for each look. */
 const testLooks = (name, run) => Object.keys(LOOKS).forEach((each) => test(`${each}: ${name}`, () => {
   look = each;
@@ -155,11 +164,12 @@ function declared(el, names, rules = LOOKS[look]) {
 }
 
 function resolveVars(value, el, rules = LOOKS[look]) {
-  return value.replace(/var\((--[\w-]+)\)/g, (_, name) => {
+  return value.replace(/var\((--[\w-]+)(?:,\s*((?:[^()]|\([^()]*\))*))?\)/g, (_, name, usual) => {
     for (let at = el; at; at = at.parent) {
       const found = declared(at, [name], rules);
       if (found !== undefined) return found;
     }
+    if (usual) return resolveVars(usual, el, rules);
     throw new Error(`${name} is not defined`);
   });
 }
@@ -215,7 +225,7 @@ testLooks('Stop is dark on crimson in every state, on its label, its symbol and 
       assert.equal(textColor(part), resolveVars('var(--surface-0)', part), where);
       assert.equal(fill(box), resolveVars('var(--crimson)', box), where);
       const ratio = contrast(textColor(part), fill(box));
-      assert.ok(ratio >= READABLE, `${where}: ${ratio.toFixed(2)}`);
+      assert.ok(ratio >= readable(), `${where}: ${ratio.toFixed(2)}`);
       assertNotDimmed(part, where);
     }
   }
@@ -241,9 +251,9 @@ testLooks('the label after Stop is readable while the recording is saved or disc
     const { icon, label, button, cap } = recordControls('processing', states);
     for (const [part, box] of [[label, button], [icon, button], [cap, cap]]) {
       const ratio = contrast(textColor(part), fill(box));
-      // An unusable control is muted ink in the light look; these states are the button's own.
-      assert.equal(textColor(part), resolveVars(look === 'light' && box === button ? 'var(--text-tertiary)' : 'var(--text-secondary)', part));
-      assert.ok(ratio >= READABLE, `${part.classes}: ${ratio.toFixed(2)}`);
+      // An unusable control is muted ink in the light look and with more contrast; these states are the button's own.
+      assert.equal(textColor(part), resolveVars((isLight() || isMore()) && box === button ? 'var(--text-tertiary)' : 'var(--text-secondary)', part));
+      assert.ok(ratio >= readable(), `${part.classes}: ${ratio.toFixed(2)}`);
       assertNotDimmed(part, part.classes);
     }
   }
@@ -253,10 +263,10 @@ testLooks('the source choice stays hidden while recording and saving, and Discar
   const display = (kind) => declared(recordControls(kind).cap, ['display']);
   assert.deepEqual(['recording', 'processing', 'idle'].map(display), ['none', 'none', 'inline-flex']);
   const { discard } = recordControls('recording');
-  assert.equal(textColor(discard), look === 'dark' ? '#fff' : resolveVars('var(--text-primary)', discard));
+  assert.equal(textColor(discard), look === 'dark' ? '#fff' : look.startsWith('dark') ? '#ffffff' : resolveVars('var(--text-primary)', discard));
   // Only an outline, so its words stand on the card.
   assert.equal(fill(discard), 'transparent');
-  assert.ok(contrast(textColor(discard), resolveVars('var(--surface-1)', discard)) >= 4.5);
+  assert.ok(contrast(textColor(discard), resolveVars('var(--surface-1)', discard)) >= readable());
 });
 
 test('the measuring itself: weight, order, !important, var() and the known contrast of black on white', () => {

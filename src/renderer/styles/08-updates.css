@@ -17,13 +17,13 @@
 .rail-update-btn[data-tone="emerald"] {
   color: var(--emerald);
   background: var(--emerald-soft);
-  border-color: rgba(var(--emerald-rgb), 0.34);
+  border-color: rgba(var(--emerald-rgb), var(--line-strength, 0.34));
 }
 
 .rail-update-btn[data-tone="emerald"]:hover {
   color: var(--emerald-hover-ink);
   background: rgba(var(--emerald-rgb), 0.2);
-  border-color: rgba(var(--emerald-rgb), 0.5);
+  border-color: rgba(var(--emerald-rgb), var(--line-strength, 0.5));
 }
 
 .rail-update-btn[data-tone="amber"] {
@@ -228,7 +228,7 @@
 }
 
 .update-status-chip[data-tone="lilac"] {
-  border-color: rgba(var(--accent-rgb), 0.34);
+  border-color: rgba(var(--accent-rgb), var(--line-strength, 0.34));
   color: var(--accent-strong);
 }
 
@@ -237,7 +237,7 @@
 }
 
 .update-status-chip[data-tone="emerald"] {
-  border-color: rgba(var(--emerald-rgb), 0.38);
+  border-color: rgba(var(--emerald-rgb), var(--line-strength, 0.38));
   color: var(--emerald);
 }
 
@@ -246,7 +246,7 @@
 }
 
 .update-status-chip[data-tone="amber"] {
-  border-color: rgba(var(--amber-rgb), 0.38);
+  border-color: rgba(var(--amber-rgb), var(--line-strength, 0.38));
   color: var(--amber);
 }
 
@@ -255,7 +255,7 @@
 }
 
 .update-status-chip[data-tone="crimson"] {
-  border-color: rgba(var(--crimson-rgb), 0.4);
+  border-color: rgba(var(--crimson-rgb), var(--line-strength, 0.4));
   color: var(--crimson);
 }
 
@@ -491,13 +491,13 @@
 
 .update-notice-amber {
   background: var(--amber-soft);
-  border-color: rgba(var(--amber-rgb), 0.36);
+  border-color: rgba(var(--amber-rgb), var(--line-strength, 0.36));
   color: var(--notice-amber-ink);
 }
 
 .update-notice-crimson {
   background: var(--crimson-soft);
-  border-color: rgba(var(--crimson-rgb), 0.4);
+  border-color: rgba(var(--crimson-rgb), var(--line-strength, 0.4));
   color: var(--notice-crimson-ink);
 }
 
@@ -508,7 +508,7 @@
   padding: 10px;
   border-radius: var(--r-sm);
   background: var(--amber-soft);
-  border: 1px solid rgba(var(--amber-rgb), 0.38);
+  border: 1px solid rgba(var(--amber-rgb), var(--line-strength, 0.38));
 }
 
 .update-ai-confirm[hidden] {
@@ -610,7 +610,7 @@
 }
 
 .btn-update-ready:disabled {
-  opacity: 0.5;
+  opacity: var(--faded-strength, 0.5);
   cursor: not-allowed;
 }
 

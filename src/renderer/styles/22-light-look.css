@@ -117,8 +117,11 @@
     filter: invert(1) hue-rotate(180deg) brightness(1.19) saturate(1.25);
     mix-blend-mode: darken;
   }
+}
 
-  /* A control that cannot be used is drawn in solid muted ink: half-faded ink is unreadable on white. */
+@media (prefers-color-scheme: light), (prefers-contrast: more) {
+  /* A control that cannot be used is drawn in solid muted ink: half-faded ink is unreadable on white,
+     and with more contrast also in the dark. */
   :disabled,
   [aria-disabled="true"],
   .chat-composer-dock.is-disabled .chat-composer-input-row,
@@ -148,9 +151,11 @@
   .record-split-control:has(.record-button.recording) .record-button:disabled * {
     color: var(--surface-0) !important;
   }
+}
 
+@media (prefers-color-scheme: light) {
   .record-split-control:has(.record-button.idle) .record-mode-toggle:not(:disabled) {
-    border-left-color: rgba(var(--shine-rgb), 0.35);
+    border-left-color: rgba(var(--shine-rgb), var(--line-strength, 0.35));
   }
 
   .record-button.discard-recording-btn {

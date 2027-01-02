@@ -343,7 +343,7 @@ button.recording-row-open::after {
   inset: auto 10px -1px var(--line-start);
   height: 2px;
   border-radius: 2px;
-  background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 / var(--done) 100% var(--hairline);
+  background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 / var(--done) 100% var(--bar-empty, var(--hairline));
 }
 
 /* Always there for a screen reader and the Tab key, seen when the row is pointed at or has the focus. */

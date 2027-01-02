@@ -55,5 +55,5 @@ test('the mute buttons that can be used, are muted or wait look as before', () =
   };
   assert.deepEqual(look(), ['var(--text-secondary)', undefined, 'nowrap', undefined, 'none']);
   assert.deepEqual(look('is-muted'), ['var(--crimson)', undefined, 'nowrap', 'none', 'block']);
-  assert.deepEqual(look('is-pending'), ['var(--text-secondary)', '0.7', 'nowrap', undefined, 'none']);
+  assert.deepEqual(look('is-pending'), ['var(--text-secondary)', 'var(--faded-strength, 0.7)', 'nowrap', undefined, 'none']);
 });

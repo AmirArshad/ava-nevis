@@ -39,7 +39,7 @@
 /* Neutral surface on purpose: a red-tinted pill in the top bar means live capture. */
 .downloads-indicator-trigger.has-errors-only {
   color: var(--text-primary);
-  border-color: rgba(var(--crimson-rgb), 0.4);
+  border-color: rgba(var(--crimson-rgb), var(--line-strength, 0.4));
 }
 
 .downloads-indicator-icon {
@@ -278,7 +278,7 @@ body:has(> .modal-overlay:not(.hidden)) .downloads-item-link-btn {
   .downloads-item-bar-fill.is-indeterminate {
     animation: none;
     width: 100%;
-    opacity: 0.45;
+    opacity: var(--faded-strength, 0.45);
   }
 }
 

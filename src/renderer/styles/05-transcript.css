@@ -88,7 +88,7 @@
 .summary-stale-warning {
   margin: 0 0 16px;
   padding: 10px 12px;
-  border: 1px solid rgba(var(--warn-rgb), 0.28);
+  border: 1px solid rgba(var(--warn-rgb), var(--line-strength, 0.28));
   border-radius: var(--r-sm);
   background: rgba(var(--warn-rgb), 0.08);
   color: var(--amber);
@@ -454,7 +454,7 @@ button.history-transcript-speaker:hover {
 .btn.is-loading {
   /* Busy buttons are real <button> elements; disabled gates clicks except for
      summary generation, which intentionally stays clickable as Cancel. */
-  opacity: 0.75;
+  opacity: var(--faded-strength, 0.75);
 }
 
 .summary-generation-active {
@@ -553,7 +553,7 @@ button.history-transcript-speaker:hover {
   font-weight: 500;
   color: var(--accent-strong);
   background: var(--accent-soft);
-  border: 1px solid rgba(var(--accent-rgb), 0.18);
+  border: 1px solid rgba(var(--accent-rgb), var(--line-strength, 0.18));
   padding: 2px 8px;
   border-radius: var(--r-pill);
   letter-spacing: 0.02em;
@@ -573,7 +573,7 @@ button.history-transcript-speaker:hover {
 .markdown-body a {
   color: var(--sky);
   text-decoration: none;
-  border-bottom: 1px solid rgba(var(--sky-rgb), 0.35);
+  border-bottom: 1px solid rgba(var(--sky-rgb), var(--line-strength, 0.35));
 }
 .markdown-body a:hover {
   border-bottom-color: var(--sky);
@@ -589,7 +589,7 @@ button.history-transcript-speaker:hover {
   color: var(--accent-strong);
   cursor: pointer;
   text-decoration: underline;
-  text-decoration-color: rgba(var(--accent-rgb), 0.45);
+  text-decoration-color: rgba(var(--accent-rgb), var(--line-strength, 0.45));
   text-underline-offset: 3px;
   user-select: text;
 }
@@ -679,7 +679,7 @@ footer {
 
 .app-footer-sep {
   margin: 0;
-  opacity: 0.7;
+  opacity: var(--faded-strength, 0.7);
 }
 
 @media (max-width: 480px) {
