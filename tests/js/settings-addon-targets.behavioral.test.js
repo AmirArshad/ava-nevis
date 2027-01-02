@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
 const CARD = 'summary-addon-card';
+/** The heading of the card, which has the focus when no button of the card takes it. */
+const HEADING = 'summary-heading';
 const SECTION = 'ai-addons-settings';
 const SPEAKER_CARD = 'diarization-addon-card';
 const READY = { modelId: 'a', modelName: 'Alpha', installed: true, setupComplete: true, status: 'ready', installedBytes: 1, fit: { status: 'fits' }, languagePolicy: { languages: ['en'], names: { en: 'English' } } };
@@ -14,7 +16,7 @@ const FAILED = { ...NEW, modelId: 'c', status: 'error', error: 'Download failed.
 
 /** A page whose Settings are still loading. `finish` ends that, after the change it is given. */
 function open({ missing, models } = {}) {
-  const loaded = loadRendererPage({ missing });
+  const loaded = loadRendererPage({ missing: ['summary-model-attention', ...(missing || [])] });
   const { page, document, byId, set } = loaded;
   const panes = ['record', 'history', 'chat', 'settings'].map((name) => byId(`${name}-tab`));
   document.querySelectorAll = (selector) => (selector === '.tab-pane' ? panes : []);
@@ -30,7 +32,9 @@ function open({ missing, models } = {}) {
   byId('setup-diarization-btn').disabled = true;
   const actions = document.createElement('div');
   actions.append(setup);
-  byId(CARD)?.append(byId('summary-model-library'), actions);
+  const heading = document.createElement('h4');
+  heading.id = HEADING;
+  byId(CARD)?.append(heading, byId('summary-model-library'), actions);
   const draw = (list) => {
     const summaryLibrary = { defaultModelId: 'a', models: list };
     set({ aiAddonStatusSnapshot: { features: {}, summaryLibrary } });
@@ -47,7 +51,7 @@ function open({ missing, models } = {}) {
     await settle();
   };
   const button = (label) => byId(CARD).querySelectorAll('button').find((item) => item.textContent === label);
-  return { ...loaded, scrolls, draw, finish, button, setup, card: byId(CARD), focused: () => document.activeElement };
+  return { ...loaded, scrolls, draw, finish, button, setup, card: byId(CARD), heading: () => byId(CARD).querySelector(`#${HEADING}`), focused: () => document.activeElement };
 }
 
 // The first opening jumps, because the cards above are drawn during a smooth scroll.
@@ -81,9 +85,9 @@ test('every Summaries & Chat button lands on its card, also after Settings has l
     const view = open({ models: [READY] });
     press(view);
     assert.equal(view.byId('settings-tab').classList.contains('active'), true, name);
-    assert.deepEqual([view.scrolls, view.focused().id], [onCard, CARD], name);
+    assert.deepEqual([view.scrolls, view.focused().id], [onCard, HEADING], name);
     await view.finish(() => view.draw([READY]));
-    assert.deepEqual([view.scrolls, view.focused().id], [onCard, CARD], `${name}, loaded`);
+    assert.deepEqual([view.scrolls, view.focused().id], [onCard, HEADING], `${name}, loaded`);
   }
 });
 
@@ -95,14 +99,14 @@ test('Speaker Identification and CUDA buttons keep their place', () => {
   // The CUDA 12 upgrade is the first card of the section.
   const migration = open();
   migration.page.navigateToDownloadSettings('ai-addons', 'cuda-migration');
-  assert.deepEqual(migration.scrolls, [[SECTION, 'start', 'smooth']]);
+  assert.deepEqual(migration.scrolls, [[SECTION, 'start', 'auto']]);
   const wizard = open();
   wizard.page.setupOnboardingWizardControls();
   wizard.byId('onboarding-cuda-open-settings-btn').fire('click');
-  assert.deepEqual(wizard.scrolls, [[SECTION, 'start', 'smooth']]);
+  assert.deepEqual(wizard.scrolls, [[SECTION, 'start', 'auto']]);
 });
 
-test('the focus goes to the one button that repairs the add-on, and otherwise to the card', async () => {
+test('the focus goes to the one button that repairs the add-on, and otherwise to the heading of the card', async () => {
   const progress = { active: true, modelId: 'b', percent: 5, message: 'Downloading…' };
   for (const [name, models, expected, downloading] of [
     ['not installed: the user has to choose a model', [NEW], null],
@@ -118,22 +122,21 @@ test('the focus goes to the one button that repairs the add-on, and otherwise to
     const view = open();
     if (downloading) Object.assign(view.run('aiAddonDownloadState').summary, downloading);
     view.page.openSettingsAtSummaryAddon();
-    assert.deepEqual([view.focused().id, view.card.focusOptions?.preventScroll], [CARD, true], `${name}, before the status`);
+    assert.deepEqual([view.focused().id, view.focused().focusOptions?.preventScroll], [HEADING, true], `${name}, before the status`);
     await view.finish(() => view.draw(models));
-    assert.equal(view.focused(), expected ? view.button(expected) : view.card, name);
+    assert.equal(view.focused(), expected ? view.button(expected) : view.heading(), name);
     assert.equal(view.focused().focusOptions.preventScroll, true, name);
     assert.deepEqual(view.scrolls, onCard, name);
   }
-  assert.equal(open().card.getAttribute('tabindex'), null);
 });
 
 test('without a model library the set-up button gets the focus when it can be used', () => {
-  for (const [state, expected] of [[{ disabled: false }, 'setup-summary-btn'], [{ disabled: true }, CARD], [{ disabled: false, hidden: true }, CARD]]) {
+  for (const [state, expected] of [[{ disabled: false }, 'setup-summary-btn'], [{ disabled: true }, HEADING], [{ disabled: false, hidden: true }, HEADING]]) {
     const view = open();
     Object.assign(view.setup, state);
     view.page.openSettingsAtSummaryAddon();
     assert.equal(view.focused().id, expected);
-    assert.equal(view.card.getAttribute('tabindex'), expected === CARD ? '-1' : null);
+    assert.equal(view.heading().getAttribute('tabindex'), expected === HEADING ? '-1' : null);
   }
 });
 
@@ -168,7 +171,7 @@ test('the second focus leaves a user alone who has moved on', async () => {
 
   const failed = start();
   await failed.finish(undefined, 'reject');
-  assert.equal(failed.focused().id, CARD);
+  assert.equal(failed.focused().id, HEADING);
 });
 
 test('a card that is not shown falls back to the section', () => {

@@ -377,6 +377,11 @@ function queryLanguagePage(selector) {
   return ['languages-lines', 'languages-all-list'].flatMap((id) => [...(document.getElementById(id)?.querySelectorAll(selector) || [])]);
 }
 
+/** A control or a card of the page by the key that it keeps when it is drawn again. */
+function findLanguagePageElement(key) {
+  return ['button', 'div'].flatMap(queryLanguagePage).find((node) => node.dataset.focusKey === key) || null;
+}
+
 /** Where the focus goes when the control that had it is gone: the card, which stops or starts nothing. */
 function restoreLanguageFocus(key) {
   if (!key) return;
@@ -399,6 +404,7 @@ function announceModelStates(cards) {
 
 /** Draws the page. A step of a download only moves its bar, so that nothing under the pointer or the focus is replaced. */
 function renderLanguagePage() {
+  if (typeof renderSettingsLinkSigns === 'function') renderSettingsLinkSigns();
   if (!document.getElementById('languages-lines') || !window.languagePageHelpers || !transcriptionEnginePreferences) return;
   const view = describeLanguagePage();
   const cards = [...view.lines.map((item) => item.card).filter(Boolean), ...view.all];
@@ -731,7 +737,7 @@ async function askLanguageToAdd() {
   if (await asked === 'add' && list.picked()) addLanguage(list.picked());
 }
 
-/** Opens the line of a language whose model is of `engine`, else "All models". */
+/** Opens the line of a language whose model is of `engine`, else "All models". Returns the key of what it opened. */
 function showEngineOnLanguagePage(engine, modelId = '') {
   const lines = window.languagePageHelpers.listLanguageLines(getLanguagePreferences(), getLanguageContext());
   const line = lines.find((item) => (modelId ? item.modelId === modelId : item.engine === engine));
@@ -742,6 +748,9 @@ function showEngineOnLanguagePage(engine, modelId = '') {
     if (details) details.open = true;
   }
   renderLanguagePage();
+  if (line) return `line:${line.code}`;
+  const helpers = window.languageModelHelpers;
+  return `all:${modelId || window.languagePageHelpers.listAllModels(getLanguageContext()).find((id) => helpers.getModelEngine(id) === engine)}:card`;
 }
 
 function setupLanguagePage() {

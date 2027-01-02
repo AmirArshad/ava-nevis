@@ -231,7 +231,7 @@ function createSpeakerSetupContext({
   const confirmCalls = [];
   const setupCalls = [];
   const cancelCalls = [];
-  const activatedTabs = [];
+  const settingsOpened = [];
   const logs = [];
   const toasts = [];
   let currentStatus = initialDiarization
@@ -267,7 +267,7 @@ function createSpeakerSetupContext({
     confirmCalls,
     setupCalls,
     cancelCalls,
-    activatedTabs,
+    settingsOpened,
     logs,
     document,
     setTimeout,
@@ -301,7 +301,7 @@ function createSpeakerSetupContext({
     ...speakerLabelHelpers,
     ...meetingHelpers,
     getRendererPlatform: () => platform,
-    activateTab: (tab) => { activatedTabs.push(tab); },
+    openSettingsAtDiarizationAddon: () => { settingsOpened.push('speakers'); },
     getPreferredScrollBehavior: () => 'auto',
     addLog: (msg, level = 'info') => logs.push({ msg, level }),
     appendAiAddonLog: () => {},
@@ -370,8 +370,6 @@ function createSpeakerSetupContext({
   const sources = [
     extractBalancedSource(appSource, 'function findMeetingById('),
     extractBalancedSource(appSource, 'function setButtonBusy('),
-    extractBalancedSource(appSource, 'function openSettingsAtAiAddons() {'),
-    extractBalancedSource(appSource, 'function openSettingsAtDiarizationAddon() {'),
     extractBalancedSource(appSource, 'function updateHomeAiAddonCTA(aiStatus) {'),
     extractBalancedSource(appSource, 'function renderMeetingDiarizationStatus(meeting, container) {'),
     extractBalancedSource(appSource, 'function refreshOpenMeetingDiarizationBanner() {'),
@@ -638,10 +636,9 @@ test('Settings gives the reason why Speaker Identification cannot be set up, wit
     'Requires an NVIDIA GPU (CUDA); none was detected on this Windows PC.');
 });
 
-test('Recording detail renders error recovery CTA and non-labeled setup hint navigating to Settings #diarization-addon-card', async () => {
+test('Recording detail renders error recovery CTA and non-labeled setup hint leading to Speaker Identification in Settings', async () => {
   const ctx = createSpeakerSetupContext({ platform: 'darwin' });
   const container = ctx.elements.get('meeting-transcript');
-  const card = ctx.elements.get('diarization-addon-card');
 
   // Recording-level diarization error banner
   ctx.renderMeetingDiarizationStatus({
@@ -659,9 +656,7 @@ test('Recording detail renders error recovery CTA and non-labeled setup hint nav
   assert.equal(errorCta.textContent, 'Open Speaker Identification');
 
   await errorCta.click();
-  assert.deepEqual(ctx.activatedTabs, ['settings']);
-  assert.equal(card.scrolledIntoView.length, 1);
-  assert.equal(ctx.elements.get('setup-diarization-btn').focused, true);
+  assert.deepEqual(ctx.settingsOpened, ['speakers']);
 
   // Completed recording without speaker labels shows setup hint banner
   container.replaceChildren();

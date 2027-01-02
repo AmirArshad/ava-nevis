@@ -69,8 +69,7 @@ function leaveRecentlyDeleted() {
   const { fromSettings } = recentlyDeleted;
   closeRecentlyDeleted();
   if (!fromSettings) return;
-  activateTab('settings');
-  fromSettings.focus();
+  returnToSettingsControl(fromSettings);
 }
 
 /** The recording whose details stand behind the view is not the one that is shown. */

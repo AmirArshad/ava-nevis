@@ -1112,9 +1112,10 @@ test('index.html loads cuda-migration-helpers.js and places #cuda-migration-card
   const cardHtml = indexHtml.slice(cardPos, addonListPos);
   // One button starts the upgrade and is described by the always-visible preview.
   assert.match(cardHtml, /id="cuda-migration-start-btn"[^>]*aria-describedby="[^"]*\bcuda-migration-preview\b/);
-  // A single live region, outside every part that gets hidden, so nothing is announced twice.
-  assert.equal(cardHtml.match(/aria-live=/g).length, 1);
-  assert.match(cardHtml, /id="cuda-migration-live" role="status" aria-live="polite"/);
+  // A single live region, outside every area that gets hidden, so that news is read from any of them and only once.
+  assert.doesNotMatch(cardHtml, /aria-live=/);
+  const afterAreas = indexHtml.slice(indexHtml.indexOf('id="open-legal-notices-btn"'));
+  assert.match(afterAreas, /id="cuda-migration-live" role="status" aria-live="polite"/);
   for (const id of ['remove', 'download', 'notes']) {
     assert.match(cardHtml, new RegExp(`<h5 id="cuda-migration-${id}-title">`));
     assert.match(cardHtml, new RegExp(`<ul [^>]*aria-labelledby="cuda-migration-${id}-title"`));
@@ -1287,7 +1288,7 @@ function createCudaMigrationRendererHarness(overrides = {}) {
       block.textContent = `${key} ${rowFacts.totalBytes}`;
       row.appendChild(block);
     },
-    getPreferredScrollBehavior: () => 'auto',
+    openSettingsAtGpu: () => { elements['gpu-settings'].isOpened = true; },
     getAcceptedParakeetDownload: engineHelpers.getAcceptedParakeetDownload,
     getParakeetReplacementConsentMessage: engineHelpers.getParakeetReplacementConsentMessage,
     confirm: (text) => overrides.confirm(text),
@@ -1543,7 +1544,7 @@ test('renderer behavioral: partial failure leaves clear step error and one pinne
   assert.equal(view.totalCount, 0);
 });
 
-test('renderer behavioral: Windows Store shows guidance-only card with GPU Acceleration scroll link and no upgrade button', () => {
+test('renderer behavioral: Windows Store shows guidance-only card with a link to GPU Acceleration and no upgrade button', () => {
   const harness = createCudaMigrationRendererHarness({
     platform: 'win32',
     distributionMode: { isStoreBuild: true, storeChannel: 'microsoft-store', allowsRuntimeCodeDownload: false },
@@ -1565,7 +1566,7 @@ test('renderer behavioral: Windows Store shows guidance-only card with GPU Accel
   assert.match(harness.elements['cuda-migration-summary'].textContent, /CUDA 13/);
 
   harness.elements['cuda-migration-gpu-link-btn'].click();
-  assert.equal(harness.elements['gpu-settings'].scrolledIntoView, true);
+  assert.equal(harness.elements['gpu-settings'].isOpened, true);
   assert.equal(harness.ipcCalls.length, 0);
 });
 

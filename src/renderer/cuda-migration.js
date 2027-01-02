@@ -488,12 +488,7 @@ function setupCudaMigrationListeners() {
   }
 
   if (gpuLinkBtn) {
-    gpuLinkBtn.addEventListener('click', () => {
-      const gpuSection = document.getElementById('gpu-settings');
-      if (gpuSection && typeof gpuSection.scrollIntoView === 'function') {
-        gpuSection.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
-      }
-    });
+    gpuLinkBtn.addEventListener('click', openSettingsAtGpu);
   }
 
   if (dismissBtn) {

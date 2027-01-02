@@ -23,9 +23,8 @@ function open({ settings } = {}) {
   });
   if (settings) loaded.page.saveSettings(settings);
   const { document, byId } = loaded;
-  const nextLink = document.querySelector('.settings-subnav a[href="#keyboard-shortcuts-settings"]');
-  document.body.append(nextLink);
-  document.body.append(byId('keyboard-shortcuts-settings'));
+  byId('general-settings').append(byId('start-up-settings'));
+  document.body.append(byId('general-settings'));
   loaded.page.setupWorkNotices();
   const toggle = document.body.querySelector('#work-notices-toggle');
   return { ...loaded, told, opened, toggle, click: (place) => click(place) };

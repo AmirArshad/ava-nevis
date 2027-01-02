@@ -941,5 +941,6 @@
     removeCustomDownloadEntry,
     hydrateActiveDownloadsSnapshot,
     buildDownloadsIndicatorView,
+    computeOverallPercent,
   };
 }));

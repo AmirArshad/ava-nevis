@@ -205,3 +205,179 @@
   display: none;
 }
 
+/* ---- Settings: one area at a time, with its links beside it (from 1000px) or above it ---- */
+
+.settings-section {
+  max-width: 856px;
+  box-shadow: none;
+}
+
+.settings-section > h2 {
+  padding: var(--space-1) 0 5px;
+}
+
+.settings-subnav {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  max-height: 32vh;
+  margin: 0 0 10px;
+  /* Room for the outline of a link, which the scrolling would cut. */
+  padding: 5px;
+  overflow-y: auto;
+  font-size: 12px;
+}
+
+.settings-subnav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.settings-subnav a:hover {
+  color: var(--text-primary);
+  border-color: var(--hairline-strong);
+  background: var(--surface-3);
+}
+
+.settings-subnav a[aria-current] {
+  color: var(--accent-strong);
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.settings-link-signs {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  color: var(--accent-strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-link-signs svg {
+  width: 15px;
+  height: 15px;
+  color: var(--amber);
+}
+
+.settings-content {
+  display: block;
+  min-width: 0;
+  min-height: 0;
+  /* Room for the outline of a heading at the top of an area. */
+  padding: 0 6px var(--space-4) 0;
+  scrollbar-gutter: stable;
+}
+
+.settings-area[hidden] {
+  display: none;
+}
+
+#general-settings > .settings-group + .settings-group {
+  margin-top: var(--space-3);
+}
+
+#start-up-settings > .btn {
+  margin-top: 10px;
+}
+
+#appearance-settings > .language-actions {
+  margin-top: 10px;
+}
+
+.settings-content :is(p, li) {
+  max-width: 72ch;
+}
+
+/* These stand on a raised card, where the third grey of the page is too faint to read for long. */
+.settings-content :is(.setting-description, .ai-addon-field label, .ai-addon-status-text, .info-label) {
+  color: var(--text-secondary);
+}
+
+/* Where a button or a message of another page led. */
+.settings-content .is-jump-target:focus {
+  border-radius: var(--r-xs);
+  outline: 2px solid var(--accent-strong) !important;
+  outline-offset: 3px !important;
+  box-shadow: none !important;
+}
+
+/* As wide as its words, and so is its outline. */
+.settings-content .ai-addon-card-header h4 {
+  width: fit-content;
+}
+
+#summary-addon-card > .setting-description {
+  margin: var(--space-2) 0 0;
+  font-size: 13px;
+}
+
+#summary-addon-card > .ai-addon-field {
+  display: inline-flex;
+  width: min(46%, 350px);
+  max-width: none;
+  margin: var(--space-3) 2% 0 0;
+  vertical-align: top;
+}
+
+@media (max-width: 620px) {
+  #summary-addon-card > .ai-addon-field {
+    width: 100%;
+  }
+}
+
+@media (min-width: 1000px) {
+  .settings-section {
+    display: grid;
+    grid-template-columns: 192px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 24px;
+    max-width: 1072px;
+    overflow: hidden;
+  }
+
+  .settings-section > h2 {
+    grid-column: 1 / -1;
+    padding-bottom: 14px;
+  }
+
+  .settings-subnav {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    align-self: start;
+    max-height: 100%;
+    margin: 0;
+    font-size: 13px;
+  }
+
+  .settings-subnav a {
+    flex: none;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+  }
+
+  .settings-subnav a:not(:hover, [aria-current]) {
+    border-color: transparent;
+    background: none;
+  }
+
+  /* Also in a low window, where the narrow page scrolls as a whole. */
+  .settings-content {
+    overflow-y: auto;
+  }
+}

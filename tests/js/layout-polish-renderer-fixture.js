@@ -207,6 +207,7 @@ async function runMeasurements(win) {
   const aboutSupport = await win.webContents.executeJavaScript(`(async () => {
     document.querySelectorAll('.tab-pane').forEach((el) => el.classList.remove('active'));
     document.getElementById('settings-tab').classList.add('active');
+    showSettingsArea(document.getElementById('about-settings'));
     if (typeof bindAboutSupportEmailCopy === 'function') {
       bindAboutSupportEmailCopy();
     }

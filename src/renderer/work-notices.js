@@ -13,7 +13,7 @@ async function openFromWorkNotice({ kind, id } = {}) {
   }
 }
 
-/** The section of Settings, above Keyboard Shortcuts, and its link. index.html holds neither. */
+/** The section of Settings > General, above Start-up. index.html does not hold it. */
 function createWorkNoticesSection() {
   const section = document.createElement('section');
   section.className = 'settings-group';
@@ -29,14 +29,8 @@ function createWorkNoticesSection() {
   hint.textContent = 'Your system shows a message when a transcript, a summary or a model download finishes or fails while you use'
     + ' another program. It never shows the name or the text of a recording.';
   section.append(header, row);
-
-  const link = document.createElement('a');
-  link.href = '#notification-settings';
-  link.textContent = heading.textContent;
-  const nextSection = document.getElementById('keyboard-shortcuts-settings');
-  nextSection.parentElement.insertBefore(section, nextSection);
-  const nextLink = document.querySelector('.settings-subnav a[href="#keyboard-shortcuts-settings"]');
-  nextLink.parentElement.insertBefore(link, nextLink);
+  const startUp = document.getElementById('start-up-settings');
+  startUp.parentElement.insertBefore(section, startUp);
   return toggle;
 }
 

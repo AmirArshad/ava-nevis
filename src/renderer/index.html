@@ -91,6 +91,7 @@
     <script src="onboarding-wizard-step-helpers.js" defer></script>
     <script src="onboarding-wizard-helpers.js" defer></script>
     <script src="settings-network-notes-helpers.js" defer></script>
+    <script src="settings-areas-helpers.js" defer></script>
     <script src="history-list.js" defer></script>
     <script src="ui-common.js" defer></script>
     <script src="window-lock.js" defer></script>
@@ -116,6 +117,7 @@
     <script src="retranscribe-window.js" defer></script>
     <script src="retranscribe-buttons.js" defer></script>
     <script src="navigation.js" defer></script>
+    <script src="settings-areas.js" defer></script>
     <script src="home-prompts.js" defer></script>
     <script src="device-choice.js" defer></script>
     <script src="settings-tab.js" defer></script>
@@ -1801,19 +1803,28 @@
             <section class="card settings-section">
               <h2>Settings</h2>
               <nav class="settings-subnav" aria-label="Settings sections">
+                <a href="#general-settings" aria-current="true">General</a>
                 <a href="#transcription-settings">Transcription</a>
                 <a href="#recording-export-settings">Recording &amp; Export</a>
                 <a href="#gpu-settings">GPU Acceleration</a>
                 <a href="#ai-addons-settings">AI Add-ons</a>
                 <a href="#storage-data-settings">Storage &amp; Data</a>
                 <a href="#keyboard-shortcuts-settings">Keyboard Shortcuts</a>
-                <a href="#updates-settings" class="settings-subnav-link">Updates</a>
+                <a href="#updates-settings">Updates</a>
                 <a href="#about-settings">About</a>
               </nav>
 
+              <!-- One area is shown at a time (settings-areas.js). Appearance and Notifications come from their scripts. -->
               <div class="settings-content">
+                <div class="settings-area" id="general-settings">
+                  <div class="settings-group" id="start-up-settings">
+                    <div class="setting-header"><h3>Start-up</h3></div>
+                    <button type="button" id="settings-rerun-onboarding-btn" class="btn btn-secondary btn-small">Run setup again</button>
+                  </div>
+                </div>
+
                 <!-- Transcription: the chosen languages and the models that take them (language-page.js) -->
-                <div class="settings-group" id="transcription-settings" tabindex="-1">
+                <div class="settings-group settings-area" id="transcription-settings" hidden>
                   <div id="languages-page">
                     <div class="setting-header">
                       <h3>Languages</h3>
@@ -1833,11 +1844,10 @@
                       <div id="languages-all-list"></div>
                     </details>
                   </div>
-                  <p class="sr-only" id="languages-announcer" role="status"></p>
                 </div>
 
                 <!-- Recording & Export Defaults -->
-                <div class="settings-group" id="recording-export-settings">
+                <div class="settings-group settings-area" id="recording-export-settings" hidden>
                   <div class="setting-header">
                     <h3>Recording &amp; Export</h3>
                   </div>
@@ -1874,7 +1884,7 @@
                 </div>
 
                 <!-- GPU Acceleration -->
-                <div class="settings-group" id="gpu-settings">
+                <div class="settings-group settings-area" id="gpu-settings" hidden>
                   <div class="setting-header">
                     <h3>GPU Acceleration</h3>
                     <span class="setting-badge" id="gpu-status-badge"
@@ -1949,7 +1959,7 @@
                 </div>
 
                 <!-- Local AI Add-ons -->
-                <div class="settings-group" id="ai-addons-settings">
+                <div class="settings-group settings-area" id="ai-addons-settings" hidden>
                   <div class="setting-header">
                     <h3>AI Add-ons</h3>
                     <span class="setting-badge" id="ai-addons-status-badge">Checking&hellip;</span>
@@ -2021,12 +2031,10 @@
                       <button type="button" id="cuda-migration-gpu-link-btn" class="btn btn-secondary btn-small" hidden>Open GPU Acceleration</button>
                       <button type="button" id="cuda-migration-dismiss-btn" class="btn btn-secondary btn-small" hidden>Dismiss</button>
                     </div>
-
-                    <p class="sr-only" id="cuda-migration-live" role="status" aria-live="polite"></p>
                   </div>
 
                   <div class="ai-addon-list">
-                    <div class="ai-addon-card" id="diarization-addon-card" tabindex="-1">
+                    <div class="ai-addon-card" id="diarization-addon-card">
                       <div class="ai-addon-card-header">
                         <div>
                           <h4>Speaker Identification</h4>
@@ -2060,6 +2068,7 @@
                         </div>
                         <span class="setting-badge" id="summary-status-badge">Checking&hellip;</span>
                       </div>
+                      <div id="summary-model-attention"></div>
                       <p class="ai-addon-clarity setting-description" id="summary-setup-clarity">You can pause a download and resume it later. Saved recordings and installed models are not affected.</p>
                       <p class="setting-description" id="summary-ai-note">Any model can make mistakes, and quality varies by language. Check important details against the recording.</p>
                       <div class="ai-addon-field compact">
@@ -2105,7 +2114,7 @@
                 </div>
 
                 <!-- Storage & Data -->
-                <div class="settings-group" id="storage-data-settings">
+                <div class="settings-group settings-area" id="storage-data-settings" hidden>
                   <div class="setting-header">
                     <h3>Storage &amp; Data</h3>
                     <button type="button" id="storage-refresh-btn" class="btn btn-secondary btn-small">Refresh</button>
@@ -2155,45 +2164,16 @@
                 </div>
 
                 <!-- Keyboard Shortcuts -->
-                <div class="settings-group" id="keyboard-shortcuts-settings">
+                <div class="settings-group settings-area" id="keyboard-shortcuts-settings" hidden>
                   <div class="setting-header">
                     <h3>Keyboard Shortcuts</h3>
                   </div>
                   <p class="setting-description" id="keyboard-shortcuts-note">Works while the AvaNevis window is active. Start recording uses your default sources.</p>
-                  <div class="gpu-info keyboard-shortcuts-table" id="keyboard-shortcuts-table" role="table" aria-label="Keyboard shortcuts">
-                    <div class="info-row" role="row">
-                      <span class="info-label" role="cell">Record</span>
-                      <span class="info-value" role="cell" data-shortcut-display="goto-record">Ctrl+Shift+1</span>
-                    </div>
-                    <div class="info-row" role="row">
-                      <span class="info-label" role="cell">Library</span>
-                      <span class="info-value" role="cell" data-shortcut-display="goto-history">Ctrl+Shift+2</span>
-                    </div>
-                    <div class="info-row" role="row">
-                      <span class="info-label" role="cell">Chat</span>
-                      <span class="info-value" role="cell" data-shortcut-display="goto-chat">Ctrl+Shift+3</span>
-                    </div>
-                    <div class="info-row" role="row">
-                      <span class="info-label" role="cell">Settings</span>
-                      <span class="info-value" role="cell" data-shortcut-display="goto-settings">Ctrl+Shift+4</span>
-                    </div>
-                    <div class="info-row" role="row">
-                      <span class="info-label" role="cell">Start recording</span>
-                      <span class="info-value" role="cell" data-shortcut-display="start-recording">Ctrl+Shift+R</span>
-                    </div>
-                    <div class="info-row" role="row">
-                      <span class="info-label" role="cell">Stop and save recording</span>
-                      <span class="info-value" role="cell" data-shortcut-display="stop-recording">Ctrl+Shift+S</span>
-                    </div>
-                    <div class="info-row" role="row">
-                      <span class="info-label" role="cell">Search recordings</span>
-                      <span class="info-value" role="cell" data-shortcut-display="focus-history-search">Ctrl+F</span>
-                    </div>
-                  </div>
+                  <div class="gpu-info keyboard-shortcuts-table" id="keyboard-shortcuts-table" role="table" aria-label="Keyboard shortcuts"></div>
                 </div>
 
                 <!-- Updates -->
-                <section class="settings-group" id="updates-settings">
+                <section class="settings-group settings-area" id="updates-settings" hidden>
                   <div class="setting-header">
                     <h3>Updates</h3>
                     <span class="setting-badge enabled" id="update-settings-badge">Up to date</span>
@@ -2268,10 +2248,9 @@
                 </section>
 
                 <!-- App Info -->
-                <div class="settings-group" id="about-settings">
+                <div class="settings-group settings-area" id="about-settings" hidden>
                   <div class="setting-header">
                     <h3>About</h3>
-                    <button type="button" id="settings-rerun-onboarding-btn" class="btn btn-secondary btn-small">Run setup again</button>
                   </div>
                   <div class="gpu-info">
                     <div class="info-row">
@@ -2366,6 +2345,9 @@
                   </button>
                 </div>
               </div>
+              <!-- Outside the areas, so that news of a hidden area is read too. -->
+              <p class="sr-only" id="languages-announcer" role="status"></p>
+              <p class="sr-only" id="cuda-migration-live" role="status" aria-live="polite"></p>
             </section>
           </div>
         </div>

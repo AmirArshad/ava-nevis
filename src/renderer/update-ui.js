@@ -582,6 +582,7 @@ function renderUpdateUi() {
 
   // Surface 3: Settings -> Updates card
   renderUpdateSettingsCard(vm);
+  if (typeof renderSettingsLinkSigns === 'function') renderSettingsLinkSigns();
 }
 
 /** Takes the question about running work away and keeps the focus in the popover. */

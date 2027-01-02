@@ -1370,13 +1370,10 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
     renderTranscriptionEngineSettings() {},
     refreshTranscriptionEngineStatus: async () => {},
     refreshQwen3AsrEngineStatus: async () => {},
-    activateTab(tab) {
-      callOrder.push(`activateTab:${tab}`);
-    },
     openSettingsAtAiAddons() {},
     openSettingsAtDiarizationAddon() {},
-    showEngineOnLanguagePage(engine, modelId) {
-      callOrder.push(`showEngineOnLanguagePage:${engine}:${modelId}`);
+    openSettingsAtTranscription({ engine, modelId }) {
+      callOrder.push(`openSettingsAtTranscription:${engine}:${modelId}`);
     },
     renderLanguagePage() {
       pageRenders += 1;
@@ -1385,10 +1382,6 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
     ENGINE_QWEN3_ASR: 'qwen3-asr',
     ENGINE_TINYASR: 'tinyasr',
     transcriptionEnginePreferences: { activeEngine: 'parakeet', transcriptionLanguage: 'auto' },
-    getPreferredScrollBehavior: () => {
-      callOrder.push('scrollIntoView');
-      return 'auto';
-    },
     addLog() {},
     registerCleanup() {},
     console,
@@ -1469,15 +1462,12 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
   assert.equal(listEl.children.length, 1);
   assert.equal(listEl.children[0].querySelector('.downloads-item-label').textContent, 'Qwen3-ASR 1.7B');
 
-  // L2: Clicking "View in Settings" opens the model's place BEFORE scrolling
+  // L2: Clicking "View in Settings" opens the place of the model
   const settingsBtn = listEl.children[0].querySelector('[data-download-action="settings"]');
   listEl.dispatch('click', { target: settingsBtn });
   assert.deepEqual(callOrder, [
-    'activateTab:settings',
-    'showEngineOnLanguagePage:qwen3-asr:qwen3-asr-1.7b',
-    'scrollIntoView',
+    'openSettingsAtTranscription:qwen3-asr:qwen3-asr-1.7b',
   ]);
-  assert.equal(transcriptionSection.scrollCalls.length, 1);
 
   // M6: every step of the download is drawn by the languages page, which moves only the bar.
   const rendersBefore = pageRenders;

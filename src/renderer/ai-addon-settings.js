@@ -574,6 +574,7 @@ function updateAiAddonSettings(status) {
   if (typeof syncSummaryRuntimeCheckingPoll === 'function') syncSummaryRuntimeCheckingPoll(status);
   if (typeof renderSummaryModelLibrary === 'function') renderSummaryModelLibrary(status?.summaryLibrary);
   if (typeof renderChatModelChoice === 'function') renderChatModelChoice();
+  if (typeof renderSettingsLinkSigns === 'function') renderSettingsLinkSigns();
   const diarization = status && status.features && status.features.diarization;
   const summary = status && status.features && status.features.summary;
   const library = status && status.summaryLibrary;

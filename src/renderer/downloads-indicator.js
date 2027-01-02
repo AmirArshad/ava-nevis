@@ -162,7 +162,6 @@ function removeGlobalDownloadEntry(id) {
 function navigateToDownloadSettings(target, downloadIdOrEntry = null) {
   closeDownloadsPopover({ restoreFocus: false });
   if (target === 'transcription') {
-    activateTab('settings');
     const entry = downloadIdOrEntry && typeof downloadIdOrEntry === 'object'
       ? downloadIdOrEntry
       : (typeof downloadIdOrEntry === 'string' && downloadIdOrEntry
@@ -176,11 +175,7 @@ function navigateToDownloadSettings(target, downloadIdOrEntry = null) {
       ),
     );
     const engine = isQwenEntry ? ENGINE_QWEN3_ASR : (entry?.source === 'tinyasr' ? ENGINE_TINYASR : ENGINE_PARAKEET);
-    if (entry) showEngineOnLanguagePage(engine, entry.modelId);
-    const section = document.getElementById('transcription-settings');
-    if (section && typeof section.scrollIntoView === 'function') {
-      section.scrollIntoView({ block: 'start', behavior: getPreferredScrollBehavior() });
-    }
+    openSettingsAtTranscription(entry ? { engine, modelId: entry.modelId || '' } : {});
     return;
   }
   if (target === 'diarization') {
@@ -413,6 +408,7 @@ function updateDownloadsItemNode(row, item) {
 }
 
 function renderDownloadsIndicator() {
+  if (typeof renderSettingsLinkSigns === 'function') renderSettingsLinkSigns();
   const container = document.getElementById('downloads-indicator');
   if (!container || typeof buildDownloadsIndicatorView !== 'function') return;
 

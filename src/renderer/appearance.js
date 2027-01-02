@@ -20,7 +20,7 @@ async function chooseAppearance(appearance) {
   }
 }
 
-/** The first section of Settings and its link. index.html holds neither. */
+/** The first section of Settings > General. index.html does not hold it. */
 function createAppearanceSection() {
   const section = document.createElement('div');
   section.className = 'settings-group';
@@ -45,14 +45,7 @@ function createAppearanceSection() {
     choices.append(button);
   }
   section.append(header, choices);
-
-  const link = document.createElement('a');
-  link.href = '#appearance-settings';
-  link.textContent = heading.textContent;
-  const nextSection = document.getElementById('transcription-settings');
-  nextSection.parentElement.insertBefore(section, nextSection);
-  const nextLink = document.querySelector('.settings-subnav a[href="#transcription-settings"]');
-  nextLink.parentElement.insertBefore(link, nextLink);
+  document.getElementById('general-settings').prepend(section);
 }
 
 async function setupAppearance() {

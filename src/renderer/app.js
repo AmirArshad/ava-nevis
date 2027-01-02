@@ -792,13 +792,13 @@ setupRecordingRows();
 setupWorkNotices();
 void setupAppearance();
 
-
 // Start the app. Keep this block last: init() runs synchronously up to its first
 // await and reads module state such as onboardingWizardOpen, so every top-level
 // let/const above must already be initialized.
 init();
 setupTabs();
 setupKeyboardShortcuts();
+setupSettingsAreas();
 setupDevConsole();
 setupCustomAudioPlayer();
 setupTitleEditors();

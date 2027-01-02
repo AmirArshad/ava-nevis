@@ -365,11 +365,6 @@
   flex: 0 0 auto;
 }
 
-#diarization-addon-card:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 /* Chat Scope Popover Tag Filters */
 .chat-scope-tags-section {
   display: flex;

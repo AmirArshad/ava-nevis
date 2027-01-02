@@ -208,7 +208,7 @@ Use a disposable profile for each first-launch row. Run the shared rows on packa
 - [ ] **Fresh profile:** First launch opens setup. Steps are **Languages**, **What we’ll download and why**, **Audio**, **Add-ons** and **Ready to record**, with a matching “Step N of 5”. No download starts before a download button is pressed.
 - [ ] **Set up later:** On separate fresh profiles, leave setup from each step with **Set up later** and with Esc. The app is usable at once, nothing downloads, and setup does not return at the next launch.
 - [ ] **Existing users:** With Parakeet installed, a saved or earlier recording (even one since deleted), Speaker Identification ready or a summary model installed, setup does not open after the update.
-- [ ] **Run again:** **Settings → About → Run setup again** opens setup, also when every model is installed. Closing it returns focus to the button.
+- [ ] **Run again:** **Settings → General → Run setup again** opens setup, also when every model is installed. Closing it returns focus to the button.
 - [ ] **Sizes and adapters:** The downloads step shows each model with its size and the total. For Parakeet v3 a new install defaults to the processor on Windows and Linux, and **Runs on** offers the NVIDIA card only when the GPU and driver qualify. An existing install that needs repair keeps its own adapter.
 - [ ] **Microphone test:** **Test mic** shows a live level. It stops when you change step or close setup. On macOS, also check the microphone permission prompt.
 - [ ] **Add-ons:** Speaker Identification and Summaries & Chat are unticked at first, show their size and start only when they are ticked. Unsupported hardware shows the requirement and cannot be ticked.
