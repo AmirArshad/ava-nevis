@@ -6,6 +6,7 @@ publish.workspace = true
 
 [features]
 driver = ["avanevis-window/driver"]
+driver-in-release = ["driver", "avanevis-window/driver-in-release"]
 
 [dependencies]
 avanevis-core.workspace = true

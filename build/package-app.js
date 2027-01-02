@@ -9,7 +9,8 @@
  *   (cd native/app && cargo build --release --locked)
  *   node build/package-app.js --program native/app/target/release/avanevis --out dist/new-app [--identity <name>]
  *
- * On macOS it signs, without `--identity` only ad hoc.
+ * On macOS it signs, without `--identity` only ad hoc. `--with-driver` is for a test package whose program was built with
+ * `--features driver-in-release`.
  */
 
 const { execFileSync } = require('node:child_process');
@@ -135,7 +136,15 @@ async function signMac(build, app, identity) {
   });
 }
 
-async function packageApp({ program, out, identity = '-', platform = process.platform }) {
+/** With the driver any program of the same user could steer the app, so a package for people must not have it. */
+function assertNoDriver(program) {
+  if (fs.readFileSync(program).includes('GPUI_KIT_DRIVER')) {
+    throw new Error('This program can be steered by other programs. Build it without the driver, or give --with-driver for a test.');
+  }
+}
+
+async function packageApp({ program, out, identity = '-', platform = process.platform, 'with-driver': hasDriver = false }) {
+  if (!hasDriver) assertNoDriver(program);
   const layout = LAYOUTS[platform];
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const app = path.resolve(out, layout.app);
@@ -155,9 +164,9 @@ async function packageApp({ program, out, identity = '-', platform = process.pla
 }
 
 if (require.main === module) {
-  const { values } = parseArgs({ options: { program: { type: 'string' }, out: { type: 'string' }, identity: { type: 'string' } } });
+  const { values } = parseArgs({ options: { program: { type: 'string' }, out: { type: 'string' }, identity: { type: 'string' }, 'with-driver': { type: 'boolean' } } });
   if (!values.program || !values.out) {
-    console.error('Usage: node build/package-app.js --program <file> --out <folder> [--identity <name>]');
+    console.error('Usage: node build/package-app.js --program <file> --out <folder> [--identity <name>] [--with-driver]');
     process.exit(2);
   }
   packageApp(values).then((app) => console.log(`Made ${app}`), (error) => {
@@ -166,4 +175,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { HELPER_FILES, VERSION, copyExtraResources, copyHelper, packageApp };
+module.exports = { HELPER_FILES, VERSION, assertNoDriver, copyExtraResources, copyHelper, packageApp };

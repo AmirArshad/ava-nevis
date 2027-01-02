@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const { HELPER_FILES, VERSION, copyExtraResources, copyHelper } = require('../../build/package-app');
+const { HELPER_FILES, VERSION, assertNoDriver, copyExtraResources, copyHelper } = require('../../build/package-app');
 const manifest = require('../../package.json');
 
 const ROOT = path.join(__dirname, '..', '..');
@@ -56,4 +56,12 @@ test('every module that the helper can load later is in the package too', (t) =>
 test('a filter in package.json that the script does not know stops it', (t) => {
   const build = { extraResources: [{ from: 'docs', to: 'docs', filter: ['*.md'] }], mac: {} };
   assert.throws(() => copyExtraResources(build, 'mac', folder(t)), /filter that this script does not know/);
+});
+
+test('a program that other programs can steer is never packed for people', (t) => {
+  const program = path.join(folder(t), 'avanevis');
+  fs.writeFileSync(program, 'code');
+  assertNoDriver(program);
+  fs.writeFileSync(program, Buffer.concat([Buffer.from([0, 255]), Buffer.from('GPUI_KIT_DRIVER\0')]));
+  assert.throws(() => assertNoDriver(program), /can be steered/);
 });

@@ -7,6 +7,8 @@ publish.workspace = true
 [features]
 # A script presses, types and takes pictures in the running app. The Kit refuses it in a release build.
 driver = ["gpui-kit/driver"]
+# For a test package. Never in one that is given to people: any program of the same user could then steer the app.
+driver-in-release = ["driver", "gpui-kit/driver-in-release"]
 
 [dependencies]
 avanevis-core.workspace = true
