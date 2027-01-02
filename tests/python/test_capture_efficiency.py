@@ -57,7 +57,8 @@ def _open_spool(tmp_path: Path, **spool_kwargs):
 
 def test_track_spool_event_driven_wait_has_zero_idle_empty_polls(tmp_path):
     """Paced audio arrivals (~85 ms apart) must not cause empty poll wakeups."""
-    coordinator, spool = _open_spool(tmp_path)
+    # The usual flush after a second is no idle poll, but a computer that stalls that long would count it as one.
+    coordinator, spool = _open_spool(tmp_path, flush_interval_s=60.0)
     commits = []
     orig_commit = coordinator.commit_track
 
