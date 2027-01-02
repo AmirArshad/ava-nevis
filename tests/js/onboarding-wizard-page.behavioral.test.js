@@ -535,6 +535,24 @@ test('going back or changing languages while disk space is checked aborts downlo
   assert.deepEqual([viewChanged.changes(), persistedChanged, viewChanged.page.loadSettings().onboardingDownloadStarted], [[], 0, false]);
 });
 
+test('a paused download of the languages before does not call a model of another language paused', async () => {
+  const view = await openDownloadsStep(['fa']);
+  view.page.saveSettings({ onboardingDownloadStarted: true });
+  view.page.openOnboardingWizard({ mode: 'first-launch', openStep: 'downloads' });
+  await view.wait();
+  assert.equal(view.byId('onboarding-download-btn').textContent, 'Resume');
+  view.page.goToOnboardingStep(0);
+  view.page.goToOnboardingStep(1);
+  await view.wait();
+  assert.equal(view.byId('onboarding-download-btn').textContent, 'Resume', 'the same languages change nothing');
+  view.page.goToOnboardingStep(0);
+  view.page.changeSetupLanguages(['he']);
+  view.page.goToOnboardingStep(1);
+  await view.wait();
+  assert.equal(view.byId('onboarding-download-btn').textContent, 'Download');
+  assert.equal(view.page.loadSettings().onboardingDownloadStarted, false);
+});
+
 test('clicking Download after changing languages is not swallowed by an older pending disk check', async () => {
   const spaceResolvers = [];
   const startedModels = [];

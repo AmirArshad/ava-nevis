@@ -48,7 +48,11 @@ function goToOnboardingStep(nextIndex) {
   if (prevStep?.id === 'languages' && clamped > onboardingWizardStepIndex) {
     const isChanged = storeSetupLanguages();
     onboardingSelectedSummaryModelId = '';
-    if (isChanged) resetSetupDownloads();
+    if (isChanged) {
+      resetSetupDownloads();
+      // The paused download was for the languages before. What is saved of one still offers "Resume" by itself.
+      if (onboardingWizardMode === 'first-launch' && modelSetupRunner.list().length === 0) saveSettings({ onboardingDownloadStarted: false });
+    }
   }
   onboardingWizardStepIndex = clamped;
   saveOpenOnboardingStep();
