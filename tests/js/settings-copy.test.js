@@ -153,7 +153,46 @@ test('only the page of the app may write, and only what belongs there', (t) => {
   assert.deepEqual(main.read().settings, { workNotices: true }, 'a name that is no setting is left out');
 });
 
-/** The names in each `{ … }` that is handed to one of these functions, or returned or built as a change of the settings. */
+/** A profile in which every setting was made, each with a value as the page stores it. */
+const FULL_PROFILE = {
+  schemaVersion: 1, activeEngine: 'qwen3-asr', transcriptionLanguage: 'fa', engineLanguages: { 'qwen3-asr': 'fa' },
+  whisper: { language: 'en', modelSize: 'small' }, parakeet: { adapterId: 'windows-cuda', device: 'cuda' },
+  qwen3Asr: { modelId: 'qwen3-asr-1.7b', contextTerms: 'AvaNevis, آوانویس', device: 'cuda' },
+  recordingLanguages: ['fa', 'sr-Latn'], usualLanguage: 'fa', languageModels: { fa: 'qwen3-asr-1.7b' },
+  declinedLanguageModels: { de: 'parakeet-tdt-0.6b-v3' }, declinedLanguageCheck: true, keptAuto: 'parakeet',
+  defaultCaptureMode: 'mic-only', micId: '0', micDevice: { id: '0', name: 'Mikrofon', hostApi: 'WASAPI' }, desktopId: '', desktopDevice: null,
+  summaryLanguage: 'de', summaryProfile: 'balanced', defaultExportFormat: 'srt', exportIncludeTimestamps: false, exportIncludeSpeakers: true, workNotices: false,
+  onboardingCompleted: true, onboardingVersion: 1, onboardingOpenStep: '', onboardingDownloadStarted: false, startedDownloads: ['diarization'],
+  lastAppVersion: '0.5.7', modelUpdateReview: 'later', modelUpdateRemovals: ['qwen3-asr-0.6b'], hasRecordedBefore: true, recordingReminderSeen: true,
+  backgroundTranscriptionTipSeen: true, libraryCopyNoteSeen: true, savedFileGoneTold: ['2027-01-02_10-00-00.capture'],
+};
+
+test('a profile with every setting reaches the file whole', async (t) => {
+  assert.deepEqual(Object.keys(FULL_PROFILE).sort(), [...SETTING_NAMES].sort(), 'a new setting gets a value here too');
+  const main = openMain(t);
+  const { run } = openPage(main, {
+    'avanevis-settings': JSON.stringify(FULL_PROFILE), 'avanevis-devconsole-open': '1',
+    'avanevis-diarization-setup-prompt-dismissed': '1', 'avanevis-summary-setup-prompts-dismissed': '1',
+  });
+  run('copySettingsToMain()');
+  await settle();
+  assert.deepEqual(main.read(), {
+    version: 1, settings: FULL_PROFILE, devConsoleOpen: true, diarizationSetupPromptDismissed: true, summarySetupPromptsDismissed: true,
+  });
+});
+
+test('damaged settings count as none for the page, and so in the copy', async (t) => {
+  const main = openMain(t);
+  const { run } = openPage(main, { 'avanevis-settings': '{"summaryLanguage":', 'avanevis-devconsole-open': '1' });
+  run('copySettingsToMain()');
+  await settle();
+  assert.deepEqual(main.read(), { version: 1, ...NOTHING_KEPT, devConsoleOpen: true });
+});
+
+/**
+ * The names written out in a `{ … }` that is handed to one of these functions, or read from `loadSettings()`. Not found
+ * are names that a helper returns (such as `usualLanguage`) and computed ones (`micId`).
+ */
 function findSavedNames(source) {
   const names = new Set();
   const addObject = (node) => {
@@ -175,7 +214,7 @@ function findSavedNames(source) {
   return names;
 }
 
-test('every setting of the page is a name that main accepts', () => {
+test('a setting whose name stands where the page saves or reads it is one that main accepts', () => {
   const names = new Set(listRendererScripts().flatMap((script) => [...findSavedNames(readRendererFile(script))]));
   // Retired with Whisper: saveTranscriptionEnginePreferences removes both.
   for (const retired of ['language', 'modelSize']) names.delete(retired);
