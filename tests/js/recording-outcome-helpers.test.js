@@ -76,19 +76,19 @@ test('before a start, the line says why there will be no transcript, by the read
   for (const [status, expected] of [
     [{ status: 'ready', engineLabel: 'Parakeet v3' }, ''],
     [{ ...qwen, status: 'ready' }, ''],
-    [{ ...qwen, status: 'not-installed' }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B in Settings to transcribe it.`],
-    [{ ...qwen, status: 'not-installed', readyEngineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Set up Qwen3-ASR 0.6B or switch to Parakeet v3 in Settings to transcribe it.`],
-    [{ status: 'downloading', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Parakeet v3 is still being set up.`],
-    [{ status: 'repair-required', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Repair Parakeet v3 in Settings to transcribe it.`],
-    [{ status: 'device-unavailable', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
-    [{ status: 'error', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
+    [{ ...qwen, status: 'not-installed' }, `${NO_TRANSCRIPT} Set up transcription to transcribe it.`],
+    [{ ...qwen, status: 'not-installed', readyEngineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Set up transcription to transcribe it.`],
+    [{ status: 'downloading', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Transcription is still setting up.`],
+    [{ status: 'repair-required', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Repair transcription to transcribe it.`],
+    [{ status: 'device-unavailable', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Check Settings > Transcription to transcribe it.`],
+    [{ status: 'error', engineLabel: 'Parakeet v3' }, `${NO_TRANSCRIPT} Check Settings > Transcription to transcribe it.`],
     // Nothing on this device can transcribe, so only audio can be recorded.
-    [{ status: 'unsupported', engineLabel: 'Parakeet v3' }, 'After you stop, the audio is saved on this device. It is not transcribed.'],
-    [{ status: 'unsupported', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }, `${NO_TRANSCRIPT} Switch to Qwen3-ASR 0.6B in Settings to transcribe it.`],
+    [{ status: 'unsupported', engineLabel: 'Parakeet v3' }, 'Saves audio on this computer without a transcript.'],
+    [{ status: 'unsupported', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }, `${NO_TRANSCRIPT} Choose another option in Settings > Transcription to transcribe it.`],
   ]) assert.equal(describeNextStop(status), expected);
   // An engine that this build leaves out cannot be set up.
-  assert.equal(describeNextStop({ ...qwen, status: 'not-installed' }, { canSetUp: false }), `${NO_TRANSCRIPT} Choose another transcription engine in Settings to transcribe it.`);
-  assert.equal(describeNextStop({ ...qwen, status: 'not-installed', readyEngineLabel: 'Parakeet v3' }, { canSetUp: false }), `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`);
+  assert.equal(describeNextStop({ ...qwen, status: 'not-installed' }, { canSetUp: false }), `${NO_TRANSCRIPT} Choose another option in Settings > Transcription to transcribe it.`);
+  assert.equal(describeNextStop({ ...qwen, status: 'not-installed', readyEngineLabel: 'Parakeet v3' }, { canSetUp: false }), `${NO_TRANSCRIPT} Choose another option in Settings > Transcription to transcribe it.`);
 });
 
 test('while it is not known whether the engine is ready, nothing is promised', () => {

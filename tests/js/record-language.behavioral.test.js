@@ -22,9 +22,12 @@ async function open({ settings = {}, parakeet = { status: 'ready' }, qwen = { st
   const setups = [];
   const questions = [];
   const current = { tinyAsr };
+  const disk = { free: 5e9 };
+  /** What the person answers in the small window. */
+  const answer = { value: 'yes' };
   const loaded = loadRendererPage({
     globals: {
-      alert() {}, confirm: (text) => { questions.push(text); return true; },
+      alert() {}, confirm: () => true,
       // It outlives a reload of the window, and not the app.
       sessionStorage: { getItem: (key) => session.get(key) ?? null, setItem: (key, value) => { session.set(key, value); }, removeItem: (key) => { session.delete(key); } },
     },
@@ -34,6 +37,7 @@ async function open({ settings = {}, parakeet = { status: 'ready' }, qwen = { st
       listMeetings: async () => [],
       getTranscriptionEngineStatus: async ({ engine }) => ({ parakeet, tinyasr: current.tinyAsr }[engine] || qwen),
       setupTranscriptionEngine: (options) => new Promise((resolve) => { setups.push({ options: plain(options), resolve }); }),
+      getFreeDiskSpace: async () => ({ availableBytes: disk.free }),
       startRecording: async (request) => { starts.push(plain(request.transcriptionSelection)); return { success: true, sessionId: `s${starts.length}`, startedAt: 1 }; },
       finalizeRecordingTranscription: async (request) => {
         finalized.push(plain(request.transcriptionSelection));
@@ -48,6 +52,7 @@ async function open({ settings = {}, parakeet = { status: 'ready' }, qwen = { st
   page.addLog = () => {};
   for (const name of ['updateButtonUI', 'startTimer', 'stopTimer', 'syncSourceMuteControlsUI', 'renderActivityList', 'startRecordingPresencePoll']) page[name] = () => {};
   page.runRecordingPreflightChecks = async () => true;
+  page.showQuestionDialog = async (question) => { questions.push(question); return question.actions.some((item) => item.id === answer.value) ? answer.value : 'cancel'; };
   page.saveSettings({ recordingReminderSeen: true, onboardingCompleted: true, hasRecordedBefore: true, ...settings });
   await page.getCachedDistributionMode();
   page.loadTranscriptionPreferences();
@@ -63,7 +68,8 @@ async function open({ settings = {}, parakeet = { status: 'ready' }, qwen = { st
       ? ['title', 'message', 'btn'].map((part) => byId(`parakeet-setup-banner-${part}`).textContent) : null;
   };
   return {
-    ...loaded, starts, finalized, setups, questions, select, banner, current,
+    ...loaded, starts, finalized, setups, questions, select, banner, current, answer, disk,
+    press: () => { banner(); byId('parakeet-setup-banner-btn').fire('click'); },
     choose: (language) => { select.value = language; select.fire('change'); },
     offered: () => select.children.flatMap((child) => (child.children.length && !child.value ? child.children : [child])).map(({ value }) => value),
     /** Presses Start; `answer` is the button of the question about a missing model, when it is asked. */
@@ -103,7 +109,7 @@ test('a recording starts in the usual language with its model, and another langu
   assert.deepEqual(view.finalized, [{ engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' }]);
 
   view.choose('de');
-  assert.equal(view.select.title, 'Parakeet v3 detects the language automatically.');
+  assert.equal(view.select.title, 'Detects the spoken language automatically.');
   await view.start();
   assert.deepEqual(view.starts[1], { engine: 'parakeet', language: 'de' }, 'a language that is not among the chosen ones');
   assert.equal(view.select.value, 'de', 'the running recording shows its own language');
@@ -117,11 +123,11 @@ test('a recording starts in the usual language with its model, and another langu
 
 test('a missing model is named with its language before a recording, and only a press downloads it', async () => {
   const view = await open({ settings: CHOSEN });
-  assert.deepEqual(view.banner(), ['TinyASR Persian isn’t set up', 'Download it to transcribe Persian. You can still record audio now.', 'Download']);
+  assert.deepEqual(view.banner(), ['Set up Persian · 40 MB', 'Download speech files for this language. You can still record audio now.', 'Download']);
   view.page.renderNextStopHint();
   const asked = await view.start('audio-only');
-  assert.deepEqual(asked, ['TinyASR Persian isn’t set up',
-    'Download it to transcribe Persian. You can also record audio now and transcribe it later in Library. Nothing downloads automatically.', 'Download']);
+  assert.deepEqual(asked, ['Persian isn’t set up yet',
+    'Set it up to transcribe Persian, or record audio now and transcribe it later in Library. Nothing downloads automatically.', 'Set up Persian · 40 MB']);
   assert.deepEqual([view.starts, view.setups], [[{ engine: 'tinyasr', modelId: 'tinyasr-fa', language: 'fa' }], []], 'the recording keeps its language');
   view.end();
 
@@ -131,25 +137,73 @@ test('a missing model is named with its language before a recording, and only a 
   view.choose('fa');
   view.byId('parakeet-setup-banner-btn').fire('click');
   await settle();
-  assert.match(view.questions[0], /^Download TinyASR Persian to this device\?/);
+  assert.equal(view.questions[0].title, 'Set up Persian?');
   assert.deepEqual(view.setups[0].options, { engine: 'tinyasr', modelId: 'tinyasr-fa', operation: 'install' });
-  assert.deepEqual(view.banner().slice(0, 1), ['Setting up TinyASR Persian…']);
+  assert.deepEqual(view.banner().slice(0, 1), ['Setting up Persian…']);
   view.current.tinyAsr = tiny({ 'tinyasr-fa': true });
   view.setups[0].resolve({ ok: true });
   await settle();
   assert.equal(view.banner(), null);
-  assert.match(view.byId('app-toast').textContent, /TinyASR Persian is ready\. You can now transcribe Persian\./);
+  assert.match(view.byId('app-toast').textContent, /Persian is ready to transcribe\./);
+});
+
+test('the small window before a download names size, source and free space, and nothing loads without a yes', async () => {
+  const view = await open({ settings: CHOSEN, tinyAsr: tiny({ 'tinyasr-fa': false }) });
+  view.answer.value = 'cancel';
+  view.press();
+  await settle();
+  const [asked] = view.questions;
+  assert.equal(asked.title, 'Set up Persian?');
+  assert.ok(asked.message.includes('Download 40 MB'), asked.message.join('\n'));
+  assert.ok(asked.message.includes('Disk space: 90 MB needed · 5 GB free'), asked.message.join('\n'));
+  assert.ok(asked.message.includes('Audio stays on this computer.'));
+  assert.deepEqual(plain(asked.actions.map(({ label }) => label)), ['Cancel', 'Download']);
+  assert.deepEqual(view.setups, []);
+  assert.deepEqual(view.banner()[0], 'Set up Persian · 40 MB', 'the offer stays');
+});
+
+test('without enough free space the window has no way to download', async () => {
+  const view = await open({ settings: CHOSEN });
+  view.disk.free = 8e6;
+  view.press();
+  await settle();
+  assert.deepEqual(plain(view.questions[0].actions.map(({ id }) => id)), ['cancel']);
+  assert.ok(view.questions[0].message.includes('Not enough free space on this computer. 90 MB needed · 8 MB free.'), view.questions[0].message.join('\n'));
+  assert.deepEqual(view.setups, []);
+});
+
+test('damaged speech files are repaired from Record, and a failed download is said there with a way to try again', async () => {
+  const view = await open({ settings: CHOSEN, tinyAsr: tiny({ 'tinyasr-fa': 'repair' }) });
+  assert.deepEqual(view.banner(), ['Repair Persian · 40 MB', 'Speech files are missing or damaged. You can still record audio now.', 'Repair']);
+  view.press();
+  await settle();
+  assert.equal(view.questions[0].title, 'Repair Persian?');
+  assert.deepEqual(view.setups[0].options, { engine: 'tinyasr', modelId: 'tinyasr-fa', operation: 'repair' });
+  view.setups[0].resolve({ ok: false, code: 'AI_ADDON_DOWNLOAD_FAILED', message: 'fetch failed' });
+  await settle();
+  const [title, message, button] = view.banner();
+  assert.deepEqual([title, button], ['Couldn’t repair Persian', 'Try again']);
+  assert.match(message, /You can still record audio now\.$/);
+  view.answer.value = 'cancel';
+  view.press();
+  await settle();
+  assert.equal(view.questions.length, 2, 'another download is asked about again');
+});
+
+test('with automatic detection the offer is for transcription', async () => {
+  const view = await open({ parakeet: { status: 'not-installed', downloadFacts: { totalBytes: 632e6, parts: [] } } });
+  assert.deepEqual(view.banner(), ['Set up transcription · 632 MB', 'Download speech files to turn recordings into text. You can still record audio now.', 'Download']);
 });
 
 test('a missing Qwen3-ASR is not replaced by Parakeet, and a model whose status is not known is read first', async () => {
   const chinese = { recordingLanguages: ['en', 'zh'], usualLanguage: 'zh', languageModels: {} };
   const view = await open({ settings: chinese });
-  assert.deepEqual(view.banner(), ['Qwen3-ASR 0.6B isn’t set up', 'Set it up in Settings > Transcription to transcribe Chinese. You can still record audio now.', 'Open Transcription settings']);
+  assert.deepEqual(view.banner().map((text) => text.replace(/ · .*/, '')), ['Set up Chinese', 'Download speech files for this language. You can still record audio now.', 'Download']);
 
   const unread = await open({ settings: CHOSEN });
   unread.set({ tinyAsrEngineStatus: null });
   assert.equal(unread.banner(), null, 'not known is not missing');
-  assert.equal((await unread.start('cancel'))[0], 'TinyASR Persian isn’t set up', 'and it is not ready either');
+  assert.equal((await unread.start('cancel'))[0], 'Persian isn’t set up yet', 'and it is not ready either');
   assert.deepEqual(unread.starts, []);
 });
 
@@ -157,7 +211,7 @@ test('the Microsoft Store build uses TinyASR for Chinese, and has no Filipino', 
   const view = await open({ settings: { recordingLanguages: ['zh', 'fil'], usualLanguage: 'fil', languageModels: {} }, isStoreBuild: true });
   assert.equal(view.select.value, 'zh');
   assert.equal(view.offered().includes('fil'), false);
-  assert.equal(view.banner()[0], 'TinyASR Chinese isn’t set up');
+  assert.equal(view.banner()[0], 'Set up Chinese');
   assert.deepEqual(plain(view.page.loadSettings().recordingLanguages), ['zh', 'fil'], 'what is stored stays');
 });
 
@@ -184,7 +238,7 @@ test('an upgrade goes on as before, and the first change of the languages ends i
   assert.deepEqual([view.select.value, view.page.loadSettings().keptAuto, view.offered().includes('auto')], ['en', undefined, false]);
   assert.equal(plain(view.page.snapshotTranscriptionSelection()).modelId, SMALL, 'English keeps the model it had');
   view.choose('ja');
-  assert.equal(view.banner()[0], 'TinyASR Japanese isn’t set up');
+  assert.equal(view.banner()[0], 'Set up Japanese · 40 MB');
 });
 
 test('models are set up one after the other: a failure or a cancel does not stop the rest', async () => {
@@ -314,7 +368,7 @@ test('the language can be changed until Stop, also to one whose model is missing
   asked[0].resolve({ success: true, transcriptionSelection: { ...asked[0].request.transcriptionSelection, attemptId: 'x' } });
   await settle();
   assert.deepEqual([view.select.value, view.run('activeRecordingTranscriptionSelection.attemptId')], ['ja', 'x']);
-  assert.match(view.banner()[0], /isn’t set up/, 'the missing model is offered while the recording runs');
+  assert.match(view.banner()[0], /^Set up /, 'the missing model is offered while the recording runs');
 
   view.choose('de');
   asked[1].resolve({ success: false, message: 'no' });

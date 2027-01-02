@@ -18,9 +18,9 @@ const aiAddonUiHelpers = require('../../src/renderer/ai-addon-ui-helpers');
 
 const appSource = readAppSource();
 
-const SETTING_UP = { title: 'Setting up Parakeet v3…', button: 'View progress' };
-const SET_UP = { title: 'Transcription isn’t set up', button: 'Set up transcription' };
-const REPAIR = { title: 'Parakeet v3 needs repair', button: 'Repair Parakeet v3' };
+const SETTING_UP = { title: 'Setting up transcription…', button: 'View progress' };
+const SET_UP = { title: 'Set up transcription', button: 'Download' };
+const REPAIR = { title: 'Repair transcription', button: 'Repair' };
 
 const flush = () => new Promise(setImmediate);
 
@@ -225,7 +225,7 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
 }
 
 const NOT_INSTALLED = { status: 'not-installed', device: 'cpu' };
-const STILL_SETTING_UP = { title: 'Parakeet v3 is still setting up', button: 'View progress' };
+const STILL_SETTING_UP = { title: 'Transcription is still setting up', button: 'View progress' };
 
 const SETUP_ENTRY_POINTS = [
   ['Settings', 'install', NOT_INSTALLED, SET_UP, (app) => app.context.setupParakeetEngine('install')],
@@ -323,7 +323,7 @@ test('removing Parakeet is never shown as setting it up, and offers setup afterw
   const run = app.context.removeParakeetEngine();
   app.context.updateHomeAiAddonCTA(null);
   assert.deepEqual(app.banner(), REPAIR);
-  assert.equal((await app.start()).prompt.title, 'Parakeet v3 needs repair');
+  assert.equal((await app.start()).prompt.title, 'Transcription needs repair');
   await app.finish(NOT_INSTALLED, null);
   await run;
   assert.deepEqual(app.banner(), SET_UP);

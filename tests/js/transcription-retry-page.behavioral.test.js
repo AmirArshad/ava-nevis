@@ -432,12 +432,13 @@ test('a language that needs a TinyASR model reads its status, then offers the do
   assert.equal(view.button.textContent, 'Download');
 
   const questions = [];
-  view.page.confirm = (text) => { questions.push(text); return questions.length > 1; };
+  view.page.window.electronAPI.getFreeDiskSpace = async () => ({ availableBytes: 5e9 });
+  view.page.showQuestionDialog = async (question) => { questions.push(question); return questions.length > 1 ? 'yes' : 'cancel'; };
   await view.page.retryMeetingTranscription();
   await settle();
   assert.deepEqual([setups.length, questions.length], [0, 1], 'no download without a yes');
-  assert.match(questions[0], /^Download TinyASR Persian to this device\?\n\nDownload 40/);
-  assert.match(questions[0], /Free disk space needed: /);
+  assert.equal(questions[0].title, 'Set up Persian?');
+  assert.match(questions[0].message.join('\n'), /Download 40 MB[\s\S]*Disk space: .* needed · 5 GB free/);
 
   await view.page.retryMeetingTranscription();
   await settle();

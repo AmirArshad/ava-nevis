@@ -91,7 +91,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
       assert.deepEqual([view.disk.installed, view.settings.modelUpdateRemovals, view.settings.languageModels], [[BIG, 'tinyasr-fa'], [BIG], {}]);
     }
     assert.match(result.job.body, /Qwen3-ASR 1\.7B was kept\. A recording, transcription, summary or Chat answer is running/);
-    assert.equal(result.job.line, 'A model needs attention. | Review updates');
+    assert.equal(result.job.line, 'Transcription or Summaries & Chat needs attention. | Review updates');
     assert.deepEqual(result.waiting, [false, true]);
     assert.deepEqual(result.recording, [{ open: false, line: 'Updating your models… | Show progress' }, false, ['tinyasr-fa']]);
   });
@@ -101,7 +101,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
     assert.match(result.none.total, /0 MB\s+Select at least one update to continue\./);
     assert.deepEqual([result.declined.settings.declinedLanguageModels, result.declined.disk.calls], [{ fa: 'tinyasr-fa' }, []]);
     for (const view of [result.declined, result.declinedAgain]) assert.deepEqual([view.open, view.line], [false, '']);
-    for (const view of [result.later, result.laterAgain]) assert.deepEqual([view.open, view.line], [false, 'Some models need attention. | Review updates']);
+    for (const view of [result.later, result.laterAgain]) assert.deepEqual([view.open, view.line], [false, 'Transcription or Summaries & Chat needs attention. | Review updates']);
     assert.match(result.question, /^Remove Parakeet v3 from this device\?/);
     assert.deepEqual([result.questionCancelled, result.questionBusy], [[3, []], []], 'nothing goes while a job runs');
     assert.deepEqual(result.removed, [['better:tinyasr-fa', `old:${BIG}`], ['remove cpu']]);

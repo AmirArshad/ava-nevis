@@ -79,19 +79,19 @@ function later() {
 
 test('the import dialog says what is missing before an import can start', async () => {
   const models = [{ id: LARGE, ready: true }, null, { id: SMALL, ready: true }];
-  const choose = (name, other) => `${name} isn’t set up. Close this window to set it up or switch to ${other} in Settings > Transcription, then import again.`;
-  const repair = (name) => `${name} needs repair. Close this window, repair it in Settings > Transcription, then import again.`;
+  const choose = () => 'Transcription isn’t set up. Close this window to set it up or choose another option in Settings > Transcription, then import again.';
+  const repair = () => 'Transcription needs repair. Close this window, repair it in Settings > Transcription, then import again.';
   for (const [name, options, text, disabled] of [
     ['Parakeet is checked', { status: null }, 'Checking transcription setup…', true],
     ['Parakeet is not set up', { status: { status: 'notConfigured' } }, MISSING, true],
     ['Parakeet is not set up, Qwen is ready', { status: { status: 'not-installed' }, values: { qwenEngineStatus: { models } } }, choose('Parakeet v3', 'Qwen3-ASR 1.7B'), true],
     ['Parakeet needs repair', { status: { status: 'corrupt' } }, repair('Parakeet v3'), true],
-    ['Parakeet is being set up', { status: { status: 'not-installed' }, values: { parakeetEngineOperation: 'install' } }, 'Parakeet v3 is still setting up. Close this window and import again once setup finishes.', true],
-    ['the Parakeet device is gone', { status: { status: 'device-unavailable' } }, 'The device for Parakeet v3 isn’t available. Close this window, check Settings > Transcription, then import again.', true],
-    ['Parakeet could not be checked', { status: { status: 'unknown' } }, 'Couldn’t check Parakeet v3. Close this window, check Settings > Transcription, then import again.', true],
-    ['no engine runs here', { status: { status: 'unsupported' } }, 'Transcription isn’t available on this device.', true],
+    ['Parakeet is being set up', { status: { status: 'not-installed' }, values: { parakeetEngineOperation: 'install' } }, 'Transcription is still setting up. Close this window and import again once setup finishes.', true],
+    ['the Parakeet device is gone', { status: { status: 'device-unavailable' } }, 'The device chosen for transcription isn’t available. Close this window, check Settings > Transcription, then import again.', true],
+    ['Parakeet could not be checked', { status: { status: 'unknown' } }, 'Couldn’t check transcription. Close this window, check Settings > Transcription, then import again.', true],
+    ['no engine runs here', { status: { status: 'unsupported' } }, 'Transcription isn’t available on this computer.', true],
     ['Parakeet is ready', {}, '', false],
-    ['the language needs Qwen3-ASR', { language: 'zh', values: { qwenEngineStatus: { status: 'not-installed', models: [] } } }, 'Qwen3-ASR 0.6B isn’t set up. Close this window, set it up in Settings > Transcription to transcribe Chinese, then import again.', true],
+    ['the language needs Qwen3-ASR', { language: 'zh', values: { qwenEngineStatus: { status: 'not-installed', models: [] } } }, 'Chinese isn’t set up. Close this window, set it up in Settings > Transcription, then import again.', true],
     ['the language needs Qwen3-ASR, which nobody asked for yet', { language: 'zh' }, 'Checking transcription setup…', true],
     ['Qwen is checked', { engine: 'qwen3-asr', status: null }, 'Checking transcription setup…', true],
     ['Qwen has no models', { engine: 'qwen3-asr', status: {} }, MISSING, true],
@@ -122,8 +122,8 @@ test('with NVIDIA chosen and not set up, the import dialog says what main says',
     assert.deepEqual(await guidance(parakeet, missing), [said, true]);
     assert.deepEqual(await guidance(parakeet, missing, { qwenEngineStatus: { models: [{ id: LARGE, ready: true }] } }), [said, true], 'also while another engine is ready');
     // These say more than the general sentence, so they stay.
-    assert.match((await guidance(parakeet, { ...missing, status: 'repair-required' }))[0], /^Parakeet v3 needs repair\./);
-    assert.match((await guidance(parakeet, { status: 'unknown' }))[0], /^Couldn’t check Parakeet v3\./);
+    assert.match((await guidance(parakeet, { ...missing, status: 'repair-required' }))[0], /^Transcription needs repair\./);
+    assert.match((await guidance(parakeet, { status: 'unknown' }))[0], /^Couldn’t check transcription\./);
     assert.deepEqual(await guidance(parakeet, null), ['Checking transcription setup…', true]);
     assert.deepEqual(await guidance(parakeet, { status: 'ready', device: 'cuda' }), ['', false]);
   }
@@ -132,7 +132,7 @@ test('with NVIDIA chosen and not set up, the import dialog says what main says',
 });
 
 test('the import dialog says that Parakeet runs on the processor until NVIDIA is repaired, and still imports', async () => {
-  const line = 'Runs on the processor until you repair Parakeet for NVIDIA in Settings > Transcription.';
+  const line = 'Transcribes on the processor until you repair faster graphics (NVIDIA) transcription in Settings.';
   const status = { status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
   const guidance = ({ part }) => [part('guidance').textContent, part('submit').disabled];
   assert.deepEqual(guidance(await open({ status })), [line, false]);
@@ -157,7 +157,7 @@ test('the import dialog asks for the state of the active engine, also straight a
   };
   const ready = { engine: 'qwen3-asr', status: 'ready', models: [{ id: SMALL, ready: true }] };
   const passive = [{ engine: 'qwen3-asr', includeStorage: false }];
-  const unknown = 'Couldn’t check Qwen3-ASR 0.6B. Close this window, check Settings > Transcription, then import again.';
+  const unknown = 'Couldn’t check transcription. Close this window, check Settings > Transcription, then import again.';
   assert.deepEqual(await asks('qwen3-asr', ready), { asked: passive, shown: ['', false], started: 1 });
   assert.deepEqual(await asks('qwen3-asr', ready, { qwenEngineSettingsBusy: true }), { asked: passive, shown: ['', false], started: 1 }, 'also while another model is set up');
   assert.deepEqual(await asks('qwen3-asr', { ...ready, models: [{ id: SMALL, ready: false }] }), { asked: passive, shown: [MISSING, true], started: 0 });
@@ -509,15 +509,15 @@ test('an invalid recording tag keeps the fields visible so the user can pick ano
 test('a TinyASR model is asked about once, also when it is offered again while its state is still read', async () => {
   const status = { status: 'not-installed', supported: true, models: [{ id: 'tinyasr-fa', displayName: 'TinyASR Persian', ready: false, downloadFacts: { totalBytes: 40e6, parts: [] } }] };
   const reads = [];
-  const { page } = loadRendererPage({ electronAPI: { getTranscriptionEngineStatus: () => new Promise((resolve) => { reads.push(resolve); }) } });
+  const { page } = loadRendererPage({ electronAPI: { getTranscriptionEngineStatus: () => new Promise((resolve) => { reads.push(resolve); }), getFreeDiskSpace: async () => ({ availableBytes: 5e9 }) } });
   let questions = 0;
-  page.confirm = () => { questions += 1; return false; };
-  const first = page.offerTinyAsrModel('tinyasr-fa');
-  const second = page.offerTinyAsrModel('tinyasr-fa');
+  page.showQuestionDialog = async () => { questions += 1; return 'cancel'; };
+  const first = page.offerSpeechSetup('tinyasr-fa');
+  const second = page.offerSpeechSetup('tinyasr-fa');
   reads.forEach((answer) => answer(status));
   assert.deepEqual([await first, await second, questions, reads.length], [false, false, 1, 1]);
   // Once the state is known, a later offer asks again.
-  await page.offerTinyAsrModel('tinyasr-fa');
+  await page.offerSpeechSetup('tinyasr-fa');
   assert.equal(questions, 2);
 });
 
@@ -531,15 +531,16 @@ test('an import uses the model of its language, and offers the TinyASR model tha
     electronAPI: {
       getTranscriptionEngineStatus: async ({ engine }) => (engine === 'tinyasr' ? model(installed) : { status: 'ready', engine }),
       setupTranscriptionEngine: (options) => new Promise((resolve) => { setups.push({ options: plain(options), resolve }); }),
+      getFreeDiskSpace: async () => ({ availableBytes: 5e9 }),
     },
   });
-  view.page.confirm = () => true;
+  view.page.showQuestionDialog = async () => 'yes';
   view.page.saveSettings({ recordingLanguages: ['en', 'fa'], usualLanguage: 'fa', languageModels: {} });
   await view.press('another');
   const { part } = view;
   assert.deepEqual([part('language').value, part('language-shown').textContent], ['fa', 'Language: Persian']);
   assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden, part('download').textContent],
-    ['TinyASR Persian isn’t set up. Download it here to transcribe Persian.', true, false, 'Download TinyASR Persian']);
+    ['Persian isn’t set up. Set it up here to transcribe it.', true, false, 'Set up Persian']);
 
   part('language').value = 'en';
   part('language').fire('change');
@@ -547,8 +548,9 @@ test('an import uses the model of its language, and offers the TinyASR model tha
   part('language').value = 'fa';
   part('language').fire('change');
   await view.press('download');
+  await settle();
   assert.deepEqual(setups[0].options, { engine: 'tinyasr', modelId: 'tinyasr-fa', operation: 'install' });
-  assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden], ['TinyASR Persian is being set up. You can import once it has finished.', true, true]);
+  assert.deepEqual([part('guidance').textContent, part('submit').disabled, part('download').hidden], ['Persian is being set up. You can import once it has finished.', true, true]);
   installed = true;
   setups[0].resolve({ ok: true });
   await settle();

@@ -262,9 +262,9 @@ test('the line on Home says what is wrong with a model only when something is', 
   const line = (rows, removals = []) => updates.describeHomeLine({ rows, removals });
   const model = { key: 'speakers' };
   assert.equal(line([{ key: CHECK }]), 'The language check can be downloaded.');
-  assert.equal(line([model, { key: CHECK }]), 'A model needs attention.');
-  assert.equal(line([], [{ key: 'old' }]), 'A model needs attention.');
+  assert.equal(line([model, { key: CHECK }]), 'Transcription or Summaries & Chat needs attention.');
+  assert.equal(line([], [{ key: 'old' }]), 'Transcription or Summaries & Chat needs attention.');
   assert.equal(line([{ key: CHECK }], [{ key: 'old', locked: true }]), 'The language check can be downloaded.', 'an old model that has to wait is no news');
-  assert.equal(line([], [{ key: 'old', locked: true }]), 'A model needs attention.');
-  assert.equal(line([model, model]), 'Some models need attention.');
+  assert.equal(line([], [{ key: 'old', locked: true }]), 'Transcription or Summaries & Chat needs attention.');
+  assert.equal(line([model, model]), 'Transcription or Summaries & Chat needs attention.');
 });

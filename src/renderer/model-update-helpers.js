@@ -285,7 +285,7 @@
     // An old model that has to wait is no news beside the language check.
     const count = others.length + removals.filter((item) => !item.locked).length;
     if (count === 0 && rows.length) return 'The language check can be downloaded.';
-    return count <= 1 ? 'A model needs attention.' : 'Some models need attention.';
+    return 'Transcription or Summaries & Chat needs attention.';
   }
 
   function describeUpdateButton({ rows, removals, isShort = false }) {

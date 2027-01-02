@@ -136,6 +136,8 @@ test('"Record audio only" holds through the reminder, and Cancel gives the focus
   // Without a start there is nothing to remind of.
   const setup = open({ values: { parakeetEngineStatus: { status: 'not-installed' } } });
   setup.page.openSettingsAtTranscription = () => {};
+  setup.page.window.electronAPI.getFreeDiskSpace = async () => ({ availableBytes: 5e9 });
+  setup.page.showQuestionDialog = async () => 'cancel';
   await setup.press();
   setup.byId('parakeet-pre-record-setup-btn').click();
   await settle();

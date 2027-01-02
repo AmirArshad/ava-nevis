@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { loadRendererPage, settle } = require('./renderer-page-helpers');
 
 const NO_TRANSCRIPT = 'After you stop, the recording is saved without a transcript.';
-const CHECK_PARAKEET = `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`;
+const CHECK_PARAKEET = `${NO_TRANSCRIPT} Check Settings > Transcription to transcribe it.`;
 const BUSY = { status: 'device-unavailable' };
 const QWEN = { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-0.6b' } };
 const qwenModel = (fields) => ({ status: 'ready', supported: true, models: [{ id: 'qwen3-asr-0.6b', ...fields }] });
@@ -40,13 +40,13 @@ test('the line follows the engine that Start checks, in every state', () => {
     [{ parakeetEngineStatus: { status: 'repair-required' } }, ''],
     [{ parakeetEngineStatus: { status: 'not-installed' } }, ''],
     [{ parakeetEngineOperation: 'install' }, ''],
-    [{ parakeetEngineOperation: null, parakeetEngineStatus: { status: 'unsupported' } }, 'After you stop, the audio is saved on this device. It is not transcribed.'],
+    [{ parakeetEngineOperation: null, parakeetEngineStatus: { status: 'unsupported' } }, 'Saves audio on this computer without a transcript.'],
     [{ parakeetEngineStatus: { status: 'ready' }, transcriptionEnginePreferences: QWEN, qwenEngineStatus: qwenModel({ ready: true }) },
       ''],
     [{ qwenEngineStatus: qwenModel({ ready: false }) }, ''],
     // This build leaves Qwen3-ASR out, so nobody can set it up.
-    [{ qwenEngineStatus: { status: 'unsupported', supported: false, models: [] } }, `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`],
-    [{ parakeetEngineStatus: { status: 'not-installed' } }, `${NO_TRANSCRIPT} Choose another transcription engine in Settings to transcribe it.`],
+    [{ qwenEngineStatus: { status: 'unsupported', supported: false, models: [] } }, `${NO_TRANSCRIPT} Choose another option in Settings > Transcription to transcribe it.`],
+    [{ parakeetEngineStatus: { status: 'not-installed' } }, `${NO_TRANSCRIPT} Choose another option in Settings > Transcription to transcribe it.`],
   ]) {
     page.engineChanged(changed);
     assert.equal(page.text(), expected);
@@ -57,9 +57,9 @@ test('the line offers to set up a model only when Settings has a button for it',
   const blocked = { status: 'not-installed', supported: true, models: [{ id: 'qwen3-asr-1.7b', ready: false, fit: { status: 'needs_more_memory', hardBlocked: true } }, { id: 'qwen3-asr-0.6b', ready: false }] };
   const page = open({ transcriptionEnginePreferences: { activeEngine: 'qwen3-asr', qwen3Asr: { modelId: 'qwen3-asr-1.7b' } }, parakeetEngineStatus: { status: 'ready' }, qwenEngineStatus: blocked });
   page.engineChanged();
-  assert.equal(page.text(), `${NO_TRANSCRIPT} Switch to Parakeet v3 in Settings to transcribe it.`);
+  assert.equal(page.text(), `${NO_TRANSCRIPT} Choose another option in Settings > Transcription to transcribe it.`);
   page.engineChanged({ parakeetEngineStatus: { status: 'not-installed' } });
-  assert.equal(page.text(), `${NO_TRANSCRIPT} Choose another transcription engine in Settings to transcribe it.`);
+  assert.equal(page.text(), `${NO_TRANSCRIPT} Choose another option in Settings > Transcription to transcribe it.`);
   // The smaller model fits, so it can be set up, and the banner says that.
   page.engineChanged({ transcriptionEnginePreferences: QWEN });
   assert.equal(page.text(), '');
@@ -185,8 +185,8 @@ test('the line is left out only while the setup banner says the same', () => {
   }
   // These banners speak of the device or of the failed setup, not of what Stop leads to.
   for (const [status, expected] of [
-    ['device-unavailable', `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
-    ['error', `${NO_TRANSCRIPT} Check Parakeet v3 in Settings to transcribe it.`],
+    ['device-unavailable', `${NO_TRANSCRIPT} Check Settings > Transcription to transcribe it.`],
+    ['error', `${NO_TRANSCRIPT} Check Settings > Transcription to transcribe it.`],
   ]) {
     page.engineChanged({ parakeetEngineStatus: { status, message: 'The device is busy.' } });
     assert.equal(page.text(), expected, status);

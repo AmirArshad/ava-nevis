@@ -166,61 +166,80 @@
     return !guidance.missingComponent;
   }
 
-  /** The names in the texts about the engine chosen in Settings. A plain Parakeet status has none of its own. */
+  const capitalize = (text) => text.charAt(0).toUpperCase() + text.slice(1);
+
+  /** What the texts say about the engine chosen in Settings. `language` is '' with Auto-detect. */
   function getEngineNames(engineStatus) {
-    const label = (engineStatus && engineStatus.engineLabel) || 'Parakeet v3';
     return {
-      label,
-      name: label.startsWith('Parakeet') ? 'Parakeet v3' : label.split(' ')[0],
       engine: (engineStatus && engineStatus.engine) || 'parakeet',
       readyLabel: (engineStatus && engineStatus.readyEngineLabel) || '',
       language: (engineStatus && engineStatus.languageLabel) || '',
     };
   }
 
+  const FAILED_ROWS = new Set(['failed', 'no-space']);
+
+  /** "English · 632 MB", or without the size while it is not known. */
+  const withSize = (subject, offer) => [subject, offer?.sizeText].filter(Boolean).join(' · ');
+
+  /** Settings is the only way on: the model cannot be set up on this computer, or it is not known why not. */
+  const needsSettings = (offer) => offer?.state === 'unavailable';
+
+  function describeDeviceTitle(parakeetStatus, platform) {
+    if (parakeetStatus?.device === 'cpu') return 'Transcription on the processor isn’t available';
+    return platform === 'darwin' ? 'Graphics isn’t available' : 'Graphics card (GPU) isn’t available';
+  }
+
+  function describeDeviceStep(platform) {
+    return platform === 'darwin'
+      ? 'Restart AvaNevis, or check Settings > Transcription.'
+      : 'Check your graphics card or switch to the processor in Settings > Transcription.';
+  }
+
   /**
    * `engine` is the Settings tab that the button opens. It is empty when the user still has to choose.
    * `saysNextStop`: the banner says that a recording can be made now and transcribed later.
+   * `offers`: its button sets the model up from here, after a window that says what is fetched. `speech` is
+   * what getSpeechSetupOffer knows about the model: `{ state, sizeText, text, operation, canResume, isPaused }`.
    */
-  function buildParakeetSetupBanner(parakeetStatus) {
-    const { label, name, engine, readyLabel, language } = getEngineNames(parakeetStatus);
+  function buildParakeetSetupBanner(parakeetStatus, { speech = null, platform = '' } = {}) {
+    const { engine, readyLabel, language } = getEngineNames(parakeetStatus);
+    const subject = language || 'transcription';
     const status = String((parakeetStatus && parakeetStatus.status) || '').trim();
-    const isTinyAsr = engine === 'tinyasr';
-    // The banner has no Details. Its button opens the card of the engine, which has them.
+    // The banner has no Details. Its button opens the window or the card that has them.
     const reason = parakeetStatus?.message ? getTranscriptionErrorHelpers().describeEngineError(parakeetStatus, { engine, action: '' }) : null;
     const statusMessage = reason?.known ? reason.message : '';
     const base = {
       banner: 'parakeet', feature: 'parakeet', priority: 1, dismissible: false, isError: false, action: 'setup', focusRepair: false, engine,
+      offers: false,
     };
     if (ACTIVE_PARAKEET_STATES.has(status)) {
       return {
         ...base,
         saysNextStop: true,
-        title: `Setting up ${label}…`,
+        title: `Setting up ${subject}…`,
         message: 'You can record audio now and transcribe it after setup finishes.',
         buttonLabel: 'View progress',
       };
     }
-    if (status === 'repair-required' || status === 'corrupt') {
+    const isRepair = status === 'repair-required' || status === 'corrupt';
+    if (FAILED_ROWS.has(speech?.state)) {
       return {
         ...base,
         isError: true,
-        action: 'repair',
-        focusRepair: true,
+        offers: true,
         saysNextStop: true,
-        title: `${label} needs repair`,
-        message: isTinyAsr
-          ? `Repair it to transcribe ${language}. You can still record audio now.`
-          : `Repair ${label} in Settings > Transcription. You can still record audio now.`,
-        buttonLabel: `Repair ${name}`,
+        title: `Couldn’t ${speech.operation === 'repair' ? 'repair' : 'set up'} ${subject}`,
+        message: `${speech.text} You can still record audio now.`,
+        buttonLabel: speech.canResume ? 'Resume' : 'Try again',
       };
     }
     if (status === 'device-unavailable') {
       return {
         ...base,
         isError: true,
-        title: `${label} device isn’t available`,
-        message: statusMessage || `The device chosen for ${label} isn’t available. Check it or switch to your processor (CPU) in Settings > Transcription.`,
+        title: describeDeviceTitle(parakeetStatus, platform),
+        message: statusMessage || describeDeviceStep(platform),
         buttonLabel: 'Open Transcription settings',
       };
     }
@@ -228,48 +247,44 @@
       return {
         ...base,
         isError: true,
-        title: `${label} setup needs attention`,
-        message: statusMessage || `Check ${label} or set it up again in Settings > Transcription.`,
+        title: 'Transcription needs attention',
+        message: statusMessage || 'Check transcription or set it up again in Settings > Transcription.',
         buttonLabel: 'Open Transcription settings',
       };
     }
-    // Its button starts the download here, after a question. The others open their card in Settings.
-    if (isTinyAsr) {
+    if (needsSettings(speech)) {
       return {
         ...base,
+        engine: readyLabel || !language ? '' : engine,
         saysNextStop: true,
-        title: `${label} isn’t set up`,
-        message: `Download it to transcribe ${language}. You can still record audio now.`,
-        buttonLabel: 'Download',
-      };
-    }
-    if (!readyLabel && language) {
-      return {
-        ...base,
-        saysNextStop: true,
-        title: `${label} isn’t set up`,
-        message: `Set it up in Settings > Transcription to transcribe ${language}. You can still record audio now.`,
+        title: `${capitalize(subject)} isn’t set up`,
+        message: 'Set it up in Settings > Transcription. You can still record audio now.',
         buttonLabel: 'Open Transcription settings',
       };
     }
-    if (readyLabel) {
+    const offer = { ...base, offers: Boolean(speech), saysNextStop: true };
+    const action = isRepair ? 'Repair' : 'Set up';
+    const title = `${action} ${withSize(subject, speech)}`;
+    if (speech?.isPaused) {
+      return { ...offer, isError: isRepair, focusRepair: isRepair, action: isRepair ? 'repair' : 'setup', title, message: `${speech.text} You can still record audio now.`, buttonLabel: 'Resume' };
+    }
+    if (isRepair) {
       return {
-        ...base,
-        engine: '',
-        saysNextStop: true,
-        title: `${label} isn’t set up`,
-        message: `Set it up or switch to ${readyLabel} in Settings > Transcription. You can still record audio now.`,
-        buttonLabel: 'Open Transcription settings',
+        ...offer,
+        isError: true,
+        action: 'repair',
+        focusRepair: true,
+        title,
+        message: 'Speech files are missing or damaged. You can still record audio now.',
+        buttonLabel: 'Repair',
       };
     }
-    return {
-      ...base,
-      engine: '',
-      saysNextStop: true,
-      title: 'Transcription isn’t set up',
-      message: 'Set up transcription in Settings > Transcription to turn recordings into text. You can still record audio now.',
-      buttonLabel: 'Set up transcription',
-    };
+    let message = 'Download speech files to turn recordings into text. You can still record audio now.';
+    if (readyLabel) message = 'Download speech files for this language, or choose another option in Settings. You can still record audio now.';
+    else if (language) message = 'Download speech files for this language. You can still record audio now.';
+    // With nothing chosen yet, or another model ready, Settings opens without a tab picked.
+    const tab = readyLabel || !language ? '' : engine;
+    return { ...offer, engine: tab, title, message, buttonLabel: 'Download' };
   }
 
   function buildSpeakerIdBanner({
@@ -313,20 +328,10 @@
       if (diarization.status === 'error' && historyDetailHelpers && typeof historyDetailHelpers.getDiarizationSetupMessage === 'function') {
         message = historyDetailHelpers.getDiarizationSetupMessage(diarization, { platform, isStoreBuild });
       } else {
-        const acceleration = diarization.availability && diarization.availability.acceleration;
         const sizeLabel = historyDetailHelpers && typeof historyDetailHelpers.getDiarizationDownloadSizeLabel === 'function'
           ? historyDetailHelpers.getDiarizationDownloadSizeLabel(diarization, { platform })
           : '';
-        const hasHardwareHint = Boolean(platform || acceleration);
-        const requirement = hasHardwareHint && historyDetailHelpers && typeof historyDetailHelpers.getDiarizationHardwareRequirement === 'function'
-          ? historyDetailHelpers.getDiarizationHardwareRequirement({ platform, acceleration, isStoreBuild })
-          : '';
-        const details = [sizeLabel, requirement].filter(Boolean);
-        const detailSummary = details.join(' · ');
-        const detailSentence = detailSummary
-          ? ` ${detailSummary[0].toUpperCase()}${detailSummary.slice(1)}.`
-          : '';
-        message = `Adds speaker labels to new transcripts.${detailSentence}`;
+        message = `${['Adds speaker labels to new transcripts', sizeLabel].filter(Boolean).join(' · ')}.`;
       }
     }
 
@@ -357,6 +362,7 @@
     diarizationDismissed = false,
     summaryDismissed = false,
     isUpdating = false,
+    speech = null,
   } = {}) {
     // Wait until the status of the chosen engine is known before showing any setup banner so
     // Speaker ID / Summaries never flash ahead of Priority 1 on cold start.
@@ -371,7 +377,7 @@
       }
       // "Update your models" has its own line, and may be about to remove this model.
       if (isUpdating && REPAIR_STATES.has(parakeetStatus.status)) return null;
-      return buildParakeetSetupBanner(parakeetStatus);
+      return buildParakeetSetupBanner(parakeetStatus, { speech, platform });
     }
 
     const diarization = aiStatus && aiStatus.features ? aiStatus.features.diarization : null;
@@ -432,7 +438,7 @@
         title: isBrokenInstall ? 'Repair Summaries & Chat' : 'Set up Summaries & Chat',
         message: isBrokenInstall && typeof historyDetailHelpers.getSummarySetupMessage === 'function'
           ? historyDetailHelpers.getSummarySetupMessage(summary, { platform, isStoreBuild })
-          : 'Download a Summaries & Chat model to summarize recordings and ask questions about them on this device.',
+          : 'Summarize recordings and ask questions about them on this computer.',
         dismissible: !isBrokenInstall,
         isError: Boolean(isBrokenInstall),
       };
@@ -456,7 +462,7 @@
     const isStandIn = isParakeetReady(engineStatus) && engineStatus.engine === 'parakeet'
       && engineStatus.device === 'cpu' && engineStatus.nvidiaNeedsRepair === true;
     const isChosen = !preferences || preferences.parakeet?.adapterId || preferences.parakeet?.device;
-    return isStandIn && !isChosen ? 'Runs on the processor until you repair Parakeet for NVIDIA in Settings > Transcription.' : '';
+    return isStandIn && !isChosen ? 'Transcribes on the processor until you repair faster graphics (NVIDIA) transcription in Settings.' : '';
   }
 
   // Start waits this long for an unknown Parakeet status, then records without it.
@@ -478,16 +484,21 @@
     }
   }
 
-  /** `isUpdating`: "Update your models" works on this engine now. */
-  function buildPreRecordParakeetPrompt(parakeetStatus, { isUpdating = false } = {}) {
-    const { label, name, engine, readyLabel, language } = getEngineNames(parakeetStatus);
+  /** `isUpdating`: "Update your models" works on this engine now. `speech` and `offers` as for the banner. */
+  function buildPreRecordParakeetPrompt(parakeetStatus, { isUpdating = false, speech = null, platform = '' } = {}) {
+    const { engine, readyLabel, language } = getEngineNames(parakeetStatus);
+    const subject = language || 'transcription';
+    const heading = capitalize(subject);
     const status = String((parakeetStatus && parakeetStatus.status) || 'not-installed').trim();
-    const base = { recordAudioOnlyLabel: 'Record audio only', showSetupAction: true, focusRepair: false, engine };
+    const base = { recordAudioOnlyLabel: 'Record audio only', showSetupAction: true, focusRepair: false, offers: false, engine };
+    const LATER = 'Record audio now and transcribe it later in Library';
+    const SILENT = 'Nothing downloads automatically.';
+    const inSettings = { setupLabel: 'Open Transcription settings' };
     if (status === 'unsupported') {
       return {
         ...base,
-        title: 'Transcription is unavailable on this device',
-        description: `${label} can’t run on this device. You can still record audio, and it will be saved in Library.`,
+        title: 'Transcription is unavailable on this computer',
+        description: 'Transcription isn’t available on this computer. You can still record audio, and it will be saved in Library.',
         setupLabel: '',
         showSetupAction: false,
       };
@@ -495,70 +506,57 @@
     if (isUpdating && REPAIR_STATES.has(status)) {
       return {
         ...base,
-        title: 'Your models are being updated',
-        description: 'Record audio now and transcribe it later in Library after the update.',
+        title: 'Speech files are updating',
+        description: `${LATER} after the update.`,
         setupLabel: 'Show progress',
         showsUpdate: true,
       };
     }
-    if (status === 'repair-required' || status === 'corrupt') {
+    const offered = (action) => (needsSettings(speech) ? inSettings : { setupLabel: `${action} ${withSize(subject, speech)}`, offers: Boolean(speech) });
+    if (REPAIR_STATES.has(status)) {
       return {
         ...base,
-        title: `${label} needs repair`,
-        description: `Record audio now and transcribe it later in Library after repairing ${label}. Nothing downloads automatically.`,
-        setupLabel: `Repair ${name}`,
+        title: `${heading} needs repair`,
+        description: `${LATER}. ${SILENT}`,
         focusRepair: true,
+        ...offered('Repair'),
       };
     }
     if (ACTIVE_PARAKEET_STATES.has(status)) {
       return {
         ...base,
-        title: `${label} is still setting up`,
-        description: `Record audio now and transcribe it later in Library after finishing ${label} setup. Nothing downloads automatically.`,
+        title: `${heading} is still setting up`,
+        description: `${LATER} once setup finishes. ${SILENT}`,
         setupLabel: 'View progress',
       };
     }
     if (status === 'device-unavailable') {
       return {
         ...base,
-        title: `${label} device isn’t available`,
-        description: 'Record audio now and transcribe it later in Library after checking the device. Nothing downloads automatically.',
-        setupLabel: 'Open Transcription settings',
+        title: describeDeviceTitle(parakeetStatus, platform),
+        description: `${LATER} after checking the device. ${SILENT}`,
+        ...inSettings,
       };
     }
     if (status === 'error') {
       return {
         ...base,
-        title: `${label} setup needs attention`,
-        description: `Record audio now and transcribe it later in Library after finishing ${label} setup. Nothing downloads automatically.`,
-        setupLabel: 'Open Transcription settings',
+        title: 'Transcription needs attention',
+        description: `${LATER} after checking transcription in Settings. ${SILENT}`,
+        ...inSettings,
       };
     }
-    if (engine === 'tinyasr' || (!readyLabel && language)) {
-      const isTinyAsr = engine === 'tinyasr';
-      return {
-        ...base,
-        title: `${label} isn’t set up`,
-        description: `${isTinyAsr ? 'Download it' : 'Set it up in Settings > Transcription'} to transcribe ${language}. You can also record audio now and transcribe it later in Library. Nothing downloads automatically.`,
-        setupLabel: isTinyAsr ? 'Download' : 'Open Transcription settings',
-      };
-    }
+    let title = 'Transcription isn’t set up';
+    let description = `You can record audio now and transcribe it later in Library. ${SILENT}`;
     if (readyLabel) {
-      return {
-        ...base,
-        engine: '',
-        title: `${label} isn’t set up`,
-        description: `Set it up or switch to ${readyLabel} in Settings > Transcription. You can also record audio now and transcribe it later in Library. Nothing downloads automatically.`,
-        setupLabel: 'Open Transcription settings',
-      };
+      title = `${heading} isn’t set up yet`;
+      description = `Set it up to transcribe, or record audio now and transcribe it later in Library. ${SILENT}`;
+    } else if (language) {
+      title = `${language} isn’t set up yet`;
+      description = `Set it up to transcribe ${language}, or record audio now and transcribe it later in Library. ${SILENT}`;
     }
-    return {
-      ...base,
-      engine: '',
-      title: 'Transcription isn’t set up',
-      description: 'You can record audio now and transcribe it later in Library. Nothing downloads automatically.',
-      setupLabel: 'Set up transcription',
-    };
+    const tab = readyLabel || !language ? '' : engine;
+    return { ...base, engine: tab, title, description, ...offered('Set up') };
   }
 
   return {

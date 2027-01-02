@@ -125,7 +125,7 @@ test('Record says that Parakeet runs on the processor until NVIDIA is repaired',
   const status = { status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
   const shown = (values) => { set(values); page.updateHomeAiAddonCTA(null); return page.ensureRecordCardLines().nextStop.textContent; };
   const none = { activeEngine: 'parakeet', transcriptionLanguage: 'auto' };
-  const line = 'Runs on the processor until you repair Parakeet for NVIDIA in Settings > Transcription.';
+  const line = 'Transcribes on the processor until you repair faster graphics (NVIDIA) transcription in Settings.';
   assert.equal(shown({ parakeetEngineStatus: status, transcriptionEnginePreferences: none }), line);
   assert.equal(shown({ parakeetEngineStatus: null }), '', 'the status is checked');
   assert.equal(shown({ parakeetEngineStatus: { status: 'unknown' } }), '');

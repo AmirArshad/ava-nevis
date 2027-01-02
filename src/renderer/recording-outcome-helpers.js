@@ -208,21 +208,19 @@
    */
   function describeNextStop(status, { canSetUp = true } = {}) {
     if (!isParakeetStatusKnown(status) || status.status === 'checking') return '';
-    const label = status.engineLabel || 'Parakeet v3';
     if (!shouldShowPreRecordParakeetPrompt(status)) return '';
-    if (status.status === 'unsupported' && !status.readyEngineLabel) return 'After you stop, the audio is saved on this device. It is not transcribed.';
-    return `After you stop, the recording is saved without a transcript. ${describeMissingEngine(status, label, canSetUp)}`;
+    if (status.status === 'unsupported' && !status.readyEngineLabel) return 'Saves audio on this computer without a transcript.';
+    return `After you stop, the recording is saved without a transcript. ${describeMissingEngine(status, canSetUp)}`;
   }
 
-  function describeMissingEngine({ status, engine, readyEngineLabel, languageLabel }, label, canSetUp) {
-    if (SETTING_UP_STATES.has(status)) return `${label} is still being set up.`;
-    if (engine === 'tinyasr' && ['not-installed', 'repair-required'].includes(status)) {
-      return `${status === 'not-installed' ? 'Download' : 'Repair'} ${label} to transcribe ${languageLabel}.`;
-    }
-    if (status === 'repair-required' || status === 'corrupt') return `Repair ${label} in Settings to transcribe it.`;
-    if (status === 'device-unavailable' || status === 'error') return `Check ${label} in Settings to transcribe it.`;
-    if (!canSetUp || status === 'unsupported') return `${readyEngineLabel ? `Switch to ${readyEngineLabel}` : 'Choose another transcription engine'} in Settings to transcribe it.`;
-    return `Set up ${label}${readyEngineLabel ? ` or switch to ${readyEngineLabel}` : ''} in Settings to transcribe it.`;
+  /** `languageLabel` is '' with Auto-detect. */
+  function describeMissingEngine({ status, languageLabel }, canSetUp) {
+    const subject = languageLabel || 'transcription';
+    if (SETTING_UP_STATES.has(status)) return `${languageLabel || 'Transcription'} is still setting up.`;
+    if (status === 'repair-required' || status === 'corrupt') return `Repair ${subject} to transcribe it.`;
+    if (status === 'device-unavailable' || status === 'error') return 'Check Settings > Transcription to transcribe it.';
+    if (!canSetUp || status === 'unsupported') return 'Choose another option in Settings > Transcription to transcribe it.';
+    return `Set up ${subject} to transcribe it.`;
   }
 
   return {

@@ -236,9 +236,13 @@ function updateHomeAiAddonCTA(aiStatus) {
     : (typeof window !== 'undefined' && window.recordBannerHelpers && typeof window.recordBannerHelpers.selectRecordSetupBanner === 'function'
       ? window.recordBannerHelpers.selectRecordSetupBanner
       : null);
+  const recordStatus = getParakeetRecordStatus();
+  const needsSetup = recordStatus?.modelId && !['ready', 'unsupported', 'unknown'].includes(recordStatus.status)
+    && typeof getSpeechSetupOffer === 'function';
   const prompt = bannerSelector
     ? bannerSelector({
-      parakeetStatus: getParakeetRecordStatus(),
+      speech: needsSetup ? getSpeechSetupOffer(recordStatus.modelId) : null,
+      parakeetStatus: recordStatus,
       isUpdating: typeof isUpdatingEngine === 'function' && isUpdatingEngine(getParakeetRecordStatus()?.engine),
       aiStatus,
       platform: getRendererPlatform(),
@@ -310,6 +314,7 @@ function updateHomeAiAddonCTA(aiStatus) {
     }
     parakeetBanner.dataset.focusRepair = prompt.focusRepair ? 'true' : 'false';
     parakeetBanner.dataset.engine = prompt.engine;
+    parakeetBanner.dataset.offers = prompt.offers ? 'true' : 'false';
     parakeetBanner.classList?.toggle('is-error', Boolean(prompt.isError));
     parakeetBanner.style.display = 'flex';
     return;
@@ -395,9 +400,9 @@ function setupHomeAiAddonCTA() {
   if (parakeetBannerBtn) {
     parakeetBannerBtn.addEventListener('click', () => {
       const banner = document.getElementById('parakeet-setup-banner');
-      if (banner?.dataset?.engine === ENGINE_TINYASR) {
+      if (banner?.dataset?.offers === 'true') {
         const { modelId, languageLabel } = getParakeetRecordStatus();
-        void offerTinyAsrModel(modelId, { language: languageLabel });
+        void offerSpeechSetup(modelId, { language: languageLabel });
         return;
       }
       if (typeof openSettingsAtTranscription === 'function') {

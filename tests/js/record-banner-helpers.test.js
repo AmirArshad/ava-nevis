@@ -387,8 +387,8 @@ test('Parakeet active setup and error/device-unavailable states stay priority 1 
     { status: 'downloading', expectError: false, expectLabel: /View progress/i },
     { status: 'verifying', expectError: false, expectLabel: /View progress/i },
     { status: 'validating', expectError: false, expectLabel: /View progress/i },
-    { status: 'repair-required', expectError: true, expectLabel: /Repair Parakeet/i },
-    { status: 'corrupt', expectError: true, expectLabel: /Repair Parakeet/i },
+    { status: 'repair-required', expectError: true, expectLabel: /^Repair$/ },
+    { status: 'corrupt', expectError: true, expectLabel: /^Repair$/ },
     { status: 'device-unavailable', expectError: true, expectLabel: /Open Transcription settings/i },
     { status: 'error', message: 'Verification failed.', expectError: true, expectLabel: /Open Transcription settings/i },
   ];
@@ -465,7 +465,7 @@ test('Speaker Identification active progress and broken installs stay visible an
 
 test('the processor line shows only while Parakeet stands in for an NVIDIA version that needs repair', () => {
   const { describeProcessorStandIn } = require('../../src/renderer/record-banner-helpers');
-  const line = 'Runs on the processor until you repair Parakeet for NVIDIA in Settings > Transcription.';
+  const line = 'Transcribes on the processor until you repair faster graphics (NVIDIA) transcription in Settings.';
   const status = { engine: 'parakeet', status: 'ready', device: 'cpu', nvidiaNeedsRepair: true };
   for (const preferences of [{}, { activeEngine: 'parakeet' }, { parakeet: null }]) assert.equal(describeProcessorStandIn(status, preferences), line);
   for (const [name, change, preferences] of [
@@ -528,13 +528,13 @@ test('shouldShowPreRecordParakeetPrompt and buildPreRecordParakeetPrompt cover a
   assert.equal(notInstalledPrompt.showSetupAction, true);
 
   const repairPrompt = buildPreRecordParakeetPrompt({ status: 'repair-required' });
-  assert.equal(repairPrompt.setupLabel, 'Repair Parakeet v3');
+  assert.equal(repairPrompt.setupLabel, 'Repair transcription');
   assert.equal(repairPrompt.focusRepair, true);
   assert.equal(repairPrompt.showSetupAction, true);
 
   // "Update your models" may be about to remove that model.
   const updating = buildPreRecordParakeetPrompt({ status: 'repair-required' }, { isUpdating: true });
-  assert.deepEqual([updating.title, updating.setupLabel, updating.showsUpdate, updating.focusRepair], ['Your models are being updated', 'Show progress', true, false]);
+  assert.deepEqual([updating.title, updating.setupLabel, updating.showsUpdate, updating.focusRepair], ['Speech files are updating', 'Show progress', true, false]);
   assert.equal(buildPreRecordParakeetPrompt({ status: 'not-installed' }, { isUpdating: true }).setupLabel, 'Set up transcription');
 
   for (const [status, label] of [

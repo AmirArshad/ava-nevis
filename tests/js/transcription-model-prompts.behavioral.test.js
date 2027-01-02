@@ -38,25 +38,27 @@ test('with no engine installed no text names one, whatever is chosen and whateve
   for (const activeEngine of ['parakeet', 'qwen3-asr']) {
     for (const qwen of [qwenStatus('not-installed'), qwenStatus('unsupported'), ...(activeEngine === 'parakeet' ? [null] : [])]) {
       const view = open({ activeEngine, qwen });
-      assert.deepEqual(view.banner(), [
-        'Transcription isn’t set up',
-        'Set up transcription in Settings > Transcription to turn recordings into text. You can still record audio now.',
-        'Set up transcription',
-      ]);
+      // A Qwen3-ASR that this computer cannot run is set up nowhere here, so Record leads to Settings.
+      const blocked = activeEngine === 'qwen3-asr' && qwen?.status === 'unsupported';
+      assert.deepEqual(view.banner(), blocked
+        ? ['Transcription isn’t set up', 'Set it up in Settings > Transcription. You can still record audio now.', 'Open Transcription settings']
+        : ['Set up transcription', 'Download speech files to turn recordings into text. You can still record audio now.', 'Download']);
       const opened = [];
       view.page.openSettingsAtTranscription = (options) => { opened.push(plain(options)); };
       view.page.setupHomeAiAddonCTA();
-      view.byId('parakeet-setup-banner-btn').fire('click');
+      if (blocked) {
+        view.byId('parakeet-setup-banner-btn').fire('click');
+        assert.deepEqual(opened, [{ focusRepair: false, engine: '' }]);
+      }
       const asked = view.page.promptParakeetBeforeRecording(view.page.getParakeetRecordStatus());
       const texts = ['title', 'description', 'setup-btn'].map((part) => view.byId(`parakeet-pre-record-${part}`).textContent);
       assert.deepEqual(texts, [
         'Transcription isn’t set up',
         'You can record audio now and transcribe it later in Library. Nothing downloads automatically.',
-        'Set up transcription',
+        blocked ? 'Open Transcription settings' : 'Set up transcription',
       ]);
       view.byId('parakeet-pre-record-setup-btn').fire('click');
-      assert.deepEqual(plain(await asked), { decision: 'setup', focusRepair: false, engine: '' });
-      assert.deepEqual(opened, [{ focusRepair: false, engine: '' }]);
+      assert.deepEqual(plain(await asked), { decision: 'setup', focusRepair: false, engine: '', offers: !blocked });
       // No text offers a choice between engines, so a build with one engine needs no other text.
       assert.doesNotMatch([...view.banner(), ...texts].join(' '), /Parakeet|Qwen|choose/i);
     }
@@ -69,26 +71,25 @@ test('with no engine installed no text names one, whatever is chosen and whateve
   }
 });
 
-test('a chosen engine that needs repair, is being set up or is not the ready one is named', () => {
+test('a chosen engine that needs repair, is being set up or is not the ready one is said in plain words', () => {
   const setup = { qwenEngineOperation: 'install', qwenEngineOperationModelId: SMALL };
-  for (const [name, options, title, button, engine] of [
-    ['Parakeet repair', { parakeet: { status: 'repair-required' } }, 'Parakeet v3 needs repair', 'Repair Parakeet v3', 'parakeet'],
-    ['Qwen repair', { activeEngine: 'qwen3-asr', qwen: qwenStatus('repair-required') }, 'Qwen3-ASR 0.6B needs repair', 'Repair Qwen3-ASR', 'qwen3-asr'],
-    ['Qwen repair, Parakeet ready', { activeEngine: 'qwen3-asr', parakeet: READY, qwen: qwenStatus('repair-required') }, 'Qwen3-ASR 0.6B needs repair', 'Repair Qwen3-ASR', 'qwen3-asr'],
-    ['Qwen set-up', { activeEngine: 'qwen3-asr', qwen: qwenStatus('not-installed'), values: setup }, 'Setting up Qwen3-ASR 0.6B…', 'View progress', 'qwen3-asr'],
-    ['device', { parakeet: { status: 'device-unavailable' } }, 'Parakeet v3 device isn’t available', 'Open Transcription settings', 'parakeet'],
-    ['only Parakeet ready', { activeEngine: 'qwen3-asr', parakeet: READY, qwen: qwenStatus('not-installed') }, 'Qwen3-ASR 0.6B isn’t set up', 'Open Transcription settings', ''],
-    ['only Qwen ready', { qwen: qwenStatus('ready') }, 'Parakeet v3 isn’t set up', 'Open Transcription settings', ''],
-    ['another model ready', { activeEngine: 'qwen3-asr', qwen: qwenStatus('ready', LARGE) }, 'Qwen3-ASR 0.6B isn’t set up', 'Open Transcription settings', ''],
+  for (const [name, options, [title, button, engine], [heading, action]] of [
+    ['Parakeet repair', { parakeet: { status: 'repair-required' } }, ['Repair transcription', 'Repair', 'parakeet'], ['Transcription needs repair', 'Repair transcription']],
+    ['Qwen repair', { activeEngine: 'qwen3-asr', qwen: qwenStatus('repair-required') }, ['Repair transcription', 'Repair', 'qwen3-asr'], ['Transcription needs repair', 'Repair transcription']],
+    ['Qwen repair, Parakeet ready', { activeEngine: 'qwen3-asr', parakeet: READY, qwen: qwenStatus('repair-required') }, ['Repair transcription', 'Repair', 'qwen3-asr'], ['Transcription needs repair', 'Repair transcription']],
+    ['Qwen set-up', { activeEngine: 'qwen3-asr', qwen: qwenStatus('not-installed'), values: setup }, ['Setting up transcription…', 'View progress', 'qwen3-asr'], ['Transcription is still setting up', 'View progress']],
+    ['device', { parakeet: { status: 'device-unavailable' } }, ['Graphics card (GPU) isn’t available', 'Open Transcription settings', 'parakeet'], ['Graphics card (GPU) isn’t available', 'Open Transcription settings']],
+    ['only Parakeet ready', { activeEngine: 'qwen3-asr', parakeet: READY, qwen: qwenStatus('not-installed') }, ['Set up transcription', 'Download', ''], ['Transcription isn’t set up yet', 'Set up transcription']],
+    ['only Qwen ready', { qwen: qwenStatus('ready') }, ['Set up transcription', 'Download', ''], ['Transcription isn’t set up yet', 'Set up transcription']],
+    ['another model ready', { activeEngine: 'qwen3-asr', qwen: qwenStatus('ready', LARGE) }, ['Set up transcription', 'Download', ''], ['Transcription isn’t set up yet', 'Set up transcription']],
   ]) {
     const view = open(options);
     const shown = view.banner();
     assert.deepEqual([shown?.[0], shown?.[2], view.byId('parakeet-setup-banner').dataset.engine], [title, button, engine], name);
     void view.page.promptParakeetBeforeRecording(view.page.getParakeetRecordStatus());
-    assert.match(view.byId('parakeet-pre-record-title').textContent, new RegExp(`^${title.replace('Setting up ', '').replace('…', '').split(' ')[0]}`), name);
-    assert.equal(view.byId('parakeet-pre-record-setup-btn').textContent, button, name);
+    assert.deepEqual(['title', 'setup-btn'].map((part) => view.byId(`parakeet-pre-record-${part}`).textContent), [heading, action], name);
   }
-  assert.match(open({ qwen: qwenStatus('ready') }).banner()[1], /^Set it up or switch to Qwen3-ASR 0\.6B in Settings > Transcription\./);
+  assert.match(open({ qwen: qwenStatus('ready') }).banner()[1], /^Download speech files to turn recordings into text|or choose another option in Settings/);
 });
 
 test('with only Qwen3-ASR ready the set-up banner is gone and the banners behind it can show', () => {

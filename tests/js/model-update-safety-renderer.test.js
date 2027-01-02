@@ -53,8 +53,8 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
 
   await t.test('nothing asks for the Repair of a model that the hidden update replaces', () => {
     const { before, during, asked, after, failed, title } = result.repairBannerMeanwhile;
-    assert.deepEqual([before, during, after, failed], ['Qwen3-ASR 0.6B needs repair', '', '', 'Qwen3-ASR 0.6B needs repair']);
-    assert.deepEqual(asked, ['Your models are being updated', 'Show progress']);
+    assert.deepEqual([before, during, after, failed], ['Repair Persian · 1.01 GB', '', '', 'Repair Persian · 1.01 GB']);
+    assert.deepEqual(asked, ['Speech files are updating', 'Show progress']);
     assert.deepEqual(title, [true, 'rgba(0, 0, 0, 0)'], 'the title that gets the focus by itself has the quiet mark');
   });
 
@@ -127,7 +127,7 @@ test('what a removal and the stored choice depend on, on the real page', { timeo
 
   await t.test('a Parakeet version repaired in Settings is not listed any more', () => {
     const { later, back, opened } = result.repairedInSettings;
-    assert.deepEqual([later, back], ['A model needs attention. | Review updates', '']);
+    assert.deepEqual([later, back], ['Transcription or Summaries & Chat needs attention. | Review updates', '']);
     assert.deepEqual(keys(opened), ['parakeet:cuda-1', 'speakers'], 'the window reads the states again when it opens');
   });
 

@@ -98,8 +98,7 @@ function populateTranscriptionLanguageSelect(select, value) {
 function describeLanguageModel({ language, engine, modelId }) {
   const name = window.languageModelHelpers.getModelName(modelId);
   if (engine === ENGINE_PARAKEET) {
-    const title = 'Parakeet v3 detects the language automatically.';
-    return { title, hint: `New recordings start with this choice. ${title}` };
+    return { title: 'Detects the spoken language automatically.', hint: 'New recordings start with this choice. Parakeet v3 detects the language automatically.' };
   }
   if (language === 'auto') {
     return {

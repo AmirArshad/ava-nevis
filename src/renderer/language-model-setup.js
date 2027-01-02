@@ -170,7 +170,7 @@ async function removeTinyAsrModel(modelId) {
   return { ok: false, message, details };
 }
 
-/** Removes a model from this device: `{ ok, message, details }`. Main refuses while a job uses it. */
+/** Removes a model from this computer: `{ ok, message, details }`. Main refuses while a job uses it. */
 async function removeLanguageModel(modelId) {
   const engine = window.languageModelHelpers.getModelEngine(modelId);
   let result;
@@ -248,50 +248,143 @@ function getModelConsentMessage(model, operation) {
     view.total.text,
     ...view.sources,
     ...(model.requiredFreeBytes ? [`Free disk space needed: ${window.formatters.formatBytesRoundedUp(model.requiredFreeBytes)}`] : []),
-    'Audio stays on this device.',
+    'Audio stays on this computer.',
     'You can pause at any time and resume later. Saved recordings are kept.',
   ].join('\n');
 }
 
-/** The models whose offer still waits for the state of TinyASR. */
-const tinyAsrOffersReading = new Set();
+/** The models whose offer still waits for the state of their engine. */
+const speechOffersReading = new Set();
+
+/** The status of the engine of a model as this window has it, or null before the first answer. */
+function readEngineStatusOf(engine) {
+  if (engine === ENGINE_PARAKEET) return parakeetEngineStatus;
+  return engine === ENGINE_QWEN3_ASR ? qwenEngineStatus : tinyAsrEngineStatus;
+}
 
 /**
- * Offers a TinyASR model that a recording needs, and sets it up when the person agrees. It resolves when the set-up
- * has ended, with whether the model is ready. `language` is the name of the language for the news at the end.
+ * What an offer to set up a model says: its state as every card has it, what a press does, and what is fetched.
+ * `sizeText` is '' while the size is not known.
  */
-async function offerTinyAsrModel(modelId, { language = '' } = {}) {
-  if (tinyAsrOperations.has(modelId)) {
+function getSpeechSetupOffer(modelId) {
+  const engine = window.languageModelHelpers.getModelEngine(modelId);
+  const row = getModelRow(modelId);
+  const status = readEngineStatusOf(engine);
+  const own = engine === ENGINE_PARAKEET ? status : status?.models?.find((entry) => entry.id === modelId);
+  const operation = row.actions.find((item) => item.id === 'download' || item.id === 'repair')?.id === 'repair' ? 'repair' : 'install';
+  // A model that works fetches only what its Repair needs.
+  const repairFacts = operation === 'repair' ? own?.repairFacts : null;
+  const facts = repairFacts || own?.downloadFacts || null;
+  return {
+    modelId,
+    engine,
+    operation,
+    facts,
+    row,
+    state: row.state,
+    text: row.text,
+    canResume: row.actions.some((item) => item.label === 'Resume'),
+    isPaused: row.isPaused,
+    sizeText: window.downloadFactsHelpers.formatDownloadSize(facts?.totalBytes) || '',
+    requiredBytes: repairFacts ? repairFacts.totalBytes || 0 : row.requiredFreeBytes || facts?.totalBytes || 0,
+  };
+}
+
+/** The model name, its version and licence, and the text of a failure: behind "Download details". */
+function createSpeechSetupDetails(offer) {
+  const name = window.languageModelHelpers.getModelName(offer.modelId);
+  const details = createLanguageElement('details', 'setup-details');
+  const summary = createLanguageElement('summary');
+  summary.append(createDisclosureChevron() || '', createLanguageElement('span', '', 'Download details'));
+  const body = createLanguageElement('div', 'setup-details-body');
+  body.append(...[
+    createLanguageElement('p', '', `Model: ${name}`),
+    createErrorDetails(offer.row.details),
+    ...buildDownloadDetailNodes(offer.facts, { name }),
+  ].filter(Boolean));
+  details.append(summary, body);
+  return details;
+}
+
+/** The small window before a download: what it is for, the size, the source and the free space. True for yes. */
+async function askSpeechSetup(offer, language) {
+  const space = await window.electronAPI.getFreeDiskSpace().catch(() => null);
+  const available = space?.availableBytes;
+  const view = window.downloadFactsHelpers.describeDownloadFacts(offer.facts);
+  const { formatBytes, formatBytesRoundedUp } = window.formatters;
+  const needed = offer.requiredBytes;
+  const isShort = available >= 0 && needed > available;
+  const repair = offer.operation === 'repair';
+  const spaceLine = [
+    needed ? `${formatBytesRoundedUp(needed)} needed` : '',
+    available >= 0 ? `${formatBytes(available)} free` : '',
+  ].filter(Boolean).join(' · ');
+  const answer = await showQuestionDialog({
+    title: `${repair ? 'Repair' : 'Set up'} ${language || 'transcription'}?`,
+    message: [
+      'Audio stays on this computer.',
+      view.total.label,
+      ...view.sources.map((source) => `Source: ${source}`),
+      isShort ? `Not enough free space on this computer. ${spaceLine}.` : spaceLine && `Disk space: ${spaceLine}`,
+      'You can pause at any time and resume later. Saved recordings are kept.',
+    ].filter(Boolean),
+    body: createSpeechSetupDetails(offer),
+    cancelId: 'cancel',
+    actions: [
+      { id: 'cancel', label: 'Cancel' },
+      ...(isShort ? [] : [{ id: 'yes', label: repair ? 'Repair' : 'Download', kind: 'primary' }]),
+    ],
+  });
+  return answer === 'yes';
+}
+
+/** Whether the model is being set up or removed now, or waits for it. */
+const isModelBusy = (modelId) => ['waiting', 'downloading', 'removing'].includes(getModelRow(modelId).state);
+
+/**
+ * Offers a model that a recording needs, and sets it up when the person agrees in a small window. Nothing is fetched
+ * without that yes; a stopped download goes on without a second question. It resolves when the set-up has ended, with
+ * whether the model is ready. `language` is the name of the language, or '' with Auto-detect. `onStarted` is called
+ * once the set-up stands in the queue.
+ */
+async function offerSpeechSetup(modelId, { language = '', onStarted = () => {} } = {}) {
+  const engine = window.languageModelHelpers.getModelEngine(modelId);
+  if (isModelBusy(modelId)) {
     openDownloadsPopover();
     return false;
   }
-  if (!tinyAsrEngineStatus || tinyAsrEngineStatus.status === 'unknown') {
+  const status = readEngineStatusOf(engine);
+  if (!status || status.status === 'unknown') {
     // A second call meanwhile would put the same question again after the first answer.
-    if (tinyAsrOffersReading.has(modelId)) return false;
-    tinyAsrOffersReading.add(modelId);
+    if (speechOffersReading.has(modelId)) return false;
+    speechOffersReading.add(modelId);
     try {
-      await refreshTinyAsrEngineStatus();
+      if (engine === ENGINE_PARAKEET) await refreshTranscriptionEngineStatus();
+      else if (engine === ENGINE_QWEN3_ASR) await refreshQwen3AsrEngineStatus();
+      else await refreshTinyAsrEngineStatus();
     } finally {
-      tinyAsrOffersReading.delete(modelId);
+      speechOffersReading.delete(modelId);
     }
   }
-  const model = tinyAsrEngineStatus.models.find((entry) => entry.id === modelId);
-  if (model?.ready) return true;
-  if (!model || tinyAsrEngineStatus.supported === false) {
-    const { message, details } = window.transcriptionErrorHelpers.describeEngineError(tinyAsrEngineStatus, { engine: ENGINE_TINYASR, action: '' });
-    showAppToast(message, 'error', undefined, { details });
+  const offer = getSpeechSetupOffer(modelId);
+  if (offer.row.ready) return true;
+  if (offer.state === 'unavailable' || offer.state === 'unknown') {
+    showAppToast(offer.text, 'error', undefined, { details: offer.row.details });
     return false;
   }
-  const operation = model.needsRepair ? 'repair' : 'install';
-  if (tinyAsrOperations.has(modelId) || !confirm(getModelConsentMessage(model, operation))) return false;
-  const { state, message, details } = await modelSetupRunner.add({ engine: ENGINE_TINYASR, modelId, operation });
+  if (!offer.canResume && !await askSpeechSetup(offer, language)) return false;
+  // It may have started elsewhere while the window was open.
+  if (isModelBusy(modelId)) return false;
+  const run = modelSetupRunner.add({ engine, modelId, operation: offer.operation });
+  onStarted();
+  const { state, message, details } = await run;
   if (state === 'done') {
-    const news = `${model.displayName} is ready.${language ? ` You can now transcribe ${language}.` : ''}`;
+    const news = language ? `${language} is ready to transcribe.` : 'Transcription is ready.';
     addLog(news);
     showAppToast(news, 'success');
   } else if (state === 'failed') {
     addLog([message, details].filter(Boolean).join(' '), 'error');
-    showAppToast(message || `${model.displayName} could not be set up. Try again.`, 'error', undefined, { details });
+    showAppToast(message || `${language || 'Transcription'} could not be set up. Try again.`, 'error', undefined, { details });
   }
   return state === 'done';
 }
@@ -299,6 +392,6 @@ async function offerTinyAsrModel(modelId, { language = '' } = {}) {
 /** For a Retry whose TinyASR model is missing: offers the model and says that nothing was started. */
 function offersRetryModel(retry) {
   if (retry?.engine !== ENGINE_TINYASR || !['setup', 'repair', 'setting-up'].includes(retry.state)) return false;
-  void offerTinyAsrModel(retry.modelId, { language: getTranscriptionLanguageLabel(retry.language) });
+  void offerSpeechSetup(retry.modelId, { language: retry.language === 'auto' ? '' : getTranscriptionLanguageLabel(retry.language) });
   return true;
 }

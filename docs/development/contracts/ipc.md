@@ -43,6 +43,15 @@ Styles are `src/renderer/styles/01-…` to `22-…`, linked in the order of thei
 - *Downloads.* The page shows models, sizes and sources, so no question follows the press. `modelSetupRunner` runs them; the list is what the chosen languages need, the ticked others and every queued set-up, also of a language that was removed meanwhile. A shared file (`vad`, `runtime`, `language`) counts once in the total and in the free-space check, which main answers through `get-free-disk-space` (`getFreeDiskSpace`, `availableBytes`, -1 when unknown). A person can go on while it downloads; the last step names what still downloads, is paused or missing, and a failure or a lack of space with "Try again". Add-ons have their own queue in main and may download at the same time; the tests of the models still run one at a time.
 - *The NVIDIA card* is chosen at Parakeet v3 only, where it can run; the shown choice is the one that is stored and used.
 
+**A missing speech download on Record (`v0.5.7`).** The banner and the window before a start say "Set up English · 632 MB",
+"Set up transcription · 632 MB" with Auto-detect, and "Repair …" for damaged files, with the real language and size.
+`offerSpeechSetup` (`language-model-setup.js`) opens a small window with size, source and free space; the model, its
+version and licence stand under "Download details". Nothing is fetched without a yes, and a stopped download goes on
+without a second question. It runs `modelSetupRunner`, the job of every other set-up, so progress, "Pause", a failure
+and a start of recording behave as elsewhere; there is no second downloader. The size of a repair comes from
+`repairFacts` where main sends it. Too little free space leaves the window without "Download". A model that cannot run
+on this computer leads to Settings instead.
+
 **The engine in use on the last step (`v0.5.5`).** While Qwen3-ASR is the active engine and its chosen model cannot run, the transcription row names that model and its state, whichever card was opened and whatever else is ready. While a Qwen3-ASR model is being set up, no button is offered, because that model becomes the engine in use when it is done. **Use Parakeet v3** stores Parakeet as the active engine only when Parakeet is ready; otherwise the button reads **Set up Parakeet v3**, opens its card and stores and downloads nothing. Opening an engine card never changes the active engine, and the row never describes an engine only because its card was opened: it names the active engine, and no engine while nothing was set up.
 
 **Sizes on the page (`v0.5.5`).** `formatBytes` in `src/renderer/formatters.js` is the one way to write the size of a file, a download or free space: thousands, KB whole, MB with one decimal place, GB with two. Free space that is needed or must be freed goes through `formatBytesRoundedUp`, also in the texts that main writes about a full disk ("Free 670.1 MB and retry"); a text that `v0.5.4` stored keeps its own number. `availableGB` from main rounds down. Memory stays in 1,024 (`formatMemoryBytes`).

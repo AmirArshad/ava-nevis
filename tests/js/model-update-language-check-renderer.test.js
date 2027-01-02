@@ -77,7 +77,7 @@ test('the language check alone in "Update your models"', { timeout: 300000, conc
       const [withRepair, without, line] = other;
       assert.deepEqual([keys(withRepair), keys(without)], [['repair:tinyasr-ar'], ['repair:tinyasr-ar', CHECK]]);
       assert.match(without.total, /5\.8 MB\s+15 MB free space needed/);
-      assert.equal(line, 'A model needs attention. | Review updates');
+      assert.equal(line, 'Transcription or Summaries & Chat needs attention. | Review updates');
     }),
   ]);
 });

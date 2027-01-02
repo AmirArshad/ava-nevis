@@ -5,33 +5,33 @@ let triggerAudioImportFromUi = null;
 
 const CHECKING_SETUP = 'Checking transcription setup…';
 const IMPORT_SETUP_GUIDANCE = Object.freeze({
-  downloading: ({ engineLabel }) => `${engineLabel} is still setting up. Close this window and import again once setup finishes.`,
-  'repair-required': ({ engineLabel }) => `${engineLabel} needs repair. Close this window, repair it in Settings > Transcription, then import again.`,
-  'device-unavailable': ({ engineLabel }) => `The device for ${engineLabel} isn’t available. Close this window, check Settings > Transcription, then import again.`,
-  unsupported: () => 'Transcription isn’t available on this device.',
-  unknown: ({ engineLabel }) => `Couldn’t check ${engineLabel}. Close this window, check Settings > Transcription, then import again.`,
+  downloading: ({ languageLabel }) => `${languageLabel || 'Transcription'} is still setting up. Close this window and import again once setup finishes.`,
+  'repair-required': () => 'Transcription needs repair. Close this window, repair it in Settings > Transcription, then import again.',
+  'device-unavailable': () => 'The device chosen for transcription isn’t available. Close this window, check Settings > Transcription, then import again.',
+  unsupported: () => 'Transcription isn’t available on this computer.',
+  unknown: () => 'Couldn’t check transcription. Close this window, check Settings > Transcription, then import again.',
 });
 
 /** Why an import has to wait for the engine chosen in Settings. Only a model that nobody set up has no name. */
 function getImportSetupGuidance(engineStatus) {
   const status = engineStatus.status === 'corrupt' ? 'repair-required' : engineStatus.status;
   if (engineStatus.engine === ENGINE_TINYASR && status === 'repair-required') {
-    return `${engineStatus.engineLabel} needs repair. Repair it here to transcribe ${engineStatus.languageLabel}.`;
+    return `Speech files for ${engineStatus.languageLabel} need repair. Repair them here to transcribe it.`;
   }
   if (engineStatus.engine === ENGINE_TINYASR && status === 'downloading') {
-    return `${engineStatus.engineLabel} is being set up. You can import once it has finished.`;
+    return `${engineStatus.languageLabel} is being set up. You can import once it has finished.`;
   }
   if (Object.prototype.hasOwnProperty.call(IMPORT_SETUP_GUIDANCE, status)) return IMPORT_SETUP_GUIDANCE[status](engineStatus);
   if (engineStatus.engine === ENGINE_TINYASR) {
-    return `${engineStatus.engineLabel} isn’t set up. Download it here to transcribe ${engineStatus.languageLabel}.`;
+    return `${engineStatus.languageLabel} isn’t set up. Set it up here to transcribe it.`;
   }
   const { getChosenNvidiaVersion, NVIDIA_NOT_READY_MESSAGE } = window.transcriptionEngineHelpers;
   if (engineStatus.engine === ENGINE_PARAKEET && getChosenNvidiaVersion(transcriptionEnginePreferences)) return NVIDIA_NOT_READY_MESSAGE;
   if (!engineStatus.readyEngineLabel && engineStatus.languageLabel) {
-    return `${engineStatus.engineLabel} isn’t set up. Close this window, set it up in Settings > Transcription to transcribe ${engineStatus.languageLabel}, then import again.`;
+    return `${engineStatus.languageLabel} isn’t set up. Close this window, set it up in Settings > Transcription, then import again.`;
   }
   return engineStatus.readyEngineLabel
-    ? `${engineStatus.engineLabel} isn’t set up. Close this window to set it up or switch to ${engineStatus.readyEngineLabel} in Settings > Transcription, then import again.`
+    ? `${engineStatus.languageLabel || 'Transcription'} isn’t set up. Close this window to set it up or choose another option in Settings > Transcription, then import again.`
     : 'Set up transcription in Settings > Transcription first. Close this window to set it up, then import again.';
 }
 
@@ -47,12 +47,12 @@ function getImportGuidance(languageValue) {
   }
   const engineStatus = getParakeetRecordStatus(languageValue);
   if (engineStatus.status !== 'ready') {
-    const actions = engine === ENGINE_TINYASR ? { 'not-installed': 'Download', 'repair-required': 'Repair' } : {};
+    const actions = engine === ENGINE_TINYASR ? { 'not-installed': 'Set up', 'repair-required': 'Repair' } : {};
     const action = actions[engineStatus.status];
     return {
       text: getImportSetupGuidance(engineStatus),
       blocked: true,
-      ...(action ? { download: { label: `${action} ${engineStatus.engineLabel}`, modelId: engineStatus.modelId, language: engineStatus.languageLabel } } : {}),
+      ...(action ? { download: { label: `${action} ${engineStatus.languageLabel}`, modelId: engineStatus.modelId, language: engineStatus.languageLabel } } : {}),
     };
   }
   return { text: window.recordBannerHelpers.describeProcessorStandIn(engineStatus, transcriptionEnginePreferences), blocked: false };
@@ -304,7 +304,9 @@ function setupAudioImport() {
   async function downloadModel() {
     const { download } = getImportGuidance(language.value);
     if (!download) return;
-    const run = offerTinyAsrModel(download.modelId, { language: download.language });
+    const run = offerSpeechSetup(download.modelId, {
+      language: download.language, onStarted: () => { if (phase === 'confirm') updateFields(); },
+    });
     updateFields();
     await run;
     if (phase === 'confirm') updateFields();
