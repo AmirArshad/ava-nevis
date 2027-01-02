@@ -278,6 +278,8 @@ const aiComputeQueue = createAiComputeQueue({
 const { aiComputeActionQueue, enqueueAiComputeAction } = aiComputeQueue;
 const {
   gpuResourceActionQueue,
+  runBackgroundComputeAction,
+  stopBackgroundComputeAction,
   enqueueGpuResourceActionWithUnload,
   enqueueGpuExclusiveComputeAction,
   enqueueSummaryCompatibleComputeAction,
@@ -423,6 +425,7 @@ const {
   drainAiWorkBeforeQuit,
 } = createQuitDrain({
   appState, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, sendToRenderer,
+  stopBackgroundComputeAction,
   audioImportService: {
     hasActive: () => audioImportService.hasActive(),
     isSaving: () => audioImportService.isSaving(),
@@ -448,6 +451,7 @@ const {
   scheduleRetiredWhisperCleanup,
   scheduleRetiredLinuxCudaCleanup,
   scheduleStaleParakeetStagingCleanup,
+  isRecorderActiveForCleanup,
 } = createStartupCleanup({
   app, appState, summaryProcessSlot, aiComputeActionQueue, gpuResourceActionQueue, isQuitCommitted,
   audioImportService: { hasActive: () => audioImportService.hasActive() },
@@ -751,6 +755,10 @@ appState.transcriptionService = createTranscriptionService({
   getBackendModuleArgs,
   enqueueAiComputeAction: enqueueGpuExclusiveComputeAction,
   enqueueGpuResourceAction: enqueueGpuResourceActionWithUnload,
+  runBackgroundComputeAction,
+  stopBackgroundComputeAction,
+  mayRunInBackground: () => !isQuitCommitted() && !isRecorderActiveForCleanup()
+    && !summaryProcessSlot.hasOutstandingProcess() && !appState.historyQaService?.hasLoadedOrActiveWork(),
   hasPendingAiComputeWork: () => aiComputeActionQueue.hasPendingWork(),
   getCachedCudaStatus,
   resolveSummaryCudaStatus,
@@ -921,6 +929,7 @@ appState.recorderService = createRecorderService({
   terminateProcessBestEffort,
   getTranscriptionTargetOptions: () => appState.transcriptionService.getNewWorkTargetOptions(),
   onCaptureStateChanged: (state) => {
+    if (state.state !== 'idle') void stopBackgroundComputeAction();
     if (appState.recordingPresenceService) {
       appState.recordingPresenceService.updateCaptureState(state);
     }

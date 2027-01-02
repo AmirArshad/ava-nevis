@@ -33,7 +33,8 @@ function isComputeHashCancellationError(error) {
     || error.name === 'AbortError';
 }
 
-async function verifyCatalogGroupsWithMemo(groups, fsModule, cancelSignal = null) {
+/** `isReadAnew` hashes every file, also one that this process has matched before. */
+async function verifyCatalogGroupsWithMemo(groups, fsModule, cancelSignal = null, isReadAnew = false) {
   const throwIfAborted = () => {
     if (cancelSignal && cancelSignal.aborted) {
       throw cancelSignal.reason instanceof Error
@@ -53,7 +54,7 @@ async function verifyCatalogGroupsWithMemo(groups, fsModule, cancelSignal = null
         throw fail(code, 'Parakeet pinned file is invalid.');
       }
       const fingerprint = `${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}:${file.sha256}`;
-      if (computeHashEvidence.get(filePath) === fingerprint) continue;
+      if (!isReadAnew && computeHashEvidence.get(filePath) === fingerprint) continue;
       computeHashEvidence.delete(filePath);
       pending.push({ filePath, file, stat, fingerprint, code });
     }
@@ -172,7 +173,7 @@ async function getComputeStatus(options = {}) {
         [modelDir(options.userDataDir, target.artifactRevision, target.executionPrecision), target.lock.model.files, 'PARAKEET_ARTIFACT_INVALID'],
         [target.lock.vad && vadDir(options.userDataDir, target.lock.vad.revision),
           target.lock.vad && target.lock.vad.files || [], 'PARAKEET_ARTIFACT_INVALID'],
-      ], fsModule, cancelSignal);
+      ], fsModule, cancelSignal, options.isReadAnew === true);
       return status;
     } catch (error) {
       if ((cancelSignal && cancelSignal.aborted) || isComputeHashCancellationError(error)) {
@@ -211,7 +212,7 @@ async function getComputeStatus(options = {}) {
       [modelDir(options.userDataDir, target.artifactRevision, target.executionPrecision), target.lock.model.files, 'PARAKEET_ARTIFACT_INVALID'],
       [target.lock.vad && vadDir(options.userDataDir, target.lock.vad.revision),
         target.lock.vad && target.lock.vad.files || [], 'PARAKEET_ARTIFACT_INVALID'],
-    ], fsModule, cancelSignal);
+    ], fsModule, cancelSignal, options.isReadAnew === true);
     return status;
   } catch (error) {
     if ((cancelSignal && cancelSignal.aborted) || isComputeHashCancellationError(error)) {

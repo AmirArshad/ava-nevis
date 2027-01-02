@@ -267,3 +267,43 @@ test('trouble saving the speakers never loses the committed transcript', async (
     assert.deepEqual([result.meeting.id, result.diarizationError, row, files], [meeting, error, 'ready/completed', ['weekly.transcript-ID.md']], name);
   }
 });
+
+test('a guided and a plain attempt both use the copy for a faster start, until it fails once', async (t) => {
+  const { createHash } = require('node:crypto');
+  const fs = require('node:fs');
+  const catalog = require('../../src/main/transcription-engine-catalog');
+  const startCopy = require('../../src/main/parakeet/start-copy');
+  const { modelDir } = require('../../src/main/parakeet-setup');
+  t.mock.method(console, 'warn', () => {});
+  for (const [name, speakers, failsWith, seen] of [
+    ['plain', null, false, ['plain child +']],
+    ['guided', SPEAKER_STATUS, false, ['guided child +']],
+    ['guided, and the copy breaks', SPEAKER_STATUS, true, ['guided child +', 'guided child']],
+  ]) {
+    const runs = [];
+    const note = (step) => (job, options) => {
+      runs.push(options.startCopy ? `${step} +` : step);
+      if (options.startCopy && failsWith) job.fail('the process died');
+    };
+    const harness = createParakeetHarness(t, {
+      speakers, points: { 'plain child': note('plain child'), 'guided child': note('guided child') },
+      child: { modelStart: { startCopy: failsWith ? 'none' : 'used', seconds: 1 } },
+    });
+    const { lock, artifactRevision, executionPrecision } = catalog.getAdapterSpec(harness.request.adapterId);
+    const modelPath = modelDir(harness.userDataDir, artifactRevision, executionPrecision);
+    const kept = path.join(modelPath, 'start-copy', 'copy');
+    fs.mkdirSync(kept, { recursive: true });
+    // The real lock pins the two small files. Their content is not at hand here, so their checksums are answered.
+    const pinned = (file) => lock.model.files.find((entry) => entry.path === file).sha256;
+    const parts = ['encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx', 'config.json', 'vocab.txt'];
+    parts.forEach((file) => fs.writeFileSync(path.join(kept, file), file));
+    t.mock.method(startCopy, 'verifyStartCopy', async () => kept);
+    startCopy.writeRecord(modelPath, {
+      pins: startCopy.startCopyPins({ adapterId: harness.request.adapterId, lock, ...LINUX }), machine: 'a'.repeat(64), attempts: 1, verdict: 'kept',
+      files: parts.map((file) => ({ name: file, sizeBytes: file.length, sha256: file.endsWith('.onnx') ? createHash('sha256').update(file).digest('hex') : pinned(file) })),
+    });
+    const { result, row } = await harness.runJob();
+    assert.deepEqual([runs, row.slice(0, 15), 'modelStart' in result], [seen, 'ready/completed', false], name);
+    assert.equal(startCopy.readRecord(modelPath).verdict, failsWith ? 'failed' : 'kept', name);
+  }
+});

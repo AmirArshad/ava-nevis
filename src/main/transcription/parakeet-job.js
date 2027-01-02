@@ -45,6 +45,7 @@ const { isTranscriptWithoutSpeech } = require('../../main-process/transcript-spe
 const { createLanguageCheck } = require('./language-check');
 const { createPartialRecordingCheck } = require('./partial-recording');
 const { createSpeakerState, createSpeakerStep } = require('./speaker-step');
+const { createStartCopyJob } = require('./start-copy-job');
 
 function createParakeetJob(context) {
   const {
@@ -81,6 +82,8 @@ function createParakeetJob(context) {
       pathModule: path,
     }) || '';
   }
+
+  const startCopies = createStartCopyJob({ ...context, resolveParakeetBundledSitePackages });
 
   async function probeParakeetAtRuntime(
     runtimePath,
@@ -211,7 +214,7 @@ function createParakeetJob(context) {
   }
 
   async function runParakeetProcess({ audioFile, candidatePath, request, runtimePath, modelPath,
-    vadPath, speakerTurnsPath = null, preparedAudioPath = null, recordedAt = '', registerProcess, beforeSpawn }) {
+    vadPath, speakerTurnsPath = null, preparedAudioPath = null, recordedAt = '', startCopy = null, registerProcess, beforeSpawn }) {
     const spec = getAdapterSpec(request.adapterId);
     const expectedDevice = spec.device;
     const expectedComputeType = spec.executionPrecision || 'float32';
@@ -243,6 +246,7 @@ function createParakeetJob(context) {
     if (preparedAudioPath) commandArgs.push('--prepared-audio', preparedAudioPath);
     if (decodeTemp.dir) commandArgs.push('--decode-temp-dir', decodeTemp.dir);
     if (recordedAt) commandArgs.push(`--recorded-at=${recordedAt}`);
+    if (startCopy) commandArgs.push('--start-copy-dir', startCopy.dir, '--start-copy-key', startCopy.key);
     try {
       return await new Promise((resolve, reject) => {
         const child = spawnParakeetWithStoreCache(
@@ -434,7 +438,7 @@ function createParakeetJob(context) {
   }
 
   async function runParakeetAttempt(
-    { jobRequest, audioFile, registerProcess, signal, throwIfInterrupted, parakeetJobState },
+    { jobRequest, audioFile, registerProcess, signal, throwIfInterrupted, throwIfBlocked, parakeetJobState },
     speakerTurns = null,
     { preparedAudioPath = null, skipStandaloneProbe = false } = {},
   ) {
@@ -466,24 +470,34 @@ function createParakeetJob(context) {
       throwIfInterrupted();
       try {
         const runProcess = runParakeetProcessForJob || runParakeetProcess;
-        const child = await runProcess({
-          audioFile,
-          candidatePath: parakeetJobState.candidatePath,
+        const { modelStart, ...child } = await startCopies.runWithCopy({
           request: jobRequest,
-          runtimePath: admitted.runtimePath,
-          modelPath: admitted.modelPath,
-          vadPath: admitted.vadPath,
-          speakerTurnsPath,
-          ...(preparedAudioPath ? { preparedAudioPath } : {}),
-          recordedAt: parakeetJobState.recordedAt,
-          registerProcess,
-          beforeSpawn: throwIfInterrupted,
+          signal,
+          parakeetJobState,
+          throwIfBlocked,
+          run: (startCopy) => runProcess({
+            audioFile,
+            candidatePath: parakeetJobState.candidatePath,
+            request: jobRequest,
+            runtimePath: admitted.runtimePath,
+            modelPath: admitted.modelPath,
+            vadPath: admitted.vadPath,
+            speakerTurnsPath,
+            ...(preparedAudioPath ? { preparedAudioPath } : {}),
+            ...(startCopy ? { startCopy } : {}),
+            recordedAt: parakeetJobState.recordedAt,
+            registerProcess,
+            beforeSpawn: throwIfInterrupted,
+          }),
         });
         const markdown = await fs.promises.readFile(parakeetJobState.candidatePath, 'utf8');
         if (!markdown.trim() || !markdown.includes('## Transcript')) {
           throw createParakeetError('Parakeet candidate transcript is invalid.', 'PARAKEET_INVALID_OUTPUT');
         }
         throwIfInterrupted();
+        startCopies.considerAfter({
+          request: jobRequest, runtimePath: admitted.runtimePath, audioFile, result: { modelStart, segments: child.segments },
+        });
         return { ...child, transcriptContent: markdown };
       } catch (error) {
         error.parakeetStage = error.parakeetStage || 'child';
@@ -532,7 +546,10 @@ function createParakeetJob(context) {
     };
 
     const runAttempt = (speakerTurns, options) => runParakeetAttempt(
-      { jobRequest, audioFile, registerProcess, signal, throwIfInterrupted, parakeetJobState },
+      {
+        jobRequest, audioFile, registerProcess, signal, throwIfInterrupted, parakeetJobState,
+        throwIfBlocked: () => throwIfJobBlocked(meetingId, epoch),
+      },
       speakerTurns,
       options,
     );
@@ -776,6 +793,7 @@ function createParakeetJob(context) {
       replacementStamp,
       isPartAccepted,
       candidatePath: null,
+      avoidsStartCopy: false,
       recordedAt: '',
       captionsCandidatePath: null,
       commitDispatched: false,

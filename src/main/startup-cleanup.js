@@ -135,6 +135,7 @@ function createStartupCleanup(context) {
       if (report.restored.length || report.removed.length || report.refused.length || report.errors.length || report.stopped) {
         console.log('Speech engine setup cleanup:', JSON.stringify(report));
       }
+      await require('./parakeet/start-copy').cleanStartCopyLeftovers({ userDataDir: app.getPath('userData') });
       const { cleanUpDownloadParts } = require('../main-process/download-parts-cleanup');
       const parts = await cleanUpDownloadParts({ userDataDir: app.getPath('userData'), shouldContinue: canContinueCleanup });
       if (parts.length) console.log(`Removed ${parts.length} unfinished downloads that are no longer needed.`);
@@ -152,6 +153,7 @@ function createStartupCleanup(context) {
     scheduleRetiredWhisperCleanup,
     scheduleRetiredLinuxCudaCleanup,
     scheduleStaleParakeetStagingCleanup,
+    isRecorderActiveForCleanup,
   };
 }
 

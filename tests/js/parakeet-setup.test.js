@@ -820,6 +820,15 @@ for (const component of ['runtime', 'model', 'vad']) {
       assert.equal(rejected.code, component === 'runtime' ? 'PARAKEET_RUNTIME_INVALID' : 'PARAKEET_ARTIFACT_INVALID');
       fs.writeFileSync(target, original);
       assert.equal((await getComputeStatus(options)).status, 'ready');
+      // A job believes what this process has hashed. The copy for a faster start is made only from files read anew.
+      const read = [];
+      const watched = { ...options, fsModule: Object.assign(Object.create(fs), {
+        createReadStream: (file, ...more) => { read.push(path.basename(file)); return fs.createReadStream(file, ...more); },
+      }) };
+      assert.equal((await getComputeStatus(watched)).status, 'ready');
+      assert.equal(read.includes(path.basename(target)), false);
+      assert.equal((await getComputeStatus({ ...watched, isReadAnew: true })).status, 'ready');
+      assert.equal(read.includes(path.basename(target)), true);
       fs.writeFileSync(path.join(runtimeDir(root, options.adapterId, lock.lockDigest), 'extra.py'), 'exit');
       assert.equal((await getComputeStatus(options)).status, 'repair-required');
     } finally {

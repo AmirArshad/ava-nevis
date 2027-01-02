@@ -38,7 +38,7 @@ const withoutResumeFields = ({ continuedFromBytes: _from, startedAgain: _again, 
 function registerEngineSetupIpc(ipcMain, context) {
   const {
     QWEN3_ASR_STORE_DISABLED_REASON, app, path, fs, os, pythonConfig, getBackendModuleArgs,
-    enqueueAiComputeAction, enqueueGpuResourceAction, hasPendingAiComputeWork,
+    enqueueAiComputeAction, enqueueGpuResourceAction, hasPendingAiComputeWork, stopBackgroundComputeAction = async () => {},
     getCachedCudaStatus, resolveSummaryCudaStatus, sendToRenderer, assertTrustedRendererSender,
     terminateProcessBestEffort, spawnParakeetPython, isQuitCommitted, setupParakeetImplementation,
     validateParakeetImplementation, runWallClockComputeAction, distributionMode, getSystemCudaStatus,
@@ -1021,6 +1021,8 @@ function registerEngineSetupIpc(ipcMain, context) {
     }
     invalidateParakeetProbeCache();
     try {
+      // Making a copy for a faster start has the model files open. It is no work that removal is refused for.
+      await stopBackgroundComputeAction();
       const removed = await removeParakeet({
         ...parakeetTargetOptions(opts),
         hasPendingWork: () => hasPendingAiComputeWork() || parakeetSetupControllers.size > 0,

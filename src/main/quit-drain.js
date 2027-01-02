@@ -16,6 +16,7 @@ function createQuitDrain(context) {
     summaryProcessSlot,
     aiComputeActionQueue,
     gpuResourceActionQueue,
+    stopBackgroundComputeAction = async () => {},
     sendToRenderer,
     audioImportService,
     storageExportService,
@@ -73,6 +74,7 @@ function createQuitDrain(context) {
   }
 
   function abortInFlightAiWork() {
+    void stopBackgroundComputeAction();
     abortInFlightAiSetup();
     if (appState.summaryService) {
       appState.summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
@@ -117,6 +119,7 @@ function createQuitDrain(context) {
     const activeComputeJob = getActiveWallClockComputeJob();
     const skipComputeDrain = shouldSkipQuitComputeDrain(activeComputeJob);
 
+    void stopBackgroundComputeAction();
     abortInFlightAiSetup();
     if (appState.summaryService) {
       appState.summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');

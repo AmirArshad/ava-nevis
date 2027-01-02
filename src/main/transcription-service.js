@@ -87,6 +87,9 @@ const QWEN3_ASR_STORE_DISABLED_REASON = 'Qwen3-ASR runtime downloads are not ava
  * @param {Function} [deps.waitForLibraryCommands] - ends when no delete, restore or permanent delete runs
  * @param {Function} [deps.trackLibraryChange] - lets a quit wait a moment for a recording that is being saved
  * @param {Function} [deps.listMeetings]
+ * @param {Function} [deps.runBackgroundComputeAction] - see createGpuResourceQueue; without it no start copy is made
+ * @param {Function} [deps.stopBackgroundComputeAction]
+ * @param {Function} [deps.mayRunInBackground] - false while a recording runs or a summary model is loaded
  * @param {Function} [deps.hasPendingAiComputeWork]
  * @param {Function} [deps.isQuitCommitted]
  * @param {Function} [deps.reportWork] - is told of a transcript or a set-up that ended; see work-notices.js
@@ -104,6 +107,9 @@ function createTranscriptionService(deps) {
     getBackendModuleArgs,
     enqueueAiComputeAction,
     enqueueGpuResourceAction = null,
+    runBackgroundComputeAction = null,
+    stopBackgroundComputeAction = async () => {},
+    mayRunInBackground = () => false,
     hasPendingAiComputeWork = () => false,
     getCachedCudaStatus,
     resolveSummaryCudaStatus = null,
@@ -293,7 +299,7 @@ function createTranscriptionService(deps) {
     transcriptionQueueState, inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch,
     throwIfJobBlocked, lookupMeetingById, runMeetingManagerAction, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
     writeAttemptCaptionsSidecar, persistDiarizationFailureArtifacts, cleanupAttemptCaptionsSidecar,
-    transcriptionTargetOptions,
+    transcriptionTargetOptions, runBackgroundComputeAction, mayRunInBackground,
   });
 
   const {
@@ -328,7 +334,7 @@ function createTranscriptionService(deps) {
   function registerIpc(ipcMain) {
     registerEngineSetupIpc(ipcMain, {
       QWEN3_ASR_STORE_DISABLED_REASON, app, path, fs, os, pythonConfig, getBackendModuleArgs,
-      enqueueAiComputeAction, enqueueGpuResourceAction, hasPendingAiComputeWork,
+      enqueueAiComputeAction, enqueueGpuResourceAction, hasPendingAiComputeWork, stopBackgroundComputeAction,
       getCachedCudaStatus, resolveSummaryCudaStatus, sendToRenderer, assertTrustedRendererSender,
       terminateProcessBestEffort, spawnParakeetPython, isQuitCommitted, setupParakeetImplementation,
       validateParakeetImplementation, runWallClockComputeAction, distributionMode, getSystemCudaStatus,

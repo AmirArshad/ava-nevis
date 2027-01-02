@@ -158,3 +158,18 @@ test('an export that hangs does not hold up the quit for longer than the limit',
   app.storage.abortActiveExportForQuit();
   assert.deepEqual(app.outFiles(), []);
 });
+
+test('work in the background is no reason to ask at a quit, and every way to quit stops it first', async (t) => {
+  const stops = [];
+  const idleQueue = { hasPendingWork: () => false, drain: async () => { stops.push('drain'); } };
+  const drain = createQuitDrain({
+    appState: {}, summaryProcessSlot: { hasOutstandingProcess: () => false, ensureExited: async () => {} },
+    aiComputeActionQueue: idleQueue, gpuResourceActionQueue: idleQueue, sendToRenderer: () => {},
+    stopBackgroundComputeAction: async () => { stops.push('stop'); },
+  });
+  assert.equal(drain.hasWorkBeforeQuit(), false);
+  drain.abortInFlightAiWork();
+  assert.deepEqual(stops, ['stop']);
+  await drain.drainAiWorkBeforeQuit();
+  assert.deepEqual(stops, ['stop', 'stop', 'drain', 'drain']);
+});
