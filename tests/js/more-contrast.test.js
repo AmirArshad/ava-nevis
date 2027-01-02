@@ -164,3 +164,13 @@ test('speakers and tags are as easy to tell apart as in the normal look', () => 
     }
   }
 });
+
+test('a button or device list that cannot be used lies on the lowest ground, because its ink alone hardly tells', () => {
+  const [, selector, body] = /([^{}]*\.btn:disabled[^{}]*)\{([^}]*)\}/.exec(MORE) || [];
+  assert.ok(selector?.includes('select.device-select:disabled'));
+  const ground = /background:\s*([^;]+) !important;/.exec(body)[1];
+  for (const [look, tokens] of Object.entries(LOOKS)) {
+    assert.notDeepEqual(resolve(ground, tokens), resolve('var(--surface-3)', tokens), look);
+    assert.ok(contrast(resolve('var(--text-tertiary)', tokens), resolve(ground, tokens)) >= 7, look);
+  }
+});

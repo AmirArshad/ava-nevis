@@ -87,6 +87,13 @@
   summary:where(:focus-visible) {
     outline: 2px solid var(--accent-strong);
   }
+
+  /* Its ink has to stay strong, so a control that cannot be used also lies lower than one that can. */
+  .btn:disabled:not(.record-button, .record-mode-toggle),
+  select.device-select:disabled {
+    background: var(--surface-1) !important;
+    border-color: var(--hairline) !important;
+  }
 }
 
 @media (prefers-contrast: more) and (prefers-color-scheme: light) {
