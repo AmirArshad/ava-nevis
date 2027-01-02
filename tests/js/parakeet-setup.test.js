@@ -2268,3 +2268,32 @@ test('only byte counts are a yes', async (t) => {
     assert.deepEqual([outcome.code, requested], ['PARAKEET_DOWNLOAD_CONSENT_REQUIRED', []], JSON.stringify(acceptedDownload));
   }
 });
+
+test('Remove ends the making of a copy first, and deletes the copy with the model', async (t) => {
+  const { createTinyAsrApp } = require('./tinyasr-app-harness');
+  const { modelDir } = require('../../src/main/parakeet-setup');
+  const catalog = require('../../src/main/transcription-engine-catalog');
+  const adapterId = catalog.getBaseAdapterId({ platform: process.platform, arch: process.arch });
+  if (!adapterId) return t.skip('Parakeet does not run here');
+  const root = userData();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { artifactRevision, executionPrecision } = catalog.getAdapterSpec(adapterId);
+  const model = modelDir(root, artifactRevision, executionPrecision);
+  fs.mkdirSync(path.join(model, 'start-copy', 'copy'), { recursive: true });
+  const seen = [];
+  let isBusy = false;
+  const app = createTinyAsrApp({ userDataDir: root, resourcesPath: path.join(root, 'resources') }, {
+    hasPendingAiComputeWork: () => isBusy,
+    stopBackgroundComputeAction: async () => {
+      seen.push(fs.existsSync(model));
+      await new Promise((resolve) => { setTimeout(resolve, 5); });
+      seen.push(fs.existsSync(model));
+    },
+  });
+  isBusy = true;
+  assert.equal((await app.invoke('remove-transcription-engine', { engine: 'parakeet', adapterId })).code, 'PARAKEET_SETUP_BUSY');
+  isBusy = false;
+  seen.length = 0;
+  assert.equal((await app.invoke('remove-transcription-engine', { engine: 'parakeet', adapterId })).status, 'not-installed');
+  assert.deepEqual([seen, fs.existsSync(model)], [[true, true], false]);
+});

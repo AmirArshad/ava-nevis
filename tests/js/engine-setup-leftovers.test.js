@@ -144,3 +144,26 @@ test('the start of the app runs the clean-up, and not while the app is busy', as
     assert.equal(warn.mock.callCount(), noteIsFolder ? 1 : 0);
   }
 });
+
+test('the start of the app removes a half-made copy for a faster start, and waits with that beside other work', async (t) => {
+  const isHost = { platform: process.platform, arch: process.arch };
+  const adapterId = catalog.getBaseAdapterId(isHost);
+  if (!adapterId || catalog.getAdapterSpec(adapterId).executionPrecision !== catalog.EXECUTION_PRECISION_INT8) return t.skip('there is no such copy here');
+  t.mock.method(console, 'log', () => {});
+  for (const busy of [true, false]) {
+    const { userDataDir } = tempRoot(t);
+    const model = modelDir(userDataDir, catalog.ONNX_MODEL_REVISION, catalog.EXECUTION_PRECISION_INT8);
+    write(path.join(model, 'encoder-model.int8.onnx'), 'pinned');
+    const half = path.join(model, 'start-copy', `making-${OP_A}`, 'encoder-model.int8.onnx');
+    write(half, 'half');
+    const gpuResourceActionQueue = createAsyncActionQueue();
+    createStartupCleanup({
+      app: { getPath: () => userDataDir },
+      appState: { transcriptionService: { hasActiveDownloadsOrSetup: () => busy, getActiveDownloadsSnapshot: () => [] } },
+      summaryProcessSlot: { hasOutstandingProcess: () => false }, aiComputeActionQueue: createAsyncActionQueue(), gpuResourceActionQueue,
+      isQuitCommitted: () => false,
+    }).scheduleStaleParakeetStagingCleanup();
+    await gpuResourceActionQueue.drain();
+    assert.deepEqual([fs.existsSync(half), fs.existsSync(path.join(model, 'encoder-model.int8.onnx'))], [busy, true]);
+  }
+});

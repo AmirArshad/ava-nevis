@@ -60,6 +60,19 @@ test('a copy with any doubt about its files is refused, also after it passed bef
   }
 });
 
+test('a file that is written to while its checksum is made is refused', async (t) => {
+  const model = createModel(t);
+  await keep(model);
+  const record = startCopy.readRecord(model.modelPath);
+  const fsModule = Object.assign(Object.create(fs), { createReadStream: (file, ...more) => {
+    const stream = fs.createReadStream(file, ...more);
+    stream.once('end', () => fs.utimesSync(file, new Date(), new Date(Date.now() + 5000)));
+    return stream;
+  } });
+  await assert.rejects(startCopy.verifyStartCopy(model.modelPath, record, { lock: model.lock, fsModule }), { code: 'PARAKEET_START_COPY_INVALID' });
+  assert.equal(await verify(model), model.keptDir);
+});
+
 test('the vocabulary in the copy must be the pinned one, whatever the record says', async (t) => {
   const model = createModel(t);
   const record = await keep(model);

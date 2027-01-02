@@ -22,7 +22,7 @@ const mainFactoryDir = path.join(path.dirname(mainFile), 'main') + path.sep;
 process.resourcesPath = path.join(home, 'resources');
 
 const handlers = new Map();
-const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, systemInfo: null, atStart: null, errors: [] };
+const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, background: null, systemInfo: null, atStart: null, errors: [] };
 const REFUSAL = 'Untrusted IPC sender.';
 const appEvents = new EventEmitter();
 let quitCalls = 0;
@@ -158,6 +158,9 @@ function heldWait(name) {
   return () => ({ then: (...handlers) => { waits[name].waitedFor = true; return promise.then(...handlers); } });
 }
 const quitCode = {};
+/** What main.js passes to a service, and the service it gets, by the name of its factory. */
+const contexts = {};
+const services = {};
 const resumes = [];
 const serviceOverrides = {
   createTranscriptionService: {
@@ -192,7 +195,9 @@ function wrapFactories(exported) {
       if (last >= 0 && args[last] && Object.getPrototypeOf(args[last]) === Object.prototype) {
         args[last] = watchContext(name, args[last]);
       }
+      contexts[name] = args[last];
       const service = factory(...args);
+      services[name] = service;
       if (name === 'createQuitDrain') Object.assign(quitCode, service);
       return serviceOverrides[name] ? Object.assign(service, serviceOverrides[name]) : service;
     };
@@ -216,6 +221,34 @@ async function runStartTasks(oldFiles) {
   pageLoaded();
   await new Promise((resolve) => { setTimeout(resolve, 600); });
   report.atStart = { network: [...network], commands: [...commands], left: oldFiles.filter((file) => fs.existsSync(file)).map((file) => path.basename(file)) };
+}
+
+/** What is asked before work that nobody needs begins, and what ends it. */
+async function runBackgroundWork() {
+  const { mayRunInBackground, runBackgroundComputeAction } = contexts.createTranscriptionService;
+  const { onCaptureStateChanged } = contexts.createRecorderService;
+  const may = { idle: mayRunInBackground() };
+  const instead = (name, service, method, answer) => {
+    const before = service[method];
+    service[method] = () => answer;
+    may[name] = mayRunInBackground();
+    service[method] = before;
+  };
+  instead('besideRecorder', services.createRecorderService, 'getQuitInterceptInputs', { hasRecordingProcess: true });
+  instead('besideSummaryModel', services.createSummaryProcessSlot, 'hasOutstandingProcess', true);
+  instead('besideChatModel', services.createHistoryQaService, 'hasLoadedOrActiveWork', true);
+  let signal = null;
+  const work = runBackgroundComputeAction((given) => new Promise((resolve) => {
+    signal = given;
+    given.addEventListener('abort', resolve);
+  }));
+  await settle();
+  onCaptureStateChanged({ state: 'idle' });
+  const endedByIdle = signal.aborted;
+  onCaptureStateChanged({ state: 'starting' });
+  const endedByRecording = signal.aborted;
+  await Promise.race([work, settle()]);
+  return { may, endedByIdle, endedByRecording };
 }
 
 async function run() {
@@ -245,6 +278,8 @@ async function run() {
     ]);
     if (refusal !== REFUSAL) report.answeredStranger.push(`${channel}: ${refusal}`);
   }
+
+  report.background = await runBackgroundWork();
 
   noFileHandles = true;
   report.systemInfo = await handlers.get('get-system-info')({ sender: BrowserWindow.all[0].webContents });

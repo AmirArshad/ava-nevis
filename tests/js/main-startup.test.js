@@ -104,6 +104,14 @@ function checkStayingOpen({ resumes }) {
   }, 'waiting transcriptions go on once after a quit that was cancelled');
 }
 
+function checkBackgroundWork({ background }) {
+  assert.deepEqual(background, {
+    may: { idle: true, besideRecorder: false, besideSummaryModel: false, besideChatModel: false },
+    endedByIdle: false,
+    endedByRecording: true,
+  }, 'work that nobody asked for runs beside no recording and no model, and a recording ends it');
+}
+
 function checkSystemInfo({ systemInfo, errors }) {
   assert.deepEqual(errors, []);
   assert.equal(systemInfo.python, 'unavailable', 'a Python that could not start gives an answer');
@@ -116,6 +124,7 @@ test('main.js starts, registers every channel, opens the window and waits for AI
   checkStartTasks(report);
   checkQuit(report);
   checkStayingOpen(report);
+  checkBackgroundWork(report);
   checkSystemInfo(report);
 });
 

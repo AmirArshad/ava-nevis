@@ -188,6 +188,14 @@ test('direct base adapter with a bundled runtime: setup downloads model and VAD 
     const compute = await getComputeStatus(common);
     assert.equal(compute.status, 'ready');
     assert.equal(compute.runtimeDir, bundledRealDir);
+    // The copy for a faster start is made only from model files that were hashed anew, with a shipped runtime too.
+    const read = [];
+    const watched = { ...common, fsModule: new Proxy(guardedFs, { get: (target, key) => (key === 'createReadStream'
+      ? (file, ...more) => { read.push(path.basename(file)); return target[key](file, ...more); } : target[key]) }) };
+    await getComputeStatus(watched);
+    assert.deepEqual(read, []);
+    await getComputeStatus({ ...watched, isReadAnew: true });
+    assert.deepEqual(read.sort(), [...lock.model.files, ...lock.vad.files].map((file) => path.basename(file.path)).sort());
 
     const validated = await validateParakeet({
       ...common,

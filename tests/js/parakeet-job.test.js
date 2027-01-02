@@ -268,6 +268,41 @@ test('trouble saving the speakers never loses the committed transcript', async (
   }
 });
 
+test('the process of a transcription gets the folder and the key of the copy, and nothing of it without one', async (t) => {
+  const copies = [{ dir: 'copy folder', key: 'its key' }, null];
+  for (const copy of copies) {
+    const seen = [];
+    const harness = createParakeetHarness(t, { overrides: {
+      runParakeetProcessForJob: null, probeParakeetRuntime: null, getBackendModuleArgs: (_name, args) => args,
+      buildCudaProbeFingerprint: async () => 'none', recordVerifiedParakeetProbe: () => {},
+      collectPythonProcessOutput: (child) => {
+        let out = '';
+        child.stdout.on('data', (data) => { out += data; });
+        return { getStdout: () => out, getStderr: () => '', assertStdoutWithinLimit() {} };
+      },
+      spawnParakeetWithStoreCache: (args) => {
+        seen.push(args);
+        const output = args[args.indexOf('--output') + 1];
+        require('node:fs').writeFileSync(output, TRANSCRIPT);
+        const { modelId, boundaryPolicy, adapterId, artifactRevision, runtimeLockId } = harness.request;
+        return harness.fakeChild({ stdout: JSON.stringify({
+          engine: 'parakeet', device: 'cpu', computeType: 'int8', language: 'en', modelId, boundaryPolicy, adapterId, artifactRevision, runtimeLockId,
+          output_file: output, segments: [], duration: 1, text: 'Hello.', modelStart: { startCopy: copy ? 'used' : 'none', seconds: 1 },
+        }) });
+      },
+    } });
+    const startCopy = require('../../src/main/parakeet/start-copy');
+    t.mock.method(startCopy, 'readRecord', () => (copy ? { verdict: 'kept', machine: copy.key, pins: 'p' } : null));
+    t.mock.method(startCopy, 'startCopyPins', () => 'p');
+    t.mock.method(startCopy, 'verifyStartCopy', async () => copy.dir);
+    const { row } = await harness.runJob();
+    t.mock.restoreAll();
+    assert.equal(row, 'ready/completed');
+    const at = (name) => (seen[0].includes(name) ? seen[0][seen[0].indexOf(name) + 1] : null);
+    assert.deepEqual([at('--start-copy-dir'), at('--start-copy-key')], [copy?.dir ?? null, copy?.key ?? null]);
+  }
+});
+
 test('a guided and a plain attempt both use the copy for a faster start, until it fails once', async (t) => {
   const { createHash } = require('node:crypto');
   const fs = require('node:fs');
