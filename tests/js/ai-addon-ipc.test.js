@@ -1299,3 +1299,59 @@ test('a set-up that ended is reported, and a check, a pause and a question are n
   await run({ phase: 'completed', status: 'ready' }, 'validate');
   assert.deepEqual(reported, []);
 });
+
+test('Store runtime validators set gpuNotRead when cached GPU status is cleared, but not on UNSUPPORTED_GPU', async (t) => {
+  await withPlatform('win32', 'x64', async () => {
+    const userDataDir = createTempUserData(t);
+    const storeDist = { isStoreBuild: true, distributionMode: 'store', allowsRuntimeCodeDownload: false };
+    const readyStoreCuda = {
+      windowsCudaMode: 'system',
+      systemCuda: { backends: { speakrs: { ready: true }, llamaCpp: { ready: true } } },
+    };
+    const unsupportedGpuCuda = {
+      windowsCudaMode: 'system',
+      systemCuda: {
+        backends: {
+          speakrs: { ready: false, code: 'UNSUPPORTED_GPU', reason: 'GPU is too old.' },
+          llamaCpp: { ready: false, code: 'UNSUPPORTED_GPU', reason: 'GPU is too old.' },
+        },
+      },
+    };
+    let liveCachedCuda = null;
+    const { service } = registerHandlers({
+      distributionMode: storeDist,
+      getCachedCudaStatus: () => liveCachedCuda,
+    }, userDataDir);
+
+    // Cleared cache mid-validation -> gpuNotRead === true (no Python spawn).
+    await assert.rejects(
+      service.validateDiarizationRuntime({ engine: 'speakrs', modelRef: 'm', requiredDevice: 'cuda' }),
+      (err) => err.gpuNotRead === true && /Re-check/i.test(err.message),
+    );
+    await assert.rejects(
+      service.validateSummaryRuntimeSmoke({
+        modelId: 'qwen3.5-9b-q4-k-m',
+        runtimeArtifact: { id: 'llama-cpp-win32-x64-cuda-13', executableName: 'llama-cli.exe' },
+        runtimeDir: userDataDir,
+        cudaStatus: readyStoreCuda,
+      }),
+      (err) => err.gpuNotRead === true && /Re-check/i.test(err.message),
+    );
+
+    // Permanent UNSUPPORTED_GPU -> gpuNotRead is falsy (no Python spawn).
+    liveCachedCuda = unsupportedGpuCuda;
+    await assert.rejects(
+      service.validateDiarizationRuntime({ engine: 'speakrs', modelRef: 'm', requiredDevice: 'cuda' }),
+      (err) => !err.gpuNotRead && /GPU is too old/i.test(err.message),
+    );
+    await assert.rejects(
+      service.validateSummaryRuntimeSmoke({
+        modelId: 'qwen3.5-9b-q4-k-m',
+        runtimeArtifact: { id: 'llama-cpp-win32-x64-cuda-13', executableName: 'llama-cli.exe' },
+        runtimeDir: userDataDir,
+        cudaStatus: readyStoreCuda,
+      }),
+      (err) => !err.gpuNotRead && /GPU is too old/i.test(err.message),
+    );
+  });
+});

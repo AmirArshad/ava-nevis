@@ -139,9 +139,11 @@ async function validateSummaryModel({
     cudaStatus,
     summaryCudaStatus,
     runtimeCudaMajor: getSummaryRuntimeCudaMajor(runtimeCache.runtimeArtifact),
+    distributionMode,
   });
   let status = cache.valid ? 'ready' : 'error';
   let message = cache.valid ? 'Local summary model is ready.' : cache.reason;
+  let gpuNotRead = Boolean(availability.gpuNotRead);
 
   if (!availability.supported) {
     status = availability.gpuNotRead ? 'error' : 'unsupported';
@@ -175,6 +177,9 @@ async function validateSummaryModel({
       if (isAiAddonCancelError(runtimeError)) {
         throw runtimeError;
       }
+      if (runtimeError?.gpuNotRead === true) {
+        gpuNotRead = true;
+      }
       status = 'error';
       message = runtimeError.message || 'Local summary runtime validation failed.';
     }
@@ -182,7 +187,7 @@ async function validateSummaryModel({
 
   throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   // Without a reading of the GPU nothing was checked, so the saved state stays.
-  if (!availability.gpuNotRead) {
+  if (!gpuNotRead) {
     updateManifestFeature({
       userDataDir,
       feature: 'summary',

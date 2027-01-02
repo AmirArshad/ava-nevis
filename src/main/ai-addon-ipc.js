@@ -156,6 +156,14 @@ function createAiAddonIpc(deps) {
       || status === 'unsupported';
   }
 
+  function createAvailabilityError(availability, fallbackMessage) {
+    const error = new Error(availability?.reason || fallbackMessage);
+    if (availability?.gpuNotRead === true) {
+      error.gpuNotRead = true;
+    }
+    return error;
+  }
+
   function createAiAddonCancelError(message = 'AI add-on setup was canceled.') {
     const error = new Error(message);
     error.name = 'AbortError';
@@ -832,7 +840,9 @@ function createAiAddonIpc(deps) {
           if (process.platform === 'linux') {
             const { summaryCudaStatus } = await resolveSpeakerIdGpuStatus({ registerProcess, cancelSignal });
             const availability = getDiarizationAvailability(process.platform, process.arch, { summaryCudaStatus });
-            if (!availability.supported) throw new Error(availability.reason);
+            if (!availability.supported) {
+              throw createAvailabilityError(availability, 'Speaker Identification is not supported on this system.');
+            }
           } else if (process.platform === 'win32' && typeof getCachedCudaStatus === 'function') {
             const cudaStatus = getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus();
             const isStore = Boolean(
@@ -841,7 +851,9 @@ function createAiAddonIpc(deps) {
             );
             if (isStore || (cudaStatus && cudaStatus.windowsCudaMode === 'system')) {
               const availability = getDiarizationAvailability(process.platform, process.arch, { cudaStatus, distributionMode });
-              if (!availability.supported) throw new Error(availability.reason);
+              if (!availability.supported) {
+                throw createAvailabilityError(availability, 'Speaker Identification is not supported on this system.');
+              }
             }
           }
           return new Promise((resolve, reject) => {
@@ -955,11 +967,16 @@ function createAiAddonIpc(deps) {
         if (isQuitCommitted() || cancelSignal?.aborted) {
           throw createAiAddonCancelError('Summaries & Chat setup was canceled.');
         }
-        const effectiveCudaStatus = cudaStatus !== undefined
-          ? cudaStatus
-          : (typeof getCachedCudaStatus === 'function'
-            ? (getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus())
-            : null);
+        const isStoreSummary = Boolean(
+          distributionMode
+          && (distributionMode.isStoreBuild === true || distributionMode.distributionMode === 'store' || distributionMode.allowsRuntimeCodeDownload === false),
+        );
+        const readLiveCudaStatus = () => (typeof getCachedCudaStatus === 'function'
+          ? (getCachedCudaStatus({ allowStale: true }) || getCachedCudaStatus())
+          : null);
+        const effectiveCudaStatus = isStoreSummary && typeof deps.getCachedCudaStatus === 'function'
+          ? readLiveCudaStatus()
+          : (cudaStatus !== undefined ? cudaStatus : readLiveCudaStatus());
         const effectiveSummaryCudaStatus = summaryCudaStatus !== undefined ? summaryCudaStatus : readCachedSummaryCudaStatus();
         const summaryAvailability = getSummaryAvailability(platform, process.arch, {
           cudaStatus: effectiveCudaStatus,
@@ -967,18 +984,19 @@ function createAiAddonIpc(deps) {
           distributionMode,
           runtimeCudaMajor: getSummaryRuntimeCudaMajor(runtimeArtifact),
         });
-        const isStoreSummary = Boolean(
-          distributionMode
-          && (distributionMode.isStoreBuild === true || distributionMode.distributionMode === 'store' || distributionMode.allowsRuntimeCodeDownload === false),
-        );
         if ((isStoreSummary || (effectiveCudaStatus && effectiveCudaStatus.windowsCudaMode === 'system')) && !summaryAvailability.supported) {
-          throw new Error(summaryAvailability.reason || 'Summaries & Chat is not supported on this system.');
+          throw createAvailabilityError(summaryAvailability, 'Summaries & Chat is not supported on this system.');
         }
         const fit = getSummaryModelFit({
           model: getKnownSummaryModelById(modelId), artifact, runtimeArtifact, deviceMemory, platform,
           availability: summaryAvailability,
         });
-        if (deviceMemory && fit.blocked) throw new Error(fit.reason);
+        if (deviceMemory && fit.blocked) {
+          throw createAvailabilityError(
+            summaryAvailability.gpuNotRead && !summaryAvailability.supported ? { ...summaryAvailability, reason: fit.reason } : { reason: fit.reason },
+            fit.reason,
+          );
+        }
         return runWallClockComputeAction({
         timeoutMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
         label: 'Summary model validation',

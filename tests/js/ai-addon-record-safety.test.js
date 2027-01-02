@@ -4,6 +4,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const https = require('node:https');
@@ -13,7 +14,8 @@ const { PassThrough } = require('node:stream');
 const { cancel, failWith, createSummaryFixture } = require('./summary-setup-fixture');
 const store = require('../../src/ai-addon/manifest-store');
 const { getDirectorySizeBytes, getFileSizeBytes } = require('../../src/ai-addon/manifest-paths');
-const { validateDiarizationSetup } = require('../../src/ai-addon/diarization-setup');
+const { setupDiarizationAddon, validateDiarizationSetup } = require('../../src/ai-addon/diarization-setup');
+const { getSpeakrsSetupArtifactsForPlatform } = require('../../src/ai-addon-state');
 const { validateSummaryModel } = require('../../src/ai-addon/summary-setup');
 const { downloadFile } = require('../../src/ai-addon/download-helpers');
 const { createAsyncActionQueue } = require('../../src/main/ai-compute-queue');
@@ -115,6 +117,7 @@ test('a short driver problem leaves the saved state, a GPU that is too old does 
     ['the driver shows no GPU', { platform: 'linux', summaryCudaStatus: { ...none, statusCode: 'noDevice', error: 'No NVIDIA GPU was found.' } }, 'ready'],
     ['an old GPU', { platform: 'linux', summaryCudaStatus: { ...old, statusCode: 'unsupportedGpu', error: 'Too old.' } }, 'unsupported'],
     ['Store, not scanned yet', { ...storeBuild, cudaStatus: { windowsCudaMode: 'system' } }, 'ready'],
+    ['Store, cold cache (null)', { ...storeBuild, cudaStatus: null }, 'ready'],
     ['Store, no driver', { ...storeBuild, cudaStatus: backends('NO_NVIDIA_DRIVER') }, 'ready'],
     ['Store, an old GPU', { ...storeBuild, cudaStatus: backends('UNSUPPORTED_GPU') }, 'unsupported'],
   ]) {
@@ -127,20 +130,203 @@ test('a short driver problem leaves the saved state, a GPU that is too old does 
     });
     for (const [feature, validate] of [['summary', validateSummaryModel], ['diarization', validateDiarizationSetup]]) {
       const events = [];
+      let runtimeValidatorCalled = false;
       const status = await validate({
         userDataDir: f.userDataDir,
         arch: 'x64',
         catalog: f.catalog,
         emitProgress: (event) => events.push(event),
+        runtimeValidator: async () => { runtimeValidatorCalled = true; },
         cudaStatus: device.summaryCudaStatus, // The Linux runtime of the fixture is a CUDA 12 one.
         ...device,
       });
-      const { features } = JSON.parse(fs.readFileSync(f.manifestPath, 'utf8'));
+      const { features, summaryLibrary } = JSON.parse(fs.readFileSync(f.manifestPath, 'utf8'));
+      assert.equal(runtimeValidatorCalled, false, `${name}: ${feature} must not run runtimeValidator`);
       assert.equal(features[feature].status, saved, `${name}: ${feature}`);
+      if (feature === 'summary') {
+        assert.equal(summaryLibrary.models[f.modelId].status, saved, `${name}: summaryLibrary entry`);
+      }
       assert.equal(status.features[feature].status, 'unsupported', `${name}: ${feature} cannot run now`);
       assert.equal(events.at(-1).status, saved === 'ready' ? 'error' : 'unsupported', `${name}: ${feature}`);
       assert.ok(events.at(-1).message);
     }
+  }
+});
+
+test('Store cold cache refuses Speaker ID setup without downloading or overwriting ready state', async (t) => {
+  const f = createSummaryFixture(t, { platform: 'win32' });
+  store.updateManifestFeature({
+    userDataDir: f.userDataDir, feature: 'diarization', catalog: f.catalog, updates: { status: 'ready', engine: 'speakrs', error: null },
+  });
+  const events = [];
+  let downloaderCalled = false;
+  let runtimeValidatorCalled = false;
+  const status = await setupDiarizationAddon({
+    userDataDir: f.userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    catalog: f.catalog,
+    distributionMode: { isStoreBuild: true, distributionMode: 'store', allowsRuntimeCodeDownload: false },
+    cudaStatus: null,
+    emitProgress: (event) => events.push(event),
+    downloader: async () => {
+      downloaderCalled = true;
+      throw new Error('downloader must not be called on Store cold cache');
+    },
+    runtimeValidator: async () => {
+      runtimeValidatorCalled = true;
+      throw new Error('runtimeValidator must not be called on Store cold cache');
+    },
+  });
+  const { features } = JSON.parse(fs.readFileSync(f.manifestPath, 'utf8'));
+  assert.equal(downloaderCalled, false);
+  assert.equal(runtimeValidatorCalled, false);
+  assert.equal(features.diarization.status, 'ready');
+  assert.equal(status.features.diarization.status, 'unsupported');
+  assert.equal(events.at(-1).status, 'error');
+  assert.match(events.at(-1).message, /Re-check/i);
+});
+
+function createInstalledStoreFixture(t) {
+  const f = createSummaryFixture(t, { platform: 'win32' });
+  const resourcesPath = path.join(path.dirname(f.userDataDir), 'resources');
+  const installId = '0123456789abcdef0123456789abcdef';
+  f.putWeights(0);
+  f.put(path.join(resourcesPath, 'runtimes', 'llama-cpp', 'extract', f.runtime.executableName), 'bundled llama');
+  f.put(path.join(resourcesPath, 'bin', 'speakrs-cli.exe'), 'bundled speakrs');
+
+  const speakrsArtifact = getSpeakrsSetupArtifactsForPlatform('win32', 'x64', f.catalog);
+  const speakrsDir = store.getNativeSpeakrsModelDir(f.userDataDir, speakrsArtifact.revision, installId);
+  const modelEntry = f.catalog.diarization.models.find((m) => m.id === speakrsArtifact.modelId);
+  const modelPack = modelEntry.packArtifacts['win32-x64'].find((a) => a.kind === 'model-pack');
+  for (let index = 0; index < modelPack.requiredFiles.length; index += 1) {
+    const content = `speakrs-model-file-${index}`;
+    const pin = { sha256: crypto.createHash('sha256').update(content).digest('hex'), sizeBytes: Buffer.byteLength(content) };
+    Object.assign(modelPack.requiredFiles[index], pin);
+    Object.assign(modelPack.files[index], pin);
+    f.put(path.join(speakrsDir, modelPack.requiredFiles[index].path), content);
+  }
+
+  const resetReady = () => {
+    f.saveRecord('ready');
+    store.updateManifestFeature({
+      userDataDir: f.userDataDir,
+      feature: 'diarization',
+      catalog: f.catalog,
+      updates: { status: 'ready', engine: 'speakrs', speakrsInstallId: installId, error: null },
+    });
+  };
+  resetReady();
+  return {
+    f,
+    resourcesPath,
+    distributionMode: { isStoreBuild: true, distributionMode: 'store', allowsRuntimeCodeDownload: false },
+    readyCudaStatus: {
+      windowsCudaMode: 'system',
+      systemCuda: { backends: { speakrs: { ready: true }, llamaCpp: { ready: true } } },
+    },
+    resetReady,
+  };
+}
+
+test('Store validation runs runtimeValidator when backends are ready and blocks it on cold cache', async (t) => {
+  const { f, resourcesPath, distributionMode, readyCudaStatus, resetReady } = createInstalledStoreFixture(t);
+  const common = {
+    userDataDir: f.userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    catalog: f.catalog,
+    distributionMode,
+    resourcesPath,
+    env: {},
+  };
+
+  // Positive control: ready Store backends reach runtimeValidator for both features.
+  for (const [feature, validate] of [['summary', validateSummaryModel], ['diarization', validateDiarizationSetup]]) {
+    let runtimeValidatorCalled = false;
+    const status = await validate({
+      ...common,
+      cudaStatus: readyCudaStatus,
+      runtimeValidator: async () => { runtimeValidatorCalled = true; },
+    });
+    assert.equal(runtimeValidatorCalled, true, `positive control: ${feature} must reach runtimeValidator`);
+    assert.equal(status.features[feature].status, 'ready', `positive control: ${feature} stays ready`);
+  }
+
+  // Cold cache (null): the Store gate blocks runtimeValidator and preserves saved ready state.
+  resetReady();
+  for (const [feature, validate] of [['summary', validateSummaryModel], ['diarization', validateDiarizationSetup]]) {
+    const events = [];
+    let runtimeValidatorCalled = false;
+    const status = await validate({
+      ...common,
+      cudaStatus: null,
+      emitProgress: (event) => events.push(event),
+      runtimeValidator: async () => { runtimeValidatorCalled = true; },
+    });
+    const { features, summaryLibrary } = JSON.parse(fs.readFileSync(f.manifestPath, 'utf8'));
+    assert.equal(runtimeValidatorCalled, false, `cold cache: ${feature} must not run runtimeValidator`);
+    assert.equal(features[feature].status, 'ready', `cold cache: ${feature} preserves saved ready`);
+    if (feature === 'summary') {
+      assert.equal(summaryLibrary.models[f.modelId].status, 'ready', 'cold cache: summaryLibrary entry preserved');
+    }
+    assert.equal(status.features[feature].status, 'unsupported', `cold cache: ${feature} cannot run now`);
+    assert.equal(events.at(-1).status, 'error', `cold cache: ${feature} emits error progress`);
+  }
+});
+
+test('a gpuNotRead error during runtimeValidator preserves ready, while a permanent runtime error writes error', async (t) => {
+  const { f, resourcesPath, distributionMode, readyCudaStatus, resetReady } = createInstalledStoreFixture(t);
+  const common = {
+    userDataDir: f.userDataDir,
+    platform: 'win32',
+    arch: 'x64',
+    catalog: f.catalog,
+    distributionMode,
+    resourcesPath,
+    env: {},
+    cudaStatus: readyCudaStatus,
+  };
+
+  for (const [feature, validate] of [['summary', validateSummaryModel], ['diarization', validateDiarizationSetup]]) {
+    resetReady();
+    const events = [];
+    let recordSavedCalls = 0;
+    await validate({
+      ...common,
+      emitProgress: (event) => events.push(event),
+      onRecordSaved: () => { recordSavedCalls += 1; },
+      runtimeValidator: async () => {
+        const err = new Error('NVIDIA GPU and driver readiness have not been verified yet.');
+        err.gpuNotRead = true;
+        throw err;
+      },
+    });
+    const afterGpuNotRead = JSON.parse(fs.readFileSync(f.manifestPath, 'utf8'));
+    assert.equal(afterGpuNotRead.features[feature].status, 'ready', `${feature}: gpuNotRead preserves saved ready`);
+    if (feature === 'summary') {
+      assert.equal(afterGpuNotRead.summaryLibrary.models[f.modelId].status, 'ready', 'summaryLibrary preserved on gpuNotRead');
+      assert.equal(recordSavedCalls, 0, 'onRecordSaved must not fire on gpuNotRead');
+    }
+    assert.equal(events.at(-1).status, 'error', `${feature}: gpuNotRead still emits error progress`);
+
+    // Contrast: a permanent runtime error without gpuNotRead persists error.
+    resetReady();
+    const permanentEvents = [];
+    let permanentSavedStatus = null;
+    await validate({
+      ...common,
+      emitProgress: (event) => permanentEvents.push(event),
+      onRecordSaved: (savedStatus) => { permanentSavedStatus = savedStatus; },
+      runtimeValidator: async () => { throw new Error('Corrupt runtime binary.'); },
+    });
+    const afterPermanent = JSON.parse(fs.readFileSync(f.manifestPath, 'utf8'));
+    assert.equal(afterPermanent.features[feature].status, 'error', `${feature}: permanent error overwrites ready`);
+    if (feature === 'summary') {
+      assert.equal(afterPermanent.summaryLibrary.models[f.modelId].status, 'error', 'summaryLibrary updated on permanent error');
+      assert.equal(permanentSavedStatus, 'error', 'onRecordSaved receives error on permanent failure');
+    }
+    assert.equal(permanentEvents.at(-1).status, 'error', `${feature}: permanent error emits error progress`);
   }
 });
 

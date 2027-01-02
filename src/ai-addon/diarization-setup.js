@@ -549,10 +549,11 @@ async function validateDiarizationSetup({
   });
   const modelId = selected.modelId;
   const engine = selected.engine;
-  const availability = getDiarizationAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
+  const availability = getDiarizationAvailability(platform, arch, { cudaStatus, summaryCudaStatus, distributionMode });
   let status = 'ready';
   let message = 'Speaker identification setup is ready.';
   let error = null;
+  let gpuNotRead = Boolean(availability.gpuNotRead);
 
   if (!availability.supported) {
     status = availability.gpuNotRead ? 'error' : 'unsupported';
@@ -603,6 +604,9 @@ async function validateDiarizationSetup({
         if (isAiAddonCancelError(runtimeError)) {
           throw runtimeError;
         }
+        if (runtimeError?.gpuNotRead === true) {
+          gpuNotRead = true;
+        }
         status = 'error';
         message = runtimeError.message || 'Speaker Identification runtime validation failed.';
         error = message;
@@ -611,7 +615,7 @@ async function validateDiarizationSetup({
   }
 
   // Without a reading of the GPU nothing was checked, so the saved state stays.
-  if (!availability.gpuNotRead) {
+  if (!gpuNotRead) {
     updateManifestFeature({
       userDataDir,
       feature: 'diarization',
@@ -702,7 +706,7 @@ async function setupDiarizationAddon({
   }
   const selectedModelId = selected.modelId;
   const selectedEngine = selected.engine;
-  const availability = getDiarizationAvailability(platform, arch, { cudaStatus, summaryCudaStatus });
+  const availability = getDiarizationAvailability(platform, arch, { cudaStatus, summaryCudaStatus, distributionMode });
   const previousDiarizationState = manifest.features.diarization;
 
   if (!availability.supported) {
