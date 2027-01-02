@@ -134,14 +134,14 @@ Open **Settings → Transcription** and use **Download** or **Repair**, accordin
 
 ### Model Memory & Switching In Summaries & Chat
 
-**Symptom:** A model card shows **Needs more memory**, **Tight fit**, **Unload model in memory?**, **Chat only on this device**, or switching models pauses briefly before answering.
+**Symptom:** A model card shows **Needs more memory**, **Tight fit**, **Unload model in memory?**, **Chat only on this computer**, or switching models pauses briefly before answering.
 
 **Cause:** AvaNevis keeps one local Summaries & Chat model loaded in memory at a time across Chat and summary generation. Before loading, validating, or downloading another model that needs graphics memory, it can prompt **Unload and continue** and waits for the previous model process to exit and release memory. Some models may also be Chat-only on some platforms.
 
 **What to do:**
 - Click **Unload and continue** when prompted, or click **Unload** in the Chat header (or **Free memory** on the model card in Settings) to release memory right away.
 - Choose a smaller **Compact** or **Balanced** model (such as **Bonsai 2 9B** or **Qwen3.5 9B**) if your GPU or unified memory is tight.
-- If a model is **Chat only on this device**, pick another installed model (such as **Qwen3.5 9B**) in **Prepare summary** to generate summaries.
+- If a model is **Chat only on this computer**, pick another installed model (such as **Qwen3.5 9B**) in **Prepare summary** to generate summaries.
 
 ---
 
