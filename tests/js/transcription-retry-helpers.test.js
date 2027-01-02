@@ -151,8 +151,8 @@ test('a ready engine that cannot take the recording leaves Retry with the saved 
   };
   let cases = 0;
   for (const [request, chosen, reason, refusal] of [
-    [{ engine: 'qwen3-asr', modelId: SMALL, language: 'ja' }, 'parakeet', 'Parakeet v3 can’t transcribe Japanese.', 'Parakeet v3 only transcribes 25 European languages, not Japanese.'],
-    [{ engine: 'parakeet', language: 'bg' }, 'qwen3-asr', 'Qwen3-ASR can’t transcribe Bulgarian.', 'Qwen3-ASR doesn’t transcribe Bulgarian.'],
+    [{ engine: 'qwen3-asr', modelId: SMALL, language: 'ja' }, 'parakeet', 'The current speech setup can’t transcribe Japanese.', 'Parakeet v3 only transcribes 25 European languages, not Japanese.'],
+    [{ engine: 'parakeet', language: 'bg' }, 'qwen3-asr', 'The current speech setup can’t transcribe Bulgarian.', 'Qwen3-ASR doesn’t transcribe Bulgarian.'],
   ]) {
     const engineLabel = request.engine === 'parakeet' ? 'Parakeet v3' : 'Qwen3-ASR 0.6B';
     for (const [state, own] of Object.entries(CONTEXTS[request.engine])) {
@@ -215,7 +215,7 @@ test('the app itself never moves a request saved for the GPU to the CPU', () => 
   const qwenGpu = recording({ engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cuda' });
   const standIn = resolveTranscriptionRetryAvailability(qwenGpu, { ...settings('qwen3-asr'), ...store, parakeetStatus: { status: 'ready', device: 'cpu' } });
   assert.deepEqual([standIn.available, standIn.code, standIn.selection], [false, 'TRANSCRIPTION_GPU_REQUIRED', null]);
-  assert.match(standIn.reason, /saved to use a graphics card .*while Parakeet v3 runs on your processor/);
+  assert.match(standIn.reason, /needs a graphics card \(GPU\), but transcription is set to the processor/);
   assert.equal(isUnsupportedLanguageCode(standIn.code), false);
   // The saved engine is the chosen one: another model keeps the device, and a missing graphics card changes nothing.
   for (const modelId of [SMALL, LARGE]) {
@@ -406,11 +406,11 @@ test('without a saved engine a Retry takes the model of the recording’s langua
 
 test('a missing TinyASR model is named with what it needs', () => {
   const say = (state) => describeRetryUse(resolveTranscriptionRetryAvailability(recording(null, { language: 'fa' }), { ...chosen(['fa']), ...TINY({ 'tinyasr-fa': state }) }));
-  assert.equal(say('setup'), 'Download TinyASR Persian to transcribe this recording.');
-  assert.equal(say('repair'), 'Repair TinyASR Persian to transcribe this recording.');
+  assert.equal(say('setup'), 'Download speech files to transcribe this recording.');
+  assert.equal(say('repair'), 'Repair the speech files to transcribe this recording.');
   assert.equal(say('ready'), 'Uses TinyASR in Persian.');
   const waiting = resolveTranscriptionRetryAvailability(recording(null, { language: 'fa' }), { ...chosen(['fa']), tinyAsrOperations: new Map([['tinyasr-fa', 'install']]) });
-  assert.deepEqual([waiting.state, describeRetryUse(waiting)], ['setting-up', 'TinyASR Persian is still being set up.']);
+  assert.deepEqual([waiting.state, describeRetryUse(waiting)], ['setting-up', 'Speech files are still being set up.']);
 });
 
 test('a saved engine stays for a language that nobody chose, and for one without a start with Auto-detect', () => {

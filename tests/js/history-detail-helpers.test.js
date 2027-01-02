@@ -771,7 +771,7 @@ test('buildRecordingSpeakerSetupGuidance handles error, setup-hint, and historic
   });
   assert.equal(hint.kind, 'setup-hint');
   assert.equal(hint.actionLabel, 'Set up Speaker Identification');
-  assert.match(hint.message, /Apple Silicon \(CoreML\)/);
+  assert.equal(hint.message, 'Set up Speaker Identification to label speakers in new recordings.');
 
   // Windows without NVIDIA GPU does not suggest Speakrs setup
   assert.equal(buildRecordingSpeakerSetupGuidance({
@@ -963,7 +963,7 @@ test('History says that Qwen3-ASR adds no speaker names, and offers no setup for
     platform: 'win32', hasNvidiaGpu: true,
   });
   for (const status of ['ready', 'notConfigured']) {
-    assert.deepEqual(guidance('qwen3-asr', { status }), { kind: 'notice', message: 'Qwen3-ASR does not add speaker names.' }, status);
+    assert.deepEqual(guidance('qwen3-asr', { status }), { kind: 'notice', message: 'Speaker names can’t be added to this transcript. Transcribe again with another model to get them.' }, status);
   }
   for (const engine of ['parakeet', 'unknown', undefined]) {
     assert.equal(guidance(engine)?.kind, 'setup-hint', String(engine));

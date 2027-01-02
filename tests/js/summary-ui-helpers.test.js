@@ -187,14 +187,14 @@ test('audio-only recordings get one button whose label, title and message agree'
   assert.equal(isMeetingTranscriptionRetryable(audioOnlyMeeting), true);
 
   const cases = [
-    ['ready', 'Transcribe', 'transcribe', /Uses Parakeet v3/],
+    ['ready', 'Transcribe', 'transcribe', /Transcribes on this computer/],
     ['setup', 'Set up transcription', 'setup', /Set up transcription in Settings > Transcription/],
-    ['setting-up', 'View progress', 'setup', /once Parakeet v3 finishes setting up/],
-    ['repair', 'Repair Parakeet v3', 'setup', /Repair Parakeet v3 in Settings > Transcription/],
-    ['device-unavailable', 'Open Transcription settings', 'setup', /Check the device for Parakeet v3 in Settings > Transcription/],
-    ['unknown', 'Open Transcription settings', 'setup', /Check Parakeet v3 in Settings > Transcription/],
+    ['setting-up', 'View progress', 'setup', /once setup finishes/],
+    ['repair', 'Repair transcription', 'setup', /Speech files need repair/],
+    ['device-unavailable', 'Open Transcription settings', 'setup', /Check the device chosen for transcription in Settings > Transcription/],
+    ['unknown', 'Open Transcription settings', 'setup', /Check transcription in Settings > Transcription/],
     ['checking', 'Transcribe', null, /Checking if/],
-    ['unsupported', 'Transcribe', null, /can’t run on this device/],
+    ['unsupported', 'Transcribe', null, /isn’t available on this computer/],
     ['transcribing', 'Transcribing…', null, /^Not transcribed yet\.$/],
   ];
   for (const [audioOnlyState, label, action, messagePattern] of cases) {
@@ -216,15 +216,14 @@ test('audio-only recordings get one button whose label, title and message agree'
 
   // The texts name the engine that would run.
   const qwen = { audioOnlyState: 'repair', engineLabel: 'Qwen3-ASR 0.6B' };
-  assert.equal(getHistoryRetryButtonView(audioOnlyMeeting, qwen).label, 'Repair Qwen3-ASR');
-  assert.match(said(audioOnlyMeeting, qwen), /Repair Qwen3-ASR 0\.6B in Settings > Transcription/);
+  assert.equal(getHistoryRetryButtonView(audioOnlyMeeting, qwen).label, 'Repair transcription');
+  assert.match(said(audioOnlyMeeting, qwen), /Speech files need repair/);
   for (const audioOnlyState of ['ready', 'unsupported', 'setting-up', 'device-unavailable', 'unknown']) {
     const options = { audioOnlyState, engineLabel: 'Qwen3-ASR 0.6B' };
     const texts = [getHistoryRetryButtonView(audioOnlyMeeting, options).title, said(audioOnlyMeeting, options)];
-    for (const text of texts) {
-      assert.match(text, /Qwen3-ASR 0\.6B/, audioOnlyState);
-      assert.doesNotMatch(text, /Parakeet/, audioOnlyState);
-    }
+    // Only the tooltip of the button that transcribes names the model; no visible text does.
+    if (audioOnlyState === 'ready') assert.match(texts[0], /Qwen3-ASR 0\.6B/);
+    assert.doesNotMatch(texts[1], /Parakeet|Qwen|TinyASR/, audioOnlyState);
   }
 
   // Nothing is set up, or not known yet: no engine is named. With another engine ready, both are.
@@ -310,7 +309,7 @@ test('recordings that are not audio-only keep the ordinary Retry transcription b
     { transcriptionStatus: 'failed', transcriptionError: 'boom' },
     { engineLabel: 'Qwen3-ASR 0.6B', engineChange: 'Uses Qwen3-ASR 0.6B.' },
   );
-  assert.deepEqual([changed.label, changed.title, changed.action], ['Retry transcription with Qwen3-ASR 0.6B', 'Uses Qwen3-ASR 0.6B.', 'transcribe']);
+  assert.deepEqual([changed.label, changed.title, changed.action], ['Retry transcription', 'Uses Qwen3-ASR 0.6B.', 'transcribe']);
 
   const hiddenView = getHistoryRetryButtonView(
     { transcriptionStatus: 'completed' },

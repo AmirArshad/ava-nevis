@@ -538,7 +538,7 @@
       const gpuLabel = driver.gpuName || 'This NVIDIA GPU';
       return {
         title: 'GPU not supported by CUDA 13',
-        message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription can use the CPU (int8). GPU features require a Turing or newer NVIDIA GPU.`,
+        message: `${gpuLabel} is too old for graphics acceleration (older than Turing). Transcription still works on the processor.`,
         missingComponent: 'Turing or newer NVIDIA GPU',
         action: 'cpu_only',
         links: [],
@@ -676,7 +676,7 @@
       const gpuLabel = (gpuInfo && gpuInfo.gpuName) || (detectedDriver && detectedDriver.gpuName) || 'This NVIDIA GPU';
       return {
         title: 'GPU not supported by CUDA 13',
-        message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription can use the CPU (int8). GPU features require a Turing or newer NVIDIA GPU.`,
+        message: `${gpuLabel} is too old for graphics acceleration (older than Turing). Transcription still works on the processor.`,
         missingComponent: 'Turing or newer NVIDIA GPU',
         action: 'cpu_only',
         links: [],
@@ -805,7 +805,7 @@
       const gpuLabel = (gpuInfo && gpuInfo.gpuName) || 'This NVIDIA GPU';
       return {
         title: 'GPU not supported by CUDA 13',
-        message: `${gpuLabel} is older than Turing (compute capability below 7.5). Transcription can use the CPU (int8). On Linux, Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).`,
+        message: `${gpuLabel} is too old for Speaker Identification and Summaries & Chat (older than Turing). Transcription still works on the processor.`,
         missingComponent: 'Turing or newer NVIDIA GPU',
         action: 'cpu_only',
         links: [],
@@ -845,7 +845,7 @@
       if (!hasGpu || (availability && availability.supported === false)) {
         return {
           title: 'NVIDIA GPU and driver required for Speaker Identification',
-          message: 'Speaker Identification on Linux is CUDA-only (no CPU fallback) and requires an NVIDIA GPU (Turing or newer) and driver. No CUDA Toolkit install is required.',
+          message: 'Speaker Identification needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and driver.',
           missingComponent: 'NVIDIA GPU and driver',
           links: [driverLink],
         };
@@ -862,7 +862,7 @@
       if (!hasGpu || (availability && availability.supported === false)) {
         return {
           title: 'NVIDIA GPU and driver required for Summaries & Chat',
-          message: 'Summaries & Chat on Linux require an NVIDIA GPU and a driver that supports CUDA 13 (no CPU fallback).',
+          message: 'Summaries & Chat needs a compatible NVIDIA card and driver 580.65.06 or newer (CUDA 13).',
           missingComponent: 'NVIDIA GPU and driver',
           links: [driverLink],
         };

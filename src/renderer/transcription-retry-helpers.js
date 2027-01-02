@@ -291,7 +291,7 @@
     // for `allowCpu`, which goes along when the note below says it. An engine that only stands in never does.
     const movesToCpu = savedRequestRunsOnGpu(request) && lower(device) === 'cpu';
     const notes = [
-      movesToCpu ? 'Runs on your processor (CPU) instead of the graphics card (GPU) this recording was saved for.' : '',
+      movesToCpu ? 'Runs on your processor instead of the graphics card (GPU) this recording was saved for.' : '',
       request && request.contextTerms && !isQwen ? 'Custom vocabulary saved with this recording won’t be used.' : '',
     ];
     return {
@@ -329,7 +329,7 @@
     return {
       selection: movesToCpu ? { ...selection, allowCpu: true } : selection,
       note: [
-        movesToCpu ? 'Runs on your processor (CPU) instead of the graphics card (GPU) this recording was saved for.' : '',
+        movesToCpu ? 'Runs on your processor instead of the graphics card (GPU) this recording was saved for.' : '',
         terms && !isQwen ? 'Custom vocabulary saved with this recording won’t be used.' : '',
       ].filter(Boolean).join(' '),
     };
@@ -380,10 +380,10 @@
       return {
         code: LANGUAGE_CODES[engine],
         reason: unsupportedLanguageReason(language, engine),
-        shortReason: `${{ [ENGINE_QWEN3_ASR]: 'Qwen3-ASR', [ENGINE_TINYASR]: 'TinyASR' }[engine] || 'Parakeet v3'} can’t transcribe ${getTranscriptionLanguageLabel(language)}.`,
+        shortReason: `The current speech setup can’t transcribe ${getTranscriptionLanguageLabel(language)}.`,
       };
     }
-    const reason = `This recording was saved to use a graphics card (GPU), while ${getEngineLabel(engine, modelId)} runs on your processor (CPU).`;
+    const reason = 'This recording needs a graphics card (GPU), but transcription is set to the processor.';
     return { code: 'TRANSCRIPTION_GPU_REQUIRED', reason, shortReason: reason };
   }
 
@@ -413,9 +413,9 @@
   }
 
   const TINYASR_NEEDS = Object.freeze({
-    setup: (name) => `Download ${name} to transcribe this recording.`,
-    repair: (name) => `Repair ${name} to transcribe this recording.`,
-    'setting-up': (name) => `${name} is still being set up.`,
+    setup: 'Download speech files to transcribe this recording.',
+    repair: 'Repair the speech files to transcribe this recording.',
+    'setting-up': 'Speech files are still being set up.',
   });
 
   /**
@@ -522,7 +522,7 @@
   /** Names the engine of a Retry that is not the expected one, or that needs something first. Empty otherwise. */
   function describeRetryEngine(retry) {
     if (!retry || !retry.available) return '';
-    if (retry.engine === ENGINE_TINYASR && Object.hasOwn(TINYASR_NEEDS, retry.state)) return TINYASR_NEEDS[retry.state](retry.engineLabel);
+    if (retry.engine === ENGINE_TINYASR && Object.hasOwn(TINYASR_NEEDS, retry.state)) return TINYASR_NEEDS[retry.state];
     if (retry.setupNote) return `Uses ${retry.engineLabel}${retry.setupNote}`;
     return retry.engineChanged ? [`Uses ${retry.runLabel}.`, retry.note].filter(Boolean).join(' ') : '';
   }

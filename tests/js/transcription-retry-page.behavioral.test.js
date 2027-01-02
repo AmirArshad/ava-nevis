@@ -69,10 +69,10 @@ function open({ meeting = failed(), activeEngine = 'qwen3-asr', parakeet = { sta
 
 test('with only Qwen3-ASR set up, failed, waiting and audio-only recordings all go to it and say so', async () => {
   for (const [meeting, label] of [
-    [failed(), 'Retry transcription with Qwen3-ASR 0.6B'],
-    [failed({ transcriptionStatus: 'pending', transcriptionError: undefined }), 'Transcribe with Qwen3-ASR 0.6B'],
-    [failed({ transcriptionRequest: { engine: 'parakeet', language: 'de', adapterId: 'parakeet-onnx-linux-cpu-v1' } }), 'Retry transcription with Qwen3-ASR 0.6B'],
-    [failed({ transcriptionRequest: { engine: 'whisper', language: 'fa' }, transcriptionError: 'WHISPER_RETIRED' }), 'Retry transcription with Qwen3-ASR 0.6B'],
+    [failed(), 'Retry transcription'],
+    [failed({ transcriptionStatus: 'pending', transcriptionError: undefined }), 'Transcribe'],
+    [failed({ transcriptionRequest: { engine: 'parakeet', language: 'de', adapterId: 'parakeet-onnx-linux-cpu-v1' } }), 'Retry transcription'],
+    [failed({ transcriptionRequest: { engine: 'whisper', language: 'fa' }, transcriptionError: 'WHISPER_RETIRED' }), 'Retry transcription'],
     [failed(AUDIO_ONLY), 'Transcribe'],
   ]) {
     const view = open({ meeting });
@@ -92,7 +92,7 @@ test('with only Parakeet ready, a recording saved for Qwen3-ASR goes to Parakeet
   const meeting = failed({ transcriptionRequest: { engine: 'qwen3-asr', modelId: SMALL, language: 'en', contextTerms: 'metformin' } });
   const view = open({ meeting, activeEngine: 'parakeet', parakeet: { status: 'ready' }, qwen: QWEN_MISSING });
   await view.page.selectMeeting('7');
-  assert.equal(view.button.textContent, 'Retry transcription with Parakeet v3');
+  assert.equal(view.button.textContent, 'Retry transcription');
   assert.equal(view.button.title, 'Uses Parakeet v3. Custom vocabulary saved with this recording won’t be used.');
   assert.match(said(view), /Uses Parakeet v3\. Custom vocabulary/);
   void view.page.retryMeetingTranscription();
@@ -186,7 +186,7 @@ test('a Retry that waits for a status does not start after the user opened anoth
   await other;
   await settle();
   assert.deepEqual(view.retryOptions(), []);
-  assert.deepEqual([view.button.textContent, view.button.disabled], ['Retry transcription with Qwen3-ASR 0.6B', false]);
+  assert.deepEqual([view.button.textContent, view.button.disabled], ['Retry transcription', false]);
 });
 
 test('a check that ends for one recording leaves the button of another one waiting, and a second press starts nothing twice', async () => {
@@ -221,10 +221,10 @@ test('opening a recording asks for the status that decides its Retry, and the bu
   assert.equal(view.button.textContent, 'Retry transcription');
   probes['qwen3-asr'][0].resolve(QWEN_READY);
   await settle();
-  assert.equal(view.button.textContent, 'Retry transcription with Qwen3-ASR 0.6B');
+  assert.equal(view.button.textContent, 'Retry transcription');
   // Removed again, and another choice in Settings: the button follows, a running Retry keeps its own text.
   view.status({ status: 'ready' }, QWEN_MISSING);
-  assert.equal(view.button.textContent, 'Retry transcription with Parakeet v3');
+  assert.equal(view.button.textContent, 'Retry transcription');
   void view.page.retryMeetingTranscription();
   assert.equal(view.button.textContent, 'Transcribing…');
   view.status({ status: 'ready' }, QWEN_READY);
@@ -239,7 +239,7 @@ test('an audio-only recording names the chosen engine in every state and opens S
   const opened = [];
   view.page.openSettingsAtTranscription = (options) => { opened.push(plain(options)); };
   view.status({ status: 'not-installed' }, { ...QWEN_MISSING, models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] });
-  assert.equal(view.button.textContent, 'Repair Qwen3-ASR');
+  assert.equal(view.button.textContent, 'Repair transcription');
   await view.page.retryMeetingTranscription();
   assert.deepEqual(opened, [{ focusRepair: true, engine: 'qwen3-asr' }]);
   assert.deepEqual(view.retryOptions(), []);
@@ -266,7 +266,7 @@ test('a waiting recording that only the chosen engine can take is offered with T
   const view = open({ meeting });
   await view.page.selectMeeting('7');
   assert.equal(view.pane(), 'Not transcribed yet.');
-  assert.equal(view.button.textContent, 'Transcribe with Qwen3-ASR 0.6B');
+  assert.equal(view.button.textContent, 'Transcribe');
   const row = said(view);
   assert.match(row, /Not transcribed[^]*Uses Qwen3-ASR 0\.6B in Persian\./);
   assert.doesNotMatch(row, /Queued|Cancel/);
@@ -307,14 +307,14 @@ test('the export window transcribes again with the saved engine, and names anoth
 test('a recording that only its saved engine can take keeps its Retry, and the page says what that engine needs', async () => {
   const request = (extra) => ({ engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cpu', ...extra });
   const broken = { ...QWEN_MISSING, status: 'repair-required', models: [{ id: SMALL, status: 'repair-required', needsRepair: true }] };
-  const japanese = "Parakeet v3 can’t transcribe Japanese.";
+  const japanese = "The current speech setup can’t transcribe Japanese.";
   for (const [saved, qwen, text] of [
     [request({ language: 'ja' }), broken, `Uses Qwen3-ASR 0.6B. Repair it in Settings > Transcription first. ${japanese}`],
     [request({ language: 'ja' }), QWEN_MISSING, `Uses Qwen3-ASR 0.6B. Set it up in Settings > Transcription first. ${japanese}`],
   ]) {
     const view = open({ meeting: failed({ transcriptionRequest: saved }), activeEngine: 'parakeet', parakeet: { status: 'ready', device: 'cpu' }, qwen });
     await view.page.selectMeeting('7');
-    assert.deepEqual([view.button.style.display, view.button.textContent, view.button.title], ['inline-flex', 'Retry transcription with Qwen3-ASR 0.6B', text]);
+    assert.deepEqual([view.button.style.display, view.button.textContent, view.button.title], ['inline-flex', 'Retry transcription', text]);
     assert.equal(view.byId('retry-engine-note').textContent, text);
     assert.doesNotMatch(view.pane(), /Uses Qwen3-ASR/);
     assert.ok(said(view).includes(text), said(view));
@@ -328,7 +328,7 @@ test('a recording saved for the GPU can run with the chosen engine on the CPU, a
   const meeting = failed({ transcriptionRequest: { engine: 'qwen3-asr', modelId: SMALL, language: 'en', device: 'cuda' } });
   const view = open({ meeting, activeEngine: 'parakeet', parakeet: { status: 'ready', device: 'cpu' }, qwen: QWEN_MISSING });
   await view.page.selectMeeting('7');
-  assert.equal(view.button.textContent, 'Retry transcription with Parakeet v3');
+  assert.equal(view.button.textContent, 'Retry transcription');
   for (const text of [view.button.title, said(view)]) assert.match(text, /Uses Parakeet v3\..*processor/);
   void view.page.retryMeetingTranscription();
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: { engine: 'parakeet', allowCpu: true } }]);
@@ -336,7 +336,7 @@ test('a recording saved for the GPU can run with the chosen engine on the CPU, a
 });
 
 test('a chosen engine that is not set up is asked for when the ready one cannot take the recording', async () => {
-  const text = "Uses Qwen3-ASR 0.6B. Set it up in Settings > Transcription first. Parakeet v3 can’t transcribe Persian.";
+  const text = "Uses Qwen3-ASR 0.6B. Set it up in Settings > Transcription first. The current speech setup can’t transcribe Persian.";
   const view = open({ meeting: failed({ language: 'fa' }), parakeet: { status: 'ready' }, qwen: QWEN_MISSING });
   await view.page.selectMeeting('7');
   assert.equal(view.button.title, text);
@@ -376,7 +376,7 @@ test('Parakeet is named when it runs although Qwen3-ASR is chosen and nothing us
   for (const extra of [{}, whisper]) {
     const view = open({ meeting: failed(extra), parakeet: { status: 'ready' }, qwen: broken });
     await view.page.selectMeeting('7');
-    assert.deepEqual([view.button.textContent, view.button.title], ['Retry transcription with Parakeet v3', 'Uses Parakeet v3.']);
+    assert.deepEqual([view.button.textContent, view.button.title], ['Retry transcription', 'Uses Parakeet v3.']);
     assert.match(said(view), /Uses Parakeet v3\./);
     // Parakeet is what Settings says, so it is no surprise.
     const expected = open({ meeting: failed(extra), activeEngine: 'parakeet', parakeet: { status: 'ready' }, qwen: broken });
@@ -404,7 +404,7 @@ test('another Qwen3-ASR model chosen in Settings is used and named, except for n
     const view = open({ meeting: failed({ transcriptionRequest, transcriptionStatus }), qwen: both });
     choose(view);
     await view.page.selectMeeting('7');
-    assert.deepEqual([view.button.textContent, view.button.title], [`${transcriptionStatus === 'pending' ? 'Transcribe' : 'Retry transcription'} with Qwen3-ASR 1.7B`, 'Uses Qwen3-ASR 1.7B.']);
+    assert.deepEqual([view.button.textContent, view.button.title], [`${transcriptionStatus === 'pending' ? 'Transcribe' : 'Retry transcription'}`, 'Uses Qwen3-ASR 1.7B.']);
     void view.page.retryMeetingTranscription();
     assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: selection }]);
   }
@@ -428,7 +428,7 @@ test('a language that needs a TinyASR model reads its status, then offers the do
   assert.equal(view.line(), 'Checking if transcription is ready…');
   probes.tinyasr[0].resolve(TINY_MISSING);
   await settle();
-  assert.equal(view.line(), 'Download TinyASR Persian to transcribe this recording.');
+  assert.equal(view.line(), 'Download speech files to transcribe this recording.');
   assert.equal(view.button.textContent, 'Download');
 
   const questions = [];
@@ -443,7 +443,7 @@ test('a language that needs a TinyASR model reads its status, then offers the do
   await view.page.retryMeetingTranscription();
   await settle();
   assert.deepEqual(setups[0].options, { engine: 'tinyasr', modelId: 'tinyasr-fa', operation: 'install' });
-  assert.match(view.line(), /once TinyASR Persian finishes setting up/);
+  assert.match(view.line(), /once setup finishes/);
   setups[0].resolve({ ok: true });
   await settle();
   probes.tinyasr.at(-1).resolve(TINY_READY);
@@ -503,7 +503,7 @@ test('the resume banner does not count a recording that waits for the user, also
 test('History offers the engine from Settings for a recording that waits for the user, not "Awaiting transcription"', async () => {
   const view = open({ meeting: waiting() });
   await view.page.selectMeeting('7');
-  assert.deepEqual([view.button.style.display, view.button.disabled, view.button.textContent], ['inline-flex', false, 'Transcribe with Qwen3-ASR 0.6B']);
+  assert.deepEqual([view.button.style.display, view.button.disabled, view.button.textContent], ['inline-flex', false, 'Transcribe']);
   assert.equal(view.pane(), 'Not transcribed yet.');
   void view.page.retryMeetingTranscription();
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
@@ -640,7 +640,7 @@ test('a processor note that only the check brings is shown first, and a second p
         continue;
       }
       assert.deepEqual(view.retryOptions(), [], label);
-      assert.match(shownNote(view), /Runs on your processor \(CPU\)/, label);
+      assert.match(shownNote(view), /Runs on your processor instead of the graphics card \(GPU\)/, label);
       // Each names its own button.
       const button = { Activity: 'Retry', 'the export window': 'Retranscribe' }[name] || view.button.textContent.match(/^(?:Transcribe|Retry transcription|Retry)/)[0];
       assert.match(view.logs.at(-1), /^Not started yet\. Runs on your processor /, label);
@@ -691,7 +691,7 @@ test('a second press starts although Settings is busy and the saved engine stays
       void press(view);
       await settle();
       assert.deepEqual([view.asked, view.retryOptions()], [[], []], busy);
-      assert.match(note(view), /Runs on your processor \(CPU\)/, busy);
+      assert.match(note(view), /Runs on your processor instead of the graphics card \(GPU\)/, busy);
       void press(view);
       await settle();
       assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: selection }], busy);
@@ -823,7 +823,7 @@ test('Cancel keeps the transcript, starts nothing and gives the button back', as
     assert.equal(view.logs.some((line) => /completed|failed/i.test(line)), false, view.logs.join());
     assert.match(view.logs.at(-1), /wasn’t changed/);
     if (caller === 'Library') assert.deepEqual([view.button.disabled, view.button.textContent, view.button.getAttribute('aria-label')],
-      [false, 'Retry', 'Retry transcription with Qwen3-ASR 0.6B']);
+      [false, 'Retry', 'Retry transcription']);
     if (caller === 'the export window') {
       const again = view.byId('transcript-export-retranscribe-btn');
       assert.deepEqual([windowOpen(view), again.disabled, again.textContent], [true, false, 'Retranscribe']);
@@ -1006,7 +1006,7 @@ test('a transcription that failed because its TinyASR model is not there says wh
   const meeting = failed({ language: 'fa', transcriptionError: 'TinyASR model files are missing or damaged.', transcriptionRequest: request });
   const missing = open({ meeting, activeEngine: 'parakeet' });
   await missing.page.selectMeeting('7');
-  assert.match(missing.pane(), /^Transcription failed\. Download TinyASR Persian to transcribe this recording\./);
+  assert.match(missing.pane(), /^Transcription failed\. Download speech files to transcribe this recording\./);
   // The model is there, so its files are what was wrong.
   const damaged = open({ meeting, activeEngine: 'parakeet', tiny: TINY_READY });
   await damaged.page.selectMeeting('7');

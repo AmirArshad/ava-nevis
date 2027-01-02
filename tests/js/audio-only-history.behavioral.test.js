@@ -241,7 +241,7 @@ test('audio-only detail shows one button that opens Settings until Parakeet is r
   h.setStatus({ status: 'ready' });
   assert.equal(h.button.textContent, 'Transcribe');
   assert.equal(h.button.disabled, false);
-  assert.match(h.notice(), /Uses Parakeet v3\./);
+  assert.match(h.notice(), /Transcribes on this computer\./);
   assert.equal(h.transcript.children[0], noticeNode);
   assert.equal(h.retries.length, 0);
 
@@ -384,7 +384,7 @@ test('a rejected audio-only transcription returns to Transcribe', async () => {
   await run;
   assert.equal(h.button.textContent, 'Transcribe');
   assert.equal(h.button.disabled, false);
-  assert.match(h.notice(), /Uses Parakeet v3\./);
+  assert.match(h.notice(), /Transcribes on this computer\./);
 });
 
 test('a job started from Activity also marks the open audio-only recording as transcribing', async () => {
@@ -402,7 +402,7 @@ test('audio-only with a language that Parakeet does not have asks for the model 
   const h = createHarness({ meetings: [{ ...audioOnly('m1'), language: 'zh' }], parakeetStatus: { status: 'ready' } });
   await h.context.refreshMeetingDetails('m1');
   await settle();
-  assert.match(h.notice(), /Set up Qwen3-ASR 0\.6B in Settings > Transcription to transcribe Chinese\./);
+  assert.match(h.notice(), /Set up transcription in Settings > Transcription to turn this recording into text\./);
   void h.context.retryMeetingTranscription();
   await settle();
   assert.deepEqual([h.retries.length, h.settingsOpens.map(({ engine }) => engine)], [0, ['qwen3-asr']]);

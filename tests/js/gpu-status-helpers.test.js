@@ -364,7 +364,7 @@ test('buildBackendGpuGuidance returns exact per-backend copy and strictly allowl
     gpuInfo: { hasGPU: false },
     cudaInfo: { installed: false },
   });
-  assert.match(linuxSpeakrsNoGpu.message, /CUDA-only.*no CPU fallback/i);
+  assert.match(linuxSpeakrsNoGpu.message, /needs a GTX 16, RTX 20 or newer NVIDIA card \(Turing or newer\) and driver/);
   assert.deepEqual(linuxSpeakrsNoGpu.links.map((l) => l.url), [STORE_NVIDIA_URLS.nvidiaDrivers]);
   assert.doesNotMatch(JSON.stringify(linuxSpeakrsNoGpu), /CUDA 12/);
   allResults.push(linuxSpeakrsNoGpu);
@@ -452,7 +452,7 @@ test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcr
     gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
   });
   assert.equal(preTuringDirectWin.action, 'cpu_only');
-  assert.match(preTuringDirectWin.message, /CPU \(int8\)/);
+  assert.match(preTuringDirectWin.message, /Transcription still works on the processor/);
 
   const preTuringLinux = buildBackendGpuGuidance({
     backend: 'summary',
@@ -461,8 +461,8 @@ test('H-8 UI guidance: unsupported pre-Turing GPU (< sm_75) explains CPU transcr
     gpuInfo: { hasGPU: true, gpuName: 'GeForce GTX 1080', computeCapability: '6.1' },
   });
   assert.equal(preTuringLinux.action, 'cpu_only');
-  assert.match(preTuringLinux.message, /CPU \(int8\)/);
-  assert.match(preTuringLinux.message, /Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU/i);
+  assert.match(preTuringLinux.message, /Transcription still works on the processor/);
+  assert.match(preTuringLinux.message, /too old for Speaker Identification and Summaries & Chat \(older than Turing\)/);
 
   // Store unverified flat cuDNN 9 (cudaMajor: null) is NOT treated as CUDA 13 ready
   const flatNullVm = buildStoreGpuStatusViewModel(makeSystemCuda({

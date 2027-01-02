@@ -811,7 +811,7 @@
         : '';
       let baseReason = explicitUnsupportedReason
         || (guidance && guidance.message ? String(guidance.message).trim() : '')
-        || `Summaries & Chat needs an Apple Silicon Mac or a compatible NVIDIA graphics card${isStoreBuild ? ' with CUDA 13 graphics software' : ''}.`;
+        || describeSummaryHardware(platform, isStoreBuild);
       if (missingCudaToolkit && /select Re-check\.?$/i.test(baseReason)) {
         baseReason = baseReason.replace(/select Re-check\.?$/i, 'select Re-check in Settings > GPU Acceleration.');
       }
@@ -825,12 +825,12 @@
         showSearchButton: true,
         title: missingCudaToolkit
           ? `${guidance.missingComponent} required for Chat`
-          : 'Chat isn’t available on this device',
+          : 'Chat isn’t available on this computer',
         reason: appendHistorySearchHint(baseReason),
         buttonLabel: '',
         inputPlaceholder: missingCudaToolkit
           ? `Install ${guidance.missingComponent} to use Chat`
-          : 'Chat isn’t available on this device',
+          : 'Chat isn’t available on this computer',
       };
     }
 
@@ -846,8 +846,8 @@
         title: isDownloading ? 'Setting up Summaries & Chat…' : 'Checking Summaries & Chat…',
         reason: appendHistorySearchHint(
           isDownloading
-            ? 'The Summaries & Chat model is downloading. Chat is available after setup finishes.'
-            : 'The Summaries & Chat model is being checked. Chat is available after the check finishes.',
+            ? 'Summaries & Chat is downloading. Chat will be ready once setup finishes.'
+            : 'Checking Summaries & Chat. Chat will be ready once the check finishes.',
         ),
         buttonLabel: 'View progress',
         inputPlaceholder: isDownloading
@@ -909,11 +909,17 @@
       showSetupButton: true,
       title: 'Set up Summaries & Chat',
       reason: appendHistorySearchHint(
-        'Chat needs a Summaries & Chat model on this device.',
+        'Set up Summaries & Chat to ask questions about your recordings.',
       ),
       buttonLabel: 'Set up Summaries & Chat',
       inputPlaceholder: 'Set up Summaries & Chat first',
     };
+  }
+
+  /** What Summaries & Chat needs, where no check of the card says it more exactly. */
+  function describeSummaryHardware(platform, isStoreBuild) {
+    if (platform === 'darwin') return 'Summaries & Chat needs a Mac with Apple Silicon.';
+    return `Summaries & Chat needs a compatible NVIDIA graphics card (Turing or newer)${isStoreBuild ? ' and CUDA 13 Toolkit' : ''}.`;
   }
 
   function getEmptySummaryPlaceholderMessage({
@@ -921,9 +927,12 @@
     hardwareSupported = true,
     dismissed = false,
     transcriptMessage = '',
+    platform = '',
   } = {}) {
     if (!hasUsableModel && !hardwareSupported) {
-      return 'No summary yet. Summaries need an Apple Silicon Mac or a compatible NVIDIA graphics card.';
+      return platform === 'darwin'
+        ? 'No summary yet. Summaries need a Mac with Apple Silicon.'
+        : 'No summary yet. Summaries need a compatible NVIDIA graphics card (Turing or newer).';
     }
     if (transcriptMessage) {
       return transcriptMessage;
@@ -1099,21 +1108,16 @@
 
     // The set-up would change nothing for this engine.
     if (meeting.transcriptionResult?.engine === 'qwen3-asr') {
-      return { kind: 'notice', message: 'Qwen3-ASR does not add speaker names.' };
+      return { kind: 'notice', message: 'Speaker names can’t be added to this transcript. Transcribe again with another model to get them.' };
     }
 
     if (!shouldShowSpeakerSetupPrompt({ diarization, platform, hasNvidiaGpu })) {
       return null;
     }
 
-    const requirement = getDiarizationHardwareRequirement({
-      platform,
-      acceleration: diarization && diarization.availability && diarization.availability.acceleration,
-      isStoreBuild,
-    });
     return {
       kind: 'setup-hint',
-      message: `Set up Speaker Identification to label speakers in new recordings (${requirement}).`,
+      message: 'Set up Speaker Identification to label speakers in new recordings.',
       actionLabel: 'Set up Speaker Identification',
     };
   }

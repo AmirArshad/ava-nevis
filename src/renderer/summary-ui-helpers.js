@@ -17,101 +17,50 @@
     );
   }
 
-  /** `setupFor` is the language, when it says which model it has to be. */
-  function describeSetup(label, readyEngineLabel, setupFor) {
-    if (setupFor) {
-      const title = `Set up ${label} in Settings > Transcription to transcribe ${setupFor}`;
-      return { title, message: `${title}.` };
-    }
-    return readyEngineLabel ? {
-      title: `Set up ${label} or choose ${readyEngineLabel} in Settings > Transcription`,
-      message: `Set up ${label} or switch to ${readyEngineLabel} in Settings > Transcription.`,
-    } : {
-      title: 'Set up transcription in Settings > Transcription',
-      message: 'Set up transcription in Settings > Transcription to turn this recording into text.',
+  function describeSetup(readyEngineLabel) {
+    const title = readyEngineLabel
+      ? 'Set up transcription for this language, or choose another option in Settings'
+      : 'Set up transcription in Settings > Transcription';
+    return {
+      title,
+      message: readyEngineLabel ? `${title}.` : 'Set up transcription in Settings > Transcription to turn this recording into text.',
     };
   }
 
   // One History button covers every audio-only state. `action` is what a click
-  // does; null means the button is disabled. `label` names the engine that would run, `name` its family,
-  // `run` adds the language when the engine is told one, and `readyEngineLabel` is another engine that is ready.
+  // does; null means the button is disabled. `readyEngineLabel` is another engine that is ready.
+  // No model is named: its name stands in Settings and in the Retranscribe window.
+  const say = (label, title, message, action) => () => ({ label, title, message, action });
   const AUDIO_ONLY_COPY = Object.freeze({
-    transcribing: () => ({
-      label: 'Transcribing…',
-      title: 'This recording is being transcribed',
-      message: '',
-      action: null,
-    }),
+    transcribing: say('Transcribing…', 'This recording is being transcribed', '', null),
+    // The tooltip keeps the model, and the language when it is told one.
     ready: ({ run }) => ({
       label: 'Transcribe',
-      title: `Transcribe this recording with ${run}`,
-      message: `Uses ${run}.`,
+      title: run ? `Transcribe this recording with ${run}` : 'Transcribe this recording',
+      message: 'Transcribes on this computer.',
       action: 'transcribe',
     }),
-    checking: () => ({
-      label: 'Transcribe',
-      title: 'Checking whether transcription is ready',
-      message: 'Checking if transcription is ready…',
-      action: null,
-    }),
-    unsupported: ({ label }) => ({
-      label: 'Transcribe',
-      title: `${label} can’t run on this device`,
-      message: `${label} can’t run on this device.`,
-      action: null,
-    }),
-    setup: ({ label, readyEngineLabel, setupFor }) => ({
-      label: 'Set up transcription',
-      ...describeSetup(label, readyEngineLabel, setupFor),
-      action: 'setup',
-    }),
-    'setting-up': ({ label }) => ({
-      label: 'View progress',
-      title: `View ${label} setup in Settings > Transcription`,
-      message: `Transcribe this recording once ${label} finishes setting up.`,
-      action: 'setup',
-    }),
-    repair: ({ label, name }) => ({
-      label: `Repair ${name}`,
-      title: `Repair ${label} in Settings > Transcription`,
-      message: `Repair ${label} in Settings > Transcription.`,
-      action: 'setup',
-    }),
-    'device-unavailable': ({ label }) => ({
-      label: 'Open Transcription settings',
-      title: `Check the ${label} device in Settings > Transcription`,
-      message: `Check the device for ${label} in Settings > Transcription.`,
-      action: 'setup',
-    }),
-    unknown: ({ label }) => ({
-      label: 'Open Transcription settings',
-      title: `Check ${label} in Settings > Transcription`,
-      message: `Check ${label} in Settings > Transcription.`,
-      action: 'setup',
-    }),
+    checking: say('Transcribe', 'Checking whether transcription is ready', 'Checking if transcription is ready…', null),
+    unsupported: say('Transcribe', 'Transcription isn’t available on this computer', 'Transcription isn’t available on this computer.', null),
+    setup: ({ readyEngineLabel }) => ({ label: 'Set up transcription', ...describeSetup(readyEngineLabel), action: 'setup' }),
+    'setting-up': say('View progress', 'View setup progress in Settings > Transcription', 'Transcribe this recording once setup finishes.', 'setup'),
+    repair: say('Repair transcription', 'Repair transcription in Settings > Transcription', 'Speech files need repair before transcribing.', 'setup'),
+    'device-unavailable': say('Open Transcription settings', 'Check the device for transcription in Settings > Transcription', 'Check the device chosen for transcription in Settings > Transcription.', 'setup'),
+    unknown: say('Open Transcription settings', 'Check transcription in Settings > Transcription', 'Check transcription in Settings > Transcription.', 'setup'),
   });
 
   // TinyASR is set up where it is missing, not in Settings.
   const TINYASR_COPY = Object.freeze({
-    setup: ({ label }) => ({
-      label: 'Download',
-      title: `Download ${label} to transcribe this recording`,
-      message: `Download ${label} to transcribe this recording.`,
-      action: 'setup',
-    }),
-    'setting-up': ({ label }) => ({ ...AUDIO_ONLY_COPY['setting-up']({ label }), title: `View the download of ${label}` }),
-    repair: ({ label }) => ({
-      label: 'Repair TinyASR',
-      title: `Repair ${label} to transcribe this recording`,
-      message: `Repair ${label} to transcribe this recording.`,
-      action: 'setup',
-    }),
+    setup: say('Download', 'Download speech files to transcribe this recording', 'Download speech files to transcribe this recording.', 'setup'),
+    'setting-up': say('View progress', 'View the download', 'Transcribe this recording once setup finishes.', 'setup'),
+    repair: say('Repair transcription', 'Repair the speech files to transcribe this recording', 'Repair the speech files to transcribe this recording.', 'setup'),
   });
 
-  function getAudioOnlyCopy(state, { engineLabel = 'Parakeet v3', runLabel = '', readyEngineLabel = '', setupFor = '' } = {}) {
+  /** `engineLabel` only says whether TinyASR is meant, which is set up where it is missing. */
+  function getAudioOnlyCopy(state, { engineLabel = '', runLabel = '', readyEngineLabel = '' } = {}) {
     const known = Object.prototype.hasOwnProperty.call(AUDIO_ONLY_COPY, state) ? state : 'setup';
     const describe = (engineLabel.startsWith('TinyASR') && TINYASR_COPY[known]) || AUDIO_ONLY_COPY[known];
-    return describe({ label: engineLabel, name: engineLabel.startsWith('Parakeet') ? 'Parakeet v3' : engineLabel.split(' ')[0], run: runLabel || engineLabel, readyEngineLabel, setupFor });
+    return describe({ readyEngineLabel, run: runLabel || engineLabel });
   }
 
   function isMeetingTranscriptionRetryable(meeting) {
@@ -185,14 +134,14 @@
    * `line` says what a recording that was never transcribed needs, under the sentence.
    */
   function getMeetingTranscriptionStatusView(meeting, {
-    audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, setupFor, missingModel,
+    audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, missingModel,
   } = {}) {
     const say = (message) => ({ message, details: '' });
     if (!meeting) {
       return say('');
     }
     if (isAudioOnlyMeeting(meeting)) {
-      return { ...say(NOT_TRANSCRIBED), line: getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel, setupFor }).message };
+      return { ...say(NOT_TRANSCRIBED), line: getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel }).message };
     }
     if (meeting.transcriptionStatus === 'failed') {
       const stored = String(meeting.transcriptionError || '').trim();
@@ -260,15 +209,14 @@
 
   /** `engineChange` describes the engine of a Retry that is not the expected one, or that needs something first. */
   function getHistoryRetryButtonView(meeting, {
-    retryAvailable = true, audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, setupFor, engineChange = '',
+    retryAvailable = true, audioOnlyState = 'checking', engineLabel, runLabel, readyEngineLabel, engineChange = '',
   } = {}) {
     const first = isFirstTranscription(meeting);
     const ordinaryView = {
       visible: true,
       disabled: false,
       busy: false,
-      label: first ? (engineChange ? `Transcribe with ${engineLabel}` : 'Transcribe')
-        : (engineChange ? `Retry transcription with ${engineLabel}` : 'Retry transcription'),
+      label: first ? 'Transcribe' : 'Retry transcription',
       title: engineChange,
       isAudioOnly: false,
       action: 'transcribe',
@@ -279,7 +227,7 @@
     // Once main stages the job the recording reads as pending, so an audio-only
     // job in flight keeps its own view until it settles.
     if (isAudioOnlyMeeting(meeting) || audioOnlyState === 'transcribing') {
-      const { label, title, action } = getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel, setupFor });
+      const { label, title, action } = getAudioOnlyCopy(audioOnlyState, { engineLabel, runLabel, readyEngineLabel });
       return {
         visible: true,
         disabled: !action,

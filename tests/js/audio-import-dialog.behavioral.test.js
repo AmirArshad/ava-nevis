@@ -62,8 +62,8 @@ async function open({ engine = 'parakeet', status = { status: 'ready' }, start =
   };
 }
 
-const AUDIO_LINE = 'AvaNevis saves a copy in Library and transcribes it on this device. Your original file stays untouched.';
-const VIDEO_LINE = 'Only the audio is saved in Library and transcribed on this device. Your video stays where it is, unchanged.';
+const AUDIO_LINE = 'AvaNevis saves a copy in Library and transcribes it on this computer. Your original file stays untouched.';
+const VIDEO_LINE = 'Only the audio is saved in Library and transcribed on this computer. Your video stays where it is, unchanged.';
 const GENERAL = 'Couldn’t import this file. Try again.';
 const UNSUPPORTED = 'AvaNevis can’t read this file type. Choose an audio or video file.';
 const VIDEO = { success: true, name: 'holiday.mp4', kind: 'video' };

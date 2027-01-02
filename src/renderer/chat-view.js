@@ -213,7 +213,7 @@ function renderChatOnboardingAndComposer() {
       showSetupButton: !eligible && !resettingRemovedOverride,
       showSearchButton: false,
       title: 'Set up Summaries & Chat',
-      reason: 'Chat needs a Summaries & Chat model on this device. You can still search transcripts in Library.',
+      reason: 'Set up Summaries & Chat to ask questions about your recordings. You can still search transcripts in Library.',
       buttonLabel: 'Set up Summaries & Chat',
       inputPlaceholder: 'Set up Summaries & Chat first',
     };

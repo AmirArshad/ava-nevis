@@ -669,7 +669,7 @@ test('Recording detail renders error recovery CTA and non-labeled setup hint lea
   const hintBanner = container.children[0];
   assert.ok(hintBanner);
   assert.equal(hintBanner.classList.contains('is-hint'), true);
-  assert.match(hintBanner.children[0].children[0].textContent, /Apple Silicon \(CoreML\)/);
+  assert.equal(hintBanner.children[0].children[0].textContent, 'Set up Speaker Identification to label speakers in new recordings.');
   assert.equal(hintBanner.children[1].textContent, 'Set up Speaker Identification');
 
   // Nobody speaks in this one, so there is nothing to set up or repair.

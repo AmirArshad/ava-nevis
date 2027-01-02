@@ -128,6 +128,7 @@ function resolveEmptySummaryPlaceholderText(aiStatus = typeof aiAddonStatusSnaps
       hasUsableModel,
       hardwareSupported,
       dismissed: isSummarySetupPromptsDismissed(),
+      platform: getRendererPlatform(),
       transcriptMessage: typeof currentMeetingTranscriptGate !== 'undefined' ? currentMeetingTranscriptGate.summaryMessage : '',
     })
     : 'No summary yet. Set up Summaries & Chat to make one.';
@@ -236,7 +237,7 @@ function updateHomeAiAddonCTA(aiStatus) {
     : (typeof window !== 'undefined' && window.recordBannerHelpers && typeof window.recordBannerHelpers.selectRecordSetupBanner === 'function'
       ? window.recordBannerHelpers.selectRecordSetupBanner
       : null);
-  const recordStatus = getParakeetRecordStatus();
+  const recordStatus = bannerSelector ? getParakeetRecordStatus() : null;
   const needsSetup = recordStatus?.modelId && !['ready', 'unsupported', 'unknown'].includes(recordStatus.status)
     && typeof getSpeechSetupOffer === 'function';
   const prompt = bannerSelector
