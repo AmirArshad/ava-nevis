@@ -683,7 +683,7 @@ test('card view never combines the preview with a running, settling, complete or
   assert.deepEqual(summarize({ detection: hidden, plan: noPlan }), ['hidden', false, false, null, false, false]);
 
   const failedView = buildCudaMigrationCardView({ detection, plan, outcome: failed });
-  assert.match(failedView.feedback.text, /Step three"\. Model One was not repaired\. There is not enough free space on this computer\. Free some space, then try again\. 2 of 5 steps finished\. .*keep working on CUDA 12\. You can retry/);
+  assert.match(failedView.feedback.text, /Step three"\. Model One was not repaired\. Not enough free space on this computer\. Free some space and try again\. 2 of 5 steps finished\. .*keep working on CUDA 12\. You can retry/);
   assert.equal(failedView.feedback.details, 'Not enough free disk space for the summary model.');
   assert.match(failedView.preview.intro, /only the remaining steps/);
 

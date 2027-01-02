@@ -1082,7 +1082,7 @@ function createClockedSetupContext(options = {}) {
 test('setup failure stays visible past 5s for Speaker ID and wizard, and clears on retry, cancel, or ready status', async () => {
   const onboardingHelpers = require('../../src/renderer/onboarding-wizard-step-helpers');
   const failMessage = 'Download failed: could not connect to the download server.';
-  const shownMessage = 'Speaker Identification was not set up. The download server could not be reached. Check your internet connection, then try again.';
+  const shownMessage = 'Speaker Identification was not set up. Can’t reach the download server. Check your internet connection and try again.';
   let backendDiarizationStatus = {
     engine: 'speakrs',
     status: 'notConfigured',

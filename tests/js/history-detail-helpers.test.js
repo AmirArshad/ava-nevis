@@ -703,7 +703,7 @@ test('getDiarizationSetupMessage includes platform-aware notConfigured and error
     { status: 'error', error: 'Download failed: could not verify the file. Try again.' },
     { platform: 'darwin' },
   );
-  assert.equal(transientError, 'The downloaded files did not pass a check, so they were not used. Try again.');
+  assert.equal(transientError, 'The downloaded files failed a check and weren’t used. Try again.');
 });
 
 test('buildHomeAiAddonPrompt includes prerequisite and download size for Speakrs', () => {

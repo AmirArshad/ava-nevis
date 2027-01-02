@@ -37,13 +37,13 @@ test('every code of an engine has a sentence of its own in a set-up', () => {
 test('a failure says what did not happen, why, and the next step', () => {
   const cases = [
     [{ message: 'Download failed: the connection was interrupted. Check your connection and try again.' }, {},
-      'Parakeet v3 was not set up. The internet connection was interrupted during the download. Check your connection, then try again.'],
+      'Parakeet v3 was not set up. The internet connection dropped during the download. Check it and try again.'],
     [{ code: 'INSUFFICIENT_DISK_SPACE', message: 'Not enough free disk space for Parakeet v3. Free 1.27 GB and retry.' }, { action: 'repair' },
-      'Parakeet v3 was not repaired. There is not enough free space on this computer. Free 1.27 GB, then try again.'],
+      'Parakeet v3 was not repaired. Not enough free space on this computer. Free 1.27 GB and try again.'],
     [{ code: 'PARAKEET_ARTIFACT_INVALID', message: 'Parakeet pinned file is missing.' }, { action: 'validate' },
       'The check of Parakeet v3 did not succeed. Its files are missing or damaged. Select Repair.'],
     [{ code: 'PARAKEET_ARTIFACT_INVALID', message: 'Parakeet pinned file is missing.' }, {},
-      'Parakeet v3 was not set up. The downloaded files did not pass a check, so they were not used. Try again.'],
+      'Parakeet v3 was not set up. The downloaded files failed a check and weren’t used. Try again.'],
     [{ code: 'QWEN3_ASR_SETUP_BUSY', message: 'Wait for active transcription or setup work to finish before removing Qwen3-ASR.' }, { engine: 'qwen3-asr', action: 'remove' },
       'Qwen3-ASR was not removed. It is in use or being set up. Wait until that has finished, then try again.'],
     [new Error("Error invoking remote method 'get-transcription-engine-status': TypeError: x is not a function"), { action: 'status' },

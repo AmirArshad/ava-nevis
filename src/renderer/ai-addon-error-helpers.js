@@ -55,7 +55,7 @@
     [/^Needs more (?:unified|graphics) memory /],
     [/^This (?:device|computer) cannot safely run the selected summary model\.$/, 'This computer does not have enough memory for this model. Choose a smaller model.'],
     [/out of (?:GPU )?memory|could not allocate memory|not enough (?:GPU |graphics )?memory/i, 'Ran out of memory. Close other apps or pick a smaller model, then try again.'],
-    [/^Not enough free disk space for the summary model/, 'There is not enough free space on this computer. Free some space, then try again.'],
+    [/^Not enough free disk space for the summary model/, 'Not enough free space on this computer. Free some space and try again.'],
 
     [/Store builds? (?:cannot download|does not)|disabled in Store builds/, '{name} needs an NVIDIA card and CUDA 13 Toolkit. Check Settings > GPU Acceleration.'],
     [/Intel Macs are not supported/, '{name} needs a Mac with Apple Silicon. This Mac can still record audio.'],

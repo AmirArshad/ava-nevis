@@ -63,7 +63,7 @@ test('a failed Parakeet set-up is said in plain words in Settings and in Downloa
   await page.refreshTranscriptionEngineStatus();
   await click('download', PARAKEET);
   await answer('yes');
-  const sentence = 'Parakeet v3 was not set up. A file that is needed could not be opened or saved. Close other programs that may use it, then try again.';
+  const sentence = 'Parakeet v3 was not set up. A needed file is in use or locked. Close other apps and try again.';
   const kept = "EACCES: permission denied, open '~/.config/avanevis/parakeet/model.safetensors'";
   const shown = modelCard(PARAKEET);
   assert.ok(shown.shown.includes(sentence), shown.shown);
@@ -137,7 +137,7 @@ test('a failed set-up of Speaker Identification says it on its card, with the te
   await page.withAiAddonSetupAction('diarization', byId('setup-diarization-btn'), 'Setting up…', 'Speaker Identification setup',
     async () => { throw new Error(`Error invoking remote method 'setup-diarization': Error: ${raw}`); });
   const read = readErrors(card);
-  assert.equal(read.shown, 'Speaker Identification was not set up. A file that is needed could not be opened or saved. Close other programs that may use it, then try again.');
+  assert.equal(read.shown, 'Speaker Identification was not set up. A needed file is in use or locked. Close other apps and try again.');
   assert.deepEqual(read.details, ["EPERM: operation not permitted, rename '~/.config/avanevis/ai/speakrs.tmp'"]);
 });
 

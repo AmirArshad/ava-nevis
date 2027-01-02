@@ -295,7 +295,7 @@
     status: 'AvaNevis could not check {engine}.',
   };
   const ENGINE_FALLBACK = 'Try again. If it still fails, restart AvaNevis.';
-  const DOWNLOAD_AGAIN = 'The downloaded files did not pass a check, so they were not used. Try again.';
+  const DOWNLOAD_AGAIN = 'The downloaded files failed a check and weren’t used. Try again.';
   const NOT_STARTED = 'It could not start on this computer. Restart AvaNevis, then try again.';
 
   /** Why, and what to do. The text of main counts before its code, because it often knows more. */

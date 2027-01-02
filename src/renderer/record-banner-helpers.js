@@ -230,7 +230,8 @@
         offers: true,
         saysNextStop: true,
         title: `Couldn’t ${speech.operation === 'repair' ? 'repair' : 'set up'} ${subject}`,
-        message: `${speech.text} You can still record audio now.`,
+        // The heading says what did not happen, so the sentence does not say it again with the name of the model.
+        message: `${speech.text.replace(/^.*? was not (?:set up|repaired)\.\s*/, '')} You can still record audio now.`,
         buttonLabel: speech.canResume ? 'Resume' : 'Try again',
       };
     }

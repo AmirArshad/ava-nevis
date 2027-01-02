@@ -421,7 +421,7 @@ test('a full disk keeps what is there and says so in numbers', LIMIT, async (t) 
     assert.equal(error.code, 'INSUFFICIENT_DISK_SPACE');
     assert.equal(error.availableBytes, 7000);
     const { describeAddonError } = require('../../src/renderer/ai-addon-error-helpers');
-    assert.match(describeAddonError(error, { feature: 'summary', action: 'setup' }).message, /not enough free space on this computer\. Free \d+ KB, then try again\./);
+    assert.match(describeAddonError(error, { feature: 'summary', action: 'setup' }).message, /Not enough free space on this computer\. Free \d+ KB and try again\./);
     assert.equal(error.requiredBytes, GOOD.length - context.saved());
     return true;
   });

@@ -64,19 +64,19 @@
    * these texts in `src/ai-addon/download-helpers.js`.
    */
   const DOWNLOAD_FAULT_TEXTS = Object.freeze([
-    [/^Download failed: could not connect /, 'The download server could not be reached. Check your internet connection, then try again.'],
-    [/^Download failed: the connection was interrupted/, 'The internet connection was interrupted during the download. Check your connection, then try again.'],
-    [/^Download failed: the download could not be resumed/, 'The download could not go on from where it stopped. Try again.'],
-    [/^Download failed: the file is larger than expected/, `The download server sent a file of the wrong size, so it was not used. ${TRY_LATER}`],
+    [/^Download failed: could not connect /, 'Can’t reach the download server. Check your internet connection and try again.'],
+    [/^Download failed: the connection was interrupted/, 'The internet connection dropped during the download. Check it and try again.'],
+    [/^Download failed: the download could not be resumed/, 'Couldn’t resume this download. Try again.'],
+    [/^Download failed: the file is larger than expected/, `The downloaded file was the wrong size and wasn’t used. ${TRY_LATER}`],
     [/^Download failed: (?:.* returned HTTP \d+\.|the server )/, `The download server did not answer as expected. ${TRY_LATER}`],
-    [/^Download failed: (?:the download source does not use HTTPS|.* is not an approved download source)/, 'The download was refused, because it did not come from a source that AvaNevis trusts. Update AvaNevis, then try again.'],
-    [/^Download failed: could not save the file/, 'The downloaded file could not be saved. Check the free space on this computer and close other programs that may use the AvaNevis folder, then try again.'],
-    [/^Download failed: not enough free disk space/, 'There is not enough free space on this computer. Free some space, then try again.'],
-    [/^Not enough (?:free )?disk space (?:for|to) .*Free (\d[\d.]* [KMGT]?B) and retry\.$/, 'There is not enough free space on this computer. Free $1, then try again.'],
-    [/(?:download(?:ed)?\b.*(?:checksum|SHA-256|truncated|did not produce)|did not produce the expected artifact|does not match the pinned size and checksum|could not verify the file)/i, 'The downloaded files did not pass a check, so they were not used. Try again.'],
+    [/^Download failed: (?:the download source does not use HTTPS|.* is not an approved download source)/, 'Download blocked from an untrusted source. Update AvaNevis and try again.'],
+    [/^Download failed: could not save the file/, 'Couldn’t save the download. Free up space or close apps that use the AvaNevis folder, then try again.'],
+    [/^Download failed: not enough free disk space/, 'Not enough free space on this computer. Free some space and try again.'],
+    [/^Not enough (?:free )?disk space (?:for|to) .*Free (\d[\d.]* [KMGT]?B) and retry\.$/, 'Not enough free space on this computer. Free $1 and try again.'],
+    [/(?:download(?:ed)?\b.*(?:checksum|SHA-256|truncated|did not produce)|did not produce the expected artifact|does not match the pinned size and checksum|could not verify the file)/i, 'The downloaded files failed a check and weren’t used. Try again.'],
     ...fileFaultTexts({
-      full: 'There is not enough free space on this computer. Free some space, then try again.',
-      denied: 'A file that is needed could not be opened or saved. Close other programs that may use it, then try again.',
+      full: 'Not enough free space on this computer. Free some space and try again.',
+      denied: 'A needed file is in use or locked. Close other apps and try again.',
       missing: 'A file that is needed was not found. Try again.',
     }),
   ]);

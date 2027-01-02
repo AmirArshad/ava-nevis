@@ -559,7 +559,7 @@ test('the last step says what waits, what needs repair and what failed, with the
   assert.deepEqual(buildOnboardingFinishStepView({ shortage: 'Not enough free space.' }).problems, ['Not enough free space.']);
   const full = buildOnboardingFinishStepView({
     shortage: 'Not enough free space on this computer. 821.5 MB needed · 41.9 MB free.',
-    models: [{ name: 'Parakeet v3', state: 'failed', text: 'There is not enough free space on this computer. Free some space, then try again.' },
+    models: [{ name: 'Parakeet v3', state: 'failed', text: 'Not enough free space on this computer. Free some space and try again.' },
       { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this computer. 92.1 MB needed · 42 MB free.' }, { name: 'TinyASR Arabic', state: 'failed', text: 'The download server could not be reached.' }],
   });
   assert.deepEqual(full.problems, ['TinyASR Arabic: The download server could not be reached.', 'Not enough free space on this computer. 821.5 MB needed · 41.9 MB free.'], 'space is said once, for all of them');
@@ -1079,7 +1079,7 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
   assert.deepEqual(failed.pinned, [['summary', message, 'qwen35-9b-q4']]);
   assert.equal(failed.progress.error, true);
   assert.deepEqual([failed.progress.message, failed.progress.details],
-    ['Qwen3.5 9B was not set up. The downloaded files did not pass a check, so they were not used. Try again.', message]);
+    ['Qwen3.5 9B was not set up. The downloaded files failed a check and weren’t used. Try again.', message]);
 
   const cancelled = await run({ state: 'cancelled', modelId: 'qwen35-9b-q4', message: 'Setup was cancelled.' }, 'notConfigured');
   assert.deepEqual(cancelled.pinned, []);

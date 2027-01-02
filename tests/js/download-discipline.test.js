@@ -598,12 +598,12 @@ test('a set-up that fails for space names the same amount as the page does befor
   } catch (error) { failure = error; }
   const amount = formatBytesRoundedUp(required - 5_000_000_000);
   assert.equal(amount, '670.1 MB');
-  const sentence = `There is not enough free space on this computer. Free ${amount}, then try again.`;
+  const sentence = `Not enough free space on this computer. Free ${amount} and try again.`;
   assert.ok(describeEngineError(failure, { platform: 'linux' }).message.endsWith(sentence));
   assert.ok(describeAddonError(failure, { action: 'setup', platform: 'linux' }).message.endsWith(sentence));
   // As v0.5.4 stored it.
   const stored = 'Not enough disk space to install the Speakrs models. Free 0.68 GB and retry.';
-  assert.match(describeAddonError(stored, { action: 'setup', platform: 'linux' }).message, /Free 0\.68 GB, then try again\.$/);
+  assert.match(describeAddonError(stored, { action: 'setup', platform: 'linux' }).message, /Free 0\.68 GB and try again\.$/);
 });
 
 test('downloadFile skips weak ETags in If-Range and rejects premature EOF while preserving partial', async (t) => {

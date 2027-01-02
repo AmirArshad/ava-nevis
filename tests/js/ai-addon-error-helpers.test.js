@@ -14,9 +14,9 @@ const { getDiarizationSetupMessage, getSummarySetupMessage } = require('../../sr
 
 test('a failed set-up says what happened and the next step, in the words of the feature', () => {
   for (const [raw, expected] of [
-    ['Download failed: could not connect to the download server. Check your connection and try again.', 'The download server could not be reached. Check your internet connection, then try again.'],
-    ['Download failed: could not verify the file. Try again.', 'The downloaded files did not pass a check, so they were not used. Try again.'],
-    ['Not enough free disk space for the summary model download and setup.', 'There is not enough free space on this computer. Free some space, then try again.'],
+    ['Download failed: could not connect to the download server. Check your connection and try again.', 'Can’t reach the download server. Check your internet connection and try again.'],
+    ['Download failed: could not verify the file. Try again.', 'The downloaded files failed a check and weren’t used. Try again.'],
+    ['Not enough free disk space for the summary model download and setup.', 'Not enough free space on this computer. Free some space and try again.'],
     ['Failed to inspect llama.cpp runtime archive: tar exited with code 2.', 'Couldn’t unpack the downloaded files. Check free space, then try again.'],
     ['Summary runtime file hash mismatch: bin/llama-cli', 'Its files are missing or damaged. Try again.'],
     ['llama.cpp runtime validation failed.', 'It did not pass the test of its files. Restart AvaNevis, then try again.'],
