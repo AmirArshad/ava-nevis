@@ -262,7 +262,7 @@ def _finish_interrupted_save(manager, candidate: meeting_scan.ScanCandidate, sav
     copy = next((name for name in names if _is_library_copy(manager.recordings_dir / name, audio_file)), None)
     if copy is None:
         return False
-    print(f"Skipping {audio_file.name}: {copy} in History is the same recording", file=sys.stderr)
+    print(f"Skipping {audio_file.name}: {copy} is the same recording, and the library has it", file=sys.stderr)
     try:
         audio_file.unlink()
     except OSError as exc:
