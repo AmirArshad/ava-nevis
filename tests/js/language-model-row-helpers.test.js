@@ -68,9 +68,9 @@ test('a failure says why and offers the same again; without space it says the nu
   const full = row({
     status: tiny(NEW), setup: { state: 'failed', failure: { code: 'INSUFFICIENT_DISK_SPACE', requiredBytes: 120000000, availableBytes: 8000000 } },
   });
-  assert.deepEqual([full.state, full.mark, full.text], ['no-space', 'Not enough space', 'Not enough free space on this device. 120 MB needed · 8 MB free.']);
+  assert.deepEqual([full.state, full.mark, full.text], ['no-space', 'Not enough space', 'Not enough free space on this computer. 120 MB needed · 8 MB free.']);
   const unknownFree = row({ status: tiny(NEW), setup: { state: 'failed', failure: { code: 'ENOSPC' } } });
-  assert.equal(unknownFree.text, 'Not enough free space on this device. 120 MB needed.');
+  assert.equal(unknownFree.text, 'Not enough free space on this computer. 120 MB needed.');
 });
 
 test('a model that cannot run here says why; what is installed can still be removed', () => {

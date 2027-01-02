@@ -331,7 +331,7 @@ function renderOnboardingAddonsStep(view) {
   onboardingSelectedSummaryModelId = s.selectedModelId || '';
   setSetupAddonMark(document.getElementById('onboarding-summary-badge'), s);
   renderSetupAddonLine('onboarding-summary-installed-note', s.isReady && s.installedModelName
-    ? `Installed: ${s.installedModelName}. Manage models in Settings > AI Add-ons.` : '', false);
+    ? 'Ready on this computer. Manage models in Settings > AI Add-ons.' : '', false);
   renderSetupAddonLine('onboarding-summary-requirement', s.requirementText, s.isEligible && !s.memoryInsufficient && !s.storageInsufficient);
   renderSetupModelChoice(s);
   renderSetupAddonLine('onboarding-summary-error', s.errorText, false);

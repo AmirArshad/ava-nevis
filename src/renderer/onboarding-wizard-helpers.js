@@ -58,7 +58,7 @@
       id: 'downloads',
       shortLabel: 'Downloads',
       title: 'What we’ll download and why',
-      description: 'Audio stays on this device. Shared files download once.',
+      description: 'Audio stays on this computer. Shared files download once.',
     }),
     settings: Object.freeze({
       id: 'settings',

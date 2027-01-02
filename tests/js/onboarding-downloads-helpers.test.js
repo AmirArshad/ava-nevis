@@ -22,7 +22,7 @@ test('the space needed is all downloads together and the most room one of them t
     model('installed', { sizeBytes: 999 })];
   assert.equal(sumDownload(list), 140);
   assert.equal(neededBytes(list), 240);
-  assert.equal(describeShortage(240e6, 8e6), 'Not enough free space on this device. 240 MB needed · 8 MB free.');
+  assert.equal(describeShortage(240e6, 8e6), 'Not enough free space on this computer. 240 MB needed · 8 MB free.');
   assert.equal(describeShortage(240, 241), '');
   assert.equal(describeShortage(240, -1), '', 'a free space that cannot be read stops nothing');
 });
@@ -37,7 +37,7 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
   // Beside a running download, a model that is not queued still has its button.
   for (const [models, extra, label] of [
     [[model('downloading'), model('not-installed')], { isPaused: true }, 'Download'],
-    [[model('downloading'), model('failed')], {}, 'Retry TinyASR Persian'],
+    [[model('downloading'), model('failed')], {}, 'Try again'],
     [[model('downloading'), model('not-installed')], { shortage: 'Not enough' }, 'Try again'],
   ]) {
     assert.deepEqual(buttons(models, extra), { ...off, download: label, pause: true, onward: true }, label);
@@ -51,7 +51,7 @@ test('the buttons offer the next step, and always a way on while nothing runs', 
     [[model('not-installed', { savedBytes: 5, actions: [{ id: 'download', label: 'Download' }] })], {}, 'Download'],
     [[model('no-space', PART)], {}, 'Resume'],
     [[model('not-installed', PART)], { shortage: 'Not enough' }, 'Resume'],
-    [[model('failed'), model('not-installed')], {}, 'Retry TinyASR Persian'],
+    [[model('failed'), model('not-installed')], {}, 'Try again'],
     [[model('failed'), model('failed')], {}, 'Retry downloads'],
     [[model('no-space')], {}, 'Try again'],
     [[model('not-installed')], { shortage: 'Not enough' }, 'Try again'],

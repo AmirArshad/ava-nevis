@@ -315,7 +315,7 @@ test('a download without space shows the numbers, and "Skip for now" puts the ca
   });
   await view.press('fa', 'download');
   await view.answer('yes');
-  assert.match(view.line('fa').textContent, /Not enough free space on this device\. 46 MB needed · 8 MB free\./);
+  assert.match(view.line('fa').textContent, /Not enough free space on this computer\. 46 MB needed · 8 MB free\./);
   assert.deepEqual(view.actions('fa'), ['Make usual', 'Try again', 'Skip for now', 'Remove language']);
   assert.match(view.byId('languages-announcer').textContent, /TinyASR Persian: Not enough space\./);
   await view.press('fa', 'skip');

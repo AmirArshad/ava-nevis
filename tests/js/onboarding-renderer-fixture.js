@@ -54,7 +54,7 @@ app.whenReady().then(async () => {
       count: document.getElementById('onboarding-wizard-count').textContent,
       buttons: [...document.querySelectorAll('.onboarding-wizard-footer button')].filter(shown).map((b) => b.textContent.trim()),
       models: [...panel.querySelectorAll('.setup-model')].map((item) => item.getAttribute('aria-label')),
-      runsOn: [...panel.querySelectorAll('.setup-details > summary')].map((s) => s.textContent).filter((t) => t.startsWith('Runs on')),
+      runsOn: [...panel.querySelectorAll('.setup-details > summary')].map((s) => s.textContent).filter((t) => t.startsWith('Uses:')),
       cardCheck: shown(document.getElementById('onboarding-cuda-box')),
       total: shown(document.getElementById('onboarding-download-total')) ? document.getElementById('onboarding-download-total-size').textContent : '',
     };
@@ -300,7 +300,7 @@ app.whenReady().then(async () => {
       await onwards();
       result.failed = { before: await step() };
       await click('onboarding-download-btn');
-      await until(`document.getElementById('onboarding-download-btn').textContent.startsWith('Retry')`);
+      await until(`document.getElementById('onboarding-download-btn').textContent === 'Try again' || document.getElementById('onboarding-download-btn').textContent.startsWith('Retry')`);
       await wait(200);
       result.failed.after = await step();
       result.failed.line = await js(`document.querySelector('.setup-model .language-status-line').textContent`);

@@ -152,11 +152,11 @@ test('the row of a model follows its set-up: waiting, running, failed with the n
   assert.deepEqual([row('tinyasr-fa').state, row(LARGE).state], ['downloading', 'waiting']);
   waiting.shift()({ ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'Not enough free disk space.', requiredBytes: 120000000, availableBytes: 8000000 });
   await first;
-  assert.deepEqual([row('tinyasr-fa').state, row('tinyasr-fa').text], ['no-space', 'Not enough free space on this device. 120 MB needed · 8 MB free.']);
+  assert.deepEqual([row('tinyasr-fa').state, row('tinyasr-fa').text], ['no-space', 'Not enough free space on this computer. 120 MB needed · 8 MB free.']);
   await settled();
   waiting.shift()({ ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'Not enough free disk space.', requiredBytes: 2000000000, availableBytes: 1000000 });
   await second;
-  assert.equal(row(LARGE).text, 'Not enough free space on this device. 2 GB needed · 1 MB free.');
+  assert.equal(row(LARGE).text, 'Not enough free space on this computer. 2 GB needed · 1 MB free.');
   const again = runner.add({ engine: 'tinyasr', modelId: 'tinyasr-fa' });
   await settled();
   assert.equal(row('tinyasr-fa').state, 'downloading');

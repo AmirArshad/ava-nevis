@@ -72,7 +72,7 @@ test('"Update your models" after an update, on the real page', { timeout: 300000
 
   await t.test('no space, a failure, and "Stop after this update"', () => {
     const { noSpace, failed, retried, running, stopping, stopped } = result;
-    assert.match(noSpace.total, /Not enough free space on this device\. 1\.21 GB needed · 8 MB free\./);
+    assert.match(noSpace.total, /Not enough free space on this computer\. 1\.21 GB needed · 8 MB free\./);
     assert.deepEqual([noSpace.calls, buttons(noSpace)], [[], ['Later', 'Try again']]);
     assert.deepEqual([failed.title, failed.intro, buttons(failed)], ['One update failed', 'Your current model still works for Persian.', ['Later', 'Retry TinyASR Persian']]);
     assert.deepEqual([failed.disk.installed, failed.settings.languageModels], [[BIG, 'cpu'], { fa: BIG }], 'the rest is done, the old model and choice stay');

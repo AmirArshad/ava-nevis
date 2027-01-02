@@ -413,7 +413,7 @@
 
 .setup-model-name { font-weight: 600; }
 .setup-model-size { margin-inline-start: auto; white-space: nowrap; }
-.setup-model-languages { font-size: 13px; font-weight: 600; line-height: 1.45; }
+.setup-model-product { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
 .setup-model-reason { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }
 .onboarding-wizard-body .progress-text { text-align: start; }
 

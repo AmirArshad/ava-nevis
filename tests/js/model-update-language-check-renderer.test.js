@@ -59,7 +59,7 @@ test('the language check alone in "Update your models"', { timeout: 300000, conc
       assert.deepEqual([seen.failed.title, labels(seen.failed)], ['One update failed', ['Later', 'Retry Language check']]);
       assert.match(seen.failed.rows[0].words, /The language check was not set up\. The download server could not be reached\./);
       assert.equal(seen.retried.title, 'Updates complete');
-      assert.match(seen.noSpace.total, /Not enough free space on this device\. 15 MB needed · 8 MB free\./);
+      assert.match(seen.noSpace.total, /Not enough free space on this computer\. 15 MB needed · 8 MB free\./);
       assert.deepEqual([labels(seen.noSpace), seen.noSpace.calls], [['Later', 'Try again'], []]);
     }),
     t.test('when the window comes, and when it does not', { concurrency: true }, async (st) => {

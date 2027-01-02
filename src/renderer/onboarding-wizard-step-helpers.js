@@ -214,21 +214,21 @@
         driverVersion,
         badgeText: storeVm ? storeVm.badgeText : (isReady ? 'GPU ready' : 'Setup needed'),
         badgeTone: isReady ? 'ready' : 'warning',
-        summary: 'GPU features in the Microsoft Store version use the NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 for CUDA 13 installed on this device. You can record now and set up CPU transcription here.',
+        summary: 'Faster transcription and Summaries & Chat in the Microsoft Store version use your NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 for CUDA 13. You can record now and set up transcription on the processor here.',
         components: storeVm && Array.isArray(storeVm.components) ? storeVm.components : [],
-        guidanceTitle: (storeVm && storeVm.guidance && storeVm.guidance.title) || (isReady ? 'NVIDIA GPU and CUDA 13 ready' : 'Optional GPU setup'),
+        guidanceTitle: (storeVm && storeVm.guidance && storeVm.guidance.title) || (isReady ? 'NVIDIA graphics card ready (CUDA 13)' : 'Optional faster processing'),
         guidanceBody: (storeVm && storeVm.guidance && storeVm.guidance.body)
           || (isReady
-            ? 'The NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 on this device are ready for GPU features.'
-            : 'To use GPU transcription or Summaries & Chat, install the missing NVIDIA components, then select Re-check system CUDA.'),
+            ? 'The NVIDIA driver, CUDA 13 Toolkit and cuDNN 9 on this computer are ready for faster transcription and Summaries & Chat.'
+            : 'For faster transcription or Summaries & Chat, install the missing NVIDIA software, then select Re-check graphics software (CUDA).'),
         guidanceDetails: storeVm?.guidance?.details || '',
         links: (storeVm && storeVm.guidance && Array.isArray(storeVm.guidance.links)) ? storeVm.guidance.links : [],
         showRecheckButton: true,
         recheckDisabled: Boolean(isRechecking),
-        recheckButtonLabel: isRechecking ? 'Re-checking…' : 'Re-check system CUDA',
+        recheckButtonLabel: isRechecking ? 'Re-checking…' : 'Re-check graphics software (CUDA)',
         hasLegacyCuda12: Boolean(migration && migration.storeSystemCuda12Only),
         legacyCudaNote: migration && migration.storeSystemCuda12Only
-          ? 'CUDA 12 Toolkit was detected. GPU transcription and Summaries & Chat require CUDA 13 Toolkit.'
+          ? 'CUDA 12 Toolkit is installed, but faster transcription and Summaries & Chat need CUDA 13 Toolkit.'
           : '',
         showOpenSettingsLink: false,
       };
@@ -240,22 +240,22 @@
         isStoreBuild: false,
         gpuName,
         driverVersion,
-        badgeText: 'CPU only',
+        badgeText: 'Processor only',
         badgeTone: 'muted',
-        summary: `${gpuName} is older than Turing (compute capability below 7.5). You can record now and set up CPU transcription here.`,
+        summary: `${gpuName} is too old for graphics acceleration (older than Turing). You can record now and set up transcription on the processor here.`,
         components: [
           { id: 'gpu', label: 'Detected GPU', value: gpuName, tone: 'muted' },
           ...(driverVersion ? [{ id: 'driver', label: 'NVIDIA Driver', value: driverVersion, tone: 'muted' }] : []),
         ],
-        guidanceTitle: 'GPU older than Turing',
-        guidanceBody: 'GPU transcription, Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU.',
+        guidanceTitle: 'Older NVIDIA graphics card (before Turing)',
+        guidanceBody: 'Faster transcription, Speaker Identification and Summaries & Chat need a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).',
         links: [],
         showRecheckButton: false,
         recheckDisabled: false,
         recheckButtonLabel: '',
         hasLegacyCuda12,
         legacyCudaNote: hasLegacyCuda12
-          ? 'CUDA 12 files were also detected. You can remove them in Settings > AI Add-ons.'
+          ? 'Older graphics files (CUDA 12) were also found. You can remove them in Settings > AI Add-ons.'
           : '',
         showOpenSettingsLink: hasLegacyCuda12,
       };
@@ -287,13 +287,13 @@
     if (hasLegacyCuda12) {
       components.push({
         id: 'legacy-cuda',
-        label: 'CUDA 12 files',
-        value: 'Detected',
+        label: 'Older graphics files (CUDA 12)',
+        value: 'Found',
         tone: 'warning',
       });
     }
 
-    let guidanceTitle = 'NVIDIA GPU detected';
+    let guidanceTitle = 'NVIDIA graphics card found';
     let guidanceBody = 'Speaker Identification uses the NVIDIA driver and does not need CUDA 13.';
     const links = [];
 
@@ -301,20 +301,20 @@
       const minDriver = normalizedPlatform === 'linux' ? LINUX_CUDA13_MIN_DRIVER : '580.00';
       const speakrsStillOk = normalizedPlatform === 'linux'
         && !isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER);
-      guidanceTitle = 'CUDA 13 needs a newer NVIDIA driver';
+      guidanceTitle = 'NVIDIA driver update needed (CUDA 13)';
       guidanceBody = speakrsStillOk
-        ? `Driver ${driverVersion} supports Speaker Identification. GPU transcription and Summaries & Chat require NVIDIA driver ${minDriver} or newer. To use them, update the driver and restart AvaNevis.`
-        : `GPU transcription and Summaries & Chat require NVIDIA driver ${minDriver} or newer. To use them, update the driver and restart AvaNevis.`;
+        ? `Driver ${driverVersion} works for Speaker Identification. Faster transcription and Summaries & Chat need NVIDIA driver ${minDriver} or newer. Update it and restart AvaNevis.`
+        : `Faster transcription and Summaries & Chat need NVIDIA driver ${minDriver} or newer. Update it and restart AvaNevis.`;
       links.push({ label: 'Download NVIDIA drivers', url: nvidiaDriverUrl });
     } else if (hasLegacyCuda12) {
-      guidanceTitle = 'CUDA 12 files detected';
-      guidanceBody = 'GPU transcription and Summaries & Chat now use CUDA 13. You can finish setup first and upgrade later.';
+      guidanceTitle = 'Older graphics files found (CUDA 12)';
+      guidanceBody = 'Faster transcription and Summaries & Chat use newer graphics files now (CUDA 13). You can finish setup and update them later.';
     }
 
     if (linuxGpuBlocker) {
       const legacyGuidance = hasLegacyCuda12 ? ` ${guidanceBody}` : '';
-      guidanceTitle = 'CUDA 13 isn’t available on this GPU or driver';
-      guidanceBody = `${linuxGpuBlocker} If the GPU is Turing or newer, update the NVIDIA driver to ${LINUX_CUDA13_MIN_DRIVER} or newer and restart AvaNevis.${legacyGuidance}`;
+      guidanceTitle = 'Graphics acceleration (CUDA 13) isn’t available on this card or driver';
+      guidanceBody = `${linuxGpuBlocker} If the card is a GTX 16, RTX 20 or newer (Turing or newer), update the NVIDIA driver to ${LINUX_CUDA13_MIN_DRIVER} or newer and restart AvaNevis.${legacyGuidance}`;
       links.push({ label: 'Download NVIDIA drivers', url: nvidiaDriverUrl });
     }
 
@@ -322,9 +322,9 @@
       isStoreBuild: false,
       gpuName,
       driverVersion,
-      badgeText: driverTooOld ? 'Driver update needed' : (hasLegacyCuda12 ? 'CUDA 12 detected' : 'Check GPU'),
+      badgeText: driverTooOld ? 'Driver update needed' : (hasLegacyCuda12 ? 'Older files (CUDA 12)' : 'Check graphics card'),
       badgeTone: 'warning',
-      summary: 'GPU transcription and Summaries & Chat require CUDA 13. You can record now and set up CPU transcription here.',
+      summary: 'Faster transcription and Summaries & Chat need a compatible NVIDIA card and driver (CUDA 13). You can record now and set up transcription on the processor here.',
       components,
       guidanceTitle,
       guidanceBody,
@@ -334,7 +334,7 @@
       recheckButtonLabel: '',
       hasLegacyCuda12,
       legacyCudaNote: hasLegacyCuda12
-        ? 'Upgrade or remove the CUDA 12 runtimes in Settings > AI Add-ons.'
+        ? 'Update or remove the older graphics files (CUDA 12) in Settings > AI Add-ons.'
         : '',
       showOpenSettingsLink: hasLegacyCuda12,
     };
@@ -507,7 +507,8 @@
       speakrsEligible = false;
     }
 
-    const diarizationNeeds = 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card (Turing or newer).';
+    const diarizationNeeds = normalizedPlatform === 'darwin'
+      ? 'Needs a Mac with Apple Silicon.' : 'Needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).';
     let diarizationRequirement = '';
     if (!speakrsEligible) {
       if (cliMissing) {
@@ -515,7 +516,7 @@
       } else if (diarization && diarization.availability && diarization.availability.supported === false && diarization.availability.reason) {
         diarizationRequirement = describeAddonLimit('diarization', diarization.availability.reason, diarizationNeeds, { isStoreBuild: store, platform: normalizedPlatform });
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_SPEAKRS_MIN_DRIVER)) {
-        diarizationRequirement = `Speaker Identification on Linux requires an NVIDIA GPU (Turing or newer) and driver ${LINUX_SPEAKRS_MIN_DRIVER} or newer. No CUDA Toolkit install is required.`;
+        diarizationRequirement = `Needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and driver ${LINUX_SPEAKRS_MIN_DRIVER} or newer.`;
       } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
         const g = gpuStatusHelpers.buildBackendGpuGuidance({
           backend: 'speakrs',
@@ -533,7 +534,7 @@
       }
     }
 
-    const diarizationDownloadNote = `${store ? 'Model files only. ' : ''}Runs on this device. No account or token is required.`;
+    const diarizationDownloadNote = `${store ? 'Model files only. ' : ''}Runs on this computer. No account or token is required.`;
 
     return {
       isEligible: speakrsEligible,
@@ -623,13 +624,15 @@
       && modelOptions.every((m) => m.disabled),
     );
 
-    const summaryNeeds = `Needs an Apple Silicon Mac or a compatible NVIDIA graphics card (Turing or newer)${store ? ' with CUDA 13 graphics software' : ''}.`;
+    const summaryNeeds = normalizedPlatform === 'darwin'
+      ? 'Needs a Mac with Apple Silicon.'
+      : `Needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer)${store ? ' and CUDA 13 Toolkit' : ''}.`;
     let summaryRequirement = '';
     if (!summaryEligible) {
       if (summary && summary.availability && summary.availability.supported === false && summary.availability.reason) {
         summaryRequirement = describeAddonLimit('summary', summary.availability.reason, summaryNeeds, { isStoreBuild: store, platform: normalizedPlatform });
       } else if (normalizedPlatform === 'linux' && isLinuxDriverBelow(driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
-        summaryRequirement = `On Linux, Summaries & Chat needs an NVIDIA graphics card (Turing or newer) and driver ${LINUX_CUDA13_MIN_DRIVER} or newer.`;
+        summaryRequirement = `Needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and driver ${LINUX_CUDA13_MIN_DRIVER} or newer.`;
       } else if (gpuStatusHelpers && typeof gpuStatusHelpers.buildBackendGpuGuidance === 'function') {
         const g = gpuStatusHelpers.buildBackendGpuGuidance({
           backend: 'summary',
@@ -647,7 +650,7 @@
       }
     } else if (memoryInsufficient) {
       const firstReason = modelOptions.find((m) => m.disabledReason)?.disabledReason || '';
-      summaryRequirement = firstReason || 'This device doesn’t have enough graphics memory (or shared memory on Mac) for Summaries & Chat models.';
+      summaryRequirement = firstReason || 'This computer doesn’t have enough graphics memory (or shared memory on Mac) for Summaries & Chat models.';
     } else if (storageInsufficient) {
       const firstReason = modelOptions.find((m) => m.disabledReason)?.disabledReason || '';
       summaryRequirement = firstReason || 'Not enough free disk space for a Summaries & Chat model. Free up space and try again.';
@@ -665,7 +668,7 @@
 
     const summaryFreeSpaceNote = selectedModel?.requiredFreeBytes
       ? `Needs about ${formatters.formatBytesRoundedUp(selectedModel.requiredFreeBytes)} of free disk space. ` : '';
-    const summaryDownloadNote = `${summaryFreeSpaceNote}Runs on this device.`;
+    const summaryDownloadNote = `${summaryFreeSpaceNote}Runs on this computer.`;
 
     return {
       isEligible: summaryEligible,
@@ -687,7 +690,7 @@
       cancelDisabled: summaryCancelling,
       needsRepair,
       buttonLabel: selectedModel
-        ? `${selectedModel.needsRepair ? 'Repair' : 'Download'} ${selectedModel.modelName}` : 'Set up Summaries & Chat',
+        ? `${selectedModel.needsRepair ? 'Repair' : 'Download'} Summaries & Chat` : 'Set up Summaries & Chat',
       cancelButtonLabel: summaryCancelling ? 'Cancelling…' : 'Cancel',
       statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (needsRepair ? 'Needs repair'
         : (summaryEligible && !memoryInsufficient && !storageInsufficient ? 'Optional' : 'Unavailable'))),
@@ -776,7 +779,7 @@
       ...models.filter((row) => ['unknown', 'unavailable'].includes(row.state)).map((row) => row.text),
     ].filter(Boolean);
     const blocked = models.filter((row) => !row.ready && !DOWNLOAD_RUNNING.includes(row.state) && row.state !== 'checking').length;
-    if (blocked) notes.push(`You can record audio now. Download your ${blocked === 1 ? 'model' : 'models'} in Settings > Transcription to transcribe.`);
+    if (blocked) notes.push('You can record audio now. Set up transcription on Record or in Settings to transcribe.');
     if (running) notes.push(`Still downloading: ${running}.`);
     return { notes, problems: shortage ? [...problems, shortage] : problems, isRunning: Boolean(running) };
   }

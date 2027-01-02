@@ -170,7 +170,7 @@ test('a missing model is downloaded in place, with progress, and then waits for 
 
 test('a download can be stopped, and can fail for the network or for space, and be tried again', async () => {
   for (const [answer, text, footer] of [
-    [{ ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'No space.', requiredBytes: 100e6, availableBytes: 8e6 }, /^Not enough free space on this device\. .* needed · 8 MB free\.$/, 'Keep current transcript'],
+    [{ ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'No space.', requiredBytes: 100e6, availableBytes: 8e6 }, /^Not enough free space on this computer\. .* needed · 8 MB free\.$/, 'Keep current transcript'],
     [{ ok: false, code: 'X', message: 'No network.' }, /./, 'Keep current transcript'],
     [{ ok: false, code: 'AI_ADDON_SETUP_CANCELLED', message: 'Stopped.' }, null, 'Cancel'],
   ]) {

@@ -98,12 +98,12 @@ function createSetupDisclosure(key, label, name, children) {
   return details;
 }
 
-function createRunsOnDisclosure(runsOn, row) {
+function createRunsOnDisclosure(runsOn, row, title) {
   const select = createLanguageElement('select', 'device-select');
   select.dataset.focusKey = `runs-on-select:${row.modelId}`;
-  select.setAttribute('aria-label', `Run ${row.name} on`);
+  select.setAttribute('aria-label', 'Run transcription on');
   for (const item of runsOn.options) {
-    const option = createLanguageElement('option', '', item.device === 'cpu' ? 'Processor' : 'NVIDIA card');
+    const option = createLanguageElement('option', '', item.device === 'cpu' ? 'Processor' : 'NVIDIA graphics card');
     option.value = item.adapterId;
     select.append(option);
   }
@@ -113,7 +113,7 @@ function createRunsOnDisclosure(runsOn, row) {
     setupDownloads.shortage = '';
     chooseParakeetAdapter(select.value, runsOn.options);
   });
-  return createSetupDisclosure(`runs-on:${row.modelId}`, `Runs on: ${runsOn.device === 'cpu' ? 'processor' : 'NVIDIA card'}`, row.name, [select]);
+  return createSetupDisclosure(`runs-on:${row.modelId}`, `Uses: ${runsOn.device === 'cpu' ? 'processor' : 'NVIDIA graphics card'}`, title, [select]);
 }
 
 /** What main says about the download of a model, or null. */
@@ -124,11 +124,11 @@ function getSetupModelFacts(row) {
   return own?.downloadFacts || own?.modelFacts || null;
 }
 
-/** "Details": the technical text of a failure first, then the source and the licence of the download. */
-function createSetupDetails(row) {
+/** Source, version and licence of the download. After a failure its technical text stands first, as "Details". */
+function createSetupDetails(row, title) {
   const facts = getSetupModelFacts(row);
   const lines = [createErrorDetails(row.details), ...buildDownloadDetailNodes(facts, { name: row.name })].filter(Boolean);
-  return lines.length ? createSetupDisclosure(`details:${row.modelId}`, 'Details', row.name, lines) : null;
+  return lines.length ? createSetupDisclosure(`details:${row.modelId}`, row.details ? 'Details' : 'Download details', title, lines) : null;
 }
 
 /** The state beside a model. Nothing is in use while the set-up runs, so a model that is there is "Installed". */
@@ -137,39 +137,46 @@ function describeSetupMark(row) {
   return row.state === 'installed' ? { ...mark, text: 'Installed' } : mark;
 }
 
+/** What a download is for: the languages that need it, or the name of a model that none of them needs yet. */
+function describeSetupTitle({ row, languages }) {
+  if (!languages.length) return row.name;
+  const names = languages.map((code) => window.languageModelHelpers.getLanguageName(code));
+  return new Intl.ListFormat('en', { type: 'conjunction' }).format(names);
+}
+
 function createSetupModel({ modelId, row, languages, sizeText }, runsOn) {
+  const title = describeSetupTitle({ row, languages });
   const item = createLanguageElement('li', 'setup-model');
   item.dataset.modelId = modelId;
   item.dataset.focusKey = `model:${modelId}`;
   item.tabIndex = -1;
   const mark = describeSetupMark(row);
-  item.setAttribute('aria-label', `${row.name}, ${mark.text}`);
+  item.setAttribute('aria-label', `${title}, ${mark.text}`);
 
   const head = createLanguageElement('div', 'setup-model-head');
   const badge = createLanguageElement('span', `language-mark is-${mark.tone}`);
   badge.append(createMarkIcon(mark.icon), createLanguageElement('span', '', mark.text));
-  head.append(createLanguageElement('span', 'setup-model-name', row.name), badge, createLanguageElement('span', 'setup-model-size', sizeText));
+  head.append(createLanguageElement('span', 'setup-model-name', title), badge, createLanguageElement('span', 'setup-model-size', sizeText));
   item.append(head);
-  if (languages.length) {
-    const names = languages.map((code) => window.languageModelHelpers.getLanguageName(code));
-    item.append(createLanguageElement('p', 'setup-model-languages', names.join(', ')));
-  }
-  item.append(createLanguageElement('p', 'setup-model-reason', window.languageModelHelpers.getModelReason(modelId)));
+  if (title !== row.name) item.append(createLanguageElement('p', 'setup-model-product', row.name));
+  // The reason in Settings names the larger model; here its name is on no card beside this one.
+  const reason = modelId === window.languageModelHelpers.QWEN3_ASR_DEFAULT_MODEL_ID
+    ? 'Smaller download and uses less memory.' : window.languageModelHelpers.getModelReason(modelId);
+  item.append(createLanguageElement('p', 'setup-model-reason', reason));
   // The running download has its line under the total, and so has a paused one.
   if (row.text && !row.isPaused && !['checking', 'waiting', 'downloading'].includes(row.state)) {
     const tone = row.state === 'failed' ? 'error' : 'warning';
     // This page has no "Repair" button: the download below does it.
-    const text = row.state === 'needs-repair'
-      ? `${window.languagePageHelpers.getShortModelName(modelId)} files are missing or damaged. The download repairs them.` : row.text;
+    const text = row.state === 'needs-repair' ? 'Speech files are missing or damaged. Downloading repairs them.' : row.text;
     item.append(createLanguageElement('p', `language-status-line is-${tone}`, text));
   }
   if (row.note) item.append(createLanguageElement('p', 'language-status-line is-warning', row.note));
-  if (runsOn && row.engine === ENGINE_PARAKEET && !row.installed) item.append(createRunsOnDisclosure(runsOn, row));
-  const details = createSetupDetails(row);
+  if (runsOn && row.engine === ENGINE_PARAKEET && !row.installed) item.append(createRunsOnDisclosure(runsOn, row, title));
+  const details = createSetupDetails(row, title);
   if (details) item.append(details);
   if (row.state === 'unknown') {
     const again = createLanguageButton('Re-check', 'btn btn-small btn-secondary', `recheck:${modelId}`, () => void recheckModel(row.engine));
-    again.setAttribute('aria-label', `Re-check, ${row.name}`);
+    again.setAttribute('aria-label', `Re-check, ${title}`);
     item.append(again);
   }
   return item;
@@ -195,12 +202,14 @@ function createSetupOtherModels(optional) {
 }
 
 /** The line, the amount and the bar of the running or paused download. Only they change with each step of it. */
-function renderSetupProgress(row) {
+function renderSetupProgress(model) {
+  const row = model?.row;
   const wrap = document.getElementById('onboarding-download-progress');
   wrap.hidden = !row;
   if (!row) return;
   // What is paused says so in the line below, which is read out.
-  document.getElementById('onboarding-download-progress-text').textContent = row.state === 'downloading' ? `${row.name} · ${row.lineText}` : row.name;
+  const title = describeSetupTitle(model);
+  document.getElementById('onboarding-download-progress-text').textContent = row.state === 'downloading' ? `${title} · ${row.lineText}` : title;
   document.getElementById('onboarding-download-progress-amount').textContent = row.amountText;
   const track = document.getElementById('onboarding-download-progress-track');
   const bar = document.getElementById('onboarding-download-progress-bar');
@@ -213,9 +222,10 @@ function renderSetupProgress(row) {
 /** Says each change of a model's state once, not each percent. */
 function announceSetupStates(models) {
   const news = [];
-  for (const { row } of models) {
+  for (const model of models) {
+    const { row } = model;
     const known = setupDownloads.states.get(row.modelId);
-    if (known && known !== row.state && row.state !== 'checking') news.push(`${row.name}: ${describeSetupMark(row).text}.`);
+    if (known && known !== row.state && row.state !== 'checking') news.push(`${describeSetupTitle(model)}: ${describeSetupMark(row).text}.`);
     setupDownloads.states.set(row.modelId, row.state);
   }
   const output = document.getElementById('onboarding-download-announcer');
@@ -266,7 +276,7 @@ function renderSetupDownloads(ctx) {
   const total = helpers.sumDownload(models);
   document.getElementById('onboarding-download-total').hidden = total === 0;
   document.getElementById('onboarding-download-total-size').textContent = window.downloadFactsHelpers.formatDownloadSize(total) || '';
-  renderSetupProgress((running || models.find(({ row }) => row.amountText))?.row || null);
+  renderSetupProgress(running || models.find(({ row }) => row.amountText) || null);
   renderSetupCardCheck(ctx, used);
 
   const wanted = helpers.listWanted(models);

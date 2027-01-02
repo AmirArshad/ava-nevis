@@ -88,7 +88,7 @@
   function describeShortage(needed, available, hasSaved = false) {
     if (!(available >= 0) || !(needed > available)) return '';
     if (hasSaved) return formatters.describeSavedShortage(needed, available);
-    return `Not enough free space on this device. ${formatters.formatBytesRoundedUp(needed)} needed · ${formatters.formatBytes(available)} free.`;
+    return `Not enough free space on this computer. ${formatters.formatBytesRoundedUp(needed)} needed · ${formatters.formatBytes(available)} free.`;
   }
 
   /** The name of the button that downloads `wanted`, or '' when there is nothing to download. */
@@ -96,7 +96,7 @@
     if (wanted.length === 0) return '';
     const failed = wanted.filter(({ row }) => FAILED.includes(row.state));
     if (shortage || failed.some(({ row }) => row.state === 'no-space')) return hasSavedPart(wanted) ? 'Resume' : 'Try again';
-    if (failed.length) return failed.length === 1 ? `Retry ${failed[0].row.name}` : 'Retry downloads';
+    if (failed.length) return failed.length === 1 ? 'Try again' : 'Retry downloads';
     if (isPaused || hasSavedPart(wanted)) return 'Resume';
     return wanted.length === 1 ? 'Download' : 'Download all';
   }

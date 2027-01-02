@@ -462,7 +462,7 @@
     let guidance = buildStoreGpuGuidance(facts);
 
     if (!isRechecking && checkError) {
-      const { message, details } = describeGpuCheckError(checkError, { recheck: 'Re-check system CUDA' });
+      const { message, details } = describeGpuCheckError(checkError, { recheck: 'Re-check graphics software (CUDA)' });
       guidance = {
         visible: true,
         title: 'Could not re-check NVIDIA CUDA setup',
@@ -479,7 +479,7 @@
       components,
       features,
       guidance,
-      recheckButtonLabel: isRechecking ? 'Re-checking…' : 'Re-check system CUDA',
+      recheckButtonLabel: isRechecking ? 'Re-checking…' : 'Re-check graphics software (CUDA)',
       recheckDisabled: Boolean(isRechecking),
     };
   }

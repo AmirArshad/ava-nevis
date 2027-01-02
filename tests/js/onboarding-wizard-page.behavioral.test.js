@@ -290,7 +290,7 @@ test('after "Pause" the step says that the download is stopping, and offers no o
     view.page.handleParakeetSetupProgress(progress);
     assert.deepEqual(view.buttons(), ['', 'Pause'], engine);
     assert.equal(view.byId('onboarding-download-progress-amount').textContent, '43 of 100 B');
-    assert.match(view.says(), /^(?:Parakeet v3|TinyASR \w+) · Downloading…$/);
+    assert.match(view.says(), /^(?:English|Persian|Hebrew) · Downloading…$/);
     view.byId('onboarding-download-pause-btn').click();
     await view.wait();
     view.page.handleParakeetSetupProgress(progress);
@@ -318,5 +318,5 @@ test('a "Pause" that main could not be asked for says so, and the download is sh
   view.byId('onboarding-download-pause-btn').click();
   await view.wait();
   assert.match(view.byId('app-toast').textContent, /The setup could not be cancelled and goes on\. Try again\./);
-  assert.deepEqual([view.says(), view.buttons()], ['TinyASR Persian · Downloading…', ['', 'Pause']]);
+  assert.deepEqual([view.says(), view.buttons()], ['Persian · Downloading…', ['', 'Pause']]);
 });

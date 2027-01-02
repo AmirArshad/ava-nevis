@@ -48,7 +48,7 @@
     if (status.supported === false || state === 'unsupported' || state === 'device-unavailable') {
       reason = engineErrors().describeEngineError(status, { engine, action: '' });
     } else if (own.fit?.status === 'needs_more_memory' || own.fit?.hardBlocked === true) {
-      reason = { message: own.fit.reason || 'This device doesn’t have enough free memory for this model.', details: '' };
+      reason = { message: own.fit.reason || 'This computer doesn’t have enough free memory for this model.', details: '' };
     }
     return {
       engine,
@@ -84,7 +84,7 @@
       needed ? `${formatters().formatBytesRoundedUp(needed)} needed` : '',
       isBytes(failure.availableBytes) ? `${formatters().formatBytes(failure.availableBytes)} free` : '',
     ].filter(Boolean).join(' · ');
-    return `Not enough free space on this device.${numbers ? ` ${numbers}.` : ''}`;
+    return `Not enough free space on this computer.${numbers ? ` ${numbers}.` : ''}`;
   }
 
   function getState(model, setup) {

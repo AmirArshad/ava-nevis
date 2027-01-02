@@ -532,7 +532,7 @@ test('the last step names the languages and their start, and says when a model i
     startSentence: 'New recordings start in English.',
   });
   assert.deepEqual([view.languages, view.start], ['English, Persian', 'New recordings start in English.']);
-  const later = 'You can record audio now. Download your model in Settings > Transcription to transcribe.';
+  const later = 'You can record audio now. Set up transcription on Record or in Settings to transcribe.';
   assert.deepEqual(view.notes, ['Not downloaded: TinyASR Persian.', later]);
   assert.deepEqual(buildOnboardingFinishStepView({ models: [{ state: 'checking', ready: false }] }).notes, [], 'not read yet');
 
@@ -542,7 +542,7 @@ test('the last step names the languages and their start, and says when a model i
 });
 
 test('the last step says what waits, what needs repair and what failed, with the reason', () => {
-  const later = 'You can record audio now. Download your models in Settings > Transcription to transcribe.';
+  const later = 'You can record audio now. Set up transcription on Record or in Settings to transcribe.';
   const paused = buildOnboardingFinishStepView({
     isPaused: true,
     models: [{ name: 'Parakeet v3', state: 'not-installed' }, { name: 'TinyASR Persian', state: 'needs-repair' }, { name: 'TinyASR Japanese', state: 'unknown', text: 'AvaNevis could not check TinyASR.' }],
@@ -552,17 +552,17 @@ test('the last step says what waits, what needs repair and what failed, with the
 
   const failed = buildOnboardingFinishStepView({
     models: [{ name: 'Parakeet v3', state: 'failed', text: 'Parakeet v3 was not set up. The download server could not be reached.' },
-      { name: 'Qwen3-ASR 0.6B', state: 'failed', text: 'Download failed. Check your connection and try again.' }, { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this device.' }],
+      { name: 'Qwen3-ASR 0.6B', state: 'failed', text: 'Download failed. Check your connection and try again.' }, { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this computer.' }],
   });
-  assert.deepEqual(failed.problems, ['Parakeet v3: The download server could not be reached.', 'Qwen3-ASR 0.6B: Download failed. Check your connection and try again.', 'TinyASR Persian: Not enough free space on this device.']);
+  assert.deepEqual(failed.problems, ['Parakeet v3: The download server could not be reached.', 'Qwen3-ASR 0.6B: Download failed. Check your connection and try again.', 'TinyASR Persian: Not enough free space on this computer.']);
   assert.deepEqual(failed.notes, [later]);
   assert.deepEqual(buildOnboardingFinishStepView({ shortage: 'Not enough free space.' }).problems, ['Not enough free space.']);
   const full = buildOnboardingFinishStepView({
-    shortage: 'Not enough free space on this device. 821.5 MB needed · 41.9 MB free.',
+    shortage: 'Not enough free space on this computer. 821.5 MB needed · 41.9 MB free.',
     models: [{ name: 'Parakeet v3', state: 'failed', text: 'There is not enough free space on this computer. Free some space, then try again.' },
-      { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this device. 92.1 MB needed · 42 MB free.' }, { name: 'TinyASR Arabic', state: 'failed', text: 'The download server could not be reached.' }],
+      { name: 'TinyASR Persian', state: 'no-space', text: 'Not enough free space on this computer. 92.1 MB needed · 42 MB free.' }, { name: 'TinyASR Arabic', state: 'failed', text: 'The download server could not be reached.' }],
   });
-  assert.deepEqual(full.problems, ['TinyASR Arabic: The download server could not be reached.', 'Not enough free space on this device. 821.5 MB needed · 41.9 MB free.'], 'space is said once, for all of them');
+  assert.deepEqual(full.problems, ['TinyASR Arabic: The download server could not be reached.', 'Not enough free space on this computer. 821.5 MB needed · 41.9 MB free.'], 'space is said once, for all of them');
 });
 
 test('the stepper shows the count, finished and current segments, and step names for screen readers', () => {
@@ -740,11 +740,11 @@ test('a Summaries & Chat model that needs repair is not Ready in the first set-u
   const { summary } = addons;
   assert.deepEqual(
     [summary.statusBadge, summary.statusTone, summary.isReady, summary.selectedModelId, summary.showSetupButton, summary.buttonLabel],
-    ['Needs repair', 'warning', false, 'old', true, 'Repair OLD'],
+    ['Needs repair', 'warning', false, 'old', true, 'Repair Summaries & Chat'],
   );
 
   // What the person picked stays picked.
-  assert.equal(addonsFor([outdated, other], { selectedSummaryModelId: 'other' }).summary.buttonLabel, 'Download OTHER');
+  assert.equal(addonsFor([outdated, other], { selectedSummaryModelId: 'other' }).summary.buttonLabel, 'Download Summaries & Chat');
   // Repair that this device cannot take, and the older runtime of a retired model, keep working.
   for (const kept of [{ repairAvailable: false }, { retired: true }]) {
     assert.equal(addonsFor([summaryModel('old', { runtimeOutdated: true, ...kept })]).summary.statusBadge, 'Ready');

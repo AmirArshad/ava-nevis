@@ -83,10 +83,10 @@ test('the add-ons step gives the first reason an add-on is not available', () =>
   assert.equal(requirement('diarization', { diarization: { cliPresent: false, error: 'EACCES: speakrs-cli' } }).includes('EACCES'), false);
   assert.match(requirement('diarization', { diarization: { cliPresent: false } }), /components are missing\. Get AvaNevis again/);
   const blocked = { availability: { supported: false, reason: 'sm_61 < sm_75' } };
-  assert.equal(requirement('diarization', { diarization: blocked }), 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card (Turing or newer).');
-  assert.equal(requirement('summary', { summary: blocked }), 'Needs an Apple Silicon Mac or a compatible NVIDIA graphics card (Turing or newer).');
-  assert.match(requirement('diarization', linux('470.10')), /on Linux requires an NVIDIA GPU .* and driver \S+ or newer\./);
-  assert.match(requirement('summary', linux('550.10')), /On Linux, Summaries & Chat needs an NVIDIA graphics card .* and driver \S+ or newer\./);
+  assert.equal(requirement('diarization', { diarization: blocked }), 'Needs a Mac with Apple Silicon.');
+  assert.equal(requirement('summary', { summary: blocked }), 'Needs a Mac with Apple Silicon.');
+  assert.match(requirement('diarization', linux('470.10')), /^Needs a GTX 16, RTX 20 or newer NVIDIA card \(Turing or newer\) and driver \S+ or newer\.$/);
+  assert.match(requirement('summary', linux('550.10')), /^Needs a GTX 16, RTX 20 or newer NVIDIA card \(Turing or newer\) and driver \S+ or newer\.$/);
   assert.equal(addonsView(linux('550.10')).diarization.isEligible, true);
   assert.match(requirement('diarization', { platform: 'win32', arch: 'x64', gpuInfo: { hasGPU: false } }), /needs a compatible NVIDIA GPU and driver/);
   assert.match(requirement('summary', { platform: 'win32', arch: 'x64', gpuInfo: { hasGPU: false } }), /require an NVIDIA GPU and driver/);
@@ -107,15 +107,15 @@ test('the add-ons step gives the first reason an add-on is not available', () =>
 test('the add-ons step names the model, its download and what the setup button does', () => {
   const read = (view) => [view.selectedModelId, view.selectedModelName, view.buttonLabel, view.showSetupButton, view.downloadNote];
   assert.deepEqual(read(addonsView().summary),
-    ['m1', 'Model One', 'Download Model One', true, 'Runs on this device.']);
+    ['m1', 'Model One', 'Download Summaries & Chat', true, 'Runs on this computer.']);
   const downloadFacts = factsOf(500);
   assert.equal(addonsView({ models: [{ ...MODEL, downloadFacts }] }).summary.downloadFacts, downloadFacts);
   assert.equal(addonsView().summary.downloadFacts, null);
   assert.deepEqual(read(addonsView({ models: [] }).summary),
-    [null, '', 'Set up Summaries & Chat', true, 'Runs on this device.']);
+    [null, '', 'Set up Summaries & Chat', true, 'Runs on this computer.']);
   assert.match(addonsView({ models: [], isStoreBuild: true }).summary.downloadNote, /^Runs/);
   assert.equal(addonsView({ models: [{ ...MODEL, storageFit: { ok: true, requiredBytes: 900 } }] }).summary.downloadNote,
-    'Needs about 900 B of free disk space. Runs on this device.');
+    'Needs about 900 B of free disk space. Runs on this computer.');
 
   const installed = { ...MODEL, installed: true, setupComplete: true, status: 'ready' };
   const second = { ...installed, modelId: 'm2', modelName: 'Model Two' };
@@ -125,7 +125,7 @@ test('the add-ons step names the model, its download and what the setup button d
   const storage = { estimatedDownloadBytes: 1_600_000_000, downloadFacts: factsOf(1_600_000_000) };
   assert.equal(addonsView({ diarization: { storage } }).diarization.downloadFacts, storage.downloadFacts);
   assert.equal(addonsView().diarization.downloadFacts, null);
-  assert.equal(addonsView({ diarization: { storage } }).diarization.downloadNote, 'Runs on this device. No account or token is required.');
+  assert.equal(addonsView({ diarization: { storage } }).diarization.downloadNote, 'Runs on this computer. No account or token is required.');
   assert.equal(addonsView({ diarization: { storage }, isStoreBuild: true }).diarization.downloadNote,
-    'Model files only. Runs on this device. No account or token is required.');
+    'Model files only. Runs on this computer. No account or token is required.');
 });
