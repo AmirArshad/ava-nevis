@@ -782,7 +782,7 @@ def test_summary_runner_regenerates_concisely_on_truncation_without_quoting_runa
     assert first_schema["json_schema"]["schema"]["properties"]["topics"]["items"]["properties"]["timestamps"]["maxItems"] == 3
     assert "maxItems" not in first_schema["json_schema"]["schema"]["properties"]["topics"]
     assert retry_schema["json_schema"]["schema"]["properties"]["topics"]["items"]["properties"]["timestamps"]["maxItems"] == 2
-    assert retry_schema["json_schema"]["schema"]["properties"]["topics"]["maxItems"] == 6
+    assert retry_schema["json_schema"]["schema"]["properties"]["topics"]["maxItems"] == 4
 
     # When both attempts are truncated (e.g. llama-cli returning cut-off JSON with
     # a closed inner topic), it must fail closed rather than salvaging topics[0].
@@ -799,6 +799,88 @@ def test_summary_runner_regenerates_concisely_on_truncation_without_quoting_runa
             tag="meeting",
             run_prompt=lambda _rt, _pp, _mt: truncated_cli_output,
         )
+
+
+def test_a_cut_off_part_and_a_cut_off_merge_are_written_again_with_few_points(monkeypatch):
+    """Long recordings reach the output limit most often, in their parts and in the merge."""
+    import backend.summaries.summary_runner as sr
+    from backend.summaries.summary_pipeline import SummaryOutputTruncatedError
+
+    monkeypatch.setattr(sr, "resolve_chunk_token_budget", lambda *_: 20)
+    reply = {"summary": "Short.", "topics": [], "decisions": [], "action_items": [], "risks": [], "open_questions": []}
+    seen = {}
+
+    def fake_run_prompt(_runtime, prompt_path, _max_tokens):
+        p = Path(prompt_path)
+        schema = json.loads(p.with_name(f"{p.name}.schema.json").read_text(encoding="utf-8"))["json_schema"]["schema"]
+        seen[p.name] = (p.read_text(encoding="utf-8"), schema["properties"])
+        if "-retry-" not in p.name:
+            raise SummaryOutputTruncatedError("Local summary output reached the token limit before finishing.")
+        return json.dumps(reply)
+
+    result, _check = sr.generate_summary_from_segments(
+        meeting_id="m-long",
+        segments=[{"start": n, "end": n + 1, "text": f"We reviewed rollout plan number {n} and the next steps for it."} for n in range(2)],
+        runtime={"contextTokens": 32768},
+        tag="meeting",
+        run_prompt=fake_run_prompt,
+    )
+
+    assert result["summary"] == "Short."
+    retries = {name: value for name, value in seen.items() if "-retry-" in name}
+    assert list(retries) == ["chunk-1-retry-1.prompt.txt", "chunk-2-retry-1.prompt.txt", "final-merge-retry-1.prompt.txt"]
+    for name, (prompt, sections) in retries.items():
+        assert "at most 4 items per section" in prompt, name
+        assert {sections[field]["maxItems"] for field in reply if field != "summary"} == {4}, name
+
+
+def _second_try(reply):
+    """The summary when the first reply is cut off and the second one is `reply`, and the schema of the second."""
+    from backend.summaries.summary_pipeline import SummaryOutputTruncatedError
+    from backend.summaries.summary_runner import generate_summary_from_segments
+
+    schemas = []
+
+    def fake_run_prompt(_runtime, prompt_path, _max_tokens):
+        p = Path(prompt_path)
+        schemas.append(json.loads(p.with_name(f"{p.name}.schema.json").read_text(encoding="utf-8"))["json_schema"]["schema"])
+        if len(schemas) == 1:
+            raise SummaryOutputTruncatedError("Local summary output reached the token limit before finishing.")
+        return json.dumps({"decisions": [], "action_items": [], "risks": [], "open_questions": [], **reply})
+
+    result, _check = generate_summary_from_segments(
+        meeting_id="m-loop",
+        segments=[{"start": 5.0, "end": 12.0, "text": "We reviewed the rollout plan and next steps."}],
+        runtime={"contextTokens": 32768},
+        tag="meeting",
+        run_prompt=fake_run_prompt,
+    )
+    return result, schemas
+
+
+def test_the_second_try_limits_every_text_because_a_model_can_repeat_itself_without_end():
+    _result, (first, second) = _second_try({"summary": "Short.", "topics": []})
+    assert "maxLength" not in json.dumps(first)
+    sections = second["properties"]
+    assert sections["summary"]["maxLength"] == 1200
+    topic, task = (sections[name]["items"]["properties"] for name in ("topics", "action_items"))
+    assert topic["title"]["maxLength"] == topic["summary"]["maxLength"] == task["owner"]["maxLength"] == task["due"]["maxLength"] == 400
+    assert topic["timestamps"]["items"]["maxLength"] == task["timestamp"]["maxLength"] == 32
+
+
+def test_a_text_that_was_stopped_by_its_limit_ends_with_a_whole_sentence():
+    loop = "The plan was reviewed. The price stays at 3.5 percent. " * 40
+    times = "40:37-40:44, 46:14-46:18, 50:01-50:09"
+    topic = {"title": "x" * 400, "summary": "Nobody objected. " * 30, "timestamps": [times[:32], "01:05:17 - 01:08:18"]}
+    result, _schemas = _second_try({"summary": loop[:1200], "topics": [topic]})
+    assert result["summary"].endswith(("reviewed.", "percent.")) and 1100 < len(result["summary"]) < 1200
+    assert result["topics"][0]["title"] == "x" * 399 + "…"
+    assert result["topics"][0]["summary"].endswith("Nobody objected.")
+    assert result["topics"][0]["timestamps"] == ["40:37-40:44", "01:05:17 - 01:08:18"]
+
+    # A text below its limit is never touched, also without a full stop.
+    result, _schemas = _second_try({"summary": "One sentence. And a half", "topics": []})
+    assert result["summary"] == "One sentence. And a half"
 
 
 def test_summary_runner_main_emits_error_code_and_details_without_leaking_body(monkeypatch, capsys, tmp_path):

@@ -10,6 +10,10 @@ from meetings.normalization import normalize_recording_tag
 TEMPLATE_VERSION = "tag-templates-v1"
 SCHEMA_PLACEHOLDER_SUMMARY = "short grounded overview"
 MAX_TOPIC_TIMESTAMPS = 3
+# Longest texts of a second try after a cut-off reply, in characters. In real runs such a try was cut off
+# again only when one text repeated itself without end. 2 of 46 sound overviews were longer and lose their
+# last sentences; the longest other text had 377 characters, the longest time 19.
+RETRY_TEXT_LIMITS = {"summary": 1200, "text": 400, "time": 32}
 
 
 def _field(
@@ -548,18 +552,24 @@ def build_summary_json_schema(
     fallback: str = "meeting",
     max_timestamps: int = MAX_TOPIC_TIMESTAMPS,
     max_section_items: Optional[int] = None,
+    text_limits: Optional[Dict[str, int]] = None,
 ) -> Dict[str, Any]:
     """Build an OpenAI-compatible json_schema response_format for ``tag``.
 
     Bounds list-valued timestamp fields with ``maxItems`` so llama-server's
     grammar mechanically prevents runaway timestamp enumeration while keeping
     every template's JSON keys unchanged. ``max_section_items`` is only set on
-    truncation retries so normal summaries never cap real meeting items.
+    truncation retries so normal summaries never cap real meeting items, and
+    ``text_limits`` (see ``RETRY_TEXT_LIMITS``) likewise.
     """
     template = get_template(tag, fallback=fallback)
     bounded_max = max(1, int(max_timestamps))
     bounded_section_max = max(1, int(max_section_items)) if max_section_items is not None else None
-    properties: Dict[str, Any] = {"summary": {"type": "string"}}
+
+    def text(kind: str) -> Dict[str, Any]:
+        return {"type": "string", **({"maxLength": text_limits[kind]} if text_limits else {})}
+
+    properties: Dict[str, Any] = {"summary": text("summary")}
     required = ["summary"]
     for field in template["array_fields"]:
         required.append(field)
@@ -571,13 +581,13 @@ def build_summary_json_schema(
             if isinstance(value, list):
                 item_properties[key] = {
                     "type": "array",
-                    "items": {"type": "string"},
+                    "items": text("time"),
                     "maxItems": bounded_max,
                 }
             elif key in ("due", "timestamp"):
-                item_properties[key] = {"type": ["string", "null"]}
+                item_properties[key] = {**text("text" if key == "due" else "time"), "type": ["string", "null"]}
             else:
-                item_properties[key] = {"type": "string"}
+                item_properties[key] = text("text")
         field_schema: Dict[str, Any] = {
             "type": "array",
             "items": {

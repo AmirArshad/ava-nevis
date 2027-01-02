@@ -50,7 +50,7 @@ from .summary_language import (
 )
 from .run_stats import SummaryRunStats
 from .sidecar_io import save_summary_outputs, sidecar_paths
-from .templates import TEMPLATE_VERSION, build_summary_json_schema, get_template, resolve_template_id
+from .templates import RETRY_TEXT_LIMITS, TEMPLATE_VERSION, build_summary_json_schema, get_template, resolve_template_id
 from .summary_pipeline import (
     SummaryOutputTruncatedError,
     SummaryValidationError,
@@ -60,6 +60,7 @@ from .summary_pipeline import (
     build_final_merge_messages,
     chunk_transcript,
     clear_summary_timestamps,
+    end_limited_texts,
     estimate_diarized_token_count,
     get_summary_profile,
     normalize_transcript_segments,
@@ -82,6 +83,8 @@ MAX_CHUNK_CALIBRATION_PASSES = 3
 MAX_TOKEN_COUNT_FAILURES = 3
 CHUNK_PROMPT_TOKEN_RESERVE = 6000
 CONTEXT_SAFETY_MARGIN_TOKENS = 512
+# Second try after a reply that was cut off. With 6, long recordings were cut off again and got no summary.
+RETRY_SECTION_ITEMS = 4
 JSON_REPAIR_OUTPUT_BYTE_LIMIT = 12000
 
 
@@ -182,7 +185,7 @@ def build_truncation_retry_messages(prompt_path: Path) -> List[Dict[str, str]]:
         "The previous response reached the output token limit before completing the JSON object. "
         "Regenerate a tighter, more concise compact single-line JSON summary from the transcript: "
         "keep each summary or detail to one short sentence, merge repeated points into unique items, "
-        "keep at most 6 items per section, and include at most 2 key timestamps per item."
+        f"keep at most {RETRY_SECTION_ITEMS} items per section, and include at most 2 key timestamps per item."
     )
     original_messages = load_summary_prompt_messages(str(prompt_path))
     if original_messages and original_messages[0].get("role") == "system":
@@ -317,6 +320,8 @@ def run_summary_prompt_with_repair(
         try:
             raw_output = run_prompt(runtime, str(current_prompt_path), max_tokens)
             summary = repair_summary_json(raw_output, tag=template_id)
+            if isinstance(last_error, SummaryOutputTruncatedError):
+                summary = end_limited_texts(summary, RETRY_TEXT_LIMITS)
             summary = assert_summary_grounded_in_transcript(summary, chunk_text, tag=template_id)
             if attempt == 0 and may_deny_transcript(summary, chunk_text, tag=template_id):
                 held = summary
@@ -380,7 +385,8 @@ def run_summary_prompt_with_repair(
                     response_format=build_summary_json_schema(
                         template_id or "meeting",
                         max_timestamps=2,
-                        max_section_items=6,
+                        max_section_items=RETRY_SECTION_ITEMS,
+                        text_limits=RETRY_TEXT_LIMITS,
                     ),
                 )
                 current_prompt_path = retry_prompt_path

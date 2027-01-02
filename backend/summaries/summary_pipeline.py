@@ -812,6 +812,30 @@ def validate_summary_json(summary: Any, *, tag: Optional[str] = None) -> Dict[st
     return normalized
 
 
+def end_limited_texts(summary: Dict[str, Any], limits: Dict[str, int]) -> Dict[str, Any]:
+    """Give a text that stopped at its length limit a clean end: its last whole sentence, or the first time."""
+    def end(value: Any, kind: str) -> Any:
+        if isinstance(value, list):
+            return [end(item, kind) for item in value]
+        if not isinstance(value, str) or len(value) < limits[kind]:
+            return value
+        if kind == "time":
+            return value.split(",")[0].strip()
+        sentences = [match.end() for match in re.finditer(r"[.!?؟।](?=\s)|[。！？]", value)]
+        return value[:sentences[-1]] if sentences else f"{value[:limits[kind] - 1].rstrip()}…"
+
+    def kind(key: str) -> str:
+        return "time" if key in ("timestamp", "timestamps") else "text"
+
+    return {
+        field: [
+            {key: end(item, kind(key)) for key, item in point.items()} if isinstance(point, dict) else point
+            for point in value
+        ] if isinstance(value, list) else end(value, "summary") if field == "summary" else value
+        for field, value in summary.items()
+    }
+
+
 def clear_summary_timestamps(summary: Dict[str, Any], *, tag: Optional[str] = None) -> Dict[str, Any]:
     """Drop timestamps from a summary of a transcript that has none: the model made them up."""
     for field in get_template(tag or summary.get("template"), fallback="meeting")["array_fields"]:
