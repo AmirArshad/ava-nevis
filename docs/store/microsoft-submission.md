@@ -25,7 +25,7 @@ Complete the current Partner Center questionnaire from the actual application an
 
 ### Target version
 
-**First submission: `v0.5.7`, as package `1.5.7.0`, by about `2027-03-31`,** when the reserved name ends. Earlier test packages are in the [qualification record](../development/V0_5_QUALIFICATION.md); they passed the structural checks, and no Windows App Certification Kit report exists yet. Build the final package with all three Partner Center identity variables, without a test switch, and with runtimes from `npm run stage:store-runtimes`.
+**First submission: planned with `v0.6.1`** (owner, `2027-01-02`). The reserved name ends about `2027-03-31`, so the owner is asked in February whether `v0.5.7` is submitted before, as package `1.5.7.0`. Earlier test packages are in the [qualification record](../development/V0_5_QUALIFICATION.md); they passed the structural checks, and no Windows App Certification Kit report exists yet. Build the final package with all three Partner Center identity variables, without a test switch, and with runtimes from `npm run stage:store-runtimes`.
 
 The [2026-12-14 Sandbox retest](../development/V0_5_QUALIFICATION.md#store-cpu-sandbox-retest-2026-12-14) verified trusted test-package installation, CPU transcription, playback, search after reindexing, populated ZIP64 export and clean removal. Repeat on the final identity and retain the outstanding network, GPU and WACK checks.
 

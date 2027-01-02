@@ -6,13 +6,13 @@ Finished work is in the [archive of v0.5.0 to v0.5.6](docs/completed/todo-archiv
 
 [v0.5.6](https://github.com/AmirArshad/ava-nevis/releases/tag/v0.5.6) was published on `2026-12-31` with Windows, macOS and Linux Direct installers ([release notes](docs/releases/v0.5.6.md), [checks](docs/development/V0_5_QUALIFICATION.md#v056-checks-on-four-computers-2026-12-30)).
 
-Next: [`v0.5.7`](#v057--speed-memory-and-the-larger-updates) with the first stores, then [`v0.5.8`](#v058--flathub-and-the-mac-app-store), then [`v0.6.0`](#v060--private-sync), private sync, then [`v0.6.1`](#v061--storage-location-and-importrestore), then the [later milestones](#later-milestones). The [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) has the whole path to v1.0.
+Next: [`v0.5.7`](#v057--speed-memory-and-the-larger-updates) as a direct download, then [`v0.6.0`](#v060--a-lighter-app), a new interface that needs far less memory, then [`v0.6.1`](#v061--stores), the stores, then [`v0.6.2`](#v062--private-sync), private sync, then [`v0.6.3`](#v063--storage-location-and-importrestore), then the [later milestones](#later-milestones). The [product roadmap](docs/initiatives/ROADMAP.md#path-to-v10) has the whole path to v1.0.
 
 ## v0.5.7 — Speed, memory and the larger updates
 
 Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` on `release/0.5.7`: first the measurements, the small faults and the Store package.
 
-- [ ] **The first stores,** decided by the owner on `2026-12-31`: the AUR, the Microsoft Store and a Homebrew tap for the Mac. The points are under [Stores and packages](#stores-and-packages). **Submit to the Microsoft Store by about `2027-03-31`,** or the reserved name is lost.
+- [ ] **No stores in this release** (owner, `2027-01-02`). They moved to [`v0.6.1`](#v061--stores). **Ask the owner in February** whether to submit `v0.5.7` to the Microsoft Store after all: the reserved name ends about `2027-03-31`.
 
 - [x] **Transcription speed on a slow computer.** Parakeet on the processor spent about 7 s of every transcription on the Omarchy laptop on preparing the model again. The app now keeps the prepared model (0.7 GB, shown in Storage & Data) by itself, where it has measured on that computer that every start gets at least 2 seconds faster; never on a nearly full disk, and it goes with Repair, Remove and an update of the runtime. The text was the same in 28 of 28 comparisons in 7 languages. It helps processors without VNNI; newer ones prepare the model in half a second and get no copy. **Still to try:** the real gain on the laptop, a computer with a hard disk (probably gets no copy, because its first start after a boot would be slower), Windows and the Store version. Reviewed.
 - [x] **A first set-up that people without technical knowledge can follow at a glance:** what the app does in one picture, little text, one obvious way on, what to record as pictures, and a start at the end: "Record something" beside "Import a recording or video". Models, sizes, sources and the graphics card stay one click away. Tried on Linux with made-up data. Still to try on Windows and macOS, in the Store version, with a screen reader, a real microphone test and a real download.
@@ -34,9 +34,22 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 - [x] **Count wrong numbers, dates and times in AI summaries** of made-up talks. Done on `2027-01-01`, 304 summaries: a wrong value in 30% of those of Qwen3.5 9B and in 12% of those of Gemma 4 12B, nearly always a number spoken as a word. Talks with fewer numbers did better. Times that say where something was said are within 5 seconds in 99% up to half an hour.
 - [x] **Better instructions to the summary model** against wrong numbers and invented years. On talks that were not used for tuning, summaries with a wrong value fell from 32% to 18% (Qwen3.5 9B) and from 20% to 6% (Gemma 4 12B), and no due date had an invented year. Very long recordings: a second try that repeats itself without end is now stopped, 45 of 45 gave a summary. Not tried: long recordings in Persian or Japanese.
 
-## v0.5.8 — Flathub and the Mac App Store
+## v0.6.0 — A lighter app
 
-Decided by the owner on `2026-12-31`. Each store has a first step that can end it, and the release does not wait for a store's answer.
+Decided by the owner on `2027-01-02`. The interface moves from Electron to GPUI, a Rust toolkit that draws the window itself. Same features, same look to the eye, same library files, on Windows, macOS and Linux together. **Goal: under 100 MB when idle with the window open;** `v0.5.5` used 194 MB on a Mac with an empty library. Starts after `v0.5.7` is released. The speech, speaker and summary engines stay as they are.
+
+- [ ] **Trial:** the Library page on all three systems with a large made-up library: memory, text selection, sound, tray, screen readers, older computers. It also gives the first time estimate.
+- [ ] **Ground:** the last Electron version also saves the settings to a file (today they are in the browser storage of the page); a list of everything the app can do; pictures of every screen; the current background code runs as a helper of the new window.
+- [ ] **Every screen,** compared with the picture of the old one and seen by the owner.
+- [ ] **The background code moves to Rust,** area by area, the recorder last. Then the helper goes.
+- [ ] **Installers and updates:** `v0.5.7` updates itself to `v0.6.0`, and going back to `v0.5.7` keeps the whole library.
+- [ ] **Keyboard and screen readers** as good as possible; gaps are listed openly.
+
+Until then the current app gets fixes and small features. Each one also goes into the list for the new app.
+
+## v0.6.1 — Stores
+
+Moved here from `v0.5.7` and `v0.5.8` by the owner on `2027-01-02`: the Microsoft Store, the AUR and a Homebrew tap for the Mac, then Flathub and the Mac App Store. The points are under [Stores and packages](#stores-and-packages). Each store has a first step that can end it, and the release does not wait for a store's answer.
 
 - [ ] **Mac App Store:** first the sandbox trial (`MAC-3`), with a time limit. Only after a Go: FFmpeg without its GPL parts, llama.cpp in the package, the App Store build.
 - [ ] **Flathub:** first the owner asks the Flathub community whether the app has a chance under its [generative AI policy](https://docs.flathub.org/docs/for-app-authors/requirements#generative-ai-policy). Agents do not write the manifest, the pull request or any reply.
@@ -45,19 +58,19 @@ Decided by the owner on `2026-12-31`. Each store has a first step that can end i
 - [ ] **Transcribe the microphone and the computer's sound separately:** first a test on long, realistic conversations, then the owner decides. In the echo test this lost 183 instead of 727 of 1,373 near words, because mixing two voices into one sound costs more words than the echo. It takes about twice as long. Decided on `2027-01-01`.
 - [ ] **Compare Speakrs with a newer speaker model** on the same recordings, one to three people first. Published figures disagree about which is better. Begun in `v0.5.7`, paused by the owner on `2027-01-01` until after that release.
 - [ ] **More points in the second try of a long summary:** it has at most 4 a section and then leaves out some topics (87% of the main ones, before 93%). Since repeated text is stopped, 5 or 6 may be safe again.
-- [ ] **What newcomers stumble over:** two or three people who never saw the app try `v0.5.7` after it was submitted to the Microsoft Store.
+- [ ] **What newcomers stumble over:** two or three people who never saw the app try the app.
 
-## v0.6.0 — Private sync
+## v0.6.2 — Private sync
 
-Private sync between a person's own devices, and reading what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`; the Audio Centre moved from `v0.6.0` to `v0.6.5` to make room. Sync had no release before this.
+Private sync between a person's own devices, and reading what the iPhone and iPad app writes. Decided by the owner on `2026-12-25`, moved from `v0.6.0` on `2027-01-02`. Sync had no release before this.
 
-- [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with the 30-day Recently Deleted of `v0.5.5` on every device. The iPhone and iPad app is released together with it. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
+- [ ] **Private sync** ([initiative](docs/initiatives/MEETING_OBJECTS_AND_PRIVATE_SYNC.md)): opt-in, to storage the person controls, one folder per recording, with the 30-day Recently Deleted of `v0.5.5` on every device. The iPhone and iPad app is released before it, without sync. Off by default; nothing uploads until it is turned on. Needs a design and a contract before any code. First storage: iCloud Drive on macOS; Windows and Linux follow. Synced records carry file names, never full paths. The privacy wording becomes "Nothing leaves this device unless you turn on sync".
 - [ ] **Edit the text of a transcript.** Decided by the owner on `2026-12-26`. The original is kept and can be restored, and times, speakers and subtitles stay true.
 - [ ] **After sync, no version yet: a statistics page** on the desktop and in the iPhone and iPad app. Recordings, hours, transcripts, summaries and chats, by model and by device, shown in a strong visual way. Decided by the owner on `2026-12-26`: it counts what is in the library now, so a delete lowers the numbers; there is no lifetime tally and nothing is tracked. Synced devices agree because they hold the same library. "By device" needs the installation ID that sync brings, and older recordings count as "device not known". Chat threads do not sync in the first version, so each device counts its own.
 
-## v0.6.1 — Storage location and Import/Restore
+## v0.6.3 — Storage location and Import/Restore
 
-Moved from `v0.5.5` to `v0.6.1` by the owner on `2026-12-25`: it now comes after private sync (`v0.6.0`) and is designed to work with it. The storage location is for the local library; the sync folder is separate.
+Moved from `v0.5.5` by the owner on `2026-12-25`, and from `v0.6.1` on `2027-01-02`: it comes after private sync (`v0.6.2`) and is designed to work with it. The storage location is for the local library; the sync folder is separate.
 
 **Workstream G follow-up: changeable storage location & ZIP64 Import/Restore** — allow moving `recordings/` + `chat/` user-data storage location and add matching portable ZIP64 Import/Restore (Merge default + confirmed Replace-all). Not started; the locked design is unchanged. Moved out of `v0.5.3` on `2026-12-22`, first to `v0.6.0` and then to a release of its own, because it carries the highest risk of data loss. The slice numbers are the old ones. Slices `3.3`, `3.38` and `4.9` of `v0.5.3` come first.
 

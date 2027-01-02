@@ -10,10 +10,12 @@ The test for v1.0 is whether someone can record a long conversation, isolate the
 
 | Milestone | What the user can do | Release condition |
 | --- | --- | --- |
-| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally in 70 languages with Parakeet v3, TinyASR or optional Qwen3-ASR. | v0.5.6 is released. Continue store work in its own waves, then v0.5.7 (speed, memory, larger updates, and the AUR, Microsoft Store and Homebrew), v0.5.8 (Flathub and the Mac App Store, if their first steps pass), v0.6.0 (private sync) and v0.6.1 (storage location and restore). |
+| v0.5.x · Capture and distribution | Record with independent mic and desktop mute, import audio and transcribe locally in 70 languages with Parakeet v3, TinyASR or optional Qwen3-ASR. | v0.5.6 is released. Next is v0.5.7 (speed and larger updates, as a direct download). |
 | v0.5.5 · Parity with the iPhone and iPad app | Get back a deleted recording for 30 days, see what the app could not use, and be asked before speaker names or edited text are replaced. Read a transcript that follows playback, with speakers told apart by colour and the recording facts in one compact row. Trust a recording screen that never moves without audio behind it. | An interrupted delete or restore leaves one whole recording on Windows, macOS and Linux, and v0.5.4 can still open the library. Each interface change is checked against the brand before it is built; the list is in `todo.md`. |
-| v0.6.0 · Private sync and the iPhone and iPad app | Turn on [private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) to keep recordings, transcripts and summaries the same on your own devices, through storage you control. Edit the text of a transcript, with the original kept and restorable, and times, speakers and subtitles that stay true. Open and export subtitles for recordings that the mobile app transcribed with Apple's on-device engine. The iPhone and iPad app is released together with it. | Sync is off until turned on, and the app works fully without it. It starts with iCloud Drive on macOS; Windows and Linux follow. No recording is lost or duplicated when two devices change it, when a device is offline, or when a sync is cut off. Deleted recordings stay recoverable for 30 days. Subtitle export works for a caption file whose engine is `apple-speech`. |
-| v0.6.1 · Storage location and restore | Move recordings and Chat threads to a folder you choose, and restore a ZIP export. | A move is verified file by file before the old copy is removed. A damaged archive changes nothing. |
+| v0.6.0 · A lighter app | The same app with a new interface that needs far less memory, on Windows, macOS and Linux. | Under 100 MB when idle with the window open. Every feature and the look stay. The library files do not change, so v0.5.7 can still open them. |
+| v0.6.1 · Stores | Install from the Microsoft Store, the AUR or Homebrew, and from Flathub and the Mac App Store if their first steps pass. | No feature is cut for a store. |
+| v0.6.2 · Private sync | Turn on [private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) to keep recordings, transcripts and summaries the same on your own devices, through storage you control. Edit the text of a transcript, with the original kept and restorable, and times, speakers and subtitles that stay true. Open and export subtitles for recordings that the mobile app transcribed with Apple's on-device engine. The iPhone and iPad app is released before it, without sync. | Sync is off until turned on, and the app works fully without it. It starts with iCloud Drive on macOS; Windows and Linux follow. No recording is lost or duplicated when two devices change it, when a device is offline, or when a sync is cut off. Deleted recordings stay recoverable for 30 days. Subtitle export works for a caption file whose engine is `apple-speech`. |
+| v0.6.3 · Storage location and restore | Move recordings and Chat threads to a folder you choose, and restore a ZIP export. | A move is verified file by file before the old copy is removed. A damaged archive changes nothing. |
 | v0.6.5 · Audio Centre | Mark a moment, trim a selection or split a recording into independent clips. Export audio or transcribe just one clip. Optional `v0.6.x` fast-follow: native toolbar/tray Start, Stop, Mute and device switching. | The original survives cancellation, crashes and deleting a clip. Playback, captions and citations start on the clip’s own timeline. |
 | v0.7 · Reversible edits, cleanup & mini controller | Replace a recording, restore its previous version, compare speech presets, opt into automatic cleanup, and control capture from a cross-platform [toolbar mini controller](FEATURE_TOOLBAR_MINI_CONTROLLER.md) (anchored macOS/Windows popover and pinnable Mini-HUD on Linux Wayland/all OSes). Optionally use Apple's own on-device models on the Mac, for summaries first and then for speech, each after a comparison with the current model. | Recovery works before Replace is enabled. Old text cannot appear as evidence for edited audio. Toolbar controls match main-window capture and device state. |
 | v0.8 · Review and reuse | Correct text, save a recurring Chat scope and turn checked passages into minutes, a decision record or a coding brief. | Review every source before copying or exporting. Basic excerpts work without a language model. |
@@ -28,7 +30,7 @@ The test for v1.0 is whether someone can record a long conversation, isolate the
 - **Settings** holds cleanup defaults and connected apps. Start a share from Library, see exactly what is included and stop sharing in one place. A connected client may forward text to its model provider. Pairing and revoking the optional [Chromium browser extension](FEATURE_CHROMIUM_EXTENSION.md) uses the same explicit opt-in consent model, with the local bridge disabled by default.
 - **Discovery** starts with a short fictional recording on the website and in first-run help. Show the actual transcript, a timestamped answer and, as they ship, a clip and a brief. Label model requirements, supported platforms and which steps run locally.
 
-Local MCP should be free and work on one computer without sign-in, a storage provider or a running network service. [Private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) addresses a different need, moving selected recordings between devices. It stays optional and is planned for v0.6.0.
+Local MCP should be free and work on one computer without sign-in, a storage provider or a running network service. [Private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md) addresses a different need, moving selected recordings between devices. It stays optional and is planned for v0.6.2.
 
 ## Implemented in v0.5.0
 
@@ -98,7 +100,7 @@ Local MCP should be free and work on one computer without sign-in, a storage pro
 
 ---
 
-## Current release: v0.5.6 (next target: v0.5.7, then v0.5.8 and v0.6.0)
+## Current release: v0.5.6 (next target: v0.5.7, then v0.6.0)
 
 - **v0.5.6 (December 31, 2026)** — People choose the languages they record in and the app picks the model for each: 70 languages, 31 of them new, with TinyASR as a third engine that needs no graphics card. A finished recording can be transcribed again in another language or with another model, one window after an update lists every better model and every Repair, and History is now Library. See the [v0.5.6 release notes](../releases/v0.5.6.md) and [qualification record](../development/V0_5_QUALIFICATION.md#v056-checks-on-four-computers-2026-12-30).
 - **v0.5.5 (December 29, 2026)** — A deleted recording can be restored for 30 days, the app asks before a new transcript replaces speaker names or edited text, and the recording screen says when no audio is arriving and how much time is left. The Record page lists recent recordings, the transcript follows playback, video files can be imported, and Parakeet and Qwen3-ASR lose and double fewer words. See the [v0.5.5 release notes](../releases/v0.5.5.md) and [qualification record](../development/V0_5_QUALIFICATION.md#v055-phase-6-windows-2026-12-29).
@@ -186,7 +188,7 @@ Shipped on `2026-12-18` ([release notes](../releases/v0.5.2.md)).
 
 ### v0.5.3 — Summary fixes, code health & bug fixes
 
-Shipped on `2026-12-23` ([release notes](../releases/v0.5.3.md)). It holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore moved to [`v0.6.1`](#v061--storage-location--backup-restore) and the runtime upgrades to [`v0.5.4`](#v054--runtime-upgrades--recorder-timing) on `2026-12-22`.
+Shipped on `2026-12-23` ([release notes](../releases/v0.5.3.md)). It holds the maintenance and qualification items deferred out of `v0.5.1` (`2026-12-16`). Storage location and Import/Restore moved to [`v0.6.3`](#v063--storage-location--backup-restore) and the runtime upgrades to [`v0.5.4`](#v054--runtime-upgrades--recorder-timing) on `2026-12-22`.
 
 The work ran in six phases, including a code-health phase that splits the largest source files before the remaining fixes, each closed by a full test run and an independent review. See [the archive](../completed/todo-archives/TODO_ARCHIVE_2026-12-31_V0_5_0_TO_V0_5_6.md#released-v053--summary-fixes-code-health--bug-fixes) for status.
 
@@ -233,13 +235,17 @@ Shipped on `2026-12-29` ([release notes](../releases/v0.5.5.md), [qualification 
 
 The list is in [`todo.md`](../../todo.md).
 
-### v0.5.8 — Flathub and the Mac App Store
+### v0.6.0 — A lighter app
 
-Each store starts with a step that can end it: a sandbox trial for Apple, a question to the community for Flathub. Beside them come small improvements: playing the moment that a summary names, stronger colours for people who use increased contrast, and fixes from people who try the app for the first time. The list is in [`todo.md`](../../todo.md).
+The interface moves from Electron to GPUI, a Rust toolkit that draws the window itself. Features, look and library files stay the same. The list is in [`todo.md`](../../todo.md).
 
-### v0.6.1 — Storage location & backup restore
+### v0.6.1 — Stores
 
-Moved out of an earlier v0.5.5 plan on 2026-12-25. It follows private sync (v0.6.0) and works with it: the storage location is for the local library, and the sync folder is separate.
+The Microsoft Store, the AUR and Homebrew, then Flathub and the Mac App Store. Each of the last two starts with a step that can end it: a sandbox trial for Apple, a question to the community for Flathub. Beside them come small improvements: playing the moment that a summary names, stronger colours for people who use increased contrast, and fixes from people who try the app for the first time. The list is in [`todo.md`](../../todo.md).
+
+### v0.6.3 — Storage location & backup restore
+
+Moved out of an earlier v0.5.5 plan on 2026-12-25. It follows private sync (v0.6.2) and works with it: the storage location is for the local library, and the sync folder is separate.
 
 Moved out of `v0.5.3` on `2026-12-22`. It has a release of its own because it moves user data. The design is locked in section 6.7 of the v0.5.0 plan.
 
@@ -272,7 +278,7 @@ Revisit after the core workflow is dependable:
 - **More output formats.** Add PDF or DOCX if users need formatted delivery beyond editable Markdown and existing transcript and subtitle exports. Prioritize accurate sources over a larger template library.
 
 - **Linux expansion.** Broader desktop/hardware validation beyond the supported Core Beta hosts, including the still-open Ubuntu desktop recording/`safeStorage` smoke. Reference: [LINUX_SUPPORT.md](LINUX_SUPPORT.md).
-- **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); planned for v0.6.0.
+- **Optional private meeting-object sync** to user-controlled storage (never to a hosted AvaNevis backend). See [Meeting objects and private sync](MEETING_OBJECTS_AND_PRIVATE_SYNC.md); planned for v0.6.2.
 - **Local inference performance** (recording finalization, Parakeet and llama.cpp). Most of the earlier candidates landed in v0.5.0 and v0.5.1. The [v2.10 investigation](LOCAL_INFERENCE_PERFORMANCE.md) keeps the history, and [todo.md](../../todo.md) tracks what is left, such as a quantized KV cache on Linux and macOS.
 - **Windows Authenticode signing** — qualify the signed Windows installer with the release credentials.
 - **A statistics page**, on the desktop and in the iPhone and iPad app, after private sync; no version yet. Recordings, hours, transcripts, summaries and chats, by model and by device. It counts what is in the library now: a delete lowers the numbers, there is no lifetime tally, and nothing is tracked. Decided by the owner on 2026-12-26.
