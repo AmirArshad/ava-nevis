@@ -27,7 +27,7 @@ function createAsyncActionQueue({ keepAwake = (work) => work } = {}) {
   let background = null;
 
   function enqueue(action) {
-    background?.abort();
+    background?.controller.abort();
     pendingWorkCount += 1;
     const run = tail.then(() => action()).finally(() => {
       pendingWorkCount -= 1;
@@ -42,21 +42,22 @@ function createAsyncActionQueue({ keepAwake = (work) => work } = {}) {
       return null;
     }
     const controller = new AbortController();
-    background = controller;
+    background = { controller, ended: null };
     const run = tail.then(() => action(controller.signal)).finally(() => {
       background = null;
     });
     tail = run.catch(() => {});
+    background.ended = tail;
     return run;
   }
 
-  /** Resolves when the background work has ended. Its signal is aborted before this returns. */
+  /** Resolves when the background work has ended, whatever waits behind it. Its signal is aborted before this returns. */
   function stopBackground() {
     if (!background) {
       return Promise.resolve();
     }
-    background.abort();
-    return tail;
+    background.controller.abort();
+    return background.ended;
   }
 
   function drain() {

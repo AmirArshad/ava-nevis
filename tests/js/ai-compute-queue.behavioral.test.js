@@ -175,6 +175,33 @@ test('background work is told to stop before the call returns, and a stop waits 
   assert.equal(hasEnded, true);
 });
 
+test('a stop of background work does not wait for work that was added since', async () => {
+  const queues = createQueues();
+  void queues.runBackgroundComputeAction((signal) => new Promise((resolve) => {
+    signal.addEventListener('abort', () => setTimeout(() => { queues.log.push('background ends'); resolve(); }, 5));
+  }));
+  await settle();
+  const next = queues.work('transcription');
+  const added = queues.enqueueGpuExclusiveComputeAction(next.action);
+  await queues.stopBackgroundComputeAction();
+  assert.equal(queues.log.includes('background ends'), true);
+  assert.equal(queues.aiComputeActionQueue.hasPendingWork(), true, 'the caller still sees the transcription');
+  next.end();
+  await added;
+});
+
+test('no background work starts beside a model of an earlier session that could not be ended', async () => {
+  const createAiAddonCancelError = (message) => new Error(message);
+  const aiComputeQueue = createAiComputeQueue({ createAiAddonCancelError });
+  let hasStarted = false;
+  const { runBackgroundComputeAction } = createGpuResourceQueue({
+    aiComputeQueue, createAiAddonCancelError, isQuitCommitted: () => false, releaseSummaryModel: async () => {},
+    endLeftoverModels: async () => { throw new Error('still running'); },
+  });
+  await assert.rejects(runBackgroundComputeAction(() => { hasStarted = true; }), { message: 'still running' });
+  assert.equal(hasStarted, false);
+});
+
 test('the check of an add-on waits for the AI work, and a cancel while it waits ends it', async (t) => {
   // The service's timers do not keep Node running, and nothing else here does.
   const alive = setInterval(() => {}, 1000);
