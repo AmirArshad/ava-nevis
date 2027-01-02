@@ -1,0 +1,20 @@
+{
+  "recordings": ["speakrs-two-speaker-16k.wav"],
+  "steps": [
+    { "call": "scan-recordings", "value": { "scanned": 1, "added": 1, "skipped": 0, "leftOut": [] } },
+    { "call": "list-meetings", "value": [{ "has": { "id": "*", "title": "Recording speakrs-two-speaker-16k", "durationSeconds": 14.2245, "transcriptionStatus": "pending", "transcriptionError": null, "tag": null } }], "keep": { "$id": ["0", "id"] } },
+    { "call": "get-meeting", "args": ["$id"], "until": { "has": { "transcriptionStatus": "failed" } } },
+    { "call": "get-meeting", "args": ["$id"], "value": { "has": { "id": "$id", "summary": "", "summaryStale": false, "captionsStatus": "missing" } } },
+    { "call": "get-meeting", "args": ["nobody"], "error": "Meeting not found: nobody" },
+    { "call": "update-meeting", "args": [{ "meetingId": "$id", "updates": { "title": "Käse 中 فارسی \"quoted\"\nline", "tag": "call" } }], "value": { "has": { "id": "$id", "tag": "call" } } },
+    { "call": "update-meeting", "args": [{ "meetingId": "nobody", "updates": { "title": "x" } }], "error": "Meeting not found: nobody" },
+    { "call": "search-history", "args": [{ "query": "فارسی" }], "value": { "has": { "query": "فارسی", "totalMeetings": 1, "matchedMeetingCount": 1 } } },
+    { "call": "delete-meeting", "args": ["nobody"], "error": "Failed to delete meeting: Meeting not found: nobody" },
+    { "call": "delete-meeting", "args": ["$id"], "value": { "success": true } },
+    { "call": "list-meetings", "value": [] },
+    { "call": "list-recently-deleted", "value": { "success": true, "retentionDays": 30, "totalBytes": "*", "entries": [{ "has": { "token": "*", "recordingId": "$id", "daysLeft": 30, "due": false, "fileCount": 2 } }], "unreadable": [] }, "keep": { "$token": ["entries", "0", "token"] } },
+    { "call": "restore-recently-deleted", "args": [{ "token": "nobody" }], "value": { "success": false, "code": "INVALID_REQUEST", "message": "restore-recently-deleted needs one token" } },
+    { "call": "restore-recently-deleted", "args": [{ "token": "$token" }], "value": { "has": { "success": true, "meetingId": "$id", "idChanged": false } } },
+    { "call": "list-meetings", "value": [{ "has": { "id": "$id", "tag": "call" } }] }
+  ]
+}

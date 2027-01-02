@@ -1,0 +1,22 @@
+{
+  "steps": [
+    { "call": "list-chat-threads", "value": { "threads": [] } },
+    { "call": "create-chat-thread", "args": [{ "title": "First" }], "value": { "thread": { "has": { "id": "*", "title": "First", "modelId": null, "messages": [], "scope": { "type": "all", "meetingIds": [], "dateFrom": null, "dateTo": null, "tags": [] } } } }, "keep": { "$thread": ["thread", "id"] } },
+    { "call": "rename-chat-thread", "args": [{ "threadId": "$thread", "title": "Second 中" }], "value": "*" },
+    { "call": "list-chat-threads", "value": { "threads": [{ "has": { "id": "$thread", "title": "Second 中", "messageCount": 0 } }] } },
+    { "call": "get-chat-thread", "args": [{ "threadId": "nobody" }], "error": "Chat not found." },
+    { "call": "delete-chat-thread", "args": [{ "threadId": "$thread" }], "value": { "success": true, "deleted": true, "threadId": "$thread" } },
+    { "call": "delete-chat-thread", "args": [{ "threadId": "$thread" }], "value": { "success": true, "deleted": false, "threadId": "$thread" } },
+    { "call": "get-appearance", "value": "system" },
+    { "call": "set-appearance", "args": ["light"], "value": "light" },
+    { "call": "set-appearance", "args": ["pink"], "error": "set-appearance takes system, light or dark." },
+    { "call": "get-appearance", "value": "light" },
+    { "call": "set-work-notices", "args": [false], "missing": true },
+    { "call": "set-work-notices", "args": ["no"], "error": "set-work-notices takes a boolean." },
+    { "call": "save-settings-copy", "args": [{}], "error": "save-settings-copy takes the settings and the three switches of the page." },
+    { "call": "get-recording-state", "value": { "has": { "state": "idle", "sessionId": null, "startedAt": null, "transcriptionSelection": null } } },
+    { "call": "stop-recording", "value": { "success": true } },
+    { "call": "get-library-attention", "value": { "has": { "folderUnreadable": false, "captures": [], "damagedList": null, "scanFailure": null } } },
+    { "call": "get-update-state", "value": { "has": { "status": "idle", "mode": "dev-unpackaged" } } }
+  ]
+}

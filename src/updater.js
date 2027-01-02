@@ -5,7 +5,7 @@
  * No code signing required - user downloads manually.
  */
 
-const { app, shell } = require('electron');
+const { app, shell } = require('./main/desktop').getDesktop();
 const fs = require('fs');
 const https = require('https');
 const { resolveExternalUrl, UPDATER_HTTP_RESPONSE_MAX_CHARS } = require('./main-process-helpers');

@@ -34,7 +34,7 @@ const { analyzeScopes, collectFiles, listScriptTags, parseJs, walk } = require('
 
 const LANGUAGE_GLOBALS = [
   'Array', 'Atomics', 'BigInt', 'Boolean', 'Date', 'Error', 'Float32Array', 'Infinity', 'Int32Array', 'Intl', 'JSON',
-  'Map', 'Math', 'NaN', 'Number', 'Object', 'Promise', 'RangeError', 'RegExp', 'Set', 'SharedArrayBuffer', 'String',
+  'Map', 'Math', 'NaN', 'Number', 'Object', 'Promise', 'Proxy', 'RangeError', 'RegExp', 'Set', 'SharedArrayBuffer', 'String',
   'Symbol', 'SyntaxError', 'TypeError', 'Uint32Array', 'Uint8Array', 'WeakMap', 'WeakSet', 'decodeURIComponent',
   'encodeURIComponent', 'globalThis', 'isNaN', 'parseFloat', 'parseInt', 'undefined',
   // Not part of the language, but the same in Node and in the browser.

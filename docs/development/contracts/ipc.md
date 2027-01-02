@@ -110,6 +110,20 @@ Each of these fans out further than it looks.
 - **Model download behavior** → `src/main/parakeet-setup.js` and `src/main/parakeet/`, `src/main/qwen3-asr-setup.js`, `src/main/transcription/engine-setup-ipc.js`, `src/main/transcription-engine-catalog.js`, the renderer setup flow, and build logic if bundled/offline semantics change.
 - **AI catalog or runtime pins** → `src/ai-addon/catalog/` (re-exported by `src/ai-addon-state.js`), `src/ai-addon-setup.js` if cache/setup semantics move, `docs/development/LOCAL_AI_MODEL_CATALOG.md`, `todo.md` if product defaults change, `tests/js/ai-addon-*.test.js`. Adding or renaming an engine also updates Settings About credits (`src/renderer/index.html`), `THIRD_PARTY_NOTICES.md`, and `tests/js/legal-notices.test.js`.
 
+## The helper of the new window
+
+`src/helper/start.js` runs `src/main.js` under plain Node for the window of `v0.6.0`. Nothing in `src/main` knows about it: the parts of Electron come from `getDesktop()` in `src/main/desktop.js`, and the helper gives its own (`src/helper/desktop.js`) before it loads `main.js`. Every channel in "IPC channel ownership" answers the same under both; `tests/conversations/` is the proof and the Rust code that comes later has to pass it too.
+
+- **The line:** one JSON object a line on standard input and output, at most 64 MiB each (`src/helper/messages.js`). Standard output carries nothing else; every log goes to standard error. There is no network port. A line that is no message ends the line.
+- **Window to helper:** first `{start: {protocol: 1, userData, resources, isPackaged, version, languages}}`, then `{id, call, args}`, `{window: "ready"|"close"|"quit"|"reopen"|"state"|"notification", details}` and `{answer, value|error}` for a question.
+- **Helper to window:** `{id, value|error: {message, code}}`, `{event, payload}`, `{tell, details}` with `started`, `already-open`, `refused`, `ended`, `window`, `notify`, `notify-close`, `message` or `keep-awake`, and `{ask, what, details}` with `message-box`, `open-dialog`, `save-dialog`, `open-url`, `open-path` or `gpu-info`.
+- **Requests run side by side,** so a cancel gets through while a long job runs. The window may ask after `started`.
+- **Missing, null, empty and refused stay different:** no `value` field is "missing". A number that JSON cannot carry (`NaN`, `Infinity`) is refused where it is sent.
+- **Paths and values are checked on the side that receives them,** as with the page.
+- **The window is gone** (its end of the line closes): the same way as Quit. A running recording is stopped and saved, and an open question gets its safe second button. It is never a discard.
+- **The library lock** is taken by the helper, because a helper that outlives its window still guards a recording. The window does not take it while there is a helper.
+- **Known gaps until phase 4:** no tray, no update check in a packaged helper, and on Windows the window has to keep the computer awake (`keep-awake`).
+
 ## IPC channel ownership
 
 Not inferable from the tree, and the highest-risk surface in the repo. Renaming or re-shaping a channel means updating the owning service, `src/preload.js`, **and every** renderer call site.

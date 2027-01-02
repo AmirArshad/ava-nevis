@@ -7,7 +7,7 @@
  * - Handles application lifecycle
  */
 
-const { app, BrowserWindow, ipcMain, Tray, Menu, dialog, powerSaveBlocker, shell, Notification, nativeImage, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, dialog, powerSaveBlocker, shell, Notification, nativeImage, nativeTheme } = require('./main/desktop').getDesktop();
 const path = require('path');
 const { spawn } = require('child_process');
 const fs = require('fs');
@@ -305,7 +305,7 @@ const {
 function getSafeStorage() {
   // On macOS, Electron safeStorage can prompt Keychain access. Keep this lazy
   // so passive startup/status checks never touch Keychain.
-  return require('electron').safeStorage;
+  return require('./main/desktop').getDesktop().safeStorage;
 }
 
 function firstExistingPath(paths) {
