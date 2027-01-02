@@ -10,6 +10,8 @@ const { spawnSync } = require('child_process');
 
 const RECORDING_REMINDER_INTERVAL_MS = 60 * 60 * 1000;
 const TRAY_ELAPSED_REFRESH_MS = 60 * 1000;
+/** So many messages in the Windows Action Center still open their own place. An older one only brings the window up. */
+const MAX_RETAINED_NOTIFICATIONS = 50;
 
 function getNextReminderAt(startedAt, now, intervalMs = RECORDING_REMINDER_INTERVAL_MS) {
   const completedIntervals = Math.floor(Math.max(0, now - startedAt) / intervalMs);
@@ -355,6 +357,7 @@ function createRecordingPresenceService(deps) {
   let reminderTimer = null;
   let elapsedRefreshTimer = null;
   const retainedNotifications = new Set();
+  let isDestroyed = false;
 
   function getCaptureState() {
     return {
@@ -380,10 +383,14 @@ function createRecordingPresenceService(deps) {
 
   function retainNotification(notification, { logLabel, onClick }) {
     retainedNotifications.add(notification);
+    if (retainedNotifications.size > MAX_RETAINED_NOTIFICATIONS) {
+      retainedNotifications.delete(retainedNotifications.values().next().value);
+    }
     const release = () => {
       retainedNotifications.delete(notification);
     };
     notification.once('click', () => {
+      if (isDestroyed) return;
       try {
         showMainWindow();
         onClick?.();
@@ -392,10 +399,23 @@ function createRecordingPresenceService(deps) {
       }
       release();
     });
-    notification.once('close', release);
+    // Windows closes a message when its pop-up goes, and at once with Do Not Disturb, but it stays in the Action Center.
+    // A click there reaches the object only as long as we keep it.
+    if (platform !== 'win32') notification.once('close', release);
     notification.once('failed', (error) => {
       logWarn(`Could not show ${logLabel}:`, error?.message || error || 'unknown');
       release();
+    });
+  }
+
+  /**
+   * A message in the Action Center whose object is gone, such as one of an earlier run, still brings the window up.
+   * Windows says nothing about which message it was. For a kept object this comes beside its own `click`.
+   */
+  function handleWindowsActivations() {
+    if (platform !== 'win32' || typeof Notification?.handleActivation !== 'function') return;
+    Notification.handleActivation(() => {
+      if (!isDestroyed) showMainWindow();
     });
   }
 
@@ -410,11 +430,6 @@ function createRecordingPresenceService(deps) {
     }
 
     try {
-      // Electron has no Notification.handleActivation / toastId / group APIs.
-      // Click-to-open works only while we retain this Notification instance and
-      // listen for its `click` event. Action Center / cold activation after the
-      // object is released (or after relaunch) is an acknowledged gap — tray,
-      // overlay/Dock, and in-app presence remain the permission-independent signals.
       const notification = new Notification({
         title: copy.title,
         body: copy.body,
@@ -676,6 +691,7 @@ function createRecordingPresenceService(deps) {
     if (tray) {
       return tray;
     }
+    handleWindowsActivations();
 
     if (platform === 'linux' && !linuxTrayHostAvailable()) {
       logWarn('Failed to create system tray: StatusNotifierWatcher is not available');
@@ -721,6 +737,7 @@ function createRecordingPresenceService(deps) {
       desktopDegraded: false,
     };
     retainedNotifications.clear();
+    isDestroyed = true;
     if (tray) {
       try {
         tray.destroy();
@@ -742,6 +759,7 @@ function createRecordingPresenceService(deps) {
     destroy,
     // Test seams
     _applyTrayPresentation: applyTrayPresentation,
+    _retainedNotificationCount: () => retainedNotifications.size,
   };
 }
 
