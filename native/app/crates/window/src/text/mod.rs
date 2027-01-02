@@ -68,7 +68,7 @@ pub(crate) const ISOLATE: char = '\u{2068}';
 pub(crate) const ISOLATE_END: char = '\u{2069}';
 
 /// How a whole text is set.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TextStyle {
     pub face: Face,
     pub size: Pixels,

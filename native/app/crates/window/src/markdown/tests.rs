@@ -2,7 +2,7 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui_kit::{
-    Entity, Pixels, Point,
+    Entity, Pixels, Point, px,
     test::{TestQueryExt as _, TestWindowExt as _},
 };
 
@@ -50,7 +50,7 @@ fn shape(document: &Document) -> String {
             }
             Block::Quote { rtl, blocks: inner } => format!("quote({} {})", side(*rtl), blocks(document, inner)),
             Block::Code { text: number, .. } => text(document, "code", *number),
-            Block::Table { rtl, rows } => {
+            Block::Table { rtl, rows, .. } => {
                 let cells = rows.iter().flatten().map(|cell| text(document, "cell", *cell));
                 format!("table({} {})", side(*rtl), cells.collect::<Vec<_>>().join(", "))
             }
@@ -562,5 +562,152 @@ return marker;
             stage.picture(&format!("markdown-{place}-{name}"));
             assert!(stage.read(|view, _| !view.document.blocks.is_empty()));
         }
+    }
+}
+
+#[test]
+fn virtualized_markdown_renders_only_visible_blocks_and_copies_whole_document() {
+    let mut doc = String::new();
+    for i in 0..300 {
+        doc.push_str(&format!("## Section {i}\n\nParagraph number {i} with some words.\n\n"));
+    }
+    doc.push_str("| ColA | LongColumnHeaderB |\n|---|---|\n| x | y |\n");
+
+    let mut stage = open(&doc, Kind::Summary, 600., 350.);
+    let (total_blocks, drawn, has_shares) = stage.read(|view, cx| {
+        let has_shares = view.document.blocks.iter().any(|b| match b {
+            Block::Table { shares, .. } => shares.len() == 2 && shares[1] > shares[0],
+            _ => false,
+        });
+        (
+            view.document.blocks.len(),
+            view.selection.read(cx).drawn_count(),
+            has_shares,
+        )
+    });
+    assert!(total_blocks > 500, "expected >500 blocks, got {total_blocks}");
+    assert!(has_shares, "table shares should be precomputed in read.rs");
+    assert!(
+        (1..80).contains(&drawn),
+        "virtualized Markdown should draw only visible blocks, drew {drawn}"
+    );
+
+    // Select all & copy covers offscreen blocks as well.
+    let at = stage.at(0, 0);
+    stage.click(at, 1, false);
+    stage.press("secondary-a secondary-c");
+    let copied = stage.copied().expect("copied text");
+    assert!(copied.starts_with("Section 0"), "{copied:.40}");
+    assert!(copied.contains("Section 299"), "offscreen blocks must be copied");
+    assert!(
+        copied.contains("ColA\tLongColumnHeaderB"),
+        "offscreen table must be copied"
+    );
+
+    // Cross-block selection persists across scrolling.
+    stage.click(gpui_kit::point(at.x - px(4.), at.y), 1, false);
+    stage.act(|view, _, cx| {
+        view.list().unwrap().scroll_by(px(3000.));
+        cx.notify();
+    });
+    stage.draw();
+    stage.click(gpui_kit::point(px(120.), px(150.)), 1, true);
+    let selected = stage.selected();
+    assert!(selected.starts_with("Section 0"), "{selected:.40}");
+    assert!(selected.len() > 200, "selection should span scrolled blocks");
+}
+
+#[test]
+fn streaming_coalesces_chunks_preserves_selection_and_borrows_clean_text() {
+    use super::read::without_own_signs;
+    use std::borrow::Cow;
+
+    assert!(matches!(without_own_signs("clean text"), Cow::Borrowed(_)));
+    assert!(matches!(without_own_signs("a\u{fffc}b"), Cow::Owned(ref s) if s == "ab"));
+
+    let mut stage = open("First paragraph.\n\nSecond paragraph.", Kind::Chat, 500., 400.);
+    let at = stage.at(0, 2);
+    stage.click(at, 2, false);
+    assert_eq!(stage.selected(), "First");
+
+    let before = stage.read(|view, _| view.document.clone());
+    // Stream several chunks rapidly within the coalesce window.
+    for chunk in [
+        "First paragraph.\n\nSecond paragraph.\n\n```js\nconst a = 1;",
+        "First paragraph.\n\nSecond paragraph.\n\n```js\nconst a = 1;\nconst b = 2;\n```",
+    ] {
+        let chunk = chunk.to_owned();
+        stage.act(|view, _, cx| view.stream_text(chunk, planning(), cx));
+    }
+    assert!(
+        stage.read(|view, _| Rc::ptr_eq(&view.document, &before)),
+        "rapid streaming chunks must coalesce before re-parsing"
+    );
+    assert_eq!(stage.selected(), "First");
+
+    // After the coalesce window elapses, one parse runs and selection in untouched prefix stays intact.
+    stage.cx.advance_clock(Duration::from_millis(150));
+    stage.cx.run_until_parked();
+    stage.draw();
+    assert!(!stage.read(|view, _| Rc::ptr_eq(&view.document, &before)));
+    assert_eq!(stage.selected(), "First", "streaming append should preserve selection");
+    assert!(
+        stage.read(|view, _| view.document.blocks.iter().any(|b| matches!(b, Block::Code { .. }))),
+        "fenced code block should parse cleanly after coalesced flush"
+    );
+
+    // Unrelated replacement still clears selection.
+    stage.act(|view, _, cx| view.set_text("Other", planning(), cx));
+    stage.draw();
+    assert_eq!(stage.selected(), "");
+}
+
+#[test]
+fn streaming_append_preserves_scroll_position_past_block_zero() {
+    let mut doc = String::new();
+    for i in 0..40 {
+        doc.push_str(&format!("Paragraph number {i} with enough words to take space.\n\n"));
+    }
+    let mut stage = open(&doc, Kind::Chat, 500., 250.);
+    stage.act(|view, _, cx| {
+        view.list().unwrap().scroll_by(px(600.));
+        cx.notify();
+    });
+    stage.draw();
+    let before = stage.read(|view, _| view.list().unwrap().logical_scroll_top());
+    assert!(before.item_ix > 0, "expected scroll past block 0, got {before:?}");
+
+    let appended = format!("{doc}Paragraph number 40 streamed at the end.");
+    stage.act(|view, _, cx| view.stream_text(appended, planning(), cx));
+    stage.cx.advance_clock(Duration::from_millis(150));
+    stage.cx.run_until_parked();
+    stage.draw();
+
+    let after = stage.read(|view, _| view.list().unwrap().logical_scroll_top());
+    assert_eq!(
+        after.item_ix, before.item_ix,
+        "streaming append must preserve scroll position instead of jumping back to block 0"
+    );
+}
+
+#[test]
+fn single_pass_container_direction_handles_checkboxes_ties_and_nesting() {
+    for (md, expected) in [
+        // Neutral checkbox item + Persian/English tie-break (first Persian wins).
+        ("- [x] ۱۲\n- [ ] سلام\n- [x] hello", "ul(right p right, p right, p left)"),
+        // First English then Persian tie-break (first English wins).
+        ("- [ ] hello\n- [x] سلام", "ul(left p left, p right)"),
+        // Neutral/code-only cells in a Persian table inherit right.
+        (
+            "| ۱۲ | `code` |\n|---|---|\n| سلام | ۳۴ |",
+            "table(right cell right, cell right, cell right, cell right)",
+        ),
+        // Code block inside a Persian quote stays LTR.
+        (
+            "> سلام\n>\n> ```js\n> const x = 1;\n> ```",
+            "quote(right p right; code left)",
+        ),
+    ] {
+        assert_eq!(shape(&read(md, &[], Kind::Chat)), expected, "{md}");
     }
 }

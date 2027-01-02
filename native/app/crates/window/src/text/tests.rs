@@ -608,3 +608,246 @@ fn texts_and_fields_are_let_go() {
     stage.draw();
     stage.cx.update(|cx| cx.assert_no_new_leaks(&before));
 }
+
+#[test]
+fn paragraph_and_field_reuse_cached_layout_and_invalidate_on_change() {
+    use super::layout::{layout_build_count, reset_layout_build_count};
+
+    let mut stage = texts(300., &[PERSIAN_TEXT]);
+    // Unchanged redraw reuses cached Rc<Layout> with 0 Layout::new calls.
+    reset_layout_build_count();
+    stage.draw();
+    assert_eq!(layout_build_count(), 0, "unchanged paragraph redraw should hit cache");
+
+    // Changing content builds Layout::new once (shared between request_layout and prepaint), not twice.
+    reset_layout_build_count();
+    stage.act(|view, _, cx| view.set_contents(vec![ENGLISH.into()], cx));
+    stage.draw();
+    assert_eq!(
+        layout_build_count(),
+        1,
+        "changed paragraph should build Layout once per frame, not twice"
+    );
+    reset_layout_build_count();
+    stage.draw();
+    assert_eq!(layout_build_count(), 0);
+
+    // Changing theme invalidates cache (ink / code_ink changed).
+    let was_light = stage.read(|_, cx| crate::theme::Theme::global(cx).look.light);
+    reset_layout_build_count();
+    stage.on(|_, cx| {
+        crate::theme::Theme::show(
+            crate::theme::Look {
+                light: !was_light,
+                more_contrast: false,
+            },
+            cx,
+        )
+    });
+    stage.act(|_, _, cx| cx.notify());
+    stage.draw();
+    assert_eq!(
+        layout_build_count(),
+        1,
+        "theme change should invalidate paragraph cache"
+    );
+
+    // Multiline TextField: caret blinks must not rebuild Layout.
+    let mut field_stage = field(3, PERSIAN_TEXT);
+    reset_layout_build_count();
+    for _ in 0..4 {
+        field_stage.cx.advance_clock(Duration::from_millis(500));
+        field_stage.cx.run_until_parked();
+        field_stage.draw();
+    }
+    assert_eq!(layout_build_count(), 0, "caret blink must not rebuild field layout");
+
+    // Editing text rebuilds Layout once, then subsequent redraws hit cache.
+    reset_layout_build_count();
+    field_stage.write("!");
+    field_stage.draw();
+    assert_eq!(layout_build_count(), 1, "typing should build field layout once");
+    reset_layout_build_count();
+    field_stage.draw();
+    assert_eq!(layout_build_count(), 0);
+}
+
+#[test]
+fn edge_drag_stops_notifying_at_bounds_and_resumes_when_dragged_back() {
+    // 1. Short non-scrollable list: dragging past the bottom stops the timer and stops redrawing.
+    let mut short = Stage::open(600., 300., |_, cx| {
+        SelectableText::new(transcript(2), reading, cx).scrolling(cx)
+    });
+    let at = short.at(0, 0);
+    short.hold(&[inside(at, -1.), point(px(100.), px(360.))]);
+    for _ in 0..5 {
+        short.cx.advance_clock(Duration::from_millis(33));
+        short.cx.run_until_parked();
+        short.draw();
+    }
+    assert!(
+        !short.read(|view, cx| view.selection.read(cx).is_scrolling()),
+        "short list must stop edge-scroll timer once clamped"
+    );
+    short.let_go(point(px(100.), px(360.)));
+
+    // 2. Scrollable list: stops at bottom, then resumes when dragged past the top, then stops at top.
+    let mut tall = Stage::open(600., 240., |_, cx| {
+        SelectableText::new(transcript(30), reading, cx).scrolling(cx)
+    });
+    let at = tall.at(0, 0);
+    tall.hold(&[inside(at, -1.), point(px(100.), px(340.))]);
+    for _ in 0..80 {
+        tall.cx.advance_clock(Duration::from_millis(33));
+        tall.cx.run_until_parked();
+        tall.draw();
+    }
+    let at_bottom = tall.read(|view, cx| {
+        (
+            view.selection.read(cx).is_scrolling(),
+            view.list().unwrap().logical_scroll_top().item_ix,
+        )
+    });
+    assert!(!at_bottom.0, "scrollable list must stop timer at bottom bound");
+    assert!(at_bottom.1 > 0, "should have scrolled down before clamping");
+
+    // Drag back past the top edge: scrolling resumes and moves back up, then stops at top.
+    tall.on(|window, cx| {
+        use gpui_kit::test::TestEventExt as _;
+        window.pointer_move(point(px(100.), px(-40.)), Some(gpui_kit::MouseButton::Left), cx);
+    });
+    for _ in 0..80 {
+        tall.cx.advance_clock(Duration::from_millis(33));
+        tall.cx.run_until_parked();
+        tall.draw();
+    }
+    let at_top = tall.read(|view, cx| {
+        (
+            view.selection.read(cx).is_scrolling(),
+            view.list().unwrap().logical_scroll_top(),
+        )
+    });
+    assert!(!at_top.0, "scrollable list must stop timer at top bound");
+    assert_eq!(at_top.1.item_ix, 0, "dragging above top must resume scrolling to top");
+    tall.let_go(point(px(100.), px(-40.)));
+}
+
+#[test]
+fn multi_part_selection_clears_when_intermediate_or_start_part_grows() {
+    let mut stage = texts(600., &["hello", "abc", "world"]);
+    let from = stage.at(0, 2);
+    let to = stage.at(2, 3);
+    stage.hold(&[inside(from, 1.), inside(to, 1.)]);
+    stage.let_go(inside(to, 1.));
+    assert_eq!(stage.selected(), "llo\n\nabc\n\nwor");
+
+    // End part growing past `to.1` preserves the exact selection.
+    stage.act(|view, _, cx| {
+        let parts = ["hello", "abc", "world!"]
+            .into_iter()
+            .map(|text| super::Part {
+                text: text.into(),
+                gap: "\n\n",
+            })
+            .collect();
+        view.selection.update(cx, |sel, cx| sel.update_parts(parts, true, cx));
+    });
+    assert_eq!(stage.selected(), "llo\n\nabc\n\nwor");
+
+    // Intermediate part growing from "abc" to "abcd" must clear selection instead of copying "d".
+    stage.act(|view, _, cx| {
+        let parts = ["hello", "abcd", "world!"]
+            .into_iter()
+            .map(|text| super::Part {
+                text: text.into(),
+                gap: "\n\n",
+            })
+            .collect();
+        view.selection.update(cx, |sel, cx| sel.update_parts(parts, true, cx));
+    });
+    assert_eq!(stage.selected(), "");
+
+    // Re-select across parts and verify start part growing at its tail also clears selection.
+    stage.act(|view, _, cx| view.set_contents(vec!["hello".into(), "abc".into(), "world".into()], cx));
+    stage.draw();
+    let from = stage.at(0, 2);
+    let to = stage.at(2, 3);
+    stage.hold(&[inside(from, 1.), inside(to, 1.)]);
+    stage.let_go(inside(to, 1.));
+    assert_eq!(stage.selected(), "llo\n\nabc\n\nwor");
+    stage.act(|view, _, cx| {
+        let parts = ["hello!", "abc", "world"]
+            .into_iter()
+            .map(|text| super::Part {
+                text: text.into(),
+                gap: "\n\n",
+            })
+            .collect();
+        view.selection.update(cx, |sel, cx| sel.update_parts(parts, true, cx));
+    });
+    assert_eq!(stage.selected(), "");
+}
+
+#[test]
+fn area_edge_drag_unlatches_when_scroll_offset_changes() {
+    use gpui_kit::{AppContext as _, InteractiveElement as _, ScrollHandle, StatefulInteractiveElement as _};
+
+    struct AreaHost {
+        handle: ScrollHandle,
+        text: Entity<SelectableText>,
+    }
+    impl gpui_kit::Render for AreaHost {
+        fn render(&mut self, _: &mut gpui_kit::Window, _: &mut gpui_kit::Context<Self>) -> impl gpui_kit::IntoElement {
+            div()
+                .id("area-scroll")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.handle)
+                .child(self.text.clone())
+        }
+    }
+
+    let mut stage = Stage::open(600., 220., |_, cx| {
+        let handle = ScrollHandle::new();
+        let text = cx.new(|cx| {
+            let view = SelectableText::new(transcript(25), reading, cx);
+            view.selection
+                .update(cx, |sel, _| sel.scroll_with(super::Scroller::Area(handle.clone())));
+            view
+        });
+        AreaHost { handle, text }
+    });
+
+    let at = stage.read(|host, cx| host.text.read(cx).selection.read(cx).point_of(0, 0).unwrap());
+    stage.hold(&[inside(at, -1.), point(px(100.), px(280.))]);
+    for _ in 0..80 {
+        stage.cx.advance_clock(Duration::from_millis(33));
+        stage.cx.run_until_parked();
+        stage.draw();
+    }
+    let (scrolling_at_bottom, bottom_offset) = stage.read(|host, cx| {
+        (
+            host.text.read(cx).selection.read(cx).is_scrolling(),
+            host.handle.offset().y,
+        )
+    });
+    assert!(!scrolling_at_bottom, "area drag must clamp at bottom bound");
+    assert!(bottom_offset < px(0.), "should have scrolled down: {bottom_offset:?}");
+
+    // Simulate wheel scroll up while pointer remains outside the bottom edge.
+    stage.act(|host, _, cx| {
+        host.handle.set_offset(point(px(0.), bottom_offset + px(120.)));
+        cx.notify();
+    });
+    stage.draw();
+    // Moving the pointer slightly outside the bottom edge must unlatch and resume scrolling.
+    stage.on(|window, cx| {
+        use gpui_kit::test::TestEventExt as _;
+        window.pointer_move(point(px(100.), px(285.)), Some(gpui_kit::MouseButton::Left), cx);
+    });
+    assert!(
+        stage.read(|host, cx| host.text.read(cx).selection.read(cx).is_scrolling()),
+        "area drag must unlatch after scroll offset changes"
+    );
+    stage.let_go(point(px(100.), px(285.)));
+}

@@ -4,9 +4,9 @@ use std::{cell::RefCell, ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
     AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context, DispatchPhase, Entity, FocusHandle, Global,
-    InteractiveElement, IntoElement, KeyBinding, ListAlignment, ListState, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollHandle, SharedString, Styled, Task, WeakEntity, Window,
-    actions, canvas, div, list, point, px,
+    InteractiveElement, IntoElement, KeyBinding, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollHandle, SharedString, Styled, Task,
+    WeakEntity, Window, actions, canvas, div, list, point, px,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -66,6 +66,12 @@ pub enum Scroller {
     Area(ScrollHandle),
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum ScrollPosition {
+    List(ListOffset),
+    Area { offset_y: Pixels, max_y: Pixels },
+}
+
 impl Scroller {
     fn sight(&self) -> Bounds<Pixels> {
         match self {
@@ -74,7 +80,35 @@ impl Scroller {
         }
     }
 
-    fn move_by(&self, distance: Pixels) {
+    fn position(&self) -> ScrollPosition {
+        match self {
+            Self::List(list) => ScrollPosition::List(list.logical_scroll_top()),
+            Self::Area(area) => ScrollPosition::Area {
+                offset_y: area.offset().y,
+                max_y: area.max_offset().y,
+            },
+        }
+    }
+
+    fn can_move(&self, distance: Pixels) -> bool {
+        match self {
+            Self::List(list) => {
+                !(distance < px(0.) && list.logical_scroll_top() == ListOffset::default())
+                    && !(distance > px(0.) && list.is_scrolled_to_end() == Some(true))
+            }
+            Self::Area(area) => {
+                let offset = area.offset();
+                let y = (offset.y - distance).clamp(-area.max_offset().y, px(0.));
+                y != offset.y
+            }
+        }
+    }
+
+    /// Scrolls by `distance` and returns whether the scroll offset could advance.
+    fn move_by(&self, distance: Pixels) -> bool {
+        if !self.can_move(distance) {
+            return false;
+        }
         match self {
             Self::List(list) => list.scroll_by(distance),
             Self::Area(area) => {
@@ -83,6 +117,7 @@ impl Scroller {
                 area.set_offset(point(offset.x, y));
             }
         }
+        true
     }
 }
 
@@ -120,9 +155,13 @@ pub struct TextSelection {
     drag: Option<Drag>,
     drawn: RefCell<Vec<Drawn>>,
     scroller: Option<Scroller>,
+    /// Optional mapping from part index to `ListState` item index when multiple parts share one list item.
+    item_of: Option<Vec<usize>>,
     /// Where Up and Down aim, also after a short line.
     column: Option<Pixels>,
     scrolling: Option<Task<()>>,
+    /// `(down, position)` when edge-drag scrolling stopped at a bound so jiggling past the edge stays idle.
+    clamped: Option<(bool, ScrollPosition)>,
 }
 
 /// The text that has the selection. Another one that is pressed takes it away.
@@ -141,22 +180,69 @@ impl TextSelection {
             drag: None,
             drawn: RefCell::default(),
             scroller,
+            item_of: None,
             column: None,
             scrolling: None,
+            clamped: None,
         }
     }
 
     /// What a selection moves that is dragged over the edge.
     pub fn scroll_with(&mut self, scroller: Scroller) {
         self.scroller = Some(scroller);
+        self.clamped = None;
+    }
+
+    /// Maps each part index to its `ListState` item index when multiple parts live inside one list row.
+    pub fn set_part_items(&mut self, items: Option<Vec<usize>>) {
+        self.item_of = items;
     }
 
     /// Shows another text. What was selected in the old one is gone.
     pub fn set_parts(&mut self, parts: Vec<Part>, cx: &mut Context<Self>) {
+        self.update_parts(parts, false, cx);
+    }
+
+    /// Updates parts, optionally preserving the current selection if the selected slices are unchanged.
+    pub fn update_parts(&mut self, parts: Vec<Part>, preserve_selection: bool, cx: &mut Context<Self>) {
+        let keep = preserve_selection && self.selection_still_matches(&parts);
         self.parts = parts;
         self.drawn.borrow_mut().clear();
-        (self.from, self.to, self.drag, self.scrolling) = ((0, 0), (0, 0), None, None);
+        if !keep {
+            (self.from, self.to, self.drag, self.scrolling, self.clamped) = ((0, 0), (0, 0), None, None, None);
+        }
         cx.notify();
+    }
+
+    fn selection_still_matches(&self, new_parts: &[Part]) -> bool {
+        let (from, to) = (self.from.min(self.to), self.from.max(self.to));
+        if from == to || to.0 >= new_parts.len() {
+            return false;
+        }
+        for number in from.0..=to.0 {
+            let (Some(old), Some(new)) = (self.parts.get(number), new_parts.get(number)) else {
+                return false;
+            };
+            if number > from.0 && old.gap != new.gap {
+                return false;
+            }
+            let same = if from.0 == to.0 {
+                let slice = old.text.get(from.1..to.1);
+                slice.is_some() && slice == new.text.get(from.1..to.1)
+            } else if number == from.0 {
+                let suffix = old.text.get(from.1..);
+                suffix.is_some() && suffix == new.text.get(from.1..)
+            } else if number == to.0 {
+                let prefix = old.text.get(..to.1);
+                prefix.is_some() && prefix == new.text.get(..to.1)
+            } else {
+                old.text == new.text
+            };
+            if !same {
+                return false;
+            }
+        }
+        true
     }
 
     pub(super) fn drew(&self, number: usize, bounds: Bounds<Pixels>, layout: Rc<Layout>) {
@@ -192,7 +278,7 @@ impl TextSelection {
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        (self.drag, self.scrolling) = (None, None);
+        (self.drag, self.scrolling, self.clamped) = (None, None, None);
         self.select(self.to, self.to, cx);
     }
 
@@ -285,20 +371,47 @@ impl TextSelection {
         (out != px(0.)).then(|| (out / 2.).clamp(px(-60.), px(60.)))
     }
 
-    /// Moves the text for as long as the mouse is over the edge, and no longer.
+    /// Moves the text for as long as the mouse is over the edge and scrolling can advance, and no longer.
     fn scroll_while_out(&mut self, cx: &mut Context<Self>) {
-        if self.scrolling.is_some() || self.pull().is_none() {
+        let Some(distance) = self.pull() else {
+            self.clamped = None;
+            return;
+        };
+        if self.scrolling.is_some() {
             return;
         }
+        let Some(scroller) = self.scroller.as_ref() else {
+            return;
+        };
+        let down = distance > px(0.);
+        let pos = scroller.position();
+        if self.clamped == Some((down, pos)) || !scroller.can_move(distance) {
+            self.clamped = Some((down, pos));
+            return;
+        }
+        self.clamped = None;
         self.scrolling = Some(cx.spawn(async move |this, cx| {
+            let mut prev_tick: Option<(bool, ScrollPosition)> = None;
             loop {
                 cx.background_executor().timer(Duration::from_millis(33)).await;
                 let goes_on = this.update(cx, |this, cx| {
                     let (Some(distance), Some(scroller)) = (this.pull(), this.scroller.clone()) else {
-                        this.scrolling = None;
+                        (this.scrolling, this.clamped) = (None, None);
                         return false;
                     };
-                    scroller.move_by(distance);
+                    let down = distance > px(0.);
+                    let pos = scroller.position();
+                    if prev_tick == Some((down, pos)) {
+                        this.clamped = Some((down, pos));
+                        this.scrolling = None;
+                        return false;
+                    }
+                    prev_tick = Some((down, pos));
+                    if !scroller.move_by(distance) {
+                        this.clamped = Some((down, scroller.position()));
+                        this.scrolling = None;
+                        return false;
+                    }
                     if let Some(at) = this.drag.as_ref().map(|drag| drag.at) {
                         this.drag_to(at, cx);
                     }
@@ -330,7 +443,12 @@ impl TextSelection {
 
     fn extend(&mut self, to: Place, cx: &mut Context<Self>) {
         if let Some(Scroller::List(list)) = &self.scroller {
-            list.scroll_to_reveal_item(to.0);
+            let item = self
+                .item_of
+                .as_ref()
+                .and_then(|map| map.get(to.0).copied())
+                .unwrap_or(to.0);
+            list.scroll_to_reveal_item(item);
         }
         self.select(self.from, to, cx);
     }
@@ -464,6 +582,14 @@ impl TextSelection {
     pub(super) fn end(&self) -> (usize, usize) {
         self.to
     }
+
+    pub(crate) fn drawn_count(&self) -> usize {
+        self.drawn.borrow().len()
+    }
+
+    pub(super) fn is_scrolling(&self) -> bool {
+        self.scrolling.is_some()
+    }
 }
 
 /// Follows the mouse everywhere, also outside of the text, for as long as its button is down.
@@ -479,14 +605,16 @@ fn watch_the_mouse(selection: &Entity<TextSelection>, window: &mut Window) {
                 this.scroll_while_out(cx);
             } else {
                 // The button was let go outside of the window.
-                (this.drag, this.scrolling) = (None, None);
+                (this.drag, this.scrolling, this.clamped) = (None, None, None);
             }
         });
     });
     let this = selection.clone();
     window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
         if phase == DispatchPhase::Capture && this.read(cx).drag.is_some() {
-            this.update(cx, |this, _| (this.drag, this.scrolling) = (None, None));
+            this.update(cx, |this, _| {
+                (this.drag, this.scrolling, this.clamped) = (None, None, None);
+            });
         }
     });
 }

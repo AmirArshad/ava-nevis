@@ -1,11 +1,15 @@
-use std::{panic::Location, rc::Rc};
+use std::{cell::RefCell, panic::Location, rc::Rc};
 
 use gpui_kit::{
     AnyElement, App, AvailableSpace, Bounds, CursorStyle, Element, ElementId, Entity, GlobalElementId, Hitbox,
-    HitboxBehavior, InspectorElementId, LayoutId, Pixels, Role, Size, Style, Window, accesskit, fill, point, px, size,
+    HitboxBehavior, Hsla, InspectorElementId, LayoutId, Pixels, Role, Size, Style, Window, accesskit, fill, point, px,
+    size,
 };
 
-use super::{BOX, Content, ISOLATE, ISOLATE_END, TextSelection, TextStyle, layout::Layout};
+use super::{
+    BOX, Content, ISOLATE, ISOLATE_END, TextSelection, TextStyle,
+    layout::{Layout, LayoutKey},
+};
 use crate::theme::Theme;
 
 /// A text that is drawn right in both directions, and that can be part of a selection.
@@ -52,6 +56,55 @@ pub(super) fn plain(text: &str) -> String {
     text.replace([BOX, ISOLATE, ISOLATE_END], "")
 }
 
+type SharedLayout = Rc<RefCell<Option<(LayoutKey, Rc<Layout>)>>>;
+
+#[derive(Clone)]
+struct MeasureKey {
+    content: Rc<Content>,
+    style: TextStyle,
+    code_ink: Hsla,
+    boxes: Vec<Size<Pixels>>,
+    wraps: bool,
+    scale_factor_bits: u32,
+    rem_size: Pixels,
+}
+
+impl PartialEq for MeasureKey {
+    fn eq(&self, other: &Self) -> bool {
+        (Rc::ptr_eq(&self.content, &other.content) || *self.content == *other.content)
+            && self.style == other.style
+            && self.code_ink == other.code_ink
+            && self.boxes == other.boxes
+            && self.wraps == other.wraps
+            && self.scale_factor_bits == other.scale_factor_bits
+            && self.rem_size == other.rem_size
+    }
+}
+
+fn layout_with_cache(cache: &SharedLayout, key: LayoutKey, window: &Window, cx: &App) -> Rc<Layout> {
+    if let Some((cached_key, cached)) = cache.borrow().as_ref()
+        && *cached_key == key
+    {
+        return cached.clone();
+    }
+    let layout = Rc::new(Layout::new(
+        &key.content,
+        &key.style,
+        &key.boxes,
+        key.unfinished.clone(),
+        key.wrap,
+        window,
+        cx,
+    ));
+    *cache.borrow_mut() = Some((key, layout.clone()));
+    layout
+}
+
+pub struct LayoutState {
+    boxes: Vec<Size<Pixels>>,
+    cache: SharedLayout,
+}
+
 pub struct Prepared {
     layout: Rc<Layout>,
     bands: Vec<Bounds<Pixels>>,
@@ -59,8 +112,8 @@ pub struct Prepared {
 }
 
 impl Element for Paragraph {
-    /// The size of each box.
-    type RequestLayoutState = Vec<Size<Pixels>>;
+    /// The size of each box and the shared layout cache from `request_layout` to `prepaint`.
+    type RequestLayoutState = LayoutState;
     type PrepaintState = Prepared;
 
     fn id(&self) -> Option<ElementId> {
@@ -81,7 +134,7 @@ impl Element for Paragraph {
 
     fn request_layout(
         &mut self,
-        _: Option<&GlobalElementId>,
+        global_id: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
@@ -92,18 +145,54 @@ impl Element for Paragraph {
             .iter_mut()
             .map(|item| item.layout_as_root(free, window, cx))
             .collect();
-        let (content, style, wraps, boxes) = (self.content.clone(), self.style, self.wraps, sizes.clone());
-        let id = window.request_measured_layout(Style::default(), move |known, available, window, cx| {
-            let room = known.width.or(match available.width {
-                AvailableSpace::Definite(width) => Some(width),
-                // The text can be cut anywhere, so it never keeps its parent from getting smaller.
-                AvailableSpace::MinContent if wraps => return size(px(0.), style.line_height),
-                AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
+        let cache = match global_id {
+            Some(id) => window.with_element_state::<SharedLayout, _>(id, |state, _| {
+                let cell = state.unwrap_or_default();
+                (cell.clone(), cell)
+            }),
+            None => SharedLayout::default(),
+        };
+        let code_ink: Hsla = Theme::global(cx).colours.accent_strong.into();
+        let scale_factor_bits = window.scale_factor().to_bits();
+        let rem_size = window.rem_size();
+        let measure_key = MeasureKey {
+            content: self.content.clone(),
+            style: self.style,
+            code_ink,
+            boxes: sizes.clone(),
+            wraps: self.wraps,
+            scale_factor_bits,
+            rem_size,
+        };
+        let (content, style, wraps, boxes, shared) = (
+            self.content.clone(),
+            self.style,
+            self.wraps,
+            sizes.clone(),
+            cache.clone(),
+        );
+        let id =
+            window.request_keyed_measured_layout(Style::default(), measure_key, move |known, available, window, cx| {
+                let room = known.width.or(match available.width {
+                    AvailableSpace::Definite(width) => Some(width),
+                    // The text can be cut anywhere, so it never keeps its parent from getting smaller.
+                    AvailableSpace::MinContent if wraps => return size(px(0.), style.line_height),
+                    AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
+                });
+                let key = LayoutKey {
+                    content: content.clone(),
+                    style,
+                    code_ink: Theme::global(cx).colours.accent_strong.into(),
+                    boxes: boxes.clone(),
+                    unfinished: None,
+                    wrap: room.filter(|_| wraps),
+                    scale_factor_bits: window.scale_factor().to_bits(),
+                    rem_size: window.rem_size(),
+                };
+                let needed = layout_with_cache(&shared, key, window, cx).size();
+                size(known.width.unwrap_or(needed.width), needed.height)
             });
-            let needed = Layout::new(&content, &style, &boxes, None, room.filter(|_| wraps), window, cx).size();
-            size(known.width.unwrap_or(needed.width), needed.height)
-        });
-        (id, sizes)
+        (id, LayoutState { boxes: sizes, cache })
     }
 
     fn prepaint(
@@ -111,21 +200,23 @@ impl Element for Paragraph {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        boxes: &mut Self::RequestLayoutState,
+        state: &mut Self::RequestLayoutState,
         window: &mut Window,
         cx: &mut App,
     ) -> Prepared {
+        let (boxes, cache) = (&mut state.boxes, &state.cache);
         let room = bounds.size.width;
-        let layout = Layout::new(
-            &self.content,
-            &self.style,
-            boxes,
-            None,
-            self.wraps.then_some(room),
-            window,
-            cx,
-        );
-        let layout = Rc::new(layout);
+        let key = LayoutKey {
+            content: self.content.clone(),
+            style: self.style,
+            code_ink: Theme::global(cx).colours.accent_strong.into(),
+            boxes: boxes.clone(),
+            unfinished: None,
+            wrap: self.wraps.then_some(room),
+            scale_factor_bits: window.scale_factor().to_bits(),
+            rem_size: window.rem_size(),
+        };
+        let layout = layout_with_cache(cache, key, window, cx);
         for (number, middle) in layout.boxes(room) {
             if let (Some(item), Some(size)) = (self.boxes.get_mut(number), boxes.get(number)) {
                 item.prepaint_at(bounds.origin + middle - point(px(0.), size.height / 2.), window, cx);

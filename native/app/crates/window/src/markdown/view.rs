@@ -2,9 +2,9 @@
 use std::{rc::Rc, time::Duration};
 
 use gpui_kit::{
-    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, IntoElement, MouseButton, Pixels,
-    Render, Role, SharedString, Task, Window, base::TestSupportExt as _, component::tooltip::Tooltip, div, prelude::*,
-    px, relative,
+    AnyElement, App, AppContext as _, ClipboardItem, Context, Entity, EventEmitter, IntoElement, ListAlignment,
+    ListState, MouseButton, Pixels, Render, Role, SharedString, Task, Window, base::TestSupportExt as _,
+    component::tooltip::Tooltip, div, list, prelude::*, px, relative,
 };
 
 use super::{
@@ -22,6 +22,7 @@ const LINES: f32 = 1.62;
 const HEADING: Pixels = px(14.5);
 const CODE: Pixels = px(12.5);
 const COPIED: Duration = Duration::from_millis(1600);
+const STREAM_COALESCE: Duration = Duration::from_millis(120);
 
 /// The room around the blocks of one kind of text. Between two blocks the larger one counts.
 struct Room {
@@ -75,8 +76,12 @@ pub struct Markdown {
     citations: Vec<Citation>,
     pub(super) document: Rc<Document>,
     pub selection: Entity<TextSelection>,
+    list: Option<ListState>,
     /// The code that was copied a moment ago, and the end of that moment.
     copied: Option<(usize, Task<()>)>,
+    /// Pending coalesced streaming update and its flush timer.
+    pending: Option<(SharedString, Vec<Citation>)>,
+    streaming: Option<Task<()>>,
 }
 
 impl EventEmitter<MarkdownEvent> for Markdown {}
@@ -94,34 +99,117 @@ impl Markdown {
         let text = text.into();
         let document = Rc::new(read(&text, &citations, kind));
         let parts = parts_of(&document);
+        let block_of = document.block_of.clone();
+        let list = ListState::new(document.blocks.len(), ListAlignment::Top, px(300.));
+        let scroller = Scroller::List(list.clone());
+        let selection = cx.new(|cx| {
+            let mut selection = TextSelection::new(parts, Some(scroller), cx);
+            selection.set_part_items(Some(block_of));
+            selection
+        });
         Self {
             kind,
             text,
             citations,
             document,
-            selection: cx.new(|cx| TextSelection::new(parts, None, cx)),
+            selection,
+            list: Some(list),
             copied: None,
+            pending: None,
+            streaming: None,
         }
     }
 
-    /// Lets a selection that is dragged over the edge move the area around the text.
-    pub fn inside(self, scroller: Scroller, cx: &mut Context<Self>) -> Self {
-        self.selection
-            .update(cx, |selection, _| selection.scroll_with(scroller));
+    /// Lets a selection that is dragged over the edge move an outer scroll area around the text.
+    /// Disables the inner virtualized list so the outer scroller owns height and scrolling.
+    pub fn inside(mut self, scroller: Scroller, cx: &mut Context<Self>) -> Self {
+        self.list = None;
+        self.selection.update(cx, |selection, _| {
+            selection.scroll_with(scroller);
+            selection.set_part_items(None);
+        });
         self
     }
 
-    /// Shows another text, or more of an answer that is being written. The same one again changes nothing.
+    pub fn list(&self) -> Option<&ListState> {
+        self.list.as_ref()
+    }
+
+    /// Shows another text immediately. The same one again changes nothing.
     pub fn set_text(&mut self, text: impl Into<SharedString>, citations: Vec<Citation>, cx: &mut Context<Self>) {
         let text = text.into();
+        self.pending = None;
+        self.streaming = None;
         if text == self.text && citations == self.citations {
             return;
         }
-        self.document = Rc::new(read(&text, &citations, self.kind));
+        let preserve = !self.text.is_empty() && text.starts_with(self.text.as_str());
+        self.apply_text(text, citations, preserve, cx);
+    }
+
+    /// Coalesces rapid streaming chunks before re-parsing, preserving valid selections when appending.
+    pub fn stream_text(&mut self, text: impl Into<SharedString>, citations: Vec<Citation>, cx: &mut Context<Self>) {
+        let text = text.into();
+        if let Some((pending_text, pending_citations)) = &self.pending {
+            if *pending_text == text && *pending_citations == citations {
+                return;
+            }
+        } else if text == self.text && citations == self.citations {
+            return;
+        }
+        if self.text.is_empty() {
+            self.apply_text(text, citations, false, cx);
+            return;
+        }
+        self.pending = Some((text, citations));
+        if self.streaming.is_none() {
+            self.streaming = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(STREAM_COALESCE).await;
+                this.update(cx, |this, cx| this.flush_stream(cx)).ok();
+            }));
+        }
+    }
+
+    /// Applies any pending coalesced streaming update immediately.
+    pub fn flush_stream(&mut self, cx: &mut Context<Self>) {
+        self.streaming = None;
+        let Some((text, citations)) = self.pending.take() else {
+            return;
+        };
+        if text == self.text && citations == self.citations {
+            return;
+        }
+        let preserve = !self.text.is_empty() && text.starts_with(self.text.as_str());
+        self.apply_text(text, citations, preserve, cx);
+    }
+
+    fn apply_text(
+        &mut self,
+        text: SharedString,
+        citations: Vec<Citation>,
+        preserve_selection: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let old_doc = std::mem::replace(&mut self.document, Rc::new(read(&text, &citations, self.kind)));
         (self.text, self.citations, self.copied) = (text, citations, None);
+        if let Some(list) = &self.list {
+            let old_blocks = old_doc.blocks.len();
+            let new_blocks = self.document.blocks.len();
+            if preserve_selection && old_blocks > 0 {
+                let common = old_doc.common_prefix_blocks(&self.document);
+                if common < old_blocks || common < new_blocks {
+                    list.splice(common..old_blocks, new_blocks - common);
+                }
+            } else {
+                list.reset(new_blocks);
+            }
+        }
         let parts = parts_of(&self.document);
-        self.selection
-            .update(cx, |selection, cx| selection.set_parts(parts, cx));
+        let items = self.list.is_some().then(|| self.document.block_of.clone());
+        self.selection.update(cx, |selection, cx| {
+            selection.set_part_items(items);
+            selection.update_parts(parts, preserve_selection, cx);
+        });
         cx.notify();
     }
 
@@ -297,7 +385,7 @@ impl Painter<'_> {
                     .into_any_element()
             }
             Block::Code { text, raw } => self.code(*text, raw),
-            Block::Table { rtl, rows } => self.table(*rtl, rows),
+            Block::Table { rtl, rows, shares } => self.table(*rtl, rows, shares),
             Block::Rule => div().w_full().h(px(1.)).bg(colours.hairline).into_any_element(),
         }
     }
@@ -404,24 +492,8 @@ impl Painter<'_> {
     }
 
     /// Each column gets room after the longest text in it, and the same in every row.
-    fn table(&self, rtl: bool, rows: &[Vec<usize>]) -> AnyElement {
+    fn table(&self, rtl: bool, rows: &[Vec<usize>], shares: &[f32]) -> AnyElement {
         let colours = self.theme.colours;
-        let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
-        let length = |number: &usize| {
-            self.document.texts.get(*number).map_or(0, |text| {
-                // A source is as wide as its name and time, with the edges of its button.
-                let sources = text
-                    .citations
-                    .iter()
-                    .map(|citation| citation.short_title().chars().count() + 10);
-                text.content.text.chars().count() + sources.sum::<usize>()
-            })
-        };
-        let share = |column: usize| {
-            let longest = rows.iter().filter_map(|row| row.get(column)).map(length).max();
-            longest.unwrap_or(0).clamp(6, 48) as f32
-        };
-        let shares: Vec<f32> = (0..columns).map(share).collect();
         let rows = rows.iter().enumerate().map(|(row, cells)| {
             let cells = shares.iter().enumerate().map(|(column, share)| {
                 let style = self.style(TEXT_MD, LINES);
@@ -465,12 +537,46 @@ impl Painter<'_> {
 
 impl Render for Markdown {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let room = if self.kind == Kind::Chat { &CHAT } else { &SUMMARY };
+        let copied = self.copied.as_ref().map(|(number, _)| *number);
+        if let Some(state) = &self.list {
+            let (view, selection, document) = (cx.entity(), self.selection.clone(), self.document.clone());
+            let theme = *Theme::global(cx);
+            let draw = move |ix: usize, _: &mut Window, cx: &mut App| {
+                let Some(block) = document.blocks.get(ix) else {
+                    return div().into_any_element();
+                };
+                let painter = Painter {
+                    view: &view,
+                    selection: &selection,
+                    document: &document,
+                    copied,
+                    room,
+                    theme,
+                    cx,
+                };
+                let gap = if ix == 0 {
+                    px(0.)
+                } else {
+                    let (_, above) = painter.room_of(&document.blocks[ix - 1]);
+                    let (top, _) = painter.room_of(block);
+                    above.max(top)
+                };
+                div()
+                    .w_full()
+                    .pt(gap)
+                    .child(painter.block(block, None))
+                    .into_any_element()
+            };
+            return TextSelection::area(&self.selection, div().id("markdown").size_full(), cx)
+                .child(list(state.clone(), draw).size_full());
+        }
         let painter = Painter {
             view: &cx.entity(),
             selection: &self.selection,
             document: &self.document,
-            copied: self.copied.as_ref().map(|(number, _)| *number),
-            room: if self.kind == Kind::Chat { &CHAT } else { &SUMMARY },
+            copied,
+            room,
             theme: *Theme::global(cx),
             cx,
         };

@@ -1,5 +1,5 @@
 //! Places in one line of text: which letter is under the mouse, where the caret stands, and what an arrow key reaches.
-use std::ops::Range;
+use std::{collections::HashMap, ops::Range};
 
 use gpui_kit::{Half as _, Pixels, px};
 
@@ -40,11 +40,6 @@ impl Row {
         self.cells.iter().max_by_key(|cell| cell.range.start)
     }
 
-    /// The end of what is drawn.
-    fn end(&self) -> usize {
-        self.last().map_or(self.range.start, |cell| cell.range.end)
-    }
-
     /// Where a caret in front of this place is drawn. Each place has one. Where the direction changes, two letters meet at
     /// a place that do not stand together: then the one counts that runs the way of the line, and no two places coincide.
     pub fn x(&self, index: usize) -> Pixels {
@@ -68,7 +63,7 @@ impl Row {
 
     /// The place whose caret is closest.
     pub fn stop_at(&self, x: Pixels) -> usize {
-        let closest = self.stops().min_by_key(|(stop, _)| (*stop - x).abs());
+        let closest = self.stops().into_iter().min_by_key(|(stop, _)| (*stop - x).abs());
         closest.map_or(self.range.start, |(_, index)| index)
     }
 
@@ -91,20 +86,60 @@ impl Row {
         cell.map_or(self.range.start, |cell| cell.range.start)
     }
 
-    fn stops(&self) -> impl Iterator<Item = (Pixels, usize)> {
-        let end = self.holds_end.then(|| self.end());
-        self.cells
-            .iter()
-            .map(|cell| cell.range.start)
-            .chain(end)
-            .map(|index| (self.x(index), index))
+    /// All caret stops in one linear pass over visual `cells`.
+    fn stops(&self) -> Vec<(Pixels, usize)> {
+        let mut out = Vec::with_capacity(self.cells.len() + usize::from(self.holds_end));
+        let mut by_end: Option<HashMap<usize, (bool, Pixels)>> = None;
+        let mut last: Option<&Cell> = None;
+        for (i, cell) in self.cells.iter().enumerate() {
+            if last.is_none_or(|prev| cell.range.start > prev.range.start) {
+                last = Some(cell);
+            }
+            let x = if cell.rtl == self.rtl {
+                cell.sides().0
+            } else {
+                let adj = if cell.rtl {
+                    self.cells.get(i + 1)
+                } else {
+                    i.checked_sub(1).and_then(|j| self.cells.get(j))
+                };
+                if let Some(before) = adj.filter(|prev| prev.range.end == cell.range.start) {
+                    if before.rtl == self.rtl {
+                        before.sides().1
+                    } else {
+                        cell.sides().0
+                    }
+                } else {
+                    let map = by_end.get_or_insert_with(|| {
+                        self.cells.iter().map(|c| (c.range.end, (c.rtl, c.sides().1))).collect()
+                    });
+                    match map.get(&cell.range.start) {
+                        Some(&(prev_rtl, prev_out)) if prev_rtl == self.rtl => prev_out,
+                        Some(_) => cell.sides().0,
+                        None if self.rtl => self.width,
+                        None => px(0.),
+                    }
+                }
+            };
+            out.push((x, cell.range.start));
+        }
+        if self.holds_end {
+            let end_index = last.map_or(self.range.start, |cell| cell.range.end);
+            let end_x = match last {
+                Some(last) if last.rtl == self.rtl => last.sides().1,
+                Some(_) if !self.rtl => self.width,
+                _ => px(0.),
+            };
+            out.push((end_x, end_index));
+        }
+        out
     }
 
     /// The next place that is drawn on this side, so that a key moves the caret the way it points, whatever it passes.
     pub fn beside(&self, index: usize, left: bool) -> Option<usize> {
         let from = self.x(index);
         let way = |x: Pixels| if left { from - x } else { x - from };
-        let found = self.stops().filter(|(x, _)| way(*x) > px(0.01));
+        let found = self.stops().into_iter().filter(|(x, _)| way(*x) > px(0.01));
         found
             .min_by(|a, b| {
                 way(a.0)
@@ -116,8 +151,32 @@ impl Row {
 
     /// The place at the left or right end.
     pub fn edge(&self, left: bool) -> usize {
+        let (Some(first), Some(last)) = (self.cells.first(), self.cells.last()) else {
+            return self.range.start;
+        };
+        let unique_left = first.left < first.right && self.cells.get(1).is_none_or(|c| c.left > first.left);
+        let unique_right = last.left < last.right
+            && self
+                .cells
+                .len()
+                .checked_sub(2)
+                .and_then(|i| self.cells.get(i))
+                .is_none_or(|c| c.right < last.right);
+        if left && !self.rtl && !first.rtl && unique_left && first.range.start == self.range.start {
+            return first.range.start;
+        }
+        if !left && self.rtl && last.rtl && unique_right && last.range.start == self.range.start {
+            return last.range.start;
+        }
+        if !left && !self.rtl && self.holds_end && !last.rtl && unique_right {
+            return last.range.end;
+        }
+        if left && self.rtl && self.holds_end && first.rtl && unique_left {
+            return first.range.end;
+        }
         let side = |x: Pixels| if left { -x } else { x };
         self.stops()
+            .into_iter()
             .max_by(|a, b| side(a.0).cmp(&side(b.0)))
             .map_or(self.range.start, |(_, index)| index)
     }
@@ -216,5 +275,169 @@ mod tests {
         assert_eq!(mixed().bands(&(1..3)), [(px(10.), px(20.)), (px(40.), px(50.))]);
         assert_eq!(mixed().bands(&(0..5)), [(px(0.), px(50.))]);
         assert_eq!(mixed().bands(&(2..2)), []);
+    }
+
+    #[test]
+    fn linear_stops_and_edge_match_x_across_mixed_bidi_configurations() {
+        let cases: &[(&[(usize, bool)], bool)] = &[
+            (&[(0, false), (1, false), (2, false)], false),
+            (&[(2, true), (1, true), (0, true)], true),
+            (&[(2, true), (1, true), (0, true)], false),
+            (&[(0, false), (1, false), (2, false)], true),
+            (&[(0, false), (1, false), (4, true), (3, true), (2, true)], false),
+            (&[(4, true), (3, true), (1, false), (2, false), (0, true)], true),
+            (&[(1, true), (0, true), (2, false), (4, true), (3, true)], false),
+            (&[(4, true), (2, false), (3, false), (1, true), (0, true)], true),
+        ];
+        for &(letters, rtl) in cases {
+            for holds_end in [true, false] {
+                let mut r = row(letters);
+                r.rtl = rtl;
+                r.holds_end = holds_end;
+                let expected_end = r.last().map_or(r.range.start, |c| c.range.end);
+                let expected: Vec<(Pixels, usize)> = r
+                    .cells
+                    .iter()
+                    .map(|c| c.range.start)
+                    .chain(holds_end.then_some(expected_end))
+                    .map(|idx| (r.x(idx), idx))
+                    .collect();
+                assert_eq!(r.stops(), expected, "rtl={rtl} holds_end={holds_end}");
+                for left in [true, false] {
+                    let side = |x: Pixels| if left { -x } else { x };
+                    let expected_edge = expected
+                        .iter()
+                        .copied()
+                        .max_by(|a, b| side(a.0).cmp(&side(b.0)))
+                        .map_or(r.range.start, |(_, idx)| idx);
+                    assert_eq!(
+                        r.edge(left),
+                        expected_edge,
+                        "edge(left={left}) rtl={rtl} holds_end={holds_end}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn long_mixed_row_moves_and_finds_edges_in_linear_time() {
+        // 5,000 alternating LTR/RTL cells (worst case for run boundaries).
+        let letters: Vec<(usize, bool)> = (0..5_000).map(|i| (i, i % 2 == 1)).collect();
+        let r = row(&letters);
+        let started = std::time::Instant::now();
+        assert_eq!(r.edge(true), 0);
+        assert_eq!(r.edge(false), 5_000);
+        assert_eq!(r.stop_at(px(25_000.)), 2_500);
+        assert_eq!(r.beside(2_500, false), Some(2_501));
+        assert_eq!(r.beside(2_500, true), Some(2_499));
+        assert!(
+            started.elapsed() < std::time::Duration::from_millis(500),
+            "took {:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn edge_preserves_max_by_tie_break_for_zero_width_outer_cells() {
+        let cases = [
+            // Zero-width leading cell in LTR row ties at x = 0 with the second cell.
+            Row {
+                range: 0..2,
+                cells: vec![
+                    Cell {
+                        range: 0..1,
+                        left: px(0.),
+                        right: px(0.),
+                        rtl: false,
+                    },
+                    Cell {
+                        range: 1..2,
+                        left: px(0.),
+                        right: px(10.),
+                        rtl: false,
+                    },
+                ],
+                width: px(10.),
+                rtl: false,
+                holds_end: true,
+            },
+            // Single zero-width cell in LTR row.
+            Row {
+                range: 0..1,
+                cells: vec![Cell {
+                    range: 0..1,
+                    left: px(0.),
+                    right: px(0.),
+                    rtl: false,
+                }],
+                width: px(0.),
+                rtl: false,
+                holds_end: true,
+            },
+            // Zero-width trailing (right-edge) cell in RTL row.
+            Row {
+                range: 0..2,
+                cells: vec![
+                    Cell {
+                        range: 1..2,
+                        left: px(0.),
+                        right: px(10.),
+                        rtl: true,
+                    },
+                    Cell {
+                        range: 0..1,
+                        left: px(10.),
+                        right: px(10.),
+                        rtl: true,
+                    },
+                ],
+                width: px(10.),
+                rtl: true,
+                holds_end: true,
+            },
+            // Zero-width leading (left-edge) cell in RTL row.
+            Row {
+                range: 0..2,
+                cells: vec![
+                    Cell {
+                        range: 1..2,
+                        left: px(0.),
+                        right: px(0.),
+                        rtl: true,
+                    },
+                    Cell {
+                        range: 0..1,
+                        left: px(0.),
+                        right: px(10.),
+                        rtl: true,
+                    },
+                ],
+                width: px(10.),
+                rtl: true,
+                holds_end: true,
+            },
+        ];
+        for base in cases {
+            for holds_end in [true, false] {
+                let mut r = base.clone();
+                r.holds_end = holds_end;
+                let stops = r.stops();
+                for left in [true, false] {
+                    let side = |x: Pixels| if left { -x } else { x };
+                    let expected = stops
+                        .iter()
+                        .copied()
+                        .max_by(|a, b| side(a.0).cmp(&side(b.0)))
+                        .map_or(r.range.start, |(_, idx)| idx);
+                    assert_eq!(
+                        r.edge(left),
+                        expected,
+                        "edge(left={left}) rtl={} holds_end={holds_end}",
+                        r.rtl
+                    );
+                }
+            }
+        }
     }
 }

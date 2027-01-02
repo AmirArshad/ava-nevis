@@ -1,5 +1,5 @@
 //! Cuts a text into lines and lays out each of them by the rules for both directions (UAX 9 and 14).
-use std::ops::Range;
+use std::{cell::Cell as StdCell, ops::Range, rc::Rc};
 
 use gpui_kit::{
     App, Bounds, Hsla, Pixels, Point, ShapedLine, Size, StrikethroughStyle, TextAlign, TextRun, UnderlineStyle, Window,
@@ -46,6 +46,47 @@ pub(super) struct Layout {
     pub width: Pixels,
 }
 
+/// All inputs that affect a [`Layout`]'s geometry or painted ink.
+#[derive(Clone)]
+pub(super) struct LayoutKey {
+    pub content: Rc<Content>,
+    pub style: TextStyle,
+    pub code_ink: Hsla,
+    pub boxes: Vec<Size<Pixels>>,
+    pub unfinished: Option<Range<usize>>,
+    pub wrap: Option<Pixels>,
+    pub scale_factor_bits: u32,
+    pub rem_size: Pixels,
+}
+
+impl PartialEq for LayoutKey {
+    fn eq(&self, other: &Self) -> bool {
+        (Rc::ptr_eq(&self.content, &other.content) || *self.content == *other.content)
+            && self.style == other.style
+            && self.code_ink == other.code_ink
+            && self.boxes == other.boxes
+            && self.unfinished == other.unfinished
+            && self.wrap == other.wrap
+            && self.scale_factor_bits == other.scale_factor_bits
+            && self.rem_size == other.rem_size
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static LAYOUT_BUILDS: StdCell<usize> = const { StdCell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn layout_build_count() -> usize {
+    LAYOUT_BUILDS.with(StdCell::get)
+}
+
+#[cfg(test)]
+pub(super) fn reset_layout_build_count() {
+    LAYOUT_BUILDS.with(|c| c.set(0));
+}
+
 /// What stays the same while the lines of one text are laid out.
 struct Maker<'a> {
     content: &'a Content,
@@ -54,6 +95,8 @@ struct Maker<'a> {
     /// The part that an input method has not finished yet.
     unfinished: Option<Range<usize>>,
     code_ink: Hsla,
+    /// Cached `" "` baseline per line direction (`[ltr, rtl]`), computed at most once per `Maker`.
+    baselines: [StdCell<Option<Pixels>>; 2],
     window: &'a Window,
 }
 
@@ -136,11 +179,22 @@ impl Maker<'_> {
             .collect()
     }
 
+    fn common_baseline(&self, rtl: bool) -> Pixels {
+        let slot = &self.baselines[usize::from(rtl)];
+        if let Some(cached) = slot.get() {
+            return cached;
+        }
+        let (family, size) = self.style.face.family(' ', rtl, self.style.size);
+        let shaped = self.shape(" ".into(), family, size, Mark::default(), false);
+        let value = (self.style.line_height - shaped.ascent - shaped.descent) / 2. + shaped.ascent;
+        slot.set(Some(value));
+        value
+    }
+
     fn lay(&self, line: &Line, range: Range<usize>) -> (Row, Vec<Piece>) {
         let (mut cells, mut pieces, mut x) = (Vec::new(), Vec::new(), px(0.));
         let baseline = |line: &ShapedLine| (self.style.line_height - line.ascent - line.descent) / 2. + line.ascent;
-        let (family, size) = self.style.face.family(' ', line.rtl, self.style.size);
-        let common = baseline(&self.shape(" ".into(), family, size, Mark::default(), false));
+        let common = self.common_baseline(line.rtl);
         for (run, rtl) in self.runs(line, range.clone()) {
             let mut cuts = self.cut(run, line.rtl);
             if rtl {
@@ -181,7 +235,12 @@ impl Maker<'_> {
                     "\u{200e}"
                 };
                 let unfinished = self.unfinished.as_ref().is_some_and(|part| part.contains(&range.start));
-                let shaped = self.shape(format!("{mark_of}{text}{mark_of}"), family, size, mark, unfinished);
+                let shaped_text = if mark_of.is_empty() {
+                    text.to_owned()
+                } else {
+                    format!("{mark_of}{text}{mark_of}")
+                };
+                let shaped = self.shape(shaped_text, family, size, mark, unfinished);
                 let room = if mark.code { CODE_ROOM } else { px(0.) };
                 let width = shaped.width() + room * 2.;
                 // The Mac puts a space at the end of a right-to-left stretch in front of the place that it was given.
@@ -368,6 +427,8 @@ impl Layout {
         window: &Window,
         cx: &App,
     ) -> Self {
+        #[cfg(test)]
+        LAYOUT_BUILDS.with(|c| c.set(c.get() + 1));
         let code_ink = Theme::global(cx).colours.accent_strong.into();
         let maker = Maker {
             content,
@@ -375,6 +436,7 @@ impl Layout {
             boxes,
             unfinished,
             code_ink,
+            baselines: [StdCell::new(None), StdCell::new(None)],
             window,
         };
         let (mut rows, mut pieces, mut start) = (Vec::new(), Vec::new(), 0);
@@ -389,6 +451,13 @@ impl Layout {
                 continue;
             };
             let breaks = maker.breaks(&line, &whole, wrap + px(0.5));
+            if breaks.is_empty() {
+                rows.push(whole);
+                pieces.push(drawn);
+                continue;
+            }
+            // GPUI 0.3.0's `ShapedLine::paint` paints whole lines (not sub-ranges), and UAX #9 visual run order plus
+            // Arabic/Persian contextual joining can differ at wrap edges, so each wrapped slice is shaped once here.
             let mut from = line.range.start;
             for to in breaks.into_iter().chain([line.range.end]) {
                 let is_last = to == line.range.end;

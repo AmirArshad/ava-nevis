@@ -1,6 +1,6 @@
 //! Reads the Markdown of a model. Its words are never trusted: there are no links, no pictures and no HTML, and only the
 //! sources that the app itself gives become something to press. The rules are those of `markdown-render-helpers.js`.
-use std::rc::Rc;
+use std::{borrow::Cow, rc::Rc};
 
 use gpui_kit::SharedString;
 use markdown::{Constructs, ParseOptions, mdast::Node};
@@ -19,6 +19,7 @@ const MAX_LINES: usize = 4000;
 const MAX_CELLS: usize = 4000;
 
 /// One text that is drawn and selected as a whole.
+#[derive(PartialEq)]
 pub(super) struct Text {
     pub content: Rc<Content>,
     /// One for each box in the text.
@@ -50,6 +51,8 @@ pub(super) enum Block {
     Table {
         rtl: bool,
         rows: Vec<Vec<usize>>,
+        /// Precomputed column width weights so rendering never recomputes them per frame.
+        shares: Vec<f32>,
     },
     Rule,
 }
@@ -58,6 +61,84 @@ pub(super) enum Block {
 pub(super) struct Document {
     pub blocks: Vec<Block>,
     pub texts: Vec<Text>,
+    /// Maps each index in `texts` to its top-level index in `blocks`.
+    pub block_of: Vec<usize>,
+}
+
+impl Document {
+    /// Length of the leading prefix of top-level blocks whose resolved content is identical to `other`.
+    pub(super) fn common_prefix_blocks(&self, other: &Self) -> usize {
+        self.blocks
+            .iter()
+            .zip(&other.blocks)
+            .take_while(|(a, b)| self.block_eq(a, other, b))
+            .count()
+    }
+
+    fn text_eq(&self, a: usize, other: &Self, b: usize) -> bool {
+        match (self.texts.get(a), other.texts.get(b)) {
+            (Some(ta), Some(tb)) => ta == tb,
+            _ => false,
+        }
+    }
+
+    fn block_eq(&self, a: &Block, other: &Self, b: &Block) -> bool {
+        match (a, b) {
+            (Block::Paragraph(x), Block::Paragraph(y)) | (Block::Heading(x), Block::Heading(y)) => {
+                self.text_eq(*x, other, *y)
+            }
+            (
+                Block::List {
+                    start: s1,
+                    rtl: r1,
+                    items: i1,
+                },
+                Block::List {
+                    start: s2,
+                    rtl: r2,
+                    items: i2,
+                },
+            ) => {
+                s1 == s2
+                    && r1 == r2
+                    && i1.len() == i2.len()
+                    && i1.iter().zip(i2).all(|(a_blocks, b_blocks)| {
+                        a_blocks.len() == b_blocks.len()
+                            && a_blocks
+                                .iter()
+                                .zip(b_blocks)
+                                .all(|(ab, bb)| self.block_eq(ab, other, bb))
+                    })
+            }
+            (Block::Quote { rtl: r1, blocks: b1 }, Block::Quote { rtl: r2, blocks: b2 }) => {
+                r1 == r2 && b1.len() == b2.len() && b1.iter().zip(b2).all(|(ab, bb)| self.block_eq(ab, other, bb))
+            }
+            (Block::Code { text: t1, raw: r1 }, Block::Code { text: t2, raw: r2 }) => {
+                r1 == r2 && self.text_eq(*t1, other, *t2)
+            }
+            (
+                Block::Table {
+                    rtl: r1,
+                    rows: rows1,
+                    shares: sh1,
+                },
+                Block::Table {
+                    rtl: r2,
+                    rows: rows2,
+                    shares: sh2,
+                },
+            ) => {
+                r1 == r2
+                    && sh1 == sh2
+                    && rows1.len() == rows2.len()
+                    && rows1.iter().zip(rows2).all(|(row1, row2)| {
+                        row1.len() == row2.len() && row1.iter().zip(row2).all(|(c1, c2)| self.text_eq(*c1, other, *c2))
+                    })
+            }
+            (Block::Rule, Block::Rule) => true,
+            _ => false,
+        }
+    }
 }
 
 fn options() -> ParseOptions {
@@ -104,8 +185,13 @@ fn cells_in(nodes: &[Node], depth: usize) -> usize {
 }
 
 /// What BOX and the marks around quotes mean is for the app to say. Markdown can also write them as `&#xFFFC;`.
-fn without_own_signs(text: &str) -> String {
-    text.replace([BOX, crate::text::ISOLATE, crate::text::ISOLATE_END], "")
+pub(super) fn without_own_signs(text: &str) -> Cow<'_, str> {
+    const OWN: [char; 3] = [BOX, crate::text::ISOLATE, crate::text::ISOLATE_END];
+    if text.contains(OWN) {
+        Cow::Owned(text.replace(OWN, ""))
+    } else {
+        Cow::Borrowed(text)
+    }
 }
 
 pub(super) fn read(text: &str, citations: &[Citation], kind: Kind) -> Document {
@@ -113,6 +199,7 @@ pub(super) fn read(text: &str, citations: &[Citation], kind: Kind) -> Document {
         kind,
         citations,
         document: Document::default(),
+        votes: None,
     };
     let text = without_own_signs(text);
     let tree = if is_too_much(&text) {
@@ -122,24 +209,80 @@ pub(super) fn read(text: &str, citations: &[Citation], kind: Kind) -> Document {
     };
     let nodes = tree.as_ref().and_then(Node::children);
     let blocks = match nodes.filter(|nodes| cells_in(nodes, 0) <= MAX_CELLS) {
-        Some(nodes) => reader.blocks(nodes, None, 0),
+        Some(nodes) => reader.blocks(nodes, false, 0),
         None => {
-            let content = Content::from(text);
+            let content = Content::from(text.into_owned());
             vec![Block::Paragraph(reader.keep(content, Vec::new(), "\n\n"))]
         }
     };
+    reader.document.block_of = vec![0; reader.document.texts.len()];
+    for (top, block) in blocks.iter().enumerate() {
+        mark_block_of(block, top, &mut reader.document.block_of);
+    }
     reader.document.blocks = blocks;
     reader.document
+}
+
+fn mark_block_of(block: &Block, top: usize, block_of: &mut [usize]) {
+    match block {
+        Block::Paragraph(n) | Block::Heading(n) | Block::Code { text: n, .. } => {
+            if let Some(slot) = block_of.get_mut(*n) {
+                *slot = top;
+            }
+        }
+        Block::List { items, .. } => {
+            for item in items {
+                for child in item {
+                    mark_block_of(child, top, block_of);
+                }
+            }
+        }
+        Block::Quote { blocks, .. } => {
+            for child in blocks {
+                mark_block_of(child, top, block_of);
+            }
+        }
+        Block::Table { rows, .. } => {
+            for row in rows {
+                for &n in row {
+                    if let Some(slot) = block_of.get_mut(n) {
+                        *slot = top;
+                    }
+                }
+            }
+        }
+        Block::Rule => {}
+    }
+}
+
+fn set_block_rtl(block: &mut Block, value: bool) {
+    match block {
+        Block::List { rtl, items, .. } => {
+            *rtl = value;
+            for item in items {
+                for child in item {
+                    set_block_rtl(child, value);
+                }
+            }
+        }
+        Block::Quote { rtl, blocks } => {
+            *rtl = value;
+            for child in blocks {
+                set_block_rtl(child, value);
+            }
+        }
+        Block::Table { rtl, .. } => *rtl = value,
+        Block::Paragraph(_) | Block::Heading(_) | Block::Code { .. } | Block::Rule => {}
+    }
 }
 
 struct Reader<'a> {
     kind: Kind,
     citations: &'a [Citation],
     document: Document,
+    /// Direction votes collected during a single-pass parse of a top-level list, quote, or table.
+    votes: Option<Vec<bool>>,
 }
-
-/// Where a list, quote or table begins among the texts, so that most of them can decide its side.
-type Side = Option<bool>;
 
 impl Reader<'_> {
     fn keep(&mut self, content: Content, citations: Vec<Citation>, gap: &'static str) -> usize {
@@ -151,39 +294,85 @@ impl Reader<'_> {
         self.document.texts.len() - 1
     }
 
-    /// `side` is the one of the list, quote or table around these blocks.
-    fn blocks(&mut self, nodes: &[Node], side: Side, depth: usize) -> Vec<Block> {
-        nodes.iter().filter_map(|node| self.block(node, side, depth)).collect()
+    fn resolve_container(&mut self, in_container: bool, build: impl FnOnce(&mut Self) -> Block) -> Block {
+        if in_container {
+            return build(self);
+        }
+        let first_text = self.document.texts.len();
+        self.votes = Some(Vec::new());
+        let mut block = build(self);
+        let votes = self.votes.take().unwrap_or_default();
+        let rtl_count = votes.iter().filter(|rtl| **rtl).count();
+        let rtl = if rtl_count * 2 == votes.len() {
+            votes.first().copied().unwrap_or(false)
+        } else {
+            rtl_count * 2 > votes.len()
+        };
+        let fallback = if rtl { Direction::Rtl } else { Direction::Ltr };
+        for text in &mut self.document.texts[first_text..] {
+            if let Some(content) = Rc::get_mut(&mut text.content)
+                && content.direction == Direction::Auto
+            {
+                content.direction = fallback;
+            }
+        }
+        set_block_rtl(&mut block, rtl);
+        block
     }
 
-    fn block(&mut self, node: &Node, side: Side, depth: usize) -> Option<Block> {
+    fn table_shares(&self, rows: &[Vec<usize>]) -> Vec<f32> {
+        let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+        let length = |number: &usize| {
+            self.document.texts.get(*number).map_or(0, |text| {
+                // A source is as wide as its name and time, with the edges of its button.
+                let sources = text
+                    .citations
+                    .iter()
+                    .map(|citation| citation.short_title().chars().count() + 10);
+                text.content.text.chars().count() + sources.sum::<usize>()
+            })
+        };
+        (0..columns)
+            .map(|column| {
+                let longest = rows.iter().filter_map(|row| row.get(column)).map(length).max();
+                longest.unwrap_or(0).clamp(6, 48) as f32
+            })
+            .collect()
+    }
+
+    /// `in_container` is true inside a top-level list, quote, or table whose direction is being voted on.
+    fn blocks(&mut self, nodes: &[Node], in_container: bool, depth: usize) -> Vec<Block> {
+        nodes
+            .iter()
+            .filter_map(|node| self.block(node, in_container, depth))
+            .collect()
+    }
+
+    fn block(&mut self, node: &Node, in_container: bool, depth: usize) -> Option<Block> {
         if depth > MAX_DEPTH {
             return None;
         }
-        let rtl = || side.unwrap_or_else(|| self.side_of(node));
         Some(match node {
             Node::Paragraph(paragraph) => {
                 let line = self.line(&paragraph.children, "");
-                Block::Paragraph(self.keep_line(line, side, "\n\n", false)?)
+                Block::Paragraph(self.keep_line(line, "\n\n", false)?)
             }
             Node::Heading(heading) => {
                 let line = self.line(&heading.children, "");
-                Block::Heading(self.keep_line(line, side, "\n\n", false)?)
+                Block::Heading(self.keep_line(line, "\n\n", false)?)
             }
-            Node::List(list) => {
-                let rtl = rtl();
-                let items = list.children.iter().map(|item| self.item(item, rtl, depth)).collect();
+            Node::List(list) => self.resolve_container(in_container, |this| {
+                let items = list.children.iter().map(|item| this.item(item, depth)).collect();
                 Block::List {
                     start: list.ordered.then(|| list.start.unwrap_or(1)),
-                    rtl,
+                    rtl: false,
                     items,
                 }
-            }
-            Node::Blockquote(quote) => {
-                let rtl = rtl();
-                let blocks = self.blocks(&quote.children, Some(rtl), depth + 1);
-                Block::Quote { rtl, blocks }
-            }
+            }),
+            Node::Blockquote(quote) => self.resolve_container(in_container, |this| {
+                let blocks = this.blocks(&quote.children, true, depth + 1);
+                Block::Quote { rtl: false, blocks }
+            }),
             Node::Code(code) => {
                 let content = Content {
                     // A tab has no width of its own in a line of text.
@@ -196,26 +385,30 @@ impl Reader<'_> {
                     raw: code.value.clone().into(),
                 }
             }
-            Node::Table(table) => {
-                let rtl = rtl();
+            Node::Table(table) => self.resolve_container(in_container, |this| {
                 let rows = table.children.iter().filter_map(Node::children);
-                let rows = rows.map(|cells| self.cells(cells, rtl)).collect();
-                Block::Table { rtl, rows }
-            }
+                let rows: Vec<Vec<usize>> = rows.map(|cells| this.cells(cells)).collect();
+                let shares = this.table_shares(&rows);
+                Block::Table {
+                    rtl: false,
+                    rows,
+                    shares,
+                }
+            }),
             Node::ThematicBreak(_) => Block::Rule,
             _ => return None,
         })
     }
 
-    fn cells(&mut self, cells: &[Node], rtl: bool) -> Vec<usize> {
+    fn cells(&mut self, cells: &[Node]) -> Vec<usize> {
         let cells = cells.iter().enumerate().filter_map(|(number, cell)| {
             let line = self.line(cell.children()?, "");
-            self.keep_line(line, Some(rtl), if number == 0 { "\n" } else { "\t" }, true)
+            self.keep_line(line, if number == 0 { "\n" } else { "\t" }, true)
         });
         cells.collect()
     }
 
-    fn item(&mut self, item: &Node, rtl: bool, depth: usize) -> Vec<Block> {
+    fn item(&mut self, item: &Node, depth: usize) -> Vec<Block> {
         let Node::ListItem(item) = item else { return Vec::new() };
         let tick = match item.checked {
             Some(true) => "☑ ",
@@ -228,38 +421,8 @@ impl Reader<'_> {
             _ => (&[][..], item.children.as_slice()),
         };
         let line = self.line(own, tick);
-        let first = self.keep_line(line, Some(rtl), "\n", true).map(Block::Paragraph);
-        first
-            .into_iter()
-            .chain(self.blocks(rest, Some(rtl), depth + 1))
-            .collect()
-    }
-
-    /// The side of a list, quote or table: the one of most texts in it. The first one decides when both are as frequent.
-    fn side_of(&self, node: &Node) -> bool {
-        let mut found = Vec::new();
-        self.directions(node, 0, &mut found);
-        let rtl = found.iter().filter(|rtl| **rtl).count();
-        if rtl * 2 == found.len() {
-            found.first().copied().unwrap_or(false)
-        } else {
-            rtl * 2 > found.len()
-        }
-    }
-
-    fn directions(&self, node: &Node, depth: usize, found: &mut Vec<bool>) {
-        match node {
-            Node::Paragraph(_) | Node::Heading(_) | Node::TableCell(_) => {
-                let line = self.line(node.children().map_or(&[], Vec::as_slice), "");
-                found.extend(direction::of(&line.content));
-            }
-            _ if depth > MAX_DEPTH => {}
-            _ => {
-                for child in node.children().into_iter().flatten() {
-                    self.directions(child, depth + 1, found);
-                }
-            }
-        }
+        let first = self.keep_line(line, "\n", true).map(Block::Paragraph);
+        first.into_iter().chain(self.blocks(rest, true, depth + 1)).collect()
     }
 
     fn line(&self, nodes: &[Node], start: &str) -> Line {
@@ -279,11 +442,15 @@ impl Reader<'_> {
     }
 
     /// Nothing for a text without a word, unless its place has to stay.
-    fn keep_line(&mut self, mut line: Line, side: Side, gap: &'static str, stays: bool) -> Option<usize> {
+    fn keep_line(&mut self, mut line: Line, gap: &'static str, stays: bool) -> Option<usize> {
         if line.content.text.is_empty() && !stays {
             return None;
         }
-        line.content.direction = match direction::of(&line.content).or(side) {
+        let own = direction::of(&line.content);
+        if let (Some(votes), Some(rtl)) = (&mut self.votes, own) {
+            votes.push(rtl);
+        }
+        line.content.direction = match own {
             Some(true) => Direction::Rtl,
             Some(false) => Direction::Ltr,
             None => Direction::Auto,

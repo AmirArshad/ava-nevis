@@ -1,11 +1,11 @@
 //! A field to write in, with one line or several. The Kit's own field puts the caret right, but it cannot set many lines to
 //! the right edge, its arrow keys go by the order of the letters, and a line that wraps starts in the direction of its
 //! first word. This one draws with the same lines as every other text of the app.
-use std::{ops::Range, rc::Rc, time::Duration};
+use std::{cell::RefCell, ops::Range, rc::Rc, time::Duration};
 
 use gpui_kit::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Element, ElementId, ElementInputHandler, Entity,
-    EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId, IntoElement,
+    EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla, InspectorElementId, IntoElement,
     KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Point, Render, Role, SharedString,
     Style, Subscription, Task, UTF16Selection, Window, actions, base::UndoHistory, div, fill, point, prelude::*, px,
     relative, size,
@@ -13,7 +13,7 @@ use gpui_kit::{
 
 use super::{
     Content, TextStyle,
-    layout::{Layout, starts_rtl},
+    layout::{Layout, LayoutKey, starts_rtl},
     selection::{next_letter, next_word, word_at},
 };
 use crate::theme::Theme;
@@ -165,6 +165,8 @@ pub struct TextField {
     moved: Point<Pixels>,
     follow: bool,
     pub(super) drawn: Option<(Rc<Layout>, Bounds<Pixels>)>,
+    cached_layout: RefCell<Option<(LayoutKey, Rc<Layout>)>>,
+    cached_empty: RefCell<Option<(LayoutKey, Rc<Layout>)>>,
     dragging: Option<Range<usize>>,
     undo: UndoHistory<Change>,
     /// Whether the next letter belongs to the last change, so that a word is taken back at once.
@@ -198,6 +200,8 @@ impl TextField {
             moved: Point::default(),
             follow: false,
             drawn: None,
+            cached_layout: RefCell::new(None),
+            cached_empty: RefCell::new(None),
             dragging: None,
             undo: UndoHistory::new().max_undos(MAX_UNDOS),
             typing: false,
@@ -535,7 +539,7 @@ impl TextField {
     }
 
     /// The text as it is drawn: the words of the person, or what stands in an empty field.
-    fn lines_in(&self, wrap: Pixels, window: &Window, cx: &App) -> Layout {
+    fn lines_in(&self, wrap: Pixels, window: &Window, cx: &App) -> Rc<Layout> {
         let mut style = (self.style)(cx);
         let text = if self.text.is_empty() {
             style.ink = Theme::global(cx).colours.text_tertiary.into();
@@ -543,28 +547,60 @@ impl TextField {
         } else {
             &self.text
         };
-        self.lay(text.clone(), &style, wrap, window, cx)
+        self.lay_cached(&self.cached_layout, text.clone(), style, wrap, window, cx)
     }
 
     /// The places of the text. An empty field has none but its start, whatever words stand in it.
     fn places(&self, drawn: &Rc<Layout>, window: &Window, cx: &App) -> Rc<Layout> {
         if self.text.is_empty() {
-            Rc::new(self.lay(SharedString::default(), &(self.style)(cx), px(0.), window, cx))
+            self.lay_cached(
+                &self.cached_empty,
+                SharedString::default(),
+                (self.style)(cx),
+                px(0.),
+                window,
+                cx,
+            )
         } else {
             drawn.clone()
         }
     }
 
-    fn lay(&self, text: SharedString, style: &TextStyle, wrap: Pixels, window: &Window, cx: &App) -> Layout {
-        Layout::new(
-            &Content::from(text),
+    fn lay_cached(
+        &self,
+        slot: &RefCell<Option<(LayoutKey, Rc<Layout>)>>,
+        text: SharedString,
+        style: TextStyle,
+        wrap: Pixels,
+        window: &Window,
+        cx: &App,
+    ) -> Rc<Layout> {
+        let key = LayoutKey {
+            content: Rc::new(Content::from(text)),
             style,
-            &[],
-            self.unfinished.clone(),
-            (self.lines > 1).then_some(wrap - CARET),
+            code_ink: Theme::global(cx).colours.accent_strong.into(),
+            boxes: Vec::new(),
+            unfinished: self.unfinished.clone(),
+            wrap: (self.lines > 1).then_some(wrap - CARET),
+            scale_factor_bits: window.scale_factor().to_bits(),
+            rem_size: window.rem_size(),
+        };
+        if let Some((cached_key, cached)) = slot.borrow().as_ref()
+            && *cached_key == key
+        {
+            return cached.clone();
+        }
+        let layout = Rc::new(Layout::new(
+            &key.content,
+            &key.style,
+            &key.boxes,
+            key.unfinished.clone(),
+            key.wrap,
             window,
             cx,
-        )
+        ));
+        *slot.borrow_mut() = Some((key, layout.clone()));
+        layout
     }
 }
 
@@ -681,6 +717,18 @@ struct Prepared {
     caret: Option<Bounds<Pixels>>,
 }
 
+#[derive(Clone, PartialEq)]
+struct FieldMeasureKey {
+    text: SharedString,
+    placeholder: SharedString,
+    style: TextStyle,
+    code_ink: Hsla,
+    unfinished: Option<Range<usize>>,
+    lines: usize,
+    scale_factor_bits: u32,
+    rem_size: Pixels,
+}
+
 impl Element for FieldText {
     type RequestLayoutState = ();
     type PrepaintState = Prepared;
@@ -698,12 +746,29 @@ impl Element for FieldText {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         window: &mut Window,
-        _: &mut App,
+        cx: &mut App,
     ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
+        let measure_key = {
+            let field = self.0.read(cx);
+            let mut text_style = (field.style)(cx);
+            if field.text.is_empty() {
+                text_style.ink = Theme::global(cx).colours.text_tertiary.into();
+            }
+            FieldMeasureKey {
+                text: field.text.clone(),
+                placeholder: field.placeholder.clone(),
+                style: text_style,
+                code_ink: Theme::global(cx).colours.accent_strong.into(),
+                unfinished: field.unfinished.clone(),
+                lines: field.lines,
+                scale_factor_bits: window.scale_factor().to_bits(),
+                rem_size: window.rem_size(),
+            }
+        };
         let field = self.0.clone();
-        let id = window.request_measured_layout(style, move |known, available, window, cx| {
+        let id = window.request_keyed_measured_layout(style, measure_key, move |known, available, window, cx| {
             let width = known.width.or(match available.width {
                 gpui_kit::AvailableSpace::Definite(width) => Some(width),
                 _ => None,
@@ -730,7 +795,7 @@ impl Element for FieldText {
         cx: &mut App,
     ) -> Prepared {
         let field = self.0.read(cx);
-        let layout = Rc::new(field.lines_in(bounds.size.width, window, cx));
+        let layout = field.lines_in(bounds.size.width, window, cx);
         let drawn = field.places(&layout, window, cx);
         let full = bounds.size.width.max(layout.width + CARET);
         self.0.update(cx, |field, _| {
