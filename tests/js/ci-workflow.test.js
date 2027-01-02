@@ -453,7 +453,10 @@ test('the two Linux test jobs together run everything of test:all, each with the
 test('the Linux jobs install the Ubuntu packages that the image lacks, and name the tools that they need', () => {
   const packageStep = getStep(ci.jobs['package-linux'], 'Install missing Ubuntu packages');
   const backend = ci.jobs['test-backend-linux'];
-  assert.deepEqual(packageStep.env, { PACKAGES: 'libarchive-tools libpulse0', TOOLS: 'bsdtar zstd fakeroot dpkg-deb' });
+  assert.deepEqual(packageStep.env, {
+    PACKAGES: 'libarchive-tools libpulse0 libfontconfig-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev',
+    TOOLS: 'bsdtar zstd fakeroot dpkg-deb',
+  });
   assert.deepEqual(getStep(backend, 'Install missing Ubuntu packages'), { ...packageStep, env: { PACKAGES: 'libpulse0' } });
   const app = getStep(ci.jobs['test-app'], 'Install missing Ubuntu packages');
   assert.equal(app.run, packageStep.run);
@@ -462,6 +465,19 @@ test('the Linux jobs install the Ubuntu packages that the image lacks, and name 
   const strace = getStep(backend, 'Install strace');
   assert.deepEqual(strace, { name: 'Install strace', if: qualification.if, env: { PACKAGES: 'strace', TOOLS: 'strace' }, run: packageStep.run });
   assert.ok(backend.steps.indexOf(strace) < backend.steps.indexOf(qualification));
+});
+
+test('the package of the new app is made and records on each system', () => {
+  const steps = ['package-macos', 'package-windows', 'package-linux'].map((id) => getStep(ci.jobs[id], 'Make the package of the new app and record with it'));
+  assert.deepEqual(steps.map((step) => [step.env.PROGRAM, step.env.AVANEVIS_PACKAGE.replace('${{ github.workspace }}/dist/new-app/', '')]), [
+    ['avanevis', 'AvaNevis.app/Contents/MacOS/AvaNevis'],
+    ['avanevis.exe', 'AvaNevis/AvaNevis.exe'],
+    ['avanevis', 'AvaNevis/avanevis'],
+  ]);
+  for (const step of steps) {
+    assert.equal(step.run, steps[0].run);
+    assert.doesNotMatch(step.run, /driver/, 'no package for people can be steered');
+  }
 });
 
 test('the new app is checked on each system like before a commit, without a release build', () => {
@@ -1116,7 +1132,8 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       linux_packaging: 'true',
       rust_app: 'true',
     };
-    // The new app is in no package yet, and its job needs none.
+    // Of the new app only what finds the parts of the package makes packages again.
+    assert.deepEqual(runClassifier(['native/app/crates/app/src/files.rs']), allTrue);
     assert.deepEqual(runClassifier(['native/app/crates/core/src/lib.rs']), {
       docs_only: 'false',
       macos_packaging: 'false',

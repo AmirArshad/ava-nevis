@@ -83,11 +83,11 @@ jobs:
           exit 0
         fi
 
-        shared_pkg_re='^(build/|native/(speakrs-cli|speakrs-cpu-smoke|tinyasr-cli)/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|verify-tinyasr-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|verify-packaged-app-code|probe-packaged-backend|lib/(model-download|packaged-app-code|update-metadata))|src/renderer/(app-repair|language-model)-helpers\.js$)'
+        shared_pkg_re='^(build/|native/(speakrs-cli|speakrs-cpu-smoke|tinyasr-cli)/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|verify-tinyasr-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|verify-packaged-app-code|probe-packaged-backend|lib/(model-download|packaged-app-code|update-metadata))|src/renderer/(app-repair|language-model)-helpers\.js$|native/app/crates/app/src/(files|main)\.rs$)'
         mac_pkg_re='^(swift/|requirements-macos.*\.txt$|scripts/(verify-macos-|check-mac-|notarize-macos-))'
         win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx))'
         linux_pkg_re='^(requirements-linux.*\.txt$|scripts/(verify-linux-packaging|qualify-onnx-vad))'
-        # The app from v0.6.0. No package holds it yet.
+        # The app from v0.6.0. Its own package is made in the packaging jobs. Of its code only what finds the parts starts them.
         rust_app_re='^(native/app/|src/helper/|tests/fixtures/helper/|\.github/workflows/ci\.yml$)'
 
         saw_file=false
@@ -456,6 +456,7 @@ jobs:
         workspaces: |
           native/speakrs-cli
           native/speakrs-cpu-smoke
+          native/app
         cache-on-failure: true
 
     - name: Confirm Apple Silicon
@@ -545,6 +546,18 @@ jobs:
     - name: Verify packaged macOS app smoke checks
       run: bash scripts/verify-macos-packaged-app.sh
 
+    - name: Make the package of the new app and record with it
+      shell: bash
+      env:
+        PROGRAM: avanevis
+        AVANEVIS_PACKAGE: ${{ github.workspace }}/dist/new-app/AvaNevis.app/Contents/MacOS/AvaNevis
+      run: &package-new-app |
+        # The tests record with made-up devices, and use the Node, Python, FFmpeg and code of the package.
+        (cd native/app && cargo build --release --locked -p avanevis)
+        node build/package-app.js --program "native/app/target/release/$PROGRAM" --out dist/new-app
+        cd native/app
+        cargo test --release --locked -p avanevis --test helper --test recording
+
     - name: Verify read-only macOS DMG payload
       if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       run: bash scripts/verify-macos-installer.sh
@@ -583,6 +596,7 @@ jobs:
         workspaces: |
           native/speakrs-cli
           native/speakrs-cpu-smoke
+          native/app
         cache-on-failure: true
 
     - name: Test speakrs-cli
@@ -702,6 +716,13 @@ jobs:
     - name: Verify bundled Windows Parakeet base runtime
       run: node scripts/verify-parakeet-base-runtime.js --platform win32 --arch x64 --resources dist/win-unpacked/resources
 
+    - name: Make the package of the new app and record with it
+      shell: bash
+      env:
+        PROGRAM: avanevis.exe
+        AVANEVIS_PACKAGE: ${{ github.workspace }}/dist/new-app/AvaNevis/AvaNevis.exe
+      run: *package-new-app
+
     - name: Verify Windows NSIS install and uninstall
       if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       shell: pwsh
@@ -792,8 +813,8 @@ jobs:
 
     - name: Install missing Ubuntu packages
       env:
-        # The check of the package loads the recorder, which needs libpulse0.
-        PACKAGES: libarchive-tools libpulse0
+        # The check of the package loads the recorder, which needs libpulse0. The new app is linked with the last four.
+        PACKAGES: libarchive-tools libpulse0 libfontconfig-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
         TOOLS: bsdtar zstd fakeroot dpkg-deb
       run: &install-ubuntu-packages |
         # First with the package lists of the image. A slow server gets a second try, with new lists.
@@ -825,6 +846,7 @@ jobs:
         workspaces: |
           native/speakrs-cli
           native/speakrs-cpu-smoke
+          native/app
         cache-on-failure: true
 
     - name: Test speakrs-cli
@@ -891,6 +913,13 @@ jobs:
 
     - name: Verify packaged Linux layout, AppImage runtime, pacman metadata, and deb control
       run: node scripts/verify-linux-packaging.js --unpacked --appimage --pacman --deb
+
+    - name: Make the package of the new app and record with it
+      shell: bash
+      env:
+        PROGRAM: avanevis
+        AVANEVIS_PACKAGE: ${{ github.workspace }}/dist/new-app/AvaNevis/avanevis
+      run: *package-new-app
 
   test-app:
     name: Test New App (${{ matrix.os }})
