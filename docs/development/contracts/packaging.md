@@ -14,6 +14,31 @@ Store MSIX stages a separate Python executable, interpreter DLLs, CRT and no-sit
 - **macOS tray icon:** call `setTemplateImage(false)` **before** `setImage` for the saturated recording-status icon. Template images get auto-tinted monochrome, which silently destroys the red REC indicator.
 - **Windows capture cleanup:** see [Python backend](../BACKEND.md#python-backend) — the lock must be released before `rmtree`.
 
+### What has to end before a Linux AppImage may go
+
+The AppImage runtime mounts the image under `/tmp/.mount_*` with a process of its own. That process writes into a pipe, and the app inherits the reading end (fd 3, unless the launcher leaves others open). When nobody has the reading end open any more, the mount goes within a few milliseconds, whoever still runs from it. Such a process goes on until it needs a page of its program or a file that is not in memory. Then it ends with `SIGBUS`, or does not find the file. It is the same after a quit, a crash and a kill.
+
+Who keeps the mount depends on who started the process (tried on `2027-01-02`, runtime `20251108`):
+
+| Started by | Gets the pipe |
+|---|---|
+| Electron, for its own helpers (zygote, GPU, network) | no |
+| Node in Electron's main process, for example Python | yes |
+| The program `node` by itself | no |
+| Python's `subprocess` | no, unless `close_fds=False` |
+| Rust's `std::process::Command` | yes |
+
+**Here** `src/main/appimage-mount.js` starts one `/bin/sh` of the system, before the two locks. It has the pipe too, sleeps until the app has ended, in whatever way, and ends when no process maps a file of the mount any more. The app never waits for it, so it cannot hold up a quit. Its program, folder and environment must stay outside the mount. The process that saves a finished summary at a quit needs its mount: without one, the summary was lost in each try, and nothing said so.
+
+**Rule for the v0.6.0 app (Rust, GPUI).**
+
+1. Before the app ends, every process that runs from the mount has ended **and was waited for**: the Node helper, Python, `ffmpeg`, Speakrs, TinyASR, and what these started. A signal alone is not enough. Wait with a limit, then kill the process group and wait once more, briefly.
+2. One that is saving to the library is not killed, and it needs the mount until it is done.
+3. Start the same small shell first, before the locks, and give it the pipe explicitly. It covers number 2, a crash and a kill, where number 1 cannot run. Do not rely on inheritance: the Node helper does not pass the pipe on to Python.
+4. Do not give the pipe to the new app that an update starts, or the old image stays mounted until that app ends. (v0.5.x does this; it only costs the mount.)
+
+`llama-server` runs from `userData`, so the mount does not matter to it, but the Python that starts it does run from the mount.
+
 ### Build packaging
 
 Keep aligned when bundled runtime locations or prepared-resource inputs change: `build/prepare-resources.js`, `build/parakeet-base-runtime.js` (staging direct-build `resourcesPath/runtimes/parakeet-base/<adapterId>/<lockDigest>` from `build/parakeet/*.lock.json` with safe non-world-writable POSIX permissions), `build/download-manifest.js` (pinned URLs + checksums, with `tests/js/build-download-manifest.test.js`), `package.json` `extraResources`, and path resolution in `src/main/python-runtime.js` (Python, ffmpeg, backend), `src/ai-addon/manifest-paths.js` (Speakrs CLI, Store `llama.cpp`) and `src/main/parakeet/target.js` (Parakeet). Generated `build/resources/resource-manifest.json` must keep invalidating stale prepared resources. `prepare-resources.js` builds and stages `Resources/bin/speakrs-cli[.exe]` plus the validation fixture WAV; fail the build if that binary is missing. Build the 0.8 product CLI with the locked native CUDA or CoreML features and Rust 1.101.0. `build/tinyasr-cli.js` fetches the source of TinyASR at one commit, checks each file by SHA-256 (`native/tinyasr-cli/tinyasr-source.json`), builds it offline with its own compiler flags (never `target-cpu=native`) and stages `tinyasr-cli` with `tinyasr-integrity.json`, which is written again after signing. The CPU smoke tool has its own Cargo manifest and stays in CI and local qualification. The v2.11 app Info.plist and bundled Rust CLI target macOS 15.0, an approved exception to the prior baseline. Keep the Swift audio helper deployment target and capture compatibility checks independent.

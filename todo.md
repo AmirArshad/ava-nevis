@@ -266,7 +266,8 @@ None of them is known to lose a saved recording. Most came from reading the code
 - [ ] Six older windows do not lock the page ([ipc.md](docs/development/contracts/ipc.md)).
 - [ ] The row with "Follow playback" scrolls away in a narrow window, which needs a drawing first, and the overflow menu for secondary commands was not built.
 - [ ] The result line and the hint on the Record page differ in text colour. For the design.
-- [ ] Linux AppImage: after the app is quit, a helper process can outlive the mounted image and crash (SIGBUS), and the desktop may then report a crash. Seen once in four quits on Omarchy on `2027-01-02`, after the library was closed; no data was lost. A crash report of v0.5.5 shows the same kind, so it is probably not new. The `.deb` and pacman packages were not tried.
+- [x] Linux AppImage: after a quit a helper of Electron could outlive the mounted image and crash (SIGBUS). Fixed on `2027-01-02`: the image now stays until the last process that uses it has ended ([packaging.md](docs/development/contracts/packaging.md#what-has-to-end-before-a-linux-appimage-may-go), with the rule for v0.6.0). On Omarchy, with little free memory and after a transcription: 8 crashes in 15 quits before, none in 20 after. `.deb` and pacman have no such mount.
+- [ ] Linux AppImage: after an update in the app, the old image stays mounted until the new app is quit. The new app inherits it from the old one. It costs no work and no data.
 
 ## Speed, held updates, build and code
 
