@@ -565,6 +565,7 @@ app.whenReady().then(async () => {
         await opened();
         result.cut.push((await step()).id);
         await key('Escape');
+        await until(`document.getElementById('onboarding-wizard-modal').classList.contains('hidden')`);
         const stored = await settings();
         result.later3.push([stored.onboardingCompleted, stored.onboardingOpenStep]);
       }
