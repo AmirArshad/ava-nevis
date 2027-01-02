@@ -197,7 +197,7 @@ A Speaker ID setup refuses at once while other local AI work runs, but not after
 its download: putting the checked files in place waits for queued GPU work, and a
 cancel ends that wait.
 
-**Check this device** reads the local machine before download. It probes current
+**Check this computer** reads the local machine before download. It probes current
 free GPU memory where the NVIDIA device can be identified (using a 10 s
 `nvidia-smi` timeout without 30 s negative caching on probe error on Windows and
 Linux, `PATH` fallback on both platforms, and `parseNvidiaMemory` supporting

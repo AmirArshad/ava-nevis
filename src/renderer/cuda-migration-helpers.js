@@ -327,7 +327,7 @@
 
     if (isStoreBuild) {
       const guidanceBody = platform === 'win32'
-        ? 'This Store version cannot download CUDA runtimes. Install the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this computer, then select Re-check system CUDA in GPU Acceleration.'
+        ? 'This Store version cannot download CUDA runtimes. Install the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this computer, then select Re-check graphics software (CUDA) in GPU Acceleration.'
         : 'This Store version cannot download CUDA runtimes. Update the NVIDIA driver outside AvaNevis. Recordings and transcripts are kept.';
 
       return {

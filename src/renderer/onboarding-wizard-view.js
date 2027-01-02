@@ -204,7 +204,7 @@ function renderOnboardingCudaStep(ctx) {
   if (recheckBtn) {
     recheckBtn.hidden = !view.showRecheckButton;
     recheckBtn.disabled = Boolean(view.recheckDisabled);
-    recheckBtn.textContent = view.recheckButtonLabel || 'Re-check system CUDA';
+    recheckBtn.textContent = view.recheckButtonLabel || 'Re-check graphics software (CUDA)';
   }
 
   const openSettingsBtn = document.getElementById('onboarding-cuda-open-settings-btn');

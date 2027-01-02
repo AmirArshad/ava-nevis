@@ -214,7 +214,7 @@ Use a disposable profile for each first-launch row. Run the shared rows on packa
 - [ ] **Add-ons:** Speaker Identification and Summaries & Chat are unticked at first, show their size and start only when they are ticked. Unsupported hardware shows the requirement and cannot be ticked.
 - [ ] **Close during a download:** Close setup while Parakeet downloads. The download continues in the Downloads indicator and finishes as Ready.
 - [ ] **NVIDIA & CUDA box in the downloads step (Windows/Linux):** It appears for a pre-Turing GPU, a driver too old for CUDA 13 or a leftover CUDA 12 install. It does not appear with no NVIDIA GPU or with a GPU that is ready.
-- [ ] **Windows Store MSIX:** With a compatible GPU but no CUDA 13 Toolkit or cuDNN 9, the CUDA box explains what to install and **Re-check system CUDA** updates it. Setup downloads model weights only.
+- [ ] **Windows Store MSIX:** With a compatible GPU but no CUDA 13 Toolkit or cuDNN 9, the CUDA box explains what to install and **Re-check graphics software (CUDA)** updates it. Setup downloads model weights only.
 - [ ] **macOS:** No CUDA box, adapter choice or CUDA wording appears.
 - [ ] **Keyboard and screen reader:** Focus stays inside setup and moves to each step title, and the step change is announced.
 
