@@ -73,9 +73,23 @@ describe('the helper', { concurrency: 4 }, () => {
     assert.equal((await first.call('get-appearance')).value, 'system');
   });
 
+  test('on Windows the lock and the look lie in one folder and the library in another, as in Electron', async (t) => {
+    const userData = newProfile(t);
+    const dataFolder = path.join(userData, 'Cache', 'avanevis');
+    const start = { ...startMessage(userData), dataFolder };
+    const helper = startOwner(t, userData, { start });
+    await helper.whenStarted();
+    await helper.call('set-appearance', 'dark');
+    assert.equal((await helper.call('scan-recordings')).error, undefined);
+    for (const name of ['app-open.lock', 'appearance-preferences.json']) assert.ok(fs.existsSync(path.join(userData, name)), name);
+    assert.ok(fs.existsSync(path.join(dataFolder, 'recordings')));
+    for (const name of ['recordings', 'search', 'chat', 'temp']) assert.equal(fs.existsSync(path.join(userData, name)), false, name);
+    assert.equal(fs.existsSync(path.join(dataFolder, 'app-open.lock')), false);
+  });
+
   test('a start that is not complete or of another version is refused', async (t) => {
     const userData = path.join(newProfile(t), 'not-made');
-    for (const change of [{ protocol: 2 }, { userData: undefined }, { isPackaged: undefined }]) {
+    for (const change of [{ protocol: 2 }, { userData: undefined }, { dataFolder: undefined }, { isPackaged: undefined }]) {
       const helper = startOwner(t, userData, { start: { ...startMessage(userData), ...change } });
       assert.ok(await helper.next((message) => message.tell === 'refused'));
       assert.equal(await helper.ended, 1);

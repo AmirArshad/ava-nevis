@@ -25,7 +25,8 @@ test('all code of the helper is loaded from the files of the package alone', (t)
   const app = path.join(made, 'app');
   copyHelper(manifest, app);
   assert.equal(fs.existsSync(path.join(app, 'src/renderer/fonts')), false);
-  const start = { protocol: 1, userData: path.join(made, 'profile'), resources: made, isPackaged: true, version: VERSION, languages: ['en'] };
+  const userData = path.join(made, 'profile');
+  const start = { protocol: 1, userData, dataFolder: userData, resources: made, isPackaged: true, version: VERSION, languages: ['en'] };
   const { stderr } = spawnSync(process.execPath, [path.join(app, 'src/helper/start.js')], {
     cwd: made, input: `${JSON.stringify({ start })}\n`, encoding: 'utf8', timeout: 60_000, env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '' },
   });

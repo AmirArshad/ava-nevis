@@ -1,4 +1,5 @@
-//! Where the library and the settings of a person are: the `userData` folder that Electron chose for `v0.5`.
+//! Where the files of a person are: the folders that `v0.5` used. Never chosen anew, or the app would show an empty
+//! library, and a return to `v0.5` would not find the recordings made since.
 use std::{
     ffi::{OsStr, OsString},
     path::PathBuf,
@@ -27,8 +28,26 @@ impl System {
     }
 }
 
-/// The folder for a start without the switch. None when the system does not say where the person's files are.
-pub fn default_folder(system: System, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+/// One folder on macOS and Linux, and wherever the command line names one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Folders {
+    /// Has the lock of the library, the copy of the settings of `v0.5`, the look, and the files of Electron itself.
+    pub profile: PathBuf,
+    /// Has everything else: recordings, search, Chat, models.
+    pub data: PathBuf,
+}
+
+impl Folders {
+    pub fn one(folder: PathBuf) -> Self {
+        Self {
+            data: folder.clone(),
+            profile: folder,
+        }
+    }
+}
+
+/// The folders for a start without the switch. None when the system does not say where the person's files are.
+pub fn default_folders(system: System, env: impl Fn(&str) -> Option<OsString>) -> Option<Folders> {
     let env = |name| env(name).filter(|value| !value.is_empty()).map(PathBuf::from);
     let parent = match system {
         System::Mac => env("HOME")?.join("Library/Application Support"),
@@ -38,7 +57,13 @@ pub fn default_folder(system: System, env: impl Fn(&str) -> Option<OsString>) ->
             None => env("HOME")?.join(".config"),
         },
     };
-    Some(parent.join(FOLDER))
+    let mut folders = Folders::one(parent.join(FOLDER));
+    if system == System::Windows {
+        // `src/main.js` moves `cache` into the profile when Electron is ready. On Windows that also moves the folder
+        // that `userData` is made from, so v0.5 has the library in here, although nobody meant it to.
+        folders.data = folders.profile.join("Cache").join(FOLDER);
+    }
+    Some(folders)
 }
 
 /// The folder that the command line names, as `--user-data-dir=<folder>` or `--user-data-dir <folder>`.
@@ -60,33 +85,37 @@ pub fn chosen_folder(args: impl IntoIterator<Item = OsString>) -> Option<PathBuf
 mod tests {
     use super::*;
 
-    fn folder(system: System, set: &[(&str, &str)]) -> Option<PathBuf> {
-        default_folder(system, |name| {
+    fn folders(system: System, set: &[(&str, &str)]) -> Option<Folders> {
+        default_folders(system, |name| {
             set.iter().find(|(key, _)| *key == name).map(|(_, value)| value.into())
         })
     }
 
     #[test]
-    fn is_the_folder_of_the_electron_app() {
+    fn are_the_folders_of_the_electron_app() {
+        let one = |folder: &str| Some(Folders::one(folder.into()));
         let home = ("HOME", "/home/a");
         assert_eq!(
-            folder(System::Mac, &[home]),
-            Some("/home/a/Library/Application Support/avanevis".into())
+            folders(System::Mac, &[home]),
+            one("/home/a/Library/Application Support/avanevis")
         );
         assert_eq!(
-            folder(System::Windows, &[("APPDATA", "/r")]),
-            Some("/r/avanevis".into())
+            folders(System::Windows, &[("APPDATA", "/r")]),
+            Some(Folders {
+                profile: "/r/avanevis".into(),
+                data: "/r/avanevis/Cache/avanevis".into(),
+            })
         );
-        assert_eq!(folder(System::Linux, &[home]), Some("/home/a/.config/avanevis".into()));
+        assert_eq!(folders(System::Linux, &[home]), one("/home/a/.config/avanevis"));
         assert_eq!(
-            folder(System::Linux, &[home, ("XDG_CONFIG_HOME", "/c")]),
-            Some("/c/avanevis".into())
+            folders(System::Linux, &[home, ("XDG_CONFIG_HOME", "/c")]),
+            one("/c/avanevis")
         );
         assert_eq!(
-            folder(System::Linux, &[home, ("XDG_CONFIG_HOME", "")]),
-            Some("/home/a/.config/avanevis".into())
+            folders(System::Linux, &[home, ("XDG_CONFIG_HOME", "")]),
+            one("/home/a/.config/avanevis")
         );
-        assert_eq!(folder(System::Mac, &[]), None);
+        assert_eq!(folders(System::Mac, &[]), None);
     }
 
     #[test]

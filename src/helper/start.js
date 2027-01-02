@@ -54,16 +54,16 @@ async function answer({ id, call, args = [] }) {
   }
 }
 
-function start({ protocol, userData, resources, isPackaged, version, languages }) {
+function start({ protocol, userData, dataFolder, resources, isPackaged, version, languages }) {
   if (protocol !== PROTOCOL) throw new Error(`The window speaks version ${protocol} and this helper version ${PROTOCOL}.`);
-  for (const [name, value] of Object.entries({ userData, resources, version })) {
+  for (const [name, value] of Object.entries({ userData, dataFolder, resources, version })) {
     if (typeof value !== 'string' || value === '') throw new TypeError(`"${name}" is missing.`);
   }
   if (typeof isPackaged !== 'boolean' || !Array.isArray(languages)) throw new TypeError('"isPackaged" or "languages" is missing.');
   // The name under which the services look for what ships with the app.
   process.resourcesPath = resources;
   const { createDesktop } = require('./desktop');
-  app = createDesktop({ userData, isPackaged, version, languages }, line);
+  app = createDesktop({ userData, dataFolder, isPackaged, version, languages }, line);
   require('../main/desktop').useDesktop(app.desktop);
   require('../main');
   // main.js returns before it registers anything when another app has the library, and then ends by itself.

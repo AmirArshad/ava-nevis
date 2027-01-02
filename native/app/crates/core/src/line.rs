@@ -16,7 +16,10 @@ const PROTOCOL: u32 = 1;
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Start {
+    /// The profile of `profile::Folders`, where the helper takes the lock.
     pub user_data: String,
+    /// The data of `profile::Folders`.
+    pub data_folder: String,
     pub resources: String,
     pub is_packaged: bool,
     pub version: String,
@@ -364,6 +367,7 @@ mod tests {
         };
         let start = Start {
             user_data: "/a".into(),
+            data_folder: "/a/c".into(),
             resources: "/b".into(),
             is_packaged: false,
             version: "1".into(),
@@ -371,7 +375,7 @@ mod tests {
         };
         assert_eq!(
             written(ToHelper::Start(&start)),
-            json!({ "start": { "protocol": 1, "userData": "/a", "resources": "/b", "isPackaged": false, "version": "1", "languages": [] } })
+            json!({ "start": { "protocol": 1, "userData": "/a", "dataFolder": "/a/c", "resources": "/b", "isPackaged": false, "version": "1", "languages": [] } })
         );
         let args = [json!("two\nlines"), Value::Null];
         assert_eq!(

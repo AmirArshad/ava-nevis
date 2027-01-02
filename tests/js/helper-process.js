@@ -31,7 +31,7 @@ function newProfile(t) {
 }
 
 const startMessage = (userData) => ({
-  protocol: 1, userData, resources: path.join(ROOT, 'build/resources'), isPackaged: false, version: '0.6.0', languages: ['en'],
+  protocol: 1, userData, dataFolder: userData, resources: path.join(ROOT, 'build/resources'), isPackaged: false, version: '0.6.0', languages: ['en'],
 });
 
 /**

@@ -39,6 +39,7 @@ pub fn program(user_data: &Path) -> Program {
         args: vec!["-r".into(), python.into(), files.helper.into()],
         start: Start {
             user_data: user_data.to_str().expect("a plain name").into(),
+            data_folder: user_data.to_str().expect("a plain name").into(),
             resources: files.resources.to_str().expect("a plain name").into(),
             is_packaged: files.is_packaged,
             version: "0.6.0".into(),

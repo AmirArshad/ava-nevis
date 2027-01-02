@@ -80,7 +80,12 @@ function createApp(given, line) {
       if (!Object.hasOwn(folders, name)) throw new Error(`The helper does not know the folder "${name}".`);
       return folders[name];
     },
-    setPath: (name, folder) => { folders[name] = folder; },
+    setPath(name, folder) {
+      folders[name] = folder;
+      // In Electron for Windows this also moves `userData`. So main.js has the lock and what it reads before in one
+      // folder and the library in another. The window knows both (`profile.rs`); they are the same on other systems.
+      if (name === 'cache') folders.userData = given.dataFolder;
+    },
     getPreferredSystemLanguages: () => given.languages,
     getGPUInfo: () => line.ask('gpu-info'),
     // The lock of the library, which main.js takes next, also holds off a second helper.
@@ -174,7 +179,7 @@ function createNotificationClass(line, shown) {
 }
 
 /**
- * @param {object} given What the window says at the start: userData, isPackaged, version, languages.
+ * @param {object} given What the window says at the start: userData, dataFolder, isPackaged, version, languages.
  * @param {object} line `sendEvent`, `tell`, `ask` and `whenSent` of start.js.
  */
 function createDesktop(given, line) {
