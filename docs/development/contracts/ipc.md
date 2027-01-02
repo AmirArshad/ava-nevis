@@ -40,7 +40,7 @@ Styles are `src/renderer/styles/01-…` to `22-…`, linked in the order of thei
   store.
 - *Nothing moves while it downloads (`v0.5.7`).* A running download is one still line, "You can carry on. This downloads
   in the background.", one for both add-ons. No step has a bar. Running, paused, failed and short of space each have a
-  line in `.setup-notes`, which stays in sight above the buttons. A screen reader hears start, end and failure.
+  line in `.setup-notes`, which stays in sight above the buttons with the total and the free space. A screen reader hears start, end and failure.
 - *Names (`v0.5.7`).* Sentences name the languages or "speech files" (`describeSetupFailure`); the model stands small
   below the languages, in "Download details" and in "Your setup". "Download details" also holds source, version, licence
   and the choice of processor or card, and reads "Details" after a failure.

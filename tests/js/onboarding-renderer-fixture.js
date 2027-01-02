@@ -273,6 +273,18 @@ app.whenReady().then(async () => {
       await onwards();
       await wait(300);
       result.oldDriver = { step: await step(), box: await text('onboarding-cuda-box') };
+      // At 150% text the step is longer than the window, and the size still stands above the buttons.
+      win.webContents.debugger.attach('1.3');
+      await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 533, height: 573, deviceScaleFactor: 1.5, mobile: false });
+      await wait(100);
+      result.oldDriver.inSight = await js(`(() => {
+        const body = document.querySelector('.onboarding-wizard-body');
+        body.scrollTop = 0;
+        const edge = (id) => document.getElementById(id).getBoundingClientRect().bottom <= body.getBoundingClientRect().bottom + 1;
+        return { scrolls: body.scrollHeight > body.clientHeight + 1, total: edge('onboarding-download-total-size'), free: edge('onboarding-download-free') };
+      })()`);
+      await picture('2-downloads-old-driver-text-150');
+      win.webContents.debugger.detach();
       await js(`document.getElementById('onboarding-cuda-box').scrollIntoView()`);
       await picture('2-downloads-old-driver');
 

@@ -39,6 +39,7 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
   assert.deepEqual(result.nvidia.step.runsOn, ['Download details · NVIDIA graphics card']);
   assert.deepEqual(result.nvidia.setups.map((item) => item.adapterId), ['cuda-1'], 'never the processor where the card was chosen');
 
+  assert.deepEqual(result.oldDriver.inSight, { scrolls: true, total: true, free: true });
   assert.deepEqual([result.oldDriver.step.cardCheck, result.oldDriver.step.runsOn], [true, []]);
   assert.match(result.oldDriver.box, /You can use the processor now\.[\s\S]*update the NVIDIA driver to 580\.65\.06 or newer/);
 
