@@ -1,0 +1,21 @@
+[package]
+name = "avanevis"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+driver = ["avanevis-window/driver"]
+
+[dependencies]
+avanevis-core.workspace = true
+avanevis-window.workspace = true
+# The lock of the library is a lock of SQLite. Built in, because Windows brings none that a program may use.
+rusqlite = { version = "0.44", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

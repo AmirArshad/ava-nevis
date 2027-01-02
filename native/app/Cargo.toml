@@ -1,0 +1,38 @@
+# The app from v0.6.0. `core` has types and logic and knows no window, `window` draws and cannot reach the system,
+# `app` starts both and is the only one that touches files, processes and the helper.
+[workspace]
+members = ["crates/app", "crates/core", "crates/window"]
+resolver = "3"
+
+[workspace.package]
+version = "0.6.0"
+edition = "2024"
+publish = false
+
+# The crates of the GPUI family move together, in a task of their own.
+[workspace.dependencies]
+avanevis-core = { path = "crates/core" }
+avanevis-window = { path = "crates/window" }
+gpui = "=0.3.0"
+gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "component", "x11"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+disallowed_methods = "deny"
+disallowed_types = "deny"
+expect_used = "deny"
+too_many_lines = "deny"
+unwrap_used = "deny"
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true

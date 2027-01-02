@@ -1,0 +1,5 @@
+# For `core` and `app`. `window` has a stricter file of its own, which replaces this one there.
+too-many-lines-threshold = 250
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true

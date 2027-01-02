@@ -1,0 +1,20 @@
+[package]
+name = "avanevis-window"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[features]
+# A script presses, types and takes pictures in the running app. The Kit refuses it in a release build.
+driver = ["gpui-kit/driver"]
+
+[dependencies]
+gpui-kit.workspace = true
+
+[dev-dependencies]
+# Without `leak-detection` the check for leaks compiles to nothing and passes. `tests/leaks.rs` proves that it is on.
+gpui = { workspace = true, features = ["leak-detection", "test-support"] }
+gpui-kit = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

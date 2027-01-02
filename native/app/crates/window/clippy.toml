@@ -1,0 +1,33 @@
+# Clippy reads only the nearest file, so the first lines repeat the one of the workspace.
+too-many-lines-threshold = 250
+allow-dbg-in-tests = true
+allow-expect-in-tests = true
+allow-unwrap-in-tests = true
+
+# The window cannot reach the system, and nothing blocks its thread. It asks the layer below and waits with `cx.spawn`.
+disallowed-types = [
+  { path = "std::fs::File", reason = "the window opens no files" },
+  { path = "std::fs::OpenOptions", reason = "the window opens no files" },
+  { path = "std::process::Command", reason = "the window starts no processes" },
+  { path = "std::net::TcpStream", reason = "the window uses no network" },
+  { path = "std::net::TcpListener", reason = "the window uses no network" },
+  { path = "std::net::UdpSocket", reason = "the window uses no network" },
+]
+disallowed-methods = [
+  { path = "std::fs::copy", reason = "the window opens no files" },
+  { path = "std::fs::create_dir", reason = "the window opens no files" },
+  { path = "std::fs::create_dir_all", reason = "the window opens no files" },
+  { path = "std::fs::metadata", reason = "the window opens no files" },
+  { path = "std::fs::read", reason = "the window opens no files" },
+  { path = "std::fs::read_dir", reason = "the window opens no files" },
+  { path = "std::fs::read_to_string", reason = "the window opens no files" },
+  { path = "std::fs::remove_dir_all", reason = "the window opens no files" },
+  { path = "std::fs::remove_file", reason = "the window opens no files" },
+  { path = "std::fs::rename", reason = "the window opens no files" },
+  { path = "std::fs::write", reason = "the window opens no files" },
+  { path = "std::path::Path::exists", reason = "the window opens no files" },
+  { path = "std::sync::mpsc::Receiver::recv", reason = "blocks the thread of the window" },
+  { path = "std::sync::mpsc::Receiver::recv_timeout", reason = "blocks the thread of the window" },
+  { path = "std::thread::JoinHandle::join", reason = "blocks the thread of the window" },
+  { path = "std::thread::sleep", reason = "blocks the thread of the window; use the timer of the executor" },
+]
