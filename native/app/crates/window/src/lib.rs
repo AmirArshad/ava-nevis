@@ -173,6 +173,8 @@ async fn open<V: Render>(
         // Until the tray icon is there, an app without a window could not be reached any more.
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         let options = WindowOptions {
+            // The name of the `.desktop` file: with it a Linux desktop finds the icon and the rules for the window.
+            app_id: Some("avanevis".into()),
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
             titlebar: Some(TitlebarOptions {
                 title: Some("AvaNevis".into()),
