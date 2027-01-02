@@ -349,7 +349,7 @@ def has_sibling_capture_session(audio_file: Path) -> bool:
 
 def _remove_capture_if(session_dir: Path, may_go: Callable[[Path], bool]) -> bool:
     """Delete a capture folder when ``may_go`` says so while nothing else holds its lock."""
-    if is_link(session_dir):
+    if is_link(session_dir) or is_link(session_dir / CAPTURE_MANIFEST):
         return False
     lock = FileLock(str(session_dir / CAPTURE_LOCK))
     try:
@@ -357,7 +357,7 @@ def _remove_capture_if(session_dir: Path, may_go: Callable[[Path], bool]) -> boo
     except (Timeout, OSError, NotImplementedError):
         return False
     try:
-        if not may_go(session_dir) or not empty_capture_folder(session_dir):
+        if is_link(session_dir / CAPTURE_MANIFEST) or not may_go(session_dir) or not empty_capture_folder(session_dir):
             return False
     except OSError:
         return False
@@ -389,7 +389,10 @@ def has_nothing_to_recover(session_dir: Path) -> bool:
     Anything that is not understood counts as audio.
     """
     try:
-        data = json.loads((session_dir / CAPTURE_MANIFEST).read_text(encoding="utf-8"))
+        manifest_path = session_dir / CAPTURE_MANIFEST
+        if is_link(manifest_path):
+            return False
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
         if data["state"] == "discarded":
             return True
         if data["state"] not in ("recording", "finalizing", "error"):
@@ -430,7 +433,10 @@ def cleanup_discarded_capture_sessions(recordings_dir: Path) -> int:
     return sum(
         remove_capture_with_nothing_to_recover(entry)
         for entry in entries
-        if entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX) and (entry / CAPTURE_MANIFEST).is_file()
+        if entry.name.lower().endswith(_CAPTURE_SESSION_DIR_SUFFIX)
+        and not is_link(entry)
+        and not is_link(entry / CAPTURE_MANIFEST)
+        and (entry / CAPTURE_MANIFEST).is_file()
     )
 
 

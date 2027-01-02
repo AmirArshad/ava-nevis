@@ -614,6 +614,221 @@ class TrackSpoolTests(unittest.TestCase):
             finally:
                 coordinator.close()
 
+    def test_close_discard_exits_promptly_when_writer_paused(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            pause = threading.Event()
+            coordinator, spool = self._open_spool(
+                Path(temp_dir),
+                stall_timeout_s=30.0,
+                flush_interval_s=60.0,
+                pause_writer=pause,
+            )
+            try:
+                self.assertTrue(spool.append(_int16_stereo_frames(100)))
+                started = time.monotonic()
+                result = spool.close(final_frame_count=48000 * 60, discard=True)
+                elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 1.0)
+                self.assertIsNone(result.fail_reason)
+                self.assertEqual(result.committed_frames, 0)
+                self.assertEqual(coordinator.get_track("mic")["committedFrames"], 0)
+                self.assertIsNone(spool._current_handle)
+            finally:
+                pause.set()
+                coordinator.close()
+
+    def test_close_discard_caps_join_timeout_when_writer_blocked(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            entered = threading.Event()
+            release = threading.Event()
+            coordinator, spool = self._open_spool(
+                Path(temp_dir),
+                stall_timeout_s=30.0,
+                flush_interval_s=60.0,
+            )
+            original_write_bytes = spool._write_bytes
+
+            def blocked_write(payload: bytes) -> None:
+                entered.set()
+                release.wait(timeout=5.0)
+                original_write_bytes(payload)
+
+            spool._write_bytes = blocked_write  # type: ignore[method-assign]
+            try:
+                self.assertTrue(spool.append(_int16_stereo_frames(100)))
+                self.assertTrue(entered.wait(timeout=2.0))
+                started = time.monotonic()
+                result = spool.close(final_frame_count=48000 * 60, discard=True)
+                elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 2.0)
+                self.assertEqual(result.fail_reason, "writer did not exit at close")
+                self.assertEqual(result.committed_frames, 0)
+            finally:
+                release.set()
+                spool._worker.join(timeout=2.0)
+                coordinator.close()
+
+    def test_close_discard_preserves_smaller_explicit_join_timeout(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            entered = threading.Event()
+            release = threading.Event()
+            coordinator, spool = self._open_spool(
+                Path(temp_dir),
+                stall_timeout_s=30.0,
+                flush_interval_s=60.0,
+                close_join_timeout_s=0.15,
+            )
+            original_write_bytes = spool._write_bytes
+
+            def blocked_write(payload: bytes) -> None:
+                entered.set()
+                release.wait(timeout=5.0)
+                original_write_bytes(payload)
+
+            spool._write_bytes = blocked_write  # type: ignore[method-assign]
+            try:
+                self.assertTrue(spool.append(_int16_stereo_frames(100)))
+                self.assertTrue(entered.wait(timeout=2.0))
+                started = time.monotonic()
+                result = spool.close(discard=True)
+                elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 0.75)
+                self.assertEqual(result.fail_reason, "writer did not exit at close")
+            finally:
+                release.set()
+                spool._worker.join(timeout=2.0)
+                coordinator.close()
+
+    def test_close_discard_aborts_silence_write_and_skips_commit_and_fsync(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            coordinator, spool = self._open_spool(
+                Path(temp_dir),
+                max_queue_bytes=8 * 1024 * 1024,
+                segment_bytes=4 * 1024 * 1024,
+                stall_timeout_s=30.0,
+                flush_interval_s=60.0,
+            )
+            commits = []
+            original_commit = coordinator.commit_track
+
+            def counting_commit(*args, **kwargs):
+                commits.append((args, kwargs))
+                return original_commit(*args, **kwargs)
+
+            coordinator.commit_track = counting_commit  # type: ignore[method-assign]
+            first_write = threading.Event()
+            real_write_bytes = spool._write_bytes
+
+            def slow_after_first(payload: bytes) -> None:
+                real_write_bytes(payload)
+                first_write.set()
+                time.sleep(0.05)
+
+            spool._write_bytes = slow_after_first  # type: ignore[method-assign]
+            try:
+                # 180s gap would otherwise write ~34 MiB of silence across many 1 MiB chunks.
+                self.assertTrue(spool.append(_int16_stereo_frames(10), frame_position=48000 * 180))
+                self.assertTrue(first_write.wait(timeout=2.0))
+                commits_before = len(commits)
+                fsync_calls = []
+                started = time.monotonic()
+                with patch("audio.track_spool.sync_handle", side_effect=fsync_calls.append):
+                    result = spool.close(final_frame_count=48000 * 600, discard=True)
+                elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 1.0)
+                self.assertIsNone(spool._current_handle)
+                self.assertEqual(len(commits), commits_before)
+                self.assertEqual(fsync_calls, [])
+                self.assertLess(result.written_frames, 48000 * 180)
+                self.assertEqual(result.committed_frames, 0)
+            finally:
+                coordinator.commit_track = original_commit  # type: ignore[method-assign]
+                coordinator.close()
+
+    def test_close_discard_does_not_block_when_commit_track_hangs(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            entered_commit = threading.Event()
+            release_commit = threading.Event()
+            coordinator, spool = self._open_spool(
+                Path(temp_dir),
+                stall_timeout_s=30.0,
+                flush_interval_s=60.0,
+                close_join_timeout_s=0.15,
+            )
+            original_commit = coordinator.commit_track
+
+            def blocked_commit(*args, **kwargs):
+                entered_commit.set()
+                release_commit.wait(timeout=5.0)
+                return original_commit(*args, **kwargs)
+
+            coordinator.commit_track = blocked_commit  # type: ignore[method-assign]
+            try:
+                self.assertTrue(spool.append(_int16_stereo_frames(100)))
+                self.assertTrue(entered_commit.wait(timeout=2.0))
+                started = time.monotonic()
+                result = spool.close(discard=True)
+                elapsed = time.monotonic() - started
+                self.assertLess(elapsed, 0.75)
+                self.assertEqual(result.fail_reason, "writer did not exit at close")
+                self.assertEqual(result.committed_frames, 0)
+            finally:
+                release_commit.set()
+                spool._worker.join(timeout=2.0)
+                coordinator.commit_track = original_commit  # type: ignore[method-assign]
+                coordinator.close()
+
+    def test_close_discard_skips_commit_track_when_discard_arrives_during_sync(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            in_sync = threading.Event()
+            release_sync = threading.Event()
+            commits = []
+
+            def controlled_sync(_fd: int) -> None:
+                in_sync.set()
+                release_sync.wait(timeout=5.0)
+
+            with patch("audio.track_spool.sync_handle", side_effect=controlled_sync):
+                coordinator, spool = self._open_spool(
+                    Path(temp_dir),
+                    stall_timeout_s=30.0,
+                    flush_interval_s=60.0,
+                )
+                original_commit = coordinator.commit_track
+
+                def counting_commit(*args, **kwargs):
+                    commits.append((args, kwargs))
+                    return original_commit(*args, **kwargs)
+
+                coordinator.commit_track = counting_commit  # type: ignore[method-assign]
+                close_result = []
+
+                def run_close() -> None:
+                    close_result.append(spool.close(discard=True))
+
+                closer = threading.Thread(target=run_close)
+                try:
+                    self.assertTrue(spool.append(_int16_stereo_frames(100)))
+                    self.assertTrue(in_sync.wait(timeout=2.0))
+                    closer.start()
+                    deadline = time.monotonic() + 2.0
+                    while not spool._discarded and time.monotonic() < deadline:
+                        time.sleep(0.005)
+                    self.assertTrue(spool._discarded)
+                    release_sync.set()
+                    closer.join(timeout=2.0)
+                    self.assertFalse(closer.is_alive())
+                    self.assertEqual(len(close_result), 1)
+                    self.assertIsNone(close_result[0].fail_reason)
+                    self.assertEqual(commits, [])
+                    self.assertEqual(close_result[0].committed_frames, 0)
+                finally:
+                    release_sync.set()
+                    closer.join(timeout=2.0)
+                    spool._worker.join(timeout=2.0)
+                    coordinator.commit_track = original_commit  # type: ignore[method-assign]
+                    coordinator.close()
+
 
 if __name__ == "__main__":
     unittest.main()

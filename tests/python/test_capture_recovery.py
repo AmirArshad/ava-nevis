@@ -352,6 +352,81 @@ def test_recover_rejects_symlink_escape(tmp_path):
         recover_capture(recordings, link, ffmpeg_path="ffmpeg")
 
 
+def test_discovery_and_recover_reject_sibling_capture_link(tmp_path):
+    real = _build_interrupted_session(
+        tmp_path,
+        stem="recording_real",
+        started_at_iso="2026-07-13T10:00:00.000Z",
+    )
+    alias = tmp_path / "recording_alias.capture"
+    try:
+        alias.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+
+    candidates = list_interrupted_captures(tmp_path)
+    assert [c["outputStem"] for c in candidates] == ["recording_real"]
+    with pytest.raises(CaptureRecoveryError, match="must not be a link"):
+        recover_capture(tmp_path, alias, ffmpeg_path="ffmpeg")
+
+
+def test_discovery_and_recover_reject_symlinked_manifest(tmp_path):
+    session = _build_interrupted_session(
+        tmp_path,
+        stem="recording_linked_manifest",
+        started_at_iso="2026-07-13T10:00:00.000Z",
+    )
+    manifest_path = session / MANIFEST_FILENAME
+    target = tmp_path / "other_manifest.json"
+    target.write_bytes(manifest_path.read_bytes())
+    manifest_path.unlink()
+    try:
+        manifest_path.symlink_to(target)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+
+    assert list_interrupted_captures(tmp_path) == []
+    with pytest.raises(CaptureRecoveryError, match="must not be a link"):
+        recover_capture(tmp_path, session, ffmpeg_path="ffmpeg")
+
+
+def test_discovery_preserves_audio_when_manifest_symlinks_to_discarded_session(tmp_path):
+    discarded = _build_interrupted_session(
+        tmp_path,
+        stem="recording_discarded_target",
+        started_at_iso="2026-07-13T09:00:00.000Z",
+        state="discarded",
+        mic_frames=0,
+        desktop_frames=None,
+    )
+    discarded_manifest = tmp_path / "discarded_manifest.json"
+    discarded_manifest.write_bytes((discarded / MANIFEST_FILENAME).read_bytes())
+
+    real_session = _build_interrupted_session(
+        tmp_path,
+        stem="recording_real_with_linked_manifest",
+        started_at_iso="2026-07-13T10:00:00.000Z",
+        mic_frames=4800,
+        desktop_frames=None,
+    )
+    audio_segment = real_session / "mic_0000.pcm.part"
+    audio_bytes = audio_segment.read_bytes()
+    assert len(audio_bytes) > 0
+
+    manifest_path = real_session / MANIFEST_FILENAME
+    manifest_path.unlink()
+    try:
+        manifest_path.symlink_to(discarded_manifest)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+
+    assert list_interrupted_captures(tmp_path) == []
+    assert real_session.is_dir()
+    assert audio_segment.is_file()
+    assert audio_segment.read_bytes() == audio_bytes
+    assert manifest_path.is_symlink()
+
+
 def test_recover_rejects_non_child_path(tmp_path):
     session = _build_interrupted_session(
         tmp_path,

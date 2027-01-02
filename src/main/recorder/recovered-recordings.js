@@ -5,6 +5,7 @@
  * request, or excludes the recording when the request cannot be saved.
  */
 
+const { isDeepStrictEqual } = require('node:util');
 const {
   AUDIO_ONLY_TRANSCRIPTION_ERROR,
   buildTranscriptionPlaceholderMarkdown,
@@ -145,9 +146,9 @@ function createRecoveredRecordings(context) {
 
   async function recoveredSelectionIsDurable(meeting, selection) {
     // A replay after metadata commit must not reset a completed attempt to pending.
-    if (meeting.transcriptionRequest && Object.keys(selection).every(
-      (key) => meeting.transcriptionRequest[key] === selection[key],
-    )) return true;
+    if (meeting.transcriptionRequest && isDeepStrictEqual(meeting.transcriptionRequest, selection)) {
+      return true;
+    }
     let stagedMeeting = null;
     try {
       stagedMeeting = await stageTranscriptionRequest(meeting.id, selection);

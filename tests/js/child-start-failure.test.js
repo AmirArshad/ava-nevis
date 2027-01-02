@@ -58,3 +58,49 @@ test('a recovery whose process could not start says why', async () => {
   await assert.rejects(runCaptureRecoveryPython([]), { code: 'EMFILE' });
   assert.equal(recorderState.recoveryProcess, null);
 });
+
+test('a recovery whose process closes without stdout rejects cleanly instead of throwing', async () => {
+  const recorderState = {};
+  const { runCaptureRecoveryPython } = createCaptureRecovery({
+    recorderState,
+    spawnTrackedPython: () => {
+      const proc = new EventEmitter();
+      proc.kill = () => false;
+      process.nextTick(() => proc.emit('close', 1));
+      return proc;
+    },
+    pythonConfig: { backendPath: '/tmp' },
+    getRecordingsDir: () => '/tmp',
+    getBackendModuleArgs: (name, extra = []) => ['-m', name, ...extra],
+    collectPythonProcessOutput: () => {
+      throw new Error('should not collect without stdout');
+    },
+  });
+  await assert.rejects(runCaptureRecoveryPython([]), /without stdout/);
+  assert.equal(recorderState.recoveryProcess, null);
+});
+
+test('a recovery whose process emits error then close without stdout settles with the original error', async () => {
+  const recorderState = {};
+  let proc = null;
+  const { runCaptureRecoveryPython } = createCaptureRecovery({
+    recorderState,
+    spawnTrackedPython: () => {
+      proc = new EventEmitter();
+      proc.kill = () => false;
+      process.nextTick(() => {
+        proc.emit('error', Object.assign(new Error('spawn python ENOENT'), { code: 'ENOENT' }));
+        proc.emit('close', null);
+      });
+      return proc;
+    },
+    pythonConfig: { backendPath: '/tmp' },
+    getRecordingsDir: () => '/tmp',
+    getBackendModuleArgs: (name, extra = []) => ['-m', name, ...extra],
+    collectPythonProcessOutput: () => {
+      throw new Error('should not collect without stdout');
+    },
+  });
+  await assert.rejects(runCaptureRecoveryPython([]), { code: 'ENOENT' });
+  assert.equal(recorderState.recoveryProcess, null);
+});

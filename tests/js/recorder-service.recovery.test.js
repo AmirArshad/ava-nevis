@@ -803,3 +803,124 @@ test('restart replays multiple durable handoffs and retries an ack without resta
   assert.deepEqual(events.slice(3), ['ack:restart-b.wav', 'resume']);
   assert.equal(meetings[1].transcriptionStatus, 'completed');
 });
+
+function qwen3Selection(overrides = {}) {
+  return {
+    schemaVersion: 1,
+    attemptId: '33333333-3333-4333-8333-333333333333',
+    engine: 'qwen3-asr',
+    language: 'en',
+    modelId: 'qwen3-asr-0.6b',
+    artifactRevision: 'a'.repeat(40),
+    runtimeId: 'qwen3-asr-macos-arm64-metal-v1.0.0',
+    boundaryPolicy: 'qwen3-asr-boundaries-v1',
+    contextTerms: 'AvaNevis, Parakeet',
+    ...overrides,
+  };
+}
+
+test('completed Qwen3-ASR recording with equal normalized request (and nested metadata) is not re-staged on replay', async () => {
+  const folder = makeTempDir('avanevis-handoffs-qwen-');
+  const audioPath = path.join(folder, 'qwen.wav');
+  fs.writeFileSync(handoffFile(audioPath), '{}');
+  const selection = qwen3Selection({ nested: { tags: ['AvaNevis', 'Parakeet'] } });
+  const meeting = {
+    id: 'qwen-1',
+    audioPath,
+    transcriptionStatus: 'completed',
+    transcriptionRequest: qwen3Selection({ nested: { tags: ['AvaNevis', 'Parakeet'] } }),
+  };
+  const staged = [];
+  const acked = [];
+  const { service } = createRecoveryService({
+    spawnTrackedPython: (args) => {
+      if (args.includes('--list')) {
+        return createProc({
+          success: true,
+          candidates: [],
+          handoffs: [{ audioPath, transcriptionSelection: selection, recoveryHandoff: true }],
+        });
+      }
+      assert.ok(args.includes('--ack-handoff'));
+      acked.push(args[args.indexOf('--ack-handoff') + 1]);
+      fs.unlinkSync(handoffFile(audioPath));
+      return createProc({ success: true });
+    },
+    listMeetings: async () => [meeting],
+    stageTranscriptionRequest: async (id, request) => {
+      staged.push({ id, request });
+      return { ...meeting, transcriptionStatus: 'pending', transcriptionRequest: request };
+    },
+    scanRecordings: async ({ beforeAutoResume }) => { await beforeAutoResume(); },
+  });
+
+  await service.discoverInterruptedCaptures();
+  const result = await service.recoverInterruptedCaptures();
+  assert.equal(result.success, true);
+  assert.deepEqual(staged, []);
+  assert.deepEqual(acked, [audioPath]);
+  assert.equal(meeting.transcriptionStatus, 'completed');
+});
+
+test('recording whose stored transcriptionRequest has an extra key or differing nested value is re-staged on replay', async () => {
+  const folder = makeTempDir('avanevis-handoffs-qwen-diff-');
+  const audioExtra = path.join(folder, 'qwen-extra.wav');
+  const audioNested = path.join(folder, 'qwen-nested.wav');
+  fs.writeFileSync(handoffFile(audioExtra), '{}');
+  fs.writeFileSync(handoffFile(audioNested), '{}');
+  const selectionExtra = qwen3Selection({
+    attemptId: '44444444-4444-4444-8444-444444444444',
+  });
+  delete selectionExtra.contextTerms;
+  const selectionNested = qwen3Selection({
+    attemptId: '55555555-5555-4555-8555-555555555555',
+    nested: { tags: ['AvaNevis', 'Parakeet'] },
+  });
+  const meetings = [
+    {
+      id: 'qwen-extra',
+      audioPath: audioExtra,
+      transcriptionStatus: 'completed',
+      transcriptionRequest: { ...selectionExtra, contextTerms: 'Stale term' },
+    },
+    {
+      id: 'qwen-nested',
+      audioPath: audioNested,
+      transcriptionStatus: 'completed',
+      transcriptionRequest: { ...selectionNested, nested: { tags: ['AvaNevis'] } },
+    },
+  ];
+  const staged = [];
+  const { service } = createRecoveryService({
+    spawnTrackedPython: (args) => {
+      if (args.includes('--list')) {
+        return createProc({
+          success: true,
+          candidates: [],
+          handoffs: [
+            { audioPath: audioExtra, transcriptionSelection: selectionExtra, recoveryHandoff: true },
+            { audioPath: audioNested, transcriptionSelection: selectionNested, recoveryHandoff: true },
+          ],
+        });
+      }
+      const ackPath = args[args.indexOf('--ack-handoff') + 1];
+      fs.unlinkSync(handoffFile(ackPath));
+      return createProc({ success: true });
+    },
+    listMeetings: async () => meetings,
+    stageTranscriptionRequest: async (id, request) => {
+      staged.push({ id, request });
+      const target = meetings.find((m) => m.id === id);
+      target.transcriptionRequest = request;
+      return { ...target, transcriptionStatus: 'pending', transcriptionRequest: request };
+    },
+    scanRecordings: async ({ beforeAutoResume }) => { await beforeAutoResume(); },
+  });
+
+  await service.discoverInterruptedCaptures();
+  const result = await service.recoverInterruptedCaptures();
+  assert.equal(result.success, true);
+  assert.deepEqual(staged.map((s) => s.id), ['qwen-extra', 'qwen-nested']);
+  assert.deepEqual(staged[0].request, selectionExtra);
+  assert.deepEqual(staged[1].request, selectionNested);
+});

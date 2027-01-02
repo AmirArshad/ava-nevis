@@ -111,3 +111,39 @@ test('the state that a reloaded page reads names the language of the recording',
   await flush();
   assert.equal((await read()).transcriptionSelection, null);
 });
+
+test('a killed process or closed stdin refuses a change without writing', async (t) => {
+  for (const [label, mutate] of [
+    ['killed', (proc) => { proc.killed = true; }],
+    ['destroyed', (proc) => { proc.stdin.destroyed = true; }],
+    ['writableEnded', (proc) => { proc.stdin.writableEnded = true; }],
+  ]) {
+    await t.test(label, async (st) => {
+      const h = createStartHarness(st);
+      await h.record({ transcriptionSelection: FIRST });
+      mutate(h.procs[0]);
+      const result = await change(h, JAPANESE);
+      assert.equal(result.success, false);
+      assert.equal(result.code, 'RECORDING_NOT_ACTIVE');
+      assert.deepEqual(sent(h), []);
+      assert.equal(h.state().request.language, 'de');
+    });
+  }
+});
+
+test('a synchronous stdin.write failure returns not active and drops the pending entry', async (t) => {
+  const h = createStartHarness(t);
+  await h.record({ transcriptionSelection: FIRST });
+  const originalWrite = h.procs[0].stdin.write;
+  h.procs[0].stdin.write = () => {
+    throw new Error('EPIPE');
+  };
+  const failed = await change(h, JAPANESE);
+  assert.equal(failed.success, false);
+  assert.equal(failed.code, 'RECORDING_NOT_ACTIVE');
+  assert.equal(h.state().request.language, 'de');
+  // A later saved reply must not pick up the dropped failed entry.
+  h.procs[0].stdin.write = originalWrite;
+  await answer(h, true);
+  assert.equal(h.state().request.language, 'de');
+});

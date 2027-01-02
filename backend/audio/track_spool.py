@@ -150,6 +150,7 @@ class TrackSpool:
         self._commit_failed = False
         self._fail_reason: Optional[str] = None
         self._closed = False
+        self._discarded = False
         self._silence_gap_warning_emitted = False
 
         self._written_frames = 0
@@ -290,6 +291,8 @@ class TrackSpool:
             # Paired with append()'s check: after this point no further chunk
             # can be accepted, so nothing is silently dropped on the floor.
             self._closed = True
+            if discard:
+                self._discarded = True
         try:
             self._queue.put(None)
         except Exception:
@@ -299,6 +302,8 @@ class TrackSpool:
             join_timeout = float(self._close_join_timeout_s)
         else:
             join_timeout = max(5.0, self._stall_timeout_s + 1.0)
+        if discard:
+            join_timeout = min(join_timeout, 1.0)
         self._worker.join(timeout=join_timeout)
         while not discard and self._worker.is_alive() and self._written_at is not None:
             # Hours of silence can take longer than that. Go on waiting while the disk takes the audio.
@@ -317,7 +322,7 @@ class TrackSpool:
         try:
             # A failed track ends at its last committed frame: silence would hide what was lost,
             # and frames that the writer could not store must not be committed here either.
-            if not self._failed:
+            if not self._failed and not discard:
                 if final_frame_count is not None and final_frame_count > self._written_frames:
                     self._write_silence(final_frame_count - self._written_frames)
                 self._flush_and_commit(force=True)
@@ -362,7 +367,7 @@ class TrackSpool:
     def _writer_loop(self) -> None:
         try:
             while True:
-                if self._commit_failed:
+                if self._commit_failed or self._discarded:
                     return
                 if self._test_block_writer is not None and not self._test_block_writer.is_set():
                     # Test seam: wait until the test unblocks the writer.
@@ -372,19 +377,23 @@ class TrackSpool:
                 timeout = self._next_wait_timeout()
                 if timeout is not None and timeout <= 0.0:
                     self._flush_and_commit(force=False)
-                    if self._commit_failed:
+                    if self._commit_failed or self._discarded:
                         return
                     continue
 
                 try:
                     item = self._queue.get(timeout=timeout)
                 except queue.Empty:
+                    if self._discarded:
+                        return
                     self._idle_empty_polls += 1
                     self._flush_and_commit(force=False)
-                    if self._commit_failed:
+                    if self._commit_failed or self._discarded:
                         return
                     continue
 
+                if self._discarded:
+                    return
                 if item is None:
                     self._flush_and_commit(force=True)
                     return
@@ -405,7 +414,7 @@ class TrackSpool:
                         raise RuntimeError("injected writer failure")
 
                     self._apply_chunk(payload, frame_position)
-                    if self._commit_failed:
+                    if self._commit_failed or self._discarded:
                         break
 
                     if self._test_block_writer is not None and not self._test_block_writer.is_set():
@@ -427,7 +436,7 @@ class TrackSpool:
                     if self._queued_bytes <= self._max_queue_bytes:
                         self._queue_limit_bytes = self._max_queue_bytes
 
-                if self._commit_failed:
+                if self._commit_failed or self._discarded:
                     return
 
                 if stop_requested:
@@ -435,9 +444,11 @@ class TrackSpool:
                     return
 
                 self._flush_and_commit(force=False)
-                if self._commit_failed:
+                if self._commit_failed or self._discarded:
                     return
         except Exception as exc:  # noqa: BLE001 - surface via append False
+            if self._discarded:
+                return
             self._mark_failed(f"writer exception: {exc}")
             try:
                 self._flush_and_commit(force=True)
@@ -494,7 +505,7 @@ class TrackSpool:
                 self._max_queue_bytes,
                 min(self._max_queue_bytes, DEFAULT_MAX_QUEUE_BYTES) * SILENCE_QUEUE_FACTOR,
             )
-        while remaining > 0 and not self._commit_failed:
+        while remaining > 0 and not self._commit_failed and not self._discarded:
             chunk_frames = min(remaining, max_chunk_frames)
             self._write_bytes(b"\x00" * (chunk_frames * self._frame_bytes))
             remaining -= chunk_frames
@@ -503,7 +514,7 @@ class TrackSpool:
         """Write whole frames and count each part as it is written, so a failure counts no more."""
         payload_len = len(payload)
         offset = 0
-        while offset < payload_len and not self._commit_failed:
+        while offset < payload_len and not self._commit_failed and not self._discarded:
             self._ensure_segment_open()
             remaining_capacity = self._segment_bytes - self._current_segment_bytes
             if remaining_capacity <= 0:
@@ -533,6 +544,8 @@ class TrackSpool:
                 if self._pending_since is not None:
                     self._pending_since = self._clock()
             if self._current_segment_bytes >= self._segment_bytes:
+                if self._discarded:
+                    return
                 self._roll_segment()
                 if self._commit_failed:
                     return
@@ -558,7 +571,7 @@ class TrackSpool:
         if self._current_handle is None:
             return
         try:
-            if self._handle_dirty:
+            if self._handle_dirty and not self._discarded:
                 self._current_handle.flush()
                 sync_handle(self._current_handle.fileno())
                 self._handle_dirty = False
@@ -577,7 +590,7 @@ class TrackSpool:
         ``flush_interval_s`` and skipped entirely when no new frames were written.
         """
         now = self._clock()
-        if self._commit_failed:
+        if self._commit_failed or self._discarded:
             self._last_flush_at = now
             return
         if not self._has_uncommitted_data():
@@ -602,19 +615,23 @@ class TrackSpool:
                 return
             self._handle_dirty = False
 
+        if self._discarded:
+            self._last_flush_at = self._clock()
+            return
+
+        segments_snapshot = list(self._segments)
+        try:
+            self._coordinator.commit_track(
+                self._track_name,
+                segments=segments_snapshot,
+                committed_frames=self._written_frames,
+            )
+        except (CaptureManifestError, OSError) as exc:
+            self._commit_failed = True
+            self._mark_failed(f"manifest commit failed: {exc}")
+            self._last_flush_at = self._clock()
+            return
         with self._commit_lock:
-            segments_snapshot = list(self._segments)
-            try:
-                self._coordinator.commit_track(
-                    self._track_name,
-                    segments=segments_snapshot,
-                    committed_frames=self._written_frames,
-                )
-            except (CaptureManifestError, OSError) as exc:
-                self._commit_failed = True
-                self._mark_failed(f"manifest commit failed: {exc}")
-                self._last_flush_at = self._clock()
-                return
             self._committed_frames = self._written_frames
             self._committed_segments = segments_snapshot
             self._last_flush_at = self._clock()

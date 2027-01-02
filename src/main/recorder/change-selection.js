@@ -43,7 +43,8 @@ function createChangeSelection({ recorderState, assertTrustedRendererSender, get
     if (
       recorderState.publishedCaptureState.state !== 'recording'
       || recorderState.stopCommandSent || recorderState.cancelCommandSent
-      || !proc || proc.exitCode != null || proc.signalCode != null || !proc.stdin || proc.stdin.writable === false
+      || !proc || proc.killed || proc.exitCode != null || proc.signalCode != null
+      || !proc.stdin || proc.stdin.destroyed || proc.stdin.writableEnded || proc.stdin.writable === false
     ) {
       return notActive();
     }
@@ -56,12 +57,19 @@ function createChangeSelection({ recorderState, assertTrustedRendererSender, get
     if (!resolved.ok) return refuse(resolved.code, resolved.message);
 
     const answer = await new Promise((resolve) => {
-      recorderState.selectionChanges.push({ request: resolved.request, resolve });
+      const entry = { request: resolved.request, resolve };
+      recorderState.selectionChanges.push(entry);
       // The recorder reads its commands in the code page of the system, so the line holds only ASCII.
       const json = JSON.stringify(resolved.request)
         .replace(/[\u007f-\uffff]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
       // A pipe that breaks ends the session, and clearRecordingRuntimeState then answers with null.
-      proc.stdin.write(`set_transcription_selection ${json}\n`);
+      try {
+        proc.stdin.write(`set_transcription_selection ${json}\n`);
+      } catch (_error) {
+        const index = recorderState.selectionChanges.indexOf(entry);
+        if (index !== -1) recorderState.selectionChanges.splice(index, 1);
+        resolve(null);
+      }
     });
     return answer || notActive();
   }

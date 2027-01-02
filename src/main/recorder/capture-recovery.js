@@ -152,11 +152,18 @@ function createCaptureRecovery(context) {
       };
 
       python.on('close', (code) => {
+        if (settled) {
+          return;
+        }
         if (recorderState.recoveryProcess === python) {
           recorderState.recoveryProcess = null;
         }
         if (timedOut) {
           finish(reject, new Error('Capture recovery timed out.'));
+          return;
+        }
+        if (!processOutput) {
+          finish(reject, new Error('Capture recovery process exited without stdout.'));
           return;
         }
         try {

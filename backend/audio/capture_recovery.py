@@ -118,6 +118,10 @@ def resolve_capture_under_recordings(
     """
     root = resolve_recordings_root(recordings_dir)
     target = Path(capture_dir).expanduser()
+    if is_link(target):
+        raise CaptureRecoveryError(
+            "Capture directory must be a direct child and must not be a link"
+        )
     try:
         resolved = target.resolve(strict=False)
     except OSError as exc:
@@ -325,7 +329,7 @@ def _try_read_manifest_readonly(session_dir: Path) -> Optional[Dict[str, Any]]:
     """Acquire session.lock with timeout=0, validate, release. Skip if locked."""
     lock_path = session_dir / SESSION_LOCK_FILENAME
     manifest_path = session_dir / MANIFEST_FILENAME
-    if not manifest_path.is_file():
+    if is_link(manifest_path) or not manifest_path.is_file():
         return None
 
     lock = FileLock(str(lock_path))
@@ -382,7 +386,7 @@ def discover_captures(recordings_dir: PathLike) -> Tuple[List[Dict[str, Any]], L
         ) from exc
 
     for entry in entries:
-        if not entry.is_dir() or not _is_capture_dir_name(entry.name):
+        if is_link(entry) or not entry.is_dir() or not _is_capture_dir_name(entry.name):
             continue
         # Resolve each candidate; skip symlink/junction escapes.
         try:
@@ -581,6 +585,8 @@ def recover_capture(
     root = resolve_recordings_root(recordings_dir)
     session_dir = resolve_capture_under_recordings(root, capture_dir)
     manifest_path = session_dir / MANIFEST_FILENAME
+    if is_link(manifest_path):
+        raise CaptureRecoveryError(f"Capture manifest must not be a link: {manifest_path}")
     if not manifest_path.is_file():
         raise CaptureRecoveryError(f"Missing capture manifest: {manifest_path}")
 
