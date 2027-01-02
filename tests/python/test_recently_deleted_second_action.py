@@ -322,9 +322,11 @@ def bad_marker(folder, token, items, restored=None):
 @pytest.mark.parametrize("item", [
     "x",
     {"storedName": "1.opus"},
+    {"storedName": "", "targetRelativePath": "got.opus", "shared": False},
     {"storedName": "../../outside/private.txt", "targetRelativePath": "got.txt", "shared": False},
     {"storedName": "entry.json", "targetRelativePath": "got.txt", "shared": False},
     {"storedName": "9.opus", "targetRelativePath": "got.opus", "shared": False},
+    {"storedName": "1.opus", "targetRelativePath": "", "shared": False},
     {"storedName": "1.opus", "targetRelativePath": "meetings.json", "shared": False},
     {"storedName": "1.opus", "targetRelativePath": 5, "shared": False},
 ])
@@ -344,6 +346,123 @@ def test_a_wrong_restore_file_moves_nothing_and_stops_no_scan(folder, item, list
     assert reply["entries"] == []
     assert [(item["token"], item["reason"]) for item in reply["unreadable"]] == [(token, "damaged")]
     assert manager_of(folder).restore_recently_deleted(token)["code"] == "ENTRY_UNREADABLE"
+
+
+def test_an_entry_whose_row_sits_in_a_damaged_list_stays_visible_and_counted(folder, monkeypatch):
+    token = failed_delete(folder, monkeypatch)
+    # Damage meetings.json while keeping the matching sound row intact.
+    sound_rows = json.loads((folder / "meetings.json").read_text(encoding="utf-8"))
+    (folder / "meetings.json").write_text(json.dumps([*sound_rows, "not-a-recording"]), encoding="utf-8")
+
+    reply = listed(folder)
+    assert [item["token"] for item in reply["entries"]] == [token]
+    assert reply["totalBytes"] == reply["entries"][0]["sizeBytes"]
+
+
+def test_a_missing_list_still_counts_files_of_a_cut_off_restore(folder, monkeypatch):
+    token = cut_off_restore(monkeypatch, folder)
+    (folder / "meetings.json").unlink()
+
+    reply = listed(folder)
+    assert len(reply["entries"]) == 1
+    assert reply["entries"][0]["token"] == token
+    assert reply["entries"][0]["fileCount"] == 2
+    assert reply["entries"][0]["hasTranscript"] is True
+
+
+@pytest.mark.parametrize("version, valid", [(True, False), (1.0, False), (1, True)])
+def test_read_restore_marker_requires_integer_schema_version(folder, version, valid):
+    from meetings.recently_deleted_settle import read_restore_marker
+
+    token = manager_of(folder).delete_recording(ID)["token"]
+    entry_dir = trash_of(folder) / token
+    data = {
+        "schemaVersion": version,
+        "restoredRow": {"id": ID},
+        "fileMap": [
+            {"storedName": "1.opus", "targetRelativePath": AUDIO, "shared": False},
+            {"storedName": "2.md", "targetRelativePath": TRANSCRIPT, "shared": False},
+        ],
+    }
+    (entry_dir / "restore.json").write_text(json.dumps(data), encoding="utf-8")
+
+    marker, exists = read_restore_marker(entry_dir)
+    assert exists is True
+    assert (marker is not None) is valid
+
+
+@pytest.mark.parametrize("damage", ["bad-row", "invalid-json"])
+def test_a_damaged_list_refuses_permanent_delete_of_a_failed_delete(folder, monkeypatch, damage):
+    token = failed_delete(folder, monkeypatch)
+    if damage == "bad-row":
+        sound_rows = json.loads((folder / "meetings.json").read_text(encoding="utf-8"))
+        (folder / "meetings.json").write_text(json.dumps([*sound_rows, "not-a-recording"]), encoding="utf-8")
+    else:
+        (folder / "meetings.json").write_text("[{", encoding="utf-8")
+
+    single = rd.delete_permanently(manager_of(folder), trash_of(folder), token)
+    assert single["success"] is False and single["code"] == "DELETE_FAILED"
+    bulk = manager_of(folder).delete_recently_deleted([token])
+    assert bulk["deleted"] == []
+    assert [(item["token"], item["code"]) for item in bulk["failed"]] == [(token, "DELETE_FAILED")]
+    assert (trash_of(folder) / token / "1.opus").read_bytes() == f"audio {ID}".encode()
+
+
+def test_a_restore_file_with_duplicate_destinations_moves_nothing_and_is_damaged(folder):
+    token = manager_of(folder).delete_recording(ID)["token"]
+    bad_marker(
+        folder,
+        token,
+        [
+            {"storedName": "1.opus", "targetRelativePath": "same.opus", "shared": False},
+            {"storedName": "2.md", "targetRelativePath": "same.opus", "shared": False},
+        ],
+        rows_of(folder)[OTHER],
+    )
+    before = media(folder)
+
+    assert scan(folder) == [OTHER]
+    assert media(folder) == before
+    assert not (folder / "same.opus").exists()
+    assert {path.name for path in (trash_of(folder) / token).iterdir()} == {"1.opus", "2.md", "entry.json", "restore.json"}
+    assert [(item["token"], item["reason"]) for item in listed(folder)["unreadable"]] == [(token, "damaged")]
+
+
+def test_finish_restore_keeps_entry_when_case_collision_leaves_a_file_behind(folder):
+    token = manager_of(folder).delete_recording(ID)["token"]
+    probe = folder / "CaseProbe.tmp"
+    probe.write_bytes(b"a")
+    case_insensitive = (folder / "caseprobe.tmp").exists()
+    probe.unlink()
+    if not case_insensitive:
+        pytest.skip("filesystem is case-sensitive")
+
+    bad_marker(
+        folder,
+        token,
+        [
+            {"storedName": "1.opus", "targetRelativePath": "same.opus", "shared": False},
+            {"storedName": "2.md", "targetRelativePath": "SAME.OPUS", "shared": False},
+        ],
+        rows_of(folder)[OTHER],
+    )
+    scan(folder)
+    assert (trash_of(folder) / token / "2.md").read_text(encoding="utf-8") == f"words of {ID}"
+
+
+def test_a_symlinked_meetings_json_neither_hides_nor_allows_deleting_entries(folder, monkeypatch):
+    token = failed_delete(folder, monkeypatch)
+    target = folder.parent / "elsewhere.json"
+    (folder / "meetings.json").rename(target)
+    try:
+        (folder / "meetings.json").symlink_to(target)
+    except OSError:
+        pytest.skip("this account may not make links")
+
+    assert [item["token"] for item in listed(folder)["entries"]] == [token]
+    single = rd.delete_permanently(manager_of(folder), trash_of(folder), token)
+    assert single["success"] is False and single["code"] == "DELETE_FAILED"
+    assert (trash_of(folder) / token / "1.opus").read_bytes() == f"audio {ID}".encode()
 
 
 def test_a_restore_file_that_names_the_audio_of_another_recording_takes_nothing(folder):

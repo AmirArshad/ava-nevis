@@ -86,6 +86,8 @@ class Listed:
 
 def load_listed(manager) -> Optional[Listed]:
     """The list, or None when it is missing or damaged and so decides nothing."""
+    if is_link(manager.metadata_file):
+        return None
     try:
         library = meeting_store.read_library(manager)
     except (FileNotFoundError, OSError):
@@ -139,13 +141,21 @@ def _stored_names(items: List[Dict[str, Any]]) -> List[str]:
     return sorted(item["storedName"] for item in items)
 
 
+def _is_valid_target_rel(target: Any) -> bool:
+    if not isinstance(target, str) or not target or "\x00" in target or target.startswith("/"):
+        return False
+    if target.casefold() == "meetings.json":
+        return False
+    return not any(part in ("", ".", "..") for part in target.split("/"))
+
+
 def _is_marker_item(item: Any) -> bool:
     if not isinstance(item, dict):
         return False
     stored, target = item.get("storedName"), item.get("targetRelativePath")
     return (
-        isinstance(stored, str)
-        and isinstance(target, str) and target.casefold() != "meetings.json"
+        isinstance(stored, str) and bool(stored)
+        and _is_valid_target_rel(target)
         and isinstance(item.get("shared"), bool)
         and isinstance(item.get("reusedExisting", False), bool)
     )
@@ -168,14 +178,21 @@ def read_restore_marker(
         parsed = json.loads(marker_path.read_bytes().decode("utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, RecursionError):
         return None, True
+    if not isinstance(parsed, dict):
+        return None, True
+    version = parsed.get("schemaVersion")
+    file_map = parsed.get("fileMap")
     if (
-        not isinstance(parsed, dict)
-        or parsed.get("schemaVersion") != ENTRY_SCHEMA_VERSION
+        isinstance(version, bool)
+        or not isinstance(version, int)
+        or version != ENTRY_SCHEMA_VERSION
         or not isinstance(parsed.get("restoredRow"), dict)
         or not isinstance(parsed["restoredRow"].get("id"), str)
-        or not isinstance(parsed.get("fileMap"), list)
-        or not all(_is_marker_item(item) for item in parsed["fileMap"])
-        or entry is not None and _stored_names(parsed["fileMap"]) != _stored_names(entry["files"])
+        or not isinstance(file_map, list)
+        or not all(_is_marker_item(item) for item in file_map)
+        or len({item["storedName"] for item in file_map}) != len(file_map)
+        or len({item["targetRelativePath"] for item in file_map}) != len(file_map)
+        or entry is not None and _stored_names(file_map) != _stored_names(entry["files"])
     ):
         return None, True
     return parsed, True
@@ -197,7 +214,10 @@ Places = List[Tuple[Path, Optional[Path]]]  # (in the entry, in the recordings f
 def _places(entry_dir: Path, rec_root: Path, items: List[Dict[str, Any]]) -> Places:
     """Where the files of an entry (``files``) or of a restore (``fileMap``) are and where they belong."""
     return [
-        (entry_dir / item["storedName"], safe_child_path(rec_root, item.get("targetRelativePath") or item["relativePath"]))
+        (
+            entry_dir / item["storedName"],
+            safe_child_path(rec_root, item["targetRelativePath"] if "targetRelativePath" in item else item["relativePath"]),
+        )
         for item in items
     ]
 
@@ -236,8 +256,11 @@ def _can_finish_restore(entry_dir: Path, rec_root: Path, marker: Dict[str, Any],
 
 
 def _finish_restore(entry_dir: Path, rec_root: Path, marker: Dict[str, Any], on_step: Step) -> str:
-    _put_in_place(_places(entry_dir, rec_root, marker["fileMap"]), on_step)
+    places = _places(entry_dir, rec_root, marker["fileMap"])
+    _put_in_place(places, on_step)
     sync_folder(rec_root)
+    if _is_blocked(places):
+        return "partial_put_back"
     _remove_entry(entry_dir, on_step)
     return "finished_restore"
 

@@ -94,7 +94,7 @@ def read_clock_state(recently_deleted_dir: Path) -> ClockState:
     if not isinstance(parsed, dict):
         return ClockState(valid=False)
     version = parsed.get("schemaVersion")
-    if isinstance(version, bool) or version != CLOCK_SCHEMA_VERSION:
+    if isinstance(version, bool) or not isinstance(version, int) or version != CLOCK_SCHEMA_VERSION:
         return ClockState(valid=False)
 
     latest = parse_utc_iso(parsed.get("latestSeenAt"))

@@ -90,7 +90,7 @@ function createAppWindow(context) {
     appState.mainWindow.loadFile(rendererEntryPath);
 
     // Open DevTools in development mode
-    if (process.argv.includes('--dev')) {
+    if (isDevToolsEnabled() && process.argv.includes('--dev')) {
       appState.mainWindow.webContents.openDevTools();
     }
 

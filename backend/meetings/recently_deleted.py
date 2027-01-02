@@ -864,7 +864,13 @@ def _delete_entry_locked(
         if outcome != "undone_restore":
             return _error_reply("DELETE_FAILED", f"Refusing to delete entry {token}: its restore cannot be undone")
 
-    if listed is not None and listed.holds(entry, rec_root, entry_dir):
+    if listed is None:
+        return _error_reply(
+            "DELETE_FAILED",
+            f"Refusing to permanently delete entry {token}: library list is unavailable or damaged",
+        )
+
+    if listed.holds(entry, rec_root, entry_dir):
         return _error_reply(
             "DELETE_FAILED",
             f"Refusing to permanently delete entry {token}: recording is still listed in Library",
@@ -1027,9 +1033,19 @@ def list_recently_deleted(
     clock_state = read_clock_state(rd_root)
     try:
         rec_root = recordings_root(recordings_dir) if recordings_dir else None
-        listed = Listed(meeting_store.parse_library((rec_root / "meetings.json").read_bytes()).rows if rec_root else [])
     except OSError:
-        rec_root, listed = None, Listed([])
+        rec_root = None
+    listed = Listed([])
+    if rec_root is not None:
+        meetings_path = rec_root / "meetings.json"
+        if not is_link(meetings_path):
+            try:
+                library = meeting_store.parse_library(meetings_path.read_bytes())
+            except OSError:
+                pass
+            else:
+                if library.readable and not library.problem:
+                    listed = Listed(library.rows)
 
     entries: List[Tuple[datetime, str, Dict[str, Any]]] = []
     unreadable: List[Dict[str, Any]] = []

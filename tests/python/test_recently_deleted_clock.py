@@ -198,6 +198,8 @@ def test_future_deleted_at_counts_from_first_check(tmp_path):
         "{}",
         json.dumps({"schemaVersion": 1, "latestSeenAt": "not-a-date"}),
         json.dumps({"schemaVersion": 2, "latestSeenAt": "2026-07-01T12:00:00.000Z"}),
+        json.dumps({"schemaVersion": True, "latestSeenAt": "2026-07-01T12:00:00.000Z"}),
+        json.dumps({"schemaVersion": 1.0, "latestSeenAt": "2026-07-01T12:00:00.000Z"}),
         json.dumps({"schemaVersion": 1, "latestSeenAt": "99999-01-01T00:00:00Z"}),
         "DIRECTORY",
     ],
