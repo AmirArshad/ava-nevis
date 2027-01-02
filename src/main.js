@@ -68,6 +68,7 @@ const { getOwnAppRepairAdvice, resolveDistributionMode } = require('./main/distr
 const { createAppWindow } = require('./main/app-window');
 const { takeAppLock, showAlreadyOpenAndExit } = require('./main/app-lock');
 const { holdAppImageMount } = require('./main/appimage-mount');
+const { addActivatorToShortcut } = require('./main/windows-message-shortcut');
 const { createAppState } = require('./main/app-state');
 const { createStorageExportService } = require('./main/storage-export-service');
 const {
@@ -1120,6 +1121,7 @@ app.whenReady().then(async () => {
     if (isQuitCommitted()) {
       return;
     }
+    addActivatorToShortcut({ shell, activatorClsid: AVANEVIS_TOAST_ACTIVATOR_CLSID, isPackaged: app.isPackaged });
     createTray();
     if (appState.recordingPresenceService) {
       appState.recordingPresenceService.refreshPresentation();

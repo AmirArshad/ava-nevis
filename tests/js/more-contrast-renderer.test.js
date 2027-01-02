@@ -11,8 +11,8 @@ const path = require('node:path');
 const test = require('node:test');
 const { createElectronTestLaunch } = require('./electron-test-helpers');
 
-async function measure(signal, look) {
-  const launch = createElectronTestLaunch(path.resolve(__dirname, '../fixtures/electron/more-contrast.js'), { prefix: 'avanevis-more-contrast-', extraArgs: ['--mute-audio', `--look=${look}`] });
+async function measure(signal, look, extraArgs = []) {
+  const launch = createElectronTestLaunch(path.resolve(__dirname, '../fixtures/electron/more-contrast.js'), { prefix: 'avanevis-more-contrast-', extraArgs: ['--mute-audio', `--look=${look}`, ...extraArgs] });
   try {
     const output = await new Promise((resolve, reject) => {
       const child = spawn(launch.electronBinary, launch.args, { env: launch.env, windowsHide: true });
@@ -53,4 +53,15 @@ test('with more contrast everything on the main screens reaches its contrast, in
       assert.equal(again, more);
     });
   }
+});
+
+test('a contrast theme of Windows still shows what is chosen, switched on and filled, also when it is pointed at', { timeout: 120000 }, async (t) => {
+  const results = await Promise.all(['dark', 'light'].map((look) => measure(t.signal, look, ['--forced'])));
+  for (const { chosen } of results) {
+    assert.equal(new Set(chosen.map(([selector]) => selector)).size, 14, 'each kind was in sight');
+    assert.deepEqual([...new Set(chosen.filter(([, , isRight]) => !isRight).map(([selector, state]) => `${selector}, ${state}`))], []);
+  }
+  // Windows showed a white ground when the theme ended in an open app (`2027-01-02`).
+  const [dark, light] = ['rgb(16, 18, 20)', 'rgb(236, 239, 244)'];
+  assert.deepEqual(results.map(({ grounds }) => grounds), [[dark, light], [light, dark]], 'the page paints its ground after the theme, in the look of the moment');
 });

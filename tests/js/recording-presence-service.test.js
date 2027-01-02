@@ -698,3 +698,32 @@ test('a message about finished work brings the window up, opens its place, and i
   assert.deepEqual(order, ['window', 'opened']);
   service.destroy();
 });
+
+test('on Windows a message opens its place from the Action Center after its pop-up closed', () => {
+  const order = [];
+  const harness = createDeps({ platform: 'win32', showMainWindow: () => order.push('window') });
+  let activate = null;
+  harness.deps.Notification.handleActivation = (callback) => { activate = callback; };
+  const service = createRecordingPresenceService(harness.deps);
+  service.createTray();
+  const copy = { title: 'Summary ready', body: 'Open AvaNevis to see it.' };
+  service.showWorkNotice(copy, () => order.push('first'));
+  service.showWorkNotice(copy, () => order.push('second'));
+  const [first, second] = harness.notifications;
+  for (const notification of [first, second]) notification.emit('close');
+  assert.equal(service._retainedNotificationCount(), 2, 'only a kept object gets the click');
+  first.emit('click');
+  assert.deepEqual(order, ['window', 'first']);
+  assert.equal(service._retainedNotificationCount(), 1);
+
+  activate({ type: 'click', arguments: '' });
+  assert.deepEqual(order, ['window', 'first', 'window'], 'a message of an earlier run brings the window up');
+
+  for (let i = 0; i < 60; i += 1) service.showWorkNotice(copy, () => {});
+  assert.equal(service._retainedNotificationCount(), 50);
+
+  service.destroy();
+  second.emit('click');
+  activate({ type: 'click', arguments: '' });
+  assert.deepEqual(order, ['window', 'first', 'window'], 'a quit opens no window');
+});

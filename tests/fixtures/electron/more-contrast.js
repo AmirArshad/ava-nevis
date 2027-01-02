@@ -3,7 +3,7 @@
 /**
  * The main screens of the real page with "increase contrast" of the system, in the dark and the light look. Started by
  * tests/js/more-contrast-renderer.test.js. `--look=dark|light` is measured; `--contrast=no-preference` measures the normal
- * look, and `--pictures=<dir>` also saves each screen.
+ * look, `--forced` is a contrast theme of Windows, and `--pictures=<dir>` also saves each screen.
  */
 
 const { app } = require('electron');
@@ -98,7 +98,7 @@ const SCREENS = [
       meters._drawIncludedTracks(now);` },
   { name: 'record-muted', open: "document.querySelectorAll('.track-mute-btn').forEach((button) => button.classList.add('is-muted'));", close: "document.querySelectorAll('.track-mute-btn').forEach((button) => button.classList.remove('is-muted'));" },
   { name: 'record-stopping', open: "setRecordingState('stopping');" },
-  { name: 'record-tags', open: "setRecordingState('idle'); audioVisualizer?.stop?.(); document.getElementById('recording-tag-btn').click();", close: 'closeActiveTagPopover();' },
+  { name: 'record-tags', open: "setRecordingState('idle'); audioVisualizer?.stop?.(); document.getElementById('recording-tag-btn').click(); document.querySelector('.recording-tag-option').classList.add('is-selected');", close: 'closeActiveTagPopover();' },
   { name: 'record-recording-open', open: "document.querySelector('.activity-row-open').click(); await new Promise((resolve) => setTimeout(resolve, 150));" },
   { name: 'library-transcript', open: `${openRecording('meeting-1', 'transcript')}
       const lines = document.querySelectorAll('.history-transcript-segment'); lines[0].classList.add('is-played'); lines[1].setAttribute('aria-current', 'true'); lines[3].classList.add('is-citation-highlight');` },
@@ -260,21 +260,50 @@ async function readTraces(page, look, contrast) {
   return seen;
 }
 
+/** What is chosen or filled in a contrast theme: the element, and whether it has the colours of the system for that. */
+const CHOSEN = {
+  ground: ['.rail-btn.active', '.settings-subnav a[aria-current]', '#appearance-settings [aria-pressed="true"]', '.history-detail-tab-btn.active', '.history-tag-filter-chip.is-active', '.chat-scope-mode-row .btn.is-selected', '.recording-tag-option.is-selected'],
+  fill: ['.transcription-engine-toggle input:checked + .transcription-engine-toggle-track', '.downloads-indicator-bar-fill', '.downloads-item-bar-fill', '.progress-bar'],
+  frame: ['.recording-row.selected', '.chat-thread-item.is-active', '.history-transcript-segment.is-citation-highlight'],
+};
+
+async function readChosen(page, results) {
+  const { root } = await page.send('DOM.getDocument', { depth: 0 });
+  const { nodeIds } = await page.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: Object.values(CHOSEN).flat().join(', ') });
+  for (const states of [[], ['hover'], ['hover', 'active']]) {
+    await Promise.all(nodeIds.map((nodeId) => page.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: states })));
+    results.push(...await page.run(`
+      const probe = document.createElement('i'); document.body.append(probe);
+      const system = (name) => { probe.style.color = name; return getComputedStyle(probe).color; };
+      const [ground, ink] = [system('Highlight'), system('HighlightText')];
+      const chosen = ${JSON.stringify(CHOSEN)}; const found = [];
+      for (const [kind, selectors] of Object.entries(chosen)) for (const selector of selectors) for (const element of document.querySelectorAll(selector)) {
+        if (!element.checkVisibility()) continue;
+        const style = getComputedStyle(element);
+        const isRight = kind === 'frame' ? style.outlineColor === ground && style.outlineStyle === 'solid' : style.backgroundColor === ground && (kind === 'fill' || style.color === ink);
+        found.push([selector, '${states.join('+') || 'rest'}', isRight]);
+      }
+      probe.remove(); return found;`));
+  }
+  await Promise.all(nodeIds.map((nodeId) => page.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: [] })));
+}
+
 async function main() {
   const look = readOption('look');
   const contrast = readOption('contrast') || 'more';
   const pictures = readOption('pictures');
   const only = new RegExp(readOption('only') || '');
+  const forced = process.argv.includes('--forced') ? 'active' : 'none';
   const page = await openSettingsPage();
   await page.resize(1280, 860);
-  await page.look(look, contrast);
+  await page.look(look, contrast, forced);
   await page.start({ answers });
   await page.send('DOM.enable');
   await page.send('CSS.enable');
   // A colour that is still on its way would be measured in between.
   await page.run("const still = document.createElement('style'); still.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }'; document.head.append(still);");
   await page.push('ai-addon-progress', { ...DOWNLOAD, modelId: MODELS.loading });
-  const result = { measured: [], traces: null };
+  const result = { measured: [], traces: null, chosen: [], grounds: [] };
   const sight = `[...document.querySelectorAll('body *')].filter((element) => element.checkVisibility()).map((element) => { const { x, y, width } = element.getBoundingClientRect(); return [element.id, element.getAttribute('class'), x, y, width]; }).join()`;
   for (const [index, { name, open, close }] of SCREENS.entries()) {
     const before = await page.run(`return ${sight};`);
@@ -284,11 +313,20 @@ async function main() {
     await page.frame();
     if (pictures && (PICTURES.has(name) || process.argv.includes('--every'))) {
       await page.frame();
-      fs.writeFileSync(path.join(pictures, `${name}-1280-${look}${contrast === 'more' ? '-more' : ''}.png`), (await page.contents.capturePage()).toPNG());
+      fs.writeFileSync(path.join(pictures, `${name}-1280-${look}${contrast === 'more' ? '-more' : ''}${forced === 'active' ? '-forced' : ''}.png`), (await page.contents.capturePage()).toPNG());
     }
-    if (only.test(name) && !process.argv.includes('--pictures-only')) await measure(page, name, result.measured);
-    if (name === 'record-recording') result.traces = await readTraces(page, look, contrast);
+    if (forced === 'active') await readChosen(page, result.chosen);
+    else if (only.test(name) && !process.argv.includes('--pictures-only')) await measure(page, name, result.measured);
+    if (name === 'record-recording' && forced === 'none') result.traces = await readTraces(page, look, contrast);
     if (close) await page.run(close);
+  }
+  if (forced === 'active') {
+    await page.look(look, 'no-preference');
+    await page.until('a ground of its own after the theme', "document.documentElement.style.background !== ''");
+    for (const next of [look, look === 'dark' ? 'light' : 'dark']) {
+      await page.look(next);
+      result.grounds.push(await page.run("return getComputedStyle(document.documentElement).backgroundColor;"));
+    }
   }
   return result;
 }
