@@ -782,7 +782,7 @@ def test_summary_runner_regenerates_concisely_on_truncation_without_quoting_runa
     assert first_schema["json_schema"]["schema"]["properties"]["topics"]["items"]["properties"]["timestamps"]["maxItems"] == 3
     assert "maxItems" not in first_schema["json_schema"]["schema"]["properties"]["topics"]
     assert retry_schema["json_schema"]["schema"]["properties"]["topics"]["items"]["properties"]["timestamps"]["maxItems"] == 2
-    assert retry_schema["json_schema"]["schema"]["properties"]["topics"]["maxItems"] == 4
+    assert retry_schema["json_schema"]["schema"]["properties"]["topics"]["maxItems"] == 6
 
     # When both attempts are truncated (e.g. llama-cli returning cut-off JSON with
     # a closed inner topic), it must fail closed rather than salvaging topics[0].
@@ -830,8 +830,8 @@ def test_a_cut_off_part_and_a_cut_off_merge_are_written_again_with_few_points(mo
     retries = {name: value for name, value in seen.items() if "-retry-" in name}
     assert list(retries) == ["chunk-1-retry-1.prompt.txt", "chunk-2-retry-1.prompt.txt", "final-merge-retry-1.prompt.txt"]
     for name, (prompt, sections) in retries.items():
-        assert "at most 4 items per section" in prompt, name
-        assert {sections[field]["maxItems"] for field in reply if field != "summary"} == {4}, name
+        assert "at most 6 items per section" in prompt, name
+        assert {sections[field]["maxItems"] for field in reply if field != "summary"} == {6}, name
 
 
 def _second_try(reply):

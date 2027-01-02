@@ -339,7 +339,7 @@ default. Unrelated library weights and speaker models are outside that hash scop
   never salvaging nested child objects) instead regenerates concisely from the
   original grounded prompt without quoting the runaway reply, using the same
   one-retry budget and 32,768-token context. That second try, for a part as for a merge,
-  asks for at most 4 points a section (`RETRY_SECTION_ITEMS`, in the words and in the
+  asks for at most 6 points a section (`RETRY_SECTION_ITEMS`, in the words and in the
   schema) and limits every text (`RETRY_TEXT_LIMITS` as `maxLength`, only in that schema).
   Without the limits a model sometimes repeated one text without end, the second try was
   cut off too, and there was no summary; a larger output budget would not stop that.

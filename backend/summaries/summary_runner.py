@@ -83,8 +83,9 @@ MAX_CHUNK_CALIBRATION_PASSES = 3
 MAX_TOKEN_COUNT_FAILURES = 3
 CHUNK_PROMPT_TOKEN_RESERVE = 6000
 CONTEXT_SAFETY_MARGIN_TOKENS = 512
-# Second try after a reply that was cut off. With 6, long recordings were cut off again and got no summary.
-RETRY_SECTION_ITEMS = 4
+# Second try after a reply that was cut off. 6 is only safe together with RETRY_TEXT_LIMITS: without them, long
+# recordings were cut off again and got no summary.
+RETRY_SECTION_ITEMS = 6
 JSON_REPAIR_OUTPUT_BYTE_LIMIT = 12000
 
 
