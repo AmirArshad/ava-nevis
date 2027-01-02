@@ -135,6 +135,46 @@ test('AI files are not removed while a model works or waits, or while the app qu
   assert.equal(queues.log.includes('removed'), false);
 });
 
+test('background work starts only on empty queues, is no pending work and gives way to everything', async () => {
+  const entries = { ...ENTRIES, 'the removal of files': ['enqueueGpuExclusiveRemovalAction', 'unload addon_removal'] };
+  for (const [name, [entry, unload]] of Object.entries(entries)) {
+    const queues = createQueues();
+    const other = queues.work('other');
+    if (entry !== 'enqueueGpuExclusiveRemovalAction') {
+      const busy = queues[entry](other.action);
+      assert.equal(queues.runBackgroundComputeAction(() => queues.log.push('background')), null, name);
+      other.end();
+      await busy;
+      queues.log.length = 0;
+    }
+    const background = queues.runBackgroundComputeAction((signal) => new Promise((resolve) => {
+      queues.log.push('background starts');
+      signal.addEventListener('abort', () => setTimeout(() => { queues.log.push('background ends'); resolve(); }, 5));
+    }));
+    await settle();
+    assert.equal(queues.runBackgroundComputeAction(() => {}), null, name);
+    assert.deepEqual([queues.aiComputeActionQueue.hasPendingWork(), queues.gpuResourceActionQueue.hasPendingWork()], [false, false], name);
+    await queues[entry](async () => queues.log.push('other'));
+    await background;
+    assert.deepEqual(queues.log, ['background starts', 'background ends', unload, 'other'].filter(Boolean), name);
+  }
+});
+
+test('background work is told to stop before the call returns, and a stop waits for its end', async () => {
+  const queues = createQueues();
+  await queues.stopBackgroundComputeAction();
+  let isTold = false;
+  let hasEnded = false;
+  void queues.runBackgroundComputeAction((signal) => new Promise((resolve) => {
+    signal.addEventListener('abort', () => { isTold = true; setTimeout(() => { hasEnded = true; resolve(); }, 5); });
+  }));
+  await settle();
+  const stopped = queues.stopBackgroundComputeAction();
+  assert.deepEqual([isTold, hasEnded], [true, false]);
+  await stopped;
+  assert.equal(hasEnded, true);
+});
+
 test('the check of an add-on waits for the AI work, and a cancel while it waits ends it', async (t) => {
   // The service's timers do not keep Node running, and nothing else here does.
   const alive = setInterval(() => {}, 1000);

@@ -16,18 +16,47 @@
  * Exported so `ai-addon-ipc.js` can build the separate `aiAddonActionQueue`
  * without duplicating the queue implementation.
  * `keepAwake` gets the promise of every action when it is added, so waiting actions count too.
+ *
+ * `runInBackground` is for work that nobody asked for. It starts only on an empty queue and is no pending work, so
+ * nothing is refused and no quit asks because of it. Its signal is aborted as soon as an action is added, which
+ * then waits only for it to end.
  */
 function createAsyncActionQueue({ keepAwake = (work) => work } = {}) {
   let tail = Promise.resolve();
   let pendingWorkCount = 0;
+  let background = null;
 
   function enqueue(action) {
+    background?.abort();
     pendingWorkCount += 1;
     const run = tail.then(() => action()).finally(() => {
       pendingWorkCount -= 1;
     });
     tail = run.catch(() => {});
     return keepAwake(run);
+  }
+
+  /** Returns null, without a call of `action`, when anything runs or waits. */
+  function runInBackground(action) {
+    if (pendingWorkCount > 0 || background) {
+      return null;
+    }
+    const controller = new AbortController();
+    background = controller;
+    const run = tail.then(() => action(controller.signal)).finally(() => {
+      background = null;
+    });
+    tail = run.catch(() => {});
+    return run;
+  }
+
+  /** Resolves when the background work has ended. Its signal is aborted before this returns. */
+  function stopBackground() {
+    if (!background) {
+      return Promise.resolve();
+    }
+    background.abort();
+    return tail;
   }
 
   function drain() {
@@ -38,7 +67,7 @@ function createAsyncActionQueue({ keepAwake = (work) => work } = {}) {
     return pendingWorkCount > 0;
   }
 
-  return { enqueue, drain, hasPendingWork };
+  return { enqueue, runInBackground, stopBackground, drain, hasPendingWork };
 }
 
 /**
@@ -193,6 +222,19 @@ function createGpuResourceQueue({
     }),
   };
 
+  /**
+   * Runs `action(signal)` in both queues while nobody needs them. Returns null when something runs or waits.
+   * It must end soon after `signal` is aborted. A loaded summary model stays loaded: the caller asks about it first.
+   */
+  const runBackgroundComputeAction = (action) => {
+    if (gpuResourceActionQueue.hasPendingWork()) return null;
+    return aiComputeActionQueue.runInBackground((computeSignal) => resourceQueue.runInBackground(async (resourceSignal) => {
+      await endLeftoverModels();
+      const signal = AbortSignal.any([computeSignal, resourceSignal]);
+      return signal.aborted ? undefined : action(signal);
+    }));
+  };
+
   const enqueueGpuResourceActionWithUnload = (action) => (
     gpuResourceActionQueue.enqueue(async () => {
       await releaseSummaryModel('gpu_resource_action');
@@ -249,6 +291,8 @@ function createGpuResourceQueue({
 
   return {
     gpuResourceActionQueue,
+    runBackgroundComputeAction,
+    stopBackgroundComputeAction: () => aiComputeActionQueue.stopBackground(),
     enqueueGpuResourceActionWithUnload,
     enqueueGpuExclusiveComputeAction,
     enqueueSummaryCompatibleComputeAction,
