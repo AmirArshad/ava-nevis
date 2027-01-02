@@ -46,12 +46,17 @@ test('a copy with any doubt about its files is refused, also after it passed bef
     'a link in place of a file': (model) => { fs.renameSync(at(model), outside(model)); fs.symlinkSync(outside(model), at(model)); },
     'a file with a second name': (model) => fs.linkSync(at(model), outside(model)),
     'a link in place of the folder': (model) => { fs.renameSync(model.keptDir, outside(model)); fs.symlinkSync(outside(model), model.keptDir, 'junction'); },
+    'a link in place of the folder above': (model) => {
+      fs.renameSync(model.startCopyDir, outside(model));
+      fs.symlinkSync(outside(model), model.startCopyDir, 'junction');
+    },
   })) {
     const model = createModel(t);
     await keep(model);
     await verify(model);
+    const record = startCopy.readRecord(model.modelPath);
     spoil(model);
-    await assert.rejects(verify(model), undefined, name);
+    await assert.rejects(startCopy.verifyStartCopy(model.modelPath, record, { lock: model.lock }), undefined, name);
   }
 });
 

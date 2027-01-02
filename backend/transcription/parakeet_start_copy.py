@@ -9,10 +9,13 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import mmap
+import os
 import platform
 import re
 import shutil
 import sys
+import time
 from pathlib import Path
 
 # Raise this when the way the copy is made or loaded changes.
@@ -22,6 +25,8 @@ GRAPHS = ('encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx')
 BESIDE = ('config.json', 'vocab.txt')
 EXACT_INT8 = 'session.x64quantprecision'
 WINDOW_SECONDS = 18.0
+_READ_SAMPLE_BYTES = 128 << 20
+_BLOCK_BYTES = 1 << 20
 _MATHS_FLAG = re.compile(r'^(?:s?sse|avx|amx|fma|f16c|bmi)')
 _LIBRARY = re.compile(r'^(?:lib)?onnxruntime.*\.(?:dll|pyd|so(?:\.[0-9.]+)?)$', re.IGNORECASE)
 
@@ -99,6 +104,60 @@ def make_copy(ort, build_options, model_dir: str, copy_dir: str) -> None:
         shutil.copyfile(source / name, target / name)
 
 
+def _read_past_the_cache(path: Path, limit: int) -> tuple[int, float]:
+    """Read up to `limit` bytes from the disk itself. Returns how many, and the seconds."""
+    count = 0
+    if sys.platform != 'win32':
+        descriptor = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(descriptor)  # what is not on the disk yet cannot be dropped from memory
+            os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
+            started = time.perf_counter()
+            while count < limit and (block := os.read(descriptor, _BLOCK_BYTES)):
+                count += len(block)
+            return count, time.perf_counter() - started
+        finally:
+            os.close(descriptor)
+    import ctypes
+    from ctypes import wintypes
+
+    api = ctypes.WinDLL('kernel32', use_last_error=True)
+    api.CreateFileW.restype = wintypes.HANDLE
+    api.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                                wintypes.DWORD, wintypes.HANDLE]
+    api.ReadFile.argtypes = [wintypes.HANDLE, wintypes.LPVOID, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), wintypes.LPVOID]
+    api.CloseHandle.argtypes = [wintypes.HANDLE]
+    # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_FLAG_NO_BUFFERING | FILE_FLAG_SEQUENTIAL_SCAN
+    handle = api.CreateFileW(str(path), 0x80000000, 1, None, 3, 0x28000000, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    block, got = mmap.mmap(-1, _BLOCK_BYTES), wintypes.DWORD()  # such reads need memory that begins at a page
+    try:
+        started = time.perf_counter()
+        while count < limit:
+            if not api.ReadFile(handle, ctypes.addressof(ctypes.c_char.from_buffer(block)), _BLOCK_BYTES, ctypes.byref(got), None):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if got.value == 0:
+                break
+            count += got.value
+        return count, time.perf_counter() - started
+    finally:
+        api.CloseHandle(handle)
+
+
+def disk_read_seconds(copy_dir: str) -> float | None:
+    """How long both graphs take to read when none of it is in memory, as at the first start after a boot.
+
+    The speed is that of a part of the larger one. None when the system does not allow such a read.
+    """
+    sizes = [(Path(copy_dir) / name).stat().st_size for name in GRAPHS]
+    try:
+        count, seconds = _read_past_the_cache(Path(copy_dir) / GRAPHS[0], _READ_SAMPLE_BYTES)
+    except OSError:
+        return None
+    return seconds * sum(sizes) / count
+
+
 def _read_through(folder: str) -> None:
     """Read the graphs once, so that what the system keeps of files in memory favours neither way."""
     for name in GRAPHS:
@@ -157,8 +216,9 @@ def main(argv=None) -> int:
                       'tokens': tokens, 'digest': digest}
     else:
         key = machine_key(ort, cpu_model_options(ort))
+        answer = {'ok': True, 'key': key}
         if args.action == 'make':
             make_copy(ort, lambda: cpu_model_options(ort), args.model_dir, args.copy_dir)
-        answer = {'ok': True, 'key': key}
+            answer['diskReadSeconds'] = disk_read_seconds(args.copy_dir)
     sys.stdout.write(json.dumps(answer) + '\n')
     return 0

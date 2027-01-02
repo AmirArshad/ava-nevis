@@ -1,10 +1,15 @@
 """The copy for a faster start, with the real ONNX Runtime and a model of one product instead of Parakeet."""
 import json
+import sys
 from types import SimpleNamespace
 
 import numpy as np
-import onnxruntime as ort
 import pytest
+
+if sys.platform == 'darwin':
+    pytest.skip('Parakeet does not use ONNX Runtime on macOS', allow_module_level=True)
+
+import onnxruntime as ort
 
 from backend.transcription import parakeet_int8_check, parakeet_onnx, parakeet_start_copy
 from backend.transcription.parakeet_onnx import CpuParakeet, cpu_model_options
@@ -47,7 +52,7 @@ def parakeet(monkeypatch, tmp_path):
 
     fake = SimpleNamespace(load_model=load_model, load_vad=lambda *_args, **_options: ort.InferenceSession(
         parakeet_int8_check._MODEL, providers=['CPUExecutionProvider']))
-    monkeypatch.setitem(__import__('sys').modules, 'onnx_asr', fake)
+    monkeypatch.setitem(sys.modules, 'onnx_asr', fake)
 
     def adapter(key=None, folder=copy_dir):
         loaded = CpuParakeet(str(model_dir), start_copy_dir=str(folder) if key is not None else '', start_copy_key=key or '')
@@ -188,3 +193,18 @@ def test_measuring_tells_time_and_a_digest_and_never_a_word(monkeypatch, capsys,
 
 def test_a_recording_that_cannot_be_read_says_nothing_about_the_copy(monkeypatch, capsys, parakeet):
     assert json.loads(measure(monkeypatch, capsys, parakeet, sound=None)) == {'ok': False, 'reason': 'audio', 'detail': 'OSError'}
+
+
+def test_the_disk_is_read_past_what_the_system_keeps_in_memory(monkeypatch, parakeet):
+    parakeet.make()
+    size = sum((parakeet.copy_dir / name).stat().st_size for name in GRAPHS)
+    monkeypatch.setattr(parakeet_start_copy, '_READ_SAMPLE_BYTES', 1 << 30)
+    count, seconds = parakeet_start_copy._read_past_the_cache(parakeet.copy_dir / GRAPHS[0], 1 << 30)
+    assert count == (parakeet.copy_dir / GRAPHS[0]).stat().st_size and seconds > 0
+    monkeypatch.setattr(parakeet_start_copy, '_read_past_the_cache', lambda path, limit: (size // 10, .7))
+    assert parakeet_start_copy.disk_read_seconds(str(parakeet.copy_dir)) == pytest.approx(.7 * size / (size // 10))
+
+    def refuse(_path, _limit):
+        raise OSError('not allowed')
+    monkeypatch.setattr(parakeet_start_copy, '_read_past_the_cache', refuse)
+    assert parakeet_start_copy.disk_read_seconds(str(parakeet.copy_dir)) is None

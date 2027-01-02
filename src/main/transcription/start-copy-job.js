@@ -42,9 +42,13 @@ function pickSpeechStarts(segments) {
     .map((segment) => segment.start);
 }
 
-/** What a start with the copy saves, also the first one of a session, which has to read its checksum too. */
-function computeSavingSeconds({ pinned, copy, hashSeconds }) {
-  return Math.min(...pinned) - Math.min(...copy) - hashSeconds;
+/**
+ * What every start with the copy saves at least. The first one of a session also makes its checksum, and the first
+ * one after a boot has to read the copy from the disk for that, which a file that was just written would hide.
+ * The pinned files are read for their own check either way.
+ */
+function computeSavingSeconds({ pinned, copy, hashSeconds, diskReadSeconds }) {
+  return Math.min(...pinned) - Math.min(...copy) - Math.max(hashSeconds, diskReadSeconds || 0);
 }
 
 function createStartCopyJob(context) {
@@ -189,7 +193,7 @@ function createStartCopyJob(context) {
   async function tryToMake() {
     const { wish } = jobState;
     if (!wish || isQuitCommitted()) return;
-    const work = mayRunInBackground() && hasRoom(wish) ? runBackgroundComputeAction((signal) => makeWhilePossible(wish, signal)) : null;
+    const work = hasRoom(wish) ? runBackgroundComputeAction((signal) => makeWhilePossible(wish, signal)) : null;
     const isDone = await Promise.resolve(work).catch((error) => {
       console.warn('The copy for a faster transcription start was not made:', error?.message || error);
       return true;
@@ -298,10 +302,10 @@ function createStartCopyJob(context) {
         digests.add(answer.digest);
       }
     }
-    const savedSeconds = computeSavingSeconds({ ...seconds, hashSeconds });
+    const savedSeconds = computeSavingSeconds({ ...seconds, hashSeconds, diskReadSeconds: made.diskReadSeconds });
     let verdict = savedSeconds >= limits.minSavingSeconds ? 'kept' : 'no-gain';
     if (digests.size !== 1) verdict = 'different';
-    return { makingDir, verdict, files: madeFiles, measured: { ...seconds, hashSeconds, savedSeconds } };
+    return { makingDir, verdict, files: madeFiles, measured: { ...seconds, hashSeconds, diskReadSeconds: made.diskReadSeconds, savedSeconds } };
   }
 
   return { considerAfter, runWithCopy };

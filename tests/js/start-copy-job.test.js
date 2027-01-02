@@ -16,6 +16,9 @@ const { LINUX, MACHINE, createModel } = require('./start-copy-fixture');
 const SEGMENTS = [{ start: 0.4, end: 2, text: 'Hello' }, { start: 30, end: 32, text: 'again' }];
 const SLOW = { startCopy: 'none', seconds: 7.5 };
 const settle = (ms = 15) => new Promise((resolve) => { setTimeout(resolve, ms); });
+async function until(isSo) {
+  for (const end = Date.now() + 10_000; !isSo(); await settle(2)) assert.ok(Date.now() < end, `never: ${isSo}`);
+}
 
 /** `child(action, args, signal)` may answer for the Python child; else it answers as on a slow computer. */
 function setUp(t, { child = () => undefined, freeMemory = 8 * 1024 ** 3, freeDisk = 100e9, limits = {} } = {}) {
@@ -42,7 +45,7 @@ function setUp(t, { child = () => undefined, freeMemory = 8 * 1024 ** 3, freeDis
     getParakeetStatusForJob: async (options) => { statusOptions.push(options); return world.status; },
     isQuitCommitted: () => world.quit,
     assertSafeExistingRecordingAudioPath: (file) => { fs.statSync(file); return file; },
-    runBackgroundComputeAction: queues.runBackgroundComputeAction,
+    runBackgroundComputeAction: (action) => { world.background = queues.runBackgroundComputeAction(action); return world.background; },
     mayRunInBackground: () => world.mayRun,
     findAdapterSpec: () => model.spec,
     limits: { ...START_COPY_LIMITS, waitAfterJobMs: 0, waitWhileBusyMs: 5, ...limits },
@@ -59,12 +62,19 @@ function setUp(t, { child = () => undefined, freeMemory = 8 * 1024 ** 3, freeDis
       return { ok: true, startCopy: isCopy ? 'used' : 'none', seconds: isCopy ? 2.2 : 7.4, tokens: 9, digest: 'same' };
     },
   });
-  const after = async (modelStart = SLOW, segments = SEGMENTS) => {
+  const begin = (modelStart = SLOW, segments = SEGMENTS) => {
     job.considerAfter({ request, runtimePath: 'runtime', audioFile, result: { modelStart, segments } });
-    await settle();
+  };
+  /** Ends when what the transcription leads to has ended. */
+  const after = async (...what) => {
+    world.background = null;
+    begin(...what);
+    await settle(5); // The timer of the job is shorter, so it runs first.
+    await Promise.resolve(world.background).catch(() => {});
+    await settle(0);
   };
   const transcribe = (run, options = {}) => job.runWithCopy({ request, parakeetJobState: {}, throwIfBlocked: () => {}, run, ...options });
-  return { ...model, ...queues, audioFile, request, world, log, statusOptions, job, after, transcribe, record: () => startCopy.readRecord(model.modelPath) };
+  return { ...model, ...queues, audioFile, request, world, log, statusOptions, job, begin, after, transcribe, record: () => startCopy.readRecord(model.modelPath) };
 }
 
 const ALL = ['key', 'make', 'pinned', 'copy', 'pinned', 'copy'];
@@ -106,6 +116,13 @@ test('a copy that saves too little or hears something else is deleted and not ma
       first = false;
       return { ok: true, startCopy: 'none', seconds, tokens: 9, digest: 'same' };
     }; })()],
+    ['a slow disk', 'no-gain', (action, args) => {
+      if (action !== 'make') return undefined;
+      const dir = args[args.indexOf('--copy-dir') + 1];
+      for (const name of ['encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx']) fs.writeFileSync(path.join(dir, name), 'optimized');
+      for (const [name, text] of [['config.json', '{}'], ['vocab.txt', 'words']]) fs.writeFileSync(path.join(dir, name), text);
+      return { ok: true, key: MACHINE, diskReadSeconds: 7 };
+    }],
     ['another text', 'different', (action) => (action === 'copy' ? { ok: true, startCopy: 'used', seconds: 2, tokens: 9, digest: 'other' } : undefined)],
   ]) {
     const app = setUp(t, { child: answer });
@@ -127,8 +144,10 @@ test('a copy that saves too little or hears something else is deleted and not ma
   }
 });
 
-test('the saving counts the best start of each way and the checksum of the copy', () => {
+test('the saving counts the best start of each way, and the checksum and the disk of the first start', () => {
   assert.equal(computeSavingSeconds({ pinned: [9, 7], copy: [2, 4], hashSeconds: 1.5 }), 3.5);
+  assert.equal(computeSavingSeconds({ pinned: [7], copy: [2], hashSeconds: 1.5, diskReadSeconds: 0.4 }), 3.5);
+  assert.equal(computeSavingSeconds({ pinned: [7], copy: [2], hashSeconds: 1.5, diskReadSeconds: 7 }), -2);
   assert.deepEqual(pickSpeechStarts([{ start: 1, text: ' ' }, ...SEGMENTS]), [0.4, 30]);
   assert.deepEqual(pickSpeechStarts([{ start: 1, text: 'a' }, { start: 5, text: 'b' }]), [1]);
 });
@@ -145,7 +164,7 @@ test('no copy is made without room on the disk or in memory, or beside a recordi
   await app.after();
   assert.deepEqual(app.log, []);
   app.world.mayRun = true;
-  await settle(40);
+  await until(() => app.record()?.verdict);
   assert.equal(app.record().verdict, 'kept');
 });
 
@@ -158,14 +177,14 @@ test('work that is added while the copy is made ends it at once, and it is made 
     begun();
     return new Promise((_resolve, reject) => signal.addEventListener('abort', () => { stopped += 1; reject(new Error('killed')); }));
   } });
-  await app.after();
+  app.begin();
   await making;
   assert.equal(app.record().attempts, 1);
   assert.equal(app.aiComputeActionQueue.hasPendingWork(), false);
   let filesThen;
   await app.enqueueGpuExclusiveComputeAction(async () => { filesThen = left(app); });
   assert.deepEqual([stopped, filesThen, app.record().attempts], [1, ['record.json'], 0]);
-  await settle(60);
+  await until(() => app.record().verdict);
   assert.deepEqual([app.record().verdict, app.record().attempts], ['kept', 1]);
 });
 
@@ -177,7 +196,7 @@ test('a quit ends it at once and gives the try back before anything is awaited',
     begun();
     return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('killed'))));
   } });
-  await app.after();
+  app.begin();
   await making;
   app.world.quit = true;
   void app.stopBackgroundComputeAction();
@@ -200,7 +219,7 @@ test('a copy whose making fails is given up after three tries', async (t) => {
 
 test('the copy is made only from files that match the catalog and do not change meanwhile', async (t) => {
   const damaged = setUp(t);
-  damaged.world.status = { status: 'repair-required' };
+  damaged.world.status = { ...damaged.world.status, status: 'repair-required' };
   await damaged.after();
   assert.deepEqual([damaged.log, left(damaged)], [['key'], ['record.json']]);
   const changing = setUp(t, { child: (action) => { if (action === 'make') fs.writeFileSync(path.join(changing.modelPath, 'encoder-model.int8.onnx'), 'another!'); } });
