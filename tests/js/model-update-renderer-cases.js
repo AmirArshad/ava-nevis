@@ -384,8 +384,8 @@ module.exports = ({ js, wait, until, start, opened, title, see, press, tick, sta
         setup: [`window.fakeSetup = modelSetupRunner.add({ engine: 'tinyasr', modelId: 'tinyasr-ar', operation: 'install' })`, 'window.electronAPI.fake.release()'],
       };
       for (const [name, [begin, end]] of Object.entries(ways)) {
-        await start(only({ hang: ['tinyasr-ar'] }));
-        await js(`${begin}; null`);
+        await start(only({ hang: ['tinyasr-ar'], waits: true }));
+        await js(`${begin}; window.electronAPI.fake.go(); null`);
         await quiet();
         const during = await isOpen();
         await js(`${end}; null`);

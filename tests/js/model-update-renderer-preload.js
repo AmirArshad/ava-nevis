@@ -26,6 +26,8 @@ const has = (list, id) => disk[list].includes(id);
 const drop = (list, id) => { disk[list] = disk[list].filter((item) => item !== id); };
 const live = { queue: scenario.queue || 0, seq: 1, stopAt: scenario.stopAt || '', fail: scenario.fail || [], unknown: scenario.unknown || [], hang: scenario.hang || [], hanging: null, rejects: scenario.rejects || [], write: scenario.write || '' };
 const CHECK = 'language-detector';
+let startsNow = () => {};
+const started = scenario.waits ? new Promise((resolve) => { startsNow = resolve; }) : null;
 const forever = () => new Promise(() => {});
 const listeners = { setup: [], queue: [] };
 const isStore = scenario.isStore === true;
@@ -141,8 +143,10 @@ const api = {
       listeners.queue.forEach((listener) => listener(queueState()));
     },
     release: () => live.hanging?.(),
+    /** With `scenario.waits` the page does not look for updates before this: what must stand in its way comes first. */
+    go: () => startsNow(),
   },
-  getSystemInfo: async () => ({ app: scenario.version || '0.5.6', systemLanguages: ['en-US'] }),
+  getSystemInfo: async () => (await started, { app: scenario.version || '0.5.6', systemLanguages: ['en-US'] }),
   getPlatform: async () => 'linux',
   getArch: async () => 'x64',
   getDistributionMode: async () => ({ distributionMode: isStore ? 'store' : 'direct', isStoreBuild: isStore }),
