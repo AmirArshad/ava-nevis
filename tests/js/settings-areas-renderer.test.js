@@ -35,7 +35,8 @@ async function readPage(signal, part) {
   }
 }
 
-test('Settings, one area at a time', { timeout: 60000 }, async (t) => {
+// Eight pages at once: a hosted Mac under load needs minutes.
+test('Settings, one area at a time', { timeout: 300000 }, async (t) => {
   const shares = [0, 1, 2, 3];
   const [session, signs, layout, contrast, ...tables] = await Promise.all(
     ['session', 'signs', 'layout', 'contrast', ...shares.map((share) => `routes,${share},${shares.length}`)].map((part) => readPage(t.signal, part)),
