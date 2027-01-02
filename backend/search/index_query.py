@@ -180,6 +180,8 @@ def _word_condition(token: str, columns: Sequence[str], *, prefix: bool) -> Tupl
 def _format_passage_hit(
     row: sqlite3.Row,
     tokens: Sequence[str],
+    *,
+    include_text: bool = True,
 ) -> Dict[str, Any]:
     kind = row["kind"]
     title = row["meeting_title"]
@@ -219,7 +221,7 @@ def _format_passage_hit(
 
     start_ms = row["start_ms"]
     end_ms = row["end_ms"]
-    return {
+    hit: Dict[str, Any] = {
         "passageId": int(row["passage_id"]),
         "kind": kind,
         "seqIndex": int(row["seq_index"]),
@@ -228,13 +230,15 @@ def _format_passage_hit(
         "startSec": round(start_ms / 1000.0, 3) if start_ms is not None else None,
         "endSec": round(end_ms / 1000.0, 3) if end_ms is not None else None,
         "speaker": speaker,
-        "text": text,
         "excerpt": _parts_to_excerpt(parts),
         "snippetParts": parts,
         "rank": float(row["rank_score"]),
         "matchedBody": bool(has_body_match or body_token_match or row["body_tier"] == 0),
         "sourceTranscriptHash": str(row["source_transcript_hash"] or ""),
     }
+    if include_text:
+        hit["text"] = text
+    return hit
 
 
 def _query_passages(

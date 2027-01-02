@@ -128,7 +128,13 @@ function createQwen3AsrJob(context) {
         cliArgs.push(`--recorded-at=${recordedAt}`);
       }
       const args = getBackendModuleArgs('transcription.qwen3_asr_bootstrap', cliArgs);
-      const result = await runTranscriptionChild({ args, meetingId, registerProcess, beforeSpawn });
+      const result = await runTranscriptionChild({
+        args,
+        meetingId,
+        attemptId: request?.attemptId || null,
+        registerProcess,
+        beforeSpawn,
+      });
       if (!result || result.engine !== ENGINE_QWEN3_ASR
         || !Array.isArray(result.segments)
         || !Number.isFinite(result.duration) || result.duration < 0

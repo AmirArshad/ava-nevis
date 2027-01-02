@@ -566,6 +566,40 @@ def test_get_meeting_text_language_is_none_without_enough_speech(tmp_path, trans
     assert 'textLanguage' in meeting and meeting['textLanguage'] is None
 
 
+def test_get_meeting_selective_flags_omit_requested_bodies(tmp_path):
+    manager = _manager_with_transcript(tmp_path, _app_transcript(
+        'The team will review the notes and confirm with you.',
+        'We have to talk about the budget for this project today.',
+    ), 'en')
+    selective = manager.get_meeting(
+        '20260107_104555',
+        include_transcript=False,
+        include_summary=False,
+        include_captions=False,
+        include_text_language=False,
+    )
+    assert selective is not None
+    assert selective['id'] == '20260107_104555'
+    assert 'transcript' not in selective
+    assert 'summary' not in selective
+    assert 'summaryStale' not in selective
+    assert 'captionsStatus' not in selective
+    assert 'captionsAvailable' not in selective
+    assert 'textLanguage' not in selective
+
+    lang_only = manager.get_meeting(
+        '20260107_104555',
+        include_transcript=False,
+        include_summary=False,
+        include_captions=False,
+        include_text_language=True,
+    )
+    assert lang_only['textLanguage'] == 'en'
+    assert 'transcript' not in lang_only
+    assert 'summary' not in lang_only
+    assert 'captionsStatus' not in lang_only
+
+
 def test_summary_metadata_keeps_the_language_fields_and_drops_unknown_values():
     from backend.meetings.paths import normalize_ai_feature_metadata
 

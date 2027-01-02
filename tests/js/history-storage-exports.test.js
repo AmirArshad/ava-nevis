@@ -63,11 +63,13 @@ const SERVICES = [
       'scanRecordings',
       'listMeetings',
       'getMeeting',
+      'getMeetingMeta',
       'registerIpc',
     ],
     channels: [
       'list-meetings',
       'get-meeting',
+      'get-meeting-meta',
       'delete-meeting',
       'scan-recordings',
       'get-library-attention',

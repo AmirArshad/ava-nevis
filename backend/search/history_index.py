@@ -546,6 +546,7 @@ def search_history_index(
     sync: bool = True,
     conn: Optional[sqlite3.Connection] = None,
     qa_stopwords: Optional[AbstractSet[str]] = None,
+    include_text: bool = True,
 ) -> Dict[str, Any]:
     """Search meeting titles, transcripts, speakers, and summaries via SQLite FTS5."""
     rec_dir = Path(recordings_dir)
@@ -600,7 +601,7 @@ def search_history_index(
         order: List[str] = []
         for row in rows:
             mid = row["meeting_id"]
-            hit = _format_passage_hit(row, matched_tokens)
+            hit = _format_passage_hit(row, matched_tokens, include_text=include_text)
             entry = grouped.get(mid)
             if entry is None:
                 entry = {

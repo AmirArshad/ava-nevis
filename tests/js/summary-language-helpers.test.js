@@ -703,7 +703,11 @@ test('a deferred summary response cannot replace the selected meeting facts or t
           assert.equal(id, 'meeting-a');
           meetingReads += 1;
           if (meetingReads === 1) {
-            assert.deepEqual({ ...options }, { textLanguage: true });
+            assert.deepEqual({ ...options }, {
+              textLanguage: true,
+              includeSummary: false,
+              includeCaptions: false,
+            });
             return { id: 'meeting-a', language: 'en', textLanguage: 'it', transcript: 'speech from A' };
           }
           return new Promise((resolve) => {

@@ -110,7 +110,7 @@ test('the line is not announced, because it can change by itself', () => {
 });
 
 /**
- * The app from its start. The audio system warms up until warm(), and the look for new recordings ends with
+ * The app from its start. The audio system warms up until warm(), and the cached history read ends with
  * scanned(). `main` answers what is recorded.
  */
 function launch({ main = { state: 'idle' }, status = BUSY } = {}) {
@@ -118,11 +118,11 @@ function launch({ main = { state: 'idle' }, status = BUSY } = {}) {
   let scanned;
   const answers = {
     warmUpAudioSystem: () => new Promise((resolve) => { warm = resolve; }),
-    scanRecordings: () => new Promise((resolve) => { scanned = () => resolve({ added: 0 }); }),
+    scanRecordings: async () => ({ added: 0 }),
     getAudioDevices: async () => ({ inputs: [{ id: 1, name: 'Mic' }], loopbacks: [], outputs: [], defaults: {} }),
     getRecordingState: async () => { if (main instanceof Error) throw main; return main; },
     getRecordingRecoveryState: async () => ({ status: 'idle' }), getTranscriptionEngineStatus: async () => status,
-    listMeetings: async () => [], getPlatform: async () => 'win32', getArch: async () => 'x64',
+    listMeetings: () => new Promise((resolve) => { scanned = () => resolve([]); }), getPlatform: async () => 'win32', getArch: async () => 'x64',
     getDistributionMode: async () => ({ distributionMode: 'direct', isStoreBuild: false }),
   };
   const electronAPI = new Proxy(answers, { get: (known, name) => known[name] || (String(name).startsWith('on') ? () => () => {} : async () => ({})) });

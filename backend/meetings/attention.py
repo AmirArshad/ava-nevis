@@ -8,11 +8,12 @@ it that no delete, import or scan runs meanwhile.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import os
 import stat
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from audio.capture_recovery import (
     candidate_from_manifest,
@@ -39,6 +40,16 @@ LIBRARY_FILE = "meetings.json"
 RECENT = timedelta(days=7)
 # The size up to which main reads the list too. A larger one is not opened a second time to be counted.
 MAX_COUNTED_BYTES = 50 * 1024 * 1024
+_PLACEHOLDER_PREFIXES = (
+    "# Recording Awaiting Transcription\n\n",
+    "# Recording Saved Before Quit\n\n",
+    "# Recording Ended Early\n\n",
+    "# Recording Recovered After Unexpected Exit\n\n",
+)
+_TRANSCRIPT_PREFIX_CHARS = 8192
+_MAX_CORRUPT_BACKUP_CACHE = 64
+# Read-only in-process cache of corrupt backup counts/hashes keyed by (path, mtime_ns, size, ino).
+_CORRUPT_BACKUP_CACHE: Dict[Tuple[str, int, int, int], Tuple[int, bytes]] = {}
 
 
 NOTHING = {"folderUnreadable": False, "captures": [], "damagedList": None, "missingAudio": [],
@@ -142,6 +153,21 @@ def _captures(root: Path, entries: Iterable[Path], rows: List[Dict]) -> List[Dic
 
 # --- the damaged list ----------------------------------------------------------------------------
 
+def _inspect_corrupt_backup(path: Path, info: os.stat_result) -> Tuple[int, bytes]:
+    """Read a corrupt backup once per (path, mtime_ns, size, ino) and cache (row_count, sha256)."""
+    cache_key = (str(path), info.st_mtime_ns, info.st_size, info.st_ino)
+    cached = _CORRUPT_BACKUP_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    read = _read_library(path)
+    digest = hashlib.sha256(read.raw or b"").digest()
+    entry = (len(read.rows), digest)
+    if len(_CORRUPT_BACKUP_CACHE) >= _MAX_CORRUPT_BACKUP_CACHE:
+        _CORRUPT_BACKUP_CACHE.pop(next(iter(_CORRUPT_BACKUP_CACHE)))
+    _CORRUPT_BACKUP_CACHE[cache_key] = entry
+    return entry
+
+
 def _damaged_list(entries: Iterable[Path], library: _Library, now: datetime) -> Optional[Dict[str, Any]]:
     copies = []
     for path in entries:
@@ -155,6 +181,7 @@ def _damaged_list(entries: Iterable[Path], library: _Library, now: datetime) -> 
             copies.append((info, path))
     copies.sort(key=lambda copy: (copy[0].st_mtime, copy[1].name), reverse=True)
     damaged = library.contents is not None and library.contents.problem is not None
+    library_digest: Optional[bytes] = None
     copied = False
     described = []
     for info, path in copies:
@@ -163,9 +190,12 @@ def _damaged_list(entries: Iterable[Path], library: _Library, now: datetime) -> 
         same_size = damaged and info.st_size == len(library.raw)
         if (recent or not described or same_size) and info.st_size <= MAX_COUNTED_BYTES:
             try:
-                read = _read_library(path)
-                copied = copied or (same_size and read.raw == library.raw)
-                kept = len(read.rows) if recent or not described else None
+                row_count, backup_digest = _inspect_corrupt_backup(path, info)
+                if same_size and not copied:
+                    if library_digest is None:
+                        library_digest = hashlib.sha256(library.raw or b"").digest()
+                    copied = backup_digest == library_digest
+                kept = row_count if recent or not described else None
             except OSError:
                 pass  # It is still named, only without a count.
         described.append({"name": path.name, "sizeBytes": info.st_size, "modifiedIso": iso_time(info.st_mtime),
@@ -211,6 +241,23 @@ def _leads_out_of(root: Path, path: Path) -> bool:
     return named_here and (path.is_symlink() or not path.resolve(strict=False).is_relative_to(real_root))
 
 
+def _is_real_transcript(path: Path) -> bool:
+    """Check whether a transcript file holds real text rather than an app placeholder note.
+
+    Reads only a small prefix for real transcripts so multi-megabyte files are never loaded whole.
+    """
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        head = handle.read(_TRANSCRIPT_PREFIX_CHARS + 1)
+        if not head:
+            return False
+        if len(head) <= _TRANSCRIPT_PREFIX_CHARS:
+            return meeting_scan.missing_transcript_kind(head) is None
+        if not head.startswith(_PLACEHOLDER_PREFIXES):
+            return True
+        rest = handle.read()
+    return meeting_scan.missing_transcript_kind(head + rest) is None
+
+
 def _has_transcript(root: Path, row: Dict, names: Set[str]) -> bool:
     """A finished transcript, not the note that waits in its place."""
     raw_path = row.get("transcriptPath")
@@ -218,10 +265,9 @@ def _has_transcript(root: Path, row: Dict, names: Set[str]) -> bool:
         return False
     path = root / file_name_of(raw_path) if file_name_of(raw_path) in names else root / raw_path
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        return _is_real_transcript(path)
     except (OSError, ValueError):
         return True  # It is there. Whoever opens the recording is told that it cannot be read.
-    return bool(text) and meeting_scan.missing_transcript_kind(text) is None
 
 
 def _missing_audio(root: Path, rows: List[Dict], names: Set[str]) -> List[Dict[str, Any]]:
@@ -262,10 +308,9 @@ def _reason_left_out(audio_file: Path, listed: meeting_scan.ListedStems, listed_
     try:
         if not transcript.is_file() or meeting_scan.audio_only_handoff(audio_file) is not None:
             return reason
-        text = transcript.read_text(encoding="utf-8", errors="replace")
+        return None if _is_real_transcript(transcript) else reason
     except OSError:
         return None
-    return None if text and meeting_scan.missing_transcript_kind(text) is None else reason
 
 
 def _left_out(entries: Iterable[Path], rows: List[Dict]) -> List[Dict[str, Any]]:

@@ -50,8 +50,9 @@ function createAttemptSteps(context, { engine, label, codePrefix, describeFailed
     app, path, fs, pythonConfig, spawnTrackedPython, collectPythonProcessOutput, sendToRenderer, getRecordingsDir,
     assertSafeExistingRecordingAudioPath, terminateProcessBestEffort, sanitizeTranscriptionError,
     commitTranscriptionAttempt, failTranscriptionAttempt, isQuitCommitted, transcriptionQueueState,
-    inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch, throwIfJobBlocked,
+    inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, publishTranscriptionJobProgress, getJobEpoch, throwIfJobBlocked,
     runMeetingManagerAction, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar, requestsHaveSameIdentity,
+    isWindowVisible = () => true,
   } = context;
 
   const nameCode = (name) => `${codePrefix}_${name}`;
@@ -153,7 +154,7 @@ function createAttemptSteps(context, { engine, label, codePrefix, describeFailed
   }
 
   /** Runs the transcription child, passes its progress on and resolves with its JSON. */
-  function runTranscriptionChild({ args, meetingId, registerProcess, beforeSpawn }) {
+  function runTranscriptionChild({ args, meetingId, attemptId = null, registerProcess, beforeSpawn }) {
     return new Promise((resolve, reject) => {
       if (typeof beforeSpawn === 'function') beforeSpawn();
       const child = spawnTrackedPython(args, {
@@ -166,27 +167,39 @@ function createAttemptSteps(context, { engine, label, codePrefix, describeFailed
       }
       const output = collectPythonProcessOutput(child, { jsonResult: true });
       let stderrBuffer = '';
+      const handleStderrLine = (line) => {
+        const progressEvent = parseAiBackendProgressLine(line, 'transcription');
+        if (progressEvent) {
+          if (Number.isFinite(progressEvent.percent)) {
+            if (typeof publishTranscriptionJobProgress === 'function') {
+              publishTranscriptionJobProgress({
+                meetingId,
+                attemptId,
+                phase: QUEUE_JOB_PHASES.transcribing,
+                percent: progressEvent.percent,
+              });
+            } else {
+              upsertQueueJob(transcriptionQueueState, {
+                meetingId,
+                phase: QUEUE_JOB_PHASES.transcribing,
+                percent: Math.max(0, Math.min(100, Math.round(progressEvent.percent))),
+              });
+              publishTranscriptionQueueState();
+            }
+          }
+          const msg = progressEvent.message || line;
+          if (msg && msg.trim() && isWindowVisible()) {
+            sendToRenderer('transcription-progress', `${redactSensitiveText(msg)}\n`);
+          }
+        }
+      };
       if (child && child.stderr && typeof child.stderr.on === 'function') {
         child.stderr.on('data', (chunk) => {
           stderrBuffer += chunk.toString();
           const lines = stderrBuffer.split(/\r?\n/);
           stderrBuffer = lines.pop() || '';
           for (const line of lines) {
-            const progressEvent = parseAiBackendProgressLine(line, 'transcription');
-            if (progressEvent) {
-              if (Number.isFinite(progressEvent.percent)) {
-                upsertQueueJob(transcriptionQueueState, {
-                  meetingId,
-                  phase: QUEUE_JOB_PHASES.transcribing,
-                  percent: Math.max(0, Math.min(100, Math.round(progressEvent.percent))),
-                });
-                publishTranscriptionQueueState();
-              }
-              const msg = progressEvent.message || line;
-              if (msg && msg.trim()) {
-                sendToRenderer('transcription-progress', `${redactSensitiveText(msg)}\n`);
-              }
-            }
+            handleStderrLine(line);
           }
         });
       }
@@ -199,10 +212,8 @@ function createAttemptSteps(context, { engine, label, codePrefix, describeFailed
         if (settled) return;
         settled = true;
         if (stderrBuffer.trim()) {
-          const progressEvent = parseAiBackendProgressLine(stderrBuffer, 'transcription');
-          if (progressEvent && progressEvent.message) {
-            sendToRenderer('transcription-progress', `${redactSensitiveText(progressEvent.message)}\n`);
-          }
+          handleStderrLine(stderrBuffer);
+          stderrBuffer = '';
         }
         try {
           output.assertStdoutWithinLimit();

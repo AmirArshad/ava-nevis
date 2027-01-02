@@ -131,6 +131,14 @@ function createAppWindow(context) {
       appState.mainWindow = null;
     });
 
+    const resyncVisibleQueueState = () => {
+      if (appState.transcriptionService?.getBusyTranscriptionJobCount?.() > 0) {
+        appState.transcriptionService.publishTranscriptionQueueState?.();
+      }
+    };
+    appState.mainWindow.on('show', resyncVisibleQueueState);
+    appState.mainWindow.on('restore', resyncVisibleQueueState);
+
     // Set up application menu once on first window creation
     if (!appState.applicationMenuInitialized) {
       appState.applicationMenuInitialized = true;

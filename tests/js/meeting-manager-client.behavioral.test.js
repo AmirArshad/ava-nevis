@@ -1223,3 +1223,226 @@ test('the fast reading of a recording gives no text of a file outside the folder
   const meeting = await client.getMeeting(`m${files.length}`);
   assert.deepEqual([meeting.transcript, meeting.summary], ['SECRET', 'SECRET']);
 });
+
+test('getMeeting caches captions validation by (mtime, size, transcriptHash), supports selective fields, and reuses indexed spoken_language', async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-mm-perf-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5 }));
+  const recDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recDir);
+
+  const audioPath = path.join(recDir, 'call.opus');
+  const transcriptPath = path.join(recDir, 'call.md');
+  const summaryPath = path.join(recDir, 'call.summary.md');
+  const captionsPath = path.join(recDir, 'call.captions.json');
+  const transcriptText = 'Hello world from a long meeting.\n';
+  const { hashTranscriptTextLF } = require('../../src/main/transcript-hashes');
+  const transcriptHash = hashTranscriptTextLF(transcriptText);
+
+  fs.writeFileSync(audioPath, 'audio');
+  fs.writeFileSync(transcriptPath, transcriptText, 'utf8');
+  fs.writeFileSync(summaryPath, '# Summary\nGreat call.\n', 'utf8');
+  fs.writeFileSync(captionsPath, JSON.stringify({
+    schemaVersion: 1,
+    engine: 'parakeet',
+    timingPrecision: 'word',
+    sourceTranscriptHash: transcriptHash,
+    cues: [{ startMs: 0, endMs: 1200, text: 'Hello world from a long meeting.' }],
+  }), 'utf8');
+
+  // Backdate mtimes outside RACY_MTIME_WINDOW_MS so caches are eligible immediately.
+  const past = new Date(Date.now() - 5000);
+  for (const file of [transcriptPath, summaryPath, captionsPath]) {
+    fs.utimesSync(file, past, past);
+  }
+  const metadataPath = path.join(recDir, 'meetings.json');
+  fs.writeFileSync(metadataPath, JSON.stringify([{
+    id: 'm1',
+    title: 'Perf Call',
+    date: '2026-06-01T10:00:00',
+    duration: '1:00',
+    durationSeconds: 60,
+    language: 'en',
+    transcriptionStatus: 'completed',
+    audioPath,
+    transcriptPath,
+    captionsPath,
+    ai: {
+      summary: { status: 'completed', markdownPath: summaryPath, sourceTranscriptHash: transcriptHash },
+      diarization: { status: 'completed', speakerCount: 2 },
+    },
+  }]), 'utf8');
+  fs.utimesSync(metadataPath, past, past);
+
+  const readCounts = { transcript: 0, summary: 0, captions: 0 };
+  const pushedEvents = [];
+  const pythonCalls = [];
+  let nextPythonTextLanguage = null;
+  let transientCaptionsError = false;
+  const spyFs = {
+    ...fs,
+    promises: {
+      ...fs.promises,
+      readFile: async (target, ...rest) => {
+        const s = String(target);
+        if (s.endsWith('.captions.json')) {
+          readCounts.captions += 1;
+          if (transientCaptionsError) {
+            const err = new Error('EBUSY: resource busy');
+            err.code = 'EBUSY';
+            throw err;
+          }
+        } else if (s.endsWith('.summary.md')) {
+          readCounts.summary += 1;
+        } else if (s.endsWith('.md')) {
+          readCounts.transcript += 1;
+        }
+        return fs.promises.readFile(target, ...rest);
+      },
+    },
+  };
+
+  const client = createMeetingManagerClient({
+    app: { getPath: () => tmpDir },
+    path,
+    fs: spyFs,
+    pythonConfig: { backendPath: '/backend' },
+    spawnTrackedPython: (args) => {
+      pythonCalls.push(args);
+      const proc = new EventEmitter();
+      const response = {
+        id: 'm1',
+        title: 'Perf Call',
+        date: '2026-04-01T10:00:00',
+        duration: '01:00',
+        durationSeconds: 60,
+        language: 'en',
+        transcriptionStatus: 'completed',
+        audioPath,
+        transcriptPath,
+        captionsPath,
+        transcript: transcriptText,
+        summary: '# Summary\n\nDone.\n',
+        summaryStale: false,
+        captionsAvailable: true,
+        captionsStatus: 'ready',
+        textLanguage: nextPythonTextLanguage,
+      };
+      setImmediate(() => {
+        proc.stdoutData = JSON.stringify(response);
+        proc.emit('close', 0);
+      });
+      return proc;
+    },
+    getBackendModuleArgs: (mod, args) => [mod, ...args],
+    collectPythonProcessOutput: (proc) => ({
+      assertStdoutWithinLimit: () => {},
+      getStdout: () => proc.stdoutData || '{}',
+      getStderr: () => '',
+    }),
+    assertTrustedRendererSender: () => {},
+    sanitizeTranscriptionError: (m) => m,
+    getRecordingsDir: () => recDir,
+    assertSafeExistingRecordingAudioPath: (p) => p,
+    assertSafeExistingTranscriptPath: (p) => p,
+    validateAiMetadataPaths: (u) => u,
+    sendToRenderer: (channel, payload) => pushedEvents.push({ channel, payload }),
+  });
+
+  // 1. First full getMeeting reads and validates captions once (no Python spawn).
+  const first = await client.getMeeting('m1');
+  assert.equal(first.captionsAvailable, true);
+  assert.equal(first.captionsStatus, 'ready');
+  assert.equal(readCounts.captions, 1);
+  assert.equal(pythonCalls.length, 0);
+
+  // 2. Second full getMeeting hits captions validation cache (0 extra captions reads).
+  const second = await client.getMeeting('m1');
+  assert.equal(second.captionsAvailable, true);
+  assert.equal(second.captionsCueCount, 1);
+  assert.equal(readCounts.captions, 1);
+
+  // 3. M9: Transient readFile I/O failure is NOT cached as permanently invalid.
+  fs.writeFileSync(transcriptPath, 'Edited transcript text.\n', 'utf8');
+  fs.utimesSync(transcriptPath, past, past);
+  transientCaptionsError = true;
+  const transientResult = await client.getMeeting('m1');
+  assert.equal(transientResult.captionsAvailable, false);
+  assert.equal(transientResult.captionsStatus, 'invalid');
+  assert.equal(readCounts.captions, 2);
+  transientCaptionsError = false;
+  const afterTranscriptEdit = await client.getMeeting('m1');
+  assert.equal(afterTranscriptEdit.captionsAvailable, false);
+  assert.equal(afterTranscriptEdit.captionsStatus, 'stale');
+  assert.equal(readCounts.captions, 3);
+
+  // Restore original transcript for selective/language checks.
+  fs.writeFileSync(transcriptPath, transcriptText, 'utf8');
+  fs.utimesSync(transcriptPath, past, past);
+
+  // 4. M2 + M3: Cold textLanguage: true falls back to Python with selective --no-* flags,
+  // caches the exact nullable result (including null!), and projects omitted fields.
+  readCounts.summary = 0;
+  readCounts.captions = 0;
+  nextPythonTextLanguage = null;
+  const langCold = await client.getMeeting('m1', {
+    textLanguage: true,
+    includeSummary: false,
+    includeCaptions: false,
+  });
+  assert.equal(pythonCalls.length, 1);
+  assert.equal(pythonCalls[0].includes('--no-summary'), true);
+  assert.equal(pythonCalls[0].includes('--no-captions'), true);
+  assert.equal(pythonCalls[0].includes('--no-transcript'), false);
+  assert.equal(pythonCalls[0].includes('--no-text-language'), false);
+  assert.equal(langCold.textLanguage, null);
+  assert.equal(langCold.transcript, transcriptText);
+  assert.equal(Object.hasOwn(langCold, 'summary'), false);
+  assert.equal(Object.hasOwn(langCold, 'captionsStatus'), false);
+  assert.equal(readCounts.summary, 0);
+  assert.equal(readCounts.captions, 0);
+
+  // 5. Second textLanguage: true for the same unchanged transcript hits the exact cache (0 Python spawns).
+  const langWarm = await client.getMeeting('m1', {
+    textLanguage: true,
+    includeTranscript: false,
+    includeSummary: false,
+    includeCaptions: false,
+  });
+  assert.equal(pythonCalls.length, 1, 'cached nullable textLanguage avoids second Python spawn');
+  assert.equal(langWarm.textLanguage, null);
+  assert.equal(Object.hasOwn(langWarm, 'transcript'), false);
+  assert.equal(Object.hasOwn(langWarm, 'summary'), false);
+  assert.equal(Object.hasOwn(langWarm, 'captionsStatus'), false);
+
+  // 6. Lightweight listMeetings({ fields: 'header' }) and single-record getMeetingMeta(id).
+  const headers = await client.listMeetings({ fields: 'header' });
+  assert.equal(headers.length, 1);
+  assert.equal(headers[0].id, 'm1');
+  assert.equal(headers[0].hasSummary, true);
+  assert.equal(headers[0].hasSpeakers, true);
+  assert.equal(Object.hasOwn(headers[0], 'ai'), false);
+
+  readCounts.transcript = 0;
+  readCounts.summary = 0;
+  readCounts.captions = 0;
+  const meta = await client.getMeetingMeta('m1');
+  assert.equal(meta.id, 'm1');
+  assert.equal(meta.title, 'Perf Call');
+  assert.equal(readCounts.transcript, 0);
+  assert.equal(readCounts.summary, 0);
+  assert.equal(readCounts.captions, 0);
+  assert.equal(await client.getMeetingMeta('does-not-exist'), null);
+
+  // 7. Low-2: stageTranscriptionRequest emits meetings-changed delta event.
+  pushedEvents.length = 0;
+  await client.stageTranscriptionRequest('m1', {
+    schemaVersion: 1,
+    attemptId: 'att-1',
+    engine: 'parakeet',
+    modelId: 'parakeet-tdt-0.6b-v3',
+    language: 'auto',
+  });
+  assert.deepEqual(pushedEvents, [
+    { channel: 'meetings-changed', payload: { action: 'updated', meetingId: 'm1' } },
+  ]);
+});

@@ -89,6 +89,7 @@ function runDiarizationOnlyProcess({
 
     let output = '';
     let errorOutput = '';
+    let stderrBuffer = '';
     let stdoutOverflowed = false;
     let spawnError = null;
     let settled = false;
@@ -107,13 +108,21 @@ function runDiarizationOnlyProcess({
       const chunk = data.toString();
       errorOutput = appendCappedSpawnLogBuffer(errorOutput, chunk);
       if (typeof onProgressLine === 'function') {
-        for (const line of chunk.split(/\r?\n/)) {
+        stderrBuffer += chunk;
+        const lines = stderrBuffer.split(/\r?\n/);
+        stderrBuffer = lines.pop() || '';
+        for (const line of lines) {
           if (line.trim()) onProgressLine(line);
         }
       }
     });
     child.on('error', (error) => { spawnError = error; });
     child.on('close', (code) => {
+      if (typeof onProgressLine === 'function' && stderrBuffer.trim()) {
+        const trailing = stderrBuffer;
+        stderrBuffer = '';
+        onProgressLine(trailing);
+      }
       if (spawnError) {
         finish(reject, spawnError);
         return;

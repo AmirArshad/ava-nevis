@@ -421,28 +421,46 @@ function createHistorySearchService(deps) {
       throw new Error('Cannot sync the Library index while the app is quitting.');
     }
     const genBeforeScan = dirtyGeneration;
-    const preCheckDisk = await readRecordingsDiskFingerprintAsync();
-    const genAfterScan = dirtyGeneration;
-    if (
-      !force
-      && inFlightSync
-      && inFlightSync.gen === genAfterScan
-      && inFlightSync.diskKey === preCheckDisk.key
-    ) {
+    if (!force && inFlightSync && inFlightSync.gen === genBeforeScan && !inFlightSync.started) {
       return inFlightSync.promise;
     }
+    const hasStartedSync = Boolean(!force && inFlightSync);
+    const needsPreCheckScan = hasStartedSync || (!force && !dirty && activeQueuedOps === 0);
+    const preCheckDisk = needsPreCheckScan
+      ? await readRecordingsDiskFingerprintAsync({ fresh: hasStartedSync })
+      : null;
+    const genAfterScan = dirtyGeneration;
+    if (!force && inFlightSync && inFlightSync.gen === genAfterScan) {
+      if (!inFlightSync.started) {
+        return inFlightSync.promise;
+      }
+      if (
+        preCheckDisk
+        && !preCheckDisk.racy
+        && inFlightSync.diskKey !== null
+        && !inFlightSync.diskRacy
+        && inFlightSync.diskKey === preCheckDisk.key
+      ) {
+        return inFlightSync.promise;
+      }
+    }
 
-    const queueWasIdle = activeQueuedOps === 0 && genBeforeScan === genAfterScan;
+    const queueWasIdle = Boolean(preCheckDisk) && !preCheckDisk.racy && activeQueuedOps === 0 && genBeforeScan === genAfterScan;
     const syncEntry = {
       gen: genAfterScan,
-      diskKey: preCheckDisk.key,
+      started: false,
+      diskKey: queueWasIdle && preCheckDisk ? preCheckDisk.key : null,
+      diskRacy: queueWasIdle && preCheckDisk ? preCheckDisk.racy : false,
       promise: null,
     };
     const promise = enqueueOperation(async () => {
+      syncEntry.started = true;
       const indexPath = getIndexPath();
       const preDisk = (queueWasIdle && dirtyGeneration === genAfterScan)
         ? preCheckDisk
         : await readRecordingsDiskFingerprintAsync({ fresh: true });
+      syncEntry.diskKey = preDisk.key;
+      syncEntry.diskRacy = preDisk.racy;
       const diskChanged = lastSyncedDiskKey === null || preDisk.key !== lastSyncedDiskKey;
       const idxSig = await readIndexFileFingerprintAsync(indexPath);
       if (!force && !dirty && !diskChanged && idxSig.exists && repair !== 'wanted') {
@@ -512,44 +530,84 @@ function createHistorySearchService(deps) {
       : (options.tag != null && options.tag !== '' ? [options.tag] : null);
     const tags = normalizeTagsFilter(rawTags);
 
-    const searchKey = JSON.stringify([query, limit, maxMatches, meetingId, dateFrom, dateTo, tags]);
+    const includeText = options.includeText === true;
+    const searchKey = JSON.stringify(
+      includeText
+        ? [query, limit, maxMatches, meetingId, dateFrom, dateTo, tags, true]
+        : [query, limit, maxMatches, meetingId, dateFrom, dateTo, tags],
+    );
     const indexPathImmediate = getIndexPath();
     const genBeforeScan = dirtyGeneration;
-    const [diskNow, idxImmediate] = await Promise.all([
-      readRecordingsDiskFingerprintAsync(),
-      readIndexFileFingerprintAsync(indexPathImmediate),
-    ]);
-    const genNow = dirtyGeneration;
 
-    if (
-      !dirty
-      && genBeforeScan === genNow
-      && !diskNow.racy
-      && lastSyncedDiskKey !== null
-      && diskNow.key === lastSyncedDiskKey
-      && idxImmediate.exists
-      && !idxImmediate.racy
-    ) {
-      const cacheKey = `${genNow}\0${diskNow.key}\0${idxImmediate.key}\0${searchKey}`;
-      const hit = getCachedSearchResult(cacheKey);
-      if (hit !== null) {
-        return hit;
+    // Coalesce callers that arrive before an in-flight search starts its authoritative
+    // pre-scan without scanning disk twice; once a search has started, require a matching
+    // non-racy disk fingerprint so external edits/deletions never receive pre-edit results.
+    let diskNow = null;
+    let idxImmediate = null;
+    let genNow = genBeforeScan;
+    const inflightKey = `${genBeforeScan}\0${searchKey}`;
+    const existingBeforeScan = inFlightSearches.get(inflightKey);
+    if (existingBeforeScan && existingBeforeScan.gen === genBeforeScan && !existingBeforeScan.started) {
+      return existingBeforeScan.promise.then(cloneSearchResult);
+    }
+
+    if (!dirty || existingBeforeScan) {
+      [diskNow, idxImmediate] = await Promise.all([
+        readRecordingsDiskFingerprintAsync({ fresh: Boolean(existingBeforeScan) }),
+        readIndexFileFingerprintAsync(indexPathImmediate),
+      ]);
+      genNow = dirtyGeneration;
+
+      if (
+        !dirty
+        && genBeforeScan === genNow
+        && !diskNow.racy
+        && lastSyncedDiskKey !== null
+        && diskNow.key === lastSyncedDiskKey
+        && idxImmediate.exists
+        && !idxImmediate.racy
+      ) {
+        const cacheKey = `${genNow}\0${diskNow.key}\0${idxImmediate.key}\0${searchKey}`;
+        const hit = getCachedSearchResult(cacheKey);
+        if (hit !== null) {
+          return hit;
+        }
+      }
+
+      const existingAfterScan = inFlightSearches.get(`${genNow}\0${searchKey}`);
+      if (existingAfterScan && existingAfterScan.gen === genNow) {
+        if (!existingAfterScan.started) {
+          return existingAfterScan.promise.then(cloneSearchResult);
+        }
+        if (
+          !diskNow.racy
+          && existingAfterScan.diskKey !== null
+          && !existingAfterScan.diskRacy
+          && existingAfterScan.diskKey === diskNow.key
+        ) {
+          return existingAfterScan.promise.then(cloneSearchResult);
+        }
       }
     }
 
-    const inflightKey = `${genNow}\0${diskNow.key}\0${searchKey}`;
-    const existingSearch = inFlightSearches.get(inflightKey);
-    if (existingSearch) {
-      return existingSearch.then(cloneSearchResult);
-    }
-
-    const queueWasIdle = activeQueuedOps === 0 && genBeforeScan === genNow;
+    const activeInflightKey = `${genNow}\0${searchKey}`;
+    const queueWasIdle = Boolean(diskNow) && !diskNow.racy && activeQueuedOps === 0 && genBeforeScan === genNow;
+    const searchEntry = {
+      gen: genNow,
+      started: false,
+      diskKey: queueWasIdle && diskNow ? diskNow.key : null,
+      diskRacy: queueWasIdle && diskNow ? diskNow.racy : false,
+      promise: null,
+    };
     const runPromise = enqueueOperation(async () => {
+      searchEntry.started = true;
       const indexPath = getIndexPath();
       const syncGen = dirtyGeneration;
       const canReuseInitialScan = queueWasIdle && syncGen === genNow && indexPath === indexPathImmediate;
       const preDisk = canReuseInitialScan ? diskNow : await readRecordingsDiskFingerprintAsync({ fresh: true });
       const preIdx = canReuseInitialScan ? idxImmediate : await readIndexFileFingerprintAsync(indexPath);
+      searchEntry.diskKey = preDisk.key;
+      searchEntry.diskRacy = preDisk.racy;
       const diskChanged = lastSyncedDiskKey === null || preDisk.key !== lastSyncedDiskKey;
       const shouldSync = dirty || diskChanged || !preIdx.exists;
 
@@ -569,6 +627,9 @@ function createHistorySearchService(deps) {
         '--max-matches',
         String(maxMatches),
       ];
+      if (!includeText) {
+        args.push('--no-text');
+      }
       if (meetingId) {
         args.push('--meeting-id', meetingId);
       }
@@ -611,10 +672,11 @@ function createHistorySearchService(deps) {
       return result;
     });
 
-    inFlightSearches.set(inflightKey, runPromise);
+    searchEntry.promise = runPromise;
+    inFlightSearches.set(activeInflightKey, searchEntry);
     const cleanup = () => {
-      if (inFlightSearches.get(inflightKey) === runPromise) {
-        inFlightSearches.delete(inflightKey);
+      if (inFlightSearches.get(activeInflightKey) === searchEntry) {
+        inFlightSearches.delete(activeInflightKey);
       }
     };
     runPromise.then(cleanup, cleanup);

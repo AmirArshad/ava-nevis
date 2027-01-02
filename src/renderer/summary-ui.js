@@ -757,7 +757,11 @@ async function generateSummaryForMeeting(meetingId) {
     const policy = (library && usableSummaryModels(library).find(item => item.languagePolicy?.languages?.length)?.languagePolicy) || summaryStatus?.languagePolicy;
     if (!policy || (!library && !policy.languages?.length)) throw new Error('Choose an installed model');
     await historySpeakers?.flushPendingSaves();
-    const meeting = await window.electronAPI.getMeeting(normalizedMeetingId, { textLanguage: true });
+    const meeting = await window.electronAPI.getMeeting(normalizedMeetingId, {
+      textLanguage: true,
+      includeSummary: false,
+      includeCaptions: false,
+    });
     meetingTitle = meeting?.title || '';
     const sourceTranscriptHash = await hashSummaryTranscript(meeting?.transcript);
     if (summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) throw new Error('Summary generation canceled.');
@@ -785,7 +789,7 @@ async function generateSummaryForMeeting(meetingId) {
     if (meetingIdsEqual(currentMeetingId, normalizedMeetingId)) {
       let fullMeeting;
       try {
-        fullMeeting = await window.electronAPI.getMeeting(normalizedMeetingId);
+        fullMeeting = await window.electronAPI.getMeeting(normalizedMeetingId, { includeCaptions: false });
         // Main answers with an empty text when it cannot read the file.
         if (!fullMeeting?.summary?.trim()) throw new Error('The summary file could not be read.');
       } catch (error) {

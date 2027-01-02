@@ -37,6 +37,7 @@ def main() -> None:
     search_parser.add_argument("--date-to", default=None, help="Optional inclusive end ISO date")
     search_parser.add_argument("--tags", default=None, help="Optional comma-separated recording tag filter")
     search_parser.add_argument("--no-sync", action="store_true", help="Skip incremental sync before query")
+    search_parser.add_argument("--no-text", action="store_true", help="Omit full passage text from search results")
 
     args = parser.parse_args()
     recordings_dir = Path(args.recordings_dir)
@@ -73,6 +74,7 @@ def main() -> None:
                 date_to=args.date_to,
                 tags=tags,
                 sync=not args.no_sync,
+                include_text=not args.no_text,
             )
         else:
             parser.print_help(sys.stderr)

@@ -49,7 +49,7 @@ function createRequestResolution(context) {
     app, fs, os, getCachedCudaStatus, getRecordingsDir, assertSafeExistingRecordingAudioPath,
     buildTranscriptionPlaceholderMarkdown, addMeetingToHistory, stageTranscriptionRequest,
     excludeIncompleteTranscription, getParakeetStatusForImport, consumeCapturedTranscriptionRequest,
-    consumeCapturedAudioOnly, isCapturedAudioOnly, listMeetings, isQuitCommitted, resourcesPath,
+    consumeCapturedAudioOnly, isCapturedAudioOnly, listMeetings, getMeetingMeta = null, isQuitCommitted, resourcesPath,
     distributionMode, isStoreDistributionMode, transcriptionQueueState, inFlightJobsByMeetingId,
     enqueueMeetingControl, admitMeetingTranscriptionJob, createQwen3AsrStoreDisabledError,
     transcriptionTargetOptions, getQwen3AsrEngineStatus, newWorkTargetOptions, qwen3AsrTargetOptions,
@@ -601,7 +601,9 @@ function createRequestResolution(context) {
           }
 
           // A job can have saved this recording while the loop was busy with the ones before it.
-          const meeting = (await listMeetings()).find((item) => String(item?.id) === meetingId);
+          const meeting = typeof getMeetingMeta === 'function'
+            ? await getMeetingMeta(meetingId)
+            : (await listMeetings()).find((item) => String(item?.id) === meetingId);
           if (!isWaitingForTranscription(meeting)) {
             return null;
           }

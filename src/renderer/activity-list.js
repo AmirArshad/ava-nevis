@@ -672,6 +672,51 @@ function setupQueueResumeButton() {
   }
 }
 
+function applyTranscriptionQueueProgress(tick) {
+  const id = String(tick && tick.meetingId || '').trim();
+  if (!id || !Number.isFinite(tick && tick.percent)) {
+    return false;
+  }
+  const seq = Number(tick && tick.seq) || 0;
+  if (seq > 0 && seq <= lastAppliedTranscriptionQueueSeq) {
+    return false;
+  }
+  const jobs = Array.isArray(transcriptionQueueState.jobs) ? transcriptionQueueState.jobs : [];
+  const idx = jobs.findIndex((job) => String(job && job.meetingId || '') === id);
+  if (idx === -1) {
+    return false;
+  }
+  const existing = jobs[idx];
+  const existingStatus = String(existing && existing.status || '');
+  if (['ready', 'done', 'failed', 'cancelled'].includes(existingStatus)) {
+    return false;
+  }
+  if (tick.attemptId && existing.attemptId && String(tick.attemptId) !== String(existing.attemptId)) {
+    return false;
+  }
+  if (seq > 0) {
+    lastAppliedTranscriptionQueueSeq = seq;
+  }
+  const nextPercent = Math.max(0, Math.min(100, Math.round(tick.percent)));
+  const nextPhase = tick.phase || existing.phase;
+  if (existing.percent === nextPercent && existing.phase === nextPhase) {
+    if (seq > 0) {
+      transcriptionQueueState = { ...transcriptionQueueState, seq };
+    }
+    return false;
+  }
+  const nextJobs = jobs.slice();
+  nextJobs[idx] = { ...existing, phase: nextPhase, percent: nextPercent };
+  transcriptionQueueState = {
+    ...transcriptionQueueState,
+    jobs: nextJobs,
+    ...(seq > 0 ? { seq } : {}),
+  };
+  renderActivityList();
+  refreshMeetingRows([id]);
+  return true;
+}
+
 function setupQueueEvents() {
   jobAnnouncer = document.createElement('p');
   jobAnnouncer.className = 'sr-only';
@@ -687,6 +732,12 @@ function setupQueueEvents() {
       addLog(data);
     }
   }));
+
+  if (typeof window.electronAPI.onTranscriptionQueueProgress === 'function') {
+    registerCleanup(window.electronAPI.onTranscriptionQueueProgress((tick) => {
+      applyTranscriptionQueueProgress(tick);
+    }));
+  }
 
   if (typeof window.electronAPI.onTranscriptionQueueState === 'function') {
     registerCleanup(window.electronAPI.onTranscriptionQueueState((payload) => {

@@ -518,6 +518,25 @@ function setupAudioImport() {
   if (typeof window.electronAPI.onTranscriptionQueueState === 'function') {
     registerCleanup(window.electronAPI.onTranscriptionQueueState((payload) => updateResultStatus(payload)));
   }
+  if (typeof window.electronAPI.onTranscriptionQueueProgress === 'function') {
+    registerCleanup(window.electronAPI.onTranscriptionQueueProgress((tick) => {
+      if (phase !== 'result' || !resultId || status.classList.contains('is-error')) return;
+      if (!tick || String(tick.meetingId || '') !== String(resultId)) return;
+      const seq = Number(tick.seq) || 0;
+      if (seq > 0 && seq < resultQueueSeq) return;
+      const jobs = Array.isArray(transcriptionQueueState?.jobs) ? transcriptionQueueState.jobs : [];
+      const existing = jobs.find((item) => String(item.meetingId) === String(resultId));
+      if (!existing || ['ready', 'done', 'failed', 'cancelled'].includes(String(existing.status || ''))) return;
+      if (tick.attemptId && existing.attemptId && String(tick.attemptId) !== String(existing.attemptId)) return;
+      if (seq > 0) resultQueueSeq = seq;
+      const merged = {
+        ...existing,
+        phase: tick.phase || existing.phase,
+        ...(Number.isFinite(tick.percent) ? { percent: Math.max(0, Math.min(100, Math.round(tick.percent))) } : {}),
+      };
+      updateResultStatus({ ...transcriptionQueueState, seq: resultQueueSeq, jobs: [merged] });
+    }));
+  }
   if (typeof window.electronAPI.onImportAudioProgress === 'function') {
     registerCleanup(window.electronAPI.onImportAudioProgress((progress) => {
       if (phase !== 'preparing' && phase !== 'saving' && phase !== 'cancelling') return;

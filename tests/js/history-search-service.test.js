@@ -695,3 +695,77 @@ test('no search starts while an earlier process is still stopping', async (t) =>
   await service.searchHistory({ query: 'hi' });
   assert.equal(spawned.length, 1);
 });
+
+test('searchHistory passes --no-text by default and opts into full text with includeText: true', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const { service, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    spawnImpl(_args, proc) {
+      setImmediate(() => { proc.stdout.emit('data', '{"meetings":[]}'); proc.emit('close', 0); });
+    },
+  });
+
+  await service.searchHistory({ query: 'roadmap' });
+  assert.equal(spawned[0].args.includes('--no-text'), true, 'UI search omits full passage text');
+
+  await service.searchHistory({ query: 'roadmap', includeText: true });
+  assert.equal(spawned[1].args.includes('--no-text'), false, 'includeText: true opts back into full passage text');
+});
+
+test('H4: dirty search and sync do not coalesce onto an already-started run after an external disk edit', async (t) => {
+  const tmpDir = makeTempDir();
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const recordingsDir = path.join(tmpDir, 'recordings');
+  fs.mkdirSync(recordingsDir, { recursive: true });
+  const transcriptPath = path.join(recordingsDir, 'm1.md');
+  const past = new Date(Date.now() - 10_000);
+  fs.writeFileSync(transcriptPath, 'alpha before edit\n', 'utf8');
+  fs.utimesSync(transcriptPath, past, past);
+
+  let releaseFirstSearch;
+  let firstSearchSpawned;
+  const firstSearchReady = new Promise((resolve) => { firstSearchSpawned = resolve; });
+  let runCount = 0;
+
+  const { service, spawned } = makeHarness({
+    userDataDir: tmpDir,
+    spawnImpl(args, proc) {
+      runCount += 1;
+      const runNum = runCount;
+      const finish = () => {
+        fs.mkdirSync(service.getSearchDir(), { recursive: true });
+        fs.writeFileSync(service.getIndexPath(), `index-${runNum}`);
+        const payload = args.includes('search')
+          ? JSON.stringify({ meetings: [{ meetingId: 'm1', runNum }] })
+          : JSON.stringify({ syncedMeetings: 1 });
+        proc.stdout.emit('data', payload);
+        proc.emit('close', 0);
+      };
+      if (runNum === 1) {
+        firstSearchSpawned();
+        releaseFirstSearch = finish;
+      } else {
+        setImmediate(finish);
+      }
+    },
+  });
+
+  // Search A starts while dirty and reaches the CLI (past its pre-scan).
+  const searchA = service.searchHistory({ query: 'alpha' });
+  await firstSearchReady;
+
+  // External edit happens on disk without calling markDirty().
+  fs.writeFileSync(transcriptPath, 'alpha after external edit with more content\n', 'utf8');
+  const past2 = new Date(Date.now() - 5_000);
+  fs.utimesSync(transcriptPath, past2, past2);
+
+  // Search B arrives after the edit: must NOT coalesce onto Search A's pre-edit run.
+  const searchB = service.searchHistory({ query: 'alpha' });
+  releaseFirstSearch();
+
+  const [resA, resB] = await Promise.all([searchA, searchB]);
+  assert.equal(resA.meetings[0].runNum, 1);
+  assert.equal(resB.meetings[0].runNum, 2, 'later search must run fresh after external edit');
+  assert.equal(spawned.length, 2);
+});

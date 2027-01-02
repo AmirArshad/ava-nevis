@@ -3453,3 +3453,120 @@ test('two waiting languages keep their requests and run one after the other, als
   harness.computeQueue.rejectAll(new Error('test teardown'));
   await new Promise((resolve) => { setTimeout(resolve, 20); });
 });
+
+test('resumePendingTranscriptions uses getMeetingMeta per item instead of repeating listMeetings and skips already-completed rows', async () => {
+  const { resolveTranscriptionRequest } = require('../../src/main/transcription-engine-resolver');
+  const build = (engine, language) => resolveTranscriptionRequest({ engine, language }, { platform: process.platform, arch: process.arch }).request;
+  const rows = [
+    { id: 'm1', title: 'One', audioPath: '/rec/1.opus', transcriptPath: '/rec/1.md', transcriptionStatus: 'pending', language: 'en', transcriptionRequest: build('parakeet', 'en') },
+    { id: 'm2', title: 'Two', audioPath: '/rec/2.opus', transcriptPath: '/rec/2.md', transcriptionStatus: 'pending', language: 'en', transcriptionRequest: build('parakeet', 'en') },
+  ];
+  let listCalls = 0;
+  const metaCalls = [];
+  const harness = createServiceHarness({
+    listMeetings: async () => { listCalls += 1; return rows; },
+    getMeetingMeta: async (id) => {
+      metaCalls.push(id);
+      if (id === 'm2') {
+        // Simulate m2 finishing before its turn in the loop.
+        return { ...rows[1], transcriptionStatus: 'completed' };
+      }
+      return rows.find((row) => row.id === id) || null;
+    },
+    stageTranscriptionRequest: async () => { throw new Error('saved request must not be replaced'); },
+    runWallClockComputeAction: async ({ label, meetingId, action }) => (String(label).startsWith('Meeting lookup')
+      ? rows.find(({ id }) => id === meetingId) : action((child) => child, {})),
+    checkAiAddonSetupStatus: async () => null,
+  });
+  const resumed = await harness.service.resumePendingTranscriptions();
+  assert.equal(listCalls, 1, 'listMeetings is called once for the initial scan, not once per pending item');
+  assert.deepEqual(metaCalls, ['m1', 'm2']);
+  assert.deepEqual(resumed.meetingIds, ['m1'], 'finished m2 is skipped by fresh getMeetingMeta re-check');
+  harness.computeQueue.rejectAll(new Error('test teardown'));
+  await new Promise((resolve) => { setTimeout(resolve, 20); });
+});
+
+test('transcription queue progress deduplicates unchanged percents, throttles ticks, and gates non-essential pushes on window visibility', async () => {
+  const { createQueueJobs } = require('../../src/main/transcription/queue-jobs');
+  const { QUEUE_JOB_PHASES, QUEUE_JOB_STATUSES, upsertQueueJob } = require('../../src/main-process-helpers');
+  const sent = [];
+  let visible = true;
+  const queueJobs = createQueueJobs({
+    pythonConfig: { backendPath: '/backend' },
+    spawnTrackedPython: () => { throw new Error('unexpected spawn'); },
+    getBackendModuleArgs: () => [],
+    collectPythonProcessOutput: () => ({}),
+    sendToRenderer: (channel, payload) => sent.push({ channel, payload }),
+    getRecordingsDir: () => '/rec',
+    terminateProcessBestEffort: async () => {},
+    sanitizeTranscriptionError: (m) => m,
+    updateMeetingAiMetadata: async () => null,
+    isQuitCommitted: () => false,
+    getActiveWallClockJobs: () => [],
+    runWallClockComputeAction: async ({ action }) => action(() => {}),
+    runParakeetMeetingJob: async () => {},
+    runQwen3AsrMeetingJob: async () => {},
+    runTinyAsrMeetingJob: async () => {},
+    createRetiredWhisperError: () => new Error('retired'),
+    snapshotTranscriptionRequest: (r) => r,
+    isWindowVisible: () => visible,
+  });
+
+  upsertQueueJob(queueJobs.transcriptionQueueState, {
+    meetingId: 'm1',
+    status: QUEUE_JOB_STATUSES.active,
+    phase: QUEUE_JOB_PHASES.transcribing,
+    percent: 0,
+    attemptId: 'att-1',
+  });
+
+  // First numeric update sends lightweight transcription-queue-progress immediately with monotonic seq + attemptId.
+  queueJobs.publishTranscriptionJobProgress({ meetingId: 'm1', attemptId: 'att-1', phase: QUEUE_JOB_PHASES.transcribing, percent: 10.2 });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].channel, 'transcription-queue-progress');
+  assert.deepEqual(sent[0].payload, { meetingId: 'm1', phase: 'transcribing', percent: 10, attemptId: 'att-1', seq: 1 });
+
+  // Duplicate rounded percent emits nothing.
+  queueJobs.publishTranscriptionJobProgress({ meetingId: 'm1', attemptId: 'att-1', phase: QUEUE_JOB_PHASES.transcribing, percent: 10.4 });
+  assert.equal(sent.length, 1);
+
+  // M5: Mismatched attemptId is dropped without mutating state.
+  queueJobs.publishTranscriptionJobProgress({ meetingId: 'm1', attemptId: 'att-stale', phase: QUEUE_JOB_PHASES.transcribing, percent: 99 });
+  assert.equal(sent.length, 1);
+  assert.equal(queueJobs.transcriptionQueueState.jobsByMeetingId.get('m1').percent, 10);
+
+  // Rapid distinct percent within 100ms is throttled (updates in-memory state immediately, defers push).
+  queueJobs.publishTranscriptionJobProgress({ meetingId: 'm1', attemptId: 'att-1', phase: QUEUE_JOB_PHASES.transcribing, percent: 25 });
+  assert.equal(sent.length, 1);
+  assert.equal(queueJobs.transcriptionQueueState.jobsByMeetingId.get('m1').percent, 25);
+
+  // M6: Phase transition flushes the previous phase's pending final % before publishing the new full queue state.
+  queueJobs.publishTranscriptionJobProgress({ meetingId: 'm1', attemptId: 'att-1', phase: QUEUE_JOB_PHASES.persisting, percent: 100 });
+  assert.equal(sent.length, 3);
+  assert.equal(sent[1].channel, 'transcription-queue-progress');
+  assert.deepEqual(sent[1].payload, { meetingId: 'm1', phase: 'transcribing', percent: 25, attemptId: 'att-1', seq: 2 });
+  assert.equal(sent[2].channel, 'transcription-queue-state');
+  assert.equal(sent[2].payload.seq, 3);
+  assert.equal(sent[2].payload.jobs[0].phase, 'persisting');
+  assert.equal(sent[2].payload.jobs[0].percent, 100);
+
+  // Hidden window suppresses non-essential progress ticks while keeping in-memory state exact.
+  visible = false;
+  queueJobs.publishTranscriptionJobProgress({ meetingId: 'm1', attemptId: 'att-1', phase: QUEUE_JOB_PHASES.persisting, percent: 50 });
+  assert.equal(sent.length, 3);
+  assert.equal(queueJobs.transcriptionQueueState.jobsByMeetingId.get('m1').percent, 50);
+
+  // Phase transitions are NEVER dropped even when hidden.
+  queueJobs.publishTranscriptionJobProgress({ meetingId: 'm1', attemptId: 'att-1', phase: QUEUE_JOB_PHASES.completed, percent: 100 });
+  assert.equal(sent.length, 4);
+  assert.equal(sent[3].channel, 'transcription-queue-state');
+  assert.equal(sent[3].payload.seq, 4);
+
+  // M5: Late stderr progress after delete/removal must NEVER recreate a deleted row.
+  visible = true;
+  await queueJobs.cancelJobForDelete('m1');
+  const sentBeforeLateTick = sent.length;
+  queueJobs.publishTranscriptionJobProgress({ meetingId: 'm1', attemptId: 'att-1', phase: QUEUE_JOB_PHASES.transcribing, percent: 80 });
+  assert.equal(sent.length, sentBeforeLateTick);
+  assert.equal(queueJobs.transcriptionQueueState.jobsByMeetingId.has('m1'), false);
+});

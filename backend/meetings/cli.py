@@ -37,6 +37,10 @@ def _build_parser():
     get_parser = subparsers.add_parser('get', help='Get meeting details')
     get_parser.add_argument('id', help='Meeting ID')
     get_parser.add_argument('--with-replacement', action='store_true', help='Also say what a new transcript would remove')
+    get_parser.add_argument('--no-transcript', action='store_true', help='Omit transcript body from output')
+    get_parser.add_argument('--no-summary', action='store_true', help='Omit summary body from output')
+    get_parser.add_argument('--no-captions', action='store_true', help='Omit caption inspection from output')
+    get_parser.add_argument('--no-text-language', action='store_true', help='Omit transcript text language detection')
 
     # Delete meeting
     delete_parser = subparsers.add_parser('delete', help='Delete meeting')
@@ -153,7 +157,16 @@ def _run_attention(args):
 
 
 def _run_get(args, manager):
-    meeting = manager.get_meeting(args.id, with_replacement=args.with_replacement)
+    kwargs = {"with_replacement": args.with_replacement}
+    if args.no_transcript:
+        kwargs["include_transcript"] = False
+    if args.no_summary:
+        kwargs["include_summary"] = False
+    if args.no_captions:
+        kwargs["include_captions"] = False
+    if args.no_text_language:
+        kwargs["include_text_language"] = False
+    meeting = manager.get_meeting(args.id, **kwargs)
     if meeting:
         print(json.dumps(meeting, indent=2))
     else:

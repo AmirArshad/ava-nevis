@@ -10,12 +10,12 @@ function registerMeetingIpc(ipcMain, context) {
     app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
     assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
     afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-    scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, endWhenItHangs, afterLibraryCommands, libraryActions,
+    scanRecordings, listMeetings, getMeeting, getMeetingMeta, getLibraryAttention, runLibraryCommand, endWhenItHangs, afterLibraryCommands, libraryActions,
   } = context;
 
-  ipcMain.handle('list-meetings', async (event) => {
+  ipcMain.handle('list-meetings', async (event, options) => {
     assertTrustedRendererSender(event);
-    return listMeetings();
+    return listMeetings(options?.fields === 'header' ? { fields: 'header' } : undefined);
   });
 
   /**
@@ -23,7 +23,20 @@ function registerMeetingIpc(ipcMain, context) {
    */
   ipcMain.handle('get-meeting', async (event, meetingId, options) => {
     assertTrustedRendererSender(event);
-    return getMeeting(meetingId, { textLanguage: options?.textLanguage === true });
+    return getMeeting(meetingId, {
+      textLanguage: options?.textLanguage === true,
+      ...(options?.includeTranscript === false ? { includeTranscript: false } : {}),
+      ...(options?.includeSummary === false ? { includeSummary: false } : {}),
+      ...(options?.includeCaptions === false ? { includeCaptions: false } : {}),
+    });
+  });
+
+  /**
+   * Get metadata for a single meeting without reading transcript, summary, or captions files.
+   */
+  ipcMain.handle('get-meeting-meta', async (event, meetingId) => {
+    assertTrustedRendererSender(event);
+    return getMeetingMeta(meetingId);
   });
 
   /**

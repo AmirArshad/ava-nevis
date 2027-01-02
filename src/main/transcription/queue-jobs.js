@@ -30,6 +30,7 @@ function createQueueJobs(context) {
     isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction, runParakeetMeetingJob,
     runQwen3AsrMeetingJob, runTinyAsrMeetingJob, createRetiredWhisperError, snapshotTranscriptionRequest,
     reportWork = () => {}, waitForLibraryCommands = async () => {}, resumePendingTranscriptions = async () => {},
+    isWindowVisible = () => true,
   } = context;
 
   // Serialize cancel/delete control ops per meeting so concurrent clears cannot
@@ -51,12 +52,184 @@ function createQueueJobs(context) {
   // Bumped on cancel/delete so mid-preflight awaits observe abortion without a child yet.
   const jobEpochByMeetingId = new Map();
 
+  const PROGRESS_THROTTLE_MS = 100;
+  const progressThrottleByMeetingId = new Map();
+  const TERMINAL_QUEUE_STATUSES = new Set([
+    QUEUE_JOB_STATUSES.ready,
+    QUEUE_JOB_STATUSES.failed,
+    QUEUE_JOB_STATUSES.cancelled,
+  ]);
+
+  function nextQueueSeq() {
+    const next = (Number(transcriptionQueueState.stateSeq) || 0) + 1;
+    transcriptionQueueState.stateSeq = next;
+    return next;
+  }
+
+  function isJobAcceptingProgress(meetingId, attemptId = null) {
+    if (
+      isTranscriptionJobDeleted(transcriptionQueueState, meetingId)
+      || isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
+    ) {
+      return null;
+    }
+    const existing = transcriptionQueueState.jobsByMeetingId.get(meetingId);
+    if (!existing || TERMINAL_QUEUE_STATUSES.has(existing.status)) {
+      return null;
+    }
+    if (attemptId && existing.attemptId && String(attemptId) !== String(existing.attemptId)) {
+      return null;
+    }
+    return existing;
+  }
+
+  function clearPendingProgress(meetingId, { deleteEntry = false } = {}) {
+    const entry = progressThrottleByMeetingId.get(meetingId);
+    if (entry) {
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+        entry.timer = null;
+      }
+      entry.pending = null;
+      if (deleteEntry) {
+        progressThrottleByMeetingId.delete(meetingId);
+      }
+    }
+  }
+
+  function flushPendingProgressBeforeStatePublish() {
+    for (const [meetingId, entry] of [...progressThrottleByMeetingId.entries()]) {
+      const pending = entry.pending;
+      clearPendingProgress(meetingId);
+      const job = transcriptionQueueState.jobsByMeetingId.get(meetingId);
+      const isGoneOrTerminal = !job
+        || TERMINAL_QUEUE_STATUSES.has(job.status)
+        || isTranscriptionJobDeleted(transcriptionQueueState, meetingId)
+        || isTranscriptionJobCancelled(transcriptionQueueState, meetingId);
+      if (
+        pending
+        && job
+        && !isTranscriptionJobDeleted(transcriptionQueueState, meetingId)
+        && !isTranscriptionJobCancelled(transcriptionQueueState, meetingId)
+        && (!pending.attemptId || !job.attemptId || String(pending.attemptId) === String(job.attemptId))
+        && (job.phase !== pending.phase || job.percent == null)
+        && isWindowVisible()
+      ) {
+        entry.lastSentAt = Date.now();
+        sendToRenderer('transcription-queue-progress', {
+          ...pending,
+          seq: nextQueueSeq(),
+        });
+      }
+      if (isGoneOrTerminal) {
+        progressThrottleByMeetingId.delete(meetingId);
+      }
+    }
+  }
+
   function publishTranscriptionQueueState() {
+    flushPendingProgressBeforeStatePublish();
     // String literal keeps Phase 0 push-channel source scans honest.
     sendToRenderer(
       'transcription-queue-state',
       buildTranscriptionQueueStatePayload(transcriptionQueueState),
     );
+  }
+
+  /**
+   * Update numeric job percent without resending the whole queue on every stderr line.
+   * Phase transitions still broadcast the full queue immediately; unchanged rounded
+   * percentages are deduplicated; numeric ticks are throttled (~100 ms), gated on
+   * window visibility, and share the monotonic queue sequence number.
+   */
+  function publishTranscriptionJobProgress({ meetingId, phase, percent, attemptId = null }) {
+    const id = String(meetingId || '').trim();
+    if (!id || !Number.isFinite(percent)) {
+      return;
+    }
+    const existing = isJobAcceptingProgress(id, attemptId);
+    if (!existing) {
+      const liveJob = transcriptionQueueState.jobsByMeetingId.get(id);
+      const isGoneOrTerminal = !liveJob
+        || TERMINAL_QUEUE_STATUSES.has(liveJob.status)
+        || isTranscriptionJobDeleted(transcriptionQueueState, id)
+        || isTranscriptionJobCancelled(transcriptionQueueState, id);
+      if (isGoneOrTerminal) {
+        clearPendingProgress(id, { deleteEntry: true });
+      }
+      return;
+    }
+    const roundedPercent = Math.max(0, Math.min(100, Math.round(percent)));
+    const nextPhase = phase || existing.phase || QUEUE_JOB_PHASES.transcribing;
+    const phaseChanged = existing.phase !== nextPhase;
+    const percentChanged = existing.percent !== roundedPercent;
+
+    if (!phaseChanged && !percentChanged) {
+      return;
+    }
+
+    upsertQueueJob(transcriptionQueueState, {
+      meetingId: id,
+      phase: nextPhase,
+      percent: roundedPercent,
+    });
+
+    if (phaseChanged) {
+      publishTranscriptionQueueState();
+      return;
+    }
+
+    if (!isWindowVisible()) {
+      clearPendingProgress(id);
+      return;
+    }
+
+    const now = Date.now();
+    let entry = progressThrottleByMeetingId.get(id);
+    if (!entry) {
+      entry = { lastSentAt: 0, timer: null, pending: null };
+      progressThrottleByMeetingId.set(id, entry);
+    }
+    const elapsed = now - entry.lastSentAt;
+    const effectiveAttemptId = attemptId || existing.attemptId || null;
+    const tickBase = {
+      meetingId: id,
+      phase: nextPhase,
+      percent: roundedPercent,
+      ...(effectiveAttemptId ? { attemptId: String(effectiveAttemptId) } : {}),
+    };
+
+    if (elapsed >= PROGRESS_THROTTLE_MS || roundedPercent === 100) {
+      clearPendingProgress(id);
+      entry.lastSentAt = now;
+      sendToRenderer('transcription-queue-progress', {
+        ...tickBase,
+        seq: nextQueueSeq(),
+      });
+      return;
+    }
+
+    entry.pending = tickBase;
+    if (!entry.timer) {
+      entry.timer = setTimeout(() => {
+        const current = progressThrottleByMeetingId.get(id);
+        if (!current) return;
+        const nextTick = current.pending;
+        current.timer = null;
+        current.pending = null;
+        if (!nextTick || !isWindowVisible()) return;
+        if (!isJobAcceptingProgress(id, nextTick.attemptId)) {
+          progressThrottleByMeetingId.delete(id);
+          return;
+        }
+        current.lastSentAt = Date.now();
+        sendToRenderer('transcription-queue-progress', {
+          ...nextTick,
+          seq: nextQueueSeq(),
+        });
+      }, PROGRESS_THROTTLE_MS - elapsed);
+      entry.timer.unref?.();
+    }
   }
 
   function getBusyTranscriptionJobCount() {
@@ -186,6 +359,7 @@ function createQueueJobs(context) {
       }
 
       transcriptionQueueState.waitingForUser.delete(id);
+      clearPendingProgress(id, { deleteEntry: true });
       if (job) {
         removeQueueJob(transcriptionQueueState, id, { clearCancelFlag: false });
         publishTranscriptionQueueState();
@@ -313,6 +487,7 @@ function createQueueJobs(context) {
       title: jobOptions.title || '',
       durationSeconds: Number(jobOptions.durationSeconds) || 0,
       percent: null,
+      attemptId: request.attemptId ? String(request.attemptId) : null,
     });
     publishTranscriptionQueueState();
 
@@ -494,7 +669,7 @@ function createQueueJobs(context) {
 
   return {
     enqueueMeetingControl, transcriptionQueueState, inFlightJobsByMeetingId, inFlightAttemptTokenByMeetingId,
-    publishTranscriptionQueueState, getBusyTranscriptionJobCount, getTranscriptionQueueStatePayload,
+    publishTranscriptionQueueState, publishTranscriptionJobProgress, getBusyTranscriptionJobCount, getTranscriptionQueueStatePayload,
     syncMeetingTitleToQueue, getJobEpoch, bumpJobEpoch, throwIfJobBlocked,
     terminateActiveTranscriptionComputeJobs, awaitInFlightJobSettlement, cancelJobForDelete,
     clearMeetingDeleteGuard, admitMeetingTranscriptionJob, lookupMeetingById,

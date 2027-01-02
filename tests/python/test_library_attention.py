@@ -504,3 +504,78 @@ def test_attention_ignores_file_links(folder, tmp_path):
         pytest.skip("this account may not make links")
     save(folder, row(folder, "1"))
     assert ask(folder)["missingAudio"] == [{"id": "1", "title": "Title 1", "hasTranscript": False}]
+
+
+def test_has_transcript_reads_only_prefix_for_large_real_transcript(folder, monkeypatch):
+    large_md = folder / "large.md"
+    large_md.write_text("Hello team. " * 4000, encoding="utf-8")
+    save(folder, row(folder, "1", transcriptPath=str(large_md)))
+
+    read_sizes = []
+    real_open = open
+
+    def spy_open(file, *args, **kwargs):
+        handle = real_open(file, *args, **kwargs)
+        if Path(file) == large_md:
+            orig_read = handle.read
+
+            def counting_read(size=-1):
+                data = orig_read(size)
+                read_sizes.append(len(data))
+                return data
+
+            handle.read = counting_read
+        return handle
+
+    monkeypatch.setattr("builtins.open", spy_open)
+    assert ask(folder)["missingAudio"] == [{"id": "1", "title": "Title 1", "hasTranscript": True}]
+    assert read_sizes and sum(read_sizes) <= 8193
+
+
+def test_corrupt_backup_inspection_caches_by_stat_and_stays_read_only(folder, monkeypatch):
+    backup = folder / "meetings.corrupt.20260101-120000.json"
+    backup.write_text('[{"id": "a", "title": "A"}]', encoding="utf-8")
+    before_names = sorted(p.name for p in folder.iterdir())
+    attention._CORRUPT_BACKUP_CACHE.clear()
+
+    reads = 0
+    real_read_library = attention._read_library
+
+    def counting_read(path):
+        nonlocal reads
+        if path == backup:
+            reads += 1
+        return real_read_library(path)
+
+    monkeypatch.setattr(attention, "_read_library", counting_read)
+    first = ask(folder)["damagedList"]
+    second = ask(folder)["damagedList"]
+    assert first["copies"][0]["recordingsKept"] == 1
+    assert second["copies"][0]["recordingsKept"] == 1
+    assert reads == 1, "unchanged corrupt backup is served from read-only stat cache"
+    assert sorted(p.name for p in folder.iterdir()) == before_names
+
+
+def test_large_real_transcript_starting_with_recording_heading_stays_on_prefix_fast_path(folder, monkeypatch):
+    transcript = folder / "meeting_1.md"
+    transcript.write_text("# Recording 2026-01-07\n\n" + ("spoken line\n" * 2000), encoding="utf-8")
+    save(folder, row(folder, "1"))
+    real_open = open
+    read_sizes = []
+
+    def spy_open(file, *args, **kwargs):
+        handle = real_open(file, *args, **kwargs)
+        if Path(file) == transcript:
+            orig_read = handle.read
+
+            def wrapped_read(size=-1):
+                chunk = orig_read(size)
+                read_sizes.append(len(chunk))
+                return chunk
+
+            handle.read = wrapped_read
+        return handle
+
+    monkeypatch.setattr("builtins.open", spy_open)
+    assert ask(folder)["missingAudio"] == [{"id": "1", "title": "Title 1", "hasTranscript": True}]
+    assert read_sizes and sum(read_sizes) <= 8193

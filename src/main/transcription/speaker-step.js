@@ -27,7 +27,10 @@ function createSpeakerStep(context) {
     runWallClockComputeAction, buildDiarizationChildEnv, buildManagedDiarizationGuidedTranscriptionArgs,
     resolveValidatedPreparedAudioPath, throwIfJobBlocked, resolveGuidedDiarizationStatus,
     persistGuidedDiarizationArtifacts, persistDiarizationFailureArtifacts,
+    isWindowVisible = () => true,
   } = context;
+
+  const DIARIZATION_PROGRESS_THROTTLE_MS = 100;
 
   function runSpeakerProgram({ audioFile, diarizationStatus, preparedAudioDir = null, registerProcess }) {
     const args = buildManagedDiarizationGuidedTranscriptionArgs({
@@ -37,6 +40,30 @@ function createSpeakerStep(context) {
       engine: diarizationStatus.engine,
       preparedAudioDir,
     });
+    let lastSentPhase = null;
+    let lastSentPercent = null;
+    let lastSentAt = 0;
+    let pendingProgress = null;
+    let progressTimer = null;
+
+    const clearProgressTimer = () => {
+      if (progressTimer) {
+        clearTimeout(progressTimer);
+        progressTimer = null;
+      }
+    };
+
+    const flushPendingProgress = () => {
+      clearProgressTimer();
+      const next = pendingProgress;
+      pendingProgress = null;
+      if (next && isWindowVisible()) {
+        lastSentPercent = next.pct;
+        lastSentAt = Date.now();
+        sendToRenderer('diarization-progress', next.event);
+      }
+    };
+
     return runDiarizationOnlyProcess({
       spawnProcess: (command, options) => spawnTrackedPython(command, { ...options, modelJob: true }),
       args,
@@ -49,9 +76,50 @@ function createSpeakerStep(context) {
       summarizeError: summarizeDiarizationError,
       onProgressLine: (line) => {
         const progressEvent = parseAiBackendProgressLine(line, 'diarization');
-        if (progressEvent) sendToRenderer('diarization-progress', progressEvent);
-        else if (line.trim()) sendToRenderer('transcription-progress', `${redactSensitiveText(line)}\n`);
+        if (progressEvent) {
+          const phase = progressEvent.phase || null;
+          const pct = Number.isFinite(progressEvent.percent)
+            ? Math.max(0, Math.min(100, Math.round(progressEvent.percent)))
+            : null;
+          const phaseChanged = phase !== lastSentPhase;
+          if (phaseChanged) {
+            flushPendingProgress();
+            lastSentPhase = phase;
+            lastSentPercent = pct;
+            lastSentAt = Date.now();
+            sendToRenderer('diarization-progress', progressEvent);
+            return;
+          }
+          if (!isWindowVisible()) {
+            clearProgressTimer();
+            pendingProgress = null;
+            return;
+          }
+          if (pct !== null && pct === lastSentPercent && (!pendingProgress || pendingProgress.pct === pct)) return;
+          const now = Date.now();
+          const elapsed = now - lastSentAt;
+          if (pct === null || pct === 100 || elapsed >= DIARIZATION_PROGRESS_THROTTLE_MS) {
+            clearProgressTimer();
+            pendingProgress = null;
+            lastSentPercent = pct;
+            lastSentAt = now;
+            sendToRenderer('diarization-progress', progressEvent);
+          } else {
+            pendingProgress = { event: progressEvent, pct };
+            if (!progressTimer) {
+              progressTimer = setTimeout(() => {
+                progressTimer = null;
+                flushPendingProgress();
+              }, DIARIZATION_PROGRESS_THROTTLE_MS - elapsed);
+              progressTimer.unref?.();
+            }
+          }
+        } else if (line.trim() && isWindowVisible()) {
+          sendToRenderer('transcription-progress', `${redactSensitiveText(line)}\n`);
+        }
       },
+    }).finally(() => {
+      flushPendingProgress();
     });
   }
 

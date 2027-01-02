@@ -98,6 +98,7 @@ function registerJobIpc(ipcMain, context) {
     transcriptionTargetOptions, qwen3AsrTargetOptions, newWorkTargetOptions,
     resolveReplacementParakeetRequest, snapshotTranscriptionRequest, stageTranscriptionRequestForAttempt,
     choiceSelection, getKeptRequest, finalizeRecordingTranscription, trackLibraryChange, resumePendingTranscriptions, listMeetings,
+    isWindowVisible = () => true,
   } = context;
 
   /** The length the library has for an audio file; 0 when it does not know it. */
@@ -216,18 +217,91 @@ function registerJobIpc(ipcMain, context) {
               output = appendSpawnJsonStdout(output, data, stdoutOverflow);
             });
 
+            let lastDiarizationPhase = null;
+            let lastDiarizationPercent = null;
+            let lastDiarizationSentAt = 0;
+            let pendingDiarizationProgress = null;
+            let diarizationProgressTimer = null;
+            let stderrBuffer = '';
+
+            const clearDiarizationProgressTimer = () => {
+              if (diarizationProgressTimer) {
+                clearTimeout(diarizationProgressTimer);
+                diarizationProgressTimer = null;
+              }
+            };
+
+            const flushPendingDiarizationProgress = () => {
+              clearDiarizationProgressTimer();
+              const next = pendingDiarizationProgress;
+              pendingDiarizationProgress = null;
+              if (next && isWindowVisible()) {
+                lastDiarizationPercent = next.pct;
+                lastDiarizationSentAt = Date.now();
+                sendToRenderer('diarization-progress', next.event);
+              }
+            };
+
+            const handleDiarizationStderrLine = (line) => {
+              const progressEvent = parseAiBackendProgressLine(line, 'diarization');
+              if (!progressEvent) return;
+              const phase = progressEvent.phase || null;
+              const pct = Number.isFinite(progressEvent.percent)
+                ? Math.max(0, Math.min(100, Math.round(progressEvent.percent)))
+                : null;
+              if (phase !== lastDiarizationPhase) {
+                flushPendingDiarizationProgress();
+                lastDiarizationPhase = phase;
+                lastDiarizationPercent = pct;
+                lastDiarizationSentAt = Date.now();
+                sendToRenderer('diarization-progress', progressEvent);
+                return;
+              }
+              if (!isWindowVisible()) {
+                clearDiarizationProgressTimer();
+                pendingDiarizationProgress = null;
+                return;
+              }
+              if (pct !== null && pct === lastDiarizationPercent && (!pendingDiarizationProgress || pendingDiarizationProgress.pct === pct)) {
+                return;
+              }
+              const now = Date.now();
+              const elapsed = now - lastDiarizationSentAt;
+              if (pct === null || pct === 100 || elapsed >= 100) {
+                clearDiarizationProgressTimer();
+                pendingDiarizationProgress = null;
+                lastDiarizationPercent = pct;
+                lastDiarizationSentAt = now;
+                sendToRenderer('diarization-progress', progressEvent);
+              } else {
+                pendingDiarizationProgress = { event: progressEvent, pct };
+                if (!diarizationProgressTimer) {
+                  diarizationProgressTimer = setTimeout(() => {
+                    diarizationProgressTimer = null;
+                    flushPendingDiarizationProgress();
+                  }, 100 - elapsed);
+                  diarizationProgressTimer.unref?.();
+                }
+              }
+            };
+
             python.stderr.on('data', (data) => {
               const stderrChunk = data.toString();
               errorOutput = appendSpawnLogBuffer(errorOutput, stderrChunk);
-              for (const line of stderrChunk.split(/\r?\n/)) {
-                const progressEvent = parseAiBackendProgressLine(line, 'diarization');
-                if (progressEvent) {
-                  sendToRenderer('diarization-progress', progressEvent);
-                }
+              stderrBuffer += stderrChunk;
+              const lines = stderrBuffer.split(/\r?\n/);
+              stderrBuffer = lines.pop() || '';
+              for (const line of lines) {
+                handleDiarizationStderrLine(line);
               }
             });
 
             python.on('close', (code) => {
+              if (stderrBuffer.trim()) {
+                handleDiarizationStderrLine(stderrBuffer);
+                stderrBuffer = '';
+              }
+              flushPendingDiarizationProgress();
               if (stdoutOverflow.overflowed) {
                 reject(new Error('Speaker diarization output exceeded the maximum allowed size.'));
                 return;
@@ -246,7 +320,11 @@ function registerJobIpc(ipcMain, context) {
               reject(new Error(reason || 'Speaker diarization failed.'));
             });
 
-            python.on('error', reject);
+            python.on('error', (error) => {
+              clearDiarizationProgressTimer();
+              pendingDiarizationProgress = null;
+              reject(error);
+            });
           });
         },
       }));

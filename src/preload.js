@@ -128,8 +128,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onImportAudioProgress: (callback) => addListener('import-audio-progress', callback),
 
   // Meeting history
-  listMeetings: () => ipcRenderer.invoke('list-meetings'),
+  listMeetings: (options) => ipcRenderer.invoke('list-meetings', options),
   getMeeting: (meetingId, options) => ipcRenderer.invoke('get-meeting', meetingId, options),
+  getMeetingMeta: (meetingId) => ipcRenderer.invoke('get-meeting-meta', meetingId),
   deleteMeeting: (meetingId) => ipcRenderer.invoke('delete-meeting', meetingId),
   // Recently Deleted. A refusal is a reply with `success: false` and a `code`.
   listRecentlyDeleted: () => ipcRenderer.invoke('list-recently-deleted'),
@@ -253,7 +254,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   onAppQuitProgress: (callback) => addListener('app-quit-progress', callback),
   onTranscriptionEngineSetupProgress: (callback) => addListener('transcription-engine-setup-progress', callback),
   onTranscriptionProgress: (callback) => addListener('transcription-progress', callback),
+  onTranscriptionQueueProgress: (callback) => addListener('transcription-queue-progress', callback),
   onTranscriptionQueueState: (callback) => addListener('transcription-queue-state', callback),
+  onMeetingsChanged: (callback) => addListener('meetings-changed', callback),
   onAiAddonProgress: (callback) => addListener('ai-addon-progress', callback),
   onDiarizationProgress: (callback) => addListener('diarization-progress', callback),
   onSummaryProgress: (callback) => addListener('summary-progress', callback),

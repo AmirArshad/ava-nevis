@@ -150,6 +150,8 @@ function createTranscriptionService(deps) {
     waitForLibraryCommands = async () => {},
     trackLibraryChange = (change) => change,
     listMeetings = async () => [],
+    getMeetingMeta = null,
+    isWindowVisible = () => true,
     isQuitCommitted = () => false,
     setupParakeetImplementation = setupParakeet,
     validateParakeetImplementation = validateParakeet,
@@ -231,7 +233,7 @@ function createTranscriptionService(deps) {
 
   const {
     enqueueMeetingControl, transcriptionQueueState, inFlightJobsByMeetingId, inFlightAttemptTokenByMeetingId,
-    publishTranscriptionQueueState, getBusyTranscriptionJobCount, getTranscriptionQueueStatePayload,
+    publishTranscriptionQueueState, publishTranscriptionJobProgress, getBusyTranscriptionJobCount, getTranscriptionQueueStatePayload,
     syncMeetingTitleToQueue, getJobEpoch, bumpJobEpoch, throwIfJobBlocked,
     terminateActiveTranscriptionComputeJobs, awaitInFlightJobSettlement, cancelJobForDelete,
     clearMeetingDeleteGuard, admitMeetingTranscriptionJob, lookupMeetingById,
@@ -240,6 +242,7 @@ function createTranscriptionService(deps) {
     pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput, sendToRenderer,
     getRecordingsDir, terminateProcessBestEffort, sanitizeTranscriptionError, updateMeetingAiMetadata,
     waitForLibraryCommands, isQuitCommitted, getActiveWallClockJobs, runWallClockComputeAction, reportWork,
+    isWindowVisible,
     runParakeetMeetingJob: (options) => runParakeetMeetingJob(options),
     runQwen3AsrMeetingJob: (options) => runQwen3AsrMeetingJob(options),
     runTinyAsrMeetingJob: (options) => runTinyAsrMeetingJob(options),
@@ -277,7 +280,7 @@ function createTranscriptionService(deps) {
     app, fs, os, getCachedCudaStatus, getRecordingsDir, assertSafeExistingRecordingAudioPath,
     buildTranscriptionPlaceholderMarkdown, addMeetingToHistory, stageTranscriptionRequest,
     excludeIncompleteTranscription, getParakeetStatusForImport, consumeCapturedTranscriptionRequest,
-    consumeCapturedAudioOnly, isCapturedAudioOnly, listMeetings, isQuitCommitted, resourcesPath,
+    consumeCapturedAudioOnly, isCapturedAudioOnly, listMeetings, getMeetingMeta, isQuitCommitted, resourcesPath,
     distributionMode, isStoreDistributionMode, transcriptionQueueState, inFlightJobsByMeetingId,
     enqueueMeetingControl, admitMeetingTranscriptionJob, createQwen3AsrStoreDisabledError,
     transcriptionTargetOptions, getQwen3AsrEngineStatus, newWorkTargetOptions, qwen3AsrTargetOptions,
@@ -296,10 +299,10 @@ function createTranscriptionService(deps) {
     activeParakeetTempDirs, resolveJailedParakeetUserDataTempRoot, getParakeetRuntimeDirStamp,
     invalidateParakeetProbeCache, verifiedParakeetProbeCache, buildCudaProbeFingerprint,
     buildParakeetProbeCacheKey, recordVerifiedParakeetProbe, resolveValidatedPreparedAudioPath,
-    transcriptionQueueState, inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch,
+    transcriptionQueueState, inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, publishTranscriptionJobProgress, getJobEpoch,
     throwIfJobBlocked, lookupMeetingById, runMeetingManagerAction, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
     writeAttemptCaptionsSidecar, persistDiarizationFailureArtifacts, cleanupAttemptCaptionsSidecar,
-    transcriptionTargetOptions, runBackgroundComputeAction, mayRunInBackground,
+    transcriptionTargetOptions, runBackgroundComputeAction, mayRunInBackground, isWindowVisible,
   });
 
   const {
@@ -311,10 +314,10 @@ function createTranscriptionService(deps) {
     failTranscriptionAttempt, isQuitCommitted, runWallClockComputeAction, activeEngineTempDirs: activeQwen3AsrTempDirs,
     verifyQwen3AsrModelFilesImplementation, verifyQwen3AsrRuntimeFilesImplementation,
     runQwen3AsrProcessForJob, isStoreDistributionMode, activeQwen3AsrTempDirs, transcriptionQueueState,
-    inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch, throwIfJobBlocked,
+    inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, publishTranscriptionJobProgress, getJobEpoch, throwIfJobBlocked,
     lookupMeetingById, runMeetingManagerAction, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar, createQwen3AsrError,
     createQwen3AsrStoreDisabledError, resolveCpuAvx2Support, detectHasCuda13, qwen3AsrTargetOptions,
-    requestsHaveSameIdentity,
+    requestsHaveSameIdentity, isWindowVisible,
   });
 
   const { runTinyAsrCheck, runTinyAsrMeetingJob } = createTinyAsrJob({
@@ -323,12 +326,12 @@ function createTranscriptionService(deps) {
     terminateProcessBestEffort, summarizeDiarizationError, sanitizeTranscriptionError, commitTranscriptionAttempt,
     failTranscriptionAttempt, saveLanguageDoubt, languageDetector, isQuitCommitted, runWallClockComputeAction, verifyTinyAsrImplementation,
     getTinyAsrResourcesPath, activeEngineTempDirs: activeQwen3AsrTempDirs, transcriptionQueueState,
-    inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, getJobEpoch, throwIfJobBlocked,
+    inFlightAttemptTokenByMeetingId, publishTranscriptionQueueState, publishTranscriptionJobProgress, getJobEpoch, throwIfJobBlocked,
     lookupMeetingById, runMeetingManagerAction, writeAttemptCaptionsSidecar, cleanupAttemptCaptionsSidecar,
     transcriptionTargetOptions, requestsHaveSameIdentity, runParakeetDiarizationProcessForJob,
     getGuidedDiarizationStatusForJob, buildDiarizationChildEnv, buildManagedDiarizationGuidedTranscriptionArgs,
     resolveValidatedPreparedAudioPath, resolveGuidedDiarizationStatus, persistGuidedDiarizationArtifacts,
-    persistDiarizationFailureArtifacts,
+    persistDiarizationFailureArtifacts, isWindowVisible,
   });
 
   function registerIpc(ipcMain) {
@@ -361,7 +364,7 @@ function createTranscriptionService(deps) {
       requireDiarizationComputeAdmission, transcriptionTargetOptions, qwen3AsrTargetOptions,
       newWorkTargetOptions, resolveReplacementParakeetRequest, snapshotTranscriptionRequest,
       stageTranscriptionRequestForAttempt, choiceSelection, getKeptRequest, finalizeRecordingTranscription, trackLibraryChange,
-      resumePendingTranscriptions, listMeetings,
+      resumePendingTranscriptions, listMeetings, isWindowVisible,
     });
   }
 

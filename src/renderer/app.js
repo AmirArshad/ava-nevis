@@ -572,20 +572,21 @@ async function init() {
     }
     await ensureRecordingHydration();
 
-    // Step 4: Load meeting history + Activity queue snapshot
-    await loadMeetingHistory({ scan: true });
-    const languagesFilled = fillRecordingLanguagesOnce();
-    if (typeof window.electronAPI.getTranscriptionQueueState === 'function') {
-      try {
-        const queueState = await window.electronAPI.getTranscriptionQueueState();
-        applyTranscriptionQueueState(queueState);
-      } catch (queueError) {
-        console.warn('Could not load transcription queue state:', queueError);
-        renderActivityList();
-      }
-    } else {
-      renderActivityList();
-    }
+    // Step 4: Paint cached headers + Activity queue snapshot first, then run
+    // the background folder scan without blocking startup interactivity.
+    const queueStatePromise = typeof window.electronAPI.getTranscriptionQueueState === 'function'
+      ? window.electronAPI.getTranscriptionQueueState()
+        .then((queueState) => { applyTranscriptionQueueState(queueState); })
+        .catch((queueError) => {
+          console.warn('Could not load transcription queue state:', queueError);
+          renderActivityList();
+        })
+      : Promise.resolve().then(() => { renderActivityList(); });
+    await Promise.all([loadMeetingHistory(), queueStatePromise]);
+    const backgroundScanDone = loadMeetingHistory({ scan: true }).catch((scanError) => {
+      console.warn('Background startup scan failed:', scanError);
+    });
+    const languagesFilled = backgroundScanDone.then(() => fillRecordingLanguagesOnce());
 
     if (startupCudaCheckPromise) {
       await startupCudaCheckPromise;
@@ -748,12 +749,17 @@ function setupEventListeners() {
   }
 }
 
-// Handle page visibility changes (for debugging backgrounded recording)
+// Handle page visibility changes (for debugging backgrounded recording and resyncing hidden progress)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     console.log('App backgrounded - recording should continue');
   } else {
     console.log('App foregrounded - resuming visualization');
+    if (typeof window.electronAPI?.getTranscriptionQueueState === 'function') {
+      window.electronAPI.getTranscriptionQueueState()
+        .then((queueState) => { applyTranscriptionQueueState(queueState); })
+        .catch(() => {});
+    }
   }
 });
 

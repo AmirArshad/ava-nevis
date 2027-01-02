@@ -95,6 +95,7 @@ function createTinyAsrJob(context) {
     const result = await runTranscriptionChild({
       args: buildChildArgs('transcribe', { ...files, modelId: jobRequest.modelId, code, jobTempDir }, more),
       meetingId,
+      attemptId: jobRequest?.attemptId || null,
       registerProcess,
       beforeSpawn: throwIfInterrupted,
     });

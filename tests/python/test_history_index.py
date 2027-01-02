@@ -1966,3 +1966,21 @@ def test_a_rename_of_a_raw_label_is_followed_in_untimed_text(tmp_path, line):
     result = search_history_index(rec_dir, index_path, query="Carol")
     assert [m["bestPassage"]["speaker"] for m in result["meetings"]] == ["Carol"]
     assert search_history_index(rec_dir, index_path, query="speaker_00")["meetings"] == []
+
+
+def test_search_include_text_opt_out_omits_full_passage_text(tmp_path):
+    rec_dir = tmp_path / "recordings"
+    index_path = tmp_path / "search" / "history-index.sqlite"
+    long_line = "Quarterly roadmap review with detailed budget milestones and deliverables."
+    _seed_meeting(rec_dir, meeting_id="m1", title="Roadmap", date_iso="2026-11-16", transcript_md=long_line)
+
+    with_text = search_history_index(rec_dir, index_path, query="roadmap")
+    assert with_text["meetings"][0]["bestPassage"]["text"] == long_line
+
+    without_text = search_history_index(rec_dir, index_path, query="roadmap", include_text=False)
+    hit = without_text["meetings"][0]["bestPassage"]
+    assert "text" not in hit
+    assert hit["excerpt"]
+    assert hit["snippetParts"]
+    assert hit["matchedBody"] is True
+    assert all("text" not in m for m in without_text["meetings"][0]["matches"])

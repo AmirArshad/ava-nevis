@@ -20,7 +20,62 @@ const { createLibraryAttention } = require('./meetings/library-attention');
 const { createTranscriptChangedError, isTranscriptChangedRefusal } = require('./transcription/transcript-replacement');
 
 const MAX_FAST_READ_METADATA_BYTES = 50 * 1024 * 1024;
+const MAX_CAPTIONS_CACHE_ENTRIES = 256;
+const MAX_TEXT_LANGUAGE_CACHE_ENTRIES = 256;
 const RACY_MTIME_WINDOW_MS = 25;
+
+function projectGetMeetingResult(meeting, options = {}) {
+  if (!meeting || typeof meeting !== 'object') {
+    return meeting;
+  }
+  const out = cloneMeetingRecord(meeting);
+  if (options.includeTranscript === false) {
+    delete out.transcript;
+  }
+  if (options.includeSummary === false) {
+    delete out.summary;
+    delete out.summaryStale;
+  }
+  if (options.includeCaptions === false) {
+    delete out.captionsAvailable;
+    delete out.captionsStatus;
+    delete out.captionsCueCount;
+    delete out.captionsTimingPrecision;
+  }
+  if (options.wantsTextLanguage !== true) {
+    delete out.textLanguage;
+  }
+  return out;
+}
+
+/** Compact header projection for lightweight list-meetings callers (e.g. v0.6.0 screens). */
+function projectMeetingHeader(meeting) {
+  const ai = isPlainObject(meeting?.ai) ? meeting.ai : null;
+  const summary = ai && isPlainObject(ai.summary) ? ai.summary : null;
+  const diarization = ai && isPlainObject(ai.diarization) ? ai.diarization : null;
+  const header = {
+    id: meeting.id,
+    title: meeting.title,
+    date: meeting.date,
+    duration: meeting.duration,
+    durationSeconds: meeting.durationSeconds,
+    language: meeting.language,
+    tag: meeting.tag ?? null,
+    transcriptionStatus: meeting.transcriptionStatus,
+    audioPath: meeting.audioPath,
+    transcriptPath: meeting.transcriptPath,
+    hasSummary: Boolean(summary && typeof summary.markdownPath === 'string' && summary.markdownPath),
+    hasSpeakers: Boolean(diarization && Number(diarization.speakerCount) > 0),
+  };
+  if (meeting.transcriptionError != null) header.transcriptionError = meeting.transcriptionError;
+  if (meeting.detectedLanguage != null) header.detectedLanguage = meeting.detectedLanguage;
+  if (meeting.languageSource != null) header.languageSource = meeting.languageSource;
+  if (meeting.transcriptionEngine != null) header.transcriptionEngine = meeting.transcriptionEngine;
+  if (meeting.transcriptionModelId != null) header.transcriptionModelId = meeting.transcriptionModelId;
+  if (meeting.transcriptionResumeExcluded === true) header.transcriptionResumeExcluded = true;
+  if (meeting.transcriptionRequestUnreadable === true) header.transcriptionRequestUnreadable = true;
+  return header;
+}
 // How long a scan waits for a delete, a restore or a permanent delete.
 const LIBRARY_WAIT_MS = 15_000;
 // How long a scan waits to hear on which disk the folders are.
@@ -72,6 +127,8 @@ function createMeetingManagerClient(deps) {
   let scanFailure = null;
   let idleWaiters = [];
   const inFlightGetByKey = new Map();
+  const captionsValidationCache = new Map();
+  const textLanguageCache = new Map();
   const {
     app,
     path,
@@ -99,6 +156,7 @@ function createMeetingManagerClient(deps) {
     onRecordingRestored = () => {},
     onScanSucceeded = () => {},
     onMeetingsMutated = () => {},
+    sendToRenderer = () => {},
     getRecoveryFailures = () => ({}),
   } = deps;
 
@@ -143,6 +201,16 @@ function createMeetingManagerClient(deps) {
       onMeetingsMutated(detail);
     } catch (_error) {
       // Derived cache notifications must never break primary persistence.
+    }
+    try {
+      const action = String(detail?.action || 'change');
+      const meetingId = detail?.meetingId || detail?.meeting?.id || null;
+      sendToRenderer(
+        'meetings-changed',
+        meetingId ? { action, meetingId: String(meetingId) } : { action },
+      );
+    } catch (_error) {
+      // Delta push failures must never break primary persistence.
     }
   }
 
@@ -632,7 +700,11 @@ function createMeetingManagerClient(deps) {
     getRecoveryFailures,
   });
 
-  function listMeetings() {
+  function listMeetings(options) {
+    const headerOnly = options?.fields === 'header';
+    const formatRecords = (meetings) => (
+      headerOnly ? meetings.map(projectMeetingHeader) : meetings.map(cloneMeetingRecord)
+    );
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
     const metadataFile = path.join(recordingsDir, 'meetings.json');
     const statInfo = activeMutations === 0 ? statMetadataFileSync(metadataFile) : null;
@@ -644,7 +716,7 @@ function createMeetingManagerClient(deps) {
       && listCache.sig === statInfo.sig
       && !isRacyStat(statInfo)
     ) {
-      return Promise.resolve(listCache.listedMeetings.map(cloneMeetingRecord));
+      return Promise.resolve(formatRecords(listCache.listedMeetings));
     }
 
     const epoch = mutationEpoch;
@@ -654,7 +726,7 @@ function createMeetingManagerClient(deps) {
       && inFlightList.epoch === epoch
       && inFlightList.sig === (statInfo ? statInfo.sig : null)
     ) {
-      return inFlightList.promise.then((meetings) => meetings.map(cloneMeetingRecord));
+      return inFlightList.promise.then(formatRecords);
     }
 
     let basePromise;
@@ -683,7 +755,33 @@ function createMeetingManagerClient(deps) {
       }
     };
     basePromise.then(cleanup, cleanup);
-    return basePromise.then((meetings) => meetings.map(cloneMeetingRecord));
+    return basePromise.then(formatRecords);
+  }
+
+  /** Single-record metadata lookup without reading transcript/summary/captions or cloning the whole library. */
+  async function getMeetingMeta(meetingId) {
+    const trimmedId = String(meetingId || '').trim();
+    if (!trimmedId) {
+      return null;
+    }
+    const recordingsDir = path.join(app.getPath('userData'), 'recordings');
+    const metadataFile = path.join(recordingsDir, 'meetings.json');
+    const statInfo = activeMutations === 0 ? statMetadataFileSync(metadataFile) : null;
+    if (statInfo) {
+      const entry = await loadMetadataFastPath(recordingsDir, statInfo);
+      if (entry) {
+        const rawMeeting = entry.rawById.get(trimmedId);
+        if (!rawMeeting) {
+          return null;
+        }
+        return cloneMeetingRecord(publicTranscriptionProvenance(rawMeeting, { stripInlineTranscript: true }));
+      }
+    }
+    const meetings = await listMeetingsViaPython(recordingsDir);
+    const matched = Array.isArray(meetings)
+      ? meetings.find((item) => String(item?.id || '') === trimmedId)
+      : null;
+    return matched ? cloneMeetingRecord(matched) : null;
   }
 
   async function resolveAccessibleRecordingsFileAsync(recordingsDir, rawFilePath, allowedSuffixes) {
@@ -735,6 +833,50 @@ function createMeetingManagerClient(deps) {
     }
   }
 
+  async function statRegularFileAsync(filePath) {
+    if (!filePath || !fs?.promises || typeof fs.promises.lstat !== 'function') {
+      return null;
+    }
+    try {
+      const st = await fs.promises.lstat(filePath, { bigint: true });
+      if (!st || st.isSymbolicLink() || !st.isFile()) {
+        return null;
+      }
+      const mtimeMs = typeof st.mtimeNs === 'bigint'
+        ? Number(st.mtimeNs / 1_000_000n)
+        : Number(st.mtimeMs || 0);
+      const sig = `${st.mtimeNs ?? st.mtimeMs}|${st.ctimeNs ?? st.ctimeMs}|${st.size}|${st.ino ?? 0}`;
+      return { sig, mtimeMs };
+    } catch (_err) {
+      return null;
+    }
+  }
+
+  function buildTextLanguageCacheKey(safeTranscriptPath, statInfo, transcriptHash, language) {
+    const langKey = typeof language === 'string' ? language : '';
+    return `${safeTranscriptPath}\0${statInfo.sig}\0${transcriptHash}\0${langKey}`;
+  }
+
+  function getCachedTextLanguage(cacheKey) {
+    if (!textLanguageCache.has(cacheKey)) {
+      return { hit: false };
+    }
+    const value = textLanguageCache.get(cacheKey);
+    textLanguageCache.delete(cacheKey);
+    textLanguageCache.set(cacheKey, value);
+    return { hit: true, textLanguage: value };
+  }
+
+  function setCachedTextLanguage(cacheKey, value) {
+    if (textLanguageCache.has(cacheKey)) {
+      textLanguageCache.delete(cacheKey);
+    } else if (textLanguageCache.size >= MAX_TEXT_LANGUAGE_CACHE_ENTRIES) {
+      const oldest = textLanguageCache.keys().next().value;
+      if (oldest !== undefined) textLanguageCache.delete(oldest);
+    }
+    textLanguageCache.set(cacheKey, value == null ? null : String(value));
+  }
+
   async function inspectMeetingCaptionsAsync(recordingsDir, meeting, transcriptText) {
     let target = null;
     if (meeting.captionsPath) {
@@ -751,37 +893,80 @@ function createMeetingManagerClient(deps) {
       return { captionsAvailable: false, captionsStatus: 'missing' };
     }
 
+    const expectedHash = hashTranscriptTextLF(transcriptText);
+    const preStat = await statRegularFileAsync(safeCaptionsPath);
+    if (!preStat) {
+      return { captionsAvailable: false, captionsStatus: 'missing' };
+    }
+    let canCache = !isRacyStat(preStat);
+    const cacheKey = `${safeCaptionsPath}\0${preStat.sig}\0${expectedHash}`;
+
+    if (canCache && captionsValidationCache.has(cacheKey)) {
+      const cached = captionsValidationCache.get(cacheKey);
+      captionsValidationCache.delete(cacheKey);
+      captionsValidationCache.set(cacheKey, cached);
+      return { ...cached };
+    }
+
+    const cacheAndReturn = (status) => {
+      if (canCache) {
+        if (captionsValidationCache.has(cacheKey)) {
+          captionsValidationCache.delete(cacheKey);
+        } else if (captionsValidationCache.size >= MAX_CAPTIONS_CACHE_ENTRIES) {
+          const oldest = captionsValidationCache.keys().next().value;
+          if (oldest !== undefined) captionsValidationCache.delete(oldest);
+        }
+        captionsValidationCache.set(cacheKey, status);
+      }
+      return { ...status };
+    };
+
+    let raw;
+    try {
+      raw = await fs.promises.readFile(safeCaptionsPath, 'utf8');
+    } catch (_err) {
+      // Do not cache transient I/O errors (EACCES, EBUSY, etc.) as permanent invalid captions.
+      return { captionsAvailable: false, captionsStatus: 'invalid' };
+    }
+
+    const postStat = await statRegularFileAsync(safeCaptionsPath);
+    if (!postStat || postStat.sig !== preStat.sig || isRacyStat(postStat)) {
+      canCache = false;
+    }
+
     let payload;
     try {
-      const raw = await fs.promises.readFile(safeCaptionsPath, 'utf8');
       payload = JSON.parse(raw);
     } catch (_err) {
-      return { captionsAvailable: false, captionsStatus: 'invalid' };
+      return cacheAndReturn({ captionsAvailable: false, captionsStatus: 'invalid' });
     }
 
     if (!validateCaptionsPayloadStructure(payload)) {
-      return { captionsAvailable: false, captionsStatus: 'invalid' };
+      return cacheAndReturn({ captionsAvailable: false, captionsStatus: 'invalid' });
     }
 
-    const expectedHash = hashTranscriptTextLF(transcriptText);
     if (payload.sourceTranscriptHash !== expectedHash) {
-      return { captionsAvailable: false, captionsStatus: 'stale' };
+      return cacheAndReturn({ captionsAvailable: false, captionsStatus: 'stale' });
     }
 
     const cues = payload.cues || [];
     if (!cues.length) {
-      return { captionsAvailable: false, captionsStatus: 'missing' };
+      return cacheAndReturn({ captionsAvailable: false, captionsStatus: 'missing' });
     }
 
-    return {
+    return cacheAndReturn({
       captionsAvailable: true,
       captionsStatus: 'ready',
       captionsCueCount: cues.length,
       captionsTimingPrecision: payload.timingPrecision,
-    };
+    });
   }
 
-  async function getMeetingFastPath(recordingsDir, trimmedId, statInfo) {
+  async function getMeetingFastPath(recordingsDir, trimmedId, statInfo, options = {}) {
+    const wantsTextLanguage = options.wantsTextLanguage === true;
+    const includeTranscript = options.includeTranscript !== false;
+    const includeSummary = options.includeSummary !== false;
+    const includeCaptions = options.includeCaptions !== false;
     const startEpoch = mutationEpoch;
     const metadataFile = path.join(recordingsDir, 'meetings.json');
     const entry = await loadMetadataFastPath(recordingsDir, statInfo);
@@ -792,38 +977,80 @@ function createMeetingManagerClient(deps) {
     if (!rawMeeting || typeof rawMeeting.transcriptPath !== 'string' || !rawMeeting.transcriptPath) {
       return null;
     }
-    const hydrated = publicTranscriptionProvenance(rawMeeting, { stripInlineTranscript: false });
-    const safeTranscriptPath = await resolveAccessibleRecordingsFileAsync(
-      recordingsDir,
-      rawMeeting.transcriptPath,
-      ['.md'],
-    );
-    const transcriptText = safeTranscriptPath ? await readUtf8TextFileNormalized(safeTranscriptPath) : '';
-    if (transcriptText) {
-      hydrated.transcript = transcriptText;
-    } else if (rawMeeting.transcript) {
-      hydrated.transcript = rawMeeting.transcript;
-    } else {
-      hydrated.transcript = '';
-    }
-
+    const hydrated = publicTranscriptionProvenance(rawMeeting, { stripInlineTranscript: !includeTranscript });
     const summary = isPlainObject(rawMeeting.ai) && isPlainObject(rawMeeting.ai.summary)
       ? rawMeeting.ai.summary
       : null;
-    const summaryPath = summary && typeof summary.markdownPath === 'string' ? summary.markdownPath : null;
-    const safeSummaryPath = summaryPath
-      ? await resolveAccessibleRecordingsFileAsync(recordingsDir, summaryPath, ['.md'])
-      : null;
-    hydrated.summary = safeSummaryPath ? await readUtf8TextFileNormalized(safeSummaryPath) : '';
 
-    if (summary && summary.sourceTranscriptHash) {
-      hydrated.summaryStale = summary.sourceTranscriptHash !== sha256Text(hydrated.transcript || '');
-    } else {
-      hydrated.summaryStale = false;
+    const needsTranscriptText = includeTranscript
+      || wantsTextLanguage
+      || includeCaptions
+      || Boolean(includeSummary && summary && summary.sourceTranscriptHash);
+    let transcriptText = '';
+    let safeTranscriptPath = null;
+    let transcriptStat = null;
+    if (needsTranscriptText) {
+      safeTranscriptPath = await resolveAccessibleRecordingsFileAsync(
+        recordingsDir,
+        rawMeeting.transcriptPath,
+        ['.md'],
+      );
+      if (safeTranscriptPath) {
+        const preTranscriptStat = wantsTextLanguage ? await statRegularFileAsync(safeTranscriptPath) : null;
+        const fileText = await readUtf8TextFileNormalized(safeTranscriptPath);
+        if (wantsTextLanguage && preTranscriptStat && !isRacyStat(preTranscriptStat)) {
+          const postTranscriptStat = await statRegularFileAsync(safeTranscriptPath);
+          if (postTranscriptStat && postTranscriptStat.sig === preTranscriptStat.sig && !isRacyStat(postTranscriptStat)) {
+            transcriptStat = preTranscriptStat;
+          }
+        }
+        transcriptText = fileText || rawMeeting.transcript || '';
+      } else {
+        transcriptText = rawMeeting.transcript || '';
+      }
+    }
+    if (includeTranscript) {
+      hydrated.transcript = transcriptText;
     }
 
-    const captionInfo = await inspectMeetingCaptionsAsync(recordingsDir, rawMeeting, hydrated.transcript || '');
-    Object.assign(hydrated, captionInfo);
+    if (wantsTextLanguage) {
+      if (!transcriptText) {
+        hydrated.textLanguage = null;
+      } else if (safeTranscriptPath && transcriptStat) {
+        const cacheKey = buildTextLanguageCacheKey(
+          safeTranscriptPath,
+          transcriptStat,
+          hashTranscriptTextLF(transcriptText),
+          rawMeeting.language,
+        );
+        const cached = getCachedTextLanguage(cacheKey);
+        if (!cached.hit) {
+          return null;
+        }
+        hydrated.textLanguage = cached.textLanguage;
+      } else {
+        return null;
+      }
+    }
+
+    if (includeSummary) {
+      const summaryPath = summary && typeof summary.markdownPath === 'string' ? summary.markdownPath : null;
+      const safeSummaryPath = summaryPath
+        ? await resolveAccessibleRecordingsFileAsync(recordingsDir, summaryPath, ['.md'])
+        : null;
+      hydrated.summary = safeSummaryPath ? await readUtf8TextFileNormalized(safeSummaryPath) : '';
+
+      if (summary && summary.sourceTranscriptHash) {
+        hydrated.summaryStale = summary.sourceTranscriptHash !== sha256Text(transcriptText || '');
+      } else {
+        hydrated.summaryStale = false;
+      }
+    }
+
+    if (includeCaptions) {
+      const captionInfo = await inspectMeetingCaptionsAsync(recordingsDir, rawMeeting, transcriptText || '');
+      Object.assign(hydrated, captionInfo);
+    }
 
     // Re-verify both mutation generation and meetings.json stat identity after
     // async hydration; if anything changed mid-read, discard and fall back to
@@ -841,12 +1068,56 @@ function createMeetingManagerClient(deps) {
     return hydrated;
   }
 
-  function getMeetingViaPython(recordingsDir, trimmedId) {
+  async function cachePythonTextLanguageIfStable(recordingsDir, meeting, options) {
+    if (!meeting || options?.wantsTextLanguage !== true || !Object.hasOwn(meeting, 'textLanguage')) {
+      return;
+    }
+    if (typeof meeting.transcriptPath !== 'string' || !meeting.transcriptPath) {
+      return;
+    }
+    const safeTranscriptPath = await resolveAccessibleRecordingsFileAsync(
+      recordingsDir,
+      meeting.transcriptPath,
+      ['.md'],
+    );
+    if (!safeTranscriptPath) {
+      return;
+    }
+    const preStat = await statRegularFileAsync(safeTranscriptPath);
+    if (!preStat || isRacyStat(preStat)) {
+      return;
+    }
+    const transcriptText = typeof meeting.transcript === 'string'
+      ? meeting.transcript
+      : await readUtf8TextFileNormalized(safeTranscriptPath);
+    const postStat = await statRegularFileAsync(safeTranscriptPath);
+    if (!postStat || postStat.sig !== preStat.sig || isRacyStat(postStat)) {
+      return;
+    }
+    const cacheKey = buildTextLanguageCacheKey(
+      safeTranscriptPath,
+      preStat,
+      hashTranscriptTextLF(transcriptText),
+      meeting.language,
+    );
+    setCachedTextLanguage(cacheKey, meeting.textLanguage ?? null);
+  }
+
+  function getMeetingViaPython(recordingsDir, trimmedId, options = {}) {
+    const wantsTextLanguage = options.wantsTextLanguage === true;
+    const includeTranscript = options.includeTranscript !== false;
+    const includeSummary = options.includeSummary !== false;
+    const includeCaptions = options.includeCaptions !== false;
+    const cliArgs = ['--recordings-dir', recordingsDir, 'get'];
+    if (!includeTranscript) cliArgs.push('--no-transcript');
+    if (!includeSummary) cliArgs.push('--no-summary');
+    if (!includeCaptions) cliArgs.push('--no-captions');
+    cliArgs.push('--', trimmedId);
+
     return afterLibraryCommands(() => new Promise((resolve, reject) => {
-      const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', [
-        '--recordings-dir', recordingsDir,
-        'get', '--', trimmedId,
-      ]), { cwd: pythonConfig.backendPath });
+      const python = spawnTrackedPython(getBackendModuleArgs('meeting_manager', cliArgs), {
+        cwd: pythonConfig.backendPath,
+      });
 
       const processOutput = collectPythonProcessOutput(python, { jsonResult: true });
 
@@ -871,35 +1142,46 @@ function createMeetingManagerClient(deps) {
         }
       });
       python.on('error', reject);
-    }));
+    })).then(async (meeting) => {
+      if (wantsTextLanguage && activeMutations === 0) {
+        await cachePythonTextLanguageIfStable(recordingsDir, meeting, { wantsTextLanguage });
+      }
+      return meeting;
+    });
   }
 
-  // `textLanguage: true` asks for the language of the transcript's words. Only the Python
-  // read finds it (backend/common/text_language.py), so that call skips the fast path.
+  // `textLanguage: true` asks for the language of the transcript's words. The fast path reuses
+  // exact cached Python results keyed by transcript stat + hash + language, falling back to Python on miss.
   function getMeeting(meetingId, options) {
     const trimmedId = String(meetingId || '').trim();
     const wantsTextLanguage = options?.textLanguage === true;
+    const includeTranscript = options?.includeTranscript !== false;
+    const includeSummary = options?.includeSummary !== false;
+    const includeCaptions = options?.includeCaptions !== false;
+    const readOptions = { wantsTextLanguage, includeTranscript, includeSummary, includeCaptions };
     const recordingsDir = path.join(app.getPath('userData'), 'recordings');
     const metadataFile = path.join(recordingsDir, 'meetings.json');
-    const statInfo = !wantsTextLanguage && activeMutations === 0 && trimmedId ? statMetadataFileSync(metadataFile) : null;
+    const canTryFastPath = activeMutations === 0 && Boolean(trimmedId);
+    const statInfo = canTryFastPath ? statMetadataFileSync(metadataFile) : null;
 
-    const inflightKey = `${recordingsDir}\0${trimmedId}\0${mutationEpoch}\0${statInfo ? statInfo.sig : ''}\0${wantsTextLanguage ? 'python' : ''}`;
+    const flagsKey = `${wantsTextLanguage ? 1 : 0}${includeTranscript ? 1 : 0}${includeSummary ? 1 : 0}${includeCaptions ? 1 : 0}`;
+    const inflightKey = `${recordingsDir}\0${trimmedId}\0${mutationEpoch}\0${statInfo ? statInfo.sig : ''}\0${flagsKey}`;
     const existing = inFlightGetByKey.get(inflightKey);
     if (existing) {
-      return existing.then((meeting) => (meeting ? cloneMeetingRecord(meeting) : meeting));
+      return existing.then((meeting) => projectGetMeetingResult(meeting, readOptions));
     }
 
     let basePromise;
     if (!statInfo) {
-      basePromise = getMeetingViaPython(recordingsDir, trimmedId);
+      basePromise = getMeetingViaPython(recordingsDir, trimmedId, readOptions);
     } else {
-      basePromise = getMeetingFastPath(recordingsDir, trimmedId, statInfo)
+      basePromise = getMeetingFastPath(recordingsDir, trimmedId, statInfo, readOptions)
         .catch(() => null)
         .then((hydrated) => {
           if (hydrated) {
             return hydrated;
           }
-          return getMeetingViaPython(recordingsDir, trimmedId);
+          return getMeetingViaPython(recordingsDir, trimmedId, readOptions);
         });
     }
 
@@ -910,7 +1192,7 @@ function createMeetingManagerClient(deps) {
       }
     };
     basePromise.then(cleanup, cleanup);
-    return basePromise.then((meeting) => (meeting ? cloneMeetingRecord(meeting) : meeting));
+    return basePromise.then((meeting) => projectGetMeetingResult(meeting, readOptions));
   }
 
   function registerIpc(ipcMain) {
@@ -918,7 +1200,7 @@ function createMeetingManagerClient(deps) {
       app, path, pythonConfig, spawnTrackedPython, getBackendModuleArgs, collectPythonProcessOutput,
       assertTrustedRendererSender, beforeDeleteMeeting, afterDeleteMeeting,
       afterUpdateMeeting, trackMutation, notifyMeetingsMutated, enqueueMeetingUpdate,
-      scanRecordings, listMeetings, getMeeting, getLibraryAttention, runLibraryCommand, endWhenItHangs, afterLibraryCommands, libraryActions,
+      scanRecordings, listMeetings, getMeeting, getMeetingMeta, getLibraryAttention, runLibraryCommand, endWhenItHangs, afterLibraryCommands, libraryActions,
     });
     registerRecentlyDeletedIpc(ipcMain, {
       app, path, fs, assertTrustedRendererSender, runLibraryCommand, libraryActions,
@@ -1089,7 +1371,10 @@ function createMeetingManagerClient(deps) {
       '--cancel-generation', String(guards.cancelGeneration || 0),
       '--delete-generation', String(guards.deleteGeneration || 0),
       '--', String(meetingId),
-    ]);
+    ]).then((result) => {
+      notifyMeetingsMutated({ action: 'updated', meetingId: String(meetingId) });
+      return result;
+    });
   }
 
   function excludeIncompleteTranscription(meetingId) {
@@ -1172,6 +1457,7 @@ function createMeetingManagerClient(deps) {
     scanRecordings,
     listMeetings,
     getMeeting,
+    getMeetingMeta,
     registerIpc,
   };
 }

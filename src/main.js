@@ -597,6 +597,7 @@ const meetingManagerClient = registerMeetingManagerClient(ipcMain, {
   onMeetingsMutated: () => {
     historySearchService.triggerBackgroundSync();
   },
+  sendToRenderer,
 });
 const {
   addMeetingToHistory,
@@ -611,6 +612,7 @@ const {
   scanRecordings,
   listMeetings,
   getMeeting,
+  getMeetingMeta,
 } = meetingManagerClient;
 
 const deviceIpc = registerDeviceIpc(ipcMain, {
@@ -797,6 +799,8 @@ appState.transcriptionService = createTranscriptionService({
   failTranscriptionAttempt,
   waitForLibraryCommands,
   listMeetings,
+  getMeetingMeta,
+  isWindowVisible: () => Boolean(appState.mainWindow && !appState.mainWindow.isDestroyed() && appState.mainWindow.isVisible()),
   isQuitCommitted,
   resolveSpeakrsCliPath: resolveAppSpeakrsCliPath,
   distributionMode,

@@ -46,7 +46,7 @@ test('startup never prompts for or starts a model download', async () => {
     addLog: () => {},
     loadAudioDevices: async () => calls.push('audio'),
     ensureRecordingHydration: async () => calls.push('hydration'),
-    loadMeetingHistory: async () => {}, renderActivityList: () => {},
+    loadMeetingHistory: async (opts) => { calls.push(opts?.scan ? 'history-scan' : 'history-cache'); }, renderActivityList: () => {},
     fillRecordingLanguagesOnce: async () => calls.push('recording-languages'),
     refreshHomeAiAddonPrompt: async () => {}, refreshIdleStatusPill: () => {},
     readQwenStatusForPrompts: () => calls.push('qwen-status'),
@@ -56,10 +56,12 @@ test('startup never prompts for or starts a model download', async () => {
   vm.createContext(context);
   vm.runInContext(extractBalanced('async function init() {'), context);
   await context.init();
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(calls.filter((call) => Array.isArray(call) || /download|check-model|setup/.test(call)), []);
   assert.ok(calls.indexOf('preferences') < calls.indexOf('audio'), 'preferences load before devices');
   assert.ok(calls.includes('hydration'));
   assert.ok(calls.includes('qwen-status'));
   assert.ok(calls.indexOf('preferences') < calls.indexOf('recording-languages'), 'the first fill reads loaded settings');
+  assert.ok(calls.indexOf('history-scan') < calls.indexOf('recording-languages'), 'language migration waits for background library scan');
   assert.equal(context.recordingState, 'idle');
 });

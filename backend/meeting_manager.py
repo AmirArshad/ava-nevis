@@ -625,13 +625,26 @@ class MeetingManager:
         spoken = "\n".join(str(segment.get('text') or '') for segment in parse_markdown_transcript(transcript_text))
         return detect_text_language(spoken, hint=recording_language if isinstance(recording_language, str) else None)
 
-    def get_meeting(self, meeting_id: str, *, with_replacement: bool = False) -> Optional[Dict]:
+    def get_meeting(
+        self,
+        meeting_id: str,
+        *,
+        with_replacement: bool = False,
+        include_transcript: bool = True,
+        include_summary: bool = True,
+        include_captions: bool = True,
+        include_text_language: bool = True,
+    ) -> Optional[Dict]:
         """
         Get a single meeting by ID.
 
         Args:
             meeting_id: Meeting ID to retrieve
             with_replacement: Also say what a new transcript would remove (``transcriptReplacement``)
+            include_transcript: Include the transcript Markdown body (default True)
+            include_summary: Include summary Markdown and staleness check (default True)
+            include_captions: Inspect and include captions status metadata (default True)
+            include_text_language: Detect and include ``textLanguage`` from spoken lines (default True)
 
         Returns:
             Meeting object or None if not found
@@ -641,41 +654,58 @@ class MeetingManager:
             for meeting in meetings:
                 if meeting['id'] == meeting_id:
                     hydrated = meeting_norm.public_transcription_provenance(meeting)
-                    transcript_path = meeting.get('transcriptPath')
-                    safe_transcript_path = self._resolve_accessible_recordings_file(
-                        Path(transcript_path),
-                        allowed_suffixes=('.md',),
-                        must_exist=True,
-                        label='transcript',
-                    ) if isinstance(transcript_path, str) and transcript_path else None
-                    # One read for the text and for what a new transcript would remove.
-                    replacement_read = meeting_replacement.read_transcript(self, meeting) if with_replacement else None
-                    if replacement_read:
-                        transcript_text = meeting_replacement.text_of(replacement_read[0])
-                    else:
-                        transcript_text = self._read_transcript_text(safe_transcript_path) if safe_transcript_path else ""
-                    if transcript_text:
-                        hydrated['transcript'] = transcript_text
-                    elif meeting.get('transcript'):
-                        hydrated['transcript'] = meeting['transcript']
-                    else:
-                        hydrated['transcript'] = ""
-                    hydrated['textLanguage'] = self._transcript_text_language(hydrated['transcript'], meeting.get('language'))
+                    if not include_transcript:
+                        hydrated.pop('transcript', None)
                     ai = meeting.get('ai')
                     summary = ai.get('summary') if isinstance(ai, dict) else None
-                    summary_path = summary.get('markdownPath') if isinstance(summary, dict) else None
-                    safe_summary_path = self._resolve_accessible_recordings_file(
-                        Path(str(summary_path)),
-                        allowed_suffixes=('.md',),
-                        must_exist=True,
-                        label='summary',
-                    ) if summary_path else None
-                    hydrated['summary'] = self._read_text_file(safe_summary_path, 'summary') if safe_summary_path else ""
-                    if isinstance(summary, dict) and summary.get('sourceTranscriptHash'):
-                        hydrated['summaryStale'] = summary.get('sourceTranscriptHash') != self._hash_text(hydrated.get('transcript', ''))
-                    else:
-                        hydrated['summaryStale'] = False
-                    hydrated.update(self._inspect_meeting_captions(meeting, hydrated.get('transcript', '')))
+                    needs_transcript_text = (
+                        include_transcript
+                        or include_text_language
+                        or include_captions
+                        or with_replacement
+                        or (include_summary and isinstance(summary, dict) and bool(summary.get('sourceTranscriptHash')))
+                    )
+                    transcript_text = ""
+                    replacement_read = None
+                    if needs_transcript_text:
+                        transcript_path = meeting.get('transcriptPath')
+                        safe_transcript_path = self._resolve_accessible_recordings_file(
+                            Path(transcript_path),
+                            allowed_suffixes=('.md',),
+                            must_exist=True,
+                            label='transcript',
+                        ) if isinstance(transcript_path, str) and transcript_path else None
+                        # One read for the text and for what a new transcript would remove.
+                        replacement_read = meeting_replacement.read_transcript(self, meeting) if with_replacement else None
+                        if replacement_read:
+                            file_text = meeting_replacement.text_of(replacement_read[0])
+                        else:
+                            file_text = self._read_transcript_text(safe_transcript_path) if safe_transcript_path else ""
+                        if file_text:
+                            transcript_text = file_text
+                        elif meeting.get('transcript'):
+                            transcript_text = meeting['transcript']
+                        else:
+                            transcript_text = ""
+                    if include_transcript:
+                        hydrated['transcript'] = transcript_text
+                    if include_text_language:
+                        hydrated['textLanguage'] = self._transcript_text_language(transcript_text, meeting.get('language'))
+                    if include_summary:
+                        summary_path = summary.get('markdownPath') if isinstance(summary, dict) else None
+                        safe_summary_path = self._resolve_accessible_recordings_file(
+                            Path(str(summary_path)),
+                            allowed_suffixes=('.md',),
+                            must_exist=True,
+                            label='summary',
+                        ) if summary_path else None
+                        hydrated['summary'] = self._read_text_file(safe_summary_path, 'summary') if safe_summary_path else ""
+                        if isinstance(summary, dict) and summary.get('sourceTranscriptHash'):
+                            hydrated['summaryStale'] = summary.get('sourceTranscriptHash') != self._hash_text(transcript_text)
+                        else:
+                            hydrated['summaryStale'] = False
+                    if include_captions:
+                        hydrated.update(self._inspect_meeting_captions(meeting, transcript_text))
                     if with_replacement:
                         hydrated['transcriptReplacement'] = meeting_replacement.describe(self, meeting, replacement_read)
                     return hydrated
