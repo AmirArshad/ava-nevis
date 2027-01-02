@@ -5,20 +5,20 @@
   const DEFAULT_MEETING_TITLE_RE = /^(?:Meeting|Recording) \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
 
   const ACTIVITY_CHIP_LABELS = Object.freeze({
-    queued: 'Queued',
+    queued: 'Waiting',
     transcribing: 'Transcribing',
-    identifying_speakers: 'Identifying speakers',
+    identifying_speakers: 'Finding speakers',
     // Set after the job takes the compute slot, while main checks the saved request and
     // Speaker Identification before the engine starts. CPU jobs pass through it too.
-    waiting_resource: 'Preparing to transcribe',
-    persisting: 'Saving transcript',
-    ready: 'Ready',
-    failed: 'Failed',
+    waiting_resource: 'Preparing…',
+    persisting: 'Saving',
+    ready: 'Transcript ready',
+    failed: 'Couldn’t transcribe',
     cancelled: 'Cancelled',
     unavailable: 'Can’t transcribe',
-    not_transcribed: 'Not transcribed',
+    not_transcribed: 'Not transcribed yet',
     // The resume at start-up leaves it: only the engine that the user picks in Settings can take it.
-    waits_for_user: 'Not transcribed',
+    waits_for_user: 'Not transcribed yet',
     // It has a transcript, and a new one would remove what the user made.
     waits_for_answer: 'Needs confirmation',
     audio_only: 'Audio only',
@@ -170,8 +170,8 @@
     }
 
     const headline = percentLabel
-      ? `Transcribing on CPU · ${percentLabel}`
-      : 'Transcribing on CPU';
+      ? `Transcribing · ${percentLabel}`
+      : 'Transcribing';
     const calmNote = 'You can keep using AvaNevis.';
     return timingParts.length
       ? `${headline} (${timingParts.join(', ')}) — ${calmNote}`
@@ -268,11 +268,11 @@
     if (count <= 0) {
       return { visible: false, count: 0, label: '', buttonLabel: '' };
     }
-    const noun = count === 1 ? 'transcription' : 'transcriptions';
+    const noun = count === 1 ? 'recording' : 'recordings';
     return {
       visible: true,
       count,
-      label: `${count} pending ${noun} ready to resume.`,
+      label: `${count} ${noun} waiting to transcribe.`,
       // The count and what is resumed stand in the sentence beside the button.
       buttonLabel: count === 1 ? 'Resume' : 'Resume all',
     };
@@ -354,7 +354,7 @@
     }
     return {
       visible: true,
-      message: `${count} recordings are queued for transcription. You can keep recording, or cancel any in Recent recordings.`,
+      message: `${count} recordings waiting to transcribe. You can keep recording, or cancel any in Recent recordings.`,
     };
   }
 
@@ -646,7 +646,7 @@
       return `Local AI work is still running. Finish or cancel it before ${actionLabel}.`;
     }
     const noun = count === 1 ? 'recording is' : 'recordings are';
-    return `${count} ${noun} queued for transcription — finish or cancel them before ${actionLabel}.`;
+    return `${count} ${noun} waiting to be transcribed — finish or cancel them before ${actionLabel}.`;
   }
 
   function formatQuitPendingTranscriptionDetail(pendingCount) {

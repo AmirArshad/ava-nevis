@@ -650,10 +650,10 @@ function getAudioOnlyTexts(meeting, retry) {
  */
 function getRetryNotice(meeting, retry) {
   if (!retry.available) return { message: `Can’t transcribe this recording. ${retry.reason}`, details: '' };
-  // Its row says "Queued": the resume at start-up takes it. Until the engines are read, nobody knows.
+  // Its row says "Waiting": the resume at start-up takes it. Until the engines are read, nobody knows.
   if (!retry.needsCheck && meeting.transcriptionStatus === 'pending' && isFirstTranscription(meeting)
     && resolveTranscriptionResumeAvailability(meeting).available && !waitsForTranscribe(meeting, getTranscriptionRetryContext())) {
-    return { message: 'Queued for transcription.', details: '' };
+    return { message: 'Waiting to transcribe.', details: '' };
   }
   return getMeetingTranscriptionStatusView(meeting, getAudioOnlyTexts(meeting, retry));
 }

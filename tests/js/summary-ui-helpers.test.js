@@ -47,7 +47,7 @@ test('getMeetingTranscriptionStatusMessage covers failed, pending, and completed
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending' }),
-    'No transcript yet.',
+    'Not transcribed yet.',
   );
   assert.equal(
     getMeetingTranscriptionStatusMessage({ transcriptionStatus: 'pending', transcript: '# Standup\n\nHello.' }),
@@ -195,7 +195,7 @@ test('audio-only recordings get one button whose label, title and message agree'
     ['unknown', 'Open Transcription settings', 'setup', /Check Parakeet v3 in Settings > Transcription/],
     ['checking', 'Transcribe', null, /Checking if/],
     ['unsupported', 'Transcribe', null, /can’t run on this device/],
-    ['transcribing', 'Transcribing…', null, /^No transcript yet\.$/],
+    ['transcribing', 'Transcribing…', null, /^Not transcribed yet\.$/],
   ];
   for (const [audioOnlyState, label, action, messagePattern] of cases) {
     const view = getHistoryRetryButtonView(audioOnlyMeeting, { audioOnlyState });
@@ -237,7 +237,7 @@ test('audio-only recordings get one button whose label, title and message agree'
   }
   assert.equal(
     said(audioOnlyMeeting, { audioOnlyState: 'setup', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }),
-    'No transcript yet. Set up Parakeet v3 or switch to Qwen3-ASR 0.6B in Settings > Transcription.',
+    'Not transcribed yet. Set up Parakeet v3 or switch to Qwen3-ASR 0.6B in Settings > Transcription.',
   );
 
   // Main stages the job as pending; the button must not turn back into Retry meanwhile.

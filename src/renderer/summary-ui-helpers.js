@@ -177,7 +177,7 @@
     return { state, ...gate, summaryAvailable: available, summaryReason: reason, summaryMessage };
   }
 
-  const NOT_TRANSCRIBED = 'No transcript yet.';
+  const NOT_TRANSCRIBED = 'Not transcribed yet.';
 
   /**
    * Why a recording has no finished transcription. `details` is the stored text of a failure, for the
@@ -226,7 +226,7 @@
     const view = (message, extra = {}) => ({ message, details: '', action: '', isError: false, ...extra });
     const afterEnd = (message) => [ended, message].filter(Boolean).join(' ');
     if (unreadable) return view('Couldn’t load this recording.', { action: 'Try again', isError: true });
-    if (held) return view('The transcript is ready.', { action: 'Show transcript' });
+    if (held) return view('Transcript ready.', { action: 'Show transcript' });
     if (running) {
       return view(hasText ? 'Transcribing…' : 'Your transcript will appear here when it’s ready.', {
         action: cancelling ? 'Cancelling…' : 'Cancel',

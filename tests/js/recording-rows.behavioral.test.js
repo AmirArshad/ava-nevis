@@ -25,7 +25,7 @@ function menuOf(row) {
 }
 
 test('the touch menu offers what the row offers, with what a retry uses under it', () => {
-  const failed = menuOf({ status: 'failed', chip: 'Failed', actions: ['retry'], pacingDetail: 'Uses Parakeet v3.' });
+  const failed = menuOf({ status: 'failed', chip: 'Couldn’t transcribe', actions: ['retry'], pacingDetail: 'Uses Parakeet v3.' });
   assert.deepEqual(failed.map(({ label, note }) => [label, note]), [['Retry', 'Uses Parakeet v3.'], ['Choose another model', undefined], ['Rename', undefined], ['Delete', undefined]]);
   failed[0].run();
   failed[3].run();

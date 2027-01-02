@@ -265,7 +265,7 @@ test('a waiting recording that only the chosen engine can take is offered with T
   const meeting = failed({ transcriptionStatus: 'pending', transcriptionError: undefined, language: 'fa' });
   const view = open({ meeting });
   await view.page.selectMeeting('7');
-  assert.equal(view.pane(), 'No transcript yet.');
+  assert.equal(view.pane(), 'Not transcribed yet.');
   assert.equal(view.button.textContent, 'Transcribe with Qwen3-ASR 0.6B');
   const row = said(view);
   assert.match(row, /Not transcribed[^]*Uses Qwen3-ASR 0\.6B in Persian\./);
@@ -273,9 +273,9 @@ test('a waiting recording that only the chosen engine can take is offered with T
   // A waiting recording that Parakeet v3 can take is still taken by the resume at start-up.
   const resumed = open({ meeting: { ...meeting, language: 'en' }, parakeet: { status: 'ready' } });
   await resumed.page.selectMeeting('7');
-  assert.equal(resumed.pane(), 'Queued for transcription.', 'as its row says');
+  assert.equal(resumed.pane(), 'Waiting to transcribe.', 'as its row says');
   assert.equal(resumed.button.disabled, false, 'and it can be started at once');
-  assert.match(resumed.activity().textContent, /Queued/);
+  assert.match(resumed.activity().textContent, /Waiting/);
   resumed.page.applyTranscriptionQueueState(queued());
   assert.match(resumed.pane(), /^Your transcript will appear here/);
 });
@@ -503,7 +503,7 @@ test('History offers the engine from Settings for a recording that waits for the
   const view = open({ meeting: waiting() });
   await view.page.selectMeeting('7');
   assert.deepEqual([view.button.style.display, view.button.disabled, view.button.textContent], ['inline-flex', false, 'Transcribe with Qwen3-ASR 0.6B']);
-  assert.equal(view.pane(), 'No transcript yet.');
+  assert.equal(view.pane(), 'Not transcribed yet.');
   void view.page.retryMeetingTranscription();
   assert.deepEqual(view.retryOptions(), [{ meetingId: '7', transcriptionSelection: SELECTION }]);
 });
@@ -511,11 +511,11 @@ test('History offers the engine from Settings for a recording that waits for the
 test('an open recording that waits never says that its transcript is coming, before or after a late status', async () => {
   const view = open({ meeting: waiting(), parakeet: null, qwen: null, probes: { 'qwen3-asr': [], parakeet: [] } });
   await view.page.selectMeeting('7');
-  assert.equal(view.pane(), 'No transcript yet.');
+  assert.equal(view.pane(), 'Not transcribed yet.');
   view.status({ status: 'not-installed' }, QWEN_READY);
-  assert.equal(view.pane(), 'No transcript yet.');
+  assert.equal(view.pane(), 'Not transcribed yet.');
   view.status({ status: 'not-installed' }, QWEN_READY);
-  assert.equal(view.pane(), 'No transcript yet.', 'said once');
+  assert.equal(view.pane(), 'Not transcribed yet.', 'said once');
 });
 
 test('what a waiting recording needs stands above its kept transcript, whether the engines answer before or after it opens', async () => {
@@ -892,7 +892,7 @@ test('a waiting recording that main left for the user says so everywhere, and Re
   assert.equal(view.button.textContent, 'Retry');
 
   push([], 4);
-  assert.match(view.byId('meeting-list').textContent, /Queued/);
+  assert.match(view.byId('meeting-list').textContent, /Waiting/);
 });
 
 test('the replacement question shows the recording as what it is about', async () => {

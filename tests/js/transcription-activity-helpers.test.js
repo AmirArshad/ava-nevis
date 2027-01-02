@@ -54,13 +54,13 @@ test('record button never says Transcribing', () => {
 });
 
 test('activity chips map queue phases and optional percent', () => {
-  assert.equal(getActivityChipLabel({ status: 'queued' }), 'Queued');
+  assert.equal(getActivityChipLabel({ status: 'queued' }), 'Waiting');
   assert.equal(getActivityChipLabel({ status: 'active', phase: 'transcribing' }), 'Transcribing');
   assert.equal(
     getActivityChipLabel({ status: 'active', phase: 'identifying_speakers', percent: 41.2 }),
-    'Identifying speakers · 41%',
+    'Finding speakers · 41%',
   );
-  assert.equal(getActivityChipLabel({ status: 'active', phase: 'waiting_resource' }), 'Preparing to transcribe');
+  assert.equal(getActivityChipLabel({ status: 'active', phase: 'waiting_resource' }), 'Preparing…');
   // A CPU job passes through the same step, so the label must not promise a GPU.
   for (const job of [
     { status: 'active', phase: 'waiting_resource', executionDevice: 'cpu' },
@@ -72,9 +72,9 @@ test('activity chips map queue phases and optional percent', () => {
     queueState: { jobs: [{ meetingId: 'm-cpu', status: 'active', phase: 'waiting_resource', executionDevice: 'cpu' }] },
     hostContext: { platform: 'win32', arch: 'x64', cudaInstalled: false },
   });
-  assert.equal(cpuRow.chip, 'Preparing to transcribe');
-  assert.equal(getActivityChipLabel({ status: 'ready', phase: 'completed' }), 'Ready');
-  assert.equal(getActivityChipLabel({ status: 'failed' }), 'Failed');
+  assert.equal(cpuRow.chip, 'Preparing…');
+  assert.equal(getActivityChipLabel({ status: 'ready', phase: 'completed' }), 'Transcript ready');
+  assert.equal(getActivityChipLabel({ status: 'failed' }), 'Couldn’t transcribe');
   assert.equal(getActivityChipLabel({ status: 'failed', phase: 'cancelled' }), 'Cancelled');
   assert.equal(getActivityChipLabel({ status: 'active', phase: 'transcribing', percent: null }), 'Transcribing');
 });
@@ -147,7 +147,7 @@ test('rows stand as running capture, running jobs, waiting ones, then everything
   assert.deepEqual(rows.map((row) => row.meetingId),
     ['', 'active', 'queued', 'pending', 'unlisted', 'done', 'failed', 'ready', 'old']);
   assert.deepEqual(rows.map((row) => row.actions), [[], ['cancel'], ['cancel'], ['cancel'], ['retry'], [], ['retry'], [], []]);
-  assert.deepEqual(rows.map((row) => row.chip).slice(5), ['', 'Failed', 'Ready', '']);
+  assert.deepEqual(rows.map((row) => row.chip).slice(5), ['', 'Couldn’t transcribe', 'Transcript ready', '']);
   assert.deepEqual(rows[5], {
     key: 'done', meetingId: 'done', title: 'done', chip: '', pacingDetail: '', status: 'completed', phase: null,
     percent: null, source: 'durable', actions: [], dateIso: '2026-12-done', recordingLength: '1:05',
@@ -258,7 +258,7 @@ test('first-run tip and soft queue-depth warning helpers', () => {
 
 test('empty state and fail-fast / quit copy helpers', () => {
   assert.equal(getActivityEmptyStateText(), 'Start a recording above or import a file to see it here.');
-  assert.match(formatQueuedTranscriptionBusyMessage(2, 'installing'), /2 recordings are queued/);
+  assert.match(formatQueuedTranscriptionBusyMessage(2, 'installing'), /2 recordings are waiting to be transcribed/);
   assert.match(formatQuitPendingTranscriptionDetail(1), /next time you open AvaNevis/);
 });
 
@@ -279,7 +279,7 @@ test('CPU pacing helpers surface calm, honest progress without alarming non-GPU 
     { status: 'active', phase: 'transcribing', percent: 42, executionDevice: 'cpu' },
     { nowMs, startedAtMs: nowMs - 60_000 },
   );
-  assert.match(withTiming, /Transcribing on CPU · 42%/);
+  assert.match(withTiming, /Transcribing · 42%/);
   assert.match(withTiming, /Elapsed 1m/);
   assert.match(withTiming, /~1m 23s left/);
   assert.match(withTiming, /— You can keep using AvaNevis\.$/);
@@ -289,7 +289,7 @@ test('CPU pacing helpers surface calm, honest progress without alarming non-GPU 
     { status: 'active', phase: 'transcribing' },
     { nowMs, hostContext: { platform: 'linux', cudaInstalled: false } },
   );
-  assert.match(withoutTiming, /^Transcribing on CPU — /);
+  assert.match(withoutTiming, /^Transcribing — /);
 
   assert.equal(
     buildActivityPacingDetail(
@@ -315,10 +315,10 @@ test('CPU pacing helpers surface calm, honest progress without alarming non-GPU 
     jobStartedAtMap: new Map([['cpu-1', nowMs - 30_000]]),
     hostContext: { platform: 'win32', cudaInstalled: false },
   });
-  assert.match(rows[0].pacingDetail, /Transcribing on CPU · 25%/);
+  assert.match(rows[0].pacingDetail, /Transcribing · 25%/);
   assert.match(rows[0].pacingDetail, /Elapsed 30s/);
 
-  // Parakeet job whose engine is only on meeting metadata must NOT show "Transcribing on CPU"
+  // Parakeet job whose engine is only on meeting metadata must NOT show "Transcribing"
   const parakeetRows = buildActivityRows({
     queueState: {
       jobs: [{ meetingId: 'pk-1', status: 'active', phase: 'transcribing', percent: 30, title: 'Parakeet Call', durationSeconds: 600 }],
@@ -343,7 +343,7 @@ test('a recording that Parakeet v3 cannot take waits for the user, and only one 
 
   const rows = buildActivityRows({ queueState: { jobs: [] }, meetings, nowMs: 0 });
   const byId = new Map(rows.map((row) => [row.meetingId, row]));
-  for (const [id, chip] of [['zh-pending', 'Not transcribed'], ['ja-failed', 'Failed']]) {
+  for (const [id, chip] of [['zh-pending', 'Not transcribed yet'], ['ja-failed', 'Couldn’t transcribe']]) {
     assert.equal(byId.get(id).chip, chip, id);
     assert.ok(byId.get(id).actions.includes('retry'), id);
   }
@@ -351,7 +351,7 @@ test('a recording that Parakeet v3 cannot take waits for the user, and only one 
   assert.deepEqual([unavailable.chip, unavailable.status, unavailable.unavailableCode, unavailable.actions],
     ['Can’t transcribe', 'failed', 'PARAKEET_UNSUPPORTED_LANGUAGE', []]);
   assert.match(unavailable.pacingDetail, /Parakeet v3/);
-  assert.equal(byId.get('fr-pending').chip, 'Queued');
+  assert.equal(byId.get('fr-pending').chip, 'Waiting');
   assert.ok(byId.get('fr-pending').actions.includes('cancel'));
 });
 
@@ -371,14 +371,14 @@ test('audio-only recordings are neutral rows until they are transcribed', () => 
   assert.equal(countResumablePendingMeetings([audioOnly('m1')], { jobs: [] }), 0);
 
   // Once transcription is asked for, the row follows its job, then the saved result.
-  for (const [status, chip, action] of [['queued', 'Queued', 'cancel'], ['active', 'Transcribing', 'cancel'], ['failed', 'Failed', 'retry']]) {
+  for (const [status, chip, action] of [['queued', 'Waiting', 'cancel'], ['active', 'Transcribing', 'cancel'], ['failed', 'Couldn’t transcribe', 'retry']]) {
     const rows = build([audioOnly('m1')], [{ meetingId: 'm1', title: 'm1', status }]);
     assert.equal(rows.length, 1, status);
     assert.equal(rows[0].chip, chip);
     assert.ok(rows[0].actions.includes(action), status);
   }
   const [failed] = build([audioOnly('m1', { transcriptionError: 'PARAKEET_RUNTIME_INVALID' })]);
-  assert.equal(failed.chip, 'Failed');
+  assert.equal(failed.chip, 'Couldn’t transcribe');
   assert.ok(failed.actions.includes('retry'));
 });
 

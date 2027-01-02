@@ -63,7 +63,7 @@ test('a transcript with no complete header at its top is drawn whole', async () 
 
 test('a transcript without speech shows one sentence and not its header', async () => {
   const view = open([{ transcript: HEADER }, { transcript: `${HEADER}\nNo speech transcribed.\n` }, { transcript: `${HEADER}Only plain words.\n` }]);
-  for (const [id, shown] of [['m1', 'No speech transcribed.'], ['m2', 'No speech transcribed.'], ['m3', 'Only plain words.']]) {
+  for (const [id, shown] of [['m1', 'No speech found.'], ['m2', 'No speech found.'], ['m3', 'Only plain words.']]) {
     await view.select(id);
     assert.deepEqual(view.speakers(), []);
     assert.equal(view.byId('meeting-transcript').textContent.trim(), shown);
@@ -76,7 +76,7 @@ test('a recording that the app ended by itself has no transcript, and says why i
   const waiting = { transcript, transcriptionResult: undefined, transcriptionStatus: 'pending', transcriptionRequest: { engine: 'parakeet', language: 'en' } };
   const view = open([waiting, { ...waiting, transcriptionStatus: 'completed' }, { ...waiting, transcriptionStatus: 'failed', transcriptionError: 'boom' }]);
   view.set({ parakeetEngineStatus: { status: 'ready' } });
-  for (const [id, said] of [['m1', /^Queued for transcription\.$/], ['m2', /^This recording has no transcript\.$/], ['m3', /^Transcription failed/]]) {
+  for (const [id, said] of [['m1', /^Waiting to transcribe\.$/], ['m2', /^This recording has no transcript\.$/], ['m3', /^Transcription failed/]]) {
     await view.select(id);
     const text = view.byId('meeting-transcript').textContent;
     assert.ok(text.startsWith(`${reason} `), text);

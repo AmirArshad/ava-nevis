@@ -83,7 +83,7 @@ test('each row opens its recording and has at most one button for its transcript
 test('a recording that waits for the user offers Transcribe, and a busy row says that it cancels', () => {
   const { page } = list();
   const label = (extra) => action(page.createActivityRow({
-    meetingId: '7', title: 'Standup', status: 'waits_for_user', chip: 'Not transcribed', actions: ['retry'], ...extra,
+    meetingId: '7', title: 'Standup', status: 'waits_for_user', chip: 'Not transcribed yet', actions: ['retry'], ...extra,
   })).textContent;
   assert.deepEqual([label(), label({ hasTranscript: true })], ['Transcribe', 'Retry']);
   const busy = list({ jobs: [job('active')], activityActionBusyMeetingId: '7' });
@@ -108,7 +108,7 @@ test('a row says its state in place of its length, and what a retry uses before 
   const failed = (extra) => ({ meetings: [{ ...MEETING, transcriptionStatus: 'failed', ...extra }] });
   const state = (options) => facts(list(options).rows()[0]).at(-1);
   assert.equal(state({ jobs: [job('active', { percent: 42 })] }), 'Transcribing 42%');
-  assert.equal(state({ jobs: [job('failed')] }), 'Failed');
+  assert.equal(state({ jobs: [job('failed')] }), 'Couldn’t transcribe');
   assert.equal(state(failed({ transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })), 'Audio only');
   const [unavailable] = list(failed({ language: 'zh', transcriptionRequest: { language: 'zh', engine: 'parakeet' } })).rows();
   assert.match(unavailable.dataset.hint, /can’t transcribe this language/);
@@ -194,7 +194,7 @@ function capture() {
       previous = next;
     },
     said: () => view.rows().map((row) => `${row.querySelector('.activity-row-title').textContent}: ${
-      (/^(Recording|Saving|Queued)$/.exec(row.querySelector('.recording-row-state')?.textContent) || [''])[0]}`),
+      (/^(Recording|Saving|Waiting)$/.exec(row.querySelector('.recording-row-state')?.textContent) || [''])[0]}`),
   };
 }
 
@@ -209,11 +209,11 @@ test('a capture has a row that is not a button until the saved recording takes i
   assert.deepEqual(view.said(), ['New recording: Saving', 'Standup: ']);
   // The job is announced before the stop answers.
   view.queue([job('queued', { meetingId: 'new', title: 'Saved' })]);
-  assert.deepEqual(view.said(), ['Saved: Queued', 'Standup: ']);
+  assert.deepEqual(view.said(), ['Saved: Waiting', 'Standup: ']);
   view.draw({ currentRecordingMeeting: other('new'), meetings: [other('new', { title: 'Saved' }), MEETING] });
-  assert.deepEqual(view.said(), ['Saved: Queued', 'Standup: ']);
+  assert.deepEqual(view.said(), ['Saved: Waiting', 'Standup: ']);
   view.state('idle');
-  assert.deepEqual(view.said(), ['Saved: Queued', 'Standup: ']);
+  assert.deepEqual(view.said(), ['Saved: Waiting', 'Standup: ']);
 });
 
 test('a recording without transcription takes the place of the live row, and a discarded one only drops it', () => {

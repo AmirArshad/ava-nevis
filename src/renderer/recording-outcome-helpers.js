@@ -119,14 +119,14 @@
     switch (transcript?.state) {
       case 'waiting': {
         const engine = getRequestEngineLabel(transcript.request);
-        return engine ? `Waiting to be transcribed with ${engine}.` : 'Waiting to be transcribed.';
+        return 'Waiting to transcribe.';
       }
       case 'audio-only':
         return 'Audio only, not transcribed.';
       case 'not-queued':
         return 'Transcription did not start.';
       case 'ready':
-        return transcript.noSpeech === true ? 'No speech was heard in this recording.' : 'Transcript ready.';
+        return transcript.noSpeech === true ? 'No speech found.' : 'Transcript ready.';
       case 'failed':
         return 'Transcription failed.';
       default:

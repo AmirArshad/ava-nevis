@@ -2,7 +2,7 @@
 
 let summaryGenerationCancelling = false;
 /** What the place of the summary says while this window writes one. */
-let summaryRunningText = 'Writing summary…';
+let summaryRunningText = 'Making summary…';
 
 const SUMMARY_FAILED = 'Couldn’t create the summary.';
 const SUMMARY_UNCHANGED = `${SUMMARY_FAILED} Your transcript is unchanged.`;
@@ -658,7 +658,7 @@ async function generateSummaryForMeeting(meetingId) {
 
   summaryGenerationMeetingId = normalizedMeetingId;
   summaryGenerationCancelling = false;
-  summaryRunningText = 'Writing summary…';
+  summaryRunningText = 'Making summary…';
   lastSummaryErrorEvent = null;
   const startedInSight = isRecordingViewShown();
   let meetingTitle = '';
@@ -727,7 +727,7 @@ async function generateSummaryForMeeting(meetingId) {
       await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.', { showTab: false });
       return;
     }
-    summaryRunningText = `Writing summary in ${policy.names[summaryLanguage]}…`;
+    summaryRunningText = `Making summary in ${policy.names[summaryLanguage]}…`;
     updateSummaryGenerationButtons();
     addLog(`Writing summary in ${policy.names[summaryLanguage]}…`);
     lastSummaryErrorEvent = null;

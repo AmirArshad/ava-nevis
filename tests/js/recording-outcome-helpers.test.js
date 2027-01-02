@@ -14,19 +14,19 @@ const line = (saved) => {
 
 test('a saved recording names its length and what happens to its transcript', () => {
   for (const [saved, expected] of [
-    [{ durationSeconds: 2530, transcript: { state: 'waiting', request: PARAKEET } }, 'Recording saved · 42:10 · Waiting to be transcribed with Parakeet v3.'],
-    [{ durationSeconds: 2530, transcript: { state: 'waiting', request: { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' } } }, 'Recording saved · 42:10 · Waiting to be transcribed with Qwen3-ASR 1.7B.'],
+    [{ durationSeconds: 2530, transcript: { state: 'waiting', request: PARAKEET } }, 'Recording saved · 42:10 · Waiting to transcribe.'],
+    [{ durationSeconds: 2530, transcript: { state: 'waiting', request: { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' } } }, 'Recording saved · 42:10 · Waiting to transcribe.'],
     [{ durationSeconds: 2530, transcript: { state: 'audio-only' } }, 'Recording saved · 42:10 · Audio only, not transcribed.'],
     [{ durationSeconds: 2530, transcript: { state: 'not-queued' } }, 'Recording saved · 42:10 · Transcription did not start.'],
     [{ endedEarly: true, endReason: 'DESKTOP_ONLY_SOURCE_LOST', durationSeconds: 1082, transcript: { state: 'waiting', request: PARAKEET } },
-      'Recording ended early and was saved · 18:02 · Desktop audio was lost. · Waiting to be transcribed with Parakeet v3.'],
+      'Recording ended early and was saved · 18:02 · Desktop audio was lost. · Waiting to transcribe.'],
     [{ hasErrors: true, durationSeconds: 5, transcript: { state: 'audio-only' } }, 'Recording saved with errors · 00:05 · Audio only, not transcribed.'],
   ]) assert.equal(line(saved), expected);
 });
 
 test('only a transcript that is known to be empty is called silent', () => {
   const words = (transcript) => line({ transcript }).split(' · ').at(-1);
-  assert.equal(words({ state: 'ready', noSpeech: true }), 'No speech was heard in this recording.');
+  assert.equal(words({ state: 'ready', noSpeech: true }), 'No speech found.');
   for (const noSpeech of [undefined, null, false, '']) assert.equal(words({ state: 'ready', noSpeech }), 'Transcript ready.');
   assert.equal(words({ state: 'failed', noSpeech: true }), 'Transcription failed.');
 });
@@ -45,9 +45,9 @@ test('a reason or a transcript state that is not known is left out, never shown 
   for (const transcript of [null, undefined, {}, { state: 'someday' }]) assert.equal(line({ transcript }), 'Recording saved');
   // Waiting, but the engine is not named, or the model is one that this version does not know.
   for (const request of [null, {}, { engine: 'other' }]) {
-    assert.equal(line({ transcript: { state: 'waiting', request } }), 'Recording saved · Waiting to be transcribed.');
+    assert.equal(line({ transcript: { state: 'waiting', request } }), 'Recording saved · Waiting to transcribe.');
   }
-  assert.equal(line({ transcript: { state: 'waiting', request: { engine: 'qwen3-asr', modelId: 'qwen3-asr-9b' } } }), 'Recording saved · Waiting to be transcribed with Qwen3-ASR.');
+  assert.equal(line({ transcript: { state: 'waiting', request: { engine: 'qwen3-asr', modelId: 'qwen3-asr-9b' } } }), 'Recording saved · Waiting to transcribe.');
 });
 
 test('the transcript state comes from what main saved', () => {

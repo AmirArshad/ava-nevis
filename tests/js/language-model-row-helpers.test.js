@@ -54,7 +54,7 @@ test('a set-up that waits can be cancelled and a running one paused, and a downl
   assert.deepEqual([starting.percent, starting.text, starting.actions], [null, 'Stopping…', [{ id: 'cancel', label: 'Stopping…', disabled: true }]]);
   assert.deepEqual([starting.isStopping, view.isStopping], [true, false]);
   const checking = row({ status: tiny(NEW), setup: { state: 'running', progress: { phase: 'verifying' } } });
-  assert.equal(checking.text, 'Checking files…');
+  assert.equal(checking.text, 'Checking download…');
 });
 
 test('a failure says why and offers the same again; without space it says the numbers', () => {
@@ -108,7 +108,7 @@ test('a download that goes on says from where, and one that had to start again s
   assert.deepEqual([says({ continuedFromBytes: 268000000 }).lineText, says({}).amountText], ['Continuing from 268 MB…', '334 of 669 MB']);
   assert.equal(says({ startedAgain: 'changed' }).lineText, 'The file changed, so the download started again.');
   assert.equal(says({ startedAgain: 'unusable' }).lineText, 'The saved part could not be used, so the download started again.');
-  assert.deepEqual([says({ phase: 'verifying' }).lineText, says({ phase: 'verifying' }).amountText], ['Checking files…', '']);
+  assert.deepEqual([says({ phase: 'verifying' }).lineText, says({ phase: 'verifying' }).amountText], ['Checking download…', '']);
   const check = row({ status: tiny({ ready: true }), setup: { state: 'running', operation: 'validate', progress: { phase: 'validating' } } });
   assert.deepEqual(ids(check), ['cancel:Cancel'], 'a check cannot be paused');
 });

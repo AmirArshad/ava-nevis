@@ -1053,7 +1053,7 @@
     if (hasNoSpeakers(meetingDiarization)) {
       return {
         kind: 'notice',
-        message: isTranscriptWithoutSpeech(transcript) ? 'No speech was heard in this recording.' : 'No speakers were found.',
+        message: isTranscriptWithoutSpeech(transcript) ? 'No speech found.' : 'No speakers were found.',
       };
     }
 
@@ -1185,6 +1185,7 @@
     getSummarySetupMessage,
     getUnsupportedAiAddonFootprintRows,
     isSummaryHardwareEligible,
+    isTranscriptWithoutSpeech,
     isUnownedDocumentFocus,
     normalizeHistoryDetailTab,
     parseTranscriptMarkdownSegments,

@@ -97,7 +97,7 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
   assert.equal(view.items[0].indeterminate, true);
   assert.equal(view.overallPercent, null);
   assert.equal(view.indeterminate, true);
-  assert.match(view.items[0].detailText, /Verifying/i);
+  assert.match(view.items[0].detailText, /Checking download/);
 
   // Marking cancelling disables Cancel and ignores subsequent active ticks for the same operationId
   state = markDownloadCancelling(state, 'parakeet', { now: 3500 });

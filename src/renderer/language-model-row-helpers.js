@@ -27,8 +27,8 @@
   const FAILED_TEXT = 'Download failed. Check your connection and try again.';
   // The steps of a set-up that are no download.
   const PHASE_TEXTS = Object.freeze({
-    'checking-device': 'Checking the NVIDIA card…', verifying: 'Checking files…', validating: 'Testing the model…',
-    'waiting-for-validation': 'Waiting for other work to finish…',
+    'checking-device': 'Checking graphics card (CUDA driver)…', verifying: 'Checking download…', validating: 'Checking download…',
+    'waiting-for-validation': 'Waiting for other work',
   });
 
   const action = (id, label, extra = {}) => ({ id, label, ...extra });

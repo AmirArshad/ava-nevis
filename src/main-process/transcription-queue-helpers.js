@@ -239,7 +239,7 @@ function formatQueuedTranscriptionBusyMessage(queuedCount, actionLabel = 'contin
     return `Local AI work is still running. Finish or cancel it before ${actionLabel}.`;
   }
   const noun = count === 1 ? 'recording is' : 'recordings are';
-  return `${count} ${noun} queued for transcription — finish or cancel them before ${actionLabel}.`;
+  return `${count} ${noun} waiting to be transcribed — finish or cancel them before ${actionLabel}.`;
 }
 
 function buildTranscriptionQueueStatePayload(state) {

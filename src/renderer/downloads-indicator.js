@@ -354,7 +354,7 @@ function updateDownloadsItemNode(row, item) {
   const statusEl = row.querySelector('.downloads-item-status');
   if (statusEl) {
     if (item.isError) {
-      statusEl.textContent = 'Failed';
+      statusEl.textContent = 'Download failed';
     } else if (item.isCancelling) {
       statusEl.textContent = item.canPause ? 'Stopping…' : 'Cancelling…';
     } else {

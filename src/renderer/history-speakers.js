@@ -494,10 +494,10 @@ function renderHistoryTranscriptMarkdown(
 
   if (!segments.length) {
     const { body } = window.transcriptHeaderHelpers.splitTranscriptHeader(markdown);
-    if (!body.trim()) {
+    if (!body.trim() || window.historyDetailHelpers.isTranscriptWithoutSpeech(markdown)) {
       const empty = document.createElement('p');
       empty.className = 'placeholder';
-      empty.textContent = 'No speech transcribed.';
+      empty.textContent = 'No speech found.';
       transcriptEl.appendChild(empty);
       return;
     }

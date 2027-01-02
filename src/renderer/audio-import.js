@@ -492,9 +492,9 @@ function setupAudioImport() {
     const job = (queue?.jobs || []).find((item) => String(item.meetingId) === String(resultId));
     if (!job) return;
     const label = getActivityChipLabel(job);
-    if (label === 'Ready') status.textContent = 'Transcript ready. You can play the audio now.';
-    else if (label === 'Failed' || label === 'Cancelled') status.textContent = 'Saved in Library. Transcription didn’t finish.';
-    else if (label === 'Queued') status.textContent = 'Transcription queued. You can play the audio now.';
+    if (label === getActivityChipLabel({ status: 'ready' })) status.textContent = 'Transcript ready. You can play the audio now.';
+    else if (['failed', 'cancelled'].some((state) => label === getActivityChipLabel({ status: state }))) status.textContent = 'Saved in Library. Transcription didn’t finish.';
+    else if (label === getActivityChipLabel({ status: 'queued' })) status.textContent = 'Waiting to transcribe. You can play the audio now.';
     else if (label && label !== 'Unknown') status.textContent = `${label}. You can play the audio now.`;
   }
   if (typeof window.electronAPI.onTranscriptionQueueState === 'function') {

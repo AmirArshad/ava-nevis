@@ -16,7 +16,7 @@ const SAVED = { id: '7', title: 'Standup', audioPath: '/r/a.opus', transcription
 const FOUND = { ...SAVED, duration: '42:10' };
 const STOPPED = { success: true, audioPath: '/r/a.opus', duration: 2530 };
 const QUEUED = { success: true, enqueued: true, meeting: SAVED };
-const WAITING = 'Waiting to be transcribed with Parakeet v3.';
+const WAITING = 'Waiting to transcribe.';
 
 /** The Record screen while it records session 4. `finalize` is the reply of the library. */
 function open({ stop = STOPPED, finalize = QUEUED, cancel = { success: true, cancelled: true }, main = RUNNING, library = [], state = 'recording', recordShown = true } = {}) {
@@ -106,7 +106,7 @@ test('"saved" is not shown before the library has answered', async () => {
 test('each saved recording says what happens to its transcript', async () => {
   for (const [stop, finalize, expected] of [
     [{ ...STOPPED, audioOnly: true }, { success: true, enqueued: false, audioOnly: true, meeting: { ...SAVED, transcriptionRequest: undefined } }, 'Recording saved · 42:10 · Audio only, not transcribed.'],
-    [STOPPED, { ...QUEUED, meeting: { ...SAVED, transcriptionRequest: { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' } } }, 'Recording saved · 42:10 · Waiting to be transcribed with Qwen3-ASR 1.7B.'],
+    [STOPPED, { ...QUEUED, meeting: { ...SAVED, transcriptionRequest: { engine: 'qwen3-asr', modelId: 'qwen3-asr-1.7b' } } }, 'Recording saved · 42:10 · Waiting to transcribe.'],
     [{ ...STOPPED, duration: undefined }, QUEUED, `Recording saved · ${WAITING}`],
     [{ ...STOPPED, duration: 3723 }, QUEUED, `Recording saved · 1:02:03 · ${WAITING}`],
     [{ ...STOPPED, endReason: 'NEW_CODE' }, QUEUED, `Recording ended early and was saved · 42:10 · ${WAITING}`],
@@ -827,7 +827,7 @@ test('the line follows the transcription of its recording and keeps its buttons'
   queue(page, 4, 'failed');
   assert.equal(page.text(), `${SAVED_LINE} · Transcription failed.`);
   queue(page, 5, 'queued');
-  assert.equal(page.text(), `${SAVED_LINE} · Waiting to be transcribed.`);
+  assert.equal(page.text(), `${SAVED_LINE} · Waiting to transcribe.`);
   queue(page, 6, 'ready', { meetingId: 7 });
   const said = words.children.at(-1).childNodes[0];
   queue(page, 7, 'ready');
@@ -859,7 +859,7 @@ test('the line says when nothing was heard in the recording', async () => {
   await page.stop();
   queue(page, 1, 'active');
   queue(page, 2, 'ready', { noSpeech: true });
-  assert.equal(page.text(), `${SAVED_LINE} · No speech was heard in this recording.`);
+  assert.equal(page.text(), `${SAVED_LINE} · No speech found.`);
 });
 
 test('a dismissed line, or one that a new start took away, does not come back with its job', async () => {

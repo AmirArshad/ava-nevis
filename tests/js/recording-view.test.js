@@ -282,7 +282,7 @@ test('a summary goes on while the person is on another page and stands there aft
 
 test('where no transcript stands there is one sentence, at most one line under it, and after a failure a way to another model beside Retry, in both places alike', () => {
   const view = journey('noTranscriptYet');
-  assert.deepEqual(view.r3, ['No transcript yet.', 'Uses Parakeet v3.', '[Transcribe]']);
+  assert.deepEqual(view.r3, ['Not transcribed yet.', 'Uses Parakeet v3.', '[Transcribe]']);
   assert.deepEqual(view.r5, ['This recording has no transcript.']);
   assert.match(view.r6[0], /^Transcription failed/);
   assert.deepEqual(view.r6.slice(1), ['Uses Parakeet v3.', '[Retry transcription]', '[Choose another model]']);
@@ -318,7 +318,7 @@ test('a recording that could not be read says so, and "Try again" reads it again
 test('the place of a summary says what it needs or what runs, with Cancel for this recording only', () => {
   const view = journey('summaryPlaces');
   const none = ['No summary yet.', '[Generate summary]'];
-  const running = ['Writing summary in English…', '[Cancel]'];
+  const running = ['Making summary in English…', '[Cancel]'];
   assert.deepEqual(view.none, none);
   assert.deepEqual(view.running, running);
   assert.deepEqual(view.other, none);
@@ -334,7 +334,7 @@ test('a text that is finished while its recording is open appears, and tab, focu
 
 test('during a capture a finished text waits for a click, or for the end of the capture', () => {
   assert.deepEqual(journey('finishingDuringACapture'), {
-    held: { says: ['The transcript is ready.', '[Show transcript]'], reads: 0, summary: 'To make a summary, select Show transcript first.' }, shown: [],
+    held: { says: ['Transcript ready.', '[Show transcript]'], reads: 0, summary: 'To make a summary, select Show transcript first.' }, shown: [],
   });
 });
 
@@ -414,7 +414,7 @@ test('a held Enter does not press what takes the place of the button: in a row o
 });
 
 test('a text that is finished while its recording is still read during a capture is offered, and comes with the end of the capture', () => {
-  assert.deepEqual(journey('finishingWhileItIsRead'), { held: ['The transcript is ready.', '[Show transcript]'], after: [] });
+  assert.deepEqual(journey('finishingWhileItIsRead'), { held: ['Transcript ready.', '[Show transcript]'], after: [] });
 });
 
 test('a retry that answers after its text was shown leaves the text alone, and Summary waits while it runs', () => {

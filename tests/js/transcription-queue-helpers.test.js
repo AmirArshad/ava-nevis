@@ -229,5 +229,5 @@ test('countBusyTranscriptionJobs leaves out finished jobs', () => {
     phase: QUEUE_JOB_PHASES.transcribing,
   });
   assert.equal(countBusyTranscriptionJobs(state), 1);
-  assert.match(formatQueuedTranscriptionBusyMessage(2, 'installing'), /2 recordings are queued/);
+  assert.match(formatQueuedTranscriptionBusyMessage(2, 'installing'), /2 recordings are waiting to be transcribed/);
 });

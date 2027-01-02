@@ -943,8 +943,8 @@ test('History tells a recording without speakers from a failed Speaker Identific
   // Stored by v0.5.5 and earlier for the same result.
   const stored = { status: 'error', error: 'Speaker Identification produced no usable transcription windows.' };
   for (const diarization of [none, stored]) {
-    assert.deepEqual(guidance(silent, diarization), { kind: 'notice', message: 'No speech was heard in this recording.' });
-    assert.deepEqual(guidance(silent.replaceAll('\n', '\r\n'), diarization).message, 'No speech was heard in this recording.');
+    assert.deepEqual(guidance(silent, diarization), { kind: 'notice', message: 'No speech found.' });
+    assert.deepEqual(guidance(silent.replaceAll('\n', '\r\n'), diarization).message, 'No speech found.');
     assert.deepEqual(guidance(spoken, diarization), { kind: 'notice', message: 'No speakers were found.' });
     // Without the transcript nothing says that it is empty.
     assert.equal(guidance('', diarization).message, 'No speakers were found.');

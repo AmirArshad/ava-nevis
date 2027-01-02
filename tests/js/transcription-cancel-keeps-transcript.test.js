@@ -49,7 +49,7 @@ test('a cancel of a new transcription that waits in the queue keeps the earlier 
   assert.deepEqual(say(buildRecordingRow(meeting, null)), cancelled, 'after it, in Library');
   assert.deepEqual(buildActivityRows({ meetings: [meeting] }).map(say), [cancelled], 'after it, on Record');
   for (const transcriptionError of ['PARAKEET_PROCESS_FAILED', 'Parakeet stopped: the text was cancelled in the middle.', '', null]) {
-    assert.equal(buildRecordingRow({ ...meeting, transcriptionError }, null).chip, 'Failed', String(transcriptionError));
+    assert.equal(buildRecordingRow({ ...meeting, transcriptionError }, null).chip, 'Couldn’t transcribe', String(transcriptionError));
   }
 });
 

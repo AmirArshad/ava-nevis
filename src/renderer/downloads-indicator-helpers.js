@@ -55,20 +55,20 @@
   ]);
 
   const PARAKEET_PHASE_MESSAGES = Object.freeze({
-    'checking-device': 'Checking GPU and CUDA driver…',
+    'checking-device': 'Checking graphics card (CUDA driver)…',
     downloading: 'Downloading Parakeet v3…',
-    verifying: 'Verifying downloaded files…',
-    'waiting-for-validation': 'Waiting for AI work to finish…',
-    validating: 'Testing Parakeet v3…',
+    verifying: 'Checking download…',
+    'waiting-for-validation': 'Waiting for other work',
+    validating: 'Checking download…',
   });
 
   const AI_ADDON_PHASE_MESSAGES = Object.freeze({
     downloading: 'Downloading…',
-    'downloading-runtime': 'Downloading runtime…',
-    'downloading-dependencies': 'Downloading dependencies…',
-    extracting: 'Extracting files…',
-    'extracting-runtime': 'Extracting runtime…',
-    validating: 'Validating setup…',
+    'downloading-runtime': 'Downloading…',
+    'downloading-dependencies': 'Downloading…',
+    extracting: 'Unpacking files…',
+    'extracting-runtime': 'Unpacking files…',
+    validating: 'Checking download…',
   });
 
   function formatCompactSpeed(speedBytesPerSec) {
