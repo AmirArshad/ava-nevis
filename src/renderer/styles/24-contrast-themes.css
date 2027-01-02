@@ -1,0 +1,93 @@
+/* Contrast themes of Windows (forced-colors). The system gives every colour and takes away grounds, gradients and
+   shadows. What says something only through one of those gets a colour of the system here: what is chosen, switches,
+   bars and the sign at the spoken text. The steps of the first set-up have theirs in 16-onboarding.css. */
+
+@media (forced-colors: active) {
+  /* What is chosen among its neighbours. */
+  .rail-btn.active,
+  .settings-subnav a[aria-current],
+  #appearance-settings [aria-pressed="true"],
+  .history-detail-bar .history-detail-tab-btn.active,
+  .recording-tag-option.is-selected,
+  .history-tag-filter-chip.is-active,
+  .chat-scope-tag-pill.is-selected,
+  .chat-scope-mode-row .btn.is-selected {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .settings-subnav a[aria-current] *,
+  .recording-tag-option.is-selected *,
+  .chat-scope-tag-pill.is-selected * {
+    color: inherit;
+  }
+
+  /* A row holds texts and buttons of its own, so it has a frame, and so has the passage that a source of Chat opened. */
+  .recording-row.selected,
+  .recently-deleted-link.selected,
+  .chat-thread-item.is-active,
+  .history-transcript-segment.is-citation-highlight {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .recording-row.selected::after {
+    background: Highlight;
+  }
+
+  .transcription-engine-toggle-track > span {
+    background: ButtonText;
+  }
+
+  .transcription-engine-toggle input:checked + .transcription-engine-toggle-track {
+    border-color: Highlight;
+    background: Highlight;
+  }
+
+  .transcription-engine-toggle input:checked + .transcription-engine-toggle-track > span {
+    background: HighlightText;
+  }
+
+  :is(.cap-track-rail, .progress-bar-container, .update-progress-track, .downloads-indicator-bar, .downloads-item-bar,
+    .import-audio-bar, .mic-preflight-meter) {
+    outline: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  :is(.cap-track-fill, .progress-bar, .update-progress-fill, .downloads-indicator-bar-fill, .downloads-item-bar-fill,
+    .import-audio-bar-fill),
+  #mic-preflight-status[data-state] .mic-preflight-meter-fill {
+    background: Highlight;
+  }
+
+  .cap-track-thumb {
+    background: CanvasText;
+  }
+
+  .recording-row-progress {
+    forced-color-adjust: none;
+    background: linear-gradient(Highlight, Highlight) no-repeat 0 / var(--done) 100% Canvas;
+  }
+
+  .cap-volume-slider::-webkit-slider-runnable-track {
+    forced-color-adjust: none;
+    outline: 1px solid CanvasText;
+    background: linear-gradient(to right, Highlight var(--cap-volume, 100%), Canvas 0);
+  }
+
+  .cap-volume-slider::-webkit-slider-thumb {
+    background: CanvasText;
+  }
+
+  /* Its two other sides are transparent, which the system would fill too. */
+  .history-transcript-segment[aria-current="true"] .history-transcript-timestamp::before {
+    border-block-color: Canvas;
+  }
+
+  .meeting-item-snippet mark {
+    background: Mark;
+    color: MarkText;
+  }
+}

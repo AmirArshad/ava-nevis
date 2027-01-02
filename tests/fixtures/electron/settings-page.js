@@ -94,8 +94,9 @@ async function openSettingsPage({ width = 1280, height = 860 } = {}) {
       await send('Emulation.setDeviceMetricsOverride', { width: nextWidth, height: nextHeight, deviceScaleFactor: 1, mobile: false });
       await page.frame();
     },
-    async look(scheme, contrast = 'no-preference') {
-      media = [media[0], { name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-contrast', value: contrast }];
+    /** `forced` is a contrast theme of Windows, with the system colours that Chromium has for it. */
+    async look(scheme, contrast = 'no-preference', forced = 'none') {
+      media = [media[0], { name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-contrast', value: contrast }, { name: 'forced-colors', value: forced }];
       await send('Emulation.setEmulatedMedia', { features: media });
       await page.frame();
     },
