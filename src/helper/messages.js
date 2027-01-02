@@ -8,8 +8,12 @@
 /** Above the largest answer, the library with all its search texts. A longer line means that something is broken. */
 const MAX_LINE_BYTES = 64 * 1024 * 1024;
 
-/** JSON would turn these into `null` without a word, and "empty" would arrive in place of a number. */
-function refuseLostNumbers(key, value) {
+/**
+ * JSON would turn these numbers into `null` without a word, and "empty" would arrive in place of a number. Half of a
+ * letter, from a text that was cut inside an emoji, is no text outside of JavaScript, and would end the line.
+ */
+function checkForJson(key, value) {
+  if (typeof value === 'string') return value.toWellFormed();
   if (typeof value === 'number' && !Number.isFinite(value)) throw new TypeError(`"${key}" is ${value}, which cannot be sent.`);
   return value;
 }
@@ -67,7 +71,7 @@ function createSender(output) {
   // The window can die at any moment. Its end is noticed on the input.
   output.on('error', () => { isGone = true; });
   function send(message) {
-    const line = `${JSON.stringify(message, refuseLostNumbers)}\n`;
+    const line = `${JSON.stringify(message, checkForJson)}\n`;
     if (Buffer.byteLength(line) > MAX_LINE_BYTES) throw new RangeError('The answer is too large to be sent.');
     if (!isGone) output.write(line);
   }

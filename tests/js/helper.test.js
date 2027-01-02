@@ -44,6 +44,9 @@ test('missing, null and empty stay different, and a number that JSON would lose 
   send({ id: 3, value: '' });
   await new Promise(setImmediate);
   assert.equal(sent, '{"id":1}\n{"id":2,"value":null}\n{"id":3,"value":""}\n');
+  send({ id: 4, value: { text: 'cut \u{1F600}'.slice(0, 5) } });
+  await new Promise(setImmediate);
+  assert.ok(sent.endsWith('{"id":4,"value":{"text":"cut \uFFFD"}}\n'), 'half a letter would end the line of the window');
   for (const lost of [NaN, Infinity]) assert.throws(() => send({ value: { percent: lost } }), /"percent" is/);
 });
 
