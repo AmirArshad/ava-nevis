@@ -99,7 +99,7 @@ test('messages and the downloads list work over windows and stand as before with
     assert.match(result.retranscribeKeys[1], /^tinyasr-\S+ radio$/, 'an arrow key takes the next model and keeps the focus');
     const names = result.retranscribeNames;
     for (const name of [/^dialog: Retranscribe \| Lantern workshop · .*18 minutes 42 seconds/, /^combobox: Language/, /^radiogroup: Model/,
-      /^radio: Parakeet v3 Recommended Detects the language automatically/]) assert.ok(names.some((text) => name.test(text)), `${name}\n${names.join('\n')}`);
+      /^radio: Parakeet v3 Recommended Recognizes 25 European languages automatically/]) assert.ok(names.some((text) => name.test(text)), `${name}\n${names.join('\n')}`);
     assert.deepEqual(result.retranscribeFocus, ['retranscribe-close', 'downloads-indicator-trigger']);
   });
 

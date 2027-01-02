@@ -9,7 +9,7 @@
 
 /* One size for what is read here, also in the parts that Settings and "Update your models" draw smaller. */
 #onboarding-wizard-modal :is(p, label, .setup-model-head, .setup-details, .setup-total, .language-status-line) { font-size: 14px; }
-#onboarding-wizard-modal .setup-model-product { font-family: var(--font-reading); font-size: 12.5px; }
+#onboarding-wizard-modal .setup-model-product { font-size: 12.5px; }
 #onboarding-wizard-modal .modal-header h2 { font-size: 20px; line-height: 1.3; letter-spacing: -0.02em; }
 #onboarding-wizard-modal .modal-actions .btn,
 #onboarding-wizard-modal .onboarding-mic-row .btn { font-size: 14px; }
@@ -205,13 +205,13 @@
 .setup-example svg { flex: none; color: var(--accent); }
 .setup-example .setup-wave { width: 100%; height: 28px; }
 .setup-example-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
-.setup-voice { display: flex; align-items: baseline; gap: var(--space-2); color: var(--speaker-1); font-family: var(--font-reading); }
+.setup-voice { display: flex; align-items: baseline; gap: var(--space-2); color: var(--speaker-1); }
 .setup-voice::before { content: ""; flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .setup-voice + .setup-voice { color: var(--speaker-2); }
 .setup-voice > span { color: var(--text-primary); }
 /* As a question stands in Chat. */
 .setup-asked { align-self: flex-end; padding: 2px 10px; border-radius: 10px 10px 3px 10px; background: var(--surface-4); color: var(--text-primary); }
-.setup-typed { font-family: var(--font-reading); font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
+.setup-typed { color: var(--text-primary); overflow-wrap: anywhere; }
 
 .onboarding-wizard-body .setup-language-summary .setting-description { color: var(--text-secondary); }
 #onboarding-wizard-modal .setup-heading { margin: 0; color: var(--text-primary); font: 600 15px/1.4 var(--font-sans); letter-spacing: normal; text-transform: none; }
@@ -287,7 +287,7 @@
   overflow-x: hidden;
   overflow-y: auto;
   /* In a low window or with large text the list gives its room to what stands below it. */
-  max-height: clamp(84px, 35vh - 125px, 176px);
+  max-height: clamp(76px, 35vh - 125px, 176px);
   min-inline-size: 0;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -616,7 +616,8 @@
   .onboarding-step-panel[data-onboarding-step="languages"]:not([hidden]) { gap: var(--space-2); }
   .setup-language-summary { min-height: 0; }
   .setup-example { padding-block: 10px; font-size: 12.5px; }
-  .setup-example > div { gap: 6px; padding-inline: 10px; }
+  .setup-search { padding-block: 7px; }
+  .setup-example > div { gap: 5px; padding-inline: 10px; }
   .setup-example .setup-wave { height: 22px; }
   /* A source is one row with its radio, sign and words. */
   .setup-tiles:not(.is-start) { grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
@@ -625,6 +626,7 @@
   .setup-tiles:not(.is-start) .setup-tile-art { justify-content: center; min-width: 104px; zoom: 0.8; }
   /* The size stays beside the name; the state goes below them. */
   .setup-model-head .language-mark { order: 1; flex-basis: 100%; }
+  .setup-addon-pick ~ .language-mark { margin-inline-start: calc(16px + var(--space-2)); }
 }
 
 @media (max-width: 440px) {
