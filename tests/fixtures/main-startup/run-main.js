@@ -5,7 +5,8 @@
  * callback, then quits while AI work is in flight. Nothing is spawned and no real user folder
  * is used. Prints one `MAIN_STARTUP {json}` line for tests/js/main-startup.test.js.
  *
- * Usage: node run-main.js <path to main.js> <empty folder for user data>
+ * Usage: node run-main.js <path to main.js> <empty folder for user data> [second]
+ * `second`: Electron says that another window of this app is open.
  */
 
 const childProcess = require('node:child_process');
@@ -22,7 +23,7 @@ const mainFactoryDir = path.join(path.dirname(mainFile), 'main') + path.sep;
 process.resourcesPath = path.join(home, 'resources');
 
 const handlers = new Map();
-const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, background: null, systemInfo: null, atStart: null, errors: [] };
+const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, background: null, systemInfo: null, exits: [], messages: [], afterRefusal: null, atStart: null, errors: [] };
 const REFUSAL = 'Untrusted IPC sender.';
 const appEvents = new EventEmitter();
 let quitCalls = 0;
@@ -56,7 +57,8 @@ const app = stub({
   getAppPath: () => path.dirname(path.dirname(mainFile)),
   getName: () => 'AvaNevis',
   getVersion: () => '0.0.0',
-  requestSingleInstanceLock: () => true,
+  requestSingleInstanceLock: () => process.argv[4] !== 'second',
+  exit: (code) => { report.exits.push(code); },
   isReady: () => false,
   whenReady: () => ({ then: (callback) => { whenReady = callback; } }),
   on: (event, listener) => { appEvents.on(event, listener); return app; },
@@ -103,6 +105,7 @@ const electron = {
   dialog: stub({
     showErrorBox: (title, text) => { report.errors.push(`${title}: ${text}`); },
     showMessageBox: async () => ({ response: 0 }),
+    showMessageBoxSync: (options) => { report.messages.push({ text: `${options.message} ${options.detail}`, exitsBefore: report.exits.length }); return 0; },
   }),
   shell: stub(),
   session: { defaultSession: session, fromPartition: () => session },
@@ -251,6 +254,19 @@ async function runBackgroundWork() {
   return { may, endedByIdle, endedByRecording };
 }
 
+/** A start that may not go on. Whatever Electron reports to it afterwards has to do nothing. */
+async function runRefused(oldFiles) {
+  await whenReady?.();
+  for (const name of ['second-instance', 'activate', 'before-quit', 'will-quit', 'window-all-closed']) {
+    appEvents.emit(name, { preventDefault: () => { report.errors.push(`${name} was held`); } });
+  }
+  await settle();
+  report.afterRefusal = {
+    listeners: appEvents.eventNames(), commands: [...commands], network: [...network], quitCalls,
+    services: Object.keys(services), left: oldFiles.filter((file) => fs.existsSync(file)).length, userData: fs.readdirSync(path.join(home, 'userData')).sort(),
+  };
+}
+
 async function run() {
   const addons = path.join(home, 'userData', 'ai-addons');
   const oldFiles = [
@@ -265,6 +281,8 @@ async function run() {
   report.loadedBeforeReady = Object.keys(require.cache)
     .filter((file) => file.startsWith(path.dirname(mainFile) + path.sep))
     .map((file) => path.relative(path.dirname(mainFile), file).replaceAll(path.sep, '/'));
+  // A refused start registers nothing, and only then is there nothing else to run.
+  if (report.channels.length === 0) return runRefused(oldFiles);
   await whenReady();
   await settle();
   await runStartTasks(oldFiles);
@@ -311,6 +329,7 @@ async function run() {
   }
   report.quit.quitCalls = quitCalls;
   report.quit.secondPrevented = await requestQuit();
+  return undefined;
 }
 
 run().catch((error) => report.errors.push(String(error && error.stack))).then(() => {

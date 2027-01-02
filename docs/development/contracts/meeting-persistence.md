@@ -2,6 +2,30 @@
 
 `meeting_manager.py` retains instance seams, FileLock cross-process locking, atomic temp plus `os.replace`, transactional add-before-source-delete, corrupt backup naming, suffixed-ID scan/import preservation, recorder-temp recovery before scans, and a delete that moves the whole recording to Recently Deleted or leaves it whole. Saved Markdown is the transcript source of truth; rename changes metadata by ID and never files.
 
+### One app for each library (`v0.5.7`)
+
+Each AvaNevis believes at its start that it is alone: it ends leftover model processes and cleans folders. The single-instance lock of Electron means nothing to a program that is not built on it, so every AvaNevis also takes the lock below. `src/main/app-lock.js` has it here. A program in another language is written from this text.
+
+**The rule**
+
+1. **File:** `app-open.lock`, directly in the `userData` folder. If it is missing, make the folder (mode 0700) and an empty file (mode 0600, only when there is none: `O_CREAT | O_EXCL`). It stays empty. **Never delete, rename, replace or write it,** also not when the app ends: two programs could then each hold a lock on another file of this name.
+2. **Lock:** open the file with SQLite 3 for reading and writing, with a busy timeout of **3000 ms**, and run `PRAGMA journal_mode = MEMORY` and `BEGIN EXCLUSIVE`. Never use WAL for it. Nothing is read or written.
+3. **Success:** this program has the library. Keep the connection and its transaction open until the process ends, and never end them yourself. Nothing else in the process may open and close this file, because on macOS and Linux closing it drops the locks of the whole process.
+4. **`SQLITE_BUSY`** (5, the low byte of the extended code) after the timeout: another program has the library. Show one message that AvaNevis is already open, then end. Do nothing else: no service, scan, clean-up, token deletion or ending of processes, also not in the code that runs at a quit.
+5. **Any other error** (no right to write, a damaged file, a disk without locks, no SQLite): write it to the log without the path and start without the lock. It must never stop the only app.
+
+**Order.** Electron's own lock, then this one, then everything else. Here both are taken while `src/main.js` loads, in one go and without waiting for an event, and a refused start returns from the file at that point. So it has registered no channel and no listener for `second-instance`, `activate`, `before-quit` or `will-quit`. The refused start waits only for `ready`, because Linux shows no message earlier. Nothing that touches `userData` may move above the lock.
+
+**Why there is no stale lock.** SQLite takes a lock of the operating system on the open file (`fcntl` on macOS and Linux, `LockFileEx` on Windows), and the system drops it when the process ends, also after a crash or a kill. The file that stays behind says nothing. So nobody has to guess whether a holder is alive, and no start ever removes what another one made. An app that hangs still has the library.
+
+- **Names of the folder** do not matter. The system compares the file itself, so a link, other upper and lower case, another form of a Unicode letter and a long path all lead to the same lock. Nothing is hashed, and there is no second place.
+- **The 3000 ms** are for an app that is still closing, for example after an update. A free lock is taken at once; only a start that is refused in the end waits that long.
+- **Child processes** do not get the lock: `fcntl` locks are not inherited, and SQLite opens the file so that a child does not get it. A model process that outlives the app does not keep the library.
+- **Who can hold it.** On macOS and Linux the file is for its owner only. On Windows it has the rights of the folder, by default the person, the administrators and the system. Anyone who may open the file can hold the lock and so keep the app from starting; nothing protects against a program of the same person, an administrator or root.
+- **Known limits.** AvaNevis v0.5.6 and older do not know this lock. In a home folder that two computers share, it is as good as the locks of that file server.
+
+Tests: `tests/js/app-lock.test.js` (real processes, also Python as the other program) and `tests/js/main-startup.test.js` (a refused start of the real `src/main.js`).
+
 ### Meeting metadata persistence
 
 Changing `backend/meeting_manager.py` must preserve: `FileLock` cross-process locking (`meetings.json.lock` for atomic metadata transactions, plus separate `scan_recovery.lock` serialized outside `meetings.json.lock` for slow recorder-temp recovery and filesystem/duration probing so `list_meetings`, `update_meeting`, `add_meeting`, and `delete_meeting` never wait behind recovery scans); atomic temp-file + `os.replace()` writes; transactional add that removes originals only **after** metadata is saved; corrupt-metadata backups named `meetings.corrupt.*.json`; scan/import preservation of suffixed IDs like `meeting_20260107_104555_1`; and recorder-temp recovery before selecting scannable `.opus`/`.wav` files (never import `.pcm.tmp` or legacy `*.temp.wav` as meetings). A delete tolerates short Windows file locks with a retry and moves every file of the recording (see [Recently Deleted](#recently-deleted)).

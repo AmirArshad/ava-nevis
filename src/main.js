@@ -66,6 +66,7 @@ const {
 } = require('./main-process/transcription-placeholder');
 const { getOwnAppRepairAdvice, resolveDistributionMode } = require('./main/distribution-mode');
 const { createAppWindow } = require('./main/app-window');
+const { takeAppLock, showAlreadyOpenAndExit } = require('./main/app-lock');
 const { createAppState } = require('./main/app-state');
 const { createStorageExportService } = require('./main/storage-export-service');
 const {
@@ -138,14 +139,20 @@ const AVANEVIS_APP_USER_MODEL_ID = 'com.avanevis.app';
 
 // Single-instance lock before readiness. Secondary instances exit immediately
 // via app.exit (does not return) so they never construct services / tray / window.
-const gotSingleInstanceLock = app.requestSingleInstanceLock();
-if (!gotSingleInstanceLock) {
+if (!app.requestSingleInstanceLock()) {
   app.exit(0);
-} else {
-  app.on('second-instance', () => {
-    showMainWindow();
-  });
+  return;
 }
+// Then the lock that a program without Electron knows too. It is taken at once, without waiting for an event. Everything
+// below can read, clean or end something in userData, so a refused start returns before it, with no service, no channel
+// and no listener for events such as before-quit. Nothing that touches userData may move above this line.
+if (!takeAppLock({ userDataPath: app.getPath('userData') })) {
+  void showAlreadyOpenAndExit({ app, dialog });
+  return;
+}
+app.on('second-instance', () => {
+  showMainWindow();
+});
 
 if (process.platform === 'win32') {
   app.setAppUserModelId(AVANEVIS_APP_USER_MODEL_ID);
@@ -1072,10 +1079,6 @@ const { createWindow } = createAppWindow({
 
 // Initialize app
 app.whenReady().then(async () => {
-  if (!gotSingleInstanceLock) {
-    return;
-  }
-
   // Set cache paths to userData before BrowserWindow creation to avoid permission issues.
   const cacheDir = path.join(app.getPath('userData'), 'Cache');
   app.setPath('cache', cacheDir);
