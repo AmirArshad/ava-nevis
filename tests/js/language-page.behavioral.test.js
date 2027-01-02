@@ -372,7 +372,7 @@ test('the box for the start language is there only where Auto-detect is a choice
   view.page.setupRecordingAndExportSettings();
   const box = view.byId('settings-default-language');
   const isShown = () => !view.byId('languages-start').hidden;
-  assert.deepEqual([isShown(), view.sentence()], [true, 'Auto-detect is on.']);
+  assert.deepEqual([isShown(), view.sentence()], [true, 'AvaNevis detects the language automatically (Auto-detect).']);
   box.value = 'fr';
   box.fire('change');
   assert.deepEqual([isShown(), view.sentence()], [true, 'New recordings start in French.']);
@@ -380,7 +380,7 @@ test('the box for the start language is there only where Auto-detect is a choice
   assert.deepEqual([isShown(), view.sentence()], [false, 'New recordings start in English.'], 'the usual language, and "Make usual" sets another');
   await view.press('fa', 'remove-language');
   await view.answer('remove');
-  assert.deepEqual([isShown(), view.sentence()], [true, 'Auto-detect is on.']);
+  assert.deepEqual([isShown(), view.sentence()], [true, 'AvaNevis detects the language automatically (Auto-detect).']);
 });
 
 test('a start that "Make usual" cannot set keeps its box: a kept Auto-detect, and a fixed language that is not the usual one', async () => {

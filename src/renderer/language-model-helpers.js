@@ -196,7 +196,7 @@
   /** The one reason beside a model, wherever it is offered. */
   function getModelReason(modelId) {
     const engine = getModelEngine(modelId);
-    if (engine === ENGINE_PARAKEET) return 'Detects the language automatically for 25 European languages.';
+    if (engine === ENGINE_PARAKEET) return 'Recognizes 25 European languages automatically.';
     if (engine === ENGINE_TINYASR) return 'Small download that uses little storage and needs no graphics card.';
     return modelId === QWEN3_ASR_DEFAULT_MODEL_ID
       ? 'Smaller download and uses less memory than Qwen3-ASR 1.7B.'

@@ -13,7 +13,7 @@ const settings = (recordingLanguages, more = {}) => ({
 test('the sentence says what a new recording really does', () => {
   const say = (value) => page.describeStart(value, {});
   assert.equal(say(settings([], { transcriptionLanguage: 'auto' })), 'Add a language to get started.');
-  assert.equal(say(settings(['en', 'fr'], { transcriptionLanguage: 'auto' })), 'Auto-detect is on.');
+  assert.equal(say(settings(['en', 'fr'], { transcriptionLanguage: 'auto' })), 'AvaNevis detects the language automatically (Auto-detect).');
   assert.equal(say(settings(['en', 'fa'], { usualLanguage: 'fa', transcriptionLanguage: 'fa' })), 'New recordings start in Persian.');
   assert.equal(say(settings(['en'], { transcriptionLanguage: 'auto', keptAuto: 'parakeet' })), 'Auto-detect is on with Parakeet v3.');
   assert.equal(

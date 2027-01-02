@@ -31,7 +31,7 @@
     if (chosen.length === 0) return 'Add a language to get started.';
     const start = choices.resolveTranscriptionModel(settings, settings.transcriptionLanguage, context);
     if (start.language !== 'auto') return `New recordings start in ${getLanguageName(start.language)}.`;
-    if (!choices.getKeptAutoEngine(settings, context)) return 'Auto-detect is on.';
+    if (!choices.getKeptAutoEngine(settings, context)) return 'AvaNevis detects the language automatically (Auto-detect).';
     const name = getModelName(start.modelId);
     const unknown = chosen.filter((code) => !models.engineKnowsLanguage(start.engine, code));
     return unknown.length
