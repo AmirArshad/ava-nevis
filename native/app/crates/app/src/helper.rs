@@ -10,7 +10,7 @@ use std::{
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use avanevis_core::{
@@ -32,9 +32,6 @@ const OUTBOUND_REQUEST_CAPACITY: usize = 64;
 
 /// Bounds total queued bytes across pending outbound requests so large calls cannot exhaust memory.
 const OUTBOUND_REQUEST_MAX_BYTES: usize = MAX_LINE_BYTES;
-
-/// How long to let a helper with broken stdout exit on its own after stdin closes before forcing termination.
-const BROKEN_END_GRACE: Duration = Duration::from_secs(2);
 
 /// What is started, and what it is told first.
 #[derive(Clone, Debug)]
@@ -63,13 +60,20 @@ enum PushError {
     Closed,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// Never dropped (`Start`, `Ready`, `Close`, `Quit`, `Reopen`, `Notification`, `Answer`, refusals).
+    Control,
+    /// Only the latest one is kept (`WindowEvent::State`).
+    State,
+    /// Limited in number and size (`Call`).
+    Request,
+}
+
+/// One queue, in the order of the window: a Quit must not overtake the Stop that was asked before it.
 struct OutboundState {
-    /// Lossless control messages (`Start`, `Ready`, `Close`, `Quit`, `Reopen`, `Notification`, `Answer`, refusals).
-    controls: VecDeque<Vec<u8>>,
-    /// Latest-only window state (`WindowEvent::State`) so rapid focus/visibility changes never bloat the queue.
-    latest_state: Option<Vec<u8>>,
-    /// Bounded request messages (`Call`).
-    requests: VecDeque<Vec<u8>>,
+    lines: VecDeque<(Kind, Vec<u8>)>,
+    requests: usize,
     request_bytes: usize,
     closed: bool,
 }
@@ -81,15 +85,10 @@ struct Outbound {
 
 impl Outbound {
     fn new(start: Option<Vec<u8>>) -> Self {
-        let mut controls = VecDeque::new();
-        if let Some(bytes) = start {
-            controls.push_back(bytes);
-        }
         Self {
             state: Mutex::new(OutboundState {
-                controls,
-                latest_state: None,
-                requests: VecDeque::new(),
+                lines: start.map(|bytes| (Kind::Control, bytes)).into_iter().collect(),
+                requests: 0,
                 request_bytes: 0,
                 closed: false,
             }),
@@ -97,69 +96,49 @@ impl Outbound {
         }
     }
 
-    fn push_control(&self, bytes: Vec<u8>) -> bool {
-        let mut state = lock(&self.state);
-        if state.closed {
-            return false;
-        }
-        state.controls.push_back(bytes);
-        self.ready.notify_one();
-        true
-    }
-
-    fn push_state(&self, bytes: Vec<u8>) -> bool {
-        let mut state = lock(&self.state);
-        if state.closed {
-            return false;
-        }
-        state.latest_state = Some(bytes);
-        self.ready.notify_one();
-        true
-    }
-
-    fn push_request(&self, bytes: Vec<u8>) -> Result<(), PushError> {
+    fn push(&self, kind: Kind, bytes: Vec<u8>) -> Result<(), PushError> {
         let mut state = lock(&self.state);
         if state.closed {
             return Err(PushError::Closed);
         }
-        if state.requests.len() >= OUTBOUND_REQUEST_CAPACITY
-            || state.request_bytes.saturating_add(bytes.len()) > OUTBOUND_REQUEST_MAX_BYTES
-        {
-            return Err(PushError::Busy);
+        match kind {
+            Kind::Control => {}
+            Kind::State => state.lines.retain(|(kind, _)| *kind != Kind::State),
+            Kind::Request => {
+                let all_bytes = state.request_bytes.saturating_add(bytes.len());
+                if state.requests >= OUTBOUND_REQUEST_CAPACITY || all_bytes > OUTBOUND_REQUEST_MAX_BYTES {
+                    return Err(PushError::Busy);
+                }
+                state.requests += 1;
+                state.request_bytes = all_bytes;
+            }
         }
-        state.request_bytes += bytes.len();
-        state.requests.push_back(bytes);
+        state.lines.push_back((kind, bytes));
         self.ready.notify_one();
         Ok(())
     }
 
+    /// None once it is closed and everything was given out.
     fn pop(&self) -> Option<Vec<u8>> {
         let mut state = lock(&self.state);
         loop {
+            if let Some((kind, bytes)) = state.lines.pop_front() {
+                if kind == Kind::Request {
+                    state.requests -= 1;
+                    state.request_bytes -= bytes.len();
+                }
+                return Some(bytes);
+            }
             if state.closed {
                 return None;
-            }
-            if let Some(bytes) = state.controls.pop_front() {
-                return Some(bytes);
-            }
-            if let Some(bytes) = state.latest_state.take() {
-                return Some(bytes);
-            }
-            if let Some(bytes) = state.requests.pop_front() {
-                state.request_bytes -= bytes.len();
-                return Some(bytes);
             }
             state = self.ready.wait(state).unwrap_or_else(PoisonError::into_inner);
         }
     }
 
+    /// Takes nothing new. What waits is still written: it can be a Stop with the tag of the recording.
     fn close(&self) {
-        let mut state = lock(&self.state);
-        state.closed = true;
-        state.controls.clear();
-        state.latest_state = None;
-        state.requests.clear();
-        state.request_bytes = 0;
+        lock(&self.state).closed = true;
         self.ready.notify_all();
     }
 }
@@ -228,7 +207,7 @@ impl Helper {
             .cloned()
     }
 
-    fn send(&self, message: &ToHelper, latest_only_state: bool) {
+    fn send(&self, message: &ToHelper, kind: Kind) {
         let Some(session) = self.current_session() else {
             return;
         };
@@ -236,11 +215,7 @@ impl Helper {
             return;
         };
         // Without a helper there is nobody to tell. The window hears that from `Heard::Gone`.
-        if latest_only_state {
-            session.outbound.push_state(bytes);
-        } else {
-            session.outbound.push_control(bytes);
-        }
+        let _ = session.outbound.push(kind, bytes);
     }
 }
 
@@ -279,7 +254,7 @@ impl Backend for Helper {
             };
             map.insert(id, sender);
         }
-        match session.outbound.push_request(bytes) {
+        match session.outbound.push(Kind::Request, bytes) {
             Ok(()) => receiver
                 .map(move |result| result.unwrap_or_else(|_| Err(gone())))
                 .boxed(),
@@ -303,12 +278,15 @@ impl Backend for Helper {
     }
 
     fn tell(&self, event: WindowEvent) {
-        let latest_only_state = matches!(event, WindowEvent::State { .. });
-        self.send(&ToHelper::Window(event), latest_only_state);
+        let kind = match event {
+            WindowEvent::State { .. } => Kind::State,
+            _ => Kind::Control,
+        };
+        self.send(&ToHelper::Window(event), kind);
     }
 
     fn answer(&self, question: u64, answer: Result<Value, Fault>) {
-        self.send(&ToHelper::Answer { question, answer }, false);
+        self.send(&ToHelper::Answer { question, answer }, Kind::Control);
     }
 
     fn start_again(&self) {
@@ -413,38 +391,25 @@ fn listen(
             }
         }
     });
-    let broken = match read_all(output, heard, session) {
-        Ok(()) => false,
-        Err(problem) => {
-            eprintln!("The line to the helper is broken: {problem}");
-            true
-        }
-    };
+    if let Err(problem) = read_all(output, heard, session) {
+        eprintln!("The line to the helper is broken: {problem}");
+    }
     session.close();
-    let code = wait_for_end(session, broken);
+    let code = wait_for_end(session);
     clear_active(active, has_active, session);
     Heard::Gone { code, problem: None }
 }
 
 /// The code of its end. Looks again and again, because a process that is waited for could not be ended meanwhile.
-/// Only escalates (kills) when `escalate_on_hang` is true (broken/corrupt stdout) and the child fails to exit within
-/// `BROKEN_END_GRACE`; normal EOF is never force-killed because a recording may still be saving.
-fn wait_for_end(session: &Session, escalate_on_hang: bool) -> Option<i32> {
-    let started = Instant::now();
-    let mut killed = false;
+/// Never ends it by itself, also not after a broken line: it may still save a recording. Only a person does, see
+/// `Host::ask_to_end`.
+fn wait_for_end(session: &Session) -> Option<i32> {
     let mut wait = Duration::from_millis(20);
     loop {
         {
             let mut running = lock(&session.process);
             match running.as_mut().map(Child::try_wait) {
-                Some(Ok(None)) => {
-                    if escalate_on_hang && !killed && started.elapsed() >= BROKEN_END_GRACE {
-                        killed = true;
-                        if let Some(Err(error)) = running.as_mut().map(Child::kill) {
-                            eprintln!("The helper could not be ended: {error}");
-                        }
-                    }
-                }
+                Some(Ok(None)) => {}
                 ended => {
                     *running = None;
                     return ended.and_then(Result::ok).flatten().and_then(|status| status.code());
@@ -496,7 +461,7 @@ fn read_all(output: impl io::Read, heard: &HeardSender, session: &Session) -> Re
                 if let Some(question) = question {
                     let answer = Err(Fault::new("The window does not know this question."));
                     if let Some(bytes) = (ToHelper::Answer { question, answer }).to_line() {
-                        session.outbound.push_control(bytes);
+                        let _ = session.outbound.push(Kind::Control, bytes);
                     }
                 }
             }

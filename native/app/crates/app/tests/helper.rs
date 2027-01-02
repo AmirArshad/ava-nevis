@@ -270,7 +270,7 @@ fn asking_does_not_wait_for_the_process() {
 }
 
 #[test]
-fn broken_stdout_with_blocked_stdin_still_terminates_and_delivers_gone() {
+fn a_helper_with_a_broken_line_that_reads_nothing_can_be_ended() {
     // Helper pauses stdin (never reads it, so the OS pipe fills and blocks the writer thread),
     // then emits corrupt stdout and refuses to exit on its own.
     let (helper, mut heard) = Helper::start(made_up(
@@ -286,16 +286,11 @@ fn broken_stdout_with_blocked_stdin_still_terminates_and_delivers_gone() {
     for _ in 0..80 {
         pending.push(helper.call("flood", vec![big.clone()]));
     }
-    let started = std::time::Instant::now();
+    let results: Vec<_> = pending.into_iter().map(block_on).collect();
+    helper.end();
     let end = wait_for(&mut heard, is_gone);
     assert!(is_gone(&end), "{end:?}");
-    assert!(
-        started.elapsed() < Duration::from_secs(10),
-        "wait_for_end hung: {:?}",
-        started.elapsed()
-    );
-    for answer in pending {
-        let result = block_on(answer);
+    for result in results {
         assert!(
             matches!(&result, Err(fault) if matches!(fault.code.as_deref(), Some(GONE | BUSY))),
             "{result:?}"
@@ -448,4 +443,49 @@ fn restarting_while_previous_session_is_still_exiting_does_not_clobber_new_sessi
     );
     helper.end();
     wait_for(&mut heard, is_gone);
+}
+
+#[test]
+fn a_helper_that_still_saves_after_a_broken_line_is_left_alone() {
+    let (_helper, mut heard) = Helper::start(made_up(
+        "console.log('not json');
+         process.stdin.resume();
+         process.stdin.on('end', () => setTimeout(() => process.exit(7), 3_000));",
+    ));
+    assert_eq!(
+        wait_for(&mut heard, is_gone),
+        Heard::Gone {
+            code: Some(7),
+            problem: None
+        }
+    );
+}
+
+#[test]
+fn what_was_asked_before_the_window_went_still_arrives_and_in_order() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let told = folder.path().join("told.txt");
+    let (helper, mut heard) = Helper::start(made_up(&format!(
+        "process.stdin.pause();
+         send({{ tell: 'started', details: {{}} }});
+         const said = [];
+         setTimeout(() => lines((m) => {{ if (m.call || m.window) said.push(m.call ?? m.window); }}), 300);
+         process.stdin.on('end', () => {{
+           require('node:fs').writeFileSync({}, said.join(' '));
+           process.exit(0);
+         }});",
+        json!(told)
+    )));
+    assert_eq!(block_on(heard.next()), Some(Heard::Tell(Tell::Started {})));
+    // More than the pipe of the system holds, so that the rest waits on our side.
+    let big = json!("x".repeat(1024 * 1024));
+    let _first = helper.call("first", vec![big]);
+    let _stop = helper.call("stop", vec![json!({ "tag": "work" })]);
+    helper.tell(WindowEvent::Quit {});
+    drop(helper);
+    wait_for(&mut heard, is_gone);
+    assert_eq!(
+        std::fs::read_to_string(&told).expect("what was told"),
+        "first stop quit"
+    );
 }
