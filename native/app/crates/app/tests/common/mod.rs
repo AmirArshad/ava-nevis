@@ -14,7 +14,7 @@ use avanevis_core::{
     backend::{Heard, Tell},
     line::Start,
 };
-use futures::{StreamExt as _, channel::mpsc::UnboundedReceiver, executor::block_on};
+use futures::channel::mpsc::{TryRecvError, UnboundedReceiver};
 use tempfile::TempDir;
 
 pub fn repository() -> PathBuf {
@@ -113,7 +113,7 @@ impl Drop for Running {
         let end = Instant::now() + Duration::from_secs(20);
         while Instant::now() < end {
             match self.heard.try_recv() {
-                Ok(Heard::Gone { .. }) | Err(futures::channel::mpsc::TryRecvError::Closed) => return,
+                Ok(Heard::Gone { .. }) | Err(TryRecvError::Closed) => return,
                 Ok(_) => {}
                 Err(_) => std::thread::sleep(Duration::from_millis(10)),
             }
@@ -122,14 +122,18 @@ impl Drop for Running {
 }
 
 pub fn wait_for(heard: &mut UnboundedReceiver<Heard>, is_it: impl Fn(&Heard) -> bool) -> Heard {
-    block_on(async {
-        loop {
-            let what = heard.next().await.expect("it says more");
-            if is_it(&what) {
-                return what;
+    let end = Instant::now() + Duration::from_secs(60);
+    loop {
+        match heard.try_recv() {
+            Ok(what) if is_it(&what) => return what,
+            Ok(_) => {}
+            Err(TryRecvError::Closed) => panic!("it says no more"),
+            Err(_) => {
+                assert!(Instant::now() < end, "it did not say that in a minute");
+                std::thread::sleep(Duration::from_millis(5));
             }
         }
-    })
+    }
 }
 
 pub fn copy_recording(name: &str, profile: &Path) {

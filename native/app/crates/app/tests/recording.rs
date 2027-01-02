@@ -13,6 +13,13 @@ use common::{Running, program, repository, wait_for};
 use futures::executor::block_on;
 use serde_json::{Value, json};
 
+/// The microphone and the desktop audio that recorder_process.py makes up. Linux has names for them.
+const DEVICES: (&str, &str) = if cfg!(target_os = "linux") {
+    ("pulse-source:mic", "pulse-monitor:out.monitor")
+} else {
+    ("0", "1")
+};
+
 /// As `--at` of `with-made-up-sound.js`.
 #[derive(Clone, Copy, Debug)]
 enum End {
@@ -44,7 +51,7 @@ fn call(running: &Running, channel: &str, args: Value) -> Result<Value, Fault> {
 /// Records for about a second and gives the number of the recording.
 fn record(running: &mut Running, more: Value) -> u64 {
     let mut options = json!({
-        "micId": "0", "loopbackId": "1", "captureMode": "mic-and-desktop", "isFirstRecording": true,
+        "micId": DEVICES.0, "loopbackId": DEVICES.1, "captureMode": "mic-and-desktop", "isFirstRecording": true,
         "transcriptionSelection": { "engine": "parakeet", "language": "fr" },
     });
     for (name, value) in more.as_object().expect("an object") {
@@ -85,12 +92,15 @@ fn look_until_found(running: &Running) -> Value {
     loop {
         // It is refused while a recovery or an older save runs.
         let scanned = call(running, "scan-recordings", Value::Null);
+        // Where the system ends the recorder with its helper, as Windows may, its capture waits for the recovery that the
+        // window offers.
+        let recovered = cfg!(windows).then(|| call(running, "recover-recording", Value::Null));
         let found = meetings(running);
         if !found.is_empty() {
             let _ = call(running, "scan-recordings", Value::Null);
             return only(running);
         }
-        assert!(Instant::now() < end, "it did not come: {scanned:?}");
+        assert!(Instant::now() < end, "it did not come: {scanned:?} {recovered:?}");
         thread::sleep(Duration::from_millis(100));
     }
 }
@@ -270,8 +280,7 @@ fn quit_right_after_stop() {
     leave(true, true);
 }
 
-/// The recorder outlives its helper, and saves by itself what it has. On Windows the system ends it too, and its capture
-/// waits for the recovery that the window offers.
+/// The recorder outlives its helper, and saves by itself what it has.
 fn kill_the_helper(stops: bool) {
     let mut running = sound(None);
     running.wait_for_start();
@@ -281,13 +290,6 @@ fn kill_the_helper(stops: bool) {
     wait_for(&mut running.heard, |what| matches!(what, Heard::Gone { .. }));
     drop(answer);
     start_again(&mut running);
-    if cfg!(windows) {
-        let end = Instant::now() + Duration::from_secs(40);
-        while call(&running, "recover-recording", Value::Null).is_ok_and(|answer| answer["recovered"] != 1) {
-            assert!(Instant::now() < end, "nothing to recover");
-            thread::sleep(Duration::from_millis(100));
-        }
-    }
     let found = look_until_found(&running);
     assert_eq!(found["transcriptionRequest"]["language"], "fr", "{found}");
 }
@@ -309,7 +311,7 @@ fn what_ends_in_the_countdown_leaves_nothing() {
         let mut running = sound(None);
         running.wait_for_start();
         let options = json!({
-            "micId": "0", "loopbackId": "1", "captureMode": "mic-and-desktop", "isFirstRecording": true, "countdownMs": 10_000,
+            "micId": DEVICES.0, "loopbackId": DEVICES.1, "captureMode": "mic-and-desktop", "isFirstRecording": true, "countdownMs": 10_000,
         });
         let start = running.helper.call("start-recording", vec![options]);
         // Levels come before the opening too: the recorder is ready and holds.
