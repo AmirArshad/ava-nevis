@@ -13,6 +13,9 @@ Next: [`v0.5.7`](#v057--speed-memory-and-the-larger-updates) as a direct downloa
 Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` on `release/0.5.7`: first the measurements, the small faults and the Store package.
 
 - [ ] **No stores in this release** (owner, `2027-01-02`). They moved to [`v0.6.1`](#v061--stores). **Ask the owner in February** whether to submit `v0.5.7` to the Microsoft Store after all: the reserved name ends about `2027-03-31`.
+- [ ] **Two preparations for [`v0.6.0`](#v060--a-lighter-app)** (owner, `2027-01-02`), before the release is frozen:
+  - [ ] The settings are also saved to a file, at every start and after every change. Today they are only in the browser storage of the page, which the new app cannot easily read.
+  - [ ] A lock on the data folder that the old and the new app both respect, so that they never work on the same recordings at once.
 
 - [x] **Transcription speed on a slow computer.** Parakeet on the processor spent about 7 s of every transcription on the Omarchy laptop on preparing the model again. The app now keeps the prepared model (0.7 GB, shown in Storage & Data) by itself, where it has measured on that computer that every start gets at least 2 seconds faster; never on a nearly full disk, and it goes with Repair, Remove and an update of the runtime. The text was the same in 28 of 28 comparisons in 7 languages. It helps processors without VNNI; newer ones prepare the model in half a second and get no copy. **Still to try:** the real gain on the laptop, a computer with a hard disk (probably gets no copy, because its first start after a boot would be slower), Windows and the Store version. Reviewed.
 - [x] **A first set-up that people without technical knowledge can follow at a glance:** what the app does in one picture, little text, one obvious way on, what to record as pictures, and a start at the end: "Record something" beside "Import a recording or video". Models, sizes, sources and the graphics card stay one click away. Tried on Linux with made-up data. Still to try on Windows and macOS, in the Store version, with a screen reader, a real microphone test and a real download.
@@ -39,7 +42,6 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 Decided by the owner on `2027-01-02`. The interface moves from Electron to GPUI, a Rust toolkit that draws the window itself. Same features, same look to the eye, same library files, on Windows, macOS and Linux together. **Goal: under 100 MB when idle with the window open;** `v0.5.5` used 194 MB on a Mac with an empty library. Starts after `v0.5.7` is released. The speech, speaker and summary engines stay as they are.
 
 - [ ] **Trial:** the Library page on all three systems with a large made-up library: memory, text selection, sound, tray, screen readers, older computers. It also gives the first time estimate.
-- [ ] **Before it, in the last Electron version:** save the settings to a file at every start and change (today they are in the browser storage of the page), and a lock that the old and the new app both respect. Recommended for `v0.5.7`; the owner decides.
 - [ ] **Ground:** a list of everything the app can do; pictures of every screen; the current background code runs as a helper of the new window.
 - [ ] **Every screen,** compared with the picture of the old one and seen by the owner.
 - [ ] **The background code moves to Rust,** area by area, the recorder last. Then the helper goes.
