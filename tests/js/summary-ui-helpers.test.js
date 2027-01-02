@@ -226,7 +226,7 @@ test('audio-only recordings get one button whose label, title and message agree'
     assert.doesNotMatch(texts[1], /Parakeet|Qwen|TinyASR/, audioOnlyState);
   }
 
-  // Nothing is set up, or not known yet: no engine is named. With another engine ready, both are.
+  // Nothing is set up, or not known yet: no engine is named, also with another one ready.
   for (const audioOnlyState of ['setup', 'checking']) {
     for (const engineLabel of ['Parakeet v3', 'Qwen3-ASR 0.6B']) {
       const options = { audioOnlyState, engineLabel };
@@ -236,7 +236,7 @@ test('audio-only recordings get one button whose label, title and message agree'
   }
   assert.equal(
     said(audioOnlyMeeting, { audioOnlyState: 'setup', engineLabel: 'Parakeet v3', readyEngineLabel: 'Qwen3-ASR 0.6B' }),
-    'Not transcribed yet. Set up Parakeet v3 or switch to Qwen3-ASR 0.6B in Settings > Transcription.',
+    'Not transcribed yet. Set up transcription for this language, or choose another option in Settings.',
   );
 
   // Main stages the job as pending; the button must not turn back into Retry meanwhile.
