@@ -56,8 +56,12 @@ test('with more contrast everything on the main screens reaches its contrast, in
 });
 
 test('a contrast theme of Windows still shows what is chosen, switched on and filled, also when it is pointed at', { timeout: 120000 }, async (t) => {
-  for (const { chosen } of await Promise.all(['dark', 'light'].map((look) => measure(t.signal, look, ['--forced'])))) {
+  const results = await Promise.all(['dark', 'light'].map((look) => measure(t.signal, look, ['--forced'])));
+  for (const { chosen } of results) {
     assert.equal(new Set(chosen.map(([selector]) => selector)).size, 14, 'each kind was in sight');
     assert.deepEqual([...new Set(chosen.filter(([, , isRight]) => !isRight).map(([selector, state]) => `${selector}, ${state}`))], []);
   }
+  // Windows showed a white ground when the theme ended in an open app (`2027-01-02`).
+  const [dark, light] = ['rgb(16, 18, 20)', 'rgb(236, 239, 244)'];
+  assert.deepEqual(results.map(({ grounds }) => grounds), [[dark, light], [light, dark]], 'the page paints its ground after the theme, in the look of the moment');
 });

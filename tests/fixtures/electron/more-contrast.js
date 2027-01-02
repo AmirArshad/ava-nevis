@@ -303,7 +303,7 @@ async function main() {
   // A colour that is still on its way would be measured in between.
   await page.run("const still = document.createElement('style'); still.textContent = '*, *::before, *::after { transition: none !important; animation: none !important; }'; document.head.append(still);");
   await page.push('ai-addon-progress', { ...DOWNLOAD, modelId: MODELS.loading });
-  const result = { measured: [], traces: null, chosen: [] };
+  const result = { measured: [], traces: null, chosen: [], grounds: [] };
   const sight = `[...document.querySelectorAll('body *')].filter((element) => element.checkVisibility()).map((element) => { const { x, y, width } = element.getBoundingClientRect(); return [element.id, element.getAttribute('class'), x, y, width]; }).join()`;
   for (const [index, { name, open, close }] of SCREENS.entries()) {
     const before = await page.run(`return ${sight};`);
@@ -319,6 +319,14 @@ async function main() {
     else if (only.test(name) && !process.argv.includes('--pictures-only')) await measure(page, name, result.measured);
     if (name === 'record-recording' && forced === 'none') result.traces = await readTraces(page, look, contrast);
     if (close) await page.run(close);
+  }
+  if (forced === 'active') {
+    await page.look(look, 'no-preference');
+    await page.until('a ground of its own after the theme', "document.documentElement.style.background !== ''");
+    for (const next of [look, look === 'dark' ? 'light' : 'dark']) {
+      await page.look(next);
+      result.grounds.push(await page.run("return getComputedStyle(document.documentElement).backgroundColor;"));
+    }
   }
   return result;
 }

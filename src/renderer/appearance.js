@@ -55,6 +55,11 @@ async function setupAppearance() {
   for (const query of ['(prefers-color-scheme: light)', '(prefers-contrast: more)']) {
     window.matchMedia?.(query).addEventListener?.('change', () => audioVisualizer?.readColors());
   }
+  // Started in a contrast theme of Windows, the window keeps a white ground when that theme ends. Only a new ground of the
+  // page, set at that moment, paints it again; the same line in a style sheet does not.
+  window.matchMedia?.('(forced-colors: active)').addEventListener?.('change', () => {
+    document.documentElement.style.background = 'var(--surface-0)';
+  });
   const appearance = await window.electronAPI?.getAppearance?.();
   if (appearance) paintAppearance(appearance);
 }
