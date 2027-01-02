@@ -81,13 +81,14 @@ fn pass(time: Duration, cx: &mut TestAppContext) {
 #[gpui_kit::test]
 async fn lets_go_once_after_each_spell_of_drawing(cx: &mut TestAppContext) {
     let counts = open(cx).await;
+    let little = Duration::from_millis(100);
     for _ in 0..10 {
         draw(&counts, cx);
-        pass(QUIET / 2, cx);
+        pass(QUIET - little, cx);
     }
     assert_eq!(counts.let_go.get(), 0, "it let go between two frames");
-    pass(QUIET * 2, cx);
-    assert_eq!(counts.let_go.get(), 1);
+    pass(little, cx);
+    assert_eq!(counts.let_go.get(), 1, "it waits from the last frame on");
     pass(QUIET * 20, cx);
     assert_eq!(counts.let_go.get(), 1, "nothing happened since");
     draw(&counts, cx);
