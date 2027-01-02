@@ -38,24 +38,32 @@ function createStopAndSave({ recorderState, getChosenTag, finalizeRecordingTrans
     }
   }
 
-  async function run(sessionId) {
+  async function run(job) {
     const result = await deliverStop();
     // Nothing was recorded, or a quit or the end of the recorder has saved it.
     if (!result?.audioPath || result.cancelled || result.alreadyPersistedForQuit) return result;
     // Nothing may wait between the answer of the recorder and this save: a quit in that moment would see neither.
-    return { ...result, saved: await save(result, getChosenTag(sessionId)) };
+    job.isSaving = true;
+    return { ...result, saved: await save(result, getChosenTag(job.sessionId)) };
   }
 
   /** The answer of `stop-recording`, with what the library said as `saved` when there was something to save. */
-  return function stopAndSave() {
-    const sessionId = recorderState.activeRecordingSessionId;
-    if (running && (sessionId === null || sessionId === running.sessionId)) return running.promise;
-    const job = { sessionId, promise: run(sessionId) };
+  function stopAndSave() {
+    // Without a recorder it is about the newest recording, which has ended.
+    const sessionId = recorderState.activeRecordingSessionId ?? recorderState.chosenTag.sessionId;
+    if (running?.sessionId === sessionId) return running.promise;
+    const job = { sessionId, isSaving: false, promise: null };
+    job.promise = run(job);
     running = job;
     const forget = () => { if (running === job) running = null; };
     job.promise.then(forget, forget);
     return job.promise;
-  };
+  }
+
+  /** Whether the library is being given this recording, or any without a number. Then its tag is settled. */
+  const isSaving = (sessionId = null) => Boolean(running?.isSaving) && (sessionId === null || sessionId === running.sessionId);
+
+  return { stopAndSave, isSaving };
 }
 
 module.exports = { createStopAndSave };

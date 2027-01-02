@@ -320,3 +320,27 @@ def test_every_recorder_wires_the_choice(platform):
         "before_cleanup=recorder_handoff_hook(self),",
     ):
         assert source.count(wiring) == 1, wiring
+
+
+@pytest.mark.parametrize("audio_only", [False, True])
+def test_an_original_that_cannot_be_removed_is_not_transcribed_a_second_time(tmp_path, monkeypatch, audio_only):
+    audio = _stopped(tmp_path)
+    write_recovery_handoff(tmp_path, STEM, str(audio), 14.2, SELECTION, audio_only=audio_only)
+    unlink = Path.unlink
+
+    def refuse(path, *args, **kwargs):
+        if path == audio:
+            raise PermissionError("a virus scanner has it")
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    first = manager.add_meeting(
+        str(audio), str(audio.with_suffix(".md")), duration=14.2, language="fr",
+        transcription_status="completed" if audio_only else "pending",
+        transcription_request=None if audio_only else SELECTION,
+    )
+    manager.scan_and_sync_recordings()
+    again = [meeting for meeting in manager.list_meetings() if meeting["id"] != first["id"]]
+    assert [meeting.get("transcriptionRequest") for meeting in again] == [None]
+    assert (again[0]["transcriptionStatus"] == "pending") is not audio_only

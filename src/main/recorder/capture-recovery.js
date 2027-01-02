@@ -261,7 +261,9 @@ function createCaptureRecovery(context) {
       savedAgain.takeFound(result.savedFileGone);
       recorderState.pendingRecoveredSelections = withoutSettledHandoffs(mergeRecoveredSelections(
         recorderState.pendingRecoveredSelections,
-        Array.isArray(result.handoffs) ? result.handoffs : [],
+        // The recorder leaves one at every stop, for the case that this process ends before the save.
+        (Array.isArray(result.handoffs) ? result.handoffs : [])
+          .filter((item) => !recorderState.deliveredAudioNames.has(path.basename(String(item?.audioPath)))),
       ));
       const candidates = Array.isArray(result.candidates) ? result.candidates : [];
       const lastFailures = new Map(recorderState.recoveryInternalCandidates.map((item) => [item.captureDir, item.lastFailure]));

@@ -221,3 +221,82 @@ test('a recording that starts while the last one is saved does not take its tag'
   await flush();
   assert.equal(stop.value.saved.meeting.audioPath, second);
 });
+
+test('a tag that comes when the library already has the old one is refused, not lost in silence', async (t) => {
+  const h = open(t);
+  await h.record();
+  void h.stop({ save: true });
+  assert.deepEqual(await h.setTag('call'), { success: true });
+  const audioPath = await h.end('one.opus');
+  assert.equal((await h.setTag('interview')).code, 'RECORDING_BEING_SAVED');
+  assert.equal(h.saves[0].options.tag, 'call');
+  h.saves[0].resolve(saved(audioPath));
+  await flush();
+});
+
+test('a discard that names no recording is refused while one is being saved', async (t) => {
+  const h = open(t);
+  await h.record();
+  void h.stop({ save: true });
+  const audioPath = await h.end('one.opus');
+  await assert.rejects(h.handlers['cancel-recording'](EVENT, {}), { code: 'RECORDING_SESSION_MISMATCH' });
+  h.saves[0].resolve(saved(audioPath));
+  await flush();
+});
+
+test('a stop of a recording that ended by itself does not get the answer of the one before', async (t) => {
+  const h = open(t);
+  await h.record();
+  void h.stop({ save: true });
+  const first = await h.end('one.opus');
+  await h.record();
+  const second = h.audioFile('two.opus');
+  await h.write({ success: true, outputPath: second, duration: 3, endReason: 'desktop_lost' }, 2);
+  await h.close(0, 2);
+  const stop = h.stop({ save: true });
+  await flush();
+  assert.equal(stop.settled, true, 'it does not wait for the older save');
+  assert.notEqual(stop.value.audioPath, first);
+  assert.deepEqual([h.saves.length, h.meetings.map((meeting) => meeting.audioPath)], [1, [second]]);
+  h.saves[0].resolve(saved(first));
+  await flush();
+});
+
+test('a recording that is being saved is not offered as one that was not saved', async (t) => {
+  let handoffs = [];
+  const h = createStartHarness(t, {
+    overrides: (harness) => ({
+      getBackendModuleArgs: (name, args) => ['-m', name, ...args],
+      collectPythonProcessOutput: (python) => {
+        let text = '';
+        python.stdout.on('data', (data) => { text += data; });
+        return { getStdout: () => text, getStderr: () => '', assertStdoutWithinLimit() {} };
+      },
+      spawnTrackedPython: (args) => {
+        const proc = harness.createProc();
+        if (args.includes('--list')) {
+          setImmediate(() => {
+            proc.stdout.end(JSON.stringify({ success: true, candidates: [], handoffs }));
+            setImmediate(() => proc.emit('close', 0));
+          });
+        }
+        return proc;
+      },
+    }),
+  });
+  const offer = (audioPath) => {
+    require('node:fs').writeFileSync(audioPath.replace(/\.opus$/, '.recovery-request.json'), '{}');
+    handoffs = [...handoffs, { audioPath, transcriptionSelection: SELECTION, recoveryHandoff: true }];
+  };
+  await h.record({ transcriptionSelection: SELECTION });
+  const audioPath = h.audioFile('one.opus');
+  offer(audioPath);
+  await h.write({ success: true, outputPath: audioPath, duration: 3, endReason: 'desktop_lost' });
+  await h.close(0);
+  await flush();
+  assert.equal(h.procs.length, 2, 'it looked');
+  assert.equal(h.service.getRecordingRecoveryState().status, 'idle');
+  offer(h.audioFile('of-an-earlier-run.opus'));
+  await h.service.discoverInterruptedCaptures();
+  assert.equal(h.service.getRecordingRecoveryState().status, 'available');
+});

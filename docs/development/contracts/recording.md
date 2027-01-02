@@ -281,8 +281,9 @@ puts the recording into the library, with the tag, language and "audio only" tha
 the recorder and `saved`, what `finalize-recording-transcription` would have answered. A window that dies meanwhile takes
 nothing with it. Two such stops of one recording share one job. `saved` is missing when there was nothing to save or a quit
 did it (`alreadyPersistedForQuit`). A library that refuses does not fail the stop: `saved.success` is false, with `code` and
-`error`, and the next scan adds the recording. A discard has to name its `sessionId`, so that one that comes during the save
-is refused. Known limit, as above: a helper that is killed before the library has the recording takes the tag with it.
+`error`, and the next scan adds the recording. Once the save has begun, a tag is refused with `RECORDING_BEING_SAVED` and so
+is a discard, also one without a `sessionId`. The look for unsaved audio leaves out the files that recorders of this run
+have delivered (`deliveredAudioNames`): their handoff is there only in case this process ends before the save. Known limit, as above: a helper that is killed before the library has the recording takes the tag with it.
 `native/app/crates/app/tests/recording.rs` ends each side at each of these moments, with the real recorder and made-up devices.
 
 When scan/import creates a meeting without a transcript for a recovered capture, preserve

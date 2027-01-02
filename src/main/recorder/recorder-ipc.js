@@ -118,7 +118,7 @@ function createRecorderIpc(context) {
     return delivered;
   }
 
-  const stopAndSave = createStopAndSave({ ...context, deliverStop });
+  const { stopAndSave, isSaving } = createStopAndSave({ ...context, deliverStop });
 
   function registerIpc(ipcMain) {
     ipcMain.handle('get-recording-state', async (event) => {
@@ -215,9 +215,10 @@ function createRecorderIpc(context) {
       const expectedSessionId = Number.isInteger(options?.sessionId)
         ? options.sessionId
         : null;
+      // Without a number it would seem to discard the recording that is being saved.
       if (
-        expectedSessionId != null
-        && recorderState.activeRecordingSessionId !== expectedSessionId
+        (expectedSessionId != null && recorderState.activeRecordingSessionId !== expectedSessionId)
+        || (recorderState.activeRecordingSessionId === null && isSaving())
       ) {
         const error = new Error(
           'Recording session changed before cancel could run. (RECORDING_SESSION_MISMATCH)',
@@ -237,6 +238,9 @@ function createRecorderIpc(context) {
       assertTrustedRendererSender(event);
       if (!Number.isInteger(options?.sessionId) || options.sessionId !== recorderState.chosenTag.sessionId) {
         return { success: false, code: 'RECORDING_SESSION_MISMATCH', message: 'The tag is for another recording.' };
+      }
+      if (isSaving(options.sessionId)) {
+        return { success: false, code: 'RECORDING_BEING_SAVED', message: 'The recording is being saved. Change its tag in Library.' };
       }
       recorderState.chosenTag.tag = normalizeTag(options.tag);
       return { success: true };

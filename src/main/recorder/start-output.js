@@ -5,6 +5,8 @@
  * results from stdout, the move to `recording`, and the messages the renderer gets for them.
  */
 
+const path = require('node:path');
+
 const {
   getRecorderEventAction,
   normalizeRecordingStopPayload,
@@ -402,6 +404,7 @@ function createStartOutput(context) {
               existsSync: fs.existsSync,
             });
             if (normalizedLive && !normalizedLive.error) {
+              if (normalizedLive.audioPath) recorderState.deliveredAudioNames.add(path.basename(normalizedLive.audioPath));
               recorderState.lastLiveRecorderResult = attachCapturedTranscriptionSelection(
                 normalizedLive,
                 recorderState.activeCaptureTranscriptionRequest,

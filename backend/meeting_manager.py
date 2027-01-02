@@ -444,8 +444,9 @@ class MeetingManager:
             except Exception as del_err:
                 print(f"Warning: Could not remove original audio: {del_err}", file=sys.stderr)
 
-        # While the original audio is still there, a scan could import it again and needs the choice.
-        if not source_audio.exists():
+        # An original that could not be removed is imported again by a scan. Then it must stay known as audio only, but
+        # a request would have it transcribed a second time.
+        if not source_audio.exists() or meeting_scan.audio_only_handoff(source_audio) is None:
             meeting_scan.remove_handoff(source_audio)
 
         if copied_transcript and source_transcript.exists():

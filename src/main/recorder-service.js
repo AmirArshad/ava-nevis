@@ -150,6 +150,8 @@ function createRecorderState() {
     activeCaptureAudioOnly: false,
     // Last structured result seen by the live stdout listener (not only stop buffer).
     lastLiveRecorderResult: null,
+    // Names of the files that recorders of this run have delivered. Main or the page saves them, so none needs a recovery.
+    deliveredAudioNames: new Set(),
     // Suppress unexpected_exit UI after a stop-timeout force-kill (renderer already failed).
     suppressUnexpectedExitAfterStopTimeout: false,
     // In-flight quit-cancel persist; stop IPC awaits this before returning so the
