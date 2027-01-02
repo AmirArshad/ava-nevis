@@ -126,6 +126,32 @@ fn only_a_source_of_the_app_becomes_a_button() {
 }
 
 #[test]
+fn a_written_sign_does_not_take_the_button_of_a_source() {
+    assert_eq!(
+        chat("False claim &#xFFFC; Real claim [E1]"),
+        ["False claim  Real claim <E1>"]
+    );
+}
+
+/// A few short rows under a wide header would be drawn as a million cells.
+#[test]
+fn a_table_that_grows_when_it_is_drawn_stays_words() {
+    let wide = |columns: usize, rows: usize| {
+        let line = |cell: &str| format!("|{}\n", format!("{cell}|").repeat(columns));
+        format!("{}{}{}", line("a"), line("-"), "|b\n".repeat(rows))
+    };
+    assert!(shape(&read(&wide(10, 20), &[], Kind::Chat)).starts_with("table("));
+    for hostile in [
+        wide(1000, 1000),
+        format!("> {}", wide(1000, 1000).replace('\n', "\n> ")),
+    ] {
+        let document = read(&hostile, &[], Kind::Chat);
+        assert_eq!(document.texts.len(), 1);
+        assert!(document.texts[0].content.text.contains("|b"), "no word is lost");
+    }
+}
+
+#[test]
 fn an_attack_leaves_nothing_but_words() {
     for (attack, left) in [
         (
@@ -163,6 +189,8 @@ fn an_attack_leaves_nothing_but_words() {
         ("| a |\n|--|\n| <b onmouseover=\"window.__xss = 1\">z</b> |", "a|z"),
         // Our own sign for a button, without one.
         ("a\u{fffc}b", "ab"),
+        ("a&#xFFFC;b&#65532;", "ab"),
+        ("![a&#xFFFC;b](p.png)", "ab"),
     ] {
         for kind in [Kind::Chat, Kind::Summary] {
             let document = read(attack, &planning(), kind);

@@ -14,7 +14,7 @@ use crate::text::{BOX, Content, Direction, Mark};
 /// Longer or deeper than any answer. Past it the words are shown as they are, because reading them could take too long.
 const MAX_LENGTH: usize = 200_000;
 const MAX_DEPTH: usize = 24;
-/// The parser needs four times as long for twice as many lines or cells.
+/// The parser needs four times as long for twice as many lines or cells. Every row is drawn with the cells of the widest.
 const MAX_LINES: usize = 4000;
 const MAX_CELLS: usize = 4000;
 
@@ -90,20 +90,38 @@ fn is_too_much(text: &str) -> bool {
         || text.lines().any(is_deep)
 }
 
+/// The cells that all tables in it are drawn with.
+fn cells_in(nodes: &[Node], depth: usize) -> usize {
+    let cells = nodes.iter().map(|node| match node {
+        Node::Table(table) => {
+            let rows = table.children.iter().filter_map(Node::children);
+            table.children.len() * rows.map(Vec::len).max().unwrap_or(0)
+        }
+        _ if depth > MAX_DEPTH => 0,
+        _ => cells_in(node.children().map_or(&[], Vec::as_slice), depth + 1),
+    });
+    cells.sum()
+}
+
+/// What BOX and the marks around quotes mean is for the app to say. Markdown can also write them as `&#xFFFC;`.
+fn without_own_signs(text: &str) -> String {
+    text.replace([BOX, crate::text::ISOLATE, crate::text::ISOLATE_END], "")
+}
+
 pub(super) fn read(text: &str, citations: &[Citation], kind: Kind) -> Document {
     let mut reader = Reader {
         kind,
         citations,
         document: Document::default(),
     };
-    // What BOX and the marks around quotes mean is for the app to say.
-    let text = text.replace([BOX, crate::text::ISOLATE, crate::text::ISOLATE_END], "");
+    let text = without_own_signs(text);
     let tree = if is_too_much(&text) {
         None
     } else {
         markdown::to_mdast(&text, &options()).ok()
     };
-    let blocks = match tree.as_ref().and_then(Node::children) {
+    let nodes = tree.as_ref().and_then(Node::children);
+    let blocks = match nodes.filter(|nodes| cells_in(nodes, 0) <= MAX_CELLS) {
         Some(nodes) => reader.blocks(nodes, None, 0),
         None => {
             let content = Content::from(text);
@@ -294,20 +312,20 @@ impl Reader<'_> {
                 // Its words are all that stays of a picture.
                 Node::Image(image) => {
                     line.last = None;
-                    line.add(text, &image.alt, mark);
+                    line.add(text, &without_own_signs(&image.alt), mark);
                 }
                 _ if depth < MAX_DEPTH * 2 => {
                     let children = node.children().map_or(&[][..], Vec::as_slice);
                     self.inline(children, inner, line, text, depth + 1);
                 }
-                _ => line.add(text, &node.to_string(), inner),
+                _ => line.add(text, &without_own_signs(&node.to_string()), inner),
             }
         }
     }
 
     fn words(&self, words: &str, mark: Mark, line: &mut Line, text: &mut String) {
         // In an answer each line stays one, as in a message. A summary is written for lines that flow.
-        let words = without_tags(words, self.kind == Kind::Chat);
+        let words = without_tags(&without_own_signs(words), self.kind == Kind::Chat);
         for (number, words) in words.split('\n').enumerate() {
             if number > 0 {
                 line.last = None;

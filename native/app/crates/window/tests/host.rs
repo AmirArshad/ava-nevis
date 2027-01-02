@@ -378,6 +378,25 @@ async fn a_helper_that_answers_is_never_ended(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+async fn a_start_again_that_finds_the_library_taken_says_so_and_can_be_tried_again(cx: &mut TestAppContext) {
+    let opened = open(cx).await;
+    opened.say(GONE, cx);
+    let start_again = |opened: &Opened, cx: &mut TestAppContext| {
+        let said = opened.act(cx, |window, cx| window.click("start-again", cx));
+        assert_eq!(said, [Said::StartedAgain]);
+    };
+    start_again(&opened, cx);
+    opened.say(Heard::Tell(Tell::AlreadyOpen {}), cx);
+    opened.say(Heard::Tell(Tell::Ended {}), cx);
+    opened.say(GONE, cx);
+    let problem = opened.problem(cx).expect("the window stays and says why");
+    assert!(problem.contains("already open"), "{problem}");
+    start_again(&opened, cx);
+    opened.say(Heard::Tell(Tell::Started {}), cx);
+    assert_eq!(opened.problem(cx), None);
+}
+
+#[gpui_kit::test]
 async fn a_start_without_a_word_ends_at_its_limit(cx: &mut TestAppContext) {
     let backend = MadeUp::default();
     let (_other_side, mut heard) = unbounded();

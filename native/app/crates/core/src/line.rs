@@ -110,10 +110,21 @@ pub fn read(line: &[u8]) -> Result<Option<FromHelper>, BadLine> {
         question,
         why: why.to_string(),
     };
-    let fields: Fields = serde_json::from_slice(line).map_err(|error| match error.classify() {
-        Category::Data => unknown(None, &error),
-        _ => BadLine::Broken,
-    })?;
+    let fields: Fields = match serde_json::from_slice(line) {
+        Ok(fields) => fields,
+        // Who waits for it has to hear that it came, also when it cannot be read.
+        Err(error) if error.classify() == Category::Data => {
+            let message: Value = serde_json::from_slice(line).unwrap_or_default();
+            return match message["id"].as_u64() {
+                Some(id) => Ok(Some(FromHelper::Answer {
+                    id,
+                    result: Err(Fault::new("The answer of AvaNevis could not be read.")),
+                })),
+                None => Err(unknown(message["ask"].as_u64(), &error)),
+            };
+        }
+        Err(_) => return Err(BadLine::Broken),
+    };
     let heard = if let Some(id) = fields.id {
         let result = match fields.error {
             Some(fault) => Err(fault),
@@ -184,6 +195,17 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_that_cannot_be_read_still_ends_the_wait() {
+        for line in [
+            r#"{"id":1,"error":{"message":42}}"#,
+            r#"{"id":1,"error":"no"}"#,
+            r#"{"id":1,"event":7}"#,
+        ] {
+            assert!(answer(line).is_err(), "{line}");
+        }
+    }
+
+    #[test]
     fn what_is_no_message_breaks_the_line_and_an_unknown_one_does_not() {
         for broken in ["nonsense", "[1]", "null", "\"text\"", "{", "{\"id\":1}}"] {
             assert_eq!(read(broken.as_bytes()), Err(BadLine::Broken), "{broken}");
@@ -203,6 +225,7 @@ mod tests {
         }
         assert_eq!(question(r#"{"ask":7,"what":"colour","details":{}}"#), Some(7));
         assert_eq!(question(r#"{"ask":7}"#), Some(7));
+        assert_eq!(question(r#"{"ask":7,"event":7}"#), Some(7));
     }
 
     #[test]

@@ -82,9 +82,13 @@ impl Host {
                 _hearing: cx.spawn(async move |this, cx| {
                     let mut heard = heard;
                     while let Some(what) = heard.next().await {
-                        // Its process ends next. That is no news for a person who is leaving.
-                        let is_last = what == Heard::Tell(Tell::Ended {});
-                        if this.update(cx, |this, cx| this.hear(what, cx)).is_err() || is_last {
+                        let goes_on = this.update(cx, |this, cx| {
+                            // Its process ends next. That is no news for a person who is leaving.
+                            let is_last = what == Heard::Tell(Tell::Ended {}) && this.problem.is_none();
+                            this.hear(what, cx);
+                            !is_last
+                        });
+                        if !goes_on.unwrap_or(false) {
                             break;
                         }
                     }
@@ -231,6 +235,8 @@ impl Host {
             Tell::Alive {} => {}
             Tell::AlreadyOpen {} => self.stop("AvaNevis is already open. Quit the one that’s open first.", cx),
             Tell::Refused { message } => self.stop(message, cx),
+            // One that was started again and found the library taken. The person still has to read that.
+            Tell::Ended {} if self.problem.is_some() => {}
             Tell::Ended {} => cx.quit(),
             Tell::Window { order } => self.order(order, cx),
             Tell::Message { title, text } => {

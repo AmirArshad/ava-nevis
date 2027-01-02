@@ -421,12 +421,13 @@ impl Painter<'_> {
             let longest = rows.iter().filter_map(|row| row.get(column)).map(length).max();
             longest.unwrap_or(0).clamp(6, 48) as f32
         };
+        let shares: Vec<f32> = (0..columns).map(share).collect();
         let rows = rows.iter().enumerate().map(|(row, cells)| {
-            let cells = (0..columns).map(|column| {
+            let cells = shares.iter().enumerate().map(|(column, share)| {
                 let style = self.style(TEXT_MD, LINES);
                 let style = if row == 0 { style.strong() } else { style };
                 div()
-                    .flex_grow(share(column))
+                    .flex_grow(*share)
                     .flex_basis(relative(0.))
                     .min_w_0()
                     .overflow_hidden()

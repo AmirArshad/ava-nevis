@@ -433,6 +433,43 @@ fn a_field_writes_takes_back_and_copies() {
     assert_eq!(stage.state().0, "a b c");
 }
 
+/// The words in an empty field are no text: nothing can be reached or marked in them.
+#[test]
+fn the_words_in_an_empty_field_are_no_places() {
+    for lines in [1, 3] {
+        for clicks in [1, 2, 3] {
+            let mut stage = field(lines, "");
+            let start = stage.caret();
+            stage.click(inside(start, 30.), clicks, false);
+            assert_eq!(stage.state(), (String::new(), 0..0), "{clicks} clicks");
+            stage.press("right shift-right end");
+            assert_eq!(stage.state().1, 0..0);
+            stage.hold(&[inside(start, 1.), inside(start, 40.)]);
+            stage.let_go(inside(start, 40.));
+            stage.write("é");
+            assert_eq!(stage.state(), ("é".to_owned(), 2..2));
+        }
+    }
+}
+
+/// A click can come before the new text is drawn.
+#[test]
+fn a_shorter_text_does_not_break_a_click_on_the_old_one() {
+    let mut stage = field(1, ENGLISH);
+    stage.press("home");
+    let start = stage.caret();
+    let view = stage.view.clone();
+    stage.on(|window, cx| {
+        view.update(cx, |field, cx| {
+            field.set_text("é", cx);
+            let to = field.index_at(inside(start, 1000.));
+            assert_eq!(to, 2);
+            field.put_caret(1, false, window, cx);
+            assert_eq!(field.selected, 0..0);
+        });
+    });
+}
+
 #[test]
 fn enter_says_so_and_writes_a_line_only_where_there_are_many() {
     for (lines, after) in [(1, "ab"), (3, "ab\n")] {

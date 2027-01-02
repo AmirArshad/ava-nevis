@@ -276,6 +276,8 @@ impl TextField {
         } else {
             self.selected.start
         };
+        // What is drawn can be older than the text.
+        let to = self.text.floor_char_boundary(to);
         let fixed = if selecting { fixed } else { to };
         (self.selected, self.reversed) = (fixed.min(to)..fixed.max(to), to < fixed);
         (self.follow, self.typing) = (true, false);
@@ -436,9 +438,10 @@ impl TextField {
     }
 
     fn index_at(&self, at: Point<Pixels>) -> usize {
-        self.drawn.as_ref().map_or(0, |(layout, bounds)| {
+        let index = self.drawn.as_ref().map_or(0, |(layout, bounds)| {
             layout.index_at(at - bounds.origin, bounds.size.width)
-        })
+        });
+        self.text.floor_char_boundary(index)
     }
 
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -450,7 +453,7 @@ impl TextField {
                 let drawn = self.drawn.as_ref();
                 let letter =
                     drawn.map(|(layout, bounds)| layout.letter_at(event.position - bounds.origin, bounds.size.width));
-                word_at(&self.text, letter.unwrap_or(at))
+                word_at(&self.text, self.text.floor_char_boundary(letter.unwrap_or(at)))
             }
             _ => self.line_at(at),
         };
@@ -540,10 +543,22 @@ impl TextField {
         } else {
             &self.text
         };
-        let content = Content::from(text.clone());
+        self.lay(text.clone(), &style, wrap, window, cx)
+    }
+
+    /// The places of the text. An empty field has none but its start, whatever words stand in it.
+    fn places(&self, drawn: &Rc<Layout>, window: &Window, cx: &App) -> Rc<Layout> {
+        if self.text.is_empty() {
+            Rc::new(self.lay(SharedString::default(), &(self.style)(cx), px(0.), window, cx))
+        } else {
+            drawn.clone()
+        }
+    }
+
+    fn lay(&self, text: SharedString, style: &TextStyle, wrap: Pixels, window: &Window, cx: &App) -> Layout {
         Layout::new(
-            &content,
-            &style,
+            &Content::from(text),
+            style,
             &[],
             self.unfinished.clone(),
             (self.lines > 1).then_some(wrap - CARET),
@@ -714,9 +729,10 @@ impl Element for FieldText {
         window: &mut Window,
         cx: &mut App,
     ) -> Prepared {
-        let layout = Rc::new(self.0.read(cx).lines_in(bounds.size.width, window, cx));
+        let field = self.0.read(cx);
+        let layout = Rc::new(field.lines_in(bounds.size.width, window, cx));
+        let drawn = field.places(&layout, window, cx);
         let full = bounds.size.width.max(layout.width + CARET);
-        let drawn = layout.clone();
         self.0.update(cx, |field, _| {
             field.keep_in_sight(&layout, full, bounds);
             let text = Bounds::new(bounds.origin - field.moved, size(full, layout.size().height));

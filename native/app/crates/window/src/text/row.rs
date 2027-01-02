@@ -49,7 +49,11 @@ impl Row {
     /// a place that do not stand together: then the one counts that runs the way of the line, and no two places coincide.
     pub fn x(&self, index: usize) -> Pixels {
         let Some(next) = self.cells.iter().find(|cell| cell.range.contains(&index)) else {
-            return self.last().map_or(px(0.), |cell| cell.sides().1);
+            return match self.last() {
+                Some(last) if last.rtl == self.rtl => last.sides().1,
+                Some(_) if !self.rtl => self.width,
+                _ => px(0.),
+            };
         };
         if next.rtl == self.rtl {
             return next.sides().0;
@@ -183,7 +187,12 @@ mod tests {
                 assert_eq!(row.x(next) < row.x(at), left, "{at} to {next}");
                 (at, steps) = (next, steps + 1);
             }
-            assert_eq!((steps, at), (4, row.edge(left)));
+            assert_eq!((steps, at), (5, row.edge(left)));
+            assert_eq!(
+                at,
+                if left { 0 } else { 5 },
+                "the ends of the line are those of the text"
+            );
         }
     }
 
