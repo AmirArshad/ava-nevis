@@ -296,7 +296,7 @@ Long recordings can take time on CPU. Follow progress in Recent recordings on th
 
 **Windows:**
 ```
-C:\Users\<YourUsername>\AppData\Roaming\AvaNevis\recordings\
+C:\Users\<YourUsername>\AppData\Roaming\avanevis\Cache\avanevis\recordings\
 ```
 
 **macOS:**

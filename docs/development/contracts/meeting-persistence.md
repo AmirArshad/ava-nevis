@@ -2,6 +2,17 @@
 
 `meeting_manager.py` retains instance seams, FileLock cross-process locking, atomic temp plus `os.replace`, transactional add-before-source-delete, corrupt backup naming, suffixed-ID scan/import preservation, recorder-temp recovery before scans, and a delete that moves the whole recording to Recently Deleted or leaves it whole. Saved Markdown is the transcript source of truth; rename changes metadata by ID and never files.
 
+### Where the library is
+
+`userData` is one folder on macOS (`~/Library/Application Support/avanevis`) and Linux (`~/.config/avanevis`, or in `XDG_CONFIG_HOME`), and on every system when `--user-data-dir` names one. **On Windows without that switch there are two:**
+
+| Folder | What is in it |
+|---|---|
+| `%APPDATA%\avanevis` | `app-open.lock`, `settings-from-electron.json` and Electron's own files |
+| `%APPDATA%\avanevis\Cache\avanevis` | everything else: `recordings`, `search`, `recently-deleted`, `chat`, `ai-addons`, `temp` and so on |
+
+`src/main.js` sets the path `cache` when Electron is ready. On Windows Electron has one setting for `cache` and for the roaming folder, so every later `getPath('userData')` answers the inner folder. The lock, the look and the settings copy ask before that. It has been so since 2025, and every library on Windows is there. **Never remove or move that call, and never treat this `Cache` folder as something to clean.** The names in this contract mean the folder that the table gives. A program in another language uses both folders, also for a new user, so that a way back to `v0.5.7` finds the library. Found on `2027-01-02`; a test profile with `--user-data-dir` does not show it. Test: `tests/js/library-folder.test.js`.
+
 ### One app for each library (`v0.5.7`)
 
 Each AvaNevis believes at its start that it is alone: it ends leftover model processes and cleans folders. The single-instance lock of Electron means nothing to a program that is not built on it, so every AvaNevis also takes the lock below. `src/main/app-lock.js` has it here. A program in another language is written from this text.

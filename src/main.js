@@ -170,7 +170,7 @@ if (process.platform === 'win32') {
 }
 
 // Use Electron's default userData path, which handles packaging correctly
-// This is typically: C:\Users\<username>\AppData\Roaming\AvaNevis
+// On Windows it changes once, when the app is ready: see the cache path below.
 // No need to set a custom path - Electron manages this properly
 
 const appState = createAppState();
@@ -1084,6 +1084,9 @@ const { createWindow } = createAppWindow({
 // Initialize app
 app.whenReady().then(async () => {
   // Set cache paths to userData before BrowserWindow creation to avoid permission issues.
+  // On Windows this also moves `userData`: Electron has one setting for `cache` and the roaming folder there. From here
+  // on it is <userData>\Cache\avanevis, and every library on Windows is in it. So never remove, move or change this line
+  // (docs/development/contracts/meeting-persistence.md, "Where the library is").
   const cacheDir = path.join(app.getPath('userData'), 'Cache');
   app.setPath('cache', cacheDir);
 
