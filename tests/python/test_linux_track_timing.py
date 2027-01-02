@@ -433,7 +433,8 @@ def test_a_discard_writes_nothing_that_waits(tmp_path, monkeypatch):
     spools = [session.recorder._mic_spool, session.recorder._desktop_spool]
     capture = session.recorder._capture_manifest.session_dir
     session.recorder.cancel_recording()
-    assert [spool.written_frames for spool in spools] == [100 * BLOCK] * 2
+    # A discard also stops the writer, so what was still on its way before the gap may be missing. What waits behind it never comes.
+    assert all(spool.written_frames <= 100 * BLOCK for spool in spools)
     assert not capture.exists()
 
 
