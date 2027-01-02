@@ -1,0 +1,29 @@
+{
+  "name": "Vazirmatn",
+  "release": "v33.003",
+  "releasePage": "https://github.com/rastikerdar/vazirmatn/releases/tag/v33.003",
+  "source": {
+    "path": "src/renderer/fonts/Vazirmatn-Variable.ttf",
+    "sha256": "696249a2c74b39ffdef55de4df2809c5b639d3ff80d618d8160a095d2fd49dca"
+  },
+  "madeWith": "fonttools 4.60.1, native/app/fonts/make_fonts.py",
+  "files": [
+    {
+      "path": "native/app/fonts/Vazirmatn-400.ttf",
+      "weight": 400,
+      "size": 126292,
+      "sha256": "158b368812e7af0a2fd40d53c38c65044bce27b3038f2d8ec84eaf2d81f6276f"
+    },
+    {
+      "path": "native/app/fonts/Vazirmatn-600.ttf",
+      "weight": 600,
+      "size": 126584,
+      "sha256": "3a8304d301bcd40ba7f14ae0370f3c49208440e966bc929467685ec3ea4e09ee"
+    }
+  ],
+  "license": {
+    "id": "OFL-1.1",
+    "copyright": "Copyright 2015 The Vazirmatn Project Authors (https://github.com/rastikerdar/vazirmatn)",
+    "file": "legal/vazirmatn-LICENSE.txt"
+  }
+}

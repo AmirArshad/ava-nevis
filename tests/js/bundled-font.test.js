@@ -186,3 +186,22 @@ test('the fonts go into the app, and their licences and sources into every insta
     assert.deepEqual(fs.readFileSync(path.join(staged, path.basename(file))), fs.readFileSync(path.join(ROOT, file)));
   }
 });
+
+test('the window of the new app has the same fonts, one file for each weight, and their pins lead to these', () => {
+  const folder = path.join(ROOT, 'native', 'app', 'fonts');
+  const made = [];
+  for (const { pinFile } of FONTS) {
+    const page = readPin(pinFile);
+    const pin = readPin(`native/app/fonts/${path.basename(pinFile)}`);
+    assert.equal(pin.release, page.release);
+    assert.ok(page.files.some((file) => file.path === pin.source.path && file.sha256 === pin.source.sha256), pin.name);
+    assert.deepEqual(pin.license, { id: page.license.id, copyright: page.license.copyright, file: page.license.file });
+    assert.deepEqual(pin.files.map((file) => file.weight), [400, 600]);
+    for (const file of pin.files) {
+      const bytes = fs.readFileSync(path.join(ROOT, file.path));
+      assert.deepEqual({ size: bytes.length, sha256: sha256(bytes) }, { size: file.size, sha256: file.sha256 }, file.path);
+      made.push(path.basename(file.path));
+    }
+  }
+  assert.deepEqual(fs.readdirSync(folder).filter((name) => name.endsWith('.ttf')).sort(), made.sort(), 'no font without a source');
+});

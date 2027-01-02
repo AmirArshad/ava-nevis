@@ -1,0 +1,29 @@
+{
+  "name": "Cascadia Mono",
+  "release": "v2407.24",
+  "releasePage": "https://github.com/microsoft/cascadia-code/releases/tag/v2407.24",
+  "source": {
+    "path": "src/renderer/fonts/CascadiaMono.woff2",
+    "sha256": "7d4986a68fbbd674c90cdd8cd5d4a28c698640d3472572b006d2978006049799"
+  },
+  "madeWith": "fonttools 4.60.1, native/app/fonts/make_fonts.py",
+  "files": [
+    {
+      "path": "native/app/fonts/CascadiaMono-400.ttf",
+      "weight": 400,
+      "size": 458112,
+      "sha256": "d5bde93992848f99f685919c7066c92021cff5cf853dd2d35c67743d9a968a1f"
+    },
+    {
+      "path": "native/app/fonts/CascadiaMono-600.ttf",
+      "weight": 600,
+      "size": 458616,
+      "sha256": "77e96eb78cd5af3db728fae31dd0f45eb0f375b937a13ee1dfd577a389f1b736"
+    }
+  ],
+  "license": {
+    "id": "OFL-1.1",
+    "copyright": "Copyright (c) 2019 - Present, Microsoft Corporation, with Reserved Font Name Cascadia Code.",
+    "file": "legal/cascadia-mono-LICENSE.txt"
+  }
+}

@@ -1,4 +1,5 @@
 //! What the person sees. This crate reaches no file, process or network; `clippy.toml` beside it refuses that.
+pub mod fonts;
 mod host;
 mod idle;
 #[cfg(target_os = "macos")]
@@ -122,6 +123,7 @@ fn run_notice(build: impl FnOnce(&mut Window, &mut App) -> Entity<Notice> + 'sta
 /// What every window of the app needs before it opens.
 pub fn prepare(cx: &mut App) {
     gpui_kit::init(cx);
+    fonts::load(cx);
     Theme::show(Look::of(cx.window_appearance(), false), cx);
     // A caret that blinks for ever makes the Mac hold about 120 MB for drawing, for as long as a field has the focus.
     // It has to be this theme: the one in `base` is made anew from it at every change of the look.
