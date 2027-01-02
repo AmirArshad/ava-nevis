@@ -627,3 +627,5 @@
 }
 .setup-resume[hidden] { display: none; }
 .setup-resume p { margin: 0; font-size: 13px; }
+
+.onboarding-progress .progress-bar-container[hidden] { display: none; }

@@ -201,17 +201,31 @@ function createSetupOtherModels(optional) {
   return createSetupDisclosure('others', 'Add another model', '', choices);
 }
 
-/** The line, the amount and the bar of the running or paused download. Only they change with each step of it. */
-function renderSetupProgress(model) {
+/** The one line of a download that runs: nothing here moves or counts, so nobody thinks they have to wait. */
+const SETUP_BACKGROUND_TEXT = 'You can carry on. This downloads in the background.';
+
+/**
+ * A running download is one still line; the top bar shows how far it is. A paused or stopped one keeps its
+ * amount and bar, which do not move.
+ */
+function renderSetupProgress(model, { isRunning = false, isStopping = false } = {}) {
   const row = model?.row;
   const wrap = document.getElementById('onboarding-download-progress');
-  wrap.hidden = !row;
-  if (!row) return;
+  const isStill = isRunning || isStopping;
+  wrap.hidden = !row && !isStill;
+  const text = document.getElementById('onboarding-download-progress-text');
+  if (wrap.hidden) {
+    // Written again at the next start, so that a screen reader hears it then.
+    text.textContent = '';
+    return;
+  }
   // What is paused says so in the line below, which is read out.
-  const title = describeSetupTitle(model);
-  document.getElementById('onboarding-download-progress-text').textContent = row.state === 'downloading' ? `${title} · ${row.lineText}` : title;
-  document.getElementById('onboarding-download-progress-amount').textContent = row.amountText;
+  const line = isStopping ? 'Stopping…' : (isRunning ? SETUP_BACKGROUND_TEXT : describeSetupTitle(model));
+  if (text.textContent !== line) text.textContent = line;
+  document.getElementById('onboarding-download-progress-amount').textContent = isStill ? '' : row.amountText;
   const track = document.getElementById('onboarding-download-progress-track');
+  track.hidden = isStill;
+  if (isStill) return;
   const bar = document.getElementById('onboarding-download-progress-bar');
   bar.classList.toggle('is-indeterminate', row.percent === null);
   bar.style.width = row.percent === null ? '28%' : `${row.percent}%`;
@@ -276,7 +290,9 @@ function renderSetupDownloads(ctx) {
   const total = helpers.sumDownload(models);
   document.getElementById('onboarding-download-total').hidden = total === 0;
   document.getElementById('onboarding-download-total-size').textContent = window.downloadFactsHelpers.formatDownloadSize(total) || '';
-  renderSetupProgress(running || models.find(({ row }) => row.amountText) || null);
+  renderSetupProgress(running || models.find(({ row }) => row.amountText) || null, {
+    isRunning: isBusy, isStopping: models.some(({ row }) => row.isStopping),
+  });
   renderSetupCardCheck(ctx, used);
 
   const wanted = helpers.listWanted(models);

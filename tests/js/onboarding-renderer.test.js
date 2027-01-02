@@ -65,7 +65,7 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
 
   const { left } = result;
   assert.deepEqual(left.running.buttons, ['Back', 'Pause', 'Continue']);
-  assert.match(left.progress, /English/);
+  assert.match(left.progress, /You can carry on\. This downloads in the background\./);
   assert.deepEqual(left.before, ['', null, null], 'a pause costs nothing, so nothing warns of it');
   assert.deepEqual(left.paused.described, [null, left.paused.line]);
   for (const [size, { moved, seen, wide }] of Object.entries(left.places)) assert.deepEqual([moved, seen, wide], [0, true, false], size);

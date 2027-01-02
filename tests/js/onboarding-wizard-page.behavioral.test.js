@@ -264,6 +264,7 @@ async function openDownloadsStep(languages, electronAPI = {}) {
     models: () => [...run('describeSetupDownloads().models.map(({ modelId }) => modelId)')],
     buttons: () => ['download-btn', 'download-pause-btn'].map(shown),
     says: () => byId('onboarding-download-progress-text').textContent,
+    still: () => [byId('onboarding-download-progress-text').textContent, byId('onboarding-download-progress-amount').textContent, byId('onboarding-download-progress-track').hidden],
   };
 }
 
@@ -280,6 +281,43 @@ test('a model that was added on step 2 stays when a person looks at step 1 again
   assert.deepEqual(view.models(), ['tinyasr-he', 'tinyasr-fa']);
 });
 
+const STILL = 'You can carry on. This downloads in the background.';
+
+test('a screen reader hears the start and the failure of a download, and no percent', async () => {
+  const view = await openDownloadsStep(['fa']);
+  const heard = () => view.byId('onboarding-download-announcer').textContent;
+  view.byId('onboarding-download-btn').click();
+  await view.wait();
+  const progress = { engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', phase: 'downloading', totalBytes: 100, cancellable: true };
+  view.page.handleParakeetSetupProgress({ ...progress, downloadedBytes: 10 });
+  assert.match(heard(), /^Persian: Download/);
+  const started = heard();
+  view.page.handleParakeetSetupProgress({ ...progress, downloadedBytes: 90 });
+  assert.equal(heard(), started);
+  view.page.handleParakeetSetupProgress({ ...progress, phase: 'error' });
+  view.ends.tinyasr({ ok: false, code: 'AI_ADDON_DOWNLOAD_FAILED', message: 'No network.' });
+  await view.wait();
+  assert.equal(heard(), 'Persian: Download failed.');
+  assert.notEqual(view.says(), STILL);
+});
+
+test('an add-on that downloads is the same still line, and its end is said once', async () => {
+  const view = await openDownloadsStep(['fa']);
+  const draw = (visible, extra = {}) => view.run(`(() => {
+    const view = { statusBadge: 'Ready', progress: { visible: ${visible}, percent: 40, text: 'Downloading 40%', ...${JSON.stringify(extra)} } };
+    renderSetupAddonProgress('summary', view.progress);
+    announceSetupAddonEnd('summary', 'Summaries & Chat', view);
+  })()`);
+  draw(true);
+  assert.equal(view.byId('onboarding-summary-progress-text').textContent, STILL);
+  assert.equal(view.byId('onboarding-summary-progress-track').hidden, true);
+  draw(true, { isStopping: true });
+  assert.equal(view.byId('onboarding-summary-progress-text').textContent, 'Stopping…');
+  draw(false);
+  assert.equal(view.byId('onboarding-download-announcer').textContent, 'Summaries & Chat: Ready.');
+  assert.equal(view.byId('onboarding-summary-progress').hidden, true);
+});
+
 test('after "Pause" the step says that the download is stopping, and offers no other until it has ended', async () => {
   for (const [languages, engine, code] of [[['fa', 'en'], 'parakeet', 'PARAKEET_SETUP_CANCELLED'], [['fa', 'he'], 'tinyasr', 'AI_ADDON_SETUP_CANCELLED']]) {
     const view = await openDownloadsStep(languages);
@@ -289,12 +327,13 @@ test('after "Pause" the step says that the download is stopping, and offers no o
     const progress = { engine, ...(engine === 'tinyasr' ? { modelId } : {}), operationId: 'op', operation: 'install', phase: 'downloading', downloadedBytes: 43, totalBytes: 100, cancellable: true };
     view.page.handleParakeetSetupProgress(progress);
     assert.deepEqual(view.buttons(), ['', 'Pause'], engine);
-    assert.equal(view.byId('onboarding-download-progress-amount').textContent, '43 of 100 B');
-    assert.match(view.says(), /^(?:English|Persian|Hebrew) · Downloading…$/);
+    assert.deepEqual(view.still(), [STILL, '', true], 'one still line, no bar and no numbers');
+    view.page.handleParakeetSetupProgress({ ...progress, downloadedBytes: 80 });
+    assert.deepEqual(view.still(), [STILL, '', true]);
     view.byId('onboarding-download-pause-btn').click();
     await view.wait();
     view.page.handleParakeetSetupProgress(progress);
-    assert.match(view.says(), / · Stopping…/);
+    assert.deepEqual(view.still(), ['Stopping…', '', true]);
     assert.deepEqual(view.buttons(), ['', 'Stopping…'], engine);
     assert.equal(view.byId('onboarding-download-pause-btn').getAttribute('aria-disabled'), 'true');
     view.byId('onboarding-download-pause-btn').click();
@@ -304,6 +343,7 @@ test('after "Pause" the step says that the download is stopping, and offers no o
     view.ends[engine]({ ok: false, code, message: 'Stopped.' });
     await view.wait();
     assert.deepEqual(view.buttons(), ['Resume', ''], engine);
+    assert.notEqual(view.says(), STILL, 'a paused download no longer says that it goes on');
   }
 });
 
@@ -318,5 +358,5 @@ test('a "Pause" that main could not be asked for says so, and the download is sh
   view.byId('onboarding-download-pause-btn').click();
   await view.wait();
   assert.match(view.byId('app-toast').textContent, /The setup could not be cancelled and goes on\. Try again\./);
-  assert.deepEqual([view.says(), view.buttons()], ['Persian · Downloading…', ['', 'Pause']]);
+  assert.deepEqual([view.says(), view.buttons()], [STILL, ['', 'Pause']]);
 });

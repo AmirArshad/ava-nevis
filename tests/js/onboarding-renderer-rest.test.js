@@ -61,7 +61,7 @@ test('step 2 is left while it downloads: the last step says what comes, what wai
   assert.deepEqual(on.addonCalls, ['diarization'], 'an add-on is taken while a model downloads');
   assert.deepEqual(on.last, { note: ['Still downloading: Parakeet v3, TinyASR Persian.', going], problems: [], retry: false });
   assert.equal(on.back.step.id, 'downloads');
-  assert.match(on.back.progress, /English/);
+  assert.match(on.back.progress, /You can carry on\. This downloads in the background\./);
   assert.deepEqual(on.done, { note: [], problems: [], retry: false }, 'it changes by itself');
 
   assert.doesNotMatch(on.heard, /Downloading|Waiting/, 'nor does a screen reader find the old state');

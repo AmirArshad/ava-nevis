@@ -554,6 +554,7 @@
       requirementText: diarizationRequirement,
       progress: {
         visible: diarizationBusy,
+        isStopping: diarizationCancelling,
         percent: diarizationProgress && Number.isFinite(diarizationProgress.percent) ? Math.round(diarizationProgress.percent) : null,
         text: (diarizationProgress && diarizationProgress.message) || 'Setting up Speaker Identification…',
       },
@@ -700,6 +701,7 @@
       requirementText: summaryRequirement,
       progress: {
         visible: summaryBusy,
+        isStopping: summaryCancelling,
         percent: summaryProgress && Number.isFinite(summaryProgress.percent) ? Math.round(summaryProgress.percent) : null,
         text: (summaryProgress && summaryProgress.message) || 'Setting up Summaries & Chat…',
       },

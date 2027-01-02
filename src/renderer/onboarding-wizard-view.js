@@ -285,21 +285,28 @@ function renderSetupAddonLine(id, text, isHidden) {
   el.hidden = isHidden || !text;
 }
 
+/** Add-ons that download now, so that their end is said once to a screen reader. */
+const busySetupAddons = new Set();
+
+function announceSetupAddonEnd(feature, name, view) {
+  if (view.progress.visible) {
+    busySetupAddons.add(feature);
+    return;
+  }
+  if (!busySetupAddons.delete(feature) || view.statusBadge !== 'Ready') return;
+  const output = document.getElementById('onboarding-download-announcer');
+  if (output) output.textContent = `${name}: Ready.`;
+}
+
 function renderSetupAddonProgress(feature, progress) {
   const wrap = document.getElementById(`onboarding-${feature}-progress`);
   const track = document.getElementById(`onboarding-${feature}-progress-track`);
-  const bar = document.getElementById(`onboarding-${feature}-progress-bar`);
   const text = document.getElementById(`onboarding-${feature}-progress-text`);
   if (wrap) wrap.hidden = !progress.visible;
-  if (bar) {
-    bar.classList.toggle('is-indeterminate', progress.percent == null);
-    bar.style.width = progress.percent == null ? '28%' : `${progress.percent}%`;
-  }
-  if (track) {
-    if (progress.percent == null) track.removeAttribute('aria-valuenow');
-    else track.setAttribute('aria-valuenow', String(progress.percent));
-  }
-  if (text) text.textContent = progress.text || '';
+  // As on the downloads step: one still line, and the top bar shows how far it is.
+  if (track) track.hidden = true;
+  const line = progress.isStopping ? 'Stopping…' : SETUP_BACKGROUND_TEXT;
+  if (text && text.textContent !== line) text.textContent = line;
 }
 
 function renderSetupAddonCancel(feature, view) {
@@ -320,6 +327,7 @@ function renderOnboardingAddonsStep(view) {
   renderSetupAddonLine('onboarding-diarization-requirement', d.requirementText, d.isEligible);
   renderSetupAddonLine('onboarding-diarization-error', d.errorText, false);
   renderSetupAddonProgress('diarization', d.progress);
+  announceSetupAddonEnd('diarization', 'Speaker Identification', d);
   renderSetupAddonCancel('diarization', d);
   renderSetupAddonFacts('diarization', 'Speaker Identification', d.downloadFacts, d.showSetupButton, d.errorDetails);
   const dDetails = document.getElementById('onboarding-diarization-details');
@@ -337,6 +345,7 @@ function renderOnboardingAddonsStep(view) {
   renderSetupAddonLine('onboarding-summary-error', s.errorText, false);
   setErrorDetailsAfter(document.getElementById('onboarding-summary-error'), s.errorDetails);
   renderSetupAddonProgress('summary', s.progress);
+  announceSetupAddonEnd('summary', 'Summaries & Chat', s);
   renderSetupAddonCancel('summary', s);
   renderSetupAddonFacts('summary', s.selectedModelName || 'Summaries & Chat', s.downloadFacts, s.showSetupButton);
   const sDetails = document.getElementById('onboarding-summary-details');
