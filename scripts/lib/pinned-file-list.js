@@ -6,7 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { huggingFaceFileUrl } = require('../../src/ai-addon/model-mirrors');
+const { huggingFaceFileUrl } = require('../../build/shared/model-mirrors');
 
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/;
 const COMMIT = /^[0-9a-f]{40}$/;

@@ -10,8 +10,8 @@ const {
 } = require('./prepare-resources');
 const {
   inspectPackagedSpeakrsLayout,
-} = require('../src/ai-addon/speakrs-cli-integrity');
-const { inspectPackagedTinyAsrCli, writeTinyAsrIntegrityManifest } = require('../src/ai-addon/tinyasr-cli-integrity');
+} = require('./shared/speakrs-cli-integrity');
+const { inspectPackagedTinyAsrCli, writeTinyAsrIntegrityManifest } = require('./shared/tinyasr-cli-integrity');
 
 const { isMachOFile } = require('../scripts/verify-parakeet-base-runtime');
 

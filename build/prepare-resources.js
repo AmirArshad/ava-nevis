@@ -37,7 +37,7 @@ const {
   readWindowsPeMachine,
   SPEAKRS_PACKAGED_INTEGRITY_MANIFEST_NAME,
   SPEAKRS_VALIDATE_WAV_NAME,
-} = require('../src/ai-addon/speakrs-cli-integrity');
+} = require('./shared/speakrs-cli-integrity');
 const { getTinyAsrCliInputs, stageTinyAsrCli } = require('./tinyasr-cli');
 const { trimLinuxPackagedPython } = require('./linux-python-trim');
 const { trimMacOSPackagedPython } = require('./macos-python-trim');

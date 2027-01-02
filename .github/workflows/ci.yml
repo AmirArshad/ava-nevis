@@ -80,9 +80,9 @@ jobs:
           exit 0
         fi
 
-        shared_pkg_re='^(build/|native/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|verify-tinyasr-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|verify-packaged-app-code|probe-packaged-backend|lib/(model-download|packaged-app-code|update-metadata))|src/ai-addon/speakrs-(pack-spec\.js|model-files\.json|cli-integrity\.js)$|src/ai-addon/tinyasr-cli-integrity\.js$|src/ai-addon/download-helpers\.js$|src/ai-addon/download-request-failure\.js$|src/ai-addon/model-mirrors\.(js|json)$|src/ai-addon/progress-events\.js$|src/ai-addon-archive-helpers\.js$|src/ai-addon-state\.js$|src/ai-addon/catalog/[^/]+\.js$|src/main/parakeet-runtime\.js$|src/main/transcription-engine-catalog\.js$|src/main/distribution-mode\.js$|src/main-process/(posix-file-mode|path-safety-helpers|python-abi-helpers|linux-cuda-runtime-catalog)\.js$)'
+        shared_pkg_re='^(build/|native/|legal/|package\.json$|package-lock\.json$|\.github/workflows/|THIRD_PARTY_NOTICES\.md$|LICENSE\.txt$|tests/fixtures/speakrs-two-speaker-16k\.wav$|src/renderer/index\.html$|scripts/(verify-parakeet-base-runtime|verify-speakrs-packaging|verify-tinyasr-packaging|run-speakrs-cpu-smoke|clean-dist|stage-release-legal-assets|verify-packaged-app-code|probe-packaged-backend|lib/(model-download|packaged-app-code|update-metadata))|src/renderer/(app-repair|language-model)-helpers\.js$)'
         mac_pkg_re='^(swift/|requirements-macos.*\.txt$|scripts/(verify-macos-|check-mac-|notarize-macos-))'
-        win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx)|src/main-process/(store-llama-cuda|system-cuda-detector)\.js$)'
+        win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx))'
         linux_pkg_re='^(requirements-linux.*\.txt$|scripts/(verify-linux-packaging|qualify-onnx-vad))'
 
         saw_file=false
@@ -202,7 +202,7 @@ jobs:
         $baseline = Join-Path $env:RUNNER_TEMP 'onnxruntime-1.31.1-baseline'
         python -m pip install --only-binary=:all: --no-deps --target $baseline onnxruntime==1.31.1
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        # Pinned Parakeet Silero VAD (src/main/transcription-engine-catalog.js VAD_FILES).
+        # Pinned Parakeet Silero VAD (build/shared/transcription-engine-catalog.js VAD_FILES).
         $vad = Join-Path $env:RUNNER_TEMP 'silero_vad.onnx'
         Invoke-WebRequest -Uri 'https://huggingface.co/istupakov/silero-vad-onnx/resolve/b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6/silero_vad.onnx' -OutFile $vad
         if ((Get-FileHash -Algorithm SHA256 $vad).Hash -ne '1A153A22F4509E292A94E67D6F9B85E8DEB25B4988682B7E174C65279D8788E3') { throw 'VAD model hash mismatch' }
@@ -463,7 +463,7 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/speakrs-cpu-smoke
-        key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'src/ai-addon/speakrs-pack-spec.js', 'src/ai-addon/speakrs-model-files.json') }}
+        key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'build/shared/speakrs-pack-spec.js', 'build/shared/speakrs-model-files.json') }}
 
     - name: Set up Node.js
       uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -573,7 +573,7 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/speakrs-cpu-smoke
-        key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'src/ai-addon/speakrs-pack-spec.js', 'src/ai-addon/speakrs-model-files.json') }}
+        key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'build/shared/speakrs-pack-spec.js', 'build/shared/speakrs-model-files.json') }}
 
     - name: Install dependencies
       run: npm ci
@@ -820,7 +820,7 @@ jobs:
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .cache/speakrs-cpu-smoke
-        key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'src/ai-addon/speakrs-pack-spec.js', 'src/ai-addon/speakrs-model-files.json') }}
+        key: speakrs-cpu-smoke-${{ runner.os }}-${{ hashFiles('native/speakrs-cpu-smoke/Cargo.lock', 'build/shared/speakrs-pack-spec.js', 'build/shared/speakrs-model-files.json') }}
 
     - name: Test tinyasr-cli
       # Gets the source of TinyASR, checks every file, then builds without a network. The packaging step makes the release build.
@@ -988,7 +988,7 @@ jobs:
       if: github.event_name == 'workflow_dispatch' && inputs.qualify_installers
       run: |
         python -m pip install --only-binary=:all: --no-deps --target "$RUNNER_TEMP/ort-baseline" onnxruntime==1.31.1
-        # Pinned Parakeet Silero VAD (src/main/transcription-engine-catalog.js VAD_FILES).
+        # Pinned Parakeet Silero VAD (build/shared/transcription-engine-catalog.js VAD_FILES).
         curl -fsSL -o "$RUNNER_TEMP/silero_vad.onnx" https://huggingface.co/istupakov/silero-vad-onnx/resolve/b3e3ee3cce4c11ceb63b1a0b229d916069c1ddf6/silero_vad.onnx
         echo "1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3  $RUNNER_TEMP/silero_vad.onnx" | sha256sum -c -
         python scripts/qualify-onnx-vad.py --vad-model "$RUNNER_TEMP/silero_vad.onnx" --baseline-site-packages "$RUNNER_TEMP/ort-baseline" --check-network

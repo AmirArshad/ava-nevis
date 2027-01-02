@@ -9,7 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { terminateProcessBestEffort } = require('../../src/main/process-termination');
+const { terminateProcessBestEffort } = require('../../build/shared/process-termination');
 
 const CHECKS_PER_LIMIT = 10;
 

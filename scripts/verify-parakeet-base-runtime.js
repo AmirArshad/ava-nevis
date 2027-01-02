@@ -26,11 +26,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { lockOfBundledRuntime } = require('../build/parakeet-base-trim');
-const catalog = require('../src/main/transcription-engine-catalog');
+const catalog = require('../build/shared/transcription-engine-catalog');
 const {
   BUNDLED_BASE_RUNTIME_SEGMENTS,
   expectedRuntimeFiles,
-} = require('../src/main/parakeet-runtime');
+} = require('../build/shared/parakeet-runtime-files');
 
 const MACHO_32_MAGICS = new Set([0xfeedface, 0xcefaedfe]);
 const MACHO_64_MAGICS = new Set([0xfeedfacf, 0xcffaedfe]);

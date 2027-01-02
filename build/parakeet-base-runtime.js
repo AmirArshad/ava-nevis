@@ -11,14 +11,14 @@ const os = require('os');
 const path = require('path');
 const AdmZip = require('adm-zip');
 
-const catalog = require('../src/main/transcription-engine-catalog');
+const catalog = require('./shared/transcription-engine-catalog');
 const {
   BUNDLED_BASE_RUNTIME_SEGMENTS,
   getBundledBaseParakeetRuntimeDir,
   verifyRuntimeHashes,
   verifyRuntimeTree,
-} = require('../src/main/parakeet-runtime');
-const { validateZipEntries } = require('../src/ai-addon-archive-helpers');
+} = require('./shared/parakeet-runtime-files');
+const { validateZipEntries } = require('./shared/ai-addon-archive-helpers');
 const { lockOfBundledRuntime, trimParakeetBaseRuntime } = require('./parakeet-base-trim');
 
 const NATIVE_LIB_RE = /\.(?:dylib|so)(?:\.\d+)*$/i;

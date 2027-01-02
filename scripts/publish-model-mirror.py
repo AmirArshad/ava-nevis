@@ -20,7 +20,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-MIRRORS = ROOT / "src" / "ai-addon" / "model-mirrors.json"
+MIRRORS = ROOT / "build" / "shared" / "model-mirrors.json"
 CARDS = ROOT / "scripts" / "model-mirrors"
 SPEAKRS_LEGAL = ROOT / "legal" / "speakrs-model-pack"
 CC_BY = SPEAKRS_LEGAL / "LICENSES" / "CC-BY-4.0.txt"
@@ -59,7 +59,7 @@ def pinned_files(repository: str, revision: str) -> list[dict]:
                 for entry in model.get("files") or []:
                     add(entry)
     if repository == "avencera/speakrs-models":
-        pins = json.loads((ROOT / "src" / "ai-addon" / "speakrs-model-files.json").read_text("utf-8"))
+        pins = json.loads((ROOT / "build" / "shared" / "speakrs-model-files.json").read_text("utf-8"))
         for entry in pins["cudaPins"] + pins["coremlPins"]:
             add(entry)
     tinyasr = json.loads((ROOT / "build" / "tinyasr" / "tinyasr-models.lock.json").read_text("utf-8"))

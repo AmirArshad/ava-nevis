@@ -1,5 +1,7 @@
 'use strict';
 
+const { signalOwnedProcessGroup, signalProcessTree } = require('../../build/shared/process-termination');
+
 /**
  * Pure helpers for before-quit / drain decisions.
  * Kept free of Electron so quit orchestration can be unit-tested.
@@ -70,36 +72,6 @@ function collectProcessesToKillOnQuit(activeProcesses = [], protectedProcess = n
     return [];
   }
   return activeProcesses.filter((proc) => shouldKillProcessOnQuit(proc, protectedProcess));
-}
-
-/** Signal a spawned Python process and its POSIX descendants when it owns a group. */
-function signalProcessTree(proc, signal = 'SIGTERM', killProcess = process.kill) {
-  if (!proc || typeof proc.kill !== 'function') {
-    return false;
-  }
-
-  if (proc.avanevisProcessGroup === true && Number.isInteger(proc.pid) && proc.pid > 0) {
-    try {
-      killProcess(-proc.pid, signal);
-      return true;
-    } catch (error) {
-      // The group may already be gone while the direct child handle is still live.
-    }
-  }
-
-  return proc.kill(signal);
-}
-
-function signalOwnedProcessGroup(proc, signal = 'SIGKILL', killProcess = process.kill) {
-  if (!proc || proc.avanevisProcessGroup !== true || !Number.isInteger(proc.pid) || proc.pid <= 0) {
-    return false;
-  }
-  try {
-    killProcess(-proc.pid, signal);
-    return true;
-  } catch (error) {
-    return false;
-  }
 }
 
 /**

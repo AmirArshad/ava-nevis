@@ -15,7 +15,7 @@ const REPO_ROOT = path.join(__dirname, '..', '..');
 const BACKEND_PROBE = path.join(__dirname, '..', 'probe-packaged-backend.py');
 
 // What `build.files` and `build.extraResources` in package.json put into every package.
-const ASAR_PATHSPECS = ['src', 'legal', 'build/parakeet/*.lock.json', 'build/qwen3-asr/*.lock.json', 'build/tinyasr/*.lock.json', 'THIRD_PARTY_NOTICES.md'];
+const ASAR_PATHSPECS = ['src', 'build/shared', 'legal', 'build/parakeet/*.lock.json', 'build/qwen3-asr/*.lock.json', 'build/tinyasr/*.lock.json', 'THIRD_PARTY_NOTICES.md'];
 const RESOURCE_PATHSPECS = ['backend/*.py', 'legal', 'THIRD_PARTY_NOTICES.md', 'LICENSE.txt'];
 // prepare-resources writes this one anew, from the pinned downloads.
 const REWRITTEN_RESOURCES = new Set(['legal/FFMPEG-COMPLIANCE.json']);

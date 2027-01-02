@@ -5,7 +5,7 @@
 
 const AdmZip = require('adm-zip');
 
-const { isZipSymlinkEntry } = require('../src/ai-addon-archive-helpers');
+const { isZipSymlinkEntry } = require('./shared/ai-addon-archive-helpers');
 
 const FFMPEG_LICENSE_NAMES = Object.freeze(['LICENSE', 'COPYING.GPLv3', 'COPYING', 'license.txt']);
 

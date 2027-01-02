@@ -208,3 +208,24 @@ test('the update files that the installed electron-builder writes pass the check
     assertLinuxUpdateMetadata(dist, path.join(dist, `AvaNevis-Setup-${version}.AppImage`));
   }
 });
+
+test('the build scripts load nothing from src, except what cannot move before the page and the set-up code go', () => {
+  const loaded = new Set();
+  for (const file of listTrackedFiles(REPO_ROOT, ['build/*.js', 'scripts/*.js', ':!scripts/benchmarks'])) {
+    const text = fs.readFileSync(path.join(REPO_ROOT, file), 'utf8');
+    for (const [, target] of text.matchAll(/require\('(\.[^']*)'\)/g)) {
+      const resolved = path.posix.join(path.posix.dirname(file), target);
+      if (resolved.startsWith('src/')) loaded.add(`${file} -> ${resolved}`);
+    }
+  }
+  assert.deepEqual([...loaded].sort(), [
+    // The page loads these two with script tags. They move when the page is deleted.
+    'build/shared/distribution-mode.js -> src/renderer/app-repair-helpers',
+    'build/shared/qwen3-asr-catalog.js -> src/renderer/language-model-helpers',
+    'build/shared/transcription-engine-catalog.js -> src/renderer/language-model-helpers',
+    // It asks the set-up code of the app what it would download.
+    'scripts/check-pinned-downloads.js -> src/main/parakeet-setup',
+    'scripts/check-pinned-downloads.js -> src/main/qwen3-asr-setup',
+    'scripts/check-pinned-downloads.js -> src/main/tinyasr-setup',
+  ]);
+});

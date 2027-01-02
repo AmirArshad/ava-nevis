@@ -41,7 +41,7 @@ const {
   canonicalLockDigest,
   parseWheelFileName: parseCatalogWheelFileName,
   platformTagMatches,
-} = require('../src/main/transcription-engine-catalog');
+} = require('../build/shared/transcription-engine-catalog');
 const { parsePinnedRequirements } = require('./generate-python-sbom');
 
 const LOCK_DIR = path.join(__dirname, '..', 'build', 'parakeet');

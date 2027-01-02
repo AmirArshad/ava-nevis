@@ -71,7 +71,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/speakrs-pack-verify
-          key: speakrs-pack-verify-${{ hashFiles('src/ai-addon/speakrs-pack-spec.js', 'src/ai-addon/speakrs-model-files.json') }}
+          key: speakrs-pack-verify-${{ hashFiles('build/shared/speakrs-pack-spec.js', 'build/shared/speakrs-model-files.json') }}
 
       - name: Download and verify pinned Speakrs native model files
         run: node scripts/verify-speakrs-packaging.js --verify-pack-checksums

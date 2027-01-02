@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 
 const { downloadHttps } = require('../../build/build-download');
-const { isAllowedDownloadUrl } = require('../../src/ai-addon/download-helpers');
+const { isAllowedDownloadUrl } = require('../../build/shared/download-hosts');
 
 const RETRY_WAITS_MS = Object.freeze([5000, 15000, 45000, 120000]);
 // For all files of one run together. The shortest job that downloads them stops after 30 minutes.

@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { CURRENT_SUMMARY_RUNTIME_ARTIFACTS } = require('../src/ai-addon/catalog/summary-runtime-artifacts');
+const { CURRENT_SUMMARY_RUNTIME_ARTIFACTS } = require('./shared/summary-runtime-artifacts');
 const { matchStoreParakeetPrunablePath } = require('./store-parakeet-trim');
 const windowsCudaLock = require('./parakeet/windows-cuda.lock.json');
 

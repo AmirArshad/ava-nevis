@@ -1,6 +1,6 @@
 # Local AI Model Catalog Maintenance
 
-This app keeps optional local AI add-on artifacts catalog-driven in `src/ai-addon/catalog/`, re-exported by `src/ai-addon-state.js`. Do not hard-code summary model or runtime filenames in renderer logic.
+This app keeps optional local AI add-on artifacts catalog-driven in `build/shared/`, re-exported by `src/ai-addon-state.js`. Do not hard-code summary model or runtime filenames in renderer logic.
 
 For v2.10.2, Python download children enforce `HF_HUB_DISABLE_XET=1` so
 Hugging Face downloads use patched certifi rather than the independent native
@@ -121,7 +121,7 @@ are advisory, Linux CUDA fit uses measured allocation floors for Bonsai 2
 `9B`, legacy `bonsai-2-27b-q2-0`, and `bonsai-2.5-27b-q2-0` (`9,550 MiB` at
 32k on `b12631`), and Apple Silicon fit for `bonsai-2.5-27b-q2-0` uses its
 measured `b12631` Metal 32k peak RSS floor (`10,332,700,672` B / `9.62 GiB` in
-`src/ai-addon/catalog/model-catalog.js`, alongside its `16 GiB` advisory unified tier). The
+`build/shared/model-catalog.js`, alongside its `16 GiB` advisory unified tier). The
 [qualification record](V3_2_QUALIFICATION.md) lists verified pins,
 measurements and platform checks.
 
@@ -191,7 +191,7 @@ CUDA 12 continuity also retains `llama-cpp-b13023-linux-x64-cuda-12.8`
 All official CUDA archives are covered by the
 [NVIDIA CUDA Toolkit EULA](https://docs.nvidia.com/cuda/eula/index.html).
 The release archives, wheel sizes, SHA-256 values, extracted regular-file pins,
-and license links live in `src/ai-addon/catalog/` and the v2.9 / v3.1 / v3.2 /
+and license links live in `build/shared/` and the v2.9 / v3.1 / v3.2 /
 v0.5.0 qualification records.
 
 ### Historical v0.5.0 runtime and model catalog assessment (2026-12-06)
@@ -248,7 +248,7 @@ is no Mistral model called "Lite"; Flash is the only other model released that d
   - **Licence:** "Mistral 5 Ecosystem Open-Weight License", not Apache-2.0. It
     requires a separate commercial licence for "Model as a Service" businesses
     and for organisations with more than US$1B of revenue.
-    `buildHuggingFaceModelSource()` in `src/ai-addon/catalog/catalog-helpers.js`
+    `buildHuggingFaceModelSource()` in `build/shared/catalog-helpers.js`
     hard-codes
     `license: 'apache-2.0'`, and the revenue clause would need disclosure.
   - **Reasoning cannot be disabled:** the chat template raises an error unless
@@ -297,7 +297,7 @@ and `onnx-asr` rows are in [V0_5_1_RUNTIME_UPGRADES.md](V0_5_1_RUNTIME_UPGRADES.
 
 ## Updating Speakrs model pins
 
-The active 0.8 upstream revision is `avencera/speakrs-models@67f963b6a1d94fcd4678948237b3cc8bd69bf1d8`. Keep the seven shared files, two CUDA/CPU safetensors, and 60 CoreML leaves in `src/ai-addon/speakrs-model-files.json`. Normal CoreML requires the bundle formats supported by macOS 15+.
+The active 0.8 upstream revision is `avencera/speakrs-models@67f963b6a1d94fcd4678948237b3cc8bd69bf1d8`. Keep the seven shared files, two CUDA/CPU safetensors, and 60 CoreML leaves in `build/shared/speakrs-model-files.json`. Normal CoreML requires the bundle formats supported by macOS 15+.
 
 1. Derive the file sets from the exact upstream crate's backend requirements. Recompute each size and SHA-256 from actual downloaded bytes, preserving bundle-relative paths.
 2. Pin immutable public HTTPS URLs in the catalog, publish our copy ([Speech model hosting](MODEL_HOSTING.md)) and verify allowed redirect hosts. Run `node scripts/verify-speakrs-packaging.js --verify-pack-checksums` to check all distinct files.
@@ -315,7 +315,7 @@ CUDA-only `linux-x64` artifact/runtime admission: x86_64, NVIDIA detection,
 a CUDA 13-capable driver, and a verified model/runtime closure are required for current installs to become `ready`. See H-9 for separate packaged hardware qualification. Linux must not
 reuse a CPU, Vulkan, SYCL, ROCm, cloud, or ambient-library path.
 
-1. Pick the catalog entry in `src/ai-addon/catalog/model-catalog.js` or add a new summary model entry.
+1. Pick the catalog entry in `build/shared/model-catalog.js` or add a new summary model entry.
 2. Use an immutable Hugging Face revision URL, not a moving branch like `main`.
 3. Record the exact filename, model label, quantization, expected size, and runtime architecture.
 4. Collect the LFS SHA-256 checksum for the exact artifact.
@@ -333,12 +333,12 @@ inference smoke record.
 
 ## Updating llama.cpp Runtime Pins
 
-1. Update `PINNED_LLAMA_CPP_RUNTIME` / `UNIFIED_LLAMA_CPP_RUNTIME` in `src/ai-addon/catalog/catalog-helpers.js` (and the runtime entries in `summary-runtime-artifacts.js`) with the release tag and commit.
+1. Update `PINNED_LLAMA_CPP_RUNTIME` / `UNIFIED_LLAMA_CPP_RUNTIME` in `build/shared/catalog-helpers.js` (and the runtime entries in `summary-runtime-artifacts.js`) with the release tag and commit.
 2. Update every platform entry in `CURRENT_SUMMARY_RUNTIME_ARTIFACTS` and keep the build it replaces in the legacy lists, so existing installs work until Repair. When a pin or model changes, re-measure the KV cache list in `src/ai-addon/summary-kv-cache.js`.
 3. Include all runtime archives needed for the platform, including CUDA dependency archives when required.
 4. Keep runtime archive URLs under trusted release hosts covered by the setup download host allowlist; setup rejects unallowed hosts even when SHA-256 metadata exists.
 5. Keep `executableName` (`llama-cli`) and `serverExecutableName` (`llama-server`) aligned with the extracted layout under `ai-addons/runtimes/llama-cpp/<runtime-id>/extract/` so Windows DLLs, Linux `.so` libraries, and macOS dylibs remain beside the executables. Shared runtimes are reused across models pinned to the same runtime ID.
-6. For ZIP and `tar.gz` archives, keep extraction paths relative and safe; shared validation lives in `src/ai-addon-archive-helpers.js`. On-disk runtime archives extract off the main thread (`src/ai-addon-zip-extractor-worker.js` on Windows, `src/ai-addon-tar-extractor-worker.js` on macOS/Linux). Setup creates the extraction directory and rejects unsafe or unparseable archive entries before extraction.
+6. For ZIP and `tar.gz` archives, keep extraction paths relative and safe; shared validation lives in `build/shared/ai-addon-archive-helpers.js`. On-disk runtime archives extract off the main thread (`src/ai-addon-zip-extractor-worker.js` on Windows, `src/ai-addon-tar-extractor-worker.js` on macOS/Linux). Setup creates the extraction directory and rejects unsafe or unparseable archive entries before extraction.
 7. Confirm the pinned runtime supports the non-interactive CLI flags used by setup/generation (`--no-warmup`, `--single-turn`, `--simple-io`, `--top-p`, `--top-k`, `--min-p`, `--repeat-penalty`, `--presence-penalty`, and the model's reasoning flags) and `llama-server` loopback flags (`--no-webui`, `--no-warmup`, `--parallel 1`, `--flash-attn auto`, `--cache-ram 1024`, `--reasoning off|auto`, optional `--reasoning-effort`, optional `--reasoning-budget`, optional `--lazy-mode`, `LLAMA_API_KEY` env) before changing runtime pins.
 8. Run `npm test` and `npm run test:python`.
 

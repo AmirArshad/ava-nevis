@@ -9,7 +9,7 @@ const { spawnSync } = require('child_process');
 const {
   buildSpeakrsSourceArtifacts,
   resolveContainedSpeakrsPath,
-} = require('../src/ai-addon/speakrs-pack-spec');
+} = require('../build/shared/speakrs-pack-spec');
 const { createModelDownloader } = require('./lib/model-download');
 
 const REPO_ROOT = path.join(__dirname, '..');

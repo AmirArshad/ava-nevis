@@ -7,8 +7,8 @@ const {
 } = require('./prepare-resources');
 const {
   inspectPackagedSpeakrsLayout,
-} = require('../src/ai-addon/speakrs-cli-integrity');
-const { inspectPackagedTinyAsrCli, writeTinyAsrIntegrityManifest } = require('../src/ai-addon/tinyasr-cli-integrity');
+} = require('./shared/speakrs-cli-integrity');
+const { inspectPackagedTinyAsrCli, writeTinyAsrIntegrityManifest } = require('./shared/tinyasr-cli-integrity');
 const { assertPackagedParakeetRenderer } = require('./check-packaged-transcription');
 const { findWindowsPythonTrimViolations } = require('./windows-python-trim');
 

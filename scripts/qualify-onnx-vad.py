@@ -25,7 +25,7 @@ import wave
 # Set before optional native imports, including when invoked outside Electron.
 os.environ['ORT_DISABLE_TELEMETRY'] = '1'
 ROOT = Path(__file__).resolve().parents[1]
-# Pinned in src/main/transcription-engine-catalog.js (VAD_FILES).
+# Pinned in build/shared/transcription-engine-catalog.js (VAD_FILES).
 VAD_SHA256 = '1a153a22f4509e292a94e67d6f9b85e8deb25b4988682b7e174c65279d8788e3'
 VAD_SIZE = 2327524
 SAMPLE_RATE = 16000

@@ -12,15 +12,15 @@ const {
   buildSpeakrsSourceDownloadUrl,
   normalizeSpeakrsRelativePath,
   resolveContainedSpeakrsPath,
-} = require('../src/ai-addon/speakrs-pack-spec');
-const { isAllowedDownloadUrl } = require('../src/ai-addon/download-helpers');
+} = require('../build/shared/speakrs-pack-spec');
+const { isAllowedDownloadUrl } = require('../build/shared/download-hosts');
 const {
   assertSpeakrsCliArchitecture,
 } = require('../build/prepare-resources');
 const {
   inspectPackagedSpeakrsLayout,
   SPEAKRS_VALIDATE_WAV_NAME,
-} = require('../src/ai-addon/speakrs-cli-integrity');
+} = require('../build/shared/speakrs-cli-integrity');
 const { createModelDownloader } = require('./lib/model-download');
 
 const REPO_ROOT = path.join(__dirname, '..');

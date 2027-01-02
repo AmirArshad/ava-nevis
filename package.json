@@ -299,6 +299,7 @@
     ],
     "files": [
       "src/**/*",
+      "build/shared/**/*",
       "build/parakeet/*.lock.json",
       "build/qwen3-asr/*.lock.json",
       "build/tinyasr/*.json",

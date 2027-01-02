@@ -22,8 +22,8 @@ const {
   assertTinyAsrCliArchitecture,
   getTinyAsrCliName,
   writeTinyAsrIntegrityManifest,
-} = require('../src/ai-addon/tinyasr-cli-integrity');
-const { renameWithRetry } = require('../src/main-process/rename-retry');
+} = require('./shared/tinyasr-cli-integrity');
+const { renameWithRetry } = require('./shared/rename-retry');
 
 const CRATE_DIR = path.join(__dirname, '..', 'native', 'tinyasr-cli');
 const SOURCE = require('../native/tinyasr-cli/tinyasr-source.json');

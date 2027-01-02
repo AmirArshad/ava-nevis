@@ -273,11 +273,6 @@ test('docs-only and per-OS packaging path filters skip heavy builds safely while
   assert.equal(changesJob.outputs.linux_packaging, '${{ steps.filter.outputs.linux_packaging }}');
   const filterStep = getStep(changesJob, 'Classify changed files');
   assert.match(filterStep.run, /build\/\|native\/\|legal\//);
-  assert.match(filterStep.run, /src\/main\/parakeet-runtime\\\.js/);
-  assert.match(filterStep.run, /src\/main\/transcription-engine-catalog\\\.js/);
-  assert.match(filterStep.run, /src\/ai-addon-archive-helpers\\\.js/);
-  assert.match(filterStep.run, /src\/ai-addon\/download-helpers\\\.js/);
-  assert.match(filterStep.run, /src\/ai-addon\/download-request-failure\\\.js/);
   assert.match(filterStep.run, /swift\/\|requirements-macos/);
   assert.match(filterStep.run, /requirements-windows/);
   assert.match(filterStep.run, /requirements-linux/);
@@ -1037,15 +1032,16 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
     for (const sharedFile of [
       'tests/fixtures/speakrs-two-speaker-16k.wav',
       'src/renderer/index.html',
-      'src/main-process/posix-file-mode.js',
-      'src/main/distribution-mode.js',
+      // build/shared/ still loads these two.
+      'src/renderer/app-repair-helpers.js',
+      'src/renderer/language-model-helpers.js',
+      'build/shared/distribution-mode.js',
       'build/café-helper.js',
       'scripts/lib/model-download.js',
       'scripts/lib/packaged-app-code.js',
       'scripts/verify-packaged-app-code.js',
       'scripts/probe-packaged-backend.py',
       'scripts/verify-tinyasr-packaging.js',
-      'src/ai-addon/tinyasr-cli-integrity.js',
     ]) {
       assert.deepEqual(runClassifier([sharedFile]), {
         docs_only: 'false',
@@ -1054,8 +1050,8 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
         linux_packaging: 'true',
       }, `expected shared packaging for ${sharedFile}`);
     }
-    // Windows-only Store dependency triggers Windows packaging only.
-    assert.deepEqual(runClassifier(['src/main-process/store-llama-cuda.js']), {
+    // The Store package exists for Windows only.
+    assert.deepEqual(runClassifier(['scripts/build-msix.js']), {
       docs_only: 'false',
       macos_packaging: 'false',
       windows_packaging: 'true',

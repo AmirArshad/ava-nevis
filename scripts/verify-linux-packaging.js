@@ -17,14 +17,14 @@ const { spawnSync } = require('child_process');
 const {
   inspectPackagedSpeakrsLayout,
   SPEAKRS_VALIDATE_WAV_NAME,
-} = require('../src/ai-addon/speakrs-cli-integrity');
-const { inspectPackagedTinyAsrCli } = require('../src/ai-addon/tinyasr-cli-integrity');
+} = require('../build/shared/speakrs-cli-integrity');
+const { inspectPackagedTinyAsrCli } = require('../build/shared/tinyasr-cli-integrity');
 const { findLinuxPythonTrimViolations } = require('../build/linux-python-trim');
-const transcriptionCatalog = require('../src/main/transcription-engine-catalog');
+const transcriptionCatalog = require('../build/shared/transcription-engine-catalog');
 const {
   BUNDLED_BASE_RUNTIME_SEGMENTS,
   verifyRuntimeTree,
-} = require('../src/main/parakeet-runtime');
+} = require('../build/shared/parakeet-runtime-files');
 const {
   LINUX_PYTHON_PYC_MAGIC_HEX,
   findLinuxPythonBytecodeHashMismatches,

@@ -9,9 +9,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { readPinnedFileList } = require('./lib/pinned-file-list');
-const { isAllowedDownloadUrl } = require('../src/ai-addon/download-helpers');
-const { AI_MODEL_CATALOG } = require('../src/ai-addon-state');
-const catalog = require('../src/main/transcription-engine-catalog');
+const { isAllowedDownloadUrl } = require('../build/shared/download-hosts');
+const { AI_MODEL_CATALOG } = require('../build/shared/model-catalog');
+const catalog = require('../build/shared/transcription-engine-catalog');
 const { downloadPlan } = require('../src/main/parakeet-setup');
 const { downloadPlan: qwen3AsrDownloadPlan } = require('../src/main/qwen3-asr-setup');
 const { downloadPlan: tinyAsrDownloadPlan } = require('../src/main/tinyasr-setup');

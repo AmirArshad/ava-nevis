@@ -30,10 +30,10 @@ The four other copies of that app follow the same rules. Each has its own list, 
 
 ## How the app uses them
 
-- `src/ai-addon/model-mirrors.json` maps each original repository and commit to our repository and commit. Both are pinned to full commits. An entry whose `revision` is `null` is not published yet: the app then asks only the original. `tag` beside an entry replaces the common one.
+- `build/shared/model-mirrors.json` maps each original repository and commit to our repository and commit. Both are pinned to full commits. An entry whose `revision` is `null` is not published yet: the app then asks only the original. `tag` beside an entry replaces the common one.
 - The app downloads from our copy first. It uses the original only when ours answers HTTP 401, 403, 404, 410 or 5xx, or cannot be reached (a refused connection, an unknown host, no answer before the response starts). A cancel, a broken transfer, a TLS failure, a full disk or a wrong size or checksum stops the download instead. Within one set-up, a copy that could not be reached is asked last for the files that are left; the next set-up asks it first again. The exact rule is in the local AI contract, under "Speech model downloads".
 - Both copies are on the same host today, so the second source helps against a missing or blocked repository now, and against an unreachable host only once one of the copies moves.
-- File lists, sizes and SHA-256 values stay in `build/parakeet/*.lock.json`, `build/qwen3-asr/*.lock.json`, `build/tinyasr/tinyasr-models.lock.json` and `src/ai-addon/speakrs-model-files.json`. Both sources must match them.
+- File lists, sizes and SHA-256 values stay in `build/parakeet/*.lock.json`, `build/qwen3-asr/*.lock.json`, `build/tinyasr/tinyasr-models.lock.json` and `build/shared/speakrs-model-files.json`. Both sources must match them.
 - The original repository and commit stay the model's identity in folder names and saved recordings. Changing where a file is hosted never makes anyone download it again.
 
 ## Rules for the published copies

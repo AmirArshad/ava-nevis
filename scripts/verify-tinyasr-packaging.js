@@ -6,7 +6,7 @@
 //   node scripts/verify-tinyasr-packaging.js --resources <folder>
 
 const { spawnSync } = require('node:child_process');
-const { inspectPackagedTinyAsrCli } = require('../src/ai-addon/tinyasr-cli-integrity');
+const { inspectPackagedTinyAsrCli } = require('../build/shared/tinyasr-cli-integrity');
 
 function verifyTinyAsrPackaging(resourcesPath, { platform = process.platform, run = spawnSync } = {}) {
   const inspection = inspectPackagedTinyAsrCli({ platform, resourcesPath });

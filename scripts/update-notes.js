@@ -14,7 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { isDeepStrictEqual } = require('node:util');
-const { findReleaseNotesProblems, readReleaseNotes, toUpdateFileInfo } = require('../src/main/updater/release-notes');
+const { findReleaseNotesProblems, readReleaseNotes, toUpdateFileInfo } = require('../build/shared/release-notes');
 
 const ROOT = path.join(__dirname, '..');
 const UPDATE_FILES = { win32: 'latest.yml', darwin: 'latest-mac.yml', linux: 'latest-linux.yml' };

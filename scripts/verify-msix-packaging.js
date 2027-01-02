@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const AdmZip = require('adm-zip');
-const { readStoreLlamaCudaMajorBuffer } = require('../src/main-process/store-llama-cuda');
+const { readStoreLlamaCudaMajorBuffer } = require('../build/shared/store-llama-cuda');
 const { listPackage } = require('@electron/asar');
 
 const {
@@ -34,19 +34,19 @@ const {
   DISTRIBUTION_MODE_MARKER_FILENAME,
   STORE_CHANNELS,
   resolveDistributionMode,
-} = require('../src/main/distribution-mode');
+} = require('../build/shared/distribution-mode');
 const {
   SPEAKRS_PACKAGED_INTEGRITY_MANIFEST_NAME,
   SPEAKRS_VALIDATE_WAV_NAME,
   WINDOWS_PE_MACHINE_AMD64,
   inspectPackagedSpeakrsLayout,
   readWindowsPeMachine,
-} = require('../src/ai-addon/speakrs-cli-integrity');
-const { TINYASR_INTEGRITY_MANIFEST_NAME, inspectPackagedTinyAsrCli } = require('../src/ai-addon/tinyasr-cli-integrity');
+} = require('../build/shared/speakrs-cli-integrity');
+const { TINYASR_INTEGRITY_MANIFEST_NAME, inspectPackagedTinyAsrCli } = require('../build/shared/tinyasr-cli-integrity');
 const {
   SUPPORTED_PYTHON_ABI_TAG,
   extractPythonExtensionAbiTag,
-} = require('../src/main-process/python-abi-helpers');
+} = require('../build/shared/python-abi-helpers');
 const {
   WINDOWS_PYTHON_REQUIRED_PATHS,
   findWindowsPythonTrimViolations,

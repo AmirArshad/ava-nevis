@@ -11,10 +11,10 @@ const { listPackage } = require('@electron/asar');
 const {
   readWindowsPeMachine,
   WINDOWS_PE_MACHINE_AMD64,
-} = require('../src/ai-addon/speakrs-cli-integrity');
-const { resolveLlamaServerBinary } = require('../src/main/history-qa-service');
-const { verifyRegularNonSymlinkFile } = require('../src/main-process/system-cuda-detector');
-const { readStoreLlamaCudaMajor } = require('../src/main-process/store-llama-cuda');
+} = require('../build/shared/speakrs-cli-integrity');
+const { resolveLlamaServerBinary } = require('../build/shared/llama-server-lookup');
+const { verifyRegularNonSymlinkFile } = require('../build/shared/regular-file-check');
+const { readStoreLlamaCudaMajor } = require('../build/shared/store-llama-cuda');
 
 // Decision S1-A: the Store MSIX bundles only the CUDA 13.5 llama.cpp build.
 const STORE_LLAMA_CUDA_MAJOR = 13;
@@ -29,10 +29,10 @@ const {
   DISTRIBUTION_MODE_MARKER_FILENAME,
   STORE_CHANNELS,
   resolveDistributionMode,
-} = require('../src/main/distribution-mode');
+} = require('../build/shared/distribution-mode');
 const {
   verifyBundledParakeetRuntimeDir,
-} = require('../src/main/parakeet-runtime');
+} = require('../build/shared/parakeet-runtime-files');
 const { toMsixFourPartVersion, writeStoreManifestVersion } = require('../build/store-version');
 const { STORE_RUNTIME_PINS, assertStoreRuntimePinsInDir } = require('../build/store-runtime-pins');
 const { assertNoRetiredWhisperArtifacts } = require('../build/check-packaged-transcription');

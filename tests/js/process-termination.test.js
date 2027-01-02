@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const childProcess = require('node:child_process');
 const { EventEmitter } = require('node:events');
 
-const terminationPath = require.resolve('../../src/main/process-termination');
+const terminationPath = require.resolve('../../build/shared/process-termination');
 
 /** Runs `use` with the platform, the system calls and the clock in our hands. */
 async function withFakeSystem(t, platform, use) {

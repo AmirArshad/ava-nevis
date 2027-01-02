@@ -69,7 +69,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
   3. Test `onnxruntime-gpu 1.32.0` (Windows/Linux Parakeet, verifying Windows ETW telemetry opt-out) and `parakeet-mlx 0.8.1` (macOS arm64 Parakeet) before regenerating `build/parakeet/*.lock.json`.
   4. Inspect `ggml-org/Inkling-2-Mini-GGUF` commit `0bdc5806` (held; `IQ4_NL` byte-identical). `ggml-org/Qwen4-35B-A3B-GGUF` and `ggml-org/Qwen3.8-Flash-Next-GGUF` remain deferred out of `v0.5.0`; **`parakeet-tdt-0.6b-v3`** (25 European languages) is promoted into `v0.5.0` (Workstream A in 2026-12-05-v0.5.0-release-and-store-plan.md).
 - **Implementation:**
-  1. Pin upgraded `llama.cpp` archives (sizes, SHA-256s, Linux extracted file hashes) in `src/ai-addon/catalog/` while preserving legacy installed runtime continuity (`b9173`/`b12631`).
+  1. Pin upgraded `llama.cpp` archives (sizes, SHA-256s, Linux extracted file hashes) in `build/shared/` while preserving legacy installed runtime continuity (`b9173`/`b12631`).
   2. Apply only hardware-qualified Parakeet lockfile refreshes and approved model catalog updates; document every accept/defer decision in `docs/development/LOCAL_AI_MODEL_CATALOG.md`.
 - **Verification Gate:**
   - `npm run test:all` passes, `DOWNLOAD_REDIRECT_HOSTS` / archive-integrity tests pass, and live local smoke passes for Whisper, Parakeet, Speakrs, and Summaries & Chat on target hardware.
@@ -123,7 +123,7 @@ Every task follows the same structure: **Goal & Constraints**, **Research / Pre-
      - Trimmed `llama.cpp` (`llama-server`, `llama-cli`, `ggml*` libs only — dropping `llama-bench`/`llama-quantize`/etc. and excluding `cudart` on Windows so it binds to the user's CUDA Toolkit).
      - Non-NVIDIA Parakeet Python modules (`~268.7 MB` Windows / `~138.1 MB` macOS / `~327.7 MB` Linux — excluding `1.68–1.75 GB` NVIDIA wheel trees).
 - **Implementation:**
-  1. Add `src/main/distribution-mode.js` detecting `direct` vs `store` (`process.windowsStore`, `process.mas`, `process.env.FLATPAK_ID`, plus explicit build marker/test override) and expose read-only capabilities via IPC (`isStoreBuild`, `storeChannel`, `allowsRuntimeCodeDownload`, `allowsSelfUpdate`).
+  1. Add `build/shared/distribution-mode.js` detecting `direct` vs `store` (`process.windowsStore`, `process.mas`, `process.env.FLATPAK_ID`, plus explicit build marker/test override) and expose read-only capabilities via IPC (`isStoreBuild`, `storeChannel`, `allowsRuntimeCodeDownload`, `allowsSelfUpdate`).
   2. Update `src/main/updater-service.js`: when `isStoreBuild === true`, force `updateMode = 'store-managed'` — never initialize `electron-updater`, never query GitHub Releases, and never show external installer download prompts.
   3. In `store` mode, hard-disable all runtime executable/wheel/binary downloads (`llama.cpp` archive download and Parakeet wheel extraction). Resolve `llama.cpp` and Parakeet runtimes from bundled package resources instead, keeping all model weights (`.gguf`, `.onnx`, `.safetensors` and other pinned model files) as explicit runtime data downloads.
   4. Direct builds retain in-app runtime downloads for optional features. Confirm **Support AvaNevis** is visible in Direct and Flathub, and hidden in MSIX and MAS.

@@ -94,10 +94,10 @@ function measureFiles(root) {
   return sizes;
 }
 
-/** Every JavaScript function under src/ over the limit. */
+/** Every JavaScript function under src/ and build/shared/ over the limit. */
 function measureLongFunctions(root, limit = FUNCTION_LINE_LIMIT) {
   const out = [];
-  for (const file of collectFiles(root, 'src', new Set(['.js', '.cjs', '.mjs']))) {
+  for (const file of ['src', 'build/shared'].flatMap((dir) => collectFiles(root, dir, new Set(['.js', '.cjs', '.mjs'])))) {
     const ast = parseJs(fs.readFileSync(path.join(root, file), 'utf8'), {
       file,
       sourceType: file.startsWith('src/renderer/') ? 'script' : 'commonjs',

@@ -2,7 +2,7 @@
 'use strict';
 
 /**
- * Every name in the JavaScript under src/ must resolve to a declaration in scope, a
+ * Every name in the JavaScript under src/ and build/shared/ must resolve to a declaration in scope, a
  * parameter or a known global. It catches a moved function that lost a name, also in
  * an error branch that no test runs.
  *
@@ -138,7 +138,7 @@ function checkRendererScripts(scripts, { guardedMissing = [] } = {}) {
 
 function checkTree(root, { guardedMissing = GUARDED_MISSING, knownLost = KNOWN_LOST } = {}) {
   const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
-  const all = collectFiles(root, 'src', new Set(['.js', '.cjs', '.mjs']));
+  const all = ['src', 'build/shared'].flatMap((dir) => collectFiles(root, dir, new Set(['.js', '.cjs', '.mjs'])));
   const renderer = all.filter((file) => file.startsWith(`${RENDERER_DIR}/`));
   const main = all.filter((file) => !renderer.includes(file));
   const tags = listScriptTags(read(PAGE))
@@ -167,7 +167,7 @@ function main(argv) {
   }
   const { findings, files } = checkTree(root);
   for (const { file, line, name, reason } of findings) console.error(`${file}:${line}:${name} ${reason}`);
-  console.log(findings.length ? `${findings.length} problem(s) in ${files} files under src/` : `Every name resolves in ${files} files under src/`);
+  console.log(findings.length ? `${findings.length} problem(s) in ${files} files` : `Every name resolves in ${files} files`);
   return findings.length ? 1 : 0;
 }
 
