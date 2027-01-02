@@ -13,6 +13,10 @@ on:
         description: Build and verify Windows NSIS and macOS DMG installers without publishing
         type: boolean
         default: false
+      new_app_test_package:
+        description: Keep a Linux package of the new app that test scripts can steer, for two days. Never for release
+        type: boolean
+        default: false
   schedule:
     # Weekly (Monday 06:17 UTC): only the security jobs and the pinned download check run.
     - cron: '17 6 * * 1'
@@ -920,6 +924,23 @@ jobs:
         PROGRAM: avanevis
         AVANEVIS_PACKAGE: ${{ github.workspace }}/dist/new-app/AvaNevis/avanevis
       run: *package-new-app
+
+    - name: Make a package of the new app that test scripts can steer
+      if: github.event_name == 'workflow_dispatch' && inputs.new_app_test_package
+      run: |
+        (cd native/app && cargo build --release --locked -p avanevis --features driver-in-release)
+        node build/package-app.js --program native/app/target/release/avanevis --out dist/new-app-test --with-driver
+        # An artifact loses which files are programs, a tar file does not.
+        tar -C dist/new-app-test --zstd -cf dist/new-app-test.tar.zst AvaNevis
+
+    - name: Keep the test package for two days
+      if: github.event_name == 'workflow_dispatch' && inputs.new_app_test_package
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: new-app-test-linux
+        path: dist/new-app-test.tar.zst
+        retention-days: 2
+        if-no-files-found: error
 
   test-app:
     name: Test New App (${{ matrix.os }})
