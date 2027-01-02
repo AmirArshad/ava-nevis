@@ -10,6 +10,10 @@ use objc2::{class, msg_send, rc::autoreleasepool, runtime::AnyObject};
 use objc2_core_foundation::CGSize;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+unsafe extern "C" {
+    fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+}
+
 fn layer(window: &Window) -> Option<*mut AnyObject> {
     let RawWindowHandle::AppKit(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw() else { return None };
     // SAFETY: the view belongs to the open window and this is the main thread.
@@ -33,7 +37,10 @@ pub fn give_back(window: &Window) {
         let _: () = msg_send![class!(CATransaction), setDisableActions: true];
         let size: CGSize = msg_send![layer, drawableSize];
         let _: () = msg_send![layer, setDrawableSize: none];
-        autoreleasepool(|_| { let _: *mut AnyObject = msg_send![layer, nextDrawable]; });
+        // `size`: does the change of the size do it alone? Taking a copy can wait up to a second.
+        if std::env::var("TRIAL_GIVE_HOW").as_deref() != Ok("size") {
+            autoreleasepool(|_| { let _: *mut AnyObject = msg_send![layer, nextDrawable]; });
+        }
         let _: () = msg_send![layer, setDrawableSize: size];
         let _: () = msg_send![class!(CATransaction), commit];
     });
@@ -71,6 +78,11 @@ impl Idle {
             let _ = handle.update(cx, |_, window, _| {
                 let start = Instant::now();
                 give_back(window);
+                if std::env::var_os("TRIAL_PRESSURE").is_some() {
+                    // SAFETY: asks every heap to hand back its empty pages.
+                    let freed = unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+                    println!("the heap handed back {:.1} MB", freed as f64 / 1e6);
+                }
                 println!("gave back in {:.2} ms", start.elapsed().as_secs_f64() * 1000.);
             });
         })));

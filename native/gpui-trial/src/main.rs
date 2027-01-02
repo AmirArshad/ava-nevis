@@ -11,6 +11,8 @@ mod player;
 mod select;
 #[cfg(target_os = "macos")]
 mod spare;
+#[cfg(target_os = "macos")]
+mod meters;
 mod theme;
 mod view;
 
@@ -163,6 +165,11 @@ fn main() -> Result<()> {
             .position(|arg| arg == flag)
             .and_then(|i| args.get(i + n))
     };
+    #[cfg(target_os = "macos")]
+    if has("--meters") {
+        meters::run();
+        return Ok(());
+    }
     let folder = PathBuf::from(args.first().expect("the folder of the library"));
     let ffmpeg = PathBuf::from(std::env::var("TRIAL_FFMPEG").unwrap_or("ffmpeg".into()));
     if let Some(file) = after("--sound", 1) {
