@@ -7,6 +7,8 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { listStyleSheets, readRendererFile } = require('./renderer-source-helpers');
 
 const read = (sheet) => readRendererFile(`styles/${sheet}.css`).replace(/\/\*[\s\S]*?\*\//g, '');
@@ -173,4 +175,22 @@ test('a button or device list that cannot be used lies on the lowest ground, bec
     assert.notDeepEqual(resolve(ground, tokens), resolve('var(--surface-3)', tokens), look);
     assert.ok(contrast(resolve('var(--text-tertiary)', tokens), resolve(ground, tokens)) >= 7, look);
   }
+});
+
+test('the theme of the new window has the colours of this page, in all four looks', () => {
+  const theme = fs.readFileSync(path.join(__dirname, '../../native/app/crates/window/src/theme.rs'), 'utf8');
+  const rows = Object.fromEntries([...theme.matchAll(/^ {4}(\w+): ((?:0x[0-9a-f]{8}(?:, )?){4});$/gm)]
+    .map(([, name, values]) => [name, values.split(', ').map((value) => value.slice(2))]));
+  const inHex = ([r, g, b, a]) => [r, g, b, Math.round(a * 255)].map((part) => part.toString(16).padStart(2, '0')).join('');
+  let count = 0;
+  for (const [at, tokens] of [DARK, LIGHT, LOOKS.dark, LOOKS.light].entries()) {
+    for (const [token, value] of Object.entries(tokens)) {
+      const color = resolve(/^\d+, \d+, \d+$/.test(value) ? `rgb(${value})` : value, tokens);
+      if (!color) continue;
+      const name = token.slice(2).replace(/-rgb$/, '').replaceAll('-', '_');
+      assert.equal(rows[name]?.[at], inHex(color), `${token}, look ${at}`);
+      count += 1;
+    }
+  }
+  assert.ok(count > 400, `only ${count} colours were compared`);
 });

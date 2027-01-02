@@ -1,6 +1,6 @@
-use gpui_kit::{Context, IntoElement, Render, Window, component::ActiveTheme as _, div, prelude::*};
+use gpui_kit::{Context, IntoElement, Render, Window, div, prelude::*};
 
-use crate::Idle;
+use crate::{Idle, theme::Theme};
 
 /// The frame that the screens of phase 2 go into.
 pub struct MainWindow {
@@ -21,6 +21,9 @@ impl MainWindow {
 
 impl Render for MainWindow {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().bg(cx.theme().background).child(self.idle.watch())
+        div()
+            .size_full()
+            .bg(Theme::global(cx).colours.surface_0)
+            .child(self.idle.watch())
     }
 }

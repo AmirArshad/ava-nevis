@@ -2,7 +2,10 @@
 //! What the window lets go of when nothing moves, and that it stops moving by itself.
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use avanevis_window::{Idle, QUIET};
+use avanevis_window::{
+    Idle, QUIET,
+    theme::{Look, Theme},
+};
 use gpui_kit::{
     AnyWindowHandle, AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, Window, WindowOptions,
     component::input::{Input, InputState},
@@ -35,7 +38,11 @@ struct Counts {
 }
 
 async fn open(cx: &mut TestAppContext) -> Counts {
-    cx.update(avanevis_window::prepare);
+    cx.update(|cx| {
+        avanevis_window::prepare(cx);
+        // A change of the look must not bring back what the Kit does by itself.
+        Theme::show(Look::default(), cx);
+    });
     let (let_go, frames) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let (count, drawn) = (let_go.clone(), frames.clone());
     let (window, page) = cx

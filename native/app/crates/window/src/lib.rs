@@ -4,6 +4,7 @@ mod idle;
 #[cfg(target_os = "macos")]
 mod mac_layer;
 mod main_window;
+pub mod theme;
 
 pub use already_open::{AlreadyOpen, Understood};
 pub use idle::{Idle, QUIET};
@@ -15,6 +16,8 @@ use gpui_kit::{
     App, AppContext as _, Bounds, Entity, Pixels, QuitMode, Render, Size, TitlebarOptions, Window, WindowBounds,
     WindowOptions, base::input::CursorBlink, px, size,
 };
+
+use theme::{Look, Theme};
 
 /// Shows the app and comes back when it has ended.
 pub fn run() {
@@ -33,9 +36,19 @@ pub fn run_already_open() {
 /// What every window of the app needs before it opens.
 pub fn prepare(cx: &mut App) {
     gpui_kit::init(cx);
+    Theme::show(Look::of(cx.window_appearance(), false), cx);
     // A caret that blinks for ever makes the Mac hold about 120 MB for drawing, for as long as a field has the focus.
-    gpui_kit::base::Theme::global_mut(cx).cursor_blink =
-        CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10));
+    // It has to be this theme: the one in `base` is made anew from it at every change of the look.
+    gpui_kit::component::Theme::update(cx, |kit| {
+        kit.cursor_blink = CursorBlink::blinking(Duration::from_millis(500)).with_idle_timeout(Duration::from_secs(10));
+    });
+}
+
+/// Changes the look whenever the system changes its own.
+fn follow_the_system(window: &Window) {
+    window
+        .observe_window_appearance(|window, cx| Theme::show(Look::of(window.appearance(), false), cx))
+        .detach();
 }
 
 fn start<V: Render>(size: Size<Pixels>, build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static) {
@@ -51,7 +64,10 @@ fn start<V: Render>(size: Size<Pixels>, build: impl FnOnce(&mut Window, &mut App
             }),
             ..Default::default()
         };
-        let opening = gpui_kit::open_window(options, cx, build);
+        let opening = gpui_kit::open_window(options, cx, |window, cx| {
+            follow_the_system(window);
+            build(window, cx)
+        });
         cx.spawn(async move |cx| {
             let opened = opening.await;
             cx.update(|cx| match opened {
