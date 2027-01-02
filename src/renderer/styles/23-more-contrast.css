@@ -94,6 +94,16 @@
     background: var(--surface-1) !important;
     border-color: var(--hairline) !important;
   }
+
+  /* The strong lines would make the whole ring as bright as the part that turns, and it would seem to stand still. */
+  .loading-spinner,
+  .recording-recovery-spinner,
+  .import-audio-spinner,
+  .chat-progress-spinner {
+    border-right-color: var(--bar-empty);
+    border-bottom-color: var(--bar-empty);
+    border-left-color: var(--bar-empty);
+  }
 }
 
 @media (prefers-contrast: more) and (prefers-color-scheme: light) {
