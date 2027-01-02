@@ -153,6 +153,23 @@ pub fn root(library: Entity<Library>, window: &mut Window, cx: &mut App) -> Enti
     return cx.new(|cx| gpui_component::Root::new(library, window, cx));
 }
 
+/// GPUI lets the Mac keep three full copies of the window, 32 MB each on a large one. Two are enough for a screen that rarely moves.
+#[cfg(target_os = "macos")]
+fn keep_two_copies(window: &gpui::Window) {
+    use objc2::{msg_send, runtime::AnyObject};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(RawWindowHandle::AppKit(handle)) =
+        HasWindowHandle::window_handle(window).map(|h| h.as_raw())
+    else {
+        return;
+    };
+    // SAFETY: the view belongs to the open window, this is the main thread, and GPUI gives the view a CAMetalLayer.
+    unsafe {
+        let layer: *mut AnyObject = msg_send![handle.ns_view.as_ptr().cast::<AnyObject>(), layer];
+        let _: () = msg_send![layer, setMaximumDrawableCount: 2usize];
+    }
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
@@ -222,6 +239,10 @@ fn main() -> Result<()> {
                 cx.update(|cx| {
                     if !background {
                         cx.activate(true);
+                    }
+                    #[cfg(target_os = "macos")]
+                    if std::env::var_os("TRIAL_TWO_COPIES").is_some() {
+                        let _ = window.update(cx, |_, window, _| keep_two_copies(window));
                     }
                     if script {
                         #[allow(clippy::useless_conversion)] // the driver already gives this type

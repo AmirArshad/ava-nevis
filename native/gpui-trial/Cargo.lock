@@ -2939,6 +2939,8 @@ dependencies = [
  "gpui-kit",
  "gpui_platform",
  "image",
+ "objc2 0.6.5",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "unicode-segmentation",
