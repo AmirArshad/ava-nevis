@@ -151,6 +151,7 @@ test('while another program has the library open, main.js says so, ends and touc
   assert.equal(report.messages.length, 1);
   assert.match(report.messages[0].text, /AvaNevis is already open/);
   assert.equal(report.messages[0].exitsBefore, 0, 'the message comes before the end');
+  assert.equal(report.messages[0].releasedBefore, 1, 'a start after this one must not be held back by the message');
   assert.deepEqual(report.exits, [0]);
   assert.deepEqual(report.windows, []);
   assert.deepEqual(report.afterRefusal, { ...NOTHING_DONE, userData: ['ai-addons', 'app-open.lock'] });

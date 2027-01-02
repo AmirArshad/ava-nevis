@@ -8,21 +8,35 @@ Each AvaNevis believes at its start that it is alone: it ends leftover model pro
 
 **The rule**
 
-1. **File:** `app-open.lock`, directly in the `userData` folder. If it is missing, make the folder (mode 0700) and an empty file (mode 0600, only when there is none: `O_CREAT | O_EXCL`). It stays empty. **Never delete, rename, replace or write it,** also not when the app ends: two programs could then each hold a lock on another file of this name.
-2. **Lock:** open the file with SQLite 3 for reading and writing, with a busy timeout of **3000 ms**, and run `PRAGMA journal_mode = MEMORY` and `BEGIN EXCLUSIVE`. Never use WAL for it. Nothing is read or written.
-3. **Success:** this program has the library. Keep the connection and its transaction open until the process ends, and never end them yourself. Nothing else in the process may open and close this file, because on macOS and Linux closing it drops the locks of the whole process.
-4. **`SQLITE_BUSY`** (5, the low byte of the extended code) after the timeout: another program has the library. Show one message that AvaNevis is already open, then end. Do nothing else: no service, scan, clean-up, token deletion or ending of processes, also not in the code that runs at a quit.
-5. **Any other error** (no right to write, a damaged file, a disk without locks, no SQLite): write it to the log without the path and start without the lock. It must never stop the only app.
+1. **File:** `app-open.lock`, directly in the `userData` folder. If it is missing, make the folder (mode 0700) and an empty file (mode 0600, only when there is none: `O_CREAT | O_EXCL`), and close it. It stays empty. **Never delete, rename, replace or write it,** also not when the app ends: two programs could then each hold a lock on another file of this name.
+2. **Open** it with SQLite 3, as in the table. Never use WAL for it.
 
-**Order.** Electron's own lock, then this one, then everything else. Here both are taken while `src/main.js` loads, in one go and without waiting for an event, and a refused start returns from the file at that point. So it has registered no channel and no listener for `second-instance`, `activate`, `before-quit` or `will-quit`. The refused start waits only for `ready`, because Linux shows no message earlier. Nothing that touches `userData` may move above the lock.
+   | | macOS and Linux | Windows |
+   |---|---|---|
+   | Name | the URI `file://<absolute path>?vfs=unix-posix` | the plain path, in UTF-8 |
+   | Flags of `sqlite3_open_v2` | `SQLITE_OPEN_READWRITE \| SQLITE_OPEN_URI` | `SQLITE_OPEN_READWRITE` |
+   | VFS | `unix-posix` | the default (`win32`) |
 
-**Why there is no stale lock.** SQLite takes a lock of the operating system on the open file (`fcntl` on macOS and Linux, `LockFileEx` on Windows), and the system drops it when the process ends, also after a crash or a kill. The file that stays behind says nothing. So nobody has to guess whether a holder is alive, and no start ever removes what another one made. An app that hangs still has the library.
+   In the URI every byte of the UTF-8 path is written as `%XX`, except `A-Z a-z 0-9 - . _ ~ /`. A `%`, `?` or `#` that is left as it is leads to another file. The VFS has to be named: on a disk without locks the default one of macOS makes a folder `app-open.lock.lock` instead, which a crash leaves behind and which then locks everybody out. `SQLITE_OPEN_CREATE` may be added (Node does), because the file is there.
+3. **Check that it can be written.** SQLite opens a file that it may only read without an error, and `BEGIN EXCLUSIVE` then succeeds and locks nobody out. So `sqlite3_db_readonly(db, "main")` has to be 0. Node does not offer that call and asks for the right to write the file before it opens it. If it cannot be written, go on with rule 7.
+4. **Lock:** set the busy timeout to **3000 ms**, then run `PRAGMA journal_mode = MEMORY` and `BEGIN EXCLUSIVE`. Both can fail with a code of rule 6 or 7.
+5. **Success:** this program has the library. Keep the connection and its transaction open until the process ends, and never end them yourself. From the opening on, **nothing else in the process may open this file,** not even to read or copy it: on macOS and Linux closing any other handle of it drops the locks of the whole process. That also holds for a second copy of SQLite in the same process.
+6. **`SQLITE_BUSY`** (5, the low byte of the extended code) after the timeout has two meanings, because SQLite also gives it when the system has no lock to give (`ENOLCK`). So try rules 2 and 4 once more with a fresh empty file beside it, `app-open.lock.probe-<random UUID>` (made with `O_CREAT | O_EXCL`, mode 0600), with a busy timeout of **200 ms**. Then close it and delete it in every case.
+   - The fresh file is **also `SQLITE_BUSY`**: nobody else can hold it, so the disk has no working locks. Go on with rule 7.
+   - **Anything else,** also when the fresh file cannot be made, opened or deleted: another program has the library. Show one message that AvaNevis is already open, then end. Do nothing else: no service, scan, clean-up, token deletion or ending of processes, also not in the code that runs at a quit.
+7. **Any other error** (no right to write, a damaged file, a disk without locks, no SQLite): write it to the log without the path and start without the lock. It must never stop the only app.
+
+In Rust with `rusqlite`: `Connection::open_with_flags`, `is_readonly("main")`, `busy_timeout`, `execute_batch`, the low byte of `extended_code`, and a connection that is never dropped before the process ends.
+
+**Order.** Electron's own lock, then this one, then everything else. Here both are taken while `src/main.js` loads, in one go and without waiting for an event, and a refused start returns from the file at that point. So it has registered no channel and no listener for `second-instance`, `activate`, `before-quit` or `will-quit`. The refused start waits only for `ready`, because Linux shows no message earlier. It gives Electron's own lock back before that: else every later start would end without a word while the message is open, also when the other app is gone. Nothing that touches `userData` may move above the lock.
+
+**Why there is no stale lock.** SQLite takes a lock of the operating system on the open file (`fcntl` on macOS and Linux, `LockFileEx` on Windows), and the system drops it when the process ends, also after a crash or a kill. The file that stays behind says nothing. So nobody has to guess whether a holder is alive, and no start ever removes what another one made. A file `app-open.lock.probe-…` that a kill left behind is empty and means nothing. An app that hangs still has the library.
 
 - **Names of the folder** do not matter. The system compares the file itself, so a link, other upper and lower case, another form of a Unicode letter and a long path all lead to the same lock. Nothing is hashed, and there is no second place.
-- **The 3000 ms** are for an app that is still closing, for example after an update. A free lock is taken at once; only a start that is refused in the end waits that long.
+- **The 3000 ms** are for an app that is still closing, for example after an update. A free lock is taken at once; only a start that is refused in the end, or one on a disk where every lock is "busy", waits that long.
 - **Child processes** do not get the lock: `fcntl` locks are not inherited, and SQLite opens the file so that a child does not get it. A model process that outlives the app does not keep the library.
 - **Who can hold it.** On macOS and Linux the file is for its owner only. On Windows it has the rights of the folder, by default the person, the administrators and the system. Anyone who may open the file can hold the lock and so keep the app from starting; nothing protects against a program of the same person, an administrator or root.
-- **Known limits.** AvaNevis v0.5.6 and older do not know this lock. In a home folder that two computers share, it is as good as the locks of that file server.
+- **Known limits.** AvaNevis v0.5.6 and older do not know this lock. In a home folder that two computers share, it is as good as the locks of that file server. On Windows, Node sees only the read-only mark of a file before it opens it, not a right that was taken away in another way; the app then starts without the lock and the log does not say so.
 
 Tests: `tests/js/app-lock.test.js` (real processes, also Python as the other program) and `tests/js/main-startup.test.js` (a refused start of the real `src/main.js`).
 

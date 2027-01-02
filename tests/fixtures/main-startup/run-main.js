@@ -23,7 +23,7 @@ const mainFactoryDir = path.join(path.dirname(mainFile), 'main') + path.sep;
 process.resourcesPath = path.join(home, 'resources');
 
 const handlers = new Map();
-const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, background: null, systemInfo: null, exits: [], messages: [], afterRefusal: null, atStart: null, errors: [] };
+const report = { channels: [], answeredStranger: [], loadedBeforeReady: [], windows: [], missing: [], quit: null, askedForStorageWork: false, resumes: null, background: null, systemInfo: null, exits: [], messages: [], released: 0, afterRefusal: null, atStart: null, errors: [] };
 const REFUSAL = 'Untrusted IPC sender.';
 const appEvents = new EventEmitter();
 let quitCalls = 0;
@@ -59,6 +59,7 @@ const app = stub({
   getVersion: () => '0.0.0',
   requestSingleInstanceLock: () => process.argv[4] !== 'second',
   exit: (code) => { report.exits.push(code); },
+  releaseSingleInstanceLock: () => { report.released += 1; },
   isReady: () => false,
   whenReady: () => ({ then: (callback) => { whenReady = callback; } }),
   on: (event, listener) => { appEvents.on(event, listener); return app; },
@@ -105,7 +106,7 @@ const electron = {
   dialog: stub({
     showErrorBox: (title, text) => { report.errors.push(`${title}: ${text}`); },
     showMessageBox: async () => ({ response: 0 }),
-    showMessageBoxSync: (options) => { report.messages.push({ text: `${options.message} ${options.detail}`, exitsBefore: report.exits.length }); return 0; },
+    showMessageBoxSync: (options) => { report.messages.push({ text: `${options.message} ${options.detail}`, exitsBefore: report.exits.length, releasedBefore: report.released }); return 0; },
   }),
   shell: stub(),
   session: { defaultSession: session, fromPartition: () => session },

@@ -9,7 +9,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const readline = require('node:readline');
+const { fileURLToPath } = require('node:url');
 const { takeAppLock } = require('../../src/main/app-lock');
+const { createElectronTestLaunch } = require('./electron-test-helpers');
 const { pythonCommand } = require('./python-command');
 
 const OPEN_APP = path.join(__dirname, '../fixtures/app-lock/open-app.js');
@@ -19,10 +21,15 @@ const isWindows = process.platform === 'win32';
 /** Another program that knows only the contract. */
 const OTHER_PROGRAM = `
 import os, sqlite3, sys
+from urllib.parse import quote
+file = os.path.join(sys.argv[1], "${LOCK}")
+if os.name != "nt" and sys.argv[2] != "default":
+    file = "file:" + quote(file) + "?vfs=unix-posix"
 print("ready", flush=True)
 for line in sys.stdin:
-    lock = sqlite3.connect(os.path.join(sys.argv[1], "${LOCK}"), timeout=0.2, isolation_level=None)
+    lock = sqlite3.connect(file, timeout=0.2, isolation_level=None, uri=file.startswith("file:"))
     try:
+        lock.execute("PRAGMA journal_mode = MEMORY")
         lock.execute("BEGIN EXCLUSIVE")
         print("open", flush=True)
     except sqlite3.OperationalError as error:
@@ -49,9 +56,9 @@ async function startProcess(t, command, args, env = process.env) {
 }
 
 const startApp = (t, folder, waitMs = 200) => startProcess(t, process.execPath, ['--expose-gc', OPEN_APP, folder, String(waitMs)]);
-const startOther = (t, folder) => {
+const startOther = (t, folder, vfs = 'unix-posix') => {
   const [command, ...args] = pythonCommand();
-  return startProcess(t, command, [...args, '-c', OTHER_PROGRAM, folder]);
+  return startProcess(t, command, [...args, '-c', OTHER_PROGRAM, folder, vfs]);
 };
 
 describe('the lock of a userData folder', { concurrency: 4 }, () => {
@@ -66,10 +73,10 @@ describe('the lock of a userData folder', { concurrency: 4 }, () => {
     assert.equal(await (await startApp(t, folder, 1)).take(), 'open');
   });
 
-  test('a program that was written from the contract and the app refuse each other', async (t) => {
+  for (const vfs of ['unix-posix', 'default']) test(`a program that was written from the contract and the app refuse each other (${vfs})`, async (t) => {
     const folder = newFolder(t);
     const app = await startApp(t, folder);
-    const other = await startOther(t, folder);
+    const other = await startOther(t, folder, vfs);
     assert.equal(await app.take(), 'open');
     assert.equal(await other.take(), 'refused');
     await app.kill();
@@ -130,7 +137,7 @@ describe('the lock of a userData folder', { concurrency: 4 }, () => {
   test('every way to write the folder leads to the same lock', async (t) => {
     const parent = newFolder(t);
     // Longer than the 104 bytes that a socket may have on macOS.
-    const folder = path.join(parent, 'Käse und 100% #1?'.replace('?', isWindows ? '' : '?'), 'x'.repeat(60), 'AvaNevis');
+    const folder = path.join(parent, 'Käse 中 فارسی & 100% %41 #1?'.replace('?', isWindows ? '' : '?'), 'x'.repeat(60), 'AvaNevis');
     const link = path.join(parent, 'link');
     const first = await startApp(t, folder);
     assert.equal(await first.take(), 'open', 'a missing folder is made');
@@ -141,6 +148,89 @@ describe('the lock of a userData folder', { concurrency: 4 }, () => {
     assert.ok(ways.includes(link));
     for (const way of ways) assert.equal(await (await startApp(t, way)).take(), 'refused', way);
   });
+});
+
+test('while the message of a refused start is open, a new start opens the app once the other one has ended', { timeout: 60_000 }, async (t) => {
+  const folder = newFolder(t);
+  const other = await startApp(t, folder);
+  assert.equal(await other.take(), 'open');
+  /** The first word of a start of the real main.js, which stays as it is then. */
+  const start = async () => {
+    const launch = createElectronTestLaunch(path.join(__dirname, '../fixtures/electron/app-lock-start.js'), { userDataDir: folder });
+    const child = spawn(launch.electronBinary, launch.args, { env: launch.env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    const ended = new Promise((resolve) => { child.once('close', resolve); });
+    t.after(async () => { child.kill('SIGKILL'); await ended; });
+    for await (const line of readline.createInterface({ input: child.stdout })) if (/^(open|message)$/.test(line)) return line;
+    return 'ended without a word';
+  };
+  assert.equal(await start(), 'message');
+  await other.kill();
+  assert.equal(await start(), 'open');
+});
+
+/** SQLite with errors: `fail` gives the error code for a file, or nothing. Returns the files that were asked for. */
+function injectErrors(t, fail) {
+  const sqlite = require('node:sqlite');
+  const asked = [];
+  t.mock.method(sqlite, 'DatabaseSync', function DatabaseSync(location, { timeout }) {
+    const name = path.basename(location instanceof URL ? fileURLToPath(location) : location);
+    asked.push({ name, timeout });
+    return {
+      exec() {
+        const errcode = fail(name);
+        if (errcode) throw Object.assign(new Error('injected'), { code: 'ERR_SQLITE_ERROR', errcode });
+      },
+      close() {},
+    };
+  });
+  return asked;
+}
+
+test('only a fresh file that is busy too shows that the disk has no locks, and then the app starts', (t) => {
+  const [BUSY, BUSY_MORE, PERM, IOERR_LOCK, FULL, CANTOPEN] = [5, 261, 3, 3850, 13, 14];
+  const isProbe = (name) => name !== LOCK;
+  const cases = [
+    ['no locks on this disk', () => BUSY, true],
+    ['no locks, with more in the code', () => BUSY_MORE, true],
+    ['another app', (name) => (isProbe(name) ? 0 : BUSY), false],
+    ...[PERM, IOERR_LOCK, FULL, CANTOPEN, 6].map((code) => [`another app, and a fresh file that fails with ${code}`, (name) => (isProbe(name) ? code : BUSY), false]),
+  ];
+  for (const [what, fail, mayStart] of cases) {
+    const folder = newFolder(t);
+    const asked = injectErrors(t, fail);
+    const warn = t.mock.method(console, 'warn', () => {});
+    assert.equal(takeAppLock({ userDataPath: folder }), mayStart, what);
+    assert.equal(warn.mock.callCount(), mayStart ? 1 : 0, what);
+    assert.equal(asked.length, 2, what);
+    assert.equal(asked[0].timeout, 3000);
+    assert.ok(isProbe(asked[1].name) && asked[1].timeout <= 200, what);
+    assert.deepEqual(fs.readdirSync(folder), [LOCK], `${what}: the fresh file goes`);
+    t.mock.restoreAll();
+  }
+});
+
+test('a fresh file that cannot be made or removed changes nothing about another app', (t) => {
+  for (const method of ['writeFileSync', 'rmSync']) {
+    const folder = newFolder(t);
+    fs.writeFileSync(path.join(folder, LOCK), '');
+    injectErrors(t, (name) => (name === LOCK ? 5 : 0));
+    const real = fs[method];
+    t.mock.method(fs, method, (file, ...rest) => {
+      // What an error says must not matter, even when it looks like the one of SQLite.
+      if (path.basename(file) !== LOCK) throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC', errcode: 5 });
+      return real(file, ...rest);
+    });
+    assert.equal(takeAppLock({ userDataPath: folder }), false, method);
+    t.mock.restoreAll();
+  }
+});
+
+test('on macOS and Linux SQLite takes the lock of the system and never a folder in its place', { skip: isWindows }, (t) => {
+  const sqlite = require('node:sqlite');
+  const { DatabaseSync } = sqlite;
+  const opened = t.mock.method(sqlite, 'DatabaseSync', function open(...args) { return new DatabaseSync(...args); });
+  assert.equal(takeAppLock({ userDataPath: newFolder(t) }), true);
+  assert.equal(new URL(opened.mock.calls[0].arguments[0]).searchParams.get('vfs'), 'unix-posix');
 });
 
 test('the file is empty and belongs to the person alone', { skip: isWindows && 'Windows takes the rights of the folder' }, (t) => {
