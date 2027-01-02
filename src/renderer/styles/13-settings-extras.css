@@ -299,7 +299,7 @@
   margin-top: 10px;
 }
 
-.settings-content :is(p, li) {
+.settings-content :is(p:not(.progress-text), li) {
   max-width: 72ch;
 }
 

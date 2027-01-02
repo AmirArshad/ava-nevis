@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
   try {
     await win.loadFile(path.join(__dirname, '../../src/renderer/index.html'));
     await js(`document.getElementById('loading-screen')?.remove(); document.getElementById('onboarding-wizard-modal').classList.add('hidden');`);
-    await js(`(async () => { activateTab('settings'); await initSettingsTab(); })()`);
+    await js(`(async () => { activateTab('settings'); showSettingsArea(document.getElementById('transcription-settings')); await initSettingsTab(); })()`);
     await wait(300);
 
     await js(`document.getElementById('languages-add').focus()`);

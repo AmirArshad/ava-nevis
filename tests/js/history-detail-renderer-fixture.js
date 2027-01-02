@@ -320,7 +320,7 @@ function exerciseChatAndTagControls() {
   const recoveryCards = [null, 'missing', 'unavailable'].map((modelId) => {
     chatState.modelState = { status: 'release_error', modelId };
     renderSummaryModelLibrary(library);
-    const button = [...document.querySelectorAll('#summary-model-library button')].find((el) => el.textContent === 'Free memory');
+    const button = [...document.querySelectorAll('#summary-addon-card button')].find((el) => el.textContent === 'Free memory');
     return button?.closest('[data-model-id]')?.dataset.modelId || null;
   });
   const chip = document.createElement('span');
