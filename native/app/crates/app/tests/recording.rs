@@ -285,6 +285,10 @@ fn kill_the_helper(stops: bool) {
     let mut running = sound(None);
     running.wait_for_start();
     record(&mut running, json!({}));
+    if cfg!(windows) {
+        // The recorder dies with it there, and then only the audio is safe that it wrote, once in a second.
+        thread::sleep(Duration::from_secs(3));
+    }
     let answer = stops.then(|| running.helper.call("stop-recording", vec![json!({ "save": true })]));
     running.helper.end();
     wait_for(&mut running.heard, |what| matches!(what, Heard::Gone { .. }));

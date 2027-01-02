@@ -18,7 +18,7 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '../../..');
 const RECORDER = path.join(ROOT, 'tests/python/recorder_process.py');
-/** What recorder_process.py reads, with the values of its own helper. */
+/** What recorder_process.py reads, with the values of its own helper. FAKE_BACKEND is the code that the helper would have run. */
 const DEVICES = {
   FAKE_DESKTOP_DELAY: '0', FAKE_FAILING_WRITER: '', FAKE_HOLD_TIMEOUT: '600', FAKE_CLOCK_STEP: '0', FAKE_HELPER_PROCESS: '',
   FAKE_HELPER_READY_DELAY: '0', FAKE_MIC_SECONDS: '0', FAKE_DESKTOP_SECONDS: '0', FAKE_DESKTOP_END: 'lost', FAKE_MIC_NO_DATA: '10',
@@ -39,7 +39,7 @@ const { spawn } = childProcess;
 childProcess.spawn = (command, args = [], options = {}) => {
   const platform = args.join(' ').match(/^-m audio\.(linux|macos|windows)_recorder /)?.[1];
   if (platform) {
-    const env = { ...DEVICES, ...options.env, PYTHONPATH: [options.env.PYTHONPATH, ROOT].join(path.delimiter) };
+    const env = { ...DEVICES, ...options.env, FAKE_BACKEND: options.cwd };
     const recorder = spawn(command, [RECORDER, platform, ...args.slice(2)], { ...options, env });
     recorder.once('close', () => reach('recorder-ended'));
     return recorder;
