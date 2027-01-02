@@ -5,6 +5,7 @@ mod idle;
 #[cfg(target_os = "macos")]
 mod mac_layer;
 mod main_window;
+pub mod markdown;
 mod notice;
 #[cfg(test)]
 mod stage;

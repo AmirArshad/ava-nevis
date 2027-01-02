@@ -13,6 +13,8 @@ avanevis-core.workspace = true
 futures.workspace = true
 gpui-kit.workspace = true
 serde_json.workspace = true
+# The parser that the Kit uses for its own Markdown. It reads text and does nothing else.
+markdown = "1"
 # The rules of Unicode for text in two directions, for its letters and words, and for the ends of lines. GPUI and the Kit
 # bring the same versions.
 unicode-bidi = "0.3"

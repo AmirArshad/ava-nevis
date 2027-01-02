@@ -10,6 +10,7 @@ mod selection;
 mod tests;
 
 pub use field::{FieldEvent, TextField};
+pub(crate) use layout::starts_rtl;
 pub use paragraph::Paragraph;
 pub use selection::{Part, Scroller, SelectableText, TextSelection};
 
