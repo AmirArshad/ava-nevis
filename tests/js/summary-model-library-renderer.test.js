@@ -845,7 +845,8 @@ test('retired library cards show No longer recommended badge, replacement text, 
     assert.equal(labels.filter((label) => label === 'Check setup').length, 1, `${status}: only the installed model offers Check setup`);
     const goneRemove = elements.filter((el) => el.tag === 'button' && el.textContent === 'Remove model');
     assert.equal(goneRemove.length, 2, status);
-    await goneRemove[goneRemove.length - 1].click();
+    // One with an error stands first, under Needs attention.
+    await goneRemove[status === 'error' ? 0 : 1].click();
     assert.deepEqual(removedPayloads.map((payload) => payload.modelId), ['bonsai-2-27b-q2-0'], status);
   }
 
@@ -1942,7 +1943,7 @@ test('Repair UI handles CUDA 12 copy, incomplete weights, Linux replacement elig
   }
 });
 
-test('compact library groups Installed (default first), In progress, Needs attention, Available, and collapsed memory-restricted disclosure without Download button', () => {
+test('compact library groups Needs attention, In progress, Installed (default first), Available, and collapsed memory-restricted disclosure without Download button', () => {
   const elements = [];
   const makeElement = (tag = 'div') => ({
     tag,
@@ -1991,7 +1992,7 @@ test('compact library groups Installed (default first), In progress, Needs atten
   const sectionOrder = container.children
     .filter((child) => child.dataset?.section)
     .map((child) => child.dataset.section);
-  assert.deepEqual(sectionOrder, ['installed', 'in-progress', 'needs-attention', 'available', 'restricted']);
+  assert.deepEqual(sectionOrder, ['needs-attention', 'in-progress', 'installed', 'available', 'restricted']);
 
   // Saved default is first in Installed even though it appeared second in catalog.
   const installedSection = container.children.find((child) => child.dataset?.section === 'installed');

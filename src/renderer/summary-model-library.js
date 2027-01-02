@@ -25,6 +25,16 @@ function summaryModelHasFiles(model) {
   return Boolean(model.installed || model.removalPending || model.installedBytes > 0 || /removal is incomplete/i.test(model.error || ''));
 }
 
+/** On the device, and it does not work until it is repaired or removed. */
+function isSummaryModelBroken(model) {
+  return Boolean((summaryModelHasFiles(model) && (model.status === 'error' || model.removalPending)) || (model.installed && summaryModelNeedsRepair(model)));
+}
+
+/** The places of the cards: what needs the person stands at the top of Summaries & Chat, every other model below. */
+function getSummaryLibraryPlaces() {
+  return ['summary-model-attention', 'summary-model-library'].map((id) => document.getElementById(id)).filter(Boolean);
+}
+
 let summaryDeviceCheckSnapshot = null;
 let summaryDeviceCheckPending = false;
 let summaryDeviceCheckGeneration = 0;
@@ -291,7 +301,7 @@ function updateSummaryModelLibraryProgressInPlace(library) {
     renderSummaryModelLibrary(library);
     return;
   }
-  const cards = [...container.querySelectorAll('.summary-library-model')];
+  const cards = getSummaryLibraryPlaces().flatMap((place) => [...place.querySelectorAll('.summary-library-model')]);
   if (!cards.length) {
     renderSummaryModelLibrary(library);
     return;
@@ -489,7 +499,7 @@ function renderSummaryModelLibrary(library) {
     };
   }
   const disclosureState = renderSummaryModelLibrary._disclosureState;
-  container.replaceChildren();
+  for (const place of getSummaryLibraryPlaces()) place.replaceChildren();
   const legacySetupBtn = document.getElementById('setup-summary-btn');
   const legacyActionsRow = legacySetupBtn?.parentElement || null;
   for (const id of ['summary-footprint', 'summary-status-text', 'setup-summary-btn', 'validate-summary-btn', 'remove-summary-btn', 'summary-progress', 'cancel-summary-btn']) {
@@ -560,8 +570,9 @@ function renderSummaryModelLibrary(library) {
   };
 
   const allModels = Array.isArray(library.models) ? library.models : [];
+  const brokenModels = allModels.filter(isSummaryModelBroken);
   const installedModels = allModels
-    .filter(summaryModelHasFiles)
+    .filter((model) => summaryModelHasFiles(model) && !brokenModels.includes(model))
     .sort((a, b) => (b.modelId === library.defaultModelId ? 1 : 0) - (a.modelId === library.defaultModelId ? 1 : 0));
   const uninstalledModels = allModels.filter((model) => !summaryModelHasFiles(model));
   const inProgressModels = uninstalledModels.filter(
@@ -579,7 +590,8 @@ function renderSummaryModelLibrary(library) {
   const restrictedIds = new Set(restrictedModels.map((m) => m.modelId));
   const availableModels = remainingUninstalled.filter((model) => !restrictedIds.has(model.modelId));
 
-  const appendSection = (sectionKey, headingText, list) => {
+  const attentionPlace = document.getElementById('summary-model-attention') || container;
+  const appendSection = (sectionKey, headingText, list, place = container) => {
     if (!list.length) return;
     const section = document.createElement('div');
     section.className = 'summary-library-section';
@@ -589,14 +601,14 @@ function renderSummaryModelLibrary(library) {
     title.textContent = headingText;
     section.appendChild(title);
     for (const model of list) {
-      renderModelCard(model, sectionKey, section, cardContext);
+      renderModelCard(model, summaryModelHasFiles(model) ? 'installed' : sectionKey, section, cardContext);
     }
-    container.appendChild(section);
+    place.appendChild(section);
   };
 
+  appendSection('needs-attention', 'Needs attention', [...brokenModels, ...needsAttentionModels], attentionPlace);
+  appendSection('in-progress', 'In progress', inProgressModels, attentionPlace);
   appendSection('installed', `Installed (${installedModels.length})`, installedModels);
-  appendSection('in-progress', 'In progress', inProgressModels);
-  appendSection('needs-attention', 'Needs attention', needsAttentionModels);
   appendSection('available', `Available to download (${availableModels.length})`, availableModels);
 
   if (restrictedModels.length > 0) {

@@ -22,7 +22,8 @@ const DETAILS = [
 const LARGE = { ...AVAILABLE, modelId: 'c', fit: { status: 'needs_more_memory', blocked: true, reason: 'Needs more.', workingMemoryBytes: 16 * GB, totalMemoryBytes: 8 * GB } };
 
 function open({ models, library = {}, chat = {}, progress = {}, checked, electronAPI = {}, missing } = {}) {
-  const loaded = loadRendererPage({ electronAPI, missing });
+  // Without the place at the top of the card every model stands in the library.
+  const loaded = loadRendererPage({ electronAPI, missing: ['summary-model-attention', ...(missing || [])] });
   const { page, set, run, byId } = loaded;
   const calls = [];
   page.refreshAiAddonSettings = async () => { calls.push('refresh settings'); };
@@ -191,8 +192,8 @@ test('the sections, the storage line and the older controls follow the library',
     library: { installedBytes: 8 * GB, sharedRuntimeBytes: GB, availableBytes: 20 * GB }, progress: { active: true, modelId: 'p', message: 'Downloading' },
   });
   const layout = () => root.children.map((section) => `${section.dataset.section || section.className}: ${section.querySelectorAll('[data-model-id]').map((item) => `${item.dataset.modelId}/${item.dataset.librarySection}`)}`);
-  assert.deepEqual(layout(), ['summary-library-toolbar: ', 'installed: a/installed,z/installed', 'in-progress: p/in-progress', 'needs-attention: f/needs-attention', 'available: b/available', 'restricted: c/restricted']);
-  assert.deepEqual(root.querySelectorAll('h4').map((item) => item.textContent), ['Installed (2)', 'In progress', 'Needs attention', 'Available to download (1)']);
+  assert.deepEqual(layout(), ['summary-library-toolbar: ', 'needs-attention: f/needs-attention', 'in-progress: p/in-progress', 'installed: a/installed,z/installed', 'available: b/available', 'restricted: c/restricted']);
+  assert.deepEqual(root.querySelectorAll('h4').map((item) => item.textContent), ['Needs attention', 'In progress', 'Installed (2)', 'Available to download (1)']);
   assert.equal(root.querySelector('.summary-library-storage-bar').textContent, '8.59 GB used by models · 1.07 GB shared files · 21.47 GB free');
   assert.ok(root.querySelectorAll('button').filter((button) => button.id !== 'summary-check-device' && button.textContent !== 'Pause').every((button) => button.disabled));
   assert.deepEqual(open({ models: [INSTALLED] }).root.children.map((section) => section.className), ['summary-library-toolbar', 'summary-library-section'], 'an empty section is left out');
@@ -432,6 +433,7 @@ test('after a Repair the card says nothing of the old files, although an older s
   let release;
   let reads = 0;
   const { page, byId } = loadRendererPage({
+    missing: ['summary-model-attention'],
     electronAPI: {
       // The first read started before the Repair and ends only after it.
       getAiAddonStatus: () => (++reads === 1 ? new Promise((resolve) => { release = () => resolve(statusOf(old)); }) : Promise.resolve(statusOf(INSTALLED))),
