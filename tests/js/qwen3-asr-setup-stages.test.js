@@ -278,7 +278,7 @@ test('progress carries the names, the bytes over all files and the speed that a 
     ...download(model, 0), ...download(model, 60),
     ...download({ ...program, phase: 'downloading-runtime', message: 'Downloading Qwen3-ASR runtime…' }, 80),
     last('extracting-runtime', 90, 'Extracting Qwen3-ASR runtime…'),
-    last('waiting-for-promotion', 94, 'Waiting for active AI work to finish before finalizing Qwen3-ASR…'),
+    last('waiting-for-promotion', 94, 'Waiting for other work'),
     last('finalizing', 96, 'Finalizing Qwen3-ASR installation…'),
     last('ready', 100, `${MODEL.displayName} is ready.`),
   ]);

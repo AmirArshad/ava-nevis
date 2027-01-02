@@ -85,7 +85,7 @@ test('a check that waits for other work says that it waits', () => {
   const view = (phase) => buildParakeetSettingsView({
     status: { status: 'device-unavailable', installed: true, device: 'cuda' }, operation: 'validate', progress: phase && { phase },
   });
-  assert.equal(view('waiting-for-validation').statusLabel, 'Waiting for AI work');
+  assert.equal(view('waiting-for-validation').statusLabel, 'Waiting');
   assert.deepEqual([...view('waiting-for-validation').actions], ['cancel']);
   assert.equal(view('validating').statusLabel, 'Testing GPU');
   assert.equal(view(null).statusLabel, 'Testing GPU');

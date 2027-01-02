@@ -10,18 +10,28 @@
   // The page loads the platform helpers after this file.
   root.transcriptionErrorHelpers = factory(root.errorMessageHelpers, root.appRepairHelpers, () => root.platformSelectionHelpers);
 }(typeof globalThis !== 'undefined' ? globalThis : this, function buildTranscriptionErrorHelpers({ DOWNLOAD_FAULT_TEXTS, describeError, rawErrorText }, { MICROSOFT_STORE_ADVICE, getAppRepairAdvice, isStoreVersion }, getPlatformHelpers) {
+  /** Sentences that several engines share. */
+  function buildSharedSentences(repairAndRetry) {
+    const REPAIR_AFTER_UPDATE = 'Speech files need a one-time repair after updating. Repair them in Settings > Transcription, then retry.';
+    const FILES_DAMAGED = `Speech files are missing or damaged. ${repairAndRetry}`;
+    const NOT_SET_UP = 'Speech files aren’t set up yet. Set them up, then retry.';
+    const DID_NOT_START = 'Transcription couldn’t start. Repair speech files in Settings > Transcription, then retry.';
+    const STOPPED_EARLY = 'Transcription stopped early. Close other apps to free memory, then retry.';
+    const UNUSABLE = 'Transcription gave an unusable result. Retry, or choose another model.';
+    const SELECTION_GONE = 'The saved speech setup is gone. Set it up in Settings > Transcription, then retry.';
+    const OTHER_LANGUAGE = 'This setup can’t transcribe the saved language. Select Choose another model.';
+    const TEMP_UNSAFE = 'The temporary folder failed a safety check. Retry, or choose another model.';
+    return {
+      REPAIR_AFTER_UPDATE, FILES_DAMAGED, NOT_SET_UP, DID_NOT_START, STOPPED_EARLY, UNUSABLE, SELECTION_GONE, OTHER_LANGUAGE, TEMP_UNSAFE,
+    };
+  }
+
   // The open recording and the menu of its row have this button after a failure.
   const RETRY_OR_CHANGE = 'Retry the transcription. If it still fails, select Choose another model.';
   const REPAIR_AND_RETRY = 'Repair them in Settings > Transcription, then retry.';
-  const REPAIR_AFTER_UPDATE = 'Speech files need a one-time repair after updating. Repair them in Settings > Transcription, then retry.';
-  const FILES_DAMAGED = `Speech files are missing or damaged. ${REPAIR_AND_RETRY}`;
-  const NOT_SET_UP = 'Speech files aren’t set up yet. Set them up, then retry.';
-  const DID_NOT_START = 'Transcription couldn’t start. Repair speech files in Settings > Transcription, then retry.';
-  const STOPPED_EARLY = 'Transcription stopped early. Close other apps to free memory, then retry.';
-  const UNUSABLE = 'Transcription gave an unusable result. Retry, or choose another model.';
-  const SELECTION_GONE = 'The saved speech setup is gone. Set it up in Settings > Transcription, then retry.';
-  const OTHER_LANGUAGE = 'This setup can’t transcribe the saved language. Select Choose another model.';
-  const TEMP_UNSAFE = 'The temporary folder failed a safety check. Retry, or choose another model.';
+  const {
+    REPAIR_AFTER_UPDATE, FILES_DAMAGED, NOT_SET_UP, DID_NOT_START, STOPPED_EARLY, UNUSABLE, SELECTION_GONE, OTHER_LANGUAGE, TEMP_UNSAFE,
+  } = buildSharedSentences(REPAIR_AND_RETRY);
   const FILE_IN_USE = 'A needed file couldn’t be opened or saved. Close other apps, then retry.';
   const CATALOG_DAMAGED = 'The app’s download list is damaged. Update AvaNevis and try again.';
 
@@ -121,12 +131,15 @@
   const STORE_SENTENCES = new Map([JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE]
     .map((sentence) => [sentence, sentence.replace('Update the driver and restart', STORE_GPU_CHECK)]));
 
+  const MAC_SENTENCES = buildMacSentences();
   /** What a Mac says instead: it has no NVIDIA driver, no CUDA, and no CPU option. */
-  const MAC_SENTENCES = new Map([
-    [JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET, 'Transcription needs Apple Silicon and macOS 15 or newer.'],
-    [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry.'],
-    [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry. Or select Choose another model.'],
-  ]);
+  function buildMacSentences() {
+    return new Map([
+      [JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET, 'Transcription needs Apple Silicon and macOS 15 or newer.'],
+      [JOB_SENTENCES.PARAKEET_GPU_UNAVAILABLE, 'Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry.'],
+      [JOB_SENTENCES.QWEN3_ASR_GPU_UNAVAILABLE, 'Couldn’t use this Mac’s graphics. Restart AvaNevis, then retry. Or select Choose another model.'],
+    ]);
+  }
 
   /** Codes of a set-up, a repair or a removal. Settings shows them with the text of main. */
   const SETUP_SENTENCES = {

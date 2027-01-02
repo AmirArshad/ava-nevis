@@ -818,10 +818,10 @@ test('without the NVIDIA driver the page stops asking and says why, and a driver
     assert.ok(needed.length > 0);
     for (const fit of needed) {
       assert.equal(describeFitReason('Gemma 4 12B', fit),
-        'Gemma 4 12B needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.');
+        'Gemma 4 12B needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and a current driver.');
     }
     assert.equal(describeAddonError(shown.features.diarization.availability.reason, { feature: 'diarization' }).message,
-      'Speaker Identification needs an NVIDIA GPU (GTX 16 or RTX 20 series, or newer) and a current NVIDIA driver.');
+      'Speaker Identification needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer) and a current driver.');
 
     // "Check this device" asks afresh.
     answer = DRIVER_READY;

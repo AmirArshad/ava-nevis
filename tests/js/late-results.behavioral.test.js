@@ -119,7 +119,7 @@ test('a failed re-transcription changes only the export window of its own record
   assert.deepEqual(again(), BUSY, 'the same recording, opened again');
   retries.calls[2].reject(new Error('No engine'));
   await settle();
-  assert.equal(error(), 'Transcription failed. Retry the transcription. If it still fails, select Choose another model.');
+  assert.equal(error(), 'Couldn’t transcribe this recording. Retry the transcription. If it still fails, select Choose another model.');
   assert.deepEqual(again(), READY);
 });
 
@@ -187,7 +187,7 @@ test('a re-transcription that reports a failure still leaves the saved text in t
   open('a');
   state.details = { ...state.details, transcript: 'saved before the cancel' };
   await retry(new Error('Cancelled'));
-  assert.equal(error(), 'Transcription failed. Retry the transcription. If it still fails, select Choose another model.');
+  assert.equal(error(), 'Couldn’t transcribe this recording. Retry the transcription. If it still fails, select Choose another model.');
   save();
   await settle();
   assert.deepEqual(saved(), ['saved before the cancel']);

@@ -227,7 +227,7 @@ const shows = (row) => row.querySelectorAll('.recording-row-day').concat(row.que
 test('a row says its title, state, day, time and length in words, and its buttons name the recording', () => {
   const name = (meeting) => historyRows([meeting]).row('a').querySelector('.meeting-info').getAttribute('aria-label').replace(/\d\d:\d\d/, 'HH:MM');
   assert.equal(name(recording('a', { title: 'Budget review' })), 'Budget review, Today HH:MM, 4 minutes 10 seconds');
-  assert.equal(name(recording('a', { duration: '62:03', transcriptionStatus: 'failed' })), 'Recording a, Failed, Today HH:MM, 1 hour 2 minutes 3 seconds');
+  assert.equal(name(recording('a', { duration: '62:03', transcriptionStatus: 'failed' })), 'Recording a, Couldn’t transcribe, Today HH:MM, 1 hour 2 minutes 3 seconds');
   assert.equal(
     name(recording('a', { transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' })),
     'Recording a, Audio only, Today HH:MM, 4 minutes 10 seconds',

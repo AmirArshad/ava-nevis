@@ -437,8 +437,8 @@ test('on Windows a GPU that could not be verified is not called too old, and one
     return describeEngineError(reply, { platform: 'win32', isStoreBuild: false }).message;
   };
   assert.equal(await refuse({ gpuName: 'RTX 4090', computeCapability: null }),
-    'Parakeet v3 was not set up. The NVIDIA GPU could not be checked. Restart the computer, then try again. You can also choose the CPU option in Settings > Transcription.');
-  assert.match(await refuse({ gpuName: 'GTX 1080', computeCapability: '6.1' }), /It needs a newer NVIDIA GPU \(GTX 16 or RTX 20 series, or later\)\./);
+    'Parakeet v3 was not set up. Couldn’t check the NVIDIA card. Restart your computer and try again. You can also switch to processor in Settings > Transcription.');
+  assert.match(await refuse({ gpuName: 'GTX 1080', computeCapability: '6.1' }), /It needs a GTX 16, RTX 20 or newer NVIDIA card \(Turing or newer\)\./);
 });
 
 test('a set-up without space says how much it needs and how much is free', async () => {

@@ -276,7 +276,7 @@ test('a finished speaker download waits for other local work instead of being th
   const change = service.runSpeakerDiskChange(() => steps.push('activated'), { waitForWork: true });
   await new Promise(setImmediate);
   assert.deepEqual(steps, []);
-  assert.match(events.at(-1).message, /other local AI work/);
+  assert.match(events.at(-1).message, /Waiting for other work/);
   finish();
   await Promise.all([work, change]);
   assert.deepEqual(steps, ['work', 'activated']);

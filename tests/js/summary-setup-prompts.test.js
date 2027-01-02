@@ -486,7 +486,7 @@ test('unsupported / CPU-only hardware hides Home CTA, disables Chat composer, an
       hasNvidiaGpu: false,
       gpuInfo: { hasGPU: false },
       aiStatus: makeUninstalledAiStatus({ summarySupported: true, acceleration: 'cuda' }),
-      expectedReason: /NVIDIA GPU.*CUDA 13/i,
+      expectedReason: /NVIDIA card.*CUDA 13/i,
     },
     {
       label: 'Linux older-than-Turing NVIDIA GPU',
@@ -553,7 +553,7 @@ test('unsupported / CPU-only hardware hides Home CTA, disables Chat composer, an
       hardwareSupported: false,
       dismissed: false,
     });
-    assert.match(emptyCopy, /need an Apple Silicon Mac or a compatible NVIDIA graphics card/i);
+    assert.match(emptyCopy, /need a compatible NVIDIA graphics card \(Turing or newer\)/i);
     assert.doesNotMatch(emptyCopy, /once Summaries & Chat is set up in Settings/i);
   }
 });
@@ -680,7 +680,7 @@ test('cold-start GPU transition and Store recheck update Home, Chat, and History
   assert.equal(elements.get('chat-onboarding-card').hidden, false);
   assert.equal(elements.get('chat-open-ai-settings-btn').hidden, true);
   assert.equal(elements.get('chat-input').disabled, true);
-  assert.match(elements.get('meeting-summary').textContent, /need an Apple Silicon Mac or a compatible NVIDIA graphics card/i);
+  assert.match(elements.get('meeting-summary').textContent, /need a compatible NVIDIA graphics card \(Turing or newer\)/i);
 
   // Store recheck discovers a compatible NVIDIA GPU + driver + CUDA 13 Toolkit.
   ctx.homePromptContext = { platform: 'win32', arch: 'x64', hasNvidiaGpu: true, cudaInstalled: false };

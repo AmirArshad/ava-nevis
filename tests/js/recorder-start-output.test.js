@@ -847,7 +847,7 @@ test('the notification of a failed start gives the plain reason, never the recor
   await h.close(1);
   assert.deepEqual(h.notifications, [{
     title: 'AvaNevis could not start recording',
-    body: 'Recording did not start. The microphone could not be opened. Check that it is connected, that no other app is using it and that Windows lets desktop apps use the microphone, then try again.',
+    body: 'Recording did not start. Can’t open the microphone. Check that it is connected, free and allowed for desktop apps in Windows, then try again.',
   }]);
 });
 
