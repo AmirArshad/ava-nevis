@@ -110,7 +110,10 @@ def _read_past_the_cache(path: Path, limit: int) -> tuple[int, float]:
     if sys.platform != 'win32':
         descriptor = os.open(path, os.O_RDONLY)
         try:
-            os.fsync(descriptor)  # what is not on the disk yet cannot be dropped from memory
+            # What is not on the disk yet cannot be dropped from memory.
+            # shortcut: nothing can interrupt this, so a transcription that is added now can wait for a slow disk, once
+            # for each making. Write the copy in pieces when somebody notices it.
+            os.fsync(descriptor)
             os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
             started = time.perf_counter()
             while count < limit and (block := os.read(descriptor, _BLOCK_BYTES)):

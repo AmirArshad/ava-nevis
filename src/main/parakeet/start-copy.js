@@ -20,7 +20,6 @@ const { modelDir } = require('./target');
 const START_COPY_DIR = 'start-copy';
 const KEPT_DIR = 'copy';
 const RECORD = 'record.json';
-const MAKING = /^making-[0-9a-f-]{36}$/;
 /** Raise it with FORMAT in backend/transcription/parakeet_start_copy.py, or when the record changes. */
 const FORMAT = 1;
 const GRAPHS = ['encoder-model.int8.onnx', 'decoder_joint-model.int8.onnx'];
@@ -199,7 +198,6 @@ async function cleanStartCopyLeftovers({ userDataDir, platform = process.platfor
 module.exports = {
   GRAPHS,
   KEPT_DIR,
-  MAKING,
   START_COPY_DIR,
   cleanStartCopyLeftovers,
   createMakingDir,

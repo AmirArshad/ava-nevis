@@ -27,6 +27,8 @@ const START_COPY_LIMITS = {
   minFreeMemoryBytes: 3 * 1024 ** 3,
   /** How often it is made for one key when the app or the process died, or the copy was damaged. */
   maxAttempts: 3,
+  /** For one making with all its processes. */
+  timeLimitMs: AI_COMPUTE_TIMEOUT_MS.addonValidation,
   waitAfterJobMs: 20 * 1000,
   waitWhileBusyMs: 60 * 1000,
 };
@@ -64,6 +66,10 @@ function createStartCopyJob(context) {
     timer: null,
     /** Pins for which there is nothing left to do until the app starts again. */
     settledPins: null,
+    /** Pins whose copy is not used any more until it is made anew, also when it could not be deleted. */
+    brokenPins: null,
+    /** Recordings with which nothing could be decided. The same one would only end the same way. */
+    undecided: new Set(),
   };
 
   function locate({ adapterId }) {
@@ -106,6 +112,7 @@ function createStartCopyJob(context) {
   async function findCopy(request, signal) {
     if (!files.supportsStartCopy(request)) return null;
     const { lock, modelPath, pins } = locate(request);
+    if (jobState.brokenPins === pins) return null;
     const record = files.readRecord(modelPath, fs);
     if (record?.verdict !== 'kept') return null;
     try {
@@ -122,15 +129,24 @@ function createStartCopyJob(context) {
     }
   }
 
-  /** Deletes the copy. With a verdict it is not made again for the same key; without, a few times more. */
+  /**
+   * Deletes the copy. With a verdict it is not made again for the same key; without, a few times more. On a full
+   * disk the record cannot be written, and a file in use cannot be deleted. Either one is enough at the next start
+   * of the app, and until then `brokenPins` is.
+   */
   async function drop(request, verdict) {
-    const { modelPath } = locate(request);
+    const { modelPath, pins } = locate(request);
+    jobState.brokenPins = pins;
+    const { files: _files, ...record } = files.readRecord(modelPath, fs) || {};
     try {
-      const { files: _files, ...record } = files.readRecord(modelPath, fs) || {};
-      if (record.pins) files.writeRecord(modelPath, { ...record, verdict }, fs);
       await files.removeStartCopyFiles(modelPath, { fsModule: fs });
     } catch (error) {
       console.warn('The copy for a faster transcription start could not be removed:', error?.message || error);
+    }
+    try {
+      if (record.pins) files.writeRecord(modelPath, { ...record, verdict }, fs);
+    } catch (error) {
+      console.warn('What is known about the copy for a faster transcription start could not be saved:', error?.message || error);
     }
   }
 
@@ -151,6 +167,8 @@ function createStartCopyJob(context) {
       throwIfBlocked();
       if (signal?.aborted) {
         // Out of time. The copy may be why, and there is no time left for a second run.
+        // shortcut: a copy that hangs while it loads costs the whole limit of the job. Give the loading a limit of its
+        // own when that is ever seen; the copy was loaded twice before it was kept.
         await drop(request, 'failed');
         throw error;
       }
@@ -160,7 +178,7 @@ function createStartCopyJob(context) {
     }
     const used = result.modelStart?.startCopy;
     if (used === 'failed') await drop(request, 'failed');
-    else if (used !== 'used') await files.forgetStartCopy(locate(request).modelPath, fs).catch(() => {});
+    else if (used !== 'used') await drop(request, null);
     return result;
   }
 
@@ -170,7 +188,7 @@ function createStartCopyJob(context) {
   function considerAfter({ request, runtimePath, audioFile, result }) {
     const { startCopy, seconds } = result.modelStart || {};
     if (!runBackgroundComputeAction || !files.supportsStartCopy(request) || startCopy === 'used' || !(seconds >= limits.minSavingSeconds)) return;
-    if (jobState.settledPins === locate(request).pins) return;
+    if (jobState.settledPins === locate(request).pins || jobState.undecided.has(audioFile)) return;
     const starts = pickSpeechStarts(result.segments);
     if (starts.length === 0) return;
     jobState.wish = { request, runtimePath, audioFile, starts };
@@ -206,7 +224,7 @@ function createStartCopyJob(context) {
   /** Returns true when there is nothing left to do for this wish, false when it had to give way. */
   async function makeWhilePossible(wish, queueSignal) {
     if (!mayRunInBackground()) return false;
-    const timeLimit = AbortSignal.timeout(AI_COMPUTE_TIMEOUT_MS.addonValidation);
+    const timeLimit = AbortSignal.timeout(limits.timeLimitMs);
     try {
       await make(wish, AbortSignal.any([queueSignal, timeLimit]), () => queueSignal.aborted);
     } catch (error) {
@@ -216,6 +234,15 @@ function createStartCopyJob(context) {
     return !queueSignal.aborted;
   }
 
+  /** Whether the runtime and the pinned files are those of the catalog. `isReadAnew` believes no earlier checksum. */
+  async function isReady(request, signal, isReadAnew) {
+    const status = await getParakeetStatusForJob({
+      ...transcriptionTargetOptions(), userDataDir: app.getPath('userData'), adapterId: request.adapterId,
+      distributionMode, resourcesPath, cancelSignal: signal, isReadAnew,
+    });
+    return status.status === 'ready' && status.runtimeLockId === request.runtimeLockId && status.artifactRevision === request.artifactRevision;
+  }
+
   async function make({ request, runtimePath, audioFile, starts }, signal, gaveWay) {
     const { lock, modelPath, pins } = locate(request);
     try {
@@ -223,10 +250,16 @@ function createStartCopyJob(context) {
     } catch (_error) {
       return; // Deleted or moved since. The next transcription brings another one.
     }
+    // The transcription may be long ago, and nothing of the runtime is started unchecked.
+    if (!await isReady(request, signal, false)) return;
     const child = (args) => runStartCopyChild(args, { adapterId: request.adapterId, runtimePath, signal });
     const { key: machine } = await child(['--action', 'key', '--model-dir', modelPath]);
     const known = files.readRecord(modelPath, fs);
-    const before = known?.pins === pins && known.machine === machine ? known : { pins, machine, attempts: 0, verdict: null };
+    const appVersion = app.getVersion();
+    // The tries go on when only the key is new, or a key that never stays the same would lead to copies without end.
+    // A new version of the app can bring another runtime, so it may try again.
+    const attempts = known?.pins === pins && known.appVersion === appVersion ? known.attempts : 0;
+    const before = known?.pins === pins && known.machine === machine ? known : { pins, machine, appVersion, attempts, verdict: null };
     if (before.verdict || before.attempts >= limits.maxAttempts) {
       jobState.settledPins = pins;
       return;
@@ -249,12 +282,17 @@ function createStartCopyJob(context) {
       signal.throwIfAborted();
       // No place to give way any more: from here on everything is done in a moment.
       signal.removeEventListener('abort', giveAttemptBack);
-      if (!made) return;
+      if (!made) {
+        jobState.undecided.add(audioFile);
+        files.writeRecord(modelPath, before, fs);
+        return;
+      }
       const { makingDir, verdict, ...facts } = made;
-      const record = { pins, machine, attempts: before.attempts + 1, verdict, ...facts };
+      const record = { ...before, attempts: before.attempts + 1, verdict, ...facts };
       console.log(`Copy for a faster transcription start: ${verdict}.`, JSON.stringify(facts.measured));
       if (verdict === 'kept') {
         await files.keepStartCopy(modelPath, makingDir, record, fs);
+        jobState.brokenPins = null;
       } else {
         delete record.files;
         files.writeRecord(modelPath, record, fs);
@@ -274,11 +312,7 @@ function createStartCopyJob(context) {
   /** Returns null when it cannot be judged now. Throws when the copy or its making fails. */
   async function makeAndMeasure({ request, lock, modelPath, audioFile, starts, machine, child, signal }) {
     const stamp = statPinned(modelPath);
-    const status = await getParakeetStatusForJob({
-      ...transcriptionTargetOptions(), userDataDir: app.getPath('userData'), adapterId: request.adapterId,
-      distributionMode, resourcesPath, cancelSignal: signal, isReadAnew: true,
-    });
-    if (status.status !== 'ready' || status.runtimeLockId !== request.runtimeLockId || status.artifactRevision !== request.artifactRevision) return null;
+    if (!await isReady(request, signal, true)) return null;
     const makingDir = await files.createMakingDir(modelPath, randomUUID(), fs);
     const made = await child(['--action', 'make', '--model-dir', modelPath, '--copy-dir', makingDir]);
     if (made.key !== machine || statPinned(modelPath) !== stamp) throw new Error('What the copy was made from changed meanwhile.');
