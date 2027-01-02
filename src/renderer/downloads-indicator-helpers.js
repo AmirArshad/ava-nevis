@@ -744,11 +744,17 @@
     return { message: entry.message, details: entry.errorDetails || '' };
   }
 
-  /** The row names the download and says "Download failed", so its sentence gives only the reason and the step. */
+  /**
+   * A speech row names what it is for and says "Download failed", so its sentence gives only the reason and the step.
+   * A Summaries & Chat row keeps the model: a CUDA upgrade fails at one of several.
+   */
   const NOT_DONE_LEAD = /^.*? was not (?:set up|repaired)\.\s*/;
 
   function formatEntryDetailText(entry, options = {}) {
-    if (entry.status === 'error') return describeEntryFailure(entry).message.replace(NOT_DONE_LEAD, '');
+    if (entry.status === 'error') {
+      const { message } = describeEntryFailure(entry);
+      return ['parakeet', 'qwen3-asr', 'tinyasr'].includes(entry.source) ? message.replace(NOT_DONE_LEAD, '') : message;
+    }
     if (entry.status === 'cancelling') {
       return entry.message || 'Cancelling…';
     }
