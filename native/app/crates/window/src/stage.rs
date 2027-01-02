@@ -40,8 +40,9 @@ impl<V: Render> Stage<V> {
     pub fn open(width: f32, height: f32, build: impl FnOnce(&mut Window, &mut Context<V>) -> V) -> Self {
         #[cfg(target_os = "macos")]
         let text = Arc::new(gpui_platform_apple::AppleTextSystem::new());
+        // On Windows the platform without a screen sets no text at all.
         #[cfg(not(target_os = "macos"))]
-        let text = gpui_kit::platform::current_platform(true).text_system();
+        let text = gpui_kit::platform::current_platform(cfg!(not(windows))).text_system();
         let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), || {
             if std::env::var_os(PICTURES).is_some() {
                 gpui_kit::platform::current_headless_renderer()
