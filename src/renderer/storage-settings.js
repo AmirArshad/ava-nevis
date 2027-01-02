@@ -140,6 +140,33 @@ async function refreshRecentlyDeletedStorage(request) {
   return isRead ? reply.totalBytes : null;
 }
 
+/** The line of the copy that lets transcriptions start sooner, below the models. It is there only while there is a copy. */
+function showStartCopyStorage(row) {
+  const models = document.querySelector('[data-storage-category="aiModels"]')?.closest('.info-row');
+  const known = models?.parentElement.querySelector('.start-copy-storage');
+  if (!row || row.isHidden) {
+    known?.remove();
+    return;
+  }
+  if (known) {
+    known.querySelector('.info-value').textContent = row.formattedBytes;
+    return;
+  }
+  const line = document.createElement('div');
+  line.className = 'info-row start-copy-storage';
+  const label = document.createElement('span');
+  label.className = 'info-label';
+  const note = document.createElement('small');
+  note.className = 'storage-row-note';
+  note.textContent = row.description;
+  label.append(row.label, note);
+  const value = document.createElement('span');
+  value.className = 'info-value';
+  value.textContent = row.formattedBytes;
+  line.append(label, value);
+  models?.after(line);
+}
+
 /** A line that still waits for its first size says that there is none. A size from before stays. */
 function markStorageSizeUnread(el) {
   if (el?.textContent === 'Calculating…') el.textContent = 'Could not be read';
@@ -167,6 +194,7 @@ async function refreshStorageUsage() {
         valueEl.textContent = row.formattedBytes;
       }
     }
+    showStartCopyStorage(rows.find((row) => row.id === 'startCopy'));
     const totalEl = document.getElementById('storage-usage-total');
     if (totalEl) {
       const countedByMain = usage && usage.totalBytes != null

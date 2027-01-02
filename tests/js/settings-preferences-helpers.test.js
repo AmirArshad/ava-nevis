@@ -198,10 +198,11 @@ test('buildStorageBreakdownRows builds structured display rows for all categorie
     chat: 1000 * 24,
     searchIndex: 1000 * 512,
     aiModels: 1000 * 1000 * 1000 * 2,
+    startCopy: 1000 * 1000 * 708,
     transientCaches: 0,
   });
 
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 6);
   assert.deepEqual(
     rows.map((r) => [r.id, r.label, r.formattedBytes]),
     [
@@ -209,9 +210,13 @@ test('buildStorageBreakdownRows builds structured display rows for all categorie
       ['chat', 'Chat history', '24 KB'],
       ['searchIndex', 'Search index', '512 KB'],
       ['aiModels', 'AI models & runtimes', '2 GB'],
+      ['startCopy', 'Faster transcription start', '708 MB'],
       ['transientCaches', 'Temporary files', '0 B'],
     ],
   );
+  const hidden = (usage) => buildStorageBreakdownRows(usage).filter((row) => row.isHidden).map((row) => row.id);
+  assert.deepEqual(hidden({}), ['startCopy']);
+  assert.deepEqual(hidden({ startCopy: { bytes: 708e6 } }), []);
 });
 
 test('buildRetiredWhisperCacheRows lists only exact retired Whisper repo folders', () => {

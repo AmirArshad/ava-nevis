@@ -35,6 +35,7 @@ const {
   renderChatThreadMarkdown,
   createExportPlan,
 } = require('./storage/export-plan');
+const { KEPT_DIR, START_COPY_DIR } = require('./parakeet/start-copy');
 const { EXPORT_SCHEMA_VERSION, DISK_SPACE_HEADROOM_BYTES, createExportArchive } = require('./storage/export-archive');
 
 const EXPORT_PROGRESS_CHANNEL = 'data-export-progress';
@@ -284,6 +285,7 @@ function createStorageExportService(deps = {}) {
 
     const aiModels = { bytes: 0, fileCount: 0 };
     const transientCaches = { bytes: 0, fileCount: 0 };
+    const startCopy = { bytes: 0, fileCount: 0 };
 
     for (const rootDir of getAiCacheRoots()) {
       await walkDirectory(rootDir, async ({ fullPath, name, stats, isDirectory }) => {
@@ -292,6 +294,12 @@ function createStorageExportService(deps = {}) {
             const measured = await measureDirectory(fullPath);
             transientCaches.bytes += measured.bytes;
             transientCaches.fileCount += measured.fileCount;
+            return false;
+          }
+          if (name === KEPT_DIR && path.basename(path.dirname(fullPath)) === START_COPY_DIR) {
+            const measured = await measureDirectory(fullPath);
+            startCopy.bytes += measured.bytes;
+            startCopy.fileCount += measured.fileCount;
             return false;
           }
           return true;
@@ -312,6 +320,7 @@ function createStorageExportService(deps = {}) {
       + chat.bytes
       + searchIndex.bytes
       + aiModels.bytes
+      + startCopy.bytes
       + transientCaches.bytes
     );
 
@@ -320,6 +329,7 @@ function createStorageExportService(deps = {}) {
       chat,
       searchIndex,
       aiModels,
+      startCopy,
       transientCaches,
       totalBytes,
       dataDir: userDataDir,

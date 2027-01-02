@@ -227,6 +227,29 @@ function sizeLines(view) {
   return () => lines.map((line) => line.textContent);
 }
 
+test('the copy for a faster start has a line of its own below the models, only while there is one', async () => {
+  let bytes = 0;
+  const view = openStorage({ getStorageUsage: async () => ({ totalBytes: 3000, startCopy: { bytes, fileCount: 4 }, retiredWhisperCaches: [] }) });
+  const models = view.document.createElement('div');
+  models.className = 'info-row';
+  models.append(view.document.querySelector('[data-storage-category="aiModels"]'));
+  const list = view.document.createElement('div');
+  list.append(models);
+  const line = () => list.querySelector('.start-copy-storage');
+  await view.page.refreshStorageUsage();
+  assert.equal(line(), null);
+  for (const [size, text] of [[708e6, '708 MB'], [709e6, '709 MB']]) {
+    bytes = size;
+    await view.page.refreshStorageUsage();
+    assert.equal(line().querySelector('.info-value').textContent, text);
+    assert.match(line().textContent, /^Faster transcription start.*sooner.*remove the model/);
+    assert.deepEqual([...list.children], [models, line()]);
+  }
+  bytes = 0;
+  await view.page.refreshStorageUsage();
+  assert.equal(line(), null);
+});
+
 test('sizes that could not be read say so, and a later good reading takes the sentence away', async () => {
   let fail = true;
   const view = openStorage({

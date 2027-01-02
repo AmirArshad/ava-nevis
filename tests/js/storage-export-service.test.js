@@ -329,6 +329,10 @@ test('get-storage-usage, open-data-folder, clear-transient-caches and remove-ret
     ['cancel-data-export', 'clear-transient-caches', 'export-user-data-zip', 'get-storage-usage', 'open-data-folder', 'remove-retired-whisper-cache'],
   );
 
+  const keptCopy = path.join(userDataDir, 'ai-addons', 'models', 'transcription', 'parakeet', 'revision', 'int8', 'start-copy', 'copy');
+  fs.mkdirSync(keptCopy, { recursive: true });
+  fs.writeFileSync(path.join(keptCopy, 'encoder-model.int8.onnx'), Buffer.alloc(700));
+
   // 1. get-storage-usage
   const usage = await ipcMain.invoke('get-storage-usage', {});
   assert.equal(usage.recordings.bytes, 1000 + Buffer.byteLength('Hello world'));
@@ -338,6 +342,7 @@ test('get-storage-usage, open-data-folder, clear-transient-caches and remove-ret
   // Retired Whisper folders in the shared hub are listed separately, never
   // counted as app storage and never part of transient-cache cleanup.
   assert.equal(usage.aiModels.bytes, 4096);
+  assert.deepEqual(usage.startCopy, { bytes: 700, fileCount: 1 });
   assert.equal(usage.transientCaches.bytes, 512 + 64 + 256 + 32 + 16 + 8);
   assert.equal(usage.transientCaches.fileCount, 6);
   const whisperRepo = path.join(homeDir, '.cache', 'huggingface', 'hub', 'models--Systran--faster-whisper-small');
@@ -346,7 +351,8 @@ test('get-storage-usage, open-data-folder, clear-transient-caches and remove-ret
   ]);
   assert.equal(
     usage.totalBytes,
-    usage.recordings.bytes + usage.chat.bytes + usage.searchIndex.bytes + usage.aiModels.bytes + usage.transientCaches.bytes,
+    usage.recordings.bytes + usage.chat.bytes + usage.searchIndex.bytes + usage.aiModels.bytes + usage.startCopy.bytes
+      + usage.transientCaches.bytes,
   );
   assert.equal(usage.dataDir, userDataDir);
 

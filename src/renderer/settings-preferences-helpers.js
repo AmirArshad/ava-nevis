@@ -252,6 +252,12 @@
         description: 'Downloaded Parakeet v3, Speaker Identification, and Summaries & Chat models',
       },
       {
+        id: 'startCopy',
+        label: 'Faster transcription start',
+        description: 'A second copy of the speech model, prepared for this computer so that transcriptions start sooner. AvaNevis deletes it when it no longer helps, or when you remove the model.',
+        isHiddenWhenEmpty: true,
+      },
+      {
         id: 'transientCaches',
         label: 'Temporary files',
         description: 'Leftover download and working files, safe to clear',
@@ -264,6 +270,7 @@
         id: def.id,
         label: def.label,
         description: def.description,
+        isHidden: Boolean(def.isHiddenWhenEmpty) && bytes === 0,
         bytes,
         formattedBytes: formatStorageBytes(bytes),
       };
