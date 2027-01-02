@@ -224,6 +224,8 @@ app.whenReady().then(async () => {
     result.pressBeside = await state();
     result.wizardStops = await tabStops(6, ['shift']);
     await pressAt({ x: 8, y: 400 });
+    // A slow computer handles the press later than after the fixed wait.
+    for (let i = 0; i < 60 && (await state()).wizardOpen; i += 1) await wait(50);
     result.pressBesideAgain = await state();
     result.sameRegions = await js(`[...document.querySelectorAll('#app-toast .app-toast-text')].every((el, i) => el === window.regions[i] && el.hasAttribute('role')) && window.regions.length === 2`);
   } catch (error) { result.error = error.stack || String(error); }
