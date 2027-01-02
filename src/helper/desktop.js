@@ -69,6 +69,8 @@ function createApp(given, line) {
   }
   Object.assign(app, {
     isPackaged: given.isPackaged,
+    // The updater of the new app comes with its installers. Until then it only says that there is a new version.
+    canInstallUpdates: false,
     // The window process owns the button in the taskbar.
     setAppUserModelId: () => {},
     commandLine: inert(),

@@ -186,7 +186,10 @@ fn spawn(program: &Program) -> io::Result<(Child, ChildStdin, impl io::Read + us
         .args(&program.args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit());
+        .stderr(Stdio::inherit())
+        // What a person has set for their own Node must not change ours.
+        .env_remove("NODE_OPTIONS")
+        .env_remove("NODE_PATH");
     #[cfg(windows)]
     {
         /// Else a console window appears for a moment.

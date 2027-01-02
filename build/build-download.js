@@ -24,6 +24,7 @@ const BUILD_DOWNLOAD_HOSTS = Object.freeze([
   'files.pythonhosted.org',
   'github.com',
   'github-releases.githubusercontent.com',
+  'nodejs.org',
   'objects.githubusercontent.com',
   'raw.githubusercontent.com',
   'release-assets.githubusercontent.com',

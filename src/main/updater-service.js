@@ -69,6 +69,7 @@ function resolveUpdateMode({
   storeChannel,
   processFlags,
   fsModule,
+  canInstall = true,
 } = {}) {
   let resolvedDistribution;
   if (distributionMode !== undefined && distributionMode !== null) {
@@ -96,6 +97,11 @@ function resolveUpdateMode({
 
   if (!isPackaged) {
     return { mode: 'dev-unpackaged', manualPackageKind: null };
+  }
+
+  // electron-updater works in Electron only. Without it a new version is only announced.
+  if (!canInstall) {
+    return { mode: 'manual-package', manualPackageKind: null };
   }
 
   if (platform === 'win32') {
@@ -329,6 +335,7 @@ function createUpdaterService(deps = {}) {
     storeChannel,
     processFlags,
     fsModule: fsImpl,
+    canInstall: app?.canInstallUpdates !== false,
   });
   const { mode, manualPackageKind } = resolvedMode;
   const resolvedStoreChannel = mode === 'store-managed'

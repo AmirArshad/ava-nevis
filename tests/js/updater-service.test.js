@@ -88,6 +88,13 @@ function makeTempUserData() {
   return makeTempDir('avanevis-updater-test-');
 }
 
+test('without the updater of Electron a new version is only announced, on every system', () => {
+  for (const [platform, more] of [['win32'], ['darwin', { macAppDeveloperIdSigned: true }], ['linux', { env: { APPIMAGE: '/tmp/a.AppImage' } }]]) {
+    const found = resolveUpdateMode({ isPackaged: true, platform, ...more, canInstall: false });
+    assert.deepEqual(found, { mode: 'manual-package', manualPackageKind: null });
+  }
+});
+
 test('resolveUpdateMode detects dev, win32, darwin, Linux AppImage, pacman, deb, and appimage', () => {
   assert.deepEqual(
     resolveUpdateMode({ isPackaged: false, platform: 'win32' }),

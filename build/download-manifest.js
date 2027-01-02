@@ -48,6 +48,22 @@ const BUILD_DOWNLOADS = Object.freeze({
     archiveFileName: 'ffmpeg-8.1.2.tar.xz',
     sha256: '464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c',
   }),
+  // For the helper of v0.6.0 until all of it is Rust. Only the program and its licence are packed.
+  nodeMac: Object.freeze({
+    label: 'Node.js 24.24.0 for macOS arm64',
+    url: 'https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz',
+    sha256: 'a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14',
+  }),
+  nodeWin: Object.freeze({
+    label: 'Node.js 24.24.0 for Windows x64',
+    url: 'https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip',
+    sha256: '97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc',
+  }),
+  nodeLinux: Object.freeze({
+    label: 'Node.js 24.24.0 for Linux x64',
+    url: 'https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz',
+    sha256: 'dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937',
+  }),
   pipWheel: Object.freeze({
     label: 'pip 26.3 wheel',
     url: 'https://files.pythonhosted.org/packages/07/25/ee8c38ae72d66b844ce8eb9711ba905dba21ca1a8a0c960057c41cd23337/pip-26.3-py3-none-any.whl',

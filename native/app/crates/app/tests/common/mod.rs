@@ -25,8 +25,14 @@ pub fn repository() -> PathBuf {
         .into()
 }
 
+/// Set to the program in a finished package, it makes the tests use the Node, Python, FFmpeg and code of that package.
+const PACKAGE: &str = "AVANEVIS_PACKAGE";
+
 pub fn program(user_data: &Path) -> Program {
-    let files = files::find().expect("the files of a debug build");
+    let files = match std::env::var_os(PACKAGE) {
+        Some(program) => files::beside(Path::new(&program)).expect("a whole package"),
+        None => files::find().expect("the files of a debug build"),
+    };
     let python = repository().join("tests/fixtures/helper/with-python.js");
     Program {
         command: files.node,
@@ -34,7 +40,7 @@ pub fn program(user_data: &Path) -> Program {
         start: Start {
             user_data: user_data.to_str().expect("a plain name").into(),
             resources: files.resources.to_str().expect("a plain name").into(),
-            is_packaged: false,
+            is_packaged: files.is_packaged,
             version: "0.6.0".into(),
             languages: vec!["en".into()],
         },

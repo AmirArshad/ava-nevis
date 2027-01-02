@@ -1,8 +1,10 @@
-//! Where the parts of the app are that are no Rust yet.
-#[cfg(debug_assertions)]
-use std::path::Path;
-use std::{ffi::OsString, path::PathBuf};
+//! Where the parts of the app are that are no Rust yet. `build/package-app.js` puts them there.
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
+#[derive(Debug, PartialEq, Eq)]
 pub struct Files {
     pub node: OsString,
     /// `src/helper/start.js`.
@@ -26,8 +28,33 @@ pub fn find() -> Result<Files, &'static str> {
     })
 }
 
-/// The package puts them beside the program. It is not made yet (task 1.6), and nothing else is tried instead.
+/// A released app has them beside it, and nothing else is tried instead.
 #[cfg(not(debug_assertions))]
 pub fn find() -> Result<Files, &'static str> {
-    Err("This build comes without the parts that it needs.")
+    // A link to the program, as Linux packages make one, stands in another folder.
+    let program = std::env::current_exe().and_then(std::fs::canonicalize);
+    beside(&program.map_err(|_| "AvaNevis does not find its own folder.")?)
+}
+
+/// The parts of the package that this program lies in.
+pub fn beside(program: &Path) -> Result<Files, &'static str> {
+    let folder = program.parent().ok_or("AvaNevis does not find its own folder.")?;
+    let resources = if cfg!(target_os = "macos") {
+        folder.with_file_name("Resources")
+    } else {
+        folder.join("resources")
+    };
+    let node = resources
+        .join("node")
+        .join(if cfg!(windows) { "node.exe" } else { "node" });
+    let helper = resources.join("app/src/helper/start.js");
+    if !node.is_file() || !helper.is_file() {
+        return Err("Parts of AvaNevis are missing. Install it again. Your recordings stay.");
+    }
+    Ok(Files {
+        node: node.into(),
+        helper,
+        resources,
+        is_packaged: true,
+    })
 }
