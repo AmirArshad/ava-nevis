@@ -525,14 +525,14 @@ test('dev-mode missing Speakrs CLI Home prompt keeps the dev copy', () => {
           engine: 'speakrs',
           status: 'error',
           cliPresent: false,
-          cliMissingMessage: 'Speakrs CLI is not available.',
-          error: 'Speakrs CLI is not available.',
+          cliMissingMessage: 'The program for Speaker Identification is missing.',
+          error: 'The program for Speaker Identification is missing.',
           availability: { supported: true },
         },
       },
     },
   });
-  assert.equal(prompt.message, 'Speakrs CLI is not available.');
+  assert.equal(prompt.message, 'The program for Speaker Identification is missing.');
   assert.doesNotMatch(prompt.message, /Reinstall AvaNevis|Set up local Speaker Identification in Settings/i);
 });
 

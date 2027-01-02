@@ -97,7 +97,7 @@
     },
     "cliPresent": false,
     "cliPath": null,
-    "cliMissingMessage": "Speakrs CLI is not available.",
+    "cliMissingMessage": "The program for Speaker Identification is missing.",
     "setupComplete": false,
     "storage": {
      "modelCacheDir": "/userData/ai-addons/models/diarization/speakrs",

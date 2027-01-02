@@ -104,7 +104,7 @@ test('isAiAddonSetupLockingControls ignores leftover progress after Ready', () =
 
 test('only the packaged missing CLI message is recognised as such', () => {
   assert.equal(isSpeakrsPackagedCliMissingMessage(SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE), true);
-  assert.equal(isSpeakrsPackagedCliMissingMessage('Speakrs CLI is not available.'), false);
+  assert.equal(isSpeakrsPackagedCliMissingMessage('The program for Speaker Identification is missing.'), false);
 });
 
 test('getDiarizationDownloadConsentMessage states Speakrs download, size, hardware, and untouched data', () => {

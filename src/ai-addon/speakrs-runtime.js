@@ -85,7 +85,7 @@ function resolveSpeakrsCliPath({
 function getSpeakrsCliMissingMessage(env = process.env) {
   return env?.AVANEVIS_PACKAGED === '1'
     ? SPEAKRS_PACKAGED_CLI_MISSING_MESSAGE
-    : 'Speakrs CLI is not available.';
+    : 'The program for Speaker Identification is missing.';
 }
 
 function getPackagedSpeakrsCliPreflightError({
