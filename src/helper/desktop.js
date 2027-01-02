@@ -69,6 +69,8 @@ function createApp(given, line) {
   }
   Object.assign(app, {
     isPackaged: given.isPackaged,
+    // The window process owns the button in the taskbar.
+    setAppUserModelId: () => {},
     commandLine: inert(),
     getName: () => 'AvaNevis',
     getVersion: () => given.version,

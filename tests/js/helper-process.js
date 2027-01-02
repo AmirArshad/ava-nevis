@@ -74,7 +74,11 @@ function startOwner(t, userData, { asElectron = false, env = {}, start = startMe
     send({ id: lastId, call: channel, args });
   });
   if (start) send({ start });
-  return { child, call, next, send, ended, getLog: () => log, whenStarted: () => next((message) => message.tell === 'started') };
+  const whenStarted = () => Promise.race([
+    next((message) => message.tell === 'started'),
+    ended.then((code) => { throw new Error(`It ended with ${code} before it had started:\n${log}`); }),
+  ]);
+  return { child, call, next, send, ended, getLog: () => log, whenStarted };
 }
 
 module.exports = { newProfile, startMessage, startOwner };
