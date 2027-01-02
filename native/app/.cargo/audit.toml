@@ -1,0 +1,10 @@
+# For `cargo audit --deny warnings`. Seen on 2027-01-02: none of these is a hole. Their authors have stopped, no version
+# is free of the notice, and all come with GPUI. Look again whenever GPUI moves, and remove what it no longer brings.
+[advisories]
+ignore = [
+    "RUSTSEC-2024-0436", # paste
+    "RUSTSEC-2026-0192", # ttf-parser
+    "RUSTSEC-2026-0370", # zvariant
+    "RUSTSEC-2026-0371", # zbus_names
+    "RUSTSEC-2026-0372", # zvariant_derive
+]

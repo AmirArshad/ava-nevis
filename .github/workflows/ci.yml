@@ -1303,6 +1303,10 @@ jobs:
       working-directory: native/speakrs-cli
       run: cargo audit --deny warnings --file ../speakrs-cpu-smoke/Cargo.lock
 
+    - name: Audit dependencies of the new app
+      working-directory: native/app
+      run: cargo audit --deny warnings
+
   check-pinned-downloads:
     name: Check Pinned Downloads
     if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && (github.event_name != 'pull_request' || github.event.pull_request.user.login != 'dependabot[bot]')
