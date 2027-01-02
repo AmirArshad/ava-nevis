@@ -1,9 +1,21 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! Starts the app. Nothing may read, clean or end anything in the folder of the library before the lock is taken.
-use std::{env, path::PathBuf, process::ExitCode};
+//! Starts the app. The helper takes the lock of the library before it reads, cleans or ends anything in its folder.
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    rc::Rc,
+};
 
-use avanevis::{lock, old_app};
-use avanevis_core::profile::{self, System};
+use avanevis::{
+    files,
+    helper::{Helper, Program},
+    old_app,
+};
+use avanevis_core::{
+    line::Start,
+    profile::{self, System},
+};
 
 fn folder() -> Result<PathBuf, &'static str> {
     if let Some(folder) = profile::chosen_folder(env::args_os().skip(1)) {
@@ -15,6 +27,22 @@ fn folder() -> Result<PathBuf, &'static str> {
     profile::default_folder(System::current(), |name| env::var_os(name)).ok_or("The folder for app data is not known.")
 }
 
+fn program(folder: &Path) -> Result<Program, &'static str> {
+    let files = files::find()?;
+    let text = |path: &Path| path.to_str().map(String::from);
+    Ok(Program {
+        command: files.node,
+        args: vec![files.helper.into()],
+        start: Start {
+            user_data: text(folder).ok_or("The name of the folder for app data cannot be read.")?,
+            resources: text(&files.resources).ok_or("The name of the folder of AvaNevis cannot be read.")?,
+            is_packaged: files.is_packaged,
+            version: env!("CARGO_PKG_VERSION").into(),
+            languages: sys_locale::get_locales().collect(),
+        },
+    })
+}
+
 fn main() -> ExitCode {
     let folder = match folder() {
         Ok(folder) => folder,
@@ -23,10 +51,20 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    if lock::take(&folder) && !old_app::is_open(&folder) {
-        avanevis_window::run();
-    } else {
+    if old_app::is_open(&folder) {
         avanevis_window::run_already_open();
+        return ExitCode::SUCCESS;
     }
-    ExitCode::SUCCESS
+    match program(&folder) {
+        Ok(program) => {
+            let (helper, heard) = Helper::start(program);
+            avanevis_window::run(Rc::new(helper), heard);
+            ExitCode::SUCCESS
+        }
+        Err(problem) => {
+            eprintln!("{problem}");
+            avanevis_window::run_not_started(problem);
+            ExitCode::FAILURE
+        }
+    }
 }

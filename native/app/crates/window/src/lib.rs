@@ -1,35 +1,121 @@
 //! What the person sees. This crate reaches no file, process or network; `clippy.toml` beside it refuses that.
-mod already_open;
+mod host;
 mod idle;
 #[cfg(target_os = "macos")]
 mod mac_layer;
 mod main_window;
+mod notice;
 pub mod theme;
 
-pub use already_open::{AlreadyOpen, Understood};
+pub use host::{Event, Host, Quit};
 pub use idle::{Idle, QUIET};
 pub use main_window::MainWindow;
+pub use notice::{Notice, Understood};
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
+use avanevis_core::backend::{Backend, Heard, Tell, WindowEvent};
+use futures::{Stream, StreamExt as _, channel::mpsc::UnboundedReceiver, stream};
 use gpui_kit::{
-    App, AppContext as _, Bounds, Entity, Pixels, QuitMode, Render, Size, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, base::input::CursorBlink, px, size,
+    App, AppContext as _, AsyncApp, Bounds, Entity, Pixels, QuitMode, Render, Size, TitlebarOptions, Window,
+    WindowBounds, WindowOptions, base::input::CursorBlink, px, size,
 };
 
 use theme::{Look, Theme};
 
-/// Shows the app and comes back when it has ended.
-pub fn run() {
-    start(size(px(1200.), px(800.)), |_, cx| cx.new(|_| MainWindow::new()));
+const MAIN: Size<Pixels> = size(px(1200.), px(800.));
+const NOTICE: Size<Pixels> = size(px(420.), px(190.));
+
+/// Shows the app and comes back when it has ended. `heard` is what the started `backend` says.
+pub fn run(backend: Rc<dyn Backend>, mut heard: UnboundedReceiver<Heard>) {
+    let application = gpui_kit::application();
+    let reopened = backend.clone();
+    application.on_reopen(move |_| reopened.tell(WindowEvent::Reopen {}));
+    application.run(move |cx| {
+        prepare(cx);
+        // shortcut: nothing is shown while a helper neither starts nor ends. Give it a time limit if that ever happens.
+        cx.spawn(async move |cx| match first_word(&mut heard).await {
+            FirstWord::Started(early) => {
+                let heard = stream::iter(early).chain(heard);
+                open(MAIN, cx, |window, cx| main_window(backend, heard, window, cx)).await;
+            }
+            FirstWord::AlreadyOpen => open(NOTICE, cx, already_open).await,
+            FirstWord::Failed(reason) => open(NOTICE, cx, |window, cx| not_started(reason, window, cx)).await,
+        })
+        .detach();
+    });
 }
 
-/// The one thing that a refused start does: says so, and ends.
+/// For an old version that has the library: it is found before anything is started.
 pub fn run_already_open() {
-    start(size(px(420.), px(190.)), |window, cx| {
-        let message = cx.new(|cx| AlreadyOpen::new(window, cx));
-        cx.subscribe(&message, |_, _: &Understood, cx| cx.quit()).detach();
-        message
+    run_notice(already_open);
+}
+
+/// For a start that fails before there is anything to ask.
+pub fn run_not_started(reason: &'static str) {
+    run_notice(|window, cx| not_started(reason.into(), window, cx));
+}
+
+/// The window of the app, as `run` opens it.
+pub fn main_window(
+    backend: Rc<dyn Backend>,
+    heard: impl Stream<Item = Heard> + Unpin + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<MainWindow> {
+    host::bind_quit(cx);
+    let host = Host::new(backend, heard, window, cx);
+    cx.new(|cx| MainWindow::new(host, cx))
+}
+
+#[derive(Debug, PartialEq)]
+pub enum FirstWord {
+    /// With what was heard before it.
+    Started(Vec<Heard>),
+    AlreadyOpen,
+    /// Why, in words for the person.
+    Failed(String),
+}
+
+/// Waits until it is clear which window to open.
+pub async fn first_word(heard: &mut (impl Stream<Item = Heard> + Unpin)) -> FirstWord {
+    let mut early = Vec::new();
+    let mut reason = None;
+    while let Some(what) = heard.next().await {
+        match what {
+            Heard::Tell(Tell::Started {}) => return FirstWord::Started(early),
+            Heard::Tell(Tell::AlreadyOpen {}) => return FirstWord::AlreadyOpen,
+            Heard::Tell(Tell::Refused { message }) => reason = Some(message),
+            Heard::Tell(Tell::Message { title, text }) => reason = Some(format!("{title}\n{text}")),
+            Heard::Gone { code, problem } => {
+                return FirstWord::Failed(reason.unwrap_or_else(|| host::gone_text(code, problem)));
+            }
+            other => early.push(other),
+        }
+    }
+    FirstWord::Failed(reason.unwrap_or_else(|| host::gone_text(None, None)))
+}
+
+fn already_open(window: &mut Window, cx: &mut App) -> Entity<Notice> {
+    let notice = cx.new(|cx| Notice::already_open(window, cx));
+    quit_when_understood(&notice, cx);
+    notice
+}
+
+fn not_started(reason: String, window: &mut Window, cx: &mut App) -> Entity<Notice> {
+    let notice = cx.new(|cx| Notice::new("AvaNevis could not start", reason, window, cx));
+    quit_when_understood(&notice, cx);
+    notice
+}
+
+fn quit_when_understood(notice: &Entity<Notice>, cx: &mut App) {
+    cx.subscribe(notice, |_, _: &Understood, cx| cx.quit()).detach();
+}
+
+fn run_notice(build: impl FnOnce(&mut Window, &mut App) -> Entity<Notice> + 'static) {
+    gpui_kit::application().run(move |cx| {
+        prepare(cx);
+        cx.spawn(async move |cx| open(NOTICE, cx, build).await).detach();
     });
 }
 
@@ -51,9 +137,12 @@ fn follow_the_system(window: &Window) {
         .detach();
 }
 
-fn start<V: Render>(size: Size<Pixels>, build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static) {
-    gpui_kit::application().run(move |cx| {
-        prepare(cx);
+async fn open<V: Render>(
+    size: Size<Pixels>,
+    cx: &mut AsyncApp,
+    build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+) {
+    let opening = cx.update(|cx| {
         // Until the tray icon is there, an app without a window could not be reached any more.
         cx.set_quit_mode(QuitMode::LastWindowClosed);
         let options = WindowOptions {
@@ -64,24 +153,21 @@ fn start<V: Render>(size: Size<Pixels>, build: impl FnOnce(&mut Window, &mut App
             }),
             ..Default::default()
         };
-        let opening = gpui_kit::open_window(options, cx, |window, cx| {
+        gpui_kit::open_window(options, cx, |window, cx| {
             follow_the_system(window);
             build(window, cx)
-        });
-        cx.spawn(async move |cx| {
-            let opened = opening.await;
-            cx.update(|cx| match opened {
-                Ok((_window, _)) => {
-                    #[cfg(target_os = "macos")]
-                    let _ = _window.update(cx, |_, window, _| mac_layer::keep_two_copies(window));
-                    cx.activate(true);
-                }
-                Err(error) => {
-                    eprintln!("The window could not be opened: {error:#}");
-                    cx.quit();
-                }
-            });
         })
-        .detach();
+    });
+    let opened = opening.await;
+    cx.update(|cx| match opened {
+        Ok((_window, _)) => {
+            #[cfg(target_os = "macos")]
+            let _ = _window.update(cx, |_, window, _| mac_layer::keep_two_copies(window));
+            cx.activate(true);
+        }
+        Err(error) => {
+            eprintln!("The window could not be opened: {error:#}");
+            cx.quit();
+        }
     });
 }

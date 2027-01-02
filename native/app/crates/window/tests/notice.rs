@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used, reason = "a helper of these tests")]
 use std::{cell::Cell, rc::Rc};
 
-use avanevis_window::{AlreadyOpen, Understood};
+use avanevis_window::{Notice, Understood};
 use gpui_kit::{AnyWindowHandle, AppContext as _, TestAppContext, WindowOptions, test::TestWindowExt as _};
 
 /// The window of the message, and how often the person has answered it.
@@ -9,7 +9,7 @@ async fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Rc<Cell<u32>>) {
     let (window, message) = cx
         .update(|cx| {
             gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-                cx.new(|cx| AlreadyOpen::new(window, cx))
+                cx.new(|cx| Notice::already_open(window, cx))
             })
         })
         .await
