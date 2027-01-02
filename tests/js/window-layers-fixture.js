@@ -227,6 +227,15 @@ app.whenReady().then(async () => {
     // A slow computer handles the press later than after the fixed wait.
     for (let i = 0; i < 60 && (await state()).wizardOpen; i += 1) await wait(50);
     result.pressBesideAgain = await state();
+
+    // The release of the press on the open list never comes, as outside the window: the next press counts all the same.
+    await js(`openOnboardingWizard({ mode: 'rerun' }); openDownloadsPopover(); 0`);
+    await wait(300);
+    await js(`document.getElementById('onboarding-wizard-modal').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })); 0`);
+    const afterLostRelease = await state();
+    await pressAt({ x: 8, y: 400 });
+    for (let i = 0; i < 60 && (await state()).wizardOpen; i += 1) await wait(50);
+    result.lostRelease = [afterLostRelease.list, afterLostRelease.wizardOpen, (await state()).wizardOpen];
     result.sameRegions = await js(`[...document.querySelectorAll('#app-toast .app-toast-text')].every((el, i) => el === window.regions[i] && el.hasAttribute('role')) && window.regions.length === 2`);
   } catch (error) { result.error = error.stack || String(error); }
   process.stdout.write('WINDOW_LAYERS_RESULT ' + JSON.stringify(result) + '\n');

@@ -563,9 +563,12 @@ async function hydrateActiveDownloadsIndicator() {
 /** Takes the click that a press on a window's surround would end in. */
 function keepPressFromWindow(press) {
   press.preventDefault();
-  const swallow = (click) => { if (click.target === press.target) click.stopPropagation(); };
-  window.addEventListener('click', swallow, true);
-  window.addEventListener('pointerup', () => setTimeout(() => window.removeEventListener('click', swallow, true), 0), { capture: true, once: true });
+  const over = new AbortController();
+  const options = { capture: true, signal: over.signal };
+  window.addEventListener('click', (click) => { if (click.target === press.target) click.stopPropagation(); }, options);
+  window.addEventListener('pointerup', () => setTimeout(() => over.abort(), 0), options);
+  // The release of a press can get lost, outside the window for one. The next press counts again.
+  window.addEventListener('pointerdown', () => over.abort(), options);
 }
 
 function setupDownloadsIndicator() {

@@ -115,5 +115,6 @@ test('messages and the downloads list work over windows and stand as before with
     assert.deepEqual([result.pressBeside.list, result.pressBeside.wizardOpen, result.pressBeside.focusIn], [false, true, 'onboarding-wizard-modal']);
     assert.deepEqual(has(result.wizardStops, 'Dismiss message', 'onboarding-wizard-skip-btn'), []);
     assert.equal(result.pressBesideAgain.wizardOpen, false);
+    assert.deepEqual(result.lostRelease, [false, true, false], 'a press whose release got lost swallows no later one');
   });
 });
