@@ -220,7 +220,7 @@ class ParakeetTranscriber(BaseTranscriber):
     def __init__(self, *, model_dir: str, adapter_id: str, ffmpeg: str,
                  ffprobe: str = '', runtime_lock_id: str = '', artifact_revision: str = '',
                  vad_dir: str = '', model_id: str = _DEFAULT_MODEL_ID,
-                 decode_temp_dir: str | None = None):
+                 decode_temp_dir: str | None = None, start_copy_dir: str = '', start_copy_key: str = ''):
         self.model_dir = model_dir
         self.adapter_id = adapter_id
         self.ffmpeg = ffmpeg
@@ -230,6 +230,7 @@ class ParakeetTranscriber(BaseTranscriber):
         self.vad_dir = vad_dir
         self.model_id = model_id or _DEFAULT_MODEL_ID
         self.decode_temp_dir = str(decode_temp_dir).strip() if decode_temp_dir else None
+        self._start_copy = {'start_copy_dir': start_copy_dir, 'start_copy_key': start_copy_key}
         self.adapter = None
         self._pcm_source: _CachedPcmWavSource | None = None
         self._pcm_finalizer: weakref.finalize | None = None
@@ -348,7 +349,7 @@ class ParakeetTranscriber(BaseTranscriber):
     def load_model(self):
         if self.adapter_id in _CPU_ADAPTER_IDS:
             from .parakeet_onnx import CpuParakeet
-            self.adapter = CpuParakeet(self.model_dir, self.vad_dir, model_id=self.model_id)
+            self.adapter = CpuParakeet(self.model_dir, self.vad_dir, model_id=self.model_id, **self._start_copy)
         elif self.adapter_id != 'parakeet-mlx-metal-v1':
             from .parakeet_onnx import CudaParakeet
             self.adapter = CudaParakeet(self.model_dir, self.vad_dir, model_id=self.model_id)
@@ -634,6 +635,10 @@ class ParakeetTranscriber(BaseTranscriber):
             result['captions_file'] = captions_output_path
         if diarization is not None:
             result['diarization'] = diarization
+        if self.adapter_id in _CPU_ADAPTER_IDS:
+            # For the app, which takes it out again: see src/main/transcription/start-copy-job.js.
+            result['modelStart'] = {'startCopy': getattr(self.adapter, 'start_copy', 'none'),
+                                    'seconds': getattr(self.adapter, 'load_seconds', None)}
         return result
 
     def get_model_info(self):
@@ -662,6 +667,8 @@ def main(argv=None):
     parser.add_argument('--speaker-turns-json', default='')
     parser.add_argument('--prepared-audio', default='')
     parser.add_argument('--decode-temp-dir', default='')
+    parser.add_argument('--start-copy-dir', default='')
+    parser.add_argument('--start-copy-key', default='')
     parser.add_argument('--captions-output', default='')
     parser.add_argument('--recorded-at', default='')
     args = parser.parse_args(argv)
@@ -674,7 +681,8 @@ def main(argv=None):
                                      runtime_lock_id=args.runtime_lock_id,
                                      artifact_revision=args.artifact_revision, vad_dir=args.vad_dir,
                                      model_id=args.model_id,
-                                     decode_temp_dir=args.decode_temp_dir or None)
+                                     decode_temp_dir=args.decode_temp_dir or None,
+                                     start_copy_dir=args.start_copy_dir, start_copy_key=args.start_copy_key)
     result = transcriber.transcribe_file(
         args.file,
         args.output,

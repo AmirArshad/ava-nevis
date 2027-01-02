@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import math
 import os
+import time
 
 from .parakeet_int8_check import int8_products_are_exact
 from .parakeet_segments import (SAMPLE_RATE, InvalidParakeetOutput, read_silent_speech_again,
@@ -103,6 +104,13 @@ def _exact_int8_options_if_needed(ort, *, intra_threads: int):
     return so
 
 
+def cpu_model_options(ort, *, intra_threads: int | None = None):
+    """The options of the encoder and the decoder on the processor, with exact int8 maths where it is needed."""
+    threads = _recommended_cpu_intra_threads() if intra_threads is None else intra_threads
+    return (_exact_int8_options_if_needed(ort, intra_threads=threads)
+            or _build_session_options(ort, intra_threads=threads))
+
+
 def _resolve_onnx_model_name(model_id: str) -> str:
     key = str(model_id or 'parakeet-tdt-0.6b-v3').strip()
     return _ONNX_MODEL_NAMES.get(key, 'nemo-parakeet-tdt-0.6b-v3')
@@ -176,16 +184,12 @@ class _BaseOnnxParakeet:
             # onnx-asr opens the encoder and the decoder with asr_config, and the
             # resamplers with sess_options.
             load_kwargs['asr_config'] = {'sess_options': exact_options, 'providers': [self._provider]}
-        model = onnx_asr.load_model(_resolve_onnx_model_name(self.model_id), **load_kwargs)
-        model = model.with_vad(vad, batch_size=1, threshold=.5, neg_threshold=.35,
-                               min_speech_duration_ms=250, min_silence_duration_ms=500,
-                               max_speech_duration_s=20, speech_pad_ms=30).with_timestamps()
-        sessions = self._sessions(model)
-        if len(sessions) < 3 or any(session.get_providers()[0] != self._provider
-                                    for session in sessions):
-            raise RuntimeError(self._unavailable_code)
-        for session in sessions:
-            session.disable_fallback()
+
+        def open_model(**changes):
+            return self._open_model(onnx_asr, vad, {**load_kwargs, **changes})
+        model = self._open_start_copy(ort, open_model, exact=exact_options is not None, intra_threads=asr_intra_threads)
+        if model is None:
+            model = open_model()
         self._verified_maps_after_infer = False
         self._verified_maps_after_nonsilent_infer = False
         self._verified_maps_after_speech_infer = False
@@ -200,6 +204,23 @@ class _BaseOnnxParakeet:
             except RuntimeError as error:
                 raise RuntimeError(self._unavailable_code) from error
         self.model = model
+
+    def _open_model(self, onnx_asr, vad, load_kwargs: dict):
+        model = onnx_asr.load_model(_resolve_onnx_model_name(self.model_id), **load_kwargs)
+        model = model.with_vad(vad, batch_size=1, threshold=.5, neg_threshold=.35,
+                               min_speech_duration_ms=250, min_silence_duration_ms=500,
+                               max_speech_duration_s=20, speech_pad_ms=30).with_timestamps()
+        sessions = self._sessions(model)
+        if len(sessions) < 3 or any(session.get_providers()[0] != self._provider
+                                    for session in sessions):
+            raise RuntimeError(self._unavailable_code)
+        for session in sessions:
+            session.disable_fallback()
+        return model
+
+    def _open_start_copy(self, ort, open_model, *, exact: bool, intra_threads: int):
+        """Only the processor has a copy for a faster start."""
+        return None
 
     def _verify_cuda_maps(self) -> None:
         from .parakeet_bootstrap import pinned_runtime_root, verify_linux_cuda_library_sources
@@ -290,3 +311,37 @@ class CpuParakeet(_BaseOnnxParakeet):
     _provider = 'CPUExecutionProvider'
     _quantization = 'int8'
     _unavailable_code = 'PARAKEET_CPU_UNAVAILABLE'
+
+    def __init__(self, model_dir: str, vad_dir: str = '', *, model_id: str = 'parakeet-tdt-0.6b-v3',
+                 start_copy_dir: str = '', start_copy_key: str = ''):
+        super().__init__(model_dir, vad_dir, model_id=model_id)
+        self._start_copy_dir = start_copy_dir
+        self._start_copy_key = start_copy_key
+        # 'none', 'used', 'other-computer' (the key differs) or 'failed'. All but 'used' loaded the pinned files.
+        self.start_copy = 'none'
+        self.load_seconds = None
+
+    def load_model(self):
+        started = time.perf_counter()
+        super().load_model()
+        self.load_seconds = time.perf_counter() - started
+
+    def _open_start_copy(self, ort, open_model, *, exact: bool, intra_threads: int):
+        """Open the optimized copy (`parakeet_start_copy.py`), or return None for the pinned files."""
+        if not self._start_copy_dir:
+            return None
+        from .parakeet_start_copy import machine_key, options_for_copy
+        try:
+            build = _build_exact_int8_options if exact else _build_session_options
+            options = build(ort, intra_threads=intra_threads)
+            if machine_key(ort, options) != self._start_copy_key:
+                self.start_copy = 'other-computer'
+                return None
+            model = open_model(path=self._start_copy_dir, asr_config={
+                'sess_options': options_for_copy(ort, options), 'providers': [self._provider]})
+        except Exception as error:  # the pinned files are always there
+            _LOGGER.warning('The copy for a faster start was not used: %s', type(error).__name__)
+            self.start_copy = 'failed'
+            return None
+        self.start_copy = 'used'
+        return model

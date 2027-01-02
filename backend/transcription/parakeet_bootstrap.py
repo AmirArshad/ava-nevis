@@ -592,10 +592,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         sys.stdout.write(json.dumps(probe_device(args.probe_device, args.runtime)) + "\n")
         return 0
     if args.run_module:
-        if args.run_module != "transcription.parakeet_transcriber":
+        if args.run_module == "transcription.parakeet_transcriber":
+            from transcription.parakeet_transcriber import main as run_module
+        elif args.run_module == "transcription.parakeet_start_copy":
+            from transcription.parakeet_start_copy import main as run_module
+        else:
             raise SystemExit("INVALID_PARAKEET_MODULE")
-        from transcription.parakeet_transcriber import main as transcribe_main
-        return transcribe_main(args.module_args)
+        return run_module(args.module_args)
     if args.expect_device:
         assert_device(args.actual_device, args.expect_device)
     sys.stdout.write("\n".join(paths) + "\n")
