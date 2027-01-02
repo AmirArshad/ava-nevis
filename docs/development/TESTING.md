@@ -203,6 +203,8 @@ Do not sit through a real retry pause or time limit: use the mocked timers of No
 - Python: `pytest.ini` stops the run when one test takes longer than 120 seconds and prints every thread's stack. With several processes only that process ends by itself, and `tests/python/conftest.py` then ends the run and names the test.
 - JavaScript: `npm run test:js` fails a test that waits longer than three minutes, and the run goes on. When no test starts or ends for five minutes, for example because a test file left a timer or a child process open, it ends the run with everything that the run started. It then names the files and tests that are still open and those that failed before. Another `--test-timeout=<ms>` moves both limits, and `--test-timeout=0`, `--watch` and `--inspect` turn them off. A bare `node --test` has neither limit.
 
+A page test waits for the state it needs, with a limit of 30 seconds, and never for a fixed time. Hosted Macs are so slow under load that something else can come first: a window that opens by itself after 1.5 seconds, or a key whose effect is read too early. Put what must stand in the way in place before the page starts to look.
+
 ### Memory limits
 
 `npm run test:js` runs at most four test files at once (fewer with fewer processors) and gives every Node process 2 GB of heap, also those that a test starts. A leak then ends as one failed file instead of a frozen computer. `--test-concurrency` and `NODE_OPTIONS=--max-old-space-size=<MB>` override it. A bare `node --test` has neither limit, and memory outside the heap, such as buffers, is not limited.
