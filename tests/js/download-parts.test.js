@@ -79,11 +79,11 @@ test('after a broken connection the next download asks only for the rest', LIMIT
 test('a pause keeps the part, and the next press goes on from there', LIMIT, async (t) => {
   const context = await setUp(t, createRangeSource(GOOD, { holdAt: FIRST_BYTES }));
   const controller = new AbortController();
-  const paused = context.get({
-    cancelSignal: controller.signal,
-    onProgress: ({ downloaded }) => { if (downloaded > 50_000) setTimeout(() => controller.abort(), 30); },
-  });
-  await assert.rejects(paused, { code: 'AI_ADDON_SETUP_CANCELLED' });
+  const paused = assert.rejects(context.get({ cancelSignal: controller.signal }), { code: 'AI_ADDON_SETUP_CANCELLED' });
+  // Not by the progress: it is told at most every 250 ms, so the last bytes before the pause can go untold.
+  while (!context.isSaved(FIRST_BYTES)) await sleep(20);
+  controller.abort();
+  await paused;
   const saved = context.saved();
   assert.ok(saved > 0 && saved <= FIRST_BYTES);
   assert.equal(fs.existsSync(context.target), false, 'nothing unfinished is in the place of the file');
