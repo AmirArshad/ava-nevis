@@ -11,7 +11,7 @@ from __future__ import annotations
 import filecmp
 import sys
 from pathlib import Path
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 from transcription import captions as transcript_captions
 
@@ -236,28 +236,48 @@ def _is_library_copy(copy: Path, audio_file: Path) -> bool:
         return False
 
 
-def _finish_interrupted_save(manager, candidate: meeting_scan.ScanCandidate, meetings: List[Dict]) -> bool:
+def _is_row_of(meeting: Dict, request: Optional[Dict]) -> bool:
+    """Whether History holds the recording of this request, or without one an audio-only recording."""
+    if request is None:
+        return meeting.get("transcriptionError") == meeting_norm.AUDIO_ONLY_TRANSCRIPTION_ERROR
+    runs = (meeting.get("transcriptionRequest"), meeting.get("transcriptionResult"))
+    return any(isinstance(run, dict) and run.get("attemptId") == request["attemptId"] for run in runs)
+
+
+def _finish_interrupted_save(manager, candidate: meeting_scan.ScanCandidate, saved_meetings: List[Dict]) -> bool:
     """Whether ``add_meeting`` has saved this recording and ended before it removed the original. Then it goes now.
 
-    Only for a file that a recorder left with its handoff, and only when the copy that the save made for a listed
-    recording (``meeting_<id>``) is the same to the last byte. Anything else is a recording of its own.
+    Only for a file that a recorder left with its handoff, only when the library on the disk holds that recording, and
+    only when the copy that the save made (``meeting_<id>``) is the same to the last byte. ``saved_meetings`` must not
+    have rows of the running scan: a save that ended earlier left a copy without a row, which the scan adds itself, and
+    beside that one the original still has the choices.
     """
     audio_file = candidate.audio_file
-    if meeting_scan.handoff_request(audio_file) is None and meeting_scan.audio_only_handoff(audio_file) is None:
+    request = meeting_scan.handoff_request(audio_file)
+    if request is None and meeting_scan.audio_only_handoff(audio_file) is None:
         return False
-    copies = (manager.recordings_dir / f"meeting_{meeting.get('id')}{audio_file.suffix}" for meeting in meetings
-              if Path(str(meeting.get("audioPath"))).name == f"meeting_{meeting.get('id')}{audio_file.suffix}")
-    copy = next((copy for copy in copies if _is_library_copy(copy, audio_file)), None)
+    names = {f"meeting_{meeting.get('id')}{audio_file.suffix}" for meeting in saved_meetings
+             if _is_row_of(meeting, request)}
+    names &= {Path(str(meeting.get("audioPath"))).name for meeting in saved_meetings}
+    copy = next((name for name in names if _is_library_copy(manager.recordings_dir / name, audio_file)), None)
     if copy is None:
         return False
-    print(f"Skipping {audio_file.name}: {copy.name} in History is the same recording", file=sys.stderr)
+    print(f"Skipping {audio_file.name}: {copy} in History is the same recording", file=sys.stderr)
     try:
         audio_file.unlink()
-        meeting_scan.remove_handoff(audio_file)
-        if candidate.waits_for_transcript:
-            candidate.transcript_file.unlink(missing_ok=True)
     except OSError as exc:
         print(f"Warning: Could not remove what the save left of {audio_file.name}: {exc}", file=sys.stderr)
+        # As after a save: with its request the recording would count as not saved for as long as the file stays.
+        if request is not None:
+            meeting_scan.remove_handoff(audio_file)
+        return True
+    meeting_scan.remove_handoff(audio_file)
+    try:
+        note = candidate.transcript_file
+        if candidate.has_existing_transcript and meeting_scan.missing_transcript_kind(manager._read_transcript_text(note)):
+            note.unlink()
+    except OSError as exc:
+        print(f"Warning: Could not remove {candidate.transcript_file.name}: {exc}", file=sys.stderr)
     return True
 
 
@@ -273,6 +293,7 @@ def commit_scan_candidates(
     with manager._metadata_guard():
         manager._reconcile_import_transactions_unlocked()
         existing_meetings = manager._list_meetings_locked()
+        saved_meetings = list(existing_meetings)
         existing_audio_names = {
             Path(m['audioPath']).name
             for m in existing_meetings
@@ -325,7 +346,7 @@ def commit_scan_candidates(
                 except OSError:
                     skipped += 1
                     continue
-                if _finish_interrupted_save(manager, candidate, existing_meetings):
+                if _finish_interrupted_save(manager, candidate, saved_meetings):
                     skipped += 1
                     continue
                 if candidate.has_existing_transcript:

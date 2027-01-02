@@ -56,6 +56,8 @@ function createStopAndSave({ recorderState, getChosenTag, finalizeRecordingTrans
    * `expectedSessionId` is the recording that the window means. A late stop must not end the next one.
    */
   async function stopAndSave(expectedSessionId = null) {
+    // Also when the next recording runs already.
+    if (expectedSessionId !== null && running?.sessionId === expectedSessionId) return running.promise;
     // Without a recorder it is about the newest recording, which has ended.
     const sessionId = recorderState.activeRecordingSessionId ?? recorderState.chosenTag.sessionId;
     if (expectedSessionId !== null && expectedSessionId !== sessionId) {

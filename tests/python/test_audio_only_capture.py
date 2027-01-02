@@ -26,6 +26,7 @@ from backend.audio.capture_recovery import (
     write_recovery_handoff,
 )
 from backend.meeting_manager import MeetingManager
+from backend.meetings.normalization import build_audio_only_transcript_placeholder
 from backend.search.history_index import _is_placeholder_transcript
 from tests.python.test_capture_recovery import _build_interrupted_session, _patch_finalize_io
 
@@ -33,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 STEM = "recording_2026-12-01T09-30-00"
 MEETING_ID = "20261201_093000"
 _LOCK = json.loads((ROOT / "build/parakeet/linux-cuda.lock.json").read_text(encoding="utf-8"))
+AUDIO_ONLY_ERROR = "AUDIO_ONLY_NOT_TRANSCRIBED"
 SELECTION = {
     "schemaVersion": 1,
     "attemptId": "11111111-1111-4111-8111-111111111111",
@@ -190,6 +192,11 @@ def test_saving_a_recording_uses_its_handoff_up(tmp_path, request_in_history):
 def test_a_save_that_ended_before_it_removed_the_original_is_not_saved_twice(tmp_path, monkeypatch, audio_only):
     audio = _stopped(tmp_path)
     write_recovery_handoff(tmp_path, STEM, str(audio), 14.2, SELECTION, audio_only=audio_only)
+    audio.with_suffix(".md").write_text(
+        build_audio_only_transcript_placeholder(audio.name) if audio_only
+        else MeetingManager(recordings_dir=str(tmp_path))._build_pending_transcript_placeholder(audio.name),
+        encoding="utf-8",
+    )
 
     class Killed(BaseException):
         pass
@@ -207,16 +214,56 @@ def test_a_save_that_ended_before_it_removed_the_original_is_not_saved_twice(tmp
         with pytest.raises(Killed):
             manager.add_meeting(
                 str(audio), str(audio.with_suffix(".md")), duration=14.2, language="fr",
-                transcription_status="completed" if audio_only else "pending",
+                transcription_status="failed" if audio_only else "pending",
                 transcription_request=None if audio_only else SELECTION,
+                transcription_error=AUDIO_ONLY_ERROR if audio_only else None,
             )
     assert audio.exists()
     manager = MeetingManager(recordings_dir=str(tmp_path))
     assert manager.scan_and_sync_recordings()["added"] == 0
     (kept,) = manager.list_meetings()
     assert Path(kept["audioPath"]).is_file()
-    assert not audio.exists() and not _handoff(tmp_path).exists()
+    assert not audio.exists() and not _handoff(tmp_path).exists() and not audio.with_suffix(".md").exists()
     assert manager.scan_and_sync_recordings()["added"] == 0
+
+
+@pytest.mark.parametrize("audio_only", [False, True])
+def test_a_save_that_ended_before_the_library_had_it_keeps_the_original_with_its_choices(
+    tmp_path, monkeypatch, audio_only,
+):
+    """The copy is there without a row. The scan adds it, and that row must not count as the saved recording."""
+    audio = _stopped(tmp_path)
+    write_recovery_handoff(tmp_path, STEM, str(audio), 14.2, SELECTION, audio_only=audio_only)
+    audio.with_suffix(".md").write_text(
+        build_audio_only_transcript_placeholder(audio.name) if audio_only
+        else MeetingManager(recordings_dir=str(tmp_path))._build_pending_transcript_placeholder(audio.name),
+        encoding="utf-8",
+    )
+
+    class Killed(BaseException):
+        pass
+
+    def killed(*_args):
+        raise Killed
+
+    with monkeypatch.context() as patch:
+        patch.setattr("backend.meeting_manager.meeting_store.flush_file", killed)
+        with pytest.raises(Killed):
+            MeetingManager(recordings_dir=str(tmp_path)).add_meeting(
+                str(audio), str(audio.with_suffix(".md")), duration=14.2, language="fr",
+                transcription_status="failed" if audio_only else "pending",
+                transcription_request=None if audio_only else SELECTION,
+                transcription_error=AUDIO_ONLY_ERROR if audio_only else None,
+            )
+    manager = MeetingManager(recordings_dir=str(tmp_path))
+    for _ in range(2):
+        manager.scan_and_sync_recordings()
+        kept = manager.get_meeting(MEETING_ID)
+        assert audio.exists()
+        if audio_only:
+            _assert_audio_only(kept)
+        else:
+            assert kept["transcriptionRequest"]["attemptId"] == SELECTION["attemptId"]
 
 
 def test_another_recording_is_never_taken_for_what_a_save_left(tmp_path):
@@ -390,8 +437,9 @@ def test_an_original_that_cannot_be_removed_is_not_transcribed_a_second_time(tmp
     manager = MeetingManager(recordings_dir=str(tmp_path))
     first = manager.add_meeting(
         str(audio), str(audio.with_suffix(".md")), duration=14.2, language="fr",
-        transcription_status="completed" if audio_only else "pending",
+        transcription_status="failed" if audio_only else "pending",
         transcription_request=None if audio_only else SELECTION,
+        transcription_error=AUDIO_ONLY_ERROR if audio_only else None,
     )
     manager.scan_and_sync_recordings()
     again = [meeting for meeting in manager.list_meetings() if meeting["id"] != first["id"]]

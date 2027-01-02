@@ -211,7 +211,10 @@ test('a recording that starts while the last one is saved does not take its tag'
   const first = await h.end('one.opus');
   await h.record();
   await h.setTag('interview', 2);
+  const again = h.stop({ save: true, sessionId: 1 });
   h.saves[0].resolve(saved(first));
+  await flush();
+  assert.equal(again.value.saved.meeting.audioPath, first, 'a second stop of the first one shares its job');
   const stop = h.stop({ save: true });
   const second = h.audioFile('two.opus');
   await h.write({ success: true, outputPath: second, duration: 3 }, 2);
