@@ -30,7 +30,7 @@ function setUp(t, { child = () => undefined, startProcess = null, freeMemory = 8
   const request = {
     adapterId: model.spec.adapterId, modelId: model.spec.modelId, artifactRevision: model.spec.artifactRevision, runtimeLockId: model.lock.lockDigest,
   };
-  const world = { machine: MACHINE, version: '1', isFull: false, isLocked: false, mayRun: true, quit: false, status: { status: 'ready', artifactRevision: request.artifactRevision, runtimeLockId: request.runtimeLockId } };
+  const world = { machine: MACHINE, version: '1', isFull: false, isLocked: false, mayRun: true, quit: false, freeDisk, statfsCalls: 0, status: { status: 'ready', artifactRevision: request.artifactRevision, runtimeLockId: request.runtimeLockId } };
   const log = [];
   const statusOptions = [];
   const compute = createAiComputeQueue({ createAiAddonCancelError: (message) => new Error(message) });
@@ -50,7 +50,7 @@ function setUp(t, { child = () => undefined, startProcess = null, freeMemory = 8
   const job = createStartCopyJob({
     app: { getPath: () => model.userDataDir, getVersion: () => world.version }, path, os: { ...os, freemem: () => freeMemory },
     fs: Object.assign(Object.create(fs, { promises: { value: promises } }), {
-      statfsSync: () => ({ bsize: 1, bavail: freeDisk, blocks: 1e12 }),
+      statfsSync: () => { world.statfsCalls += 1; return { bsize: 1, bavail: world.freeDisk, blocks: 1e12 }; },
       writeFileSync: (...args) => {
         if (world.isFull) throw Object.assign(new Error('The disk is full.'), { code: 'ENOSPC' });
         return fs.writeFileSync(...args);
@@ -420,6 +420,87 @@ test('a making that takes too long is ended and counts', async (t) => {
   app.begin();
   await until(() => app.log.includes('make') && left(app).join() === 'record.json');
   assert.deepEqual([app.record().attempts, app.record().verdict], [1, null]);
+});
+
+test('upgrading the app resets a null-verdict attempt limit even when pins and machine stay the same', async (t) => {
+  const app = setUp(t);
+  const pins = startCopy.startCopyPins({ adapterId: app.spec.adapterId, lock: app.lock, ...LINUX });
+  startCopy.writeRecord(app.modelPath, { pins, machine: MACHINE, appVersion: '1', attempts: 3, verdict: null });
+  app.world.version = '2';
+  await app.after();
+  assert.deepEqual([app.log.includes('make'), app.record().appVersion, app.record().attempts, app.record().verdict], [true, '2', 1, 'kept']);
+
+  const kept = await withCopy(t);
+  const keptRuns = kept.log.length;
+  kept.world.version = '2';
+  await kept.after();
+  assert.deepEqual([kept.log.slice(keptRuns), kept.record().verdict, kept.record().appVersion], [['key'], 'kept', '1'], 'kept');
+
+  const noGain = setUp(t);
+  startCopy.writeRecord(noGain.modelPath, { pins, machine: MACHINE, appVersion: '1', attempts: 3, verdict: 'no-gain' });
+  noGain.world.version = '2';
+  await noGain.after();
+  assert.deepEqual([noGain.log, noGain.record().verdict, noGain.record().appVersion], [['key'], 'no-gain', '1'], 'no-gain');
+});
+
+test('the retry timer stops polling disk space when the model is removed or already settled', async (t) => {
+  // Removed while waiting on low disk: stops polling on the next tick.
+  const removed = setUp(t, { freeDisk: 1e9, limits: { waitAfterJobMs: 5, waitWhileBusyMs: 10 } });
+  removed.begin();
+  await until(() => removed.world.statfsCalls >= 1);
+  fs.rmSync(removed.modelPath, { recursive: true, force: true });
+  await settle(25);
+  const stoppedAt = removed.world.statfsCalls;
+  await settle(50);
+  assert.equal(removed.world.statfsCalls, stoppedAt);
+
+  // Removed before the first scheduled check: never polls disk space.
+  const goneFirst = setUp(t, { freeDisk: 1e9, limits: { waitAfterJobMs: 10, waitWhileBusyMs: 10 } });
+  goneFirst.begin();
+  fs.rmSync(goneFirst.modelPath, { recursive: true, force: true });
+  await settle(40);
+  assert.equal(goneFirst.world.statfsCalls, 0);
+
+  // Settled by an in-flight attempt while a newer wish is waiting under low disk.
+  let releaseMeasure;
+  const measuring = new Promise((resolve) => { releaseMeasure = resolve; });
+  let enteredMeasure;
+  const atMeasure = new Promise((resolve) => { enteredMeasure = resolve; });
+  const settling = setUp(t, {
+    limits: { waitAfterJobMs: 30, waitWhileBusyMs: 10 },
+    child: async (action) => {
+      if (action !== 'copy') return undefined;
+      enteredMeasure();
+      await measuring;
+      return { ok: true, startCopy: 'used', seconds: 7.0, tokens: 9, digest: 'same' };
+    },
+  });
+  settling.begin();
+  await atMeasure;
+  settling.world.freeDisk = 1e9;
+  settling.begin(); // replaces wish while attempt 1 is still running
+  releaseMeasure();
+  await until(() => settling.record()?.verdict === 'no-gain');
+  const checksAfterSettled = settling.world.statfsCalls;
+  await settle(80);
+  assert.equal(settling.world.statfsCalls, checksAfterSettled);
+
+  // Recording deleted before the first scheduled check under low disk: never polls disk space.
+  const deletedBefore = setUp(t, { freeDisk: 1e9, limits: { waitAfterJobMs: 10, waitWhileBusyMs: 10 } });
+  deletedBefore.begin();
+  fs.rmSync(deletedBefore.audioFile, { force: true });
+  await settle(40);
+  assert.equal(deletedBefore.world.statfsCalls, 0);
+
+  // Recording deleted while waiting on low disk: stops polling on the next tick.
+  const deletedWhileWaiting = setUp(t, { freeDisk: 1e9, limits: { waitAfterJobMs: 5, waitWhileBusyMs: 10 } });
+  deletedWhileWaiting.begin();
+  await until(() => deletedWhileWaiting.world.statfsCalls >= 1);
+  fs.rmSync(deletedWhileWaiting.audioFile, { force: true });
+  await settle(25);
+  const stoppedAfterDelete = deletedWhileWaiting.world.statfsCalls;
+  await settle(50);
+  assert.equal(deletedWhileWaiting.world.statfsCalls, stoppedAfterDelete);
 });
 
 test('the process that makes the copy is ended at once when other work comes, also when it does not listen', async (t) => {

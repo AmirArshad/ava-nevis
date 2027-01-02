@@ -21,6 +21,13 @@ const {
   extractPythonExtensionAbiTag,
   findForeignPythonAbiExtensions,
 } = require('../main-process/python-abi-helpers');
+const { signalProcessTree, signalOwnedProcessGroup } = require('../main-process/quit-lifecycle-helpers');
+const {
+  SPAWN_JSON_RESULT_BUFFER_MAX_CHARS,
+  SPAWN_LOG_BUFFER_MAX_CHARS,
+  appendCappedSpawnLogBuffer,
+  appendSpawnJsonResultBuffer,
+} = require('../main-process/recorder-output-helpers');
 
 const LIBRARY_NAME = /\.(?:dll|pyd|dylib|so)(?:\.\d+)*$/i;
 const RUNTIME_METADATA = new Set(['install.json', 'device.json']);
@@ -1159,6 +1166,8 @@ function launchParakeetBootstrap({
   registerProcess,
   cancelSignal = null,
   cancelGraceMs = DEFAULT_CHILD_CANCEL_GRACE_MS,
+  maxStdoutChars = SPAWN_JSON_RESULT_BUFFER_MAX_CHARS,
+  maxStderrChars = SPAWN_LOG_BUFFER_MAX_CHARS,
 } = {}) {
   return new Promise((resolve, reject) => {
     if (cancelSignal && cancelSignal.aborted) {
@@ -1181,6 +1190,7 @@ function launchParakeetBootstrap({
     let stderr = '';
     let settled = false;
     let cancellationError = null;
+    let overflowError = null;
     let childError = null;
     let escalationTimer = null;
     const cleanupAbortListener = () => {
@@ -1195,42 +1205,66 @@ function launchParakeetBootstrap({
       }
     };
     const killChild = (signal) => {
-      if (child.exitCode != null || child.signalCode) return;
       try {
-        child.kill(signal);
+        if (child.exitCode != null || child.signalCode) {
+          signalOwnedProcessGroup(child, signal);
+          return;
+        }
+        signalProcessTree(child, signal);
       } catch (error) {
         // The child may have exited between the state check and kill().
       }
+    };
+    const killWithEscalation = () => {
+      if (settled) return;
+      const gracePeriod = Number.isFinite(cancelGraceMs)
+        ? Math.max(0, cancelGraceMs)
+        : DEFAULT_CHILD_CANCEL_GRACE_MS;
+      if (gracePeriod === 0) {
+        clearEscalationTimer();
+        killChild('SIGKILL');
+        return;
+      }
+      if (escalationTimer) return;
+      killChild('SIGTERM');
+      if (settled || escalationTimer) return;
+      escalationTimer = setTimeout(() => {
+        escalationTimer = null;
+        if (!settled) killChild('SIGKILL');
+      }, gracePeriod);
     };
     const onAbort = () => {
       if (settled || cancellationError) return;
       cancellationError = fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
       cleanupAbortListener();
-      killChild('SIGTERM');
-      if (settled) return;
-      const gracePeriod = Number.isFinite(cancelGraceMs)
-        ? Math.max(0, cancelGraceMs)
-        : DEFAULT_CHILD_CANCEL_GRACE_MS;
-      escalationTimer = setTimeout(() => {
-        escalationTimer = null;
-        if (!settled) killChild('SIGKILL');
-      }, gracePeriod);
+      killWithEscalation();
+    };
+    const stopForStdoutOverflow = () => {
+      if (settled || cancellationError || overflowError) return;
+      overflowError = fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime output exceeded the maximum allowed size.');
+      killWithEscalation();
     };
     const finish = (callback, value) => {
       if (settled) return;
       settled = true;
       cleanupAbortListener();
       clearEscalationTimer();
+      if (cancellationError || overflowError) {
+        signalOwnedProcessGroup(child, 'SIGKILL');
+      }
       callback(value);
     };
     if (child.stdout) {
       child.stdout.on('data', (chunk) => {
-        stdout += chunk.toString();
+        if (cancellationError || overflowError) return;
+        const result = appendSpawnJsonResultBuffer(stdout, chunk, maxStdoutChars);
+        stdout = result.buffer;
+        if (result.overflowed) stopForStdoutOverflow();
       });
     }
     if (child.stderr) {
       child.stderr.on('data', (chunk) => {
-        stderr += chunk.toString();
+        stderr = appendCappedSpawnLogBuffer(stderr, chunk, maxStderrChars);
       });
     }
     child.on('error', (error) => {
@@ -1242,6 +1276,10 @@ function launchParakeetBootstrap({
       if (settled) return;
       if (cancellationError) {
         finish(reject, cancellationError);
+        return;
+      }
+      if (overflowError) {
+        finish(reject, overflowError);
         return;
       }
       if (childError) {

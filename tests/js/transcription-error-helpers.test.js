@@ -39,7 +39,7 @@ test('every text that main throws gets the sentence of its code, because the cod
   // A new text in main raises this number, and one that drops out of the scan lowers it. The scan reads a text only where
   // it stands next to its code. It does not see a text or a code that comes from a constant, a variable or a function,
   // a ternary other than the one that picks both by the device, an Error without a code, or what Python prints.
-  assert.equal(thrown.length, 118);
+  assert.equal(thrown.length, 119);
   for (const text of ['The Parakeet GPU is unavailable for this attempt.', 'Saved Qwen3-ASR selection is unavailable.',
     'The exact saved Parakeet runtime or model is unavailable.', 'Parakeet runtime file hash does not match the pinned lock.']) {
     assert.ok(thrown.some((entry) => entry.text === text), text);

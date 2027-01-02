@@ -1023,6 +1023,13 @@ function registerEngineSetupIpc(ipcMain, context) {
     try {
       // Making a copy for a faster start has the model files open. It is no work that removal is refused for.
       await stopBackgroundComputeAction();
+      if (isQuitCommitted()) {
+        return {
+          ok: false,
+          code: 'QUIT_IN_PROGRESS',
+          message: 'Parakeet removal was skipped because the app is quitting.',
+        };
+      }
       const removed = await removeParakeet({
         ...parakeetTargetOptions(opts),
         hasPendingWork: () => hasPendingAiComputeWork() || parakeetSetupControllers.size > 0,

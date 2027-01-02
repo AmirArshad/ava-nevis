@@ -206,6 +206,255 @@ test('canceling an isolated setup child escalates termination and waits for clos
   assert.equal(error.code, 'AI_ADDON_SETUP_CANCELLED');
 });
 
+test('canceling a process-group bootstrap child signals the group before escalating', async (t) => {
+  const groupSignals = [];
+  const originalKill = process.kill;
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid === -424242) {
+      groupSignals.push({ pid, signal });
+      return true;
+    }
+    return originalKill.call(process, pid, signal);
+  });
+
+  const controller = new AbortController();
+  const child = new EventEmitter();
+  child.pid = 424242;
+  child.avanevisProcessGroup = true;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.directSignals = [];
+  child.kill = (signal) => {
+    child.directSignals.push(signal);
+    return true;
+  };
+
+  const pending = launchParakeetBootstrap({
+    spawnParakeetPython: () => child,
+    args: ['--run-module', 'transcription.parakeet_start_copy'],
+    runtimeDir: '/opt/parakeet-runtime',
+    cwd: '/app/backend',
+    cancelSignal: controller.signal,
+    cancelGraceMs: 10,
+  });
+  let settled = false;
+  const outcome = pending.then(
+    () => { settled = true; return null; },
+    (error) => { settled = true; return error; },
+  );
+
+  controller.abort();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+
+  assert.deepEqual(groupSignals, [
+    { pid: -424242, signal: 'SIGTERM' },
+    { pid: -424242, signal: 'SIGKILL' },
+  ]);
+  assert.deepEqual(child.directSignals, []);
+  assert.equal(settled, false);
+  child.emit('close', null, 'SIGKILL');
+  const error = await outcome;
+  assert.equal(error.code, 'AI_ADDON_SETUP_CANCELLED');
+});
+
+test('launchParakeetBootstrap immediately SIGKILLs the owned process group when cancelGraceMs is 0', async (t) => {
+  const groupSignals = [];
+  const originalKill = process.kill;
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid === -424243) {
+      groupSignals.push({ pid, signal });
+      return true;
+    }
+    return originalKill.call(process, pid, signal);
+  });
+
+  const controller = new AbortController();
+  const child = new EventEmitter();
+  child.pid = 424243;
+  child.avanevisProcessGroup = true;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.directSignals = [];
+  child.kill = (signal) => {
+    child.directSignals.push(signal);
+    return true;
+  };
+
+  const pending = launchParakeetBootstrap({
+    spawnParakeetPython: () => child,
+    args: ['--run-module', 'transcription.parakeet_start_copy'],
+    runtimeDir: '/opt/parakeet-runtime',
+    cwd: '/app/backend',
+    cancelSignal: controller.signal,
+    cancelGraceMs: 0,
+  });
+
+  controller.abort();
+  assert.deepEqual(groupSignals, [{ pid: -424243, signal: 'SIGKILL' }]);
+  assert.deepEqual(child.directSignals, []);
+  child.emit('close', null, 'SIGKILL');
+  await assert.rejects(pending, { code: 'AI_ADDON_SETUP_CANCELLED' });
+});
+
+test('launchParakeetBootstrap still SIGKILLs the owned process group if Python exits or closes after SIGTERM', async (t) => {
+  const groupSignals = [];
+  const originalKill = process.kill;
+  t.mock.method(process, 'kill', (pid, signal) => {
+    if (pid === -424244 || pid === -424245 || pid === -424246) {
+      groupSignals.push({ pid, signal });
+      return true;
+    }
+    return originalKill.call(process, pid, signal);
+  });
+
+  // Case 1: Python exits (exitCode set) on SIGTERM while close is still pending (e.g. descendant holds stdio).
+  const controller1 = new AbortController();
+  const child1 = new EventEmitter();
+  child1.pid = 424244;
+  child1.avanevisProcessGroup = true;
+  child1.stdout = new EventEmitter();
+  child1.stderr = new EventEmitter();
+  child1.directSignals = [];
+  child1.kill = (signal) => {
+    child1.directSignals.push(signal);
+    return true;
+  };
+  const pending1 = launchParakeetBootstrap({
+    spawnParakeetPython: () => child1,
+    args: ['--probe-cpu'],
+    runtimeDir: '/opt/parakeet-runtime',
+    cwd: '/app/backend',
+    cancelSignal: controller1.signal,
+    cancelGraceMs: 10,
+  });
+  controller1.abort();
+  child1.signalCode = 'SIGTERM';
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.deepEqual(groupSignals.filter((s) => s.pid === -424244), [
+    { pid: -424244, signal: 'SIGTERM' },
+    { pid: -424244, signal: 'SIGKILL' },
+  ]);
+  assert.deepEqual(child1.directSignals, []);
+  child1.emit('close', null, 'SIGTERM');
+  await assert.rejects(pending1, { code: 'AI_ADDON_SETUP_CANCELLED' });
+
+  // Case 2: Python emits close before escalationTimer fires on cancel (e.g. descendant has its own pipes).
+  const controller2 = new AbortController();
+  const child2 = new EventEmitter();
+  child2.pid = 424245;
+  child2.avanevisProcessGroup = true;
+  child2.stdout = new EventEmitter();
+  child2.stderr = new EventEmitter();
+  child2.kill = () => true;
+  const pending2 = launchParakeetBootstrap({
+    spawnParakeetPython: () => child2,
+    args: ['--probe-cpu'],
+    runtimeDir: '/opt/parakeet-runtime',
+    cwd: '/app/backend',
+    cancelSignal: controller2.signal,
+    cancelGraceMs: 1000,
+  });
+  controller2.abort();
+  child2.exitCode = 0;
+  child2.emit('close', 0, null);
+  await assert.rejects(pending2, { code: 'AI_ADDON_SETUP_CANCELLED' });
+  assert.deepEqual(groupSignals.filter((s) => s.pid === -424245), [
+    { pid: -424245, signal: 'SIGTERM' },
+    { pid: -424245, signal: 'SIGKILL' },
+  ]);
+
+  // Case 3: Python emits close before escalationTimer fires on stdout overflow.
+  const child3 = new EventEmitter();
+  child3.pid = 424246;
+  child3.avanevisProcessGroup = true;
+  child3.stdout = new EventEmitter();
+  child3.stderr = new EventEmitter();
+  child3.kill = () => true;
+  const pending3 = launchParakeetBootstrap({
+    spawnParakeetPython: () => child3,
+    args: ['--probe-cpu'],
+    runtimeDir: '/opt/parakeet-runtime',
+    cwd: '/app/backend',
+    cancelGraceMs: 1000,
+    maxStdoutChars: 4,
+  });
+  child3.stdout.emit('data', Buffer.from('12345'));
+  child3.exitCode = 0;
+  child3.emit('close', 0, null);
+  await assert.rejects(pending3, { code: 'PARAKEET_RUNTIME_INVALID' });
+  assert.deepEqual(groupSignals.filter((s) => s.pid === -424246), [
+    { pid: -424246, signal: 'SIGTERM' },
+    { pid: -424246, signal: 'SIGKILL' },
+  ]);
+});
+
+test('launchParakeetBootstrap caps stderr tail and terminates on stdout overflow', async () => {
+  // stderr tail cap on non-zero exit
+  const errChild = new EventEmitter();
+  errChild.stdout = new EventEmitter();
+  errChild.stderr = new EventEmitter();
+  errChild.kill = () => true;
+  const errPending = launchParakeetBootstrap({
+    spawnParakeetPython: () => errChild,
+    args: ['--probe-cpu'],
+    runtimeDir: '/opt/parakeet-runtime',
+    cwd: '/app/backend',
+    maxStderrChars: 12,
+  });
+  errChild.stderr.emit('data', Buffer.from('0123456789'));
+  errChild.stderr.emit('data', Buffer.from('abcdef'));
+  errChild.emit('close', 1);
+  await assert.rejects(errPending, { code: 'PARAKEET_RUNTIME_INVALID', message: '456789abcdef' });
+
+  // stdout overflow kills the child and rejects even if it exits 0
+  const outChild = new EventEmitter();
+  outChild.stdout = new EventEmitter();
+  outChild.stderr = new EventEmitter();
+  outChild.signals = [];
+  outChild.kill = (signal) => {
+    outChild.signals.push(signal);
+    return true;
+  };
+  const outPending = launchParakeetBootstrap({
+    spawnParakeetPython: () => outChild,
+    args: ['--probe-cpu'],
+    runtimeDir: '/opt/parakeet-runtime',
+    cwd: '/app/backend',
+    cancelGraceMs: 10,
+    maxStdoutChars: 8,
+  });
+  outChild.stdout.emit('data', Buffer.from('12345'));
+  outChild.stdout.emit('data', Buffer.from('67890'));
+  outChild.stdout.emit('data', Buffer.from('more-data'));
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.deepEqual(outChild.signals, ['SIGTERM', 'SIGKILL']);
+  outChild.emit('close', 0);
+  await assert.rejects(outPending, {
+    code: 'PARAKEET_RUNTIME_INVALID',
+    message: 'Parakeet runtime output exceeded the maximum allowed size.',
+  });
+
+  // cancellation still wins over an earlier stdout overflow before close
+  const controller = new AbortController();
+  const raceChild = new EventEmitter();
+  raceChild.stdout = new EventEmitter();
+  raceChild.stderr = new EventEmitter();
+  raceChild.kill = () => true;
+  const racePending = launchParakeetBootstrap({
+    spawnParakeetPython: () => raceChild,
+    args: ['--probe-cpu'],
+    runtimeDir: '/opt/parakeet-runtime',
+    cwd: '/app/backend',
+    cancelSignal: controller.signal,
+    cancelGraceMs: 50,
+    maxStdoutChars: 4,
+  });
+  raceChild.stdout.emit('data', Buffer.from('12345'));
+  controller.abort();
+  raceChild.emit('close', null, 'SIGTERM');
+  await assert.rejects(racePending, { code: 'AI_ADDON_SETUP_CANCELLED' });
+});
+
 test('artifact hashing waits for the file handle to close before promotion', async () => {
   const stream = new PassThrough({ autoDestroy: false });
   const reachedEnd = once(stream, 'end');

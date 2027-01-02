@@ -483,3 +483,54 @@ test('the computer stays awake from the start of a set-up to its end, also when 
     assert.ok(harness.phases().includes(expected));
   }
 });
+
+test('Parakeet removal skips deletion if the app starts quitting while stopping background work', async (t) => {
+  const { ADAPTERS, getAdapterSpec } = require('../../src/main/transcription-engine-catalog');
+  const { modelDir } = require('../../src/main/parakeet-setup');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-parakeet-remove-quit-'));
+  t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
+  const spec = getAdapterSpec(ADAPTERS.LINUX_CPU);
+  const installedModelDir = modelDir(tmpDir, spec.artifactRevision, spec.executionPrecision);
+  fs.mkdirSync(installedModelDir, { recursive: true });
+  const markerFile = path.join(installedModelDir, 'model.onnx');
+  fs.writeFileSync(markerFile, 'weights');
+
+  let stopCalled = false;
+  let targetOptionsCalled = false;
+  let hasPendingWorkCalled = false;
+  let languageCleanupCalled = false;
+  const harness = createHandlers({
+    overrides: {
+      stopBackgroundComputeAction: async () => {
+        stopCalled = true;
+        harness.job.quit();
+      },
+      parakeetTargetOptions: () => {
+        targetOptionsCalled = true;
+        return { userDataDir: tmpDir, platform: 'linux', arch: 'x64', device: 'cpu', fsModule: fs };
+      },
+      hasPendingAiComputeWork: () => {
+        hasPendingWorkCalled = true;
+        return false;
+      },
+      languageDetector: {
+        addTo: (status) => status,
+        install: async () => {},
+        removeWhenUnused() {
+          languageCleanupCalled = true;
+        },
+      },
+    },
+  });
+  const reply = await harness.invoke('remove-transcription-engine', { engine: 'parakeet' });
+  assert.deepEqual(reply, {
+    ok: false,
+    code: 'QUIT_IN_PROGRESS',
+    message: 'Parakeet removal was skipped because the app is quitting.',
+  });
+  assert.equal(stopCalled, true);
+  assert.equal(targetOptionsCalled, false);
+  assert.equal(hasPendingWorkCalled, false);
+  assert.equal(languageCleanupCalled, false);
+  assert.equal(fs.existsSync(markerFile), true, 'Parakeet model files on disk must stay intact');
+});

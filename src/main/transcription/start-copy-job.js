@@ -201,8 +201,7 @@ function createStartCopyJob(context) {
     jobState.timer.unref?.();
   }
 
-  function hasRoom(wish) {
-    const { lock, modelPath } = locate(wish.request);
+  function hasRoom({ lock, modelPath }) {
     const modelBytes = lock.model.files.reduce((sum, file) => sum + file.sizeBytes, 0);
     const space = checkFreeDiskSpace({ targetPath: modelPath, requiredBytes: modelBytes * 1.1 + limits.keepFreeBytes, fsModule: fs });
     return space.ok && space.checked && os.freemem() >= limits.minFreeMemoryBytes;
@@ -211,7 +210,24 @@ function createStartCopyJob(context) {
   async function tryToMake() {
     const { wish } = jobState;
     if (!wish || isQuitCommitted()) return;
-    const work = hasRoom(wish) ? runBackgroundComputeAction((signal) => makeWhilePossible(wish, signal)) : null;
+    let located;
+    try {
+      located = locate(wish.request);
+    } catch (_error) {
+      jobState.wish = null;
+      return;
+    }
+    if (!located || jobState.settledPins === located.pins || !fs.existsSync(located.modelPath)) {
+      jobState.wish = null;
+      return;
+    }
+    try {
+      assertSafeExistingRecordingAudioPath(wish.audioFile);
+    } catch (_error) {
+      jobState.wish = null;
+      return;
+    }
+    const work = hasRoom(located) ? runBackgroundComputeAction((signal) => makeWhilePossible(wish, signal)) : null;
     const isDone = await Promise.resolve(work).catch((error) => {
       console.warn('The copy for a faster transcription start was not made:', error?.message || error);
       return true;
@@ -259,7 +275,9 @@ function createStartCopyJob(context) {
     // The tries go on when only the key is new, or a key that never stays the same would lead to copies without end.
     // A new version of the app can bring another runtime, so it may try again.
     const attempts = known?.pins === pins && known.appVersion === appVersion ? known.attempts : 0;
-    const before = known?.pins === pins && known.machine === machine ? known : { pins, machine, appVersion, attempts, verdict: null };
+    const before = known?.pins === pins && known.machine === machine
+      ? { ...known, appVersion, attempts }
+      : { pins, machine, appVersion, attempts, verdict: null };
     if (before.verdict || before.attempts >= limits.maxAttempts) {
       jobState.settledPins = pins;
       return;
