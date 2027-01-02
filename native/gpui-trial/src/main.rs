@@ -9,6 +9,8 @@ mod pictures;
 mod player;
 #[cfg(not(feature = "kit"))]
 mod select;
+#[cfg(target_os = "macos")]
+mod spare;
 mod theme;
 mod view;
 
@@ -153,23 +155,6 @@ pub fn root(library: Entity<Library>, window: &mut Window, cx: &mut App) -> Enti
     return cx.new(|cx| gpui_component::Root::new(library, window, cx));
 }
 
-/// GPUI lets the Mac keep three full copies of the window, 32 MB each on a large one. Two are enough for a screen that rarely moves.
-#[cfg(target_os = "macos")]
-fn keep_two_copies(window: &gpui::Window) {
-    use objc2::{msg_send, runtime::AnyObject};
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let Ok(RawWindowHandle::AppKit(handle)) =
-        HasWindowHandle::window_handle(window).map(|h| h.as_raw())
-    else {
-        return;
-    };
-    // SAFETY: the view belongs to the open window, this is the main thread, and GPUI gives the view a CAMetalLayer.
-    unsafe {
-        let layer: *mut AnyObject = msg_send![handle.ns_view.as_ptr().cast::<AnyObject>(), layer];
-        let _: () = msg_send![layer, setMaximumDrawableCount: 2usize];
-    }
-}
-
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
@@ -199,6 +184,7 @@ fn main() -> Result<()> {
         has("--script"),
         has("--background"),
     );
+    let measure = has("--measure");
     let recordings = library::load(&folder)?;
     gpui_platform::application()
         .with_assets(Assets)
@@ -241,8 +227,13 @@ fn main() -> Result<()> {
                         cx.activate(true);
                     }
                     #[cfg(target_os = "macos")]
-                    if std::env::var_os("TRIAL_TWO_COPIES").is_some() {
-                        let _ = window.update(cx, |_, window, _| keep_two_copies(window));
+                    if let Some(count) = number("TRIAL_COPIES") {
+                        let _ = window.update(cx, |_, window, _| spare::keep_copies(window, count as usize));
+                    }
+                    #[cfg(target_os = "macos")]
+                    if measure {
+                        let idle = library.read(cx).idle.clone();
+                        run_measure(library.clone(), idle, window.into(), cx);
                     }
                     if script {
                         #[allow(clippy::useless_conversion)] // the driver already gives this type
@@ -253,6 +244,79 @@ fn main() -> Result<()> {
             .detach();
         });
     Ok(())
+}
+
+pub fn number(name: &str) -> Option<f64> {
+    std::env::var(name).ok()?.parse().ok()
+}
+
+/// One minute: opened, scrolled a frame at a time, a clock that ticks, and idle again. `measure.py` reads the words.
+#[cfg(target_os = "macos")]
+fn run_measure(library: Entity<Library>, idle: spare::Idle, window: gpui::AnyWindowHandle, cx: &mut App) {
+    use std::time::Instant;
+    cx.spawn(async move |cx| {
+        let timer = cx.background_executor().clone();
+        let wait = async |ms| timer.timer(Duration::from_millis(ms)).await;
+        let report = |name: &str, idle: &spare::Idle| {
+            let frames = std::mem::take(&mut *idle.frames.borrow_mut());
+            let mut gaps: Vec<f64> = frames.windows(2).map(|p| (p[1] - p[0]).as_secs_f64() * 1000.).collect();
+            gaps.sort_by(f64::total_cmp);
+            let at = |q: f64| gaps.get(((gaps.len() as f64 - 1.) * q) as usize).copied().unwrap_or(0.);
+            println!("frames {name}: {} p50 {:.1} p95 {:.1} p99 {:.1} max {:.1} ms, over 12 ms: {}", gaps.len(),
+                at(0.5), at(0.95), at(0.99), at(1.), gaps.iter().filter(|g| **g > 12.).count());
+        };
+        println!("read starting");
+        wait(12_000).await;
+        println!("read opened");
+        wait(1000).await;
+        let _ = window.update(cx, |_, _, cx| library.update(cx, |l, cx| { l.open(0, cx); cx.notify(); }));
+        wait(1500).await;
+        for (name, page) in [("list", false), ("transcript", true)] {
+            idle.frames.borrow_mut().clear();
+            let (end, step) = (Instant::now() + Duration::from_secs(4), std::rc::Rc::new(std::cell::Cell::new(0usize)));
+            while Instant::now() < end {
+                let (tell, told) = futures_channel::oneshot::channel::<()>();
+                let (library, step) = (library.clone(), step.clone());
+                let _ = window.update(cx, |_, window, _| window.on_next_frame(move |_, cx| {
+                    step.set(step.get() + 1);
+                    library.update(cx, |l, cx| {
+                        if page {
+                            l.page.scroll_to(gpui::ListOffset { item_ix: step.get() / 2 % l.blocks.len().max(1), offset_in_item: px((step.get() % 2) as f32 * 20.) });
+                        } else {
+                            l.rows.scroll_to_item(step.get() * 2, gpui::ScrollStrategy::Top);
+                        }
+                        cx.notify();
+                    });
+                    let _ = tell.send(());
+                }));
+                let _ = told.await;
+            }
+            report(name, &idle);
+        }
+        println!("read scrolling");
+        wait(14_000).await;
+        println!("read idle");
+        wait(1000).await;
+        for _ in 0..3 {
+            idle.frames.borrow_mut().clear();
+            let start = Instant::now();
+            let _ = window.update(cx, |_, _, cx| library.update(cx, |_, cx| cx.notify()));
+            wait(200).await;
+            let first = idle.frames.borrow().first().map(|f| (*f - start).as_secs_f64() * 1000.).unwrap_or(-1.);
+            println!("first frame after idle: {first:.1} ms");
+            wait(5000).await;
+        }
+        for i in 0..8 {
+            let _ = window.update(cx, |_, _, cx| library.update(cx, |_, cx| cx.notify()));
+            wait(1000).await;
+            if i == 6 { println!("read ticking"); }
+        }
+        wait(14_000).await;
+        println!("read end");
+        wait(1500).await;
+        cx.update(|cx| cx.quit());
+    })
+    .detach();
 }
 
 /// The steps of a memory run. `measure.py` reads the words and looks at the process after each.

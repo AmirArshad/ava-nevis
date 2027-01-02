@@ -57,6 +57,8 @@ pub struct Library {
     #[cfg(feature = "kit")]
     pub summary: Entity<TextViewState>,
     _watch: Subscription,
+    #[cfg(target_os = "macos")]
+    pub idle: crate::spare::Idle,
 }
 
 impl Library {
@@ -92,6 +94,10 @@ impl Library {
             #[cfg(feature = "kit")]
             summary: cx.new(|cx| TextViewState::markdown(SUMMARY, cx)),
             _watch,
+            #[cfg(target_os = "macos")]
+            idle: crate::spare::Idle::new(
+                crate::number("TRIAL_GIVE_BACK").map(std::time::Duration::from_secs_f64),
+            ),
         }
     }
 
@@ -716,6 +722,15 @@ impl Render for Library {
             .bg(t.ground)
             .text_color(t.text)
             .font_family(".SystemUIFont")
+            .child({
+                #[cfg(target_os = "macos")]
+                let idle = self.idle.clone();
+                gpui::canvas(|_, _, _| (), move |_, _, _window, _cx| {
+                    #[cfg(target_os = "macos")]
+                    idle.drawn(_window, _cx);
+                })
+                .absolute()
+            })
             .child(self.rail(t))
             .child(
                 div()

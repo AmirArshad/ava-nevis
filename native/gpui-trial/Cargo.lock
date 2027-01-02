@@ -2933,6 +2933,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "cpal",
+ "futures-channel",
  "gpui",
  "gpui-base",
  "gpui-component",
@@ -2940,6 +2941,7 @@ dependencies = [
  "gpui_platform",
  "image",
  "objc2 0.6.5",
+ "objc2-core-foundation",
  "raw-window-handle",
  "serde",
  "serde_json",
