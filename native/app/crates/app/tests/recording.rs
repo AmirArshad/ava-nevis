@@ -93,8 +93,8 @@ fn look_until_found(running: &Running) -> Value {
         // It is refused while a recovery or an older save runs.
         let scanned = call(running, "scan-recordings", Value::Null);
         // Where the system ends the recorder with its helper, as Windows may, its capture waits for the recovery that the
-        // window offers.
-        let recovered = cfg!(windows).then(|| call(running, "recover-recording", Value::Null));
+        // window offers. Without a name it is for all that wait.
+        let recovered = cfg!(windows).then(|| block_on(running.helper.call("recover-recording", vec![])));
         let found = meetings(running);
         if !found.is_empty() {
             let _ = call(running, "scan-recordings", Value::Null);
