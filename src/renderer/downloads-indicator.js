@@ -356,7 +356,7 @@ function updateDownloadsItemNode(row, item) {
     if (item.isError) {
       statusEl.textContent = 'Download failed';
     } else if (item.isCancelling) {
-      statusEl.textContent = item.canPause ? 'Stopping…' : 'Cancelling…';
+      statusEl.textContent = item.canPause ? 'Stopping…' : 'Canceling…';
     } else {
       statusEl.textContent = item.percentLabel || '';
     }
@@ -392,7 +392,7 @@ function updateDownloadsItemNode(row, item) {
       primaryBtn.hidden = false;
     } else if (item.isCancelling) {
       primaryBtn.dataset.downloadAction = 'cancel';
-      primaryBtn.textContent = item.canPause ? 'Stopping…' : 'Cancelling…';
+      primaryBtn.textContent = item.canPause ? 'Stopping…' : 'Canceling…';
       primaryBtn.disabled = true;
       primaryBtn.hidden = false;
     } else if (item.canCancel) {

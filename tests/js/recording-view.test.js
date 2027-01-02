@@ -503,7 +503,7 @@ test('a running or waiting recording offers only Cancel, by mouse, touch and key
   const only = [['Cancel'], ['Cancel']];
   assert.deepEqual(journey('runningRowOffersOnlyCancel'), {
     'record queued': only, 'record active': only, 'history queued': only, 'history active': only,
-    cancelling: [['Cancelling…'], true], closed: [false, true],
+    cancelling: [['Canceling…'], true], closed: [false, true],
   });
 });
 

@@ -111,14 +111,14 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
   view = buildDownloadsIndicatorView(state);
   assert.equal(view.items[0].isCancelling, true);
   assert.equal(view.items[0].canCancel, false);
-  assert.match(view.items[0].detailText, /Cancelling/i);
+  assert.match(view.items[0].detailText, /Canceling/i);
 
   // Cancelled removes entry cleanly so count never sticks > 0
   state = applyParakeetSetupProgress(state, {
     operationId: 'op-1',
     phase: 'cancelled',
     code: 'AI_ADDON_SETUP_CANCELLED',
-    message: 'Parakeet setup was cancelled.',
+    message: 'Parakeet setup was canceled.',
   }, { now: 4000 });
   view = buildDownloadsIndicatorView(state);
   assert.equal(view.visible, false);
@@ -455,7 +455,7 @@ test('hydrateActiveDownloadsSnapshot restores in-flight Parakeet operationId and
         phase: 'extracting-runtime',
         status: 'cancelling',
         cancellable: false,
-        message: 'Cancelling…',
+        message: 'Canceling…',
         startedAt: 600,
       },
     ],
@@ -1354,7 +1354,7 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
     getOnboardingQwenView: () => ({
       isBusy: true,
       canCancel: !context.qwenSetupCancelRequested,
-      cancelButtonLabel: context.qwenSetupCancelRequested ? 'Cancelling…' : 'Cancel',
+      cancelButtonLabel: context.qwenSetupCancelRequested ? 'Canceling…' : 'Cancel',
       progress: {
         visible: true,
         percent: context.qwenSetupProgress?.percent ?? null,

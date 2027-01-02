@@ -34,7 +34,7 @@ function createTinyAsrSetupHandlers(context, { busyMessage, describeSetupFailure
 
   function assertAllowed(cancelSignal, word) {
     if (cancelSignal.aborted) {
-      throw Object.assign(new Error(`TinyASR ${word} was cancelled.`), { code: 'AI_ADDON_SETUP_CANCELLED' });
+      throw Object.assign(new Error(`TinyASR ${word} was canceled.`), { code: 'AI_ADDON_SETUP_CANCELLED' });
     }
     if (isQuitCommitted()) {
       throw Object.assign(new Error(`TinyASR ${word} was skipped because the app is quitting.`), { code: 'QUIT_IN_PROGRESS' });

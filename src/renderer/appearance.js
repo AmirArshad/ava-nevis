@@ -15,7 +15,7 @@ async function chooseAppearance(appearance) {
     paintAppearance(await window.electronAPI.setAppearance(appearance));
   } catch (error) {
     // Main has changed the look already. It holds until the app closes, so the page says what is missing.
-    showAppToast('The look could not be saved. It goes back when you restart AvaNevis.', 'error', undefined, { details: String(error?.message || error) });
+    showAppToast('Appearance could not be saved. It will reset when you restart AvaNevis. Try again.', 'error', undefined, { details: String(error?.message || error) });
     paintAppearance(await window.electronAPI.getAppearance());
   }
 }

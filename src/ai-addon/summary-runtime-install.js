@@ -58,7 +58,7 @@ async function installSummaryRuntime({
     const clampedStage = Math.max(0, Math.min(100, Number(stagePercent) || 0));
     return Math.round((percentStart + ((percentEnd - percentStart) * clampedStage) / 100) * 100) / 100;
   };
-  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   const sourceArtifact = getSummaryArtifactForPlatform(modelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, modelId);
   const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id, ...(runtimeDirOverride ? { runtimeDirOverride } : {}) };
@@ -205,7 +205,7 @@ async function installSummaryRuntime({
         modelId,
         percent: mapRuntimePercent(sliceStart + sliceSpan * 0.95),
       });
-      throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+      throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
       actualSha256 = downloadResultVerifiedSha256(runtimeDownloadResult, runtimeArchive.sha256)
         ? runtimeArchive.sha256
         : await hashFileSha256(tempPath, fsModule, cancelSignal);

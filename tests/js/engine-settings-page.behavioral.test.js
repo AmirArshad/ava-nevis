@@ -473,7 +473,7 @@ test('an engine set-up whose cancel fails can be cancelled again, and its succes
           progress(10 + attempt);
         }
       }
-      assert.match(toasts[0], /could not be cancelled and goes on/);
+      assert.match(toasts[0], /could not be canceled and goes on/);
       setup.resolve({ ok: true, status: 'ready' });
       await running;
       assert.equal(run(isQwen ? 'qwenEngineOperationError' : 'parakeetEngineOperationError'), '');
@@ -583,9 +583,9 @@ for (const [feature, method] of [['summary', 'cancelSummaryModelSetup'], ['diari
 
 test('a cancelled summary set-up says so on the card, also after a check', () => {
   const { page } = loadRendererPage();
-  for (const message of ['Setup check cancelled.', 'Summaries & Chat setup was cancelled.']) {
+  for (const message of ['Setup check canceled.', 'Summaries & Chat setup was canceled.']) {
     const badge = page.formatSummaryModelStateBadge({}, { activeModel: true, progress: { active: true, terminal: true, error: false, message }, installed: false });
-    assert.equal(badge.text, 'Cancelled', message);
+    assert.equal(badge.text, 'Canceled', message);
   }
 });
 

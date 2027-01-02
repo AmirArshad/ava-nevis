@@ -54,7 +54,7 @@ function cancelAfterFailure(error, { destinationPath, fsModule = fs }) {
       // Usually nothing is left; a failed source removes its own part.
     }
   }
-  return createAiAddonCancelError('Download was cancelled.');
+  return createAiAddonCancelError('Download was canceled.');
 }
 
 // Who serves a file: the host and the owner on it. All our copies are under one owner and are gone

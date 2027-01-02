@@ -648,7 +648,7 @@
         if (ACTIVE_SETUP_STATES.has(state)) {
           actions.push({
             id: 'cancel',
-            label: cancelRequested ? 'Cancelling…' : 'Cancel',
+            label: cancelRequested ? 'Canceling…' : 'Cancel',
             variant: 'secondary',
             disabled: Boolean(cancelRequested),
           });

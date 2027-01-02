@@ -98,7 +98,7 @@ test('a Mac hears nothing about NVIDIA, CUDA or Windows, and no other computer a
 });
 
 test('a cancelled job is known as cancelled, by its code or by its text', () => {
-  for (const error of [{ code: 'AI_ADDON_SETUP_CANCELLED' }, { code: 'QWEN3_ASR_SETUP_CANCELLED', message: 'x' }, new Error('Parakeet setup was cancelled.')]) {
+  for (const error of [{ code: 'AI_ADDON_SETUP_CANCELLED' }, { code: 'QWEN3_ASR_SETUP_CANCELLED', message: 'x' }, new Error('Parakeet setup was canceled.')]) {
     assert.equal(describe(error).isCancelled, true);
   }
   assert.equal(describe({ code: 'PARAKEET_SETUP_BUSY' }).isCancelled, false);

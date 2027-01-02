@@ -276,7 +276,7 @@ test('cancel and quit stop FFmpeg at either step and leave nothing behind', asyn
     if (step === 2) await (await decoder.child(1)).end(1);
     const child = await decoder.child(step);
     await service[way]();
-    assert.deepEqual(await result, refused('IMPORT_CANCELLED', 'Import cancelled.'), `${way} at ${step}`);
+    assert.deepEqual(await result, refused('IMPORT_CANCELLED', 'Import canceled.'), `${way} at ${step}`);
     assert.deepEqual([child.killed, decoder.children.length, decoder.clocks.size], [['SIGKILL'], step, 0]);
   }
 });

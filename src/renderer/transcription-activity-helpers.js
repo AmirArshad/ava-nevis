@@ -14,7 +14,7 @@
     persisting: 'Saving',
     ready: 'Transcript ready',
     failed: 'Couldn’t transcribe',
-    cancelled: 'Cancelled',
+    cancelled: 'Canceled',
     unavailable: 'Can’t transcribe',
     not_transcribed: 'Not transcribed yet',
     // The resume at start-up leaves it: only the engine that the user picks in Settings can take it.

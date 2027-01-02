@@ -163,7 +163,7 @@ test('buildStoreGpuStatusViewModel surfaces visible recheckError guidance when r
   assert.equal(failedVm.recheckDisabled, false);
   assert.equal(failedVm.guidance.visible, true);
   assert.match(failedVm.guidance.title, /Could not re-check/i);
-  assert.equal(failedVm.guidance.body, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check graphics software (CUDA).');
+  assert.equal(failedVm.guidance.body, 'The NVIDIA driver did not answer in time. Restart the computer, then select Re-check.');
   assert.equal(failedVm.guidance.details, 'Driver probe timed out.');
 });
 
@@ -196,7 +196,7 @@ test('Settings displays the rejected recheck error alongside the last known GPU 
 recheckStoreSystemCuda();`, context);
   assert.equal(elements['gpu-status-badge'].textContent, 'GPU ready');
   assert.equal(elements['store-gpu-guidance'].hidden, false);
-  assert.match(elements['store-gpu-guidance-body'].textContent, /did not answer in time\. .*select Re-check graphics software \(CUDA\)\.$/);
+  assert.match(elements['store-gpu-guidance-body'].textContent, /did not answer in time\. .*select Re-check\.$/);
   assert.equal(elements['store-gpu-guidance-body'].details, 'Probe timed out.');
   assert.equal(elements['recheck-system-cuda-btn'].disabled, false);
   assert.equal(context.lastStoreSystemCudaStatus, lastStatus);
@@ -752,7 +752,7 @@ test('Store GPU view model gives each overall state its own badge, tones and gui
     assert.equal(view.guidance.title, title, name);
     assert.deepEqual(view.guidance.links.map((link) => link.label), links, name);
     assert.equal(view.recheckDisabled, options.isRechecking === true, name);
-    assert.equal(view.recheckButtonLabel, options.isRechecking ? 'Re-checking…' : 'Re-check graphics software (CUDA)', name);
+    assert.equal(view.recheckButtonLabel, options.isRechecking ? 'Re-checking…' : 'Re-check', name);
     // Speaker Identification and Summaries & Chat: ready, fixable on this GPU, or not for this PC.
     const fixable = Boolean(data?.driver) && title !== 'GPU not supported by CUDA 13';
     for (const feature of view.features.slice(1, 3)) {

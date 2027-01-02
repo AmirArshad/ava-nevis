@@ -211,7 +211,7 @@
       ? (libraryModels.find((item) => item && item.modelId === modelId) || null)
       : (describesOtherModel ? null : featureStatus);
     if (reported && reported.state === 'cancelled') {
-      return { ok: false, cancelled: true, message: getIpcErrorMessage(reported.message, 'Setup was cancelled.') };
+      return { ok: false, cancelled: true, message: getIpcErrorMessage(reported.message, 'Setup was canceled.') };
     }
     const message = (reported && reported.state === 'error' && reported.message) || (target && target.error) || '';
     if (reported && reported.state === 'error') {

@@ -340,7 +340,7 @@ async function startOnboardingSummarySetup() {
     if (typeof refreshChatEligibility === 'function') await refreshChatEligibility();
   } catch (error) {
     const wasCancelled = isSetupCancelError(error);
-    const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was cancelled.' : 'Summaries & Chat setup failed. Try again here or in Settings > AI Add-ons.');
+    const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was canceled.' : 'Summaries & Chat setup failed. Try again here or in Settings > AI Add-ons.');
     if (wasCancelled) {
       if (typeof clearDownloadsIndicatorEntry === 'function') clearDownloadsIndicatorEntry('summary');
     } else if (typeof ensureDownloadsIndicatorError === 'function') {

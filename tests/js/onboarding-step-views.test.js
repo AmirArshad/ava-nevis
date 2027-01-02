@@ -56,7 +56,7 @@ test('the add-ons step gives each add-on its badge, buttons and progress, and bl
       const cancelling = Boolean(progressInput?.cancelling);
       assert.deepEqual([view[own].statusBadge, view[own].statusTone], [badge, tone], name);
       assert.deepEqual([view[own].showSetupButton, view[own].showCancelButton], buttons, name);
-      assert.deepEqual([view[own].cancelDisabled, view[own].cancelButtonLabel], [cancelling, cancelling ? 'Cancelling…' : 'Cancel'], name);
+      assert.deepEqual([view[own].cancelDisabled, view[own].cancelButtonLabel], [cancelling, cancelling ? 'Canceling…' : 'Cancel'], name);
       assert.equal(view[own].progress.percent, percent, name);
       assert.match(view[own].progress.text, text, name);
       assert.deepEqual([view.anyAddonBusy, view[other].setupDisabled, view[own].setupDisabled], [busy, busy, false], name);

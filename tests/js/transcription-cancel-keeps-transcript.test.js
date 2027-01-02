@@ -44,11 +44,11 @@ test('a cancel of a new transcription that waits in the queue keeps the earlier 
   const queueState = h.service.getTranscriptionQueueStatePayload();
   const endedJob = queueState.jobs.find((item) => item.meetingId === 'weekly');
   const say = ({ chip, status, phase, actions }) => ({ chip, status, phase, actions });
-  const cancelled = { chip: 'Cancelled', status: 'failed', phase: 'cancelled', actions: ['retry'] };
+  const cancelled = { chip: 'Canceled', status: 'failed', phase: 'cancelled', actions: ['retry'] };
   assert.deepEqual(say(buildRecordingRow(meeting, endedJob)), cancelled, 'before a restart');
   assert.deepEqual(say(buildRecordingRow(meeting, null)), cancelled, 'after it, in Library');
   assert.deepEqual(buildActivityRows({ meetings: [meeting] }).map(say), [cancelled], 'after it, on Record');
-  for (const transcriptionError of ['PARAKEET_PROCESS_FAILED', 'Parakeet stopped: the text was cancelled in the middle.', '', null]) {
+  for (const transcriptionError of ['PARAKEET_PROCESS_FAILED', 'Parakeet stopped: the text was canceled in the middle.', '', null]) {
     assert.equal(buildRecordingRow({ ...meeting, transcriptionError }, null).chip, 'Couldn’t transcribe', String(transcriptionError));
   }
 });

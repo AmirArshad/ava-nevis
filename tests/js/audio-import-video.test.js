@@ -712,7 +712,7 @@ describe('importing a video', { concurrency: 4 }, () => {
     assert.deepEqual(events.slice(2), [told(10), told(10), told(12)]);
     child.kill = () => { void at(9000, 'out_time_us=50000000').then(() => child.end(null)); };
     await service.cancel();
-    assert.deepEqual((await result).reply, { success: false, code: 'IMPORT_CANCELLED', error: 'Import cancelled.', audioTracks: 2 });
+    assert.deepEqual((await result).reply, { success: false, code: 'IMPORT_CANCELLED', error: 'Import canceled.', audioTracks: 2 });
     assert.equal(events.length, 5);
   });
 

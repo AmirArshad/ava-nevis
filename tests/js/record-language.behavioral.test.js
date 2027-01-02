@@ -168,7 +168,7 @@ test('without enough free space the window has no way to download', async () => 
   view.press();
   await settle();
   assert.deepEqual(plain(view.questions[0].actions.map(({ id }) => id)), ['cancel']);
-  assert.ok(view.questions[0].message.includes('Not enough free space on this computer. 90 MB needed · 8 MB free.'), view.questions[0].message.join('\n'));
+  assert.ok(view.questions[0].message.includes('Not enough free space on this computer. 90 MB needed · 8 MB free. Free up space, then try again.'), view.questions[0].message.join('\n'));
   assert.deepEqual(view.setups, []);
 });
 

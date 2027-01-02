@@ -588,7 +588,7 @@ test('downloadFile tears down active transfer on cancellation', async () => {
         timeoutMs: 1000,
         cancelSignal: controller.signal,
       }),
-      /cancelled/i,
+      /cancell?ed/i,
     );
 
     assert.equal(counters.responseDestroyed, 1);
@@ -730,7 +730,7 @@ test('Hugging Face downloader kills child process and rejects on cancellation', 
     });
     controller.abort();
 
-    await assert.rejects(downloadPromise, /cancelled/i);
+    await assert.rejects(downloadPromise, /cancell?ed/i);
     assert.equal(child.signalCode, 'SIGTERM');
     assert.equal(fsModule.existsSync(stagingPath), false);
   } finally {
@@ -1563,7 +1563,7 @@ test('downloadHuggingFaceSummaryArtifact handles CRLF split across chunks and su
     onProgress: (p) => canceledUpdates.push(p),
   });
   controller.abort();
-  await assert.rejects(cancelPromise, /cancelled/i);
+  await assert.rejects(cancelPromise, /cancell?ed/i);
   assert.equal(killCalled, true);
   assert.equal(canceledUpdates.length, 0);
 });
@@ -1738,7 +1738,7 @@ test('summary setup cancels an in-progress runtime extractor through its cancell
       extractorStarted = true;
       return new Promise((_resolve, reject) => {
         cancelSignal.addEventListener('abort', () => {
-          const error = new Error('Summaries & Chat setup was cancelled.');
+          const error = new Error('Summaries & Chat setup was canceled.');
           error.name = 'AbortError';
           reject(error);
         }, { once: true });
@@ -1783,7 +1783,7 @@ test('summary model cancellation preserves a previously valid runtime', async ()
       }
       fsModule.writeFileSync(destinationPath, 'partial model');
       controller.abort();
-      const error = new Error('Summaries & Chat setup was cancelled.');
+      const error = new Error('Summaries & Chat setup was canceled.');
       error.name = 'AbortError';
       throw error;
     },
@@ -5285,7 +5285,7 @@ test('multi-shard GGUF setup verifies all shards, aggregates progress/storage, a
       }
       realFs.writeFileSync(destinationPath, Buffer.from('partial-shard-2'));
       controller.abort();
-      const err = new Error('Summaries & Chat setup was cancelled.');
+      const err = new Error('Summaries & Chat setup was canceled.');
       err.code = AI_ADDON_CANCEL_CODE;
       throw err;
     },
@@ -5807,7 +5807,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
     } else if (mode.startsWith('cancel-')) {
       assert.equal(terminalEvent.phase, 'cancelled', mode);
       assert.equal(terminalEvent.status, 'ready', mode);
-      assert.match(terminalEvent.message, /^Repair was cancelled\. The model keeps using its older macOS Metal runtime until Repair finishes\.$/, mode);
+      assert.match(terminalEvent.message, /^Repair was canceled\. The model keeps using its older macOS Metal runtime until Repair finishes\.$/, mode);
       assert.doesNotMatch(messages, /Repair failed/, `${mode}: cancellation must not emit failure copy`);
       assert.equal(persistedModel.status, 'ready', mode);
       assert.equal(persistedModel.error ?? null, null, `${mode}: cancellation must not persist an error`);
@@ -5821,7 +5821,7 @@ test('macOS legacy Metal runtime Repair cancel/failure reports macOS Metal copy 
       assert.equal(terminalEvent.phase, 'error', mode);
       assert.equal(terminalEvent.status, 'ready', mode);
       assert.match(terminalEvent.message, /^Repair failed:.*The model keeps using its older macOS Metal runtime\.$/, mode);
-      assert.doesNotMatch(messages, /Repair was cancelled/, `${mode}: failure must not emit cancellation copy`);
+      assert.doesNotMatch(messages, /Repair was canceled/, `${mode}: failure must not emit cancellation copy`);
       assert.equal(persistedModel.status, 'ready', mode);
       assert.match(persistedModel.error || '', /^Repair failed:.*The model keeps using its older macOS Metal runtime\.$/, mode);
       assert.match(status.features.summary.error || '', /^Repair failed:.*The model keeps using its older macOS Metal runtime\.$/, mode);

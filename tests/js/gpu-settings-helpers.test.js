@@ -135,7 +135,7 @@ test('H-8 buildDirectGpuSettingsGuidance handles pre-Turing GPUs and Windows sys
   });
   assert.equal(linuxPreTuring.statusLabel, 'CPU transcription');
   assert.match(linuxPreTuring.guidanceBody, /CPU \(int8\)/);
-  assert.match(linuxPreTuring.guidanceBody, /Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU/i);
+  assert.match(linuxPreTuring.guidanceBody, /Speaker Identification and Summaries & Chat require a GTX 16, RTX 20 or newer NVIDIA card \(Turing or newer\)/i);
 
   const winSystemCuda13 = buildDirectGpuSettingsGuidance({
     platform: 'win32',

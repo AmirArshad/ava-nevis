@@ -46,7 +46,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
         properties: ['openFile'], filters: [{ name: 'Audio and video', extensions: Object.keys(IMPORT_TYPES).map((ext) => ext.slice(1)) }],
       });
     } finally { picking = false; }
-    if (generation !== pickerGeneration || isQuitCommitted()) return { success: false, code: 'IMPORT_CANCELLED', error: 'Import cancelled.' };
+    if (generation !== pickerGeneration || isQuitCommitted()) return { success: false, code: 'IMPORT_CANCELLED', error: 'Import canceled.' };
     if (result.canceled || !result.filePaths || result.filePaths.length !== 1) return { success: false, canceled: true };
     const source = result.filePaths[0];
     const type = IMPORT_TYPES[path.extname(source).toLowerCase()];
@@ -106,9 +106,9 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
         const output = path.join(staging, 'audio.opus');
         const duration = await converter.convert(source, output, operation,
           (amount) => sendToRenderer('import-audio-progress', { phase: 'preparing', ...amount }));
-        if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
+        if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import canceled.'), { code: 'IMPORT_CANCELLED' });
         await validateImportSelection(validationOptions);
-        if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import cancelled.'), { code: 'IMPORT_CANCELLED' });
+        if (operation.cancelled || isQuitCommitted()) throw Object.assign(new Error('Import canceled.'), { code: 'IMPORT_CANCELLED' });
         operation.phase = 'saving';
         sendToRenderer('import-audio-progress', { phase: 'saving' });
         const result = await finalizeRecordingTranscription({ audioPath: output, duration,
@@ -127,7 +127,7 @@ function createAudioImportService({ dialog, getMainWindow, getRecordingsDir, ffm
       } catch (error) {
         if (operation.cancelled || error.code === 'IMPORT_CANCELLED') {
           selected = null;
-          return { success: false, code: 'IMPORT_CANCELLED', error: 'Import cancelled.' };
+          return { success: false, code: 'IMPORT_CANCELLED', error: 'Import canceled.' };
         }
         if (error.refusal) return { success: false, code: error.code, error: error.message };
         const messages = {

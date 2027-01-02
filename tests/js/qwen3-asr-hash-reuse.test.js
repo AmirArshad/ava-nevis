@@ -261,7 +261,7 @@ test('a cancel ends the check also when nothing needs hashing, and keeps the res
   const install = createInstall(t);
   const cancelSignal = AbortSignal.abort();
   for (const { check, all } of [install.files[0], install.files[1]]) {
-    const cancelled = { code: 'AI_ADDON_SETUP_CANCELLED', message: 'Qwen3-ASR verification was cancelled.', hashed: [] };
+    const cancelled = { code: 'AI_ADDON_SETUP_CANCELLED', message: 'Qwen3-ASR verification was canceled.', hashed: [] };
     assert.deepEqual(await check({ ...JOB, cancelSignal }), cancelled);
     assert.deepEqual((await check(JOB)).hashed, all);
     assert.deepEqual(await check({ ...JOB, cancelSignal }), cancelled);

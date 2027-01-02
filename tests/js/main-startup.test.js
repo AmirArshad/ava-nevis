@@ -101,7 +101,7 @@ function checkStayingOpen({ resumes }) {
   assert.deepEqual(resumes, {
     withoutQuit: [],
     quitCancelled: [{ reason: 'quit-cancelled', quitting: false }],
-  }, 'waiting transcriptions go on once after a quit that was cancelled');
+  }, 'waiting transcriptions go on once after a quit that was canceled');
 }
 
 function checkBackgroundWork({ background }) {

@@ -271,7 +271,7 @@ test('a discard that came too late does not stay silent when the recording could
 test('a recording that main saved is shown once History is read again', async () => {
   const LOST = { sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' };
   for (const [name, warning, payload, library, expected, buttons] of [
-    ['quit was cancelled', null, {}, [SAVED], `Recording saved · 18:02 · ${WAITING}`, BOTH],
+    ['quit was canceled', null, {}, [SAVED], `Recording saved · 18:02 · ${WAITING}`, BOTH],
     ['the source was lost', LOST, { alert: true }, [SAVED], `Recording ended early and was saved · 18:02 · Desktop audio was lost. · ${WAITING}`, BOTH],
     ['audio only', null, {}, [{ ...SAVED, transcriptionStatus: 'failed', transcriptionError: 'AUDIO_ONLY_NOT_TRANSCRIBED' }], 'Recording saved · 18:02 · Audio only, not transcribed.', BOTH],
     // The library names its folder by another path.
@@ -724,7 +724,7 @@ const FAILURES = {
     page.send.onRecordingWarning({ sessionId: 4, code: 'DESKTOP_ONLY_SOURCE_LOST', level: 'error', message: 'Lost.' });
     await failsBy({ code: 'RECORDER_EXITED' })(page);
   }, 'Recording failed. Desktop audio was lost.', 'Recording failed. Desktop audio was lost. Broken pipe'],
-  'a quit that was cancelled': [{}, failsBy({ code: 'QUIT_CANCEL_STOP_FAILED' }), 'Recording failed. The recorder did not finish saving.', 'Recording failed. The recorder did not finish saving. Broken pipe'],
+  'a quit that was canceled': [{}, failsBy({ code: 'QUIT_CANCEL_STOP_FAILED' }), 'Recording failed. The recorder did not finish saving.', 'Recording failed. The recorder did not finish saving. Broken pipe'],
   'a quit that was cancelled, without a file': [{}, failsBy({ code: 'RECORDING_STOP_NO_AUDIO' }), 'Recording failed. No audio file was found.', 'Recording failed. No audio file was found. Broken pipe'],
   'a reason that is not known': [{}, failsBy({ code: 'NEW_CODE' }), 'Recording failed.', 'Recording failed. Broken pipe'],
   'a stop that saved nothing': [{ stop: { success: false, code: 'RECORDER_FAILED', message: 'Broken pipe' } }, (page) => page.stop(),

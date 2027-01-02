@@ -538,8 +538,8 @@ test('the last step says that downloads go on, with a model or an add-on under w
     summaryProgress: { active: true, message: 'Downloading…' },
   });
   const loading = finish({ models: [{ ...ENGLISH, state: 'downloading' }, { ...PERSIAN, state: 'waiting' }] });
-  assert.deepEqual([loading.note, loading.problems, loading.action], ['Speech files for English, French, and Persian are downloading. You can record now.', [], '']);
-  assert.equal(finish({ models: [{ ...ENGLISH, state: 'installed', ready: true }], addonsView: running }).note, 'Your selected add-ons are downloading. You can record now.');
+  assert.deepEqual([loading.note, loading.problems, loading.action], ['Speech files for English, French, and Persian are downloading. You can record now, and import when they are ready.', [], '']);
+  assert.equal(finish({ models: [{ ...ENGLISH, state: 'installed', ready: true }], addonsView: running }).note, 'Your selected add-ons are downloading. You can record or import now.');
 });
 
 test('the last step says what is recorded, and asks for a microphone only where one is needed', () => {
@@ -1114,7 +1114,7 @@ test('a wizard Summaries setup that main resolves as failed or cancelled is not 
   assert.deepEqual([failed.progress.message, failed.progress.details],
     ['Qwen3.5 9B was not set up. The downloaded files failed a check and weren’t used. Try again.', message]);
 
-  const cancelled = await run({ state: 'cancelled', modelId: 'qwen35-9b-q4', message: 'Setup was cancelled.' }, 'notConfigured');
+  const cancelled = await run({ state: 'cancelled', modelId: 'qwen35-9b-q4', message: 'Setup was canceled.' }, 'notConfigured');
   assert.deepEqual(cancelled.pinned, []);
   assert.deepEqual(cancelled.cleared, ['summary']);
   assert.equal(cancelled.progress.error, false);

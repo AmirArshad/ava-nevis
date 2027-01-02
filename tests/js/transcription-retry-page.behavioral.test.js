@@ -720,7 +720,7 @@ test('a second press starts although Settings is busy and the saved engine stays
     press: (view) => view.page.retranscribeMeetingForCaptions('7'),
     note: (view) => view.byId('transcript-export-notice-text').textContent,
   };
-  // A re-transcription that was cancelled leaves a row with Retry for a finished recording.
+  // A re-transcription that was canceled leaves a row with Retry for a finished recording.
   const activityRow = {
     prepare: (view) => {
       view.set({ transcriptionQueueState: { jobs: [{ meetingId: '7', title: 'Standup', status: 'cancelled' }], activeMeetingId: null, busyCount: 0, seq: 1 } });

@@ -320,7 +320,7 @@
           <p class="setting-description data-export-scope-note">
             <strong>Included:</strong> recordings, transcripts, summaries, speaker data, chat history, and portable settings.
             <br />
-            <strong>Excluded:</strong> AI models and runtimes, the search index, and stored credentials.<br /><strong>Not automatic:</strong> <span id="data-export-zip-once">this is a copy of your library as it is now. Export again to include new recordings and changes.</span>
+            <strong>Excluded:</strong> AI models and runtimes, and the search index.<br /><strong>Not automatic:</strong> <span id="data-export-zip-once">this is a copy of your library as it is now. Export again to include new recordings and changes.</span>
           </p>
           <div id="data-export-zip-progress" class="data-export-progress" hidden>
             <div class="progress-bar-container" id="data-export-zip-progress-track" role="progressbar" aria-label="Data export progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
@@ -422,13 +422,13 @@
             <div id="onboarding-cuda-box" class="setup-box" hidden>
               <div class="setup-model-head"><h3 class="setup-model-name">Graphics card</h3><span id="onboarding-cuda-badge" class="setup-card-state"></span></div>
               <p id="onboarding-cuda-card" class="setup-typed"></p>
-              <p>You can use the processor now.</p>
+              <p>This is optional. Transcription also works on the processor.</p>
               <p id="onboarding-cuda-guidance-body"></p>
               <p id="onboarding-cuda-speaker-note" hidden></p>
               <p id="onboarding-cuda-legacy-note" hidden></p>
               <div class="setup-card-actions">
                 <div id="onboarding-cuda-links" class="store-gpu-links"></div>
-                <button type="button" id="onboarding-cuda-recheck-btn" class="btn btn-secondary btn-small" hidden>Re-check graphics software (CUDA)</button>
+                <button type="button" id="onboarding-cuda-recheck-btn" class="btn btn-secondary btn-small" hidden>Re-check</button>
                 <button type="button" id="onboarding-cuda-open-settings-btn" class="btn btn-secondary btn-small" hidden>Open AI Add-ons</button>
               </div>
               <details id="onboarding-cuda-details" class="setup-details" hidden><summary><span>Graphics card details</span></summary><div id="onboarding-cuda-components" class="setup-details-body"></div></details>
@@ -441,7 +441,7 @@
 
           <section id="onboarding-step-settings" class="onboarding-step-panel" data-onboarding-step="settings" hidden>
             <div class="setup-tiles" role="radiogroup" aria-labelledby="onboarding-wizard-step-title">
-              <label class="setup-tile"><input type="radio" name="onboarding-capture-mode" id="onboarding-capture-mic-and-desktop" value="mic-and-desktop" /><span class="setup-tile-art"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14" /></svg><svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M12 18v3M8 21h8M6 11h2l2-4 3 8 2-5 1 1h2" /></svg></span><span>Mic and desktop audio</span></label>
+              <label class="setup-tile"><input type="radio" name="onboarding-capture-mode" id="onboarding-capture-mic-and-desktop" value="mic-and-desktop" /><span class="setup-tile-art"><svg aria-hidden="true" width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5v14" /></svg><svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M12 18v3M8 21h8M6 11h2l2-4 3 8 2-5 1 1h2" /></svg></span><span>Microphone and desktop audio</span></label>
               <label class="setup-tile"><input type="radio" name="onboarding-capture-mode" id="onboarding-capture-mic-only" value="mic-only" /><span class="setup-tile-art"><svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0z M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M9 22h6" /></svg></span><span>Microphone only</span></label>
               <label class="setup-tile"><input type="radio" name="onboarding-capture-mode" id="onboarding-capture-desktop-only" value="desktop-only" /><span class="setup-tile-art"><svg aria-hidden="true" width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M12 18v3M8 21h8M6 11h2l2-4 3 8 2-5 1 1h2" /></svg></span><span>Desktop audio only</span></label>
             </div>
@@ -1812,7 +1812,7 @@
               <div class="settings-content">
                 <div class="settings-area" id="general-settings">
                   <div class="settings-group" id="start-up-settings">
-                    <div class="setting-header"><h3>Start-up</h3></div>
+                    <div class="setting-header"><h3>Setup</h3></div>
                     <button type="button" id="settings-rerun-onboarding-btn" class="btn btn-secondary btn-small">Run setup again</button>
                   </div>
                 </div>
@@ -1849,7 +1849,7 @@
                     <div class="ai-addon-field">
                       <label for="settings-default-capture-mode">What to record by default</label>
                       <select id="settings-default-capture-mode" class="device-select">
-                        <option value="mic-and-desktop">Mic and desktop audio</option>
+                        <option value="mic-and-desktop">Microphone and desktop audio</option>
                         <option value="mic-only">Microphone only</option>
                         <option value="desktop-only">Desktop audio only</option>
                       </select>
@@ -1936,7 +1936,7 @@
                     </div>
                     <div class="store-gpu-actions">
                       <button type="button" id="recheck-system-cuda-btn" class="btn btn-secondary btn-small">
-                        Re-check graphics software (CUDA)
+                        Re-check
                       </button>
                     </div>
                   </div>

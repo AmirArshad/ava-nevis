@@ -138,7 +138,7 @@ async function claimPart(partPath, cancelSignal) {
     let stopListening = () => {};
     const cancelled = new Promise((_resolve, reject) => { stopListening = onAiAddonCancel(cancelSignal, reject); });
     try {
-      throwIfAiAddonCanceled(cancelSignal, 'Download was cancelled.');
+      throwIfAiAddonCanceled(cancelSignal, 'Download was canceled.');
       await Promise.race([partsInUse.get(partPath), cancelled]);
     } finally {
       stopListening();

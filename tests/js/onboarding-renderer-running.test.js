@@ -13,7 +13,7 @@ test('step 2 is left while it downloads: the last step says what comes, what wai
   assert.deepEqual(on.step.buttons, ['Back', 'Pause', 'Continue']);
   assert.deepEqual([on.reached, on.audio], [true, 'settings'], 'by keyboard');
   assert.deepEqual(on.addonCalls, ['diarization'], 'an add-on is taken while a model downloads');
-  assert.deepEqual(on.last, { note: [`Speech files for English and Persian are downloading. You can record now. ${noMic}`], problems: [], retry: '' });
+  assert.deepEqual(on.last, { note: [`Speech files for English and Persian are downloading. You can record now, and import when they are ready. ${noMic}`], problems: [], retry: '' });
   assert.equal(on.back.step.id, 'downloads');
   assert.match(on.back.progress, /You can carry on\. This downloads in the background\./);
   assert.deepEqual(on.done, { note: [noMic], problems: [], retry: '' }, 'it changes by itself');

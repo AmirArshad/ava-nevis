@@ -27,7 +27,7 @@ const REFUSED = {
   },
   'a setup that is already cancelled': {
     run: () => ({ options: { cancelSignal: AbortSignal.abort() } }),
-    throws: { code: 'AI_ADDON_SETUP_CANCELLED', message: 'Summaries & Chat setup was cancelled.' },
+    throws: { code: 'AI_ADDON_SETUP_CANCELLED', message: 'Summaries & Chat setup was canceled.' },
   },
   'a failed memory reading': {
     run: () => ({ options: { deviceMemory: undefined, getDeviceMemory: async () => { throw new Error('no reading'); } } }),
@@ -242,7 +242,7 @@ const CASES = {
     expect: {
       ends: 'returns ready',
       record: 'ready, check notConfigured, error null (default)',
-      shows: 'cancelled/ready 0%: Summaries & Chat setup was cancelled. Existing local model and runtime were kept.',
+      shows: 'cancelled/ready 0%: Summaries & Chat setup was canceled. Existing local model and runtime were kept.',
       files: { 'weights 0': 'weights', runtime: 'new' },
       steps: [
         'show downloading 0%', 'show validating 95%', 'smoke test', 'delete weights 0.download',
@@ -288,7 +288,7 @@ const CASES = {
   'cancelled while a private runtime is adopted': {
     seed: (f) => { weights(f); f.installRuntime(f.privateRuntimeDir); f.saveRecord('ready'); }, run: () => abortWhen('lock'),
     expect: {
-      ends: 'throws AI_ADDON_SETUP_CANCELLED: Summaries & Chat setup was cancelled.',
+      ends: 'throws AI_ADDON_SETUP_CANCELLED: Summaries & Chat setup was canceled.',
       record: 'ready, check notConfigured, error null (default)',
       shows: 'downloading 0%: Checking Summaries & Chat files…',
       files: { 'weights 0': 'weights', 'private runtime': 'new' },

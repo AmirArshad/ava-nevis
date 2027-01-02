@@ -320,8 +320,8 @@ test('summary generation button view says Cancel while a summary is written', ()
 
   assert.deepEqual(getSummaryGenerationButtonView({ active: true, cancelling: true }), {
     active: true,
-    label: 'Cancelling…',
-    title: 'Cancelling summary…',
+    label: 'Canceling…',
+    title: 'Canceling summary…',
     ariaBusy: true,
   });
 });

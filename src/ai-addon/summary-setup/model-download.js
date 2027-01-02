@@ -40,7 +40,7 @@ async function reuseExistingShard({
     return endFailedDownload(existingHashError?.message || 'Could not verify existing local summary model shard.');
   }
   try {
-    throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+    throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   } catch (cancelError) {
     return endCancelled();
   }
@@ -198,7 +198,7 @@ async function fetchModelShard({
   }
 
   try {
-    throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+    throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   } catch (cancelError) {
     return endCancelled();
   }
@@ -226,7 +226,7 @@ async function verifyAndInstallShard({
     actualSha256 = downloadResultVerifiedSha256(modelDownloadResult, shard.sha256)
       ? shard.sha256
       : await hashFileSha256(tempPath, fsModule, cancelSignal);
-    throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+    throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   } catch (verifyError) {
     if (isAiAddonCancelError(verifyError)) {
       return endCancelled();

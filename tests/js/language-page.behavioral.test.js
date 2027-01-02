@@ -308,7 +308,7 @@ test('a missing model says "Download needed", and its download is asked with siz
   assert.deepEqual(view.calls, [['setup', 'tinyasr-fa']]);
 });
 
-test('a download without space shows the numbers, and "Skip for now" puts the card back', async () => {
+test('a download without space shows the numbers, and "Dismiss" puts the card back', async () => {
   const view = await open({
     tiny: [],
     electronAPI: { setupTranscriptionEngine: async () => ({ ok: false, code: 'INSUFFICIENT_DISK_SPACE', message: 'x', requiredBytes: 46000000, availableBytes: 8000000 }) },
@@ -316,7 +316,7 @@ test('a download without space shows the numbers, and "Skip for now" puts the ca
   await view.press('fa', 'download');
   await view.answer('yes');
   assert.match(view.line('fa').textContent, /Not enough free space on this computer\. 46 MB needed · 8 MB free\./);
-  assert.deepEqual(view.actions('fa'), ['Make usual', 'Try again', 'Skip for now', 'Remove language']);
+  assert.deepEqual(view.actions('fa'), ['Make usual', 'Try again', 'Dismiss', 'Remove language']);
   assert.match(view.byId('languages-announcer').textContent, /TinyASR Persian: Not enough space\./);
   await view.press('fa', 'skip');
   assert.deepEqual(view.actions('fa'), ['Make usual', 'Download', 'Remove language']);

@@ -197,7 +197,7 @@ test('Qwen3-ASR set-up tries the program in its own time limit and installs in t
 });
 
 test('installing is refused after a cancel or Quit, before and after the wait for the slot', async () => {
-  const texts = { cancel: ['was cancelled.', 'AI_ADDON_SETUP_CANCELLED'], quit: ['was skipped because the app is quitting.', 'QUIT_IN_PROGRESS'] };
+  const texts = { cancel: ['was canceled.', 'AI_ADDON_SETUP_CANCELLED'], quit: ['was skipped because the app is quitting.', 'QUIT_IN_PROGRESS'] };
   for (const [way, [text, code]] of Object.entries(texts)) {
     for (const late of [false, true]) {
       let installed = false;
@@ -309,7 +309,7 @@ test('Qwen3-ASR validation prefers what the check found over what was asked for'
 
 test('Qwen3-ASR validation refuses missing files and a cancel or Quit at each step', async () => {
   const wait = 'GPU slot';
-  const cancelled = ['cancelled', 'AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR validation was cancelled.'];
+  const cancelled = ['cancelled', 'AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR validation was canceled.'];
   const quit = ['error', 'QUIT_IN_PROGRESS', 'Qwen3-ASR validation was skipped because the app is quitting.'];
   for (const [point, hook, [phase, code, message], last] of [
     ['check files', () => null, ['error', 'QWEN3_ASR_ARTIFACT_INVALID', 'Qwen3-ASR validation failed.'], 'check files'],
@@ -341,7 +341,7 @@ test('Parakeet validation runs in the GPU slot and reports the status', async ()
   const plain = createHandlers();
   await plain.invoke(CHECK, { engine: 'parakeet' });
   assert.equal(plain.log.at(-2).status, 'ready');
-  for (const [way, code, message] of [['cancel', 'AI_ADDON_SETUP_CANCELLED', 'Parakeet validation was cancelled.'],
+  for (const [way, code, message] of [['cancel', 'AI_ADDON_SETUP_CANCELLED', 'Parakeet validation was canceled.'],
     ['quit', 'QUIT_IN_PROGRESS', 'Parakeet validation was skipped because the app is quitting.']]) {
     const stopped = createHandlers({ points: { [wait]: (job) => { job[way](); } } });
     assert.deepEqual(await stopped.invoke(CHECK, { engine: 'parakeet' }), { ok: false, code, message, named: true });

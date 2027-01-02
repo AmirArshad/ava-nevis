@@ -69,7 +69,7 @@ const answers = {
   // Never ends, so that what the page shows while it runs can be looked at.
   retryTranscription: () => new Promise(() => {}),
   cancelPendingTranscription: async ({ meetingId }) => {
-    Object.assign(library.get(meetingId), { transcriptionStatus: 'failed', transcriptionError: 'Transcription was cancelled.' });
+    Object.assign(library.get(meetingId), { transcriptionStatus: 'failed', transcriptionError: 'Transcription was canceled.' });
     return { success: true };
   },
   cancelSummaryGeneration: async () => ({ canceled: true }),

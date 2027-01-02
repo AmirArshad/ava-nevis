@@ -68,7 +68,7 @@ test('a failure becomes the sentence of the window and the button that can help'
     [{ code: 'IMPORT_NO_SPACE', error: 'Needs 2 GB.' }, 'video', 'Needs 2 GB.', 'retry'],
     [{ code: 'IMPORT_STALLED', error: 'Stopped.' }, 'audio', 'Stopped.', 'retry'],
     [{ code: 'IMPORT_BUSY', error: 'x' }, 'video', 'An import is already in progress. Wait for it to finish, then try again.', 'retry'],
-    [{ code: 'IMPORT_CANCELLED', error: 'x' }, 'video', 'Import cancelled.', 'retry'],
+    [{ code: 'IMPORT_CANCELLED', error: 'x' }, 'video', 'Import canceled.', 'retry'],
   ]) {
     assert.deepEqual(describeImportFailure(failure, kind), { sentence, button, details: '' }, `${failure.code || failure.message} ${kind}`);
   }

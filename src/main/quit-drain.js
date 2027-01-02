@@ -77,10 +77,10 @@ function createQuitDrain(context) {
     void stopBackgroundComputeAction();
     abortInFlightAiSetup();
     if (appState.summaryService) {
-      appState.summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
+      appState.summaryService.abortActiveSummaryForQuit('Summary generation was canceled because the app is quitting.');
     }
     if (appState.historyQaService) {
-      appState.historyQaService.cancelActiveQuestion('Local Q&A was cancelled because the app is quitting.');
+      appState.historyQaService.cancelActiveQuestion('Local Q&A was canceled because the app is quitting.');
     }
   }
 
@@ -122,7 +122,7 @@ function createQuitDrain(context) {
     void stopBackgroundComputeAction();
     abortInFlightAiSetup();
     if (appState.summaryService) {
-      appState.summaryService.abortActiveSummaryForQuit('Summary generation was cancelled because the app is quitting.');
+      appState.summaryService.abortActiveSummaryForQuit('Summary generation was canceled because the app is quitting.');
     }
 
     if (skipComputeDrain) {

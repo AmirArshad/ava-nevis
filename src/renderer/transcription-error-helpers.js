@@ -145,11 +145,11 @@
   const SETUP_SENTENCES = {
     PARAKEET_PATH_TOO_LONG: 'The AvaNevis folder path is too long for graphics files. Switch to processor in Settings > Transcription.',
     PARAKEET_SETUP_BUSY: 'Parakeet v3 is in use or being set up. Wait until that has finished, then try again.',
-    PARAKEET_SETUP_CANCELLED: 'Parakeet v3 setup was cancelled. Start it again in Settings > Transcription.',
+    PARAKEET_SETUP_CANCELLED: 'Parakeet v3 setup was canceled. Start it again in Settings > Transcription.',
     QWEN3_ASR_INSUFFICIENT_MEMORY: 'This computer does not have enough memory for this model. Choose a smaller one in Settings > Transcription.',
     QWEN3_ASR_REMOVE_REFUSED: 'Qwen3-ASR could not be removed. Close other programs that may use its files, then try again.',
     QWEN3_ASR_SETUP_BUSY: 'Qwen3-ASR is in use or being set up. Wait until that has finished, then try again.',
-    QWEN3_ASR_SETUP_CANCELLED: 'Qwen3-ASR setup was cancelled. Start it again in Settings > Transcription.',
+    QWEN3_ASR_SETUP_CANCELLED: 'Qwen3-ASR setup was canceled. Start it again in Settings > Transcription.',
     QWEN3_ASR_SETUP_INVALID: 'Qwen3-ASR could not be set up, because its files or its folder did not pass a check. Run Repair in Settings > Transcription.',
     ...TINYASR.setup,
     QWEN3_ASR_URL_DISALLOWED: CATALOG_DAMAGED,
@@ -158,7 +158,7 @@
   };
 
   // A cancel can come too late to say for certain that the transcript from before is in place, so it does not say so.
-  const CANCELLED = 'Transcription cancelled. Your recording is still saved. Retry anytime.';
+  const CANCELLED = 'Transcription canceled. Your recording is still saved. Retry anytime.';
   /** Codes whose sentence is the whole message, because "Transcription failed." would be untrue before it. */
   const WHOLE_SENTENCES = {
     TRANSCRIPTION_CANCELLED: CANCELLED,
@@ -197,7 +197,7 @@
 
     // The first pattern that fits counts, so a mismatch stands before the damaged files of the same engine.
     [/^(?:Whisper has been replaced by |Saved Whisper selection )/, JOB_SENTENCES.WHISPER_RETIRED],
-    [/^(?:Parakeet|Qwen3-ASR|TinyASR) (?:setup|verification|validation) was cancelled\.$/, JOB_SENTENCES.AI_ADDON_SETUP_CANCELLED],
+    [/^(?:Parakeet|Qwen3-ASR|TinyASR) (?:setup|verification|validation) was cancell?ed\.$/, JOB_SENTENCES.AI_ADDON_SETUP_CANCELLED],
     [/^Parakeet (?:requires (?:Apple Silicon|macOS|Windows|Linux) |is not available on )/, JOB_SENTENCES.PARAKEET_UNSUPPORTED_TARGET],
     [/^Parakeet v3 transcribes 25 European languages /, JOB_SENTENCES.PARAKEET_UNSUPPORTED_LANGUAGE],
     [/^Set up Parakeet before transcribing\.$/, JOB_SENTENCES.PARAKEET_NOT_INSTALLED],
@@ -222,7 +222,7 @@
     ...TINYASR.texts,
   ];
   const KNOWN_WHOLE_TEXTS = [
-    [/^(?:Cancelled by user\.?|Parakeet transcription was cancelled\.)$/, CANCELLED],
+    [/^(?:Cancell?ed by user\.?|Parakeet transcription was cancell?ed\.)$/, CANCELLED],
     [/^A transcription job is already in progress for this meeting\.$/, WHOLE_SENTENCES.TRANSCRIPTION_ALREADY_IN_FLIGHT],
     [/^Meeting was deleted before transcription finished\.$/, WHOLE_SENTENCES.TRANSCRIPTION_DELETED],
     [/^This transcript is already saved\.$/],
@@ -409,7 +409,7 @@
       known: view.known,
       message: fill(text),
       details: view.details,
-      isCancelled: ENGINE_CANCEL_CODES.includes(view.code) || /^(?:Parakeet|Qwen3-ASR|TinyASR) \w+ was cancelled\.$/.test(rawErrorText(error)),
+      isCancelled: ENGINE_CANCEL_CODES.includes(view.code) || /^(?:Parakeet|Qwen3-ASR|TinyASR) \w+ was cancell?ed\.$/.test(rawErrorText(error)),
     };
   }
 

@@ -155,7 +155,7 @@ function createTransferSpeedTracker({
   };
 }
 
-function createAiAddonCancelError(message = 'AI add-on setup was cancelled.') {
+function createAiAddonCancelError(message = 'AI add-on setup was canceled.') {
   const error = new Error(message);
   error.name = 'AbortError';
   error.code = AI_ADDON_CANCEL_CODE;

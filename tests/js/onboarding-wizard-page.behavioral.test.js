@@ -357,7 +357,7 @@ test('a "Pause" that main could not be asked for says so, and the download is sh
   view.page.handleParakeetSetupProgress({ engine: 'tinyasr', modelId: 'tinyasr-fa', operationId: 'op', operation: 'install', phase: 'downloading', downloadedBytes: 43, totalBytes: 100, cancellable: true });
   view.byId('onboarding-download-pause-btn').click();
   await view.wait();
-  assert.match(view.byId('app-toast').textContent, /The setup could not be cancelled and goes on\. Try again\./);
+  assert.match(view.byId('app-toast').textContent, /The setup could not be canceled and goes on\. Try again\./);
   assert.deepEqual([view.says(), view.buttons()], [STILL, ['', 'Pause']]);
 });
 
@@ -478,7 +478,7 @@ test('the last step names the languages of a download that runs, failed or was p
   view.byId('onboarding-download-btn').click();
   await view.wait();
   view.page.goToOnboardingStep(4);
-  assert.match(view.text('onboarding-finish-note'), /^Speech files for English and French are downloading\. You can record now\./);
+  assert.match(view.text('onboarding-finish-note'), /^Speech files for English and French are downloading\. You can record now, and import when they are ready\./);
   view.ends.parakeet({ ok: false, code: 'PARAKEET_DOWNLOAD_FAILED', message: 'Download failed: could not connect to the download server.' });
   await view.wait();
   assert.match(view.text('onboarding-finish-problem-list'), /^Couldn’t download English and French\. .*connection and try again\.$/);

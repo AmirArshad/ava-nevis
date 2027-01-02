@@ -151,7 +151,7 @@ function createSetupDetails(row, title, { runsOn = null, device = '' } = {}) {
     runsOn && createRunsOnField(runsOn, row),
     ...buildDownloadDetailNodes(getSetupModelFacts(row), { name: row.name }),
   ].filter(Boolean);
-  const label = row.details ? 'Details' : ['Download details', device].filter(Boolean).join(' · ');
+  const label = row.details ? 'Error and download details' : ['Download details', device].filter(Boolean).join(' · ');
   return lines.length ? createSetupDisclosure(`details:${row.modelId}`, label, title, lines) : null;
 }
 
@@ -190,7 +190,8 @@ function createSetupModel({ modelId, row, languages, sizeText }, { runsOn, devic
   // What runs, was paused or failed has its line under the total.
   if (row.text && !row.isPaused && !['checking', 'waiting', 'downloading', 'failed'].includes(row.state)) {
     // This page has no "Repair" button: the download below does it.
-    const text = row.state === 'needs-repair' ? 'Speech files are missing or damaged. Downloading repairs them.' : row.text;
+    const text = row.state === 'needs-repair' ? 'Speech files are missing or damaged. Downloading repairs them.'
+      : (row.state === 'unknown' ? `${row.text} Select Re-check.` : row.text);
     item.append(createLanguageElement('p', 'language-status-line is-warning', text));
   }
   if (row.note) item.append(createLanguageElement('p', 'language-status-line is-warning', row.note));

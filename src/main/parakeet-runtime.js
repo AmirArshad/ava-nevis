@@ -69,19 +69,19 @@ function isStrictlyInsideRoot(candidateReal, realRoot) {
 
 async function hashFileSha256Native(filePath, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
   }
   const fh = await fs.promises.open(filePath, fs.constants.O_RDONLY);
   try {
     if (cancelSignal && cancelSignal.aborted) {
-      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
     }
     const stat = await fh.stat();
     if (stat.size <= HASH_READ_BUFFER_MAX_BYTES) {
       const options = cancelSignal ? { signal: cancelSignal } : undefined;
       const data = await fh.readFile(options);
       if (cancelSignal && cancelSignal.aborted) {
-        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
       }
       return crypto.createHash('sha256').update(data).digest('hex');
     }
@@ -89,7 +89,7 @@ async function hashFileSha256Native(filePath, cancelSignal = null) {
     const chunk = Buffer.allocUnsafe(HASH_READ_BUFFER_MAX_BYTES);
     while (true) {
       if (cancelSignal && cancelSignal.aborted) {
-        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
       }
       const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
       if (bytesRead === 0) {
@@ -98,12 +98,12 @@ async function hashFileSha256Native(filePath, cancelSignal = null) {
       hash.update(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
     }
     if (cancelSignal && cancelSignal.aborted) {
-      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
     }
     return hash.digest('hex');
   } catch (error) {
     if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) {
-      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
     }
     throw error;
   } finally {
@@ -113,7 +113,7 @@ async function hashFileSha256Native(filePath, cancelSignal = null) {
 
 async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
   }
   if (fsModule === fs) {
     return hashFileSha256Native(filePath, cancelSignal);
@@ -138,7 +138,7 @@ async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
     };
     const onAbort = () => {
       if (settled || abortError) return;
-      abortError = fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+      abortError = fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
       cleanupAbortListener();
       if (readStream.closed) {
         finish(reject, abortError);
@@ -281,7 +281,7 @@ function verifyRuntimeTree(runtimeDir, lock, fsModule = fs) {
 
 async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
   }
   const expectedSize = Number(sizeBytes);
   if (!Number.isFinite(expectedSize) || expectedSize < 0) {
@@ -311,7 +311,7 @@ async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
       const options = cancelSignal ? { signal: cancelSignal } : undefined;
       const data = await fh.readFile(options);
       if (cancelSignal && cancelSignal.aborted) {
-        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
       }
       if (data.length !== stat.size) {
         throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file size does not match the pinned lock.');
@@ -323,7 +323,7 @@ async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
     let totalBytes = 0;
     while (true) {
       if (cancelSignal && cancelSignal.aborted) {
-        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
       }
       const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
       if (bytesRead === 0) {
@@ -336,7 +336,7 @@ async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
       hash.update(bytesRead === chunk.length ? chunk : chunk.subarray(0, bytesRead));
     }
     if (cancelSignal && cancelSignal.aborted) {
-      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
     }
     if (totalBytes !== expectedSize) {
       throw fail('PARAKEET_RUNTIME_INVALID', 'Parakeet runtime file size does not match the pinned lock.');
@@ -344,7 +344,7 @@ async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
     return hash.digest('hex');
   } catch (error) {
     if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) {
-      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
     }
     throw error;
   } finally {
@@ -354,7 +354,7 @@ async function hashFileFast(filePath, sizeBytes, cancelSignal = null) {
 
 async function verifyRuntimeHashes(runtimeDir, lock, fsModule = fs, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
   }
   const expected = verifyRuntimeTree(runtimeDir, lock, fsModule);
   if (fsModule !== fs || expected.length <= 1) {
@@ -419,7 +419,7 @@ async function verifyRuntimeHashes(runtimeDir, lock, fsModule = fs, cancelSignal
     }
   }
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
   }
   if (firstError) {
     throw firstError;
@@ -1162,7 +1162,7 @@ function launchParakeetBootstrap({
 } = {}) {
   return new Promise((resolve, reject) => {
     if (cancelSignal && cancelSignal.aborted) {
-      reject(fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.'));
+      reject(fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.'));
       return;
     }
     if (typeof spawnParakeetPython !== 'function') {
@@ -1204,7 +1204,7 @@ function launchParakeetBootstrap({
     };
     const onAbort = () => {
       if (settled || cancellationError) return;
-      cancellationError = fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.');
+      cancellationError = fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.');
       cleanupAbortListener();
       killChild('SIGTERM');
       if (settled) return;

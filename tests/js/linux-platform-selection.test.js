@@ -783,7 +783,7 @@ test('Linux Speakrs admission normalizes GPU runtime abort only when setup was c
       resolveSummaryCudaStatus: async ({ cancelSignal }) => {
         probeStarted();
         await gate;
-        const error = new Error(cancelSignal?.reason?.message || 'GPU runtime setup was cancelled.');
+        const error = new Error(cancelSignal?.reason?.message || 'GPU runtime setup was canceled.');
         error.name = 'AbortError';
         error.code = failureCode;
         throw error;

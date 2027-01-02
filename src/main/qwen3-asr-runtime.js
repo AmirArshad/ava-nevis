@@ -435,19 +435,19 @@ function resolveQwen3AsrDeviceAdmission({
 
 async function hashFileSha256Native(filePath, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was cancelled.');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was canceled.');
   }
   const fh = await fs.promises.open(filePath, fs.constants.O_RDONLY);
   try {
     if (cancelSignal && cancelSignal.aborted) {
-      throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was cancelled.');
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was canceled.');
     }
     const stat = await fh.stat();
     if (stat.size <= HASH_READ_BUFFER_MAX_BYTES) {
       const options = cancelSignal ? { signal: cancelSignal } : undefined;
       const data = await fh.readFile(options);
       if (cancelSignal && cancelSignal.aborted) {
-        throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was cancelled.');
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was canceled.');
       }
       return crypto.createHash('sha256').update(data).digest('hex');
     }
@@ -455,7 +455,7 @@ async function hashFileSha256Native(filePath, cancelSignal = null) {
     const chunk = Buffer.allocUnsafe(HASH_READ_BUFFER_MAX_BYTES);
     while (true) {
       if (cancelSignal && cancelSignal.aborted) {
-        throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was cancelled.');
+        throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was canceled.');
       }
       const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
       if (bytesRead === 0) {
@@ -466,7 +466,7 @@ async function hashFileSha256Native(filePath, cancelSignal = null) {
     return hash.digest('hex');
   } catch (error) {
     if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) {
-      throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was cancelled.');
+      throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was canceled.');
     }
     throw error;
   } finally {
@@ -476,7 +476,7 @@ async function hashFileSha256Native(filePath, cancelSignal = null) {
 
 async function hashFileSha256(filePath, fsModule = fs, cancelSignal = null) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was cancelled.');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was canceled.');
   }
   if (fsModule === fs) {
     return hashFileSha256Native(filePath, cancelSignal);
@@ -687,7 +687,7 @@ async function fileMatchesSha256(filePath, stat, sha256, { fsModule, cancelSigna
     return await hashFileSha256(filePath, fsModule, cancelSignal) === sha256;
   }
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was cancelled.');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR verification was canceled.');
   }
   const fingerprint = hashFingerprint(stat, sha256);
   if (fingerprint && evidence.get(filePath) === fingerprint) {

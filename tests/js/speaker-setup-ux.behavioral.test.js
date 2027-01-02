@@ -318,7 +318,7 @@ function createSpeakerSetupContext({
       confirmCalls.push(msg);
       return confirmResponses.length ? confirmResponses.shift() : true;
     },
-    SETUP_CANCEL_FAILED: 'The setup could not be cancelled and goes on. Try again.',
+    SETUP_CANCEL_FAILED: 'The setup could not be canceled and goes on. Try again.',
     toasts,
     showAppToast: (message, tone, _action, options) => { toasts.push({ message, tone, ...options }); },
     resolveDownloadsIndicatorModelLabel: () => '',
@@ -633,7 +633,7 @@ test('Settings gives the reason why Speaker Identification cannot be set up, wit
   assert.equal(textFor({ initialDiarization: { ...feature, cliPresent: false, cliMissingMessage: 'The program for Speaker Identification is missing.' } }),
     'The program for Speaker Identification is missing.');
   assert.equal(textFor({ hasNvidiaGpu: false }),
-    'Requires an NVIDIA GPU (CUDA); none was detected on this Windows PC.');
+    'Requires an NVIDIA GPU (CUDA); none was detected on this computer.');
 });
 
 test('Recording detail renders error recovery CTA and non-labeled setup hint leading to Speaker Identification in Settings', async () => {
@@ -751,7 +751,7 @@ test('setupDiarization rejecting with ECONNRESET while manifest stays notConfigu
     hasNvidiaGpu: true,
     confirmResponses: [true],
     setupDiarizationImpl: async () => {
-      const err = new Error('Cancelled.');
+      const err = new Error('Canceled.');
       err.code = 'AI_ADDON_SETUP_CANCELLED';
       throw err;
     },
@@ -929,7 +929,7 @@ test('updateDiarizationFootprint handles unsupported Linux/Store Windows, unknow
   assert.equal(winDirectNoGpu.elements.get('diarization-status-text').hidden, false);
   assert.match(
     winDirectNoGpu.elements.get('diarization-status-text').textContent,
-    /Requires an NVIDIA GPU \(CUDA\); none was detected on this Windows PC/,
+    /Requires an NVIDIA GPU \(CUDA\); none was detected on this computer/,
   );
   assert.equal(winDirectNoGpu.elements.get('setup-diarization-btn').disabled, false);
 
@@ -960,7 +960,7 @@ test('late cancel refusal preserves a real terminal failure', async () => {
 
 test('serialized admission cancellation is not logged as setup failure', async () => {
   const ctx = createSpeakerSetupContext({
-    setupDiarizationImpl: async () => { throw new Error("Error invoking remote method 'setup-diarization': Error: Speaker Identification setup was cancelled."); },
+    setupDiarizationImpl: async () => { throw new Error("Error invoking remote method 'setup-diarization': Error: Speaker Identification setup was canceled."); },
   });
   await ctx.elements.get('home-setup-diarization-btn').click();
   assert.equal(ctx.aiAddonDownloadState.diarization.error, false);
@@ -1029,7 +1029,7 @@ test('rejected speaker cancel preserves a concurrent terminal result', async () 
 });
 
 test('shared setup handler retains summary cancellation behavior', async () => {
-  for (const [cancelling, message] of [[true, 'serialized failure'], [false, "Error invoking remote method: Error: Summaries & Chat setup was cancelled."]]) {
+  for (const [cancelling, message] of [[true, 'serialized failure'], [false, "Error invoking remote method: Error: Summaries & Chat setup was canceled."]]) {
     const ctx = createSpeakerSetupContext();
     ctx.aiAddonDownloadState.summary.cancelling = cancelling;
     await ctx.withAiAddonSetupAction('summary', ctx.elements.get('setup-summary-btn'), 'Installing…', 'Summary model setup', async () => { throw new Error(message); });
@@ -1154,7 +1154,7 @@ test('setup failure stays visible past 5s for Speaker ID and wizard, and clears 
   assert.equal(ctx.elements.get('diarization-progress').style.display, 'none');
 
   // Cancel still clears itself after the short delay
-  ctx.handleAiAddonProgress({ feature: 'diarization', phase: 'cancelled', message: 'Cancelled.' });
+  ctx.handleAiAddonProgress({ feature: 'diarization', phase: 'cancelled', message: 'Canceled.' });
   clock.advance(6000);
   assert.equal(ctx.aiAddonDownloadState.diarization.active, false);
 });

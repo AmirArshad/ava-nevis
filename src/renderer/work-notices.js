@@ -13,7 +13,7 @@ async function openFromWorkNotice({ kind, id } = {}) {
   }
 }
 
-/** The section of Settings > General, above Start-up. index.html does not hold it. */
+/** The section of Settings > General, above Setup. index.html does not hold it. */
 function createWorkNoticesSection() {
   const section = document.createElement('section');
   section.className = 'settings-group';

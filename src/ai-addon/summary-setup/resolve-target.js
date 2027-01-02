@@ -53,7 +53,7 @@ function resolveSummarySetupTarget({
     }
   }
   const selectedModelId = retiredModel ? retiredModel.id : resolveModelId('summary', modelId || defaultModelId, catalog);
-  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   const sourceArtifact = getSummaryArtifactForPlatform(selectedModelId, platform, arch, catalog);
   const runtimeArtifact = getSummaryRuntimeArtifactForPlatform(platform, arch, catalog, selectedModelId);
   const artifact = sourceArtifact && { ...sourceArtifact, runtimeArtifactId: runtimeArtifact?.id };

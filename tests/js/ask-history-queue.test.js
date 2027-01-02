@@ -121,12 +121,12 @@ const EXITS = [
     error: 'Chat on Linux needs an NVIDIA GPU with a driver that supports CUDA 13. CPU mode is not supported.', trace: `${GATE} slot-free >error ${END_CHILD} settled`,
   }],
   // The probe is the registered child now, so it takes both kills.
-  ['cancelled during the CUDA 13 check', {
+  ['canceled during the CUDA 13 check', {
     on: { cuda13: startProbe(cancel()) }, error: REASON, cancelled: true,
     trace: `${GATE} ${END_CHILD} kill:probe kill:probe >cancelled settled slot-free`,
   }],
   // Its process number may belong to another program by now.
-  ['cancelled after a finished CUDA 13 check', {
+  ['canceled after a finished CUDA 13 check', {
     on: { cuda13: startProbe((h) => { h.processes.probe.emit('close', 0); }), memory: cancel() }, error: REASON, cancelled: true,
     trace: `${LOAD} memory ${END_CHILD} >cancelled settled slot-free`,
   }],

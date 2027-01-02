@@ -344,7 +344,7 @@ function createParakeetJob(context) {
       if (typeof throwIfInterrupted === 'function') {
         throwIfInterrupted();
       } else if (signal && signal.aborted) {
-        throw signal.reason || createParakeetError('Parakeet transcription was cancelled.', 'TRANSCRIPTION_CANCELLED');
+        throw signal.reason || createParakeetError('Parakeet transcription was canceled.', 'TRANSCRIPTION_CANCELLED');
       }
     };
     checkInterrupted();

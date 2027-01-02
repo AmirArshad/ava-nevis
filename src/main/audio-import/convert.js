@@ -37,7 +37,7 @@ const FILL_HOLES = ['-af', ['aformat=sample_rates=48000|24000|16000|12000|8000',
 
 const failure = (code, message) => Object.assign(new Error(message), { code });
 const invalidAudio = () => failure('IMPORT_INVALID_AUDIO', INVALID_AUDIO_TEXT);
-const cancelled = () => failure('IMPORT_CANCELLED', 'Import cancelled.');
+const cancelled = () => failure('IMPORT_CANCELLED', 'Import canceled.');
 
 /** Calls back for each whole line. What is beyond MAX_LINE in one line is dropped. */
 function eachLine(stream, onLine) {

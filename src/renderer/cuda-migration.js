@@ -86,7 +86,7 @@ function formatCudaMigrationStepStatusLabel(step) {
     case 'failed':
       return 'Failed';
     case 'cancelled':
-      return 'Cancelled';
+      return 'Canceled';
     case 'skipped':
       return 'Skipped';
     default:

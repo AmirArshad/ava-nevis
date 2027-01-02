@@ -171,7 +171,7 @@
     const driver = (systemCuda && systemCuda.driver) || {};
     const capability = Number(gpuInfo.computeCapability || driver.computeCapability || NaN);
     if (Number.isFinite(capability) && capability < MIN_CUDA13_COMPUTE_CAPABILITY) {
-      return 'This NVIDIA GPU does not support CUDA 13. A Turing or newer GPU is required.';
+      return 'This NVIDIA GPU does not support CUDA 13. It needs a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).';
     }
     if (platform === 'linux' && isDriverOlderThan(gpuInfo.driverVersion, LINUX_CUDA13_MIN_DRIVER)) {
       return `NVIDIA driver ${String(gpuInfo.driverVersion).trim()} is too old. Install driver ${LINUX_CUDA13_MIN_DRIVER} or newer, then restart AvaNevis.`;
@@ -327,7 +327,7 @@
 
     if (isStoreBuild) {
       const guidanceBody = platform === 'win32'
-        ? 'This Store version cannot download CUDA runtimes. Install the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this computer, then select Re-check graphics software (CUDA) in GPU Acceleration.'
+        ? 'This Store version cannot download CUDA runtimes. Install the CUDA 13 Toolkit and cuDNN 9 for CUDA 13 on this computer, then select Re-check in GPU Acceleration.'
         : 'This Store version cannot download CUDA runtimes. Update the NVIDIA driver outside AvaNevis. Recordings and transcripts are kept.';
 
       return {
@@ -771,17 +771,17 @@
       const percent = Number.isFinite(snapshot.percent) ? Math.max(0, Math.min(100, Math.round(snapshot.percent))) : 0;
       let text = snapshot.message || 'Upgrading to CUDA 13…';
       if (!running) text = 'Checking what is installed now…';
-      else if (cancelRequested) text = 'Cancelling after the current step finishes…';
+      else if (cancelRequested) text = 'Canceling after the current step finishes…';
       return {
         ...view,
         state: running ? 'running' : 'settling',
         visible: true,
-        badgeText: running && cancelRequested ? 'Cancelling…' : (running ? 'Upgrading…' : 'Checking…'),
+        badgeText: running && cancelRequested ? 'Canceling…' : (running ? 'Upgrading…' : 'Checking…'),
         badgeClass: 'setting-badge installing',
         summary: 'Steps run one at a time. Keep AvaNevis open until the upgrade finishes.',
         progress: { percent, text, steps: snapshot.steps || [] },
         cancel: running
-          ? { label: cancelRequested ? 'Cancelling…' : 'Cancel after current step', requested: cancelRequested }
+          ? { label: cancelRequested ? 'Canceling…' : 'Cancel after current step', requested: cancelRequested }
           : null,
         announcement: text,
       };
@@ -820,7 +820,7 @@
       }
       if (outcomeStatus === 'failed' || outcomeStatus === 'cancelled') {
         // The leftovers were repaired or removed outside this card, so there is nothing to retry.
-        const text = `The last upgrade ${outcomeStatus === 'failed' ? 'stopped early' : 'was cancelled'}, but no CUDA 12 items are left to upgrade.`;
+        const text = `The last upgrade ${outcomeStatus === 'failed' ? 'stopped early' : 'was canceled'}, but no CUDA 12 items are left to upgrade.`;
         return {
           ...view,
           state: 'nothing-left',
@@ -857,7 +857,7 @@
     } else if (outcomeStatus === 'cancelled') {
       feedback = {
         tone: '',
-        text: `Upgrade cancelled. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} ${otherButtons}.`,
+        text: `Upgrade canceled. ${describeFinishedSteps(outcome)} ${keepsWorking}${canRun ? 'You can retry, or use' : 'You can still use'} ${otherButtons}.`,
       };
     } else if (outcomeStatus === 'completed') {
       const upgradedNow = listUpgradedComponents(outcome.completedSteps);
@@ -870,7 +870,7 @@
     if (outcomeStatus === 'failed' || outcomeStatus === 'cancelled') state = outcomeStatus;
     let badgeText = detection.badgeText || 'CUDA 12 detected';
     if (state === 'failed') badgeText = 'Upgrade stopped';
-    else if (state === 'cancelled') badgeText = 'Cancelled';
+    else if (state === 'cancelled') badgeText = 'Canceled';
 
     const blockers = detection.blockedItems || [];
     const waiting = canRun && activityBlocker;
@@ -1029,8 +1029,8 @@
             percent: Math.round((completedSteps.length / totalSteps) * 100),
             step: null,
             message: completedSteps.length > 0
-              ? `Upgrade cancelled after "${completedSteps[completedSteps.length - 1].label}".`
-              : 'Upgrade cancelled before starting.',
+              ? `Upgrade canceled after "${completedSteps[completedSteps.length - 1].label}".`
+              : 'Upgrade canceled before starting.',
             steps: cloneStepStates(stepStates),
           });
           return {
@@ -1086,7 +1086,7 @@
               totalSteps,
               percent: Math.round((completedSteps.length / totalSteps) * 100),
               step: { ...current },
-              message: `Upgrade cancelled during "${current.label}".`,
+              message: `Upgrade canceled during "${current.label}".`,
               steps: cloneStepStates(stepStates),
             });
             return {
@@ -1158,7 +1158,7 @@
           percent: Math.round(((i + 1) / totalSteps) * 100),
           step: { ...current },
           message: checkCancelled()
-            ? 'Cancelling after the current step finishes…'
+            ? 'Canceling after the current step finishes…'
             : `Completed step ${i + 1} of ${totalSteps}: ${current.label}`,
           steps: cloneStepStates(stepStates),
         });
@@ -1228,7 +1228,7 @@
     }
 
     const message = cancelRequested && status === 'cancelling'
-      ? 'Cancelling after the current step finishes…'
+      ? 'Canceling after the current step finishes…'
       : (String(snapshot.message || '').trim()
         || (stepLabel ? `Step ${stepIndex + 1} of ${totalSteps}: ${stepLabel}` : 'Upgrading CUDA 12 to CUDA 13…'));
     const failure = status === 'error' ? describeStepFailure(snapshot.failedStep || snapshot.step, snapshot.errorMessage || message) : null;

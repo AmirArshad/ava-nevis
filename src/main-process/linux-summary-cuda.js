@@ -209,7 +209,7 @@ function killProbeGroup(proc, killProcess = process.kill) {
 }
 
 function createCancelError() {
-  const error = new Error('Summaries & Chat device check was cancelled.');
+  const error = new Error('Summaries & Chat device check was canceled.');
   error.name = 'AbortError';
   error.code = 'GPU_RUNTIME_ACTION_CANCELLED';
   return error;

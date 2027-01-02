@@ -329,7 +329,7 @@ const listSpeakrsDownloads = (artifact) => (artifact?.modelPack?.files || [])
 
 function describeCancelledSetup({ userDataDir, artifact, fsModule }) {
   return getSavedBytes({ userDataDir, files: listSpeakrsDownloads(artifact), fsModule }) > 0
-    ? 'Paused. Resume where you left off.' : 'Speaker Identification setup was cancelled.';
+    ? 'Paused. Resume where you left off.' : 'Speaker Identification setup was canceled.';
 }
 
 async function setupNativeSpeakrs({
@@ -337,7 +337,7 @@ async function setupNativeSpeakrs({
   now, downloader, emitProgress, cancelSignal, runtimeValidator, requiredDevice,
   withExclusiveDiskMutation, previousDiarizationState, hasLegacyState, onActivated,
 }) {
-  const cancelMessage = 'Speaker Identification setup was cancelled.';
+  const cancelMessage = 'Speaker Identification setup was canceled.';
   const runtimeCache = await checkSpeakrsRuntimeCache({ userDataDir, platform, arch, fsModule, catalog });
   if (!runtimeCache.valid) throw new Error(runtimeCache.reason);
   if (!validateSpeakrsModelTransport(artifact.modelPack, artifact.modelFiles)) {
@@ -532,7 +532,7 @@ async function validateDiarizationSetup({
   cudaStatus = null,
   summaryCudaStatus = null,
 } = {}) {
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was canceled.');
   emitSafeProgress(emitProgress, {
     feature: 'diarization',
     phase: 'validating',
@@ -671,7 +671,7 @@ async function setupDiarizationAddon({
   cudaStatus = null,
   summaryCudaStatus = null,
 } = {}) {
-  throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was cancelled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Speaker Identification setup was canceled.');
   emitSafeProgress(emitProgress, {
     feature: 'diarization',
     phase: 'validating',

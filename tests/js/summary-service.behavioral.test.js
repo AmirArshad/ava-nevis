@@ -343,7 +343,7 @@ test('a summary waits for a delete that copies between two disks before it reads
 
 test('a summary that waits for a delete can be cancelled at once, and reads nothing afterwards', async () => {
   const { handlers, end, isWaiting, count } = createWaitingHarness(1);
-  const ended = assert.rejects(handlers['generate-summary']({ sender: {} }, confirmedOptions), /cancelled/i);
+  const ended = assert.rejects(handlers['generate-summary']({ sender: {} }, confirmedOptions), /cancell?ed/i);
   await until(isWaiting, 'the wait before the recording is read');
   await handlers['cancel-summary-generation']({ sender: {} });
   await ended;

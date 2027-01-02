@@ -127,7 +127,7 @@ async function setupSummaryModel({
       if (candidate.valid && candidate.runtimeArtifact?.id === runtimeArtifact?.id && candidate.runtimeDir !== sharedRuntimeDir) {
         try {
           await runExclusiveMutation(async () => {
-            throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+            throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
             if (!fsModule.existsSync(sharedRuntimeDir)) {
               fsModule.mkdirSync(path.dirname(sharedRuntimeDir), { recursive: true });
               renameWithRetrySync(candidate.runtimeDir, sharedRuntimeDir, fsModule);

@@ -95,7 +95,7 @@ test('a failed Check setup and a failed removal of Parakeet say so, and a cancel
   assert.match(toast().shown, /Parakeet v3 was not removed\. It is in use or being set up\./);
   assert.ok(find('remove', PARAKEET), 'it is still there');
 
-  outcomes.validate = { ok: false, code: 'PARAKEET_SETUP_CANCELLED', message: 'Parakeet setup was cancelled.' };
+  outcomes.validate = { ok: false, code: 'PARAKEET_SETUP_CANCELLED', message: 'Parakeet setup was canceled.' };
   byId('app-toast').replaceChildren();
   await click('check', PARAKEET);
   assert.equal(toast().shown, '');
@@ -296,7 +296,7 @@ test('a set-up that is cancelled is no error, also when an earlier one had faile
   const { page, byId, run } = loadRendererPage({ electronAPI: { getAiAddonStatus: async () => ADDONS_READY, onAiAddonProgress: (listener) => { send = listener; } } });
   page.setupAiAddonSettingsListeners();
   // Main sends the state from before the retry, which is the earlier failure.
-  const event = { feature: 'summary', modelId: 'm', phase: 'cancelled', status: 'error', percent: 0, message: 'Summaries & Chat setup was cancelled.' };
+  const event = { feature: 'summary', modelId: 'm', phase: 'cancelled', status: 'error', percent: 0, message: 'Summaries & Chat setup was canceled.' };
   send(event);
   const { error, percent, message } = run('aiAddonDownloadState.summary');
   assert.deepEqual([error, percent, message], [false, 0, event.message]);
@@ -304,7 +304,7 @@ test('a set-up that is cancelled is no error, also when an earlier one had faile
   await page.withAiAddonSetupAction('summary', byId('setup-summary-btn'), 'Setting up…', 'Summary setup', cancel);
   await page.withAiAddonAction('summary', 'validate', byId('validate-summary-btn'), 'Checking…', cancel);
   const entries = byId('progress-log').children;
-  assert.equal(entries.filter((entry) => entry.textContent.includes('was cancelled')).length, 3);
+  assert.equal(entries.filter((entry) => entry.textContent.includes('was canceled')).length, 3);
   assert.deepEqual(entries.filter((entry) => entry.classList.contains('error') || /failed/.test(entry.textContent)).map((entry) => entry.textContent), []);
   assert.doesNotMatch(byId('ai-addon-log-output').textContent, /ERROR/);
 
@@ -312,6 +312,6 @@ test('a set-up that is cancelled is no error, also when an earlier one had faile
   run('aiAddonDownloadState.summary.cancelling = true');
   await page.withAiAddonSetupAction('summary', byId('setup-summary-btn'), 'Setting up…', 'Summary setup',
     async () => { throw new Error("Error invoking remote method 'x': Error: EPERM: unlink '/home/some.user/x'"); });
-  assert.equal(run('aiAddonDownloadState.summary.message'), 'Cancelled.');
+  assert.equal(run('aiAddonDownloadState.summary.message'), 'Canceled.');
   assert.match(byId('progress-log').textContent, /EPERM: unlink '~\/x'/);
 });

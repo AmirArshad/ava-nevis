@@ -566,11 +566,11 @@ test('a quit that is called off during a discard speaks of the discard, and its 
     await h.wait(41_000);
     assert.equal(dialogs[0].title, 'Still Discarding Recording');
     const messages = () => h.payloads('recording-progress').map((payload) => payload.message).filter(Boolean);
-    assert.equal(messages().at(-1), 'Quit cancelled. Still discarding the recording…');
+    assert.equal(messages().at(-1), 'Quit canceled. Still discarding the recording…');
     await h.write({ success: true, cancelled: true });
     await h.close(0);
     await done;
-    assert.equal(messages().at(-1), 'Quit cancelled. No recording was saved.');
+    assert.equal(messages().at(-1), 'Quit canceled. No recording was saved.');
     assert.deepEqual([cancel.value, h.payloads('recording-failed')], [{ success: true, cancelled: true }, []]);
   });
   await t.test('it fails', async (t2) => {

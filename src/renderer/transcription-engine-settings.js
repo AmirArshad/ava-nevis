@@ -4,7 +4,7 @@ let qwenEngineOperationErrorModelId = '';
 let parakeetSetupProgress = null;
 let parakeetSetupOperationId = null;
 let parakeetSetupCancelRequested = false;
-const SETUP_CANCEL_FAILED = 'The setup could not be cancelled and goes on. Try again.';
+const SETUP_CANCEL_FAILED = 'The setup could not be canceled and goes on. Try again.';
 let parakeetSetupCancelSent = false;
 let transcriptionEngineSettingsListenersBound = false;
 let parakeetSetupProgressListenerBound = false;
@@ -259,7 +259,7 @@ async function setupQwen3AsrModel(modelId, { repair = false } = {}) {
       finished = true;
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'completed' });
       const meta = typeof describeQwen3AsrModel === 'function' ? describeQwen3AsrModel(normalizedModelId) : { shortLabel: normalizedModelId };
-      addLog(`Qwen3-ASR ${meta.shortLabel} is ready on this device.`);
+      addLog(`Qwen3-ASR ${meta.shortLabel} is ready on this computer.`);
     } else {
       updateQwenDownloadsIndicator({ modelId: normalizedModelId, phase: 'cancelled' });
     }
@@ -324,7 +324,7 @@ async function removeQwen3AsrModel(modelId) {
     } else {
       const pinned = downloadsIndicatorState?.entries?.['qwen3-asr'];
       if (pinned?.status === 'error' && pinned.modelId === normalizedModelId) removeGlobalDownloadEntry('qwen3-asr');
-      addLog(`Qwen3-ASR ${describeQwen3AsrModel(normalizedModelId).shortLabel} was removed from this device.`);
+      addLog(`Qwen3-ASR ${describeQwen3AsrModel(normalizedModelId).shortLabel} was removed from this computer.`);
     }
   } catch (error) {
     failure = describeEngineFailure('qwen3-asr', 'remove', error);
@@ -558,7 +558,7 @@ async function setupParakeetEngine(operation = 'install', { skipConfirm = false,
     if (setupResult?.ok === false) {
       parakeetEngineOperationError = describeEngineFailure('parakeet', parakeetEngineOperation, setupResult);
     } else if (setupResult && setupResult.status === 'ready' && !parakeetSetupCancelRequested) {
-      addLog('Parakeet v3 is ready. New recordings and imports will be transcribed on this device.');
+      addLog('Parakeet v3 is ready. New recordings and imports will be transcribed on this computer.');
     }
   } catch (error) {
     parakeetEngineOperationError = parakeetSetupCancelRequested ? '' : describeEngineFailure('parakeet', parakeetEngineOperation, error);

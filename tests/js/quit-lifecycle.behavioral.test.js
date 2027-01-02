@@ -879,7 +879,7 @@ test('summary quit abort terminates an active Linux CUDA probe', async () => {
     service.abortActiveSummaryForQuit('quit during CUDA admission');
     assert.equal(probeProcess.killed, true, 'quit must terminate a live CUDA probe');
     releaseProbe();
-    await assert.rejects(resultPromise, /cancelled because the app is quitting/);
+    await assert.rejects(resultPromise, /canceled because the app is quitting/);
   } finally {
     releaseProbe();
     assert.equal(service.hasActiveSummaryGeneration(), false);

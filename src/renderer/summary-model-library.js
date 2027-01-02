@@ -210,7 +210,7 @@ function formatSummaryModelStateBadge(model, { activeModel, progress, removalInc
     if (progress.cancelling) return { text: 'Stopping…', tone: 'working' };
     if (progress.terminal && progress.error) return { text: 'Setup failed', tone: 'error' };
     if (progress.terminal && /ready/i.test(progress.message || '')) return { text: 'Ready', tone: 'ready' };
-    if (progress.terminal) return { text: progress.message === window.formatters.PAUSED_TEXT ? 'Paused' : 'Cancelled', tone: '' };
+    if (progress.terminal) return { text: progress.message === window.formatters.PAUSED_TEXT ? 'Paused' : 'Canceled', tone: '' };
     if (/validat|check(?!ing the [^.]*download)/i.test(progress.message || '')) return { text: 'Checking setup…', tone: 'working' };
     if (/extract/i.test(progress.message || '')) return { text: 'Installing…', tone: 'working' };
     if (/download/i.test(progress.message || '')) return { text: 'Downloading…', tone: 'working' };
@@ -812,7 +812,7 @@ function createSummaryDeviceCheckLine(model, checked, activeStorageFit) {
   const deviceDetailsEl = document.createElement('p');
   deviceDetailsEl.className = 'setting-description summary-library-model-device';
   const fitLabel = fit.status ? summaryFitLabel(fit.status) : null;
-  deviceDetailsEl.textContent = ['Last device check', fitLabel, memory, system, storage, window.aiAddonErrorHelpers.describeFitReason(model.modelName, fit), storageFit.reason].filter(Boolean).join(' · ');
+  deviceDetailsEl.textContent = ['Last check of this computer', fitLabel, memory, system, storage, window.aiAddonErrorHelpers.describeFitReason(model.modelName, fit), storageFit.reason].filter(Boolean).join(' · ');
   return deviceDetailsEl;
 }
 
@@ -837,7 +837,7 @@ function appendSummaryModelProblems(card, model, { installed, isRestricted, remo
   );
   if (showFitNote) {
     const deviceMemoryNote = fitStatus === 'needs_more_memory' && model.fit?.totalMemoryBytes != null
-      ? `Your device: ${window.formatters.formatMemoryBytes(model.fit.totalMemoryBytes)} ${model.fit.memoryType || 'memory'}${model.fit.availableMemoryBytes != null ? ` (${window.formatters.formatMemoryBytes(model.fit.availableMemoryBytes)} free)` : ''}.`
+      ? `This computer: ${window.formatters.formatMemoryBytes(model.fit.totalMemoryBytes)} ${model.fit.memoryType || 'memory'}${model.fit.availableMemoryBytes != null ? ` (${window.formatters.formatMemoryBytes(model.fit.availableMemoryBytes)} free)` : ''}.`
       : null;
     const fitP = document.createElement('p');
     fitP.className = 'setting-description summary-library-model-fit';
@@ -1003,7 +1003,7 @@ function createSummaryModelActions(model, {
           return runSetup(true);
         }
         const wasCancelled = isSetupCancelError(error);
-        const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was cancelled.' : 'Setup failed.');
+        const message = getIpcErrorMessage(error, wasCancelled ? 'Summaries & Chat setup was canceled.' : 'Setup failed.');
         if (wasCancelled) {
           if (typeof clearDownloadsIndicatorEntry === 'function') {
             clearDownloadsIndicatorEntry('summary');
@@ -1105,7 +1105,7 @@ function createSummaryModelActions(model, {
             if (aiAddonDownloadState.summary.active) {
               if (isSetupCancelError(error)) {
                 setAiAddonProgressState('summary', {
-                  active: true, terminal: true, cancelling: false, percent: 0, modelId: model.modelId, message: 'Setup check cancelled.',
+                  active: true, terminal: true, cancelling: false, percent: 0, modelId: model.modelId, message: 'Setup check canceled.',
                 });
                 hideAiAddonProgressSoon('summary', 5000);
                 return;

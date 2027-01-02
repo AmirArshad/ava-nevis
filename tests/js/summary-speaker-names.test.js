@@ -76,7 +76,7 @@ test('the names are gone after a summary that failed and after one that was canc
     summaryExitCode: 1,
     onRunner: (harness) => { setImmediate(() => harness.handlers['cancel-summary-generation']({ sender: {} }, {})); },
   });
-  await assert.rejects(cancelled.run, /cancelled/);
+  await assert.rejects(cancelled.run, /cancell?ed/);
   assert.notEqual(cancelled.runs[0].file, null);
   assert.deepEqual(fs.readdirSync(cancelled.tempBaseDir), []);
 });

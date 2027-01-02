@@ -75,7 +75,7 @@ test('activity chips map queue phases and optional percent', () => {
   assert.equal(cpuRow.chip, 'Preparing…');
   assert.equal(getActivityChipLabel({ status: 'ready', phase: 'completed' }), 'Transcript ready');
   assert.equal(getActivityChipLabel({ status: 'failed' }), 'Couldn’t transcribe');
-  assert.equal(getActivityChipLabel({ status: 'failed', phase: 'cancelled' }), 'Cancelled');
+  assert.equal(getActivityChipLabel({ status: 'failed', phase: 'cancelled' }), 'Canceled');
   assert.equal(getActivityChipLabel({ status: 'active', phase: 'transcribing', percent: null }), 'Transcribing');
 });
 

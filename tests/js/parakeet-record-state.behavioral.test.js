@@ -253,7 +253,7 @@ for (const [source, operation, status, idleBanner, begin] of SETUP_ENTRY_POINTS)
   });
 }
 
-test('a failed or cancelled setup goes back to offering setup, on every Start', async () => {
+test('a failed or canceled setup goes back to offering setup, on every Start', async () => {
   for (const phase of ['error', 'cancelled']) {
     const app = createApp({ status: NOT_INSTALLED });
     const run = app.context.setupParakeetEngine('install');

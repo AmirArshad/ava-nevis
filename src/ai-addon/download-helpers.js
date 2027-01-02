@@ -171,7 +171,7 @@ async function downloadHuggingFaceSummaryArtifact({ artifact, destinationPath, e
     throw new Error('Bundled Python is not available for Hugging Face summary model downloads.');
   }
 
-  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   const source = artifact.source;
   const cacheRoot = path.join(getAiAddonPaths(userDataDir).rootDir, 'huggingface-cache');
   const destinationRoot = path.dirname(path.resolve(destinationPath));
@@ -592,7 +592,7 @@ function verifyDownloadedFileSha256(filePath, expectedSha256, fsModule = fs, { c
     return Promise.resolve(true);
   }
   try {
-    throwIfAiAddonCanceled(cancelSignal, 'Download verification was cancelled.');
+    throwIfAiAddonCanceled(cancelSignal, 'Download verification was canceled.');
   } catch (cancelError) {
     return Promise.reject(cancelError);
   }
@@ -716,7 +716,7 @@ async function downloadFile({
   _originUrl = null,
   _rangeRetryCount = 0,
 }) {
-  throwIfAiAddonCanceled(cancelSignal, 'Download was cancelled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Download was canceled.');
   const parsedUrl = new URL(url);
   const host = getDownloadHost(parsedUrl.toString());
   const client = parsedUrl.protocol === 'https:' ? https : null;

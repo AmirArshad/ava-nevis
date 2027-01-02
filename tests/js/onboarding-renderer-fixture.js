@@ -468,7 +468,7 @@ app.whenReady().then(async () => {
       result.audio = { step: await step(), mic: await tabTo('Microphone'), test: await tabTo('Test mic'), unnamed: await unnamed() };
       // The sources are radios: Tab reaches the chosen one and the arrows choose.
       const capture = () => js(`[document.querySelector('[name="onboarding-capture-mode"]:checked').value, JSON.parse(localStorage.getItem('avanevis-settings')).defaultCaptureMode || '', document.getElementById('onboarding-mic-section').getClientRects().length > 0]`);
-      result.audio.source = await tabTo('Mic and desktop audio');
+      result.audio.source = await tabTo('Microphone and desktop audio');
       result.audio.sources = [await capture()];
       for (const arrow of ['Right', 'Right', 'Left']) { await key(arrow); result.audio.sources.push(await capture()); }
       result.audio.rate = await js(`[document.getElementById('onboarding-mic-select').selectedOptions[0].textContent, document.getElementById('onboarding-audio-rate').textContent]`);

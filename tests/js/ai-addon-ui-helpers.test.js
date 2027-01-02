@@ -232,8 +232,8 @@ test('buildAiAddonGpuGuidance and getAiAddonPrerequisitePrompt expose exact miss
 });
 
 test('IPC failures read as plain messages and a lost cancel code is still a cancellation', () => {
-  const wrapped = new Error("Error invoking remote method 'setup-summary-model': Error: Summaries & Chat setup was cancelled.");
-  assert.equal(getIpcErrorMessage(wrapped, 'x'), 'Summaries & Chat setup was cancelled.');
+  const wrapped = new Error("Error invoking remote method 'setup-summary-model': Error: Summaries & Chat setup was canceled.");
+  assert.equal(getIpcErrorMessage(wrapped, 'x'), 'Summaries & Chat setup was canceled.');
   assert.equal(isSetupCancelError(wrapped), true);
   assert.equal(isSetupCancelError(Object.assign(new Error('x'), { code: 'AI_ADDON_SETUP_CANCELLED' })), true);
   assert.equal(isSetupCancelError(new Error("Error invoking remote method 'setup-summary-model': Error: Disk full.")), false);

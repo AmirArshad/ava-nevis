@@ -309,7 +309,7 @@ async function startRecording(requestedCaptureMode = 'mic-and-desktop') {
       return;
     }
     if (!preflightPassed) {
-      addLog('Recording cancelled by preflight checks.', 'warning');
+      addLog('Recording canceled by preflight checks.', 'warning');
       setIdleIfCurrentStart();
       return;
     }

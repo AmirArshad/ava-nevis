@@ -68,7 +68,7 @@ test('a Mac hears nothing about NVIDIA or CUDA, and no other computer about a Ma
     'Speaker diarization requires either CUDA or Metal/MPS acceleration; CPU fallback is disabled.', 'The NVIDIA GPU has not been checked yet.', 'nvidia-smi could not start', 'device check failed',
     'System CUDA check worker did not end in time', 'No NVIDIA GPU was found.', 'An NVIDIA GPU is required', 'GTX 1080 is older than CUDA 13 supports', 'NVIDIA driver 535 is too old',
     'Update your NVIDIA driver', 'NVIDIA CUDA 13 Toolkit is missing', 'cuDNN 9 is missing', 'Speaker Identification on Linux requires an NVIDIA GPU.', 'No verified local runtime for this platform', 'boom',
-    'Summary model cache is missing.', 'timed out', 'Repair failed: x. The model keeps using its older macOS Metal runtime.', 'Repair was cancelled. The model keeps using its older macOS Metal runtime until Repair finishes.',
+    'Summary model cache is missing.', 'timed out', 'Repair failed: x. The model keeps using its older macOS Metal runtime.', 'Repair was canceled. The model keeps using its older macOS Metal runtime until Repair finishes.',
   ];
   for (const raw of texts) {
     for (const action of ['setup', 'repair', 'validate', 'remove', '']) {
@@ -93,10 +93,10 @@ test('a failed removal advises to try the removal again, never a set-up or a rep
 });
 
 test('a cancelled job is no error', () => {
-  for (const error of ['Download was cancelled.', 'AI add-on setup was cancelled.', { code: 'AI_ADDON_SETUP_CANCELLED', message: 'x' }]) {
+  for (const error of ['Download was canceled.', 'AI add-on setup was canceled.', { code: 'AI_ADDON_SETUP_CANCELLED', message: 'x' }]) {
     assert.equal(summary(error).isCancelled, true);
   }
-  assert.equal(summary('The previous set-up was cancelled by the system').isCancelled, false);
+  assert.equal(summary('The previous set-up was canceled by the system').isCancelled, false);
 });
 
 test('a GPU check that failed says what to do about the driver', () => {

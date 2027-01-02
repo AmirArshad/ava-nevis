@@ -371,7 +371,7 @@ test('a cancel takes the amount done away, and nothing brings it back', async ()
   push.progress({ phase: 'preparing', doneSeconds: 50, totalSeconds: 100 });
   await press('cancel');
   push.progress({ phase: 'preparing', doneSeconds: 90, totalSeconds: 100 });
-  assert.deepEqual([amount(), part('spinner').hidden, shown()[0]], [null, false, 'Cancelling import…']);
+  assert.deepEqual([amount(), part('spinner').hidden, shown()[0]], [null, false, 'Canceling import…']);
   await reply.answer({ success: false, code: 'IMPORT_CANCELLED' });
   push.progress({ phase: 'preparing', doneSeconds: 90, totalSeconds: 100 });
   assert.equal(amount(), null);

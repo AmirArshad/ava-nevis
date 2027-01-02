@@ -87,7 +87,7 @@ test('a recording that waits for the user offers Transcribe, and a busy row says
   })).textContent;
   assert.deepEqual([label(), label({ hasTranscript: true })], ['Transcribe', 'Retry']);
   const busy = list({ jobs: [job('active')], activityActionBusyMeetingId: '7' });
-  assert.deepEqual([action(busy.rows()[0]).textContent, action(busy.rows()[0]).disabled], ['Cancelling…', true]);
+  assert.deepEqual([action(busy.rows()[0]).textContent, action(busy.rows()[0]).disabled], ['Canceling…', true]);
 });
 
 const facts = (row) => row.querySelector('.recording-row-facts').children.map((part) => part.textContent || part.dataset.tag);

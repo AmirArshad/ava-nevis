@@ -263,7 +263,7 @@ function setupAudioImport() {
       setSpinnerVisible(true);
       setDismissDisabled(true);
       status.classList.remove('is-error');
-      status.textContent = 'Cancelling import…';
+      status.textContent = 'Canceling import…';
       cancel.disabled = true;
       void window.electronAPI.cancelImportAudio();
       return;

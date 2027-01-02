@@ -213,7 +213,7 @@ test('without an engine the choice of the user decides', async () => {
 
 test('checks that fail or a language that is not supported end the start', async () => {
   const failed = await run({ answers: { preflight: [false] } });
-  assert.deepEqual([failed.trace, failed.end], [[...CHECKS, 'warning: Recording cancelled by preflight checks.', 'state idle'], IDLE]);
+  assert.deepEqual([failed.trace, failed.end], [[...CHECKS, 'warning: Recording canceled by preflight checks.', 'state idle'], IDLE]);
   for (const step of ['stop mic test', 'preflight']) {
     const broken = await run({ answers: { [step]: [new Error('No.')] } });
     assert.deepEqual([broken.trace, broken.end], [[...CHECKS.slice(0, step === 'preflight' ? 3 : 2), 'error: Preflight checks failed: No.', 'state idle',

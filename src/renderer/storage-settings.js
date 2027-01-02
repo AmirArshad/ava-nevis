@@ -492,7 +492,7 @@ function setupStorageAndZipExportSettings() {
         return;
       }
       cancelExportBtn.disabled = true;
-      cancelExportBtn.textContent = 'Cancelling…';
+      cancelExportBtn.textContent = 'Canceling…';
       // A disabled button loses the focus, and then the keys no longer reach this window.
       document.getElementById('data-export-zip-title')?.focus();
       try {
@@ -528,7 +528,7 @@ function setupStorageAndZipExportSettings() {
         dataExportInProgress = false;
         if (result && result.cancelled) {
           closeDataExportZipModal();
-          setStorageActionStatus('Data export cancelled.');
+          setStorageActionStatus('Data export canceled.');
           return;
         }
         if (result && result.success) {

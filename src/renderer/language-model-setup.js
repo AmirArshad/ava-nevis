@@ -325,7 +325,7 @@ async function askSpeechSetup(offer, language) {
       'Audio stays on this computer.',
       view.total.label,
       ...view.sources.map((source) => `Source: ${source}`),
-      isShort ? `Not enough free space on this computer. ${spaceLine}.` : spaceLine && `Disk space: ${spaceLine}`,
+      isShort ? `Not enough free space on this computer. ${spaceLine}. Free up space, then try again.` : spaceLine && `Disk space: ${spaceLine}`,
       'You can pause at any time and resume later. Saved recordings are kept.',
     ].filter(Boolean),
     body: createSpeechSetupDetails(offer),

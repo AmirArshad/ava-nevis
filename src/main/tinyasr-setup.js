@@ -32,7 +32,7 @@ function fail(code, message) {
 
 function throwIfCanceled(cancelSignal) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', `${LABEL} setup was cancelled.`);
+    throw fail('AI_ADDON_SETUP_CANCELLED', `${LABEL} setup was canceled.`);
   }
 }
 
@@ -79,7 +79,7 @@ async function verifyFolder(userDataDir, spec, options = {}) {
     await verifyQwen3AsrModelFiles(dir, spec, { ...options, rootDir: userDataDir });
   } catch (error) {
     if (error.code === 'AI_ADDON_SETUP_CANCELLED') {
-      throw fail(error.code, `${LABEL} verification was cancelled.`);
+      throw fail(error.code, `${LABEL} verification was canceled.`);
     }
     if (error.code !== 'QWEN3_ASR_ARTIFACT_INVALID') throw error;
     damagedFolders.add(dir);

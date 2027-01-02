@@ -975,7 +975,7 @@ test('a failed or cancelled upgrade never removes the shared CUDA 12 runtime tha
   for (const stopAt of repairs) {
     for (const stop of [
       () => { throw new Error('No space left on device.'); },
-      () => ({ ok: false, cancelled: true, message: 'Setup was cancelled.' }),
+      () => ({ ok: false, cancelled: true, message: 'Setup was canceled.' }),
     ]) {
       let removed = false;
       const run = async (step) => (step.id === stopAt.id ? stop() : { ok: true });
@@ -1009,7 +1009,7 @@ test('runner shows no Electron IPC wrapper and reads a cancellation from the mes
     repairSummaryModel: async () => { throw new Error(message); },
   }, { state: createCudaMigrationRunnerState() });
 
-  const cancelled = await runWith("Error invoking remote method 'setup-summary-model': AbortError: Summaries & Chat setup was cancelled.");
+  const cancelled = await runWith("Error invoking remote method 'setup-summary-model': AbortError: Summaries & Chat setup was canceled.");
   assert.equal(cancelled.status, 'cancelled');
   assert.equal(cancelled.errorMessage, null);
 
@@ -1088,7 +1088,7 @@ test('buildCudaMigrationDownloadsEntry feeds Task D with expected id, source, se
   });
   assert.equal(cancellingEntry.status, 'cancelling');
   assert.equal(cancellingEntry.cancellable, false);
-  assert.match(cancellingEntry.message, /Cancelling after the current step finishes/i);
+  assert.match(cancellingEntry.message, /Canceling after the current step finishes/i);
 });
 
 // ============================================================================
@@ -1743,7 +1743,7 @@ test('renderer behavioral: cancel after the current step keeps focus and offers 
   releaseParakeet();
   await run;
 
-  assert.equal(harness.part('badge').textContent, 'Cancelled');
+  assert.equal(harness.part('badge').textContent, 'Canceled');
   assert.match(harness.part('feedback').textContent, /2 of 5 steps finished\. Summaries & Chat models that are not upgraded keep working on CUDA 12/);
   assert.deepEqual(harness.rows('remove-list').map(([label]) => label), [
     'Shared CUDA 12 runtime installed by an older AvaNevis version', 'Summaries & Chat CUDA 12 runtime',
@@ -1817,15 +1817,15 @@ test('renderer behavioral: a Summaries Repair that main resolves as failed stops
 });
 
 test('renderer behavioral: cancelling the Summaries step from its own Cancel ends as cancelled, never as a failure', async () => {
-  const message = 'Repair was cancelled. The model keeps using CUDA 12 until Repair finishes.';
+  const message = 'Repair was canceled. The model keeps using CUDA 12 until Repair finishes.';
   const cases = {
     'resolved by main': async (opts) => makeAddonStatus(opts.modelId, stillOnCuda12, { state: 'cancelled', modelId: opts.modelId, message }),
-    'rejected without a code': async () => { throw new Error("Error invoking remote method 'setup-summary-model': AbortError: Summaries & Chat setup was cancelled."); },
+    'rejected without a code': async () => { throw new Error("Error invoking remote method 'setup-summary-model': AbortError: Summaries & Chat setup was canceled."); },
   };
   for (const [name, onRepairSummary] of Object.entries(cases)) {
     const harness = makeFullLinuxHarness({ onRepairSummary, parakeetCudaQueryResult: makeReadyParakeetResult(), afterRefreshAi: () => {} });
     await harness.context.startCudaMigration();
-    assert.equal(harness.part('badge').textContent, 'Cancelled', name);
+    assert.equal(harness.part('badge').textContent, 'Canceled', name);
     assert.doesNotMatch(harness.part('feedback').textContent, /remote method|stopped/i, name);
     assert.ok(!mutatingCalls(harness).includes('uninstallGPU'), name);
     assert.equal(harness.getDownloadsView().totalCount, 0, name);

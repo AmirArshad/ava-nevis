@@ -433,7 +433,7 @@ function createTranscriptState(meetingId, { title, message, details, action, isE
   button.type = 'button';
   button.className = action === 'Show transcript' || action === 'Try again' ? 'btn btn-small btn-primary' : 'btn btn-small';
   button.textContent = action;
-  button.disabled = action === 'Cancelling…';
+  button.disabled = action === 'Canceling…';
   button.addEventListener('click', () => {
     void (action === 'Cancel' ? cancelActivityTranscription : reloadOpenRecording)(meetingId);
   });

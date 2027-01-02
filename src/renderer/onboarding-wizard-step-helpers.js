@@ -527,7 +527,7 @@
       showCancelButton: diarizationBusy,
       cancelDisabled: diarizationCancelling,
       buttonLabel: 'Set up Speaker Identification',
-      cancelButtonLabel: diarizationCancelling ? 'Cancelling…' : 'Cancel',
+      cancelButtonLabel: diarizationCancelling ? 'Canceling…' : 'Cancel',
       statusBadge: diarizationReady ? 'Ready' : (diarizationBusy ? 'Setting up' : (speakrsEligible ? 'Optional' : 'Unavailable')),
       statusTone: diarizationReady ? 'ready' : (diarizationBusy ? 'active' : 'muted'),
       downloadFacts: diarization?.storage?.downloadFacts || null,
@@ -676,7 +676,7 @@
       needsRepair,
       buttonLabel: selectedModel
         ? `${selectedModel.needsRepair ? 'Repair' : 'Download'} Summaries & Chat` : 'Set up Summaries & Chat',
-      cancelButtonLabel: summaryCancelling ? 'Cancelling…' : 'Cancel',
+      cancelButtonLabel: summaryCancelling ? 'Canceling…' : 'Cancel',
       statusBadge: summaryReady ? 'Ready' : (summaryBusy ? 'Setting up' : (needsRepair ? 'Needs repair'
         : (summaryEligible && !memoryInsufficient && !storageInsufficient ? 'Optional' : 'Unavailable'))),
       statusTone: summaryReady ? 'ready' : (summaryBusy ? 'active' : (needsRepair ? 'warning' : 'muted')),
@@ -798,7 +798,8 @@
     const notes = [...facts];
     if (addons.anyAddonBusy) notes.push('Your selected add-ons are downloading.');
     if (isMissing) notes.push('You can record now and set up transcription later on Record or in Settings.');
-    else if (isRunning || addons.anyAddonBusy) notes.push('You can record now.');
+    else if (isRunning) notes.push('You can record now, and import when they are ready.');
+    else if (addons.anyAddonBusy) notes.push('You can record or import now.');
     for (const [name, view] of [['Speaker Identification', addons.diarization], ['Summaries & Chat', addons.summary]]) {
       if (view.errorText && !view.isBusy && !view.isReady) notes.push(`${name} setup failed. Try again in Settings > AI Add-ons.`);
     }

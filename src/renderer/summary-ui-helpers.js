@@ -166,7 +166,7 @@
     if (held) return view('Transcript ready.', { action: 'Show transcript' });
     if (running) {
       return view(hasText ? 'Transcribing…' : 'Your transcript will appear here when it’s ready.', {
-        action: cancelling ? 'Cancelling…' : 'Cancel',
+        action: cancelling ? 'Canceling…' : 'Cancel',
       });
     }
     if (notice?.message) {

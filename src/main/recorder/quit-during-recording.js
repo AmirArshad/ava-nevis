@@ -109,7 +109,7 @@ function createQuitDuringRecording(context) {
     sendToRenderer('recording-warning', {
       type: 'quit_cancel_stop_failed',
       code: 'QUIT_CANCEL_STOP_FAILED',
-      message: 'Quit was cancelled, but the recorder had already been told to stop and did not finish saving. Check Library after relaunch, or try Stop again if the recorder is still running.',
+      message: 'Quit was canceled, but the recorder had already been told to stop and did not finish saving. Check Library after relaunch, or try Stop again if the recorder is still running.',
       level: 'warning',
     });
     reportEndedRecording({ sessionId, code: 'QUIT_CANCEL_STOP_FAILED', message: error.message, shortage: getStorageShortage(error.result) });
@@ -133,7 +133,7 @@ function createQuitDuringRecording(context) {
     // Do not claim recording continues — await the outstanding stop and persist.
     const work = isDiscard ? 'Still discarding the recording…' : 'Finishing the recording that was already stopping…';
     sendToRenderer('recording-progress', {
-      message: stopped.result && !stopped.result.audioPath ? 'Quit cancelled.' : `Quit cancelled. ${work}`,
+      message: stopped.result && !stopped.result.audioPath ? 'Quit canceled.' : `Quit canceled. ${work}`,
       code: 'QUIT_CANCELED_STOP_IN_PROGRESS',
     });
 
@@ -182,7 +182,7 @@ function createQuitDuringRecording(context) {
       if (stopped.result?.audioPath) {
         await saveStoppedRecording(
           stopped,
-          'Recording finished and saved after quit was cancelled. Open Library to continue.',
+          'Recording finished and saved after quit was canceled. Open Library to continue.',
         );
         sendToRenderer('recording-progress', {
           message: 'Recording finished and saved. Open Library to continue.',
@@ -193,7 +193,7 @@ function createQuitDuringRecording(context) {
 
       if (stopped.result?.cancelled) {
         sendToRenderer('recording-progress', {
-          message: 'Quit cancelled. No recording was saved.',
+          message: 'Quit canceled. No recording was saved.',
           code: 'RECORDING_STOPPED_WITHOUT_AUDIO',
         });
         return;
@@ -348,8 +348,8 @@ function createQuitDuringRecording(context) {
         clearQuitCommitted();
         sendToRenderer('app-quit-progress', { code: 'QUIT_CANCELLED', message: '' });
         const canceledMessage = quitState.state === 'stopping'
-          ? 'Quit cancelled. Saving continues.'
-          : 'Quit cancelled. Recording continues.';
+          ? 'Quit canceled. Saving continues.'
+          : 'Quit canceled. Recording continues.';
         sendToRenderer('recording-progress', canceledMessage);
       }
     })());

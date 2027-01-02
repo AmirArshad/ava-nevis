@@ -604,7 +604,7 @@ function createStorageExportService(deps = {}) {
 
   function throwIfExportAborted(signal) {
     if (signal && signal.aborted) {
-      const abortErr = new Error('Export cancelled');
+      const abortErr = new Error('Export canceled');
       abortErr.name = 'AbortError';
       abortErr.code = 'ABORT_ERR';
       throw abortErr;

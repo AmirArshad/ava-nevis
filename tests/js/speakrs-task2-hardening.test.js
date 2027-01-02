@@ -620,7 +620,7 @@ test('cancellation before the Speakrs models are in place does not mark ready', 
       catalog: createPinnedTestCatalog(),
       downloader: async ({ destinationPath }) => {
         fs.writeFileSync(destinationPath, MODEL_BYTES);
-        const error = new Error('Speaker Identification setup was cancelled.');
+        const error = new Error('Speaker Identification setup was canceled.');
         error.name = 'AbortError';
         error.code = 'AI_ADDON_SETUP_CANCELLED';
         throw error;

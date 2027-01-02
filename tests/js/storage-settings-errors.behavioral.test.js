@@ -277,16 +277,16 @@ test('sizes that could not be read say so, and a later good reading takes the se
 
 test('a good reading leaves the message of another action where it is', async () => {
   const view = openStorage();
-  view.page.setStorageActionStatus('Data export cancelled.');
+  view.page.setStorageActionStatus('Data export canceled.');
   await view.page.refreshStorageUsage();
-  assert.equal(view.statusText(), 'Data export cancelled.');
+  assert.equal(view.statusText(), 'Data export canceled.');
 
   const failing = openStorage({ getStorageUsage: async () => { throw fromMain('get-storage-usage', RAW); } });
   await failing.page.refreshStorageUsage();
-  failing.page.setStorageActionStatus('Data export cancelled.');
+  failing.page.setStorageActionStatus('Data export canceled.');
   failing.page.electronAPI.getStorageUsage = async () => ({ totalBytes: 0, retiredWhisperCaches: [] });
   await failing.page.refreshStorageUsage();
-  assert.equal(failing.statusText(), 'Data export cancelled.');
+  assert.equal(failing.statusText(), 'Data export canceled.');
 });
 
 test('the total says when Recently Deleted is missing in it', async () => {

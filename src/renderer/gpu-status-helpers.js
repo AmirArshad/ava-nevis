@@ -355,7 +355,7 @@
         guidance = {
           visible: true,
           title: 'GPU not supported by CUDA 13',
-          body: `${gpuLabel} is older than Turing (compute capability below 7.5). Recording and CPU (int8) transcription do not need a supported NVIDIA GPU. Speaker Identification, Summaries & Chat, and GPU transcription require a Turing or newer NVIDIA GPU.`,
+          body: `${gpuLabel} is older than Turing (compute capability below 7.5). Recording and CPU (int8) transcription do not need a supported NVIDIA GPU. Speaker Identification, Summaries & Chat, and GPU transcription require a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).`,
           links: [],
         };
       } else if (driverTooOld) {
@@ -455,14 +455,14 @@
     const checkError = recheckError || facts.driver.probeError || '';
     const { badgeText, badgeClass } = buildStoreGpuBadge(facts, isRechecking);
 
-    const description = 'Microsoft Store builds use your PC\'s installed NVIDIA driver, CUDA Toolkit, and cuDNN 9 directly. Recording and CPU (int8) transcription do not need them.';
+    const description = 'Microsoft Store builds use this computer’s NVIDIA driver, CUDA Toolkit, and cuDNN 9 directly. Recording and CPU (int8) transcription do not need them.';
 
     const components = buildStoreGpuComponents(facts);
     const features = buildStoreGpuFeatures(facts);
     let guidance = buildStoreGpuGuidance(facts);
 
     if (!isRechecking && checkError) {
-      const { message, details } = describeGpuCheckError(checkError, { recheck: 'Re-check graphics software (CUDA)' });
+      const { message, details } = describeGpuCheckError(checkError, { recheck: 'Re-check' });
       guidance = {
         visible: true,
         title: 'Could not re-check NVIDIA CUDA setup',
@@ -479,7 +479,7 @@
       components,
       features,
       guidance,
-      recheckButtonLabel: isRechecking ? 'Re-checking…' : 'Re-check graphics software (CUDA)',
+      recheckButtonLabel: isRechecking ? 'Re-checking…' : 'Re-check',
       recheckDisabled: Boolean(isRechecking),
     };
   }

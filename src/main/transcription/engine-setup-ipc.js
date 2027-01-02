@@ -53,7 +53,7 @@ function registerEngineSetupIpc(ipcMain, context) {
 
   function assertParakeetOperationAllowed(cancelSignal, operation) {
     if (cancelSignal && cancelSignal.aborted) {
-      const error = new Error(`Parakeet ${operation} was cancelled.`);
+      const error = new Error(`Parakeet ${operation} was canceled.`);
       error.code = 'AI_ADDON_SETUP_CANCELLED';
       throw error;
     }
@@ -240,7 +240,7 @@ function registerEngineSetupIpc(ipcMain, context) {
           (cancelSignal && cancelSignal.aborted)
           || (error && (error.name === 'AbortError' || error.code === 'GPU_RUNTIME_ACTION_CANCELLED'))
         ) {
-          const cancelErr = new Error('Parakeet setup was cancelled.');
+          const cancelErr = new Error('Parakeet setup was canceled.');
           cancelErr.code = 'AI_ADDON_SETUP_CANCELLED';
           throw cancelErr;
         }
@@ -407,7 +407,7 @@ function registerEngineSetupIpc(ipcMain, context) {
 
   function assertQwen3AsrOperationAllowed(cancelSignal, operation) {
     if (cancelSignal && cancelSignal.aborted) {
-      throw createQwen3AsrError(`Qwen3-ASR ${operation} was cancelled.`, 'AI_ADDON_SETUP_CANCELLED');
+      throw createQwen3AsrError(`Qwen3-ASR ${operation} was canceled.`, 'AI_ADDON_SETUP_CANCELLED');
     }
     if (isQuitCommitted()) {
       throw createQwen3AsrError(`Qwen3-ASR ${operation} was skipped because the app is quitting.`, 'QUIT_IN_PROGRESS');

@@ -162,7 +162,7 @@ const api = {
   onTranscriptionEngineSetupProgress: (listener) => { listeners.push(listener); return () => {}; },
   cancelTranscriptionEngineSetup: async ({ engine = 'parakeet' } = {}) => {
     if (scenario.saves) saved = scenario.saves;
-    hanging.get(engine)?.({ ok: false, code: `${engine === 'tinyasr' ? 'TINYASR' : engine === 'qwen3-asr' ? 'QWEN3_ASR' : 'PARAKEET'}_SETUP_CANCELLED`, message: 'Cancelled.' });
+    hanging.get(engine)?.({ ok: false, code: `${engine === 'tinyasr' ? 'TINYASR' : engine === 'qwen3-asr' ? 'QWEN3_ASR' : 'PARAKEET'}_SETUP_CANCELLED`, message: 'Canceled.' });
     hanging.delete(engine);
     listeners.forEach((listener) => listener({ engine, operationId: 'op-1', operation: 'install', phase: 'cancelled' }));
     return { ok: true };

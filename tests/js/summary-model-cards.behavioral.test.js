@@ -103,7 +103,7 @@ test('each model state shows its badges, texts and buttons', () => {
     ['a fit that is not known', { ...AVAILABLE, fit: { status: 'unknown', reason: 'Not checked.' } }, {},
       { card: 'is-available-row', badges: ['Couldn’t check memory|'], texts: ['storage: ', SIZE[0], 'fit: Not checked.', SIZE[1], ...DETAILS], buttons: ['Download|primary'] }],
     ['a model blocked only by the loaded one', { ...AVAILABLE, fit: { ...LOADED_ONLY, reason: 'Memory in use.' } }, { chat: LOADED },
-      { card: 'is-available-row', badges: ['Needs more memory|is-error'], texts: ['storage: ', SIZE[0], 'fit: Memory in use. Your device: 8.0 GB memory (2.0 GB free).', SIZE[1], ...DETAILS], buttons: ['Download|primary'] }],
+      { card: 'is-available-row', badges: ['Needs more memory|is-error'], texts: ['storage: ', SIZE[0], 'fit: Memory in use. This computer: 8.0 GB memory (2.0 GB free).', SIZE[1], ...DETAILS], buttons: ['Download|primary'] }],
     ['a disk that is too full', { ...AVAILABLE, peakFreeBytes: 9 * GB }, { library: { availableBytes: 6 * GB } },
       { card: 'is-available-row', badges: ['Fits|'],
         texts: ['storage: ', SIZE[0], 'error: Free 3.23 GB to download this model. Remove an installed model above to make room.', SIZE[1], ...DETAILS], buttons: ['Download|secondary|off'] }],
@@ -135,7 +135,7 @@ test('a card repeats no reason that it shows already', () => {
   assert.deepEqual(texts({ ...old, fit: blocked, repairMessage: REPAIR_IT }), ['storage: 4.29 GB on disk', `fit: ${said('Alpha')}`, 'repair: This model uses files of an earlier AvaNevis version. Select Repair to update them.']);
   assert.deepEqual(texts({ ...old, error: reason, repairMessage: reason, repairBlockedReason: reason }), ['storage: 4.29 GB on disk', `error: ${said('Alpha')}`]);
   const checked = { b: { fit: { ...blocked }, storageFit: { requiredBytes: 0, reason: 'Disk full.' } } };
-  const last = 'device: Last device check · Unavailable · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
+  const last = 'device: Last check of this computer · Unavailable · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified · Setup needs no additional disk space';
   assert.deepEqual(texts({ ...AVAILABLE, fit: blocked }, { checked }), ['storage: ', `${last} · ${said('Beta')} · Disk full.`]);
   assert.deepEqual(texts({ ...AVAILABLE, fit: blocked, storageFit: { requiredBytes: 0, blocked: true, reason: 'Disk full.' } }, { checked }), ['storage: ', `${last} · ${said('Beta')} · Disk full.`]);
 });
@@ -144,12 +144,12 @@ test('the last device check is shown in the details of the card', () => {
   const detail = (fit, storageFit) => show(open({ models: [AVAILABLE], checked: { b: { fit, storageFit } } }).card()).texts.at(-1);
   const system = 'System RAM — 32.0 GB total, 20.0 GB free';
   assert.equal(detail(FIT, { availableBytes: 10 * GB, requiredBytes: 5 * GB, reason: 'Ok.' }),
-    `device: Last device check · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free, 6.0 GB recommended · ${system}, minimum unverified · Storage — 10.74 GB available, 5.37 GB needed for setup · Ok.`);
+    `device: Last check of this computer · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free, 6.0 GB recommended · ${system}, minimum unverified · Storage — 10.74 GB available, 5.37 GB needed for setup · Ok.`);
   assert.equal(detail({ ...FIT, residentModelId: 'x', systemRecommendedBytes: 16 * GB }),
-    `device: Last device check · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free (A local model is loaded. Unloading frees graphics memory.), 6.0 GB recommended · ${system}, 16.0 GB recommended`);
+    `device: Last check of this computer · Tight fit · Graphics memory — 8.0 GB total, 2.0 GB free (A local model is loaded. Unloading frees graphics memory.), 6.0 GB recommended · ${system}, 16.0 GB recommended`);
   assert.equal(detail({ ...FIT, memoryType: 'unified memory', residentModelId: 'x', reason: 'Close.' }),
-    'device: Last device check · Tight fit · Unified memory — 8.0 GB total, 20.0 GB free, 6.0 GB recommended · Close.');
-  assert.equal(detail(undefined), 'device: Last device check · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified');
+    'device: Last check of this computer · Tight fit · Unified memory — 8.0 GB total, 20.0 GB free, 6.0 GB recommended · Close.');
+  assert.equal(detail(undefined), 'device: Last check of this computer · Graphics memory — unknown total, unknown free · System RAM — unknown total, unknown free, minimum unverified');
   const restricted = open({ models: [LARGE], checked: { c: { fit: FIT } } }).card();
   assert.equal(restricted.querySelectorAll('details').length, 1);
 });
@@ -315,7 +315,7 @@ test('a download asks first, unloads another model when that is needed, and repo
     ['the chat state names the loaded model', { chat: { modelName: 'Chat model' }, ipc: [loadedError()], unload: [false] }, [ASK, ...setup(), ...FREE, ['unload', 'Chat model', 'Beta']]],
     ['still loaded after the unload', { chat: LOADED, unload: [true], ipc: [loadedError('a')] }, [ASK, ['unload', 'Other', 'Beta'], ...setup(UNLOAD), ['indicator error', 'summary', 'Loaded.', 'b'], ...setupEnded(100, 'Beta was not set up. Another model is still loaded. Select Free memory on its card, then try again.', 'Loaded.'), ...REFRESH]],
     ['cancelled', { ipc: [cancelled()] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Stop.'), ...REFRESH]],
-    ['cancelled without a text', { ipc: [Object.assign(cancelled(), { message: '' })] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Summaries & Chat setup was cancelled.'), ...REFRESH]],
+    ['cancelled without a text', { ipc: [Object.assign(cancelled(), { message: '' })] }, [ASK, ...setup(), ['indicator clear', 'summary'], ...setupEnded(0, 'Summaries & Chat setup was canceled.'), ...REFRESH]],
     ['failed', { ipc: [new Error('')] }, [ASK, ...setup(), ['indicator error', 'summary', 'Setup failed.', 'b'], ...setupEnded(100, 'Beta was not set up. Try again. If it still fails, restart AvaNevis.', ''), ...REFRESH]],
   ];
   for (const [name, options, expected] of table) {
@@ -369,7 +369,7 @@ test('a setup check unloads only another model and closes the progress it starte
     ['main finds a loaded model', { progress, ipc: [loadedError()], unload: [true] }, [send(), ['unload', 'A local model', 'Alpha'], send(UNLOAD), ...FINISH, ...REFRESH]],
     ['failed without progress', { ipc: [new Error('Bad.')] }, [send(), 'toast error: The check of Alpha did not succeed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
     ['failed with progress', { progress, ipc: [Object.assign(new Error('x'), { message: '' })] }, [send(), ['progress', { active: false, terminal: true, cancelling: false, message: '' }], 'toast error: The check of Alpha did not succeed. Try again. If it still fails, restart AvaNevis.', REFRESH[0]]],
-    ['cancelled with progress', { progress, ipc: [Object.assign(cancelled(), { message: '' })] }, [send(), ...ended(0, 'Setup check cancelled.', 'a'), ...REFRESH]],
+    ['cancelled with progress', { progress, ipc: [Object.assign(cancelled(), { message: '' })] }, [send(), ...ended(0, 'Setup check canceled.', 'a'), ...REFRESH]],
   ]) {
     // The button is off while a setup runs, but a click that was already on its way still counts.
     assert.deepEqual((await click('Check setup', { model, ...options })).calls, expected, name);

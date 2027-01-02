@@ -15,7 +15,7 @@ TinyASR runs on the processor on every computer and needs nothing from this page
 
 On Linux, Speakrs requires Turing or newer and driver **525.60.13** or newer. The Linux CUDA 13 gate checks for Turing or newer and driver **580.65.06** or newer. Windows checks driver **580.00** or newer for CUDA 13 and **527.41** or newer for Speakrs. Use the per-feature status in **Settings → GPU Acceleration** to see what your system currently supports.
 
-For Windows Store builds, install missing components from the NVIDIA links in Settings and select **Re-check graphics software (CUDA)**. Core recording and Parakeet CPU transcription remain available on a CPU-only host. See the [store parity matrix](../store/DISTRIBUTION_PARITY_MATRIX.md) for the remaining Store qualification checks.
+For Windows Store builds, install missing components from the NVIDIA links in Settings and select **Re-check**. Core recording and Parakeet CPU transcription remain available on a CPU-only host. See the [store parity matrix](../store/DISTRIBUTION_PARITY_MATRIX.md) for the remaining Store qualification checks.
 
 ## Upgrade from CUDA 12
 

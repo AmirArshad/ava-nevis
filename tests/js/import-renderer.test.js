@@ -48,7 +48,7 @@ test('sidebar opens History and the import dialog restores focus to its opener',
   assert.match(result.placeholderText, /Your transcript will appear here/);
   assert.doesNotMatch(result.placeholderText, /recording was saved successfully/);
   assert.equal(result.hasActivity, true); assert.match(result.previousText, /A previous transcript/);
-  assert.equal(result.cancelChip, 'Cancelled'); assert.equal(result.rowFocus, 'new');
+  assert.equal(result.cancelChip, 'Canceled'); assert.equal(result.rowFocus, 'new');
   assert.equal(result.failedRetryVisible, true); assert.match(result.failedText, /^The new transcription failed/);
   assert.match(result.readyText, /Finished transcript/); assert.equal(result.readyRetryHidden, true);
   assert.equal(result.focusAfterDismiss, 'import-audio-button');

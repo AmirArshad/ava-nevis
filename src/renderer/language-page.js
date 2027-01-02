@@ -229,7 +229,7 @@ function createCardStatus(card) {
     nodes.push(line);
   } else if (row.text && row.state !== 'checking') {
     const tone = { failed: 'error', 'no-space': 'warning', 'needs-repair': 'warning', unavailable: 'warning', unknown: 'warning' }[row.state] || '';
-    nodes.push(createLanguageElement('p', `language-status-line${tone ? ` is-${tone}` : ''}`, row.text));
+    nodes.push(createLanguageElement('p', `language-status-line${tone ? ` is-${tone}` : ''}`, row.state === 'unknown' ? `${row.text} Select Re-check.` : row.text));
   }
   if (row.state === 'downloading' || row.amountText) {
     const track = createLanguageElement('div', 'progress-bar-container');
@@ -265,7 +265,7 @@ function listCardActions(card) {
   const own = row.actions.filter((item) => !line || item.id !== 'remove')
     // "All models" offers many downloads; none of them is the next step.
     .map((item) => ({ ...item, variant: !line && item.id === 'download' && !row.isPaused ? 'secondary' : item.variant, run: () => runModelAction(item.id, row) }));
-  if (['failed', 'no-space'].includes(row.state)) own.push({ id: 'skip', label: 'Skip for now', variant: 'quiet', run: () => runModelAction('skip', row) });
+  if (['failed', 'no-space'].includes(row.state)) own.push({ id: 'skip', label: 'Dismiss', variant: 'quiet', run: () => runModelAction('skip', row) });
   if (!line) return own;
   return [
     ...(line.isUsual ? [] : [{ id: 'usual', label: 'Make usual', variant: 'quiet', run: () => makeUsualLanguage(line.code) }]),

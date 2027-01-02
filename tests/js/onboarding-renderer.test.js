@@ -41,7 +41,7 @@ test('languages and downloads of the first set-up, by the cases of its brief', {
 
   assert.deepEqual(result.oldDriver.inSight, { scrolls: true, total: true, free: true });
   assert.deepEqual([result.oldDriver.step.cardCheck, result.oldDriver.step.runsOn], [true, []]);
-  assert.match(result.oldDriver.box, /You can use the processor now\.[\s\S]*update the NVIDIA driver to 580\.65\.06 or newer/);
+  assert.match(result.oldDriver.box, /Transcription also works on the processor\.[\s\S]*update the NVIDIA driver to 580\.65\.06 or newer/);
 
   assert.deepEqual(result.mandarinDirect.models, ['Chinese, Download needed']);
   assert.deepEqual(result.mandarinStore.models, ['Chinese, Download needed']);

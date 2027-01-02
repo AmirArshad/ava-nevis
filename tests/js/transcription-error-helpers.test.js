@@ -171,8 +171,8 @@ test('a plain text of main that names the next step stays as it is', () => {
 test('a cancel, a second start and a recording that is gone are not called failed', () => {
   for (const [error, expected] of [
     // Nobody can tell for every cancel that the transcript from before is in place, so none says it.
-    ['Cancelled by user', /^Transcription cancelled\. Your recording is still saved\. Retry anytime\.$/],
-    ['TRANSCRIPTION_CANCELLED', /^Transcription cancelled\. Your recording is still saved\. Retry anytime\.$/],
+    ['Cancelled by user', /^Transcription canceled\. Your recording is still saved\. Retry anytime\.$/],
+    ['TRANSCRIPTION_CANCELLED', /^Transcription canceled\. Your recording is still saved\. Retry anytime\.$/],
     ['A transcription job is already in progress for this meeting.', /^This recording is already being transcribed\./],
     ['Meeting was deleted before transcription finished.', /^This recording was deleted/],
   ]) {
@@ -270,4 +270,22 @@ test('in the Retranscribe window no sentence names a button that the window does
   }
   const old = 'This recording was made for Qwen3-ASR 0.6B. To use it, choose Qwen3-ASR in Settings > Transcription, then retry.';
   assert.match(describeTranscriptionError(old, { inWindow: true }).message, /To use it, choose Qwen3-ASR 0\.6B above\.$/);
+});
+
+test('a cancel that an earlier version stored with two L is still read as one', () => {
+  const { describeAddonError } = require('../../src/renderer/ai-addon-error-helpers');
+  const say = (text) => describeTranscriptionError(text).message;
+  for (const [text, sentence] of [
+    ['Cancelled by user', /^Transcription canceled\./],
+    ['Parakeet transcription was cancelled.', /^Transcription canceled\./],
+    ['Parakeet setup was cancelled.', null],
+  ]) {
+    const spelledNew = text.replace('ancelled', 'anceled');
+    assert.equal(say(text), say(spelledNew), text);
+    if (sentence) assert.match(say(text), sentence);
+  }
+  for (const text of ['Summaries & Chat setup was cancelled.', 'Repair was cancelled. The model keeps using CUDA 12 until you repair it.']) {
+    const read = (value) => { const { known, message, isCancelled } = describeAddonError(value, { feature: 'summary', action: 'setup' }); return [known, message.replace('cancelled', 'canceled'), isCancelled]; };
+    assert.deepEqual(read(text), read(text.replace('cancelled', 'canceled')), text);
+  }
 });

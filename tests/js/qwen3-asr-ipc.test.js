@@ -500,7 +500,7 @@ test('cancel-transcription-engine-setup cancels active Qwen3-ASR setup with or w
   const h = createHarness({
     setupQwen3AsrImplementation: async ({ cancelSignal }) => new Promise((_resolve, reject) => {
       cancelSignal.addEventListener('abort', () => {
-        const err = new Error('Qwen3-ASR setup was cancelled.');
+        const err = new Error('Qwen3-ASR setup was canceled.');
         err.code = 'AI_ADDON_SETUP_CANCELLED';
         reject(err);
       }, { once: true });

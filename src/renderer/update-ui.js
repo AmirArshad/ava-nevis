@@ -610,7 +610,7 @@ const UPDATE_ACTION_FAILURES = {
   check: 'The check for updates could not be started. Try again.',
   retry: 'The check for updates could not be started. Try again.',
   download: 'The update could not be downloaded. Try again.',
-  cancel: 'The download could not be cancelled. Try again.',
+  cancel: 'The download could not be canceled. Try again.',
   github: 'The page on GitHub could not be opened. Try again.',
 };
 

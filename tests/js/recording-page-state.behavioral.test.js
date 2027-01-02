@@ -203,8 +203,8 @@ test('a mute that main refuses, and devices, a cancel or a resume that fail, are
     ['unmute refused', { setRecordingSourceMute: async () => ({ success: false }) }, mic(false), 'The microphone could not be unmuted and may still be silent. Try again.'],
     ['desktop is gone', { setRecordingSourceMute: async () => ({ success: false, code: 'RECORDING_SOURCE_UNAVAILABLE' }) }, (page) => page.page.toggleRecordingSourceMute('desktop'), 'Desktop audio is no longer being recorded.'],
     ['devices', { getAudioDevices: async () => { throw lost; } }, (page) => page.page.loadAudioDevices({ refresh: true }), 'The audio devices could not be read. Select Refresh devices to try again.'],
-    ['cancel refused', { cancelPendingTranscription: async () => ({ success: false, message: 'no' }) }, (page) => page.page.cancelActivityTranscription('7'), 'The transcription could not be cancelled. Try again.'],
-    ['cancel not answered', { cancelPendingTranscription: async () => { throw lost; } }, (page) => page.page.cancelActivityTranscription('7'), 'The transcription could not be cancelled. Try again.'],
+    ['cancel refused', { cancelPendingTranscription: async () => ({ success: false, message: 'no' }) }, (page) => page.page.cancelActivityTranscription('7'), 'The transcription could not be canceled. Try again.'],
+    ['cancel not answered', { cancelPendingTranscription: async () => { throw lost; } }, (page) => page.page.cancelActivityTranscription('7'), 'The transcription could not be canceled. Try again.'],
     ['resume', { resumePendingTranscriptions: async () => { throw lost; } }, (page) => page.page.resumePendingTranscriptionsFromBanner(), 'The waiting transcriptions could not be started. Try again.'],
   ]) {
     const page = open({ api });

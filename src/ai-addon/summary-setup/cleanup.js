@@ -101,11 +101,11 @@ function createSummarySetupCleanup({
     }
     const { legacyLabel } = describeLegacySummaryRuntimeRepair(installedRuntimeCache, runtimeArtifact);
     const savedBytes = getSavedBytes({ userDataDir, files: listSummaryDownloads(artifact, isStore ? null : runtimeArtifact), fsModule });
-    let message = savedBytes > 0 ? 'Paused. Resume where you left off.' : 'Summaries & Chat setup was cancelled.';
+    let message = savedBytes > 0 ? 'Paused. Resume where you left off.' : 'Summaries & Chat setup was canceled.';
     if (hadValidModelBeforeSetup && repairingLegacyRuntime) {
-      message = `Repair was cancelled. The model keeps using ${legacyLabel} until Repair finishes.`;
+      message = `Repair was canceled. The model keeps using ${legacyLabel} until Repair finishes.`;
     } else if (hadValidModelBeforeSetup && hadValidRuntimeBeforeSetup) {
-      message = 'Summaries & Chat setup was cancelled. Existing local model and runtime were kept.';
+      message = 'Summaries & Chat setup was canceled. Existing local model and runtime were kept.';
     }
     const hasModelFiles = modelPaths.some(existsSync);
     let status = entryBeforeSetup?.status || 'notConfigured';

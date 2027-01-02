@@ -456,8 +456,8 @@
 
     return {
       active: true,
-      label: cancelling ? 'Cancelling…' : 'Cancel',
-      title: cancelling ? 'Cancelling summary…' : 'Cancel summary',
+      label: cancelling ? 'Canceling…' : 'Cancel',
+      title: cancelling ? 'Canceling summary…' : 'Cancel summary',
       ariaBusy: true,
     };
   }

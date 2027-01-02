@@ -327,7 +327,7 @@
       etaSeconds,
       ...readContinuing(progress),
       message: keepCancelling
-        ? (live.message || 'Cancelling…')
+        ? (live.message || 'Canceling…')
         : (String(progress.message || '').trim() || AI_ADDON_PHASE_MESSAGES[phase] || 'Working…'),
       cancellable: canCancel,
       settingsTarget,
@@ -434,7 +434,7 @@
       etaSeconds: phase === 'downloading' ? etaSeconds : null,
       ...(phase === 'downloading' ? readContinuing(event) : {}),
       message: keepCancelling
-        ? (live.message || 'Cancelling…')
+        ? (live.message || 'Canceling…')
         : (String(event.message || '').trim() || PARAKEET_PHASE_MESSAGES[phase] || 'Working…'),
       cancellable: canCancel,
       settingsTarget: 'transcription',
@@ -454,7 +454,7 @@
       ...existing,
       status: 'cancelling',
       cancellable: false,
-      message: String(options.message || '').trim() || 'Cancelling…',
+      message: String(options.message || '').trim() || 'Canceling…',
       updatedAt: now,
     });
   }
@@ -671,7 +671,7 @@
           etaSeconds,
           ...readContinuing(item),
           message: isCancelling
-            ? (String(item.message || '').trim() || 'Cancelling…')
+            ? (String(item.message || '').trim() || 'Canceling…')
             : (String(item.message || '').trim() || `Downloading ${label}…`),
           cancellable: isCancelling ? false : (item.cancellable !== false),
           settingsTarget: 'transcription',
@@ -698,7 +698,7 @@
         if (item.status === 'cancelling') {
           nextState = markDownloadCancelling(nextState, 'parakeet', {
             now,
-            message: item.message || 'Cancelling…',
+            message: item.message || 'Canceling…',
           });
         }
       } else if (source === 'diarization' || source === 'summary') {
@@ -720,7 +720,7 @@
         if (item.status === 'cancelling') {
           nextState = markDownloadCancelling(nextState, source, {
             now,
-            message: item.message || 'Cancelling…',
+            message: item.message || 'Canceling…',
           });
         }
       } else if (item.id) {
@@ -756,7 +756,7 @@
       return ['parakeet', 'qwen3-asr', 'tinyasr'].includes(entry.source) ? message.replace(NOT_DONE_LEAD, '') : message;
     }
     if (entry.status === 'cancelling') {
-      return entry.message || 'Cancelling…';
+      return entry.message || 'Canceling…';
     }
 
     const fmtBytes = typeof options.formatCompactBytes === 'function'

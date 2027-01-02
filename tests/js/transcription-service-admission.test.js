@@ -466,12 +466,12 @@ test('cancel queued B persists durable failed and quit/head neither spawns nor o
   assert.equal(
     transcriptionWallClocks,
     wallClocksAfterCancel,
-    'quit/head must not start a transcription wall-clock job for cancelled B',
+    'quit/head must not start a transcription wall-clock job for canceled B',
   );
   assert.equal(
     spawnCommands.filter((args) => args.some((arg) => /whisper|transcrib/i.test(String(arg)))).length,
     0,
-    'quit/head must not spawn a transcription process for cancelled B',
+    'quit/head must not spawn a transcription process for canceled B',
   );
   assert.deepEqual(
     statusUpdates.map((entry) => entry.status).slice(statusesAfterCancel.length),

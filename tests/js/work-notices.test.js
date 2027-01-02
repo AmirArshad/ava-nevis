@@ -103,7 +103,7 @@ test('only the app window changes the switch, and only with a boolean', () => {
   assert.throws(() => run.turn('no'), TypeError);
 });
 
-test('a transcription is reported by how it ended, and not when it was cancelled, deleted or stopped by Quit', async () => {
+test('a transcription is reported by how it ended, and not when it was canceled, deleted or stopped by Quit', async () => {
   const reported = [];
   let end;
   const queue = createQueueJobs({

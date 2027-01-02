@@ -18,7 +18,7 @@ async function installPinnedRuntime({
     cancelSignal, runExclusiveMutation, distributionMode, resourcesPath,
   } = request;
   try {
-    throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+    throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
     const target = getSharedSummaryRuntimeDir(userDataDir, artifact, catalog);
     const staging = `${target}.staging`;
     const backup = `${target}.backup`;
@@ -30,7 +30,7 @@ async function installPinnedRuntime({
         emitProgress, downloader, extractor, cancelSignal, runtimeDirOverride: staging,
         percentStart: 0, percentEnd: runtimeEndPercent, distributionMode, resourcesPath });
       await runExclusiveMutation(async () => {
-        throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+        throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
         if (!fsModule.existsSync(target) && fsModule.existsSync(backup)) renameWithRetrySync(backup, target, fsModule);
         fsModule.rmSync(backup, { recursive: true, force: true });
         const hadTarget = fsModule.existsSync(target);

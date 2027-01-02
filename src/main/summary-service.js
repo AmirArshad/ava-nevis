@@ -293,7 +293,7 @@ function createSummaryService(deps) {
     return activeSummaryGeneration?.phase ?? null;
   }
 
-  function abortActiveSummaryForQuit(message = 'Summary generation was cancelled because the app is quitting.') {
+  function abortActiveSummaryForQuit(message = 'Summary generation was canceled because the app is quitting.') {
     if (!canAbortActiveSummaryGeneration()) {
       return;
     }
@@ -373,7 +373,7 @@ function createSummaryService(deps) {
             );
           }
           // A cancel or a quit can come during the check.
-          if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was cancelled.');
+          if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was canceled.');
           if (isQuitCommitted()) {
             throw new Error('Cannot generate a summary while the app is quitting.');
           }
@@ -396,7 +396,7 @@ function createSummaryService(deps) {
         };
         const cleanupCancel = (() => {
           const handleAbort = () => {
-            finishPreflight(reject, createAiAddonCancelError('Summary generation was cancelled.'));
+            finishPreflight(reject, createAiAddonCancelError('Summary generation was canceled.'));
           };
           controller.signal.addEventListener('abort', handleAbort, { once: true });
           return () => controller.signal.removeEventListener('abort', handleAbort);
@@ -404,7 +404,7 @@ function createSummaryService(deps) {
         cleanupPreflightCancel = cleanupCancel;
 
         if (controller.signal.aborted) {
-          finishPreflight(reject, createAiAddonCancelError('Summary generation was cancelled.'));
+          finishPreflight(reject, createAiAddonCancelError('Summary generation was canceled.'));
           return;
         }
 
@@ -419,7 +419,7 @@ function createSummaryService(deps) {
           const preflightOutput = collectPythonProcessOutput(python, { jsonResult: true });
           python.on('close', (code) => {
             if (controller.signal.aborted) {
-              finishPreflight(reject, createAiAddonCancelError('Summary generation was cancelled.'));
+              finishPreflight(reject, createAiAddonCancelError('Summary generation was canceled.'));
               return;
             }
             try {
@@ -438,7 +438,7 @@ function createSummaryService(deps) {
             }
             finishPreflight(reject, new Error(preflightOutput.getStderr().trim() || 'Meeting not found'));
           });
-          python.on('error', (error) => finishPreflight(reject, controller.signal.aborted ? createAiAddonCancelError('Summary generation was cancelled.') : error));
+          python.on('error', (error) => finishPreflight(reject, controller.signal.aborted ? createAiAddonCancelError('Summary generation was canceled.') : error));
         };
         // While a delete copies between two disks the read would fail on the lock of the library.
         waitForLibraryCommands().then(readMeeting).catch((error) => finishPreflight(reject, error));
@@ -454,7 +454,7 @@ function createSummaryService(deps) {
 
       if (controller.signal.aborted) {
         clearActiveSummaryGeneration();
-        throw createAiAddonCancelError('Summary generation was cancelled.');
+        throw createAiAddonCancelError('Summary generation was canceled.');
       }
 
       if (!meeting || !meeting.transcriptPath) {
@@ -486,7 +486,7 @@ function createSummaryService(deps) {
 
       if (controller.signal.aborted) {
         clearActiveSummaryGeneration();
-        throw createAiAddonCancelError('Summary generation was cancelled.');
+        throw createAiAddonCancelError('Summary generation was canceled.');
       }
       const linuxSummaryReadyForAdmission = platform === 'linux'
         && aiStatus.features.summary.cache?.valid === true
@@ -613,7 +613,7 @@ function createSummaryService(deps) {
           return terminateProcessBestEffort(proc);
         },
         action: async (registerProcess, wallClockOpts) => {
-        if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was cancelled.');
+        if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was canceled.');
         let cudaStatus;
         let summaryCudaStatus;
         if (platform === 'linux') {
@@ -630,13 +630,13 @@ function createSummaryService(deps) {
               // Kill a child that races into admission after that abort and
               // reject before it can become an orphaned compute action.
               Promise.resolve(terminateProcessBestEffort(registeredProcess)).catch(() => {});
-              throw createAiAddonCancelError('Summary generation was cancelled because the app is quitting.');
+              throw createAiAddonCancelError('Summary generation was canceled because the app is quitting.');
             }
             activeSummaryGeneration.process = registeredProcess;
             return registeredProcess;
           };
           if (controller.signal.aborted) {
-            throw createAiAddonCancelError('Summary generation was cancelled because the app is quitting.');
+            throw createAiAddonCancelError('Summary generation was canceled because the app is quitting.');
           }
           const legacyCuda12Runtime = getSummaryRuntimeCudaMajor(aiStatus.features.summary.runtimeCache?.runtimeArtifact) === 12;
           if (!legacyCuda12Runtime) {
@@ -650,7 +650,7 @@ function createSummaryService(deps) {
               cancelSignal: controller.signal,
             });
             if (controller.signal.aborted) {
-              throw createAiAddonCancelError('Summary generation was cancelled because the app is quitting.');
+              throw createAiAddonCancelError('Summary generation was canceled because the app is quitting.');
             }
             if (!isLinuxCudaStatusReadyForAdmission(summaryCudaStatus, 'cuda13')) {
               throw new Error(`Summaries & Chat on Linux need an NVIDIA GPU with a driver that supports CUDA 13.${summaryCudaStatus?.error ? ` ${summaryCudaStatus.error}` : ''} CPU mode is not supported.`);
@@ -664,7 +664,7 @@ function createSummaryService(deps) {
               registerProcess: registerSummaryProcess,
             });
             if (controller.signal.aborted) {
-              throw createAiAddonCancelError('Summary generation was cancelled because the app is quitting.');
+              throw createAiAddonCancelError('Summary generation was canceled because the app is quitting.');
             }
             if (!isLinuxCudaStatusReadyForAdmission(cudaStatus)) {
               throw new Error('Linux local summaries require an admitted managed CUDA 12 runtime and NVIDIA GPU.');
@@ -672,14 +672,14 @@ function createSummaryService(deps) {
           }
         }
         const deviceMemory = await getSummaryDeviceMemory({ live: true });
-        if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was cancelled.');
+        if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was canceled.');
         const admittedStatus = await checkAiAddonSetupStatus(getAiAddonRuntimeOptions({
           verifySelectedSummaryOnly: true, reuseSpeakrsCliHashes: true,
           verifyChecksums: true, verifyChecksumsIfChanged: true, summaryModelId: selectedModelId, deviceMemory,
           ...(cudaStatus !== undefined ? { cudaStatus } : {}),
           ...(summaryCudaStatus !== undefined ? { summaryCudaStatus } : {}),
         }));
-        if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was cancelled.');
+        if (controller.signal.aborted) throw createAiAddonCancelError('Summary generation was canceled.');
         const admittedFit = admittedStatus.features.summary.fit || admittedStatus.summaryLibrary?.models?.find((item) => item.modelId === selectedModelId)?.fit;
         if (admittedFit?.blocked === true) {
           throw new Error(admittedFit.reason || 'This model cannot run safely on this computer.');
@@ -770,14 +770,14 @@ function createSummaryService(deps) {
           if (binaryInfo && binaryInfo.mode === 'server') {
             if (!activeSummaryGeneration || activeSummaryGeneration.controller !== controller || controller.signal.aborted) {
               clearActiveSummaryGeneration();
-              throw createAiAddonCancelError('Summary generation was cancelled.');
+              throw createAiAddonCancelError('Summary generation was canceled.');
             }
             activeSummaryGeneration.phase = 'summary';
             activeSummaryGeneration.process = null;
             const serverAbortController = new AbortController();
             const forwardAbort = (signal) => {
               if (!serverAbortController.signal.aborted) {
-                serverAbortController.abort(signal?.reason || createAiAddonCancelError('Summary generation was cancelled.'));
+                serverAbortController.abort(signal?.reason || createAiAddonCancelError('Summary generation was canceled.'));
               }
             };
             const onCancelAbort = () => forwardAbort(controller.signal);
@@ -856,7 +856,7 @@ function createSummaryService(deps) {
         return await new Promise((resolve, reject) => {
         if (!activeSummaryGeneration || activeSummaryGeneration.controller !== controller || controller.signal.aborted) {
           clearActiveSummaryGeneration();
-          reject(createAiAddonCancelError('Summary generation was cancelled.'));
+          reject(createAiAddonCancelError('Summary generation was canceled.'));
           return;
         }
 
@@ -991,7 +991,7 @@ function createSummaryService(deps) {
           try {
             if (controller.signal.aborted) {
               await cleanupAttemptFiles();
-              finish(reject, createAiAddonCancelError('Summary generation was cancelled.'));
+              finish(reject, createAiAddonCancelError('Summary generation was canceled.'));
               return;
             }
             if (stdoutOverflow.overflowed) {
@@ -1035,7 +1035,7 @@ function createSummaryService(deps) {
 
             if (controller.signal.aborted) {
               await cleanupAttemptFiles();
-              finish(reject, createAiAddonCancelError('Summary generation was cancelled.'));
+              finish(reject, createAiAddonCancelError('Summary generation was canceled.'));
               return;
             }
 
@@ -1045,7 +1045,7 @@ function createSummaryService(deps) {
             // Sidecars exist on disk; meetings.json is still untouched.
             if (controller.signal.aborted) {
               await cleanupAttemptFiles();
-              finish(reject, createAiAddonCancelError('Summary generation was cancelled.'));
+              finish(reject, createAiAddonCancelError('Summary generation was canceled.'));
               return;
             }
 
@@ -1116,14 +1116,14 @@ function createSummaryService(deps) {
                   return;
                 }
                 if (controller.signal.aborted) {
-                  metadataReject(createAiAddonCancelError('Summary generation was cancelled.'));
+                  metadataReject(createAiAddonCancelError('Summary generation was canceled.'));
                   return;
                 }
                 metadataReject(new Error(summarizeSummaryValidationError(metadataErrorOutput) || 'Failed to update summary metadata'));
               });
               pythonUpdate.on('error', (error) => {
                 if (controller.signal.aborted) {
-                  metadataReject(createAiAddonCancelError('Summary generation was cancelled.'));
+                  metadataReject(createAiAddonCancelError('Summary generation was canceled.'));
                   return;
                 }
                 metadataReject(error);
@@ -1210,7 +1210,7 @@ function createSummaryService(deps) {
             outputJsonTemp,
             outputMarkdownTemp,
           ]);
-          finish(reject, controller.signal.aborted ? createAiAddonCancelError('Summary generation was cancelled.') : error);
+          finish(reject, controller.signal.aborted ? createAiAddonCancelError('Summary generation was canceled.') : error);
         });
         });
         } finally {
@@ -1261,11 +1261,11 @@ function createSummaryService(deps) {
       // The preflight/summary phases are safe to terminate. Once sidecars are
       // written, let the quick metadata update finish so summary files are tracked.
       if (activeSummaryGeneration.phase === 'metadata') {
-        return { canceled: false, message: 'Summary output is being saved and can no longer be cancelled.' };
+        return { canceled: false, message: 'Summary output is being saved and can no longer be canceled.' };
       }
 
       const processRef = activeSummaryGeneration.process;
-      activeSummaryGeneration.controller.abort(createAiAddonCancelError('Summary generation was cancelled.'));
+      activeSummaryGeneration.controller.abort(createAiAddonCancelError('Summary generation was canceled.'));
       terminateProcessBestEffort(processRef);
       // Clear immediately when no subprocess is registered yet (queued behind other
       // compute, or between preflight and enqueue) so cancel cannot leave a sticky

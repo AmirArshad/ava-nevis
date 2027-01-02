@@ -109,7 +109,7 @@ function removeStageBestEffort(stage, fsModule) {
 
 function throwIfCanceled(cancelSignal) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was cancelled.', 'canceled');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet setup was canceled.', 'canceled');
   }
 }
 

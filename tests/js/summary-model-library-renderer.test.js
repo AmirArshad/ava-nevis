@@ -521,7 +521,7 @@ test('device check refreshes all model measurements and remains separate from se
   assert.equal(elements.find((el) => el.textContent === 'Download').disabled, true);
   await elements.find((el) => el.textContent === 'Check this computer').click();
   ctx.renderSummaryModelLibrary(status.summaryLibrary);
-  assert.ok(elements.some((el) => /Last device check ·.*Not enough free graphics memory/.test(el.textContent)));
+  assert.ok(elements.some((el) => /Last check of this computer ·.*Not enough free graphics memory/.test(el.textContent)));
   assert.ok(elements.some((el) => /Graphics memory — 8 B total, 4 B free, 6 B recommended/.test(el.textContent)));
   assert.ok(elements.some((el) => /System RAM — 32 B total, 20 B free, 16 B recommended/.test(el.textContent)));
   assert.ok(elements.some((el) => /Storage — 10 B available, 12 B needed/.test(el.textContent)));
@@ -561,8 +561,8 @@ test('device check survives a passive rerender and uses model-specific storage',
   resolveCheck({ summaryLibrary: library });
   await pending;
   assert.equal(document.getElementById('summary-check-device').disabled, false);
-  assert.ok(elements.some((el) => /Last device check · Unified memory — 32 B total, 12 B free.*Device check explanation/.test(el.textContent)));
-  assert.equal(elements.some((el) => /Last device check ·.*System RAM —/.test(el.textContent)), false);
+  assert.ok(elements.some((el) => /Last check of this computer · Unified memory — 32 B total, 12 B free.*Device check explanation/.test(el.textContent)));
+  assert.equal(elements.some((el) => /Last check of this computer ·.*System RAM —/.test(el.textContent)), false);
 });
 
 test('rerender after device check reflects live storageFit and confirmation falls back when requiredBytes is 0', async () => {
@@ -590,7 +590,7 @@ test('rerender after device check reflects live storageFit and confirmation fall
   await elements.find((el) => el.textContent === 'Check this computer').click();
   elements.length = 0;
   ctx.renderSummaryModelLibrary({ availableBytes: 50, models: [installedModel] });
-  assert.ok(elements.some((el) => /Last device check ·.*Setup needs no additional disk space/.test(el.textContent)));
+  assert.ok(elements.some((el) => /Last check of this computer ·.*Setup needs no additional disk space/.test(el.textContent)));
   assert.equal(elements.some((el) => /Free 10 B\./.test(el.textContent)), false);
   const confirmText = ctx.summaryDownloadConfirmation(installedModel, { availableBytes: 50 });
   assert.match(confirmText, /Peak free space needed: 0 MB \(Available: 50 B\)/);
@@ -1335,7 +1335,7 @@ test('Cancel setup followed by AI_ADDON_SETUP_CANCELLED rejection suppresses err
   await cancelBtn.click();
   assert.equal(ctx.aiAddonDownloadState.summary.cancelling, true);
 
-  const cancelError = new Error('Summaries & Chat setup was cancelled.');
+  const cancelError = new Error('Summaries & Chat setup was canceled.');
   cancelError.code = 'AI_ADDON_SETUP_CANCELLED';
   rejectSetup(cancelError);
   await clickPromise;
@@ -2027,7 +2027,7 @@ test('compact library groups Needs attention, In progress, Installed (default fi
   assert.match(css, /\.ai-addon-card\s+\.ai-addon-footprint\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
 });
 
-test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-render preserves Cancelling button and baseDisabled', async () => {
+test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-render preserves Canceling button and baseDisabled', async () => {
   const elements = [];
   const makeElement = (tag = 'div') => ({
     tag,
@@ -2078,10 +2078,10 @@ test('isSummaryRuntimeOnlyRepair rejects checksum/replacement error and full re-
     remainingModelDownloadBytes: 0,
   }, false), false);
 
-  // Full re-render while cancelling preserves disabled "Cancelling…" button.
+  // Full re-render while cancelling preserves disabled "Canceling…" button.
   ctx.renderSummaryModelLibrary({
     models: [
-      { modelId: 'm-cancelling', modelName: 'Cancelling Model', tier: 'compact', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 100, fit: { status: 'fits' } },
+      { modelId: 'm-cancelling', modelName: 'Canceling Model', tier: 'compact', installed: false, setupComplete: false, status: 'notConfigured', downloadBytes: 100, fit: { status: 'fits' } },
       { modelId: 'm-blocked', modelName: 'Blocked Model', tier: 'compact', installed: true, setupComplete: true, status: 'ready', runtimeOutdated: true, repairAvailable: false, repairBlockedReason: 'Needs CUDA 13', fit: { status: 'fits' } },
     ],
   });

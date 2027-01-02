@@ -74,7 +74,7 @@ function fail(code, message, reason) {
 
 function throwIfCanceled(cancelSignal) {
   if (cancelSignal && cancelSignal.aborted) {
-    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR setup was cancelled.', 'canceled');
+    throw fail('AI_ADDON_SETUP_CANCELLED', 'Qwen3-ASR setup was canceled.', 'canceled');
   }
 }
 

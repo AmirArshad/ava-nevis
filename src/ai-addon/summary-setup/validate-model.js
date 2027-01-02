@@ -104,7 +104,7 @@ async function validateSummaryModel({
       throw new Error('Unknown summary model.');
     }
   }
-  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   emitSafeProgress(emitProgress, {
     feature: 'summary',
     phase: 'validating',
@@ -180,7 +180,7 @@ async function validateSummaryModel({
     }
   }
 
-  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was cancelled.');
+  throwIfAiAddonCanceled(cancelSignal, 'Summaries & Chat setup was canceled.');
   // Without a reading of the GPU nothing was checked, so the saved state stays.
   if (!availability.gpuNotRead) {
     updateManifestFeature({

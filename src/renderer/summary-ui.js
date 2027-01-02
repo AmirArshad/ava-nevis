@@ -353,7 +353,7 @@ async function cancelSummaryGeneration(meetingId) {
 
   summaryGenerationCancelling = true;
   updateSummaryGenerationButtons();
-  addLog('Cancelling summary generation…');
+  addLog('Canceling summary generation…');
   if (closeSummaryLanguageConfirmation) {
     closeSummaryLanguageConfirmation(null);
     return;
@@ -680,8 +680,8 @@ async function generateSummaryForMeeting(meetingId) {
   }
 
   if (summaryGenerationCancelling) {
-    addLog('Summary cancelled. Your transcript is unchanged.', 'warning');
-    await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.');
+    addLog('Summary canceled. Your transcript is unchanged.', 'warning');
+    await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary canceled. Your transcript is unchanged.');
     summaryGenerationMeetingId = null;
     summaryGenerationCancelling = false;
     updateSummaryGenerationButtons();
@@ -720,11 +720,11 @@ async function generateSummaryForMeeting(meetingId) {
     const meeting = await window.electronAPI.getMeeting(normalizedMeetingId, { textLanguage: true });
     meetingTitle = meeting?.title || '';
     const sourceTranscriptHash = await hashSummaryTranscript(meeting?.transcript);
-    if (summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) throw new Error('Summary generation cancelled.');
+    if (summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) throw new Error('Summary generation canceled.');
     const selection = await prepareRecordingSummary(meeting, policy, sourceTranscriptHash, library);
     const summaryLanguage = selection?.summaryLanguage;
     if (!summaryLanguage || summaryGenerationCancelling || summaryGenerationMeetingId !== normalizedMeetingId || rendererQuitCommitted) {
-      await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.', { showTab: false });
+      await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary canceled. Your transcript is unchanged.', { showTab: false });
       return;
     }
     summaryRunningText = `Making summary in ${policy.names[summaryLanguage]}…`;
@@ -771,8 +771,8 @@ async function generateSummaryForMeeting(meetingId) {
     console.error('Failed to generate summary:', error);
     const wasCancelled = error && (error.code === 'AI_ADDON_SETUP_CANCELLED' || error.name === 'AbortError' || /cancell?ed/i.test(error.message || ''));
     if (wasCancelled) {
-      addLog('Summary cancelled. Your transcript is unchanged.', 'warning');
-      await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary cancelled. Your transcript is unchanged.');
+      addLog('Summary canceled. Your transcript is unchanged.', 'warning');
+      await restoreCurrentHistorySummary(normalizedMeetingId, 'Summary canceled. Your transcript is unchanged.');
       return;
     }
 

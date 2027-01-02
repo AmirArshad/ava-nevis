@@ -561,7 +561,7 @@ async function openHistorySpeakerNames(meetingId) {
   if (speaker) focusHistorySpeaker(speaker.speaker);
 }
 
-const CANCEL_FAILED = 'The transcription could not be cancelled. Try again.';
+const CANCEL_FAILED = 'The transcription could not be canceled. Try again.';
 
 async function cancelActivityTranscription(meetingId) {
   const id = String(meetingId || '').trim();
@@ -577,7 +577,7 @@ async function cancelActivityTranscription(meetingId) {
     if (!result || result.success === false) {
       setTranscriptMessage(CANCEL_FAILED, true, result?.message || '');
     } else {
-      addLog('Transcription cancelled.', 'warning');
+      addLog('Transcription canceled.', 'warning');
     }
     invalidateMeetingDetailCache(id);
     await loadMeetingHistory();

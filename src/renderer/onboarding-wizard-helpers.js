@@ -58,19 +58,19 @@
       id: 'downloads',
       shortLabel: 'Downloads',
       title: 'Download files for your transcript',
-      description: 'Your audio stays on this computer. Shared files download once.',
+      description: 'Your audio stays on this computer. Nothing downloads until you select Download.',
     }),
     settings: Object.freeze({
       id: 'settings',
       shortLabel: 'What to record',
       title: 'What to record',
-      description: 'Choose what goes into new recordings. You can change this later in Settings.',
+      description: 'Choose what goes into new recordings. Desktop audio is sound from calls, videos or other apps. You can change this later in Settings.',
     }),
     addons: Object.freeze({
       id: 'addons',
       shortLabel: 'Add-ons',
       title: 'Optional add-ons',
-      description: 'Choose what you want to use on this computer. You can add these later in Settings.',
+      description: 'Select any add-ons to download now. You can also add them later in Settings.',
     }),
     finish: Object.freeze({
       id: 'finish',

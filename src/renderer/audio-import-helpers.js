@@ -53,7 +53,7 @@
     const sentences = {
       ENOSPC: 'Not enough free disk space to save this recording. Free up space, then try again.',
       IMPORT_BUSY: 'An import is already in progress. Wait for it to finish, then try again.',
-      IMPORT_CANCELLED: 'Import cancelled.',
+      IMPORT_CANCELLED: 'Import canceled.',
       IMPORT_DECODER_UNAVAILABLE: `The audio reader couldn’t start. ${getAppRepairAdvice()} Then try again.`,
       IMPORT_FAILED: IMPORT_GENERAL_FAILURE,
       IMPORT_INVALID_AUDIO: unreadable,

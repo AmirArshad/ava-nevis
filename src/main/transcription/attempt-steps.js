@@ -64,7 +64,7 @@ function createAttemptSteps(context, { engine, label, codePrefix, describeFailed
   /** The files of the model are tried in a child of their own. Resolves with its JSON. */
   function runCheckChild({ args, cancelSignal = null, registerProcess = null }) {
     return new Promise((resolve, reject) => {
-      const createCancelError = () => createError(`${label} validation was cancelled.`, 'AI_ADDON_SETUP_CANCELLED');
+      const createCancelError = () => createError(`${label} validation was canceled.`, 'AI_ADDON_SETUP_CANCELLED');
       if (cancelSignal && cancelSignal.aborted) {
         reject(createCancelError());
         return;

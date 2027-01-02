@@ -156,7 +156,7 @@
           description: `${gpuName} is older than Turing (compute capability ${computeCap}, requires 7.5+). Recording and CPU (int8) transcription do not need a supported NVIDIA GPU.`,
           statusLabel: 'CPU only',
           guidanceTitle: 'GPU not supported by CUDA 13',
-          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription can use the CPU (int8). GPU transcription, Speaker Identification, and Summaries & Chat require a Turing or newer NVIDIA GPU.`,
+          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription can use the CPU (int8). GPU transcription, Speaker Identification, and Summaries & Chat require a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer).`,
           links: [],
         };
       }
@@ -223,7 +223,7 @@
           description: `${gpuName} is older than Turing (compute capability ${computeCap}, requires 7.5+). Transcription can use the CPU (int8).`,
           statusLabel: 'CPU transcription',
           guidanceTitle: 'GPU not supported by CUDA 13',
-          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription can use the CPU (int8). On Linux, Speaker Identification and Summaries & Chat require a Turing or newer NVIDIA GPU (no CPU fallback).`,
+          guidanceBody: `${gpuName} is not supported by CUDA 13. Transcription can use the CPU (int8). On Linux, Speaker Identification and Summaries & Chat require a GTX 16, RTX 20 or newer NVIDIA card (Turing or newer). They cannot run on the processor.`,
           links: [],
         };
       }

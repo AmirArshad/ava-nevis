@@ -97,7 +97,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'damaged' },
       steps: [
         'delete weights 0.download', 'delete weights 0.download.meta.json', 'delete runtime (locked)',
@@ -110,7 +110,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'new' },
       steps: ['show cancelled/notConfigured 0%', 'read memory'],
     },
@@ -120,7 +120,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'damaged' },
       steps: [
         'delete weights 0.download', 'delete runtime (locked)', 'runtime.backup -> runtime (locked)',
@@ -133,7 +133,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'delete weights 0.download', 'delete runtime (locked)',
@@ -198,7 +198,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'weights 0.download -> weights 0 (locked)', 'show validating 100%', 'smoke test',
@@ -236,7 +236,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'damaged' },
       steps: [
         'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'show cancelled/notConfigured 0%',
@@ -249,7 +249,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'delete weights 0.download', 'delete runtime (locked)',
@@ -283,7 +283,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'damaged' },
       steps: [
         'show validating 100%', 'weights 0.download -> weights 0 (locked)', 'show validating 100%', 'smoke test',
@@ -369,7 +369,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was canceled.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: ['show cancelled/error 0%', 'read memory'],
     },
@@ -380,7 +380,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'new', 'weights 0': 'damaged' },
       steps: ['show cancelled/error 0%', 'read memory'],
     },
@@ -391,7 +391,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was canceled.',
       files: { 'weights 0': 'shard one', runtime: 'damaged' },
       steps: [
         'delete runtime (locked)', 'runtime.backup -> runtime (locked)', 'show cancelled/error 0%', 'read memory',
@@ -404,7 +404,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'notConfigured, check notConfigured, error null',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: ['save notConfigured', 'show cancelled/notConfigured 0%', 'read memory'],
     },
@@ -414,7 +414,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'damaged' },
       steps: [
         'delete weights 1.download', 'delete weights 1.download.meta.json', 'delete runtime (locked)',
@@ -428,7 +428,7 @@ const CASES = {
     expect: {
       ends: 'returns notConfigured',
       record: 'none',
-      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/notConfigured 0%: Summaries & Chat setup was canceled.',
       files: { runtime: 'new' },
       steps: [
         'delete weights 1.download', 'delete weights 0 (locked)', 'show cancelled/notConfigured 0%', 'read memory',
@@ -441,7 +441,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was canceled.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: ['show validating 100%', 'delete weights 1.download', 'show cancelled/error 0%', 'read memory'],
     },
@@ -525,7 +525,7 @@ const CASES = {
     expect: {
       ends: 'returns error',
       record: 'error, check notConfigured, error Earlier. (default)',
-      shows: 'cancelled/error 0%: Summaries & Chat setup was cancelled.',
+      shows: 'cancelled/error 0%: Summaries & Chat setup was canceled.',
       files: { 'weights 0': 'shard one', runtime: 'new' },
       steps: [
         'show validating 100%', 'weights 1.download -> weights 1 (locked)', 'show validating 100%', 'smoke test',

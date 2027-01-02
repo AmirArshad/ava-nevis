@@ -39,7 +39,7 @@ async function verifyCatalogGroupsWithMemo(groups, fsModule, cancelSignal = null
     if (cancelSignal && cancelSignal.aborted) {
       throw cancelSignal.reason instanceof Error
         ? cancelSignal.reason
-        : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was cancelled.');
+        : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was canceled.');
     }
   };
   throwIfAborted();
@@ -67,7 +67,7 @@ async function verifyCatalogGroupsWithMemo(groups, fsModule, cancelSignal = null
     if (signal && signal.aborted) {
       throw signal.reason instanceof Error
         ? signal.reason
-        : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was cancelled.');
+        : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was canceled.');
     }
     const after = fsModule.lstatSync(filePath);
     if (actual !== file.sha256 || !after.isFile() || after.size !== stat.size
@@ -135,7 +135,7 @@ async function getComputeStatus(options = {}) {
   if (cancelSignal && cancelSignal.aborted) {
     throw cancelSignal.reason instanceof Error
       ? cancelSignal.reason
-      : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was cancelled.');
+      : fail('AI_ADDON_SETUP_CANCELLED', 'Parakeet verification was canceled.');
   }
   const status = getStatus({ ...options, includeStorage: false, _skipRuntimeTreeCheck: true });
   if (status.status !== 'ready') return status;

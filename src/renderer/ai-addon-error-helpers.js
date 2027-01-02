@@ -35,7 +35,7 @@
     [/^Speaker Identification components are missing\./],
     [/^(?:The Summaries & Chat files that come with AvaNevis are missing or damaged)\./, 'A part of AvaNevis is missing or damaged. {repairApp}'],
     [/bundled (?:Store |Linux )?(?:llama\.cpp|summary) runtime|Summaries & Chat CUDA 13 runtime|speakrs-cli(?! exited| produced)|native CLI/i, 'A part of AvaNevis is missing or damaged. {repairApp}'],
-    [/^Repair was cancelled\. The model keeps using (CUDA \d+)/, 'The repair was cancelled. The model keeps using $1 until you repair it.'],
+    [/^Repair was cancell?ed\. The model keeps using (CUDA \d+)/, 'The repair was canceled. The model keeps using $1 until you repair it.'],
     [/^Repair failed: .*The model keeps using (CUDA \d+)/s, 'The repair did not succeed, so the model keeps using $1. Try the repair again.'],
     [/^This model needs Repair before it can run\.$/, 'This model must be repaired before it can run. Select Repair.'],
     [/^This model uses (?:the|an) older .*Run Repair /, 'This model uses files of an earlier AvaNevis version. Select Repair to update them.'],
@@ -99,7 +99,7 @@
   };
   const FEATURE_NAMES = { diarization: 'Speaker Identification', summary: 'Summaries & Chat' };
 
-  const isCancelText = (text) => /^(?:.* (?:setup|check)(?: check)? (?:was )?cancelled\.|AI add-on setup was cancelled\.|Download was cancelled\.|Cancelled\.|GPU runtime setup was cancelled\.)$/i.test(text);
+  const isCancelText = (text) => /^(?:.* (?:setup|check)(?: check)? (?:was )?cancell?ed\.|AI add-on setup was cancell?ed\.|Download was cancell?ed\.|Cancell?ed\.|GPU runtime setup was cancell?ed\.)$/i.test(text);
 
   const getHostFamily = () => getPlatformHelpers().inferRendererHostFamily(typeof navigator === 'undefined' ? '' : navigator.platform);
 

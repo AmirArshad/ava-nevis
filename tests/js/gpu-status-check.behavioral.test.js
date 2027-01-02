@@ -372,6 +372,6 @@ test('the Store panel says that the check did not work', () => {
   const view = page.gpuStatusHelpers.buildStoreGpuStatusViewModel({ overallStatus: 'cpu_only', driver: { available: false, probeError: 'nvidia-smi failed.' }, backends: {} });
   assert.equal(view.badgeText, 'Not checked');
   assert.equal(view.components[0].value, 'Could not check');
-  assert.equal(view.guidance.body, 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select Re-check graphics software (CUDA).');
+  assert.equal(view.guidance.body, 'The NVIDIA driver did not answer as expected. Restart the computer or update the driver, then select Re-check.');
   assert.equal(view.guidance.details, 'nvidia-smi failed.');
 });

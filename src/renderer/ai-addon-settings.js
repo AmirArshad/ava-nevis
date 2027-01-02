@@ -672,7 +672,7 @@ function updateAiAddonSettings(status) {
       }
       // What it does, the size and the hardware stand above already, so only the reason is given here.
       if (missingDirectWinGpu) {
-        statusMessage = `${statusMessage} Requires an NVIDIA GPU (CUDA); none was detected on this Windows PC.`.trim();
+        statusMessage = `${statusMessage} Requires an NVIDIA GPU (CUDA); none was detected on this computer.`.trim();
       }
       statusText.textContent = statusMessage;
       statusText.hidden = !statusMessage;
@@ -961,7 +961,7 @@ async function withAiAddonAction(feature, operation, button, label, action) {
     latestStatus = (await refreshAiAddonSettings()) || answer;
   } catch (error) {
     if (isSetupCancelError(error)) {
-      logAiAddonCancel(getIpcErrorMessage(error, 'Cancelled.'));
+      logAiAddonCancel(getIpcErrorMessage(error, 'Canceled.'));
     } else {
       console.error('AI add-on action failed:', error);
       addLog(`AI add-on action failed: ${error.message}`, 'error');
@@ -1017,7 +1017,7 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
   } catch (error) {
     const wasCancelled = isSetupCancelError(error)
       || Boolean(feature === 'summary' && aiAddonDownloadState.summary?.cancelling);
-    const message = getIpcErrorMessage(error, wasCancelled ? 'Cancelled.' : `${startMessage} failed.`);
+    const message = getIpcErrorMessage(error, wasCancelled ? 'Canceled.' : `${startMessage} failed.`);
     if (!wasCancelled) {
       console.error('AI add-on setup failed:', error);
       logAiAddonErrorOnce(feature, message);
@@ -1034,7 +1034,7 @@ async function withAiAddonSetupAction(feature, button, label, startMessage, acti
         error: false,
         cancelling: false,
         percent: 0,
-        message: isSetupCancelError(error) ? message : 'Cancelled.',
+        message: isSetupCancelError(error) ? message : 'Canceled.',
       });
       hideAiAddonProgressSoon(feature, 2500);
     } else {

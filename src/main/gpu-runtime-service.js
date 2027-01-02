@@ -507,7 +507,7 @@ function createGpuRuntimeService(deps) {
     return stamped;
   }
 
-  function createGpuRuntimeCancelError(message = 'GPU runtime setup was cancelled.') {
+  function createGpuRuntimeCancelError(message = 'GPU runtime setup was canceled.') {
     const error = new Error(message);
     error.code = 'GPU_RUNTIME_ACTION_CANCELLED';
     error.name = 'AbortError';
@@ -520,7 +520,7 @@ function createGpuRuntimeService(deps) {
     }
     const reason = signal.reason && signal.reason.message
       ? signal.reason.message
-      : message || 'GPU runtime setup was cancelled.';
+      : message || 'GPU runtime setup was canceled.';
     throw createGpuRuntimeCancelError(reason);
   }
 
@@ -538,7 +538,7 @@ function createGpuRuntimeService(deps) {
     fsModule,
     cancelSignal = null,
   }) {
-    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was cancelled.');
+    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was canceled.');
     let fingerprints = '';
     try {
       const validatedRoot = validateLinuxCudaManagedRoot(managedRoot, fsModule);
@@ -595,7 +595,7 @@ function createGpuRuntimeService(deps) {
       catalog,
       fsModule,
     });
-    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was cancelled.');
+    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was canceled.');
     if (result && result.ok) {
       try {
         linuxCudaIntegrityMemo = {
@@ -917,7 +917,7 @@ function createGpuRuntimeService(deps) {
       }
     }
 
-    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was cancelled.');
+    throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was canceled.');
     return new Promise((resolve, reject) => {
       const finish = (status) => {
         const withPresence = attachManagedRuntimePresence(status);
@@ -981,7 +981,7 @@ function createGpuRuntimeService(deps) {
       }
 
       try {
-        throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was cancelled.');
+        throwIfGpuRuntimeCancelled(cancelSignal, 'CUDA status check was canceled.');
       } catch (error) {
         reject(error);
         return;

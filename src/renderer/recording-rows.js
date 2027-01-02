@@ -54,7 +54,7 @@ function createRowIconButton(name, className, title, label, onPress) {
 /** What can be done about the transcription of a row, or null. */
 function getRowTranscriptionAction(row, busy) {
   if (row.actions.includes('cancel')) {
-    return { label: busy ? 'Cancelling…' : 'Cancel', name: 'Cancel transcription', run: () => void cancelActivityTranscription(row.meetingId) };
+    return { label: busy ? 'Canceling…' : 'Cancel', name: 'Cancel transcription', run: () => void cancelActivityTranscription(row.meetingId) };
   }
   if (!row.actions.includes('retry')) return null;
   const first = row.status === 'waits_for_user' && !row.hasTranscript;
