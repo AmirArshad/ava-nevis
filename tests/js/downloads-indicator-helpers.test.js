@@ -141,7 +141,7 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
   assert.equal(view.items[0].isError, true);
   assert.equal(view.items[0].canCancel, false);
   assert.equal(view.items[0].label, 'Speech transcription (Repair)');
-  assert.match(view.items[0].detailText, /^Parakeet v3 was not repaired\. .*failed a check/);
+  assert.match(view.items[0].detailText, /^The downloaded files failed a check/);
   assert.equal(view.items[0].errorDetails, 'Parakeet files failed the integrity check.');
 
   // Completed removes entry
@@ -230,7 +230,7 @@ test('AI add-on progress handles diarization and summary phases, repair cancel w
   assert.equal(view.items[0].id, 'diarization');
   assert.equal(view.items[1].id, 'summary');
   assert.equal(view.items[1].isError, true);
-  assert.equal(view.items[1].detailText, 'Summaries & Chat was not set up. The downloaded files failed a check and weren’t used. Try again.');
+  assert.equal(view.items[1].detailText, 'The downloaded files failed a check and weren’t used. Try again.');
   assert.equal(view.items[1].errorDetails, 'Download failed: could not verify the file. Try again.');
   assert.deepEqual([view.items[0].errorDetails], [''], 'running work has no details');
 
@@ -938,7 +938,7 @@ test('renderer wiring subscribes Parakeet progress once, hydrates after reload, 
   context.beginDownloadsIndicatorAttempt('summary', 'a');
   assert.equal(container.hidden, true);
   context.ensureDownloadsIndicatorError('summary', 'Second failure.', 'a');
-  assert.match(listEl.children[0].querySelector('.downloads-item-detail').textContent, /^Summaries & Chat was not set up\. /);
+  assert.match(listEl.children[0].querySelector('.downloads-item-detail').textContent, /^Try again\./);
   assert.equal(shownDetails.at(-1), 'Second failure.');
   context.clearResolvedDownloadFailures('summary', 'a');
   assert.equal(container.hidden, true);
@@ -1519,8 +1519,8 @@ test('a failed row says in plain words what happened, and keeps the text of main
 
   const noServer = 'Download failed: could not connect to the download server. Check your connection and try again.';
   assert.deepEqual(rowFor(noServer),
-    ['Speaker Identification was not set up. Can’t reach the download server. Check your internet connection and try again.', noServer]);
-  const unknown = 'Speaker Identification was not set up. Try again. If it still fails, restart AvaNevis.';
+    ['Can’t reach the download server. Check your internet connection and try again.', noServer]);
+  const unknown = 'Try again. If it still fails, restart AvaNevis.';
   assert.deepEqual(rowFor('TypeError: x is undefined'), [unknown, 'TypeError: x is undefined']);
   assert.deepEqual(rowFor(''), [unknown, ''], 'without a text there is nothing to open');
 });
@@ -1542,7 +1542,7 @@ test('each TinyASR model has its own row, from its events and from the snapshot 
 
   const failed = applyTinyAsrProgress(null, event('tinyasr-fa', { phase: 'error', operation: 'repair', code: 'TINYASR_ARTIFACT_INVALID', message: 'raw' }));
   assert.deepEqual([rowOf(failed).label, rowOf(failed).detailText, rowOf(failed).errorDetails],
-    ['Persian (Repair)', 'TinyASR was not repaired. The downloaded files failed a check and weren’t used. Try again.', 'raw']);
+    ['Persian (Repair)', 'The downloaded files failed a check and weren’t used. Try again.', 'raw']);
   assert.deepEqual(applyTinyAsrProgress(failed, event('tinyasr-fa', { phase: 'completed' })).entries, {});
 
   const snapshot = { items: [{ ...event('tinyasr-ar'), id: 'tinyasr:tinyasr-ar', source: 'tinyasr', status: 'active' }] };

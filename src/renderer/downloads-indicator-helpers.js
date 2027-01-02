@@ -744,8 +744,11 @@
     return { message: entry.message, details: entry.errorDetails || '' };
   }
 
+  /** The row names the download and says "Download failed", so its sentence gives only the reason and the step. */
+  const NOT_DONE_LEAD = /^.*? was not (?:set up|repaired)\.\s*/;
+
   function formatEntryDetailText(entry, options = {}) {
-    if (entry.status === 'error') return describeEntryFailure(entry).message;
+    if (entry.status === 'error') return describeEntryFailure(entry).message.replace(NOT_DONE_LEAD, '');
     if (entry.status === 'cancelling') {
       return entry.message || 'Cancelling…';
     }

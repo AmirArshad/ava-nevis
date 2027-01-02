@@ -71,7 +71,7 @@ test('a failed Parakeet set-up is said in plain words in Settings and in Downloa
 
   // Main sends the same failure as an event, from which Downloads has its row.
   page.handleParakeetSetupProgress({ engine: 'parakeet', operationId: 'op-1', operation: 'install', phase: 'error', message: raw });
-  assert.ok(downloads().shown.includes(sentence), downloads().shown);
+  assert.ok(downloads().shown.includes(sentence.replace('Parakeet v3 was not set up. ', '')), downloads().shown);
   assert.deepEqual(downloads().details, [kept]);
   assert.doesNotMatch(downloads().shown, /EACCES|some\.user/);
 });
@@ -110,7 +110,7 @@ test('a failed Qwen3-ASR repair and removal are said in the card of the model an
   await page.refreshQwen3AsrEngineStatus();
   await click('repair', 'qwen3-asr-0.6b');
   for (const place of [modelCard('qwen3-asr-0.6b'), downloads()]) {
-    assert.match(place.shown, /Qwen3-ASR was not repaired\. Try again\. If it still fails, restart AvaNevis\./);
+    assert.match(place.shown, /Try again\. If it still fails, restart AvaNevis\./);
     assert.doesNotMatch(place.shown, /Traceback|remote method|some\.user|RuntimeError/);
     assert.deepEqual(place.details, [lines.replace('/home/some.user', '~')]);
   }

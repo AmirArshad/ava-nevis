@@ -384,7 +384,10 @@ async function offerSpeechSetup(modelId, { language = '', onStarted = () => {} }
     showAppToast(news, 'success');
   } else if (state === 'failed') {
     addLog([message, details].filter(Boolean).join(' '), 'error');
-    showAppToast(message || `${language || 'Transcription'} could not be set up. Try again.`, 'error', undefined, { details });
+    // What did not happen is said with the language; the model stands in Details and in Settings.
+    const failed = offer.operation === 'repair' ? 'Couldn’t repair' : 'Couldn’t set up';
+    const reason = message.replace(/^.*? was not (?:set up|repaired)\.\s*/, '') || 'Try again.';
+    showAppToast(`${failed} ${language || 'transcription'}. ${reason}`, 'error', undefined, { details });
   }
   return state === 'done';
 }
