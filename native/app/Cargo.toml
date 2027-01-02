@@ -13,8 +13,12 @@ publish = false
 [workspace.dependencies]
 avanevis-core = { path = "crates/core" }
 avanevis-window = { path = "crates/window" }
+futures = "0.3"
 gpui = "=0.3.0"
 gpui-kit = { version = "=1.2.0", default-features = false, features = ["gpui-pre", "component", "x11"] }
+serde = { version = "1", features = ["derive"] }
+# Without `float_roundtrip` a number can come out a little different from what was written.
+serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

@@ -10,8 +10,11 @@ driver = ["avanevis-window/driver"]
 [dependencies]
 avanevis-core.workspace = true
 avanevis-window.workspace = true
+futures.workspace = true
 # The lock of the library is a lock of SQLite. Built in, because Windows brings none that a program may use.
 rusqlite = { version = "0.44", features = ["bundled"] }
+serde_json.workspace = true
+sys-locale = "0.3"
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
