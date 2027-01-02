@@ -822,8 +822,8 @@ jobs:
         download() { sudo timeout -k 5 "$1" apt-get install -y --no-install-recommends --download-only $PACKAGES; }
         if ! download 60; then
           echo "::warning::The first download of $PACKAGES failed or took too long. Trying again with new package lists."
-          sudo timeout -k 5 120 apt-get update
-          download 120
+          sudo timeout -k 5 300 apt-get update
+          download 300
         fi
         sudo apt-get install -y --no-install-recommends --no-download $PACKAGES
         for tool in $TOOLS; do

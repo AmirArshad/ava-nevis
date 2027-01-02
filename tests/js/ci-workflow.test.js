@@ -539,7 +539,7 @@ echo "$limit$*" >> "$CALLS"
   };
   const install = 'apt-get install --no-download one two';
   const first = ['60 s: apt-get install --download-only one two'];
-  const second = [...first, '120 s: apt-get update', '120 s: apt-get install --download-only one two'];
+  const second = [...first, '300 s: apt-get update', '300 s: apt-get install --download-only one two'];
   assert.deepEqual(run(0, 'bash').calls, [...first, install]);
   assert.equal(run(0, 'bash').status, 0);
   assert.deepEqual(run(1, 'bash').calls, [...second, install]);

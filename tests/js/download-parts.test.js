@@ -441,6 +441,7 @@ test('two set-ups that want the same file download it once', LIMIT, async (t) =>
   const three = new AbortController();
   const waiting = context.get({ destinationPath: `${second}.3`, cancelSignal: three.signal });
   await sleep(150);
+  while (!context.isSaved(FIRST_BYTES)) await sleep(20);
   three.abort();
   await assert.rejects(waiting, { code: 'AI_ADDON_SETUP_CANCELLED' }, 'one that waits can be stopped');
   parts.forgetParts({ userDataDir: context.userDataDir, files: [context.file] });
