@@ -277,8 +277,14 @@ default. Unrelated library weights and speaker models are outside that hash scop
   *Prompt:* the instruction names the summary language and, when it is known, the
   language the transcript seems to be in. Names of people, places, products and
   organizations stay as in the source, and times, dates, numbers, amounts and units stay
-  as stated. Every prompt that contains the transcript ends with a last line that names
-  the summary language again. When the summary language differs from the known
+  as stated. *Numbers* (`number_rule`, `v0.5.7`): when the recording is known to be in the
+  language of the summary, and in a merge, the prompt asks to copy values as said, words as
+  words and digits as digits, and the last line repeats it, because most wrong values came
+  from turning spoken words into digits. In another or an unknown language it asks for the
+  exact value, in digits: told to copy, a model left words of the recording in the summary or
+  translated a clock time word by word. Both ask for the final value only after a correction
+  and for no year, month or time of day in a due date that nobody said. Every prompt that
+  contains the transcript ends with a last line that names the summary language again. When the summary language differs from the known
   recording language, that last line also carries the seven weekday names of both
   ("Translate each weekday with this table, never from memory."), after the transcript
   and never in the instruction, where the model did not follow them. Merge prompts have
@@ -332,7 +338,13 @@ default. Unrelated library weights and speaker models are outside that hash scop
   the token limit (`finish_reason == "length"` or an unclosed root JSON object,
   never salvaging nested child objects) instead regenerates concisely from the
   original grounded prompt without quoting the runaway reply, using the same
-  one-retry budget and 32,768-token context. The byte estimate is not exact
+  one-retry budget and 32,768-token context. That second try, for a part as for a merge,
+  asks for at most 4 points a section (`RETRY_SECTION_ITEMS`, in the words and in the
+  schema) and limits every text (`RETRY_TEXT_LIMITS` as `maxLength`, only in that schema).
+  Without the limits a model sometimes repeated one text without end, the second try was
+  cut off too, and there was no summary; a larger output budget would not stop that.
+  `end_limited_texts` ends a text that reached its limit at its last whole sentence, or a
+  list of times at the first one. The byte estimate is not exact
   tokenizer admission. On the `llama-server` path it only seeds the first
   packing, and exact counts from the server decide what is sent (see
   [Prompt fit](#runtime-repair-gate-and-summary-failure-codes)); the `llama-cli`
