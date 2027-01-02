@@ -135,30 +135,21 @@
     return { entries };
   }
 
-  function resolveAiAddonLabel(feature, modelId, resolveModelLabel) {
-    if (feature === 'diarization') {
-      return 'Speaker Identification';
-    }
-    const modelName = modelId && typeof resolveModelLabel === 'function'
-      ? String(resolveModelLabel(modelId) || '').trim()
-      : '';
-    return modelName ? `Summaries & Chat (${modelName})` : 'Summaries & Chat';
+  // The top bar names what a download is for. Model names stand in Settings, where "View in Settings" leads.
+  const SPEECH_LABEL = 'Speech transcription';
+
+  function resolveAiAddonLabel(feature) {
+    return feature === 'diarization' ? 'Speaker Identification' : 'Summaries & Chat';
   }
 
-  function resolveParakeetLabel(operation) {
-    const op = String(operation || '').toLowerCase();
-    if (op === 'repair') return 'Parakeet v3 (Repair)';
-    return 'Parakeet v3';
+  function resolveSpeechLabel(operation) {
+    return String(operation || '').trim().toLowerCase() === 'repair' ? `${SPEECH_LABEL} (Repair)` : SPEECH_LABEL;
   }
 
-  function resolveQwen3AsrLabel(modelId, operation) {
-    const token = String(modelId || '').trim().toLowerCase();
-    const shortLabel = token === 'qwen3-asr-1.7b' || token === '1.7b'
-      ? '1.7B'
-      : (token === 'qwen3-asr-0.6b' || token === '0.6b' ? '0.6B' : '');
-    const base = shortLabel ? `Qwen3-ASR ${shortLabel}` : 'Qwen3-ASR';
-    const op = String(operation || '').trim().toLowerCase();
-    return op === 'repair' ? `${base} (Repair)` : base;
+  /** "TinyASR Persian" names its language, which is what the download is for. */
+  function resolveTinyAsrLabel(name, operation) {
+    const language = String(name || '').replace(/^TinyASR\s*/, '').trim();
+    return language ? resolveSpeechLabel(operation).replace(SPEECH_LABEL, language) : resolveSpeechLabel(operation);
   }
 
   // "Check setup" tests what is already installed. It downloads nothing, so it is never listed here.
@@ -263,7 +254,7 @@
     const modelId = (typeof progress.modelId === 'string' && progress.modelId.trim())
       ? progress.modelId.trim()
       : (live ? live.modelId : null);
-    const label = resolveAiAddonLabel(feature, modelId, options.resolveModelLabel);
+    const label = resolveAiAddonLabel(feature);
     const settingsTarget = feature === 'diarization' ? 'diarization' : 'summary';
 
     const checkOnly = isCheckOnly(progress.operation);
@@ -363,7 +354,7 @@
     const operation = (typeof event.operation === 'string' && event.operation.trim())
       ? event.operation.trim().toLowerCase()
       : (live ? live.operation : 'install');
-    const label = resolveParakeetLabel(operation);
+    const label = resolveSpeechLabel(operation);
 
     const checkOnly = isCheckOnly(event.operation);
 
@@ -477,9 +468,9 @@
     const label = options.label
       || (existing ? existing.label : null)
       || (source === 'parakeet'
-        ? resolveParakeetLabel(options.operation)
+        ? resolveSpeechLabel(options.operation)
         : (source === 'diarization' || source === 'summary'
-          ? resolveAiAddonLabel(source, options.modelId, options.resolveModelLabel)
+          ? resolveAiAddonLabel(source)
           : String(id)));
     const settingsTarget = options.settingsTarget
       || (existing ? existing.settingsTarget : null)
@@ -587,7 +578,7 @@
       id,
       source: 'tinyasr',
       engine: 'tinyasr',
-      label: `${event.label || 'TinyASR'}${event.operation === 'repair' ? ' (Repair)' : ''}`,
+      label: resolveTinyAsrLabel(event.label, event.operation),
       modelId: event.modelId,
       operationId: event.operationId,
       operation: event.operation,
@@ -662,7 +653,7 @@
         }
         const label = (typeof item.label === 'string' && item.label.trim())
           ? item.label.trim()
-          : resolveQwen3AsrLabel(modelId, operation);
+          : resolveSpeechLabel(operation);
         nextState = cloneStateWithEntry(nextState, id, {
           id,
           source: 'qwen3-asr',

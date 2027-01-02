@@ -412,6 +412,8 @@
 }
 
 .setup-model-name { font-weight: 600; }
+/* The heading of a row is the languages, not a model name. */
+.setup-models .setup-model-name { font-family: var(--font-sans); }
 .setup-model-size { margin-inline-start: auto; white-space: nowrap; }
 .setup-model-product { color: var(--text-secondary); font-size: 12px; line-height: 1.45; }
 .setup-model-reason { color: var(--text-secondary); font-size: 13px; line-height: 1.45; }

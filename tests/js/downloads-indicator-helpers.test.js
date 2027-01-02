@@ -60,7 +60,7 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
   assert.equal(view.items.length, 1);
   assert.equal(view.items[0].id, 'parakeet');
   assert.equal(view.items[0].operationId, 'op-1');
-  assert.equal(view.items[0].label, 'Parakeet v3');
+  assert.equal(view.items[0].label, 'Speech transcription');
   assert.equal(view.items[0].settingsTarget, 'transcription');
   assert.equal(view.items[0].canCancel, true);
   assert.equal(view.items[0].indeterminate, true);
@@ -140,7 +140,7 @@ test('Parakeet setup lifecycle tracks indeterminate phases, determinate transfer
   assert.equal(view.hasErrors, true);
   assert.equal(view.items[0].isError, true);
   assert.equal(view.items[0].canCancel, false);
-  assert.equal(view.items[0].label, 'Parakeet v3 (Repair)');
+  assert.equal(view.items[0].label, 'Speech transcription (Repair)');
   assert.match(view.items[0].detailText, /^Parakeet v3 was not repaired\. .*failed a check/);
   assert.equal(view.items[0].errorDetails, 'Parakeet files failed the integrity check.');
 
@@ -194,7 +194,7 @@ test('AI add-on progress handles diarization and summary phases, repair cancel w
   assert.equal(view.overallPercent, 23);
   assert.equal(view.items[0].label, 'Speaker Identification');
   assert.equal(view.items[0].settingsTarget, 'diarization');
-  assert.equal(view.items[1].label, 'Summaries & Chat (Gemma 4 12B)');
+  assert.equal(view.items[1].label, 'Summaries & Chat');
   assert.equal(view.items[1].settingsTarget, 'summary');
   assert.equal(view.items[1].modelId, 'gemma-4-12b');
 
@@ -331,8 +331,8 @@ test('a failure for one summary model stays pinned while another model runs, suc
 
   const runningB = summary(failedA, { modelId: 'b', phase: 'downloading', percent: 10 });
   assert.deepEqual(ids(runningB), ['summary', 'summary:a']);
-  assert.equal(runningB.entries.summary.label, 'Summaries & Chat (Model B)');
-  assert.equal(runningB.entries['summary:a'].label, 'Summaries & Chat (Model A)');
+  assert.equal(runningB.entries.summary.label, 'Summaries & Chat');
+  assert.equal(runningB.entries['summary:a'].label, 'Summaries & Chat');
 
   // B finishing or being cancelled leaves A's failure alone.
   assert.deepEqual(ids(summary(runningB, { modelId: 'b', phase: 'ready', status: 'ready' })), ['summary:a']);
@@ -477,7 +477,7 @@ test('hydrateActiveDownloadsSnapshot restores in-flight Parakeet operationId and
 
   const summary = view.items.find((i) => i.id === 'summary');
   assert.ok(summary);
-  assert.equal(summary.label, 'Summaries & Chat (Qwen3.5 9B)');
+  assert.equal(summary.label, 'Summaries & Chat');
   assert.equal(summary.isCancelling, true);
   assert.equal(summary.canCancel, false);
 });
@@ -1059,7 +1059,7 @@ test('hydrateActiveDownloadsSnapshot restores Qwen3-ASR downloads by source, fea
   assert.equal(entry.totalBytes, 400 * 1024 * 1024);
   assert.equal(entry.percent, 50);
   assert.equal(entry.cancellable, true);
-  assert.equal(entry.label, 'Qwen3-ASR 0.6B');
+  assert.equal(entry.label, 'Speech transcription');
   assert.equal(entry.settingsTarget, 'transcription');
 
   // Hydrate via engine: 'qwen3-asr' (1.7B) with cancelling status
@@ -1086,7 +1086,7 @@ test('hydrateActiveDownloadsSnapshot restores Qwen3-ASR downloads by source, fea
   entry = state.entries['qwen3-asr'];
   assert.ok(entry);
   assert.equal(entry.engine, 'qwen3-asr');
-  assert.equal(entry.label, 'Qwen3-ASR 1.7B');
+  assert.equal(entry.label, 'Speech transcription');
   assert.equal(entry.operationId, 'qwen-op-2');
   assert.equal(entry.status, 'cancelling');
   assert.equal(entry.cancellable, false);
@@ -1109,7 +1109,7 @@ test('hydrateActiveDownloadsSnapshot restores Qwen3-ASR downloads by source, fea
   assert.equal(view.items.length, 1);
   assert.equal(view.items[0].id, 'qwen3-asr');
   assert.equal(view.items[0].engine, 'qwen3-asr');
-  assert.equal(view.items[0].label, 'Qwen3-ASR 1.7B');
+  assert.equal(view.items[0].label, 'Speech transcription');
   assert.equal(view.items[0].operationId, 'qwen-op-3');
   assert.equal(view.items[0].canCancel, false);
 });
@@ -1460,7 +1460,7 @@ test('renderer hydrates Qwen3-ASR across reload, cancels with operationId, navig
   assert.equal(context.qwenEngineSettingsBusy, true);
   assert.equal(context.qwenSetupCancelRequested, false);
   assert.equal(listEl.children.length, 1);
-  assert.equal(listEl.children[0].querySelector('.downloads-item-label').textContent, 'Qwen3-ASR 1.7B');
+  assert.equal(listEl.children[0].querySelector('.downloads-item-label').textContent, 'Speech transcription');
 
   // L2: Clicking "View in Settings" opens the place of the model
   const settingsBtn = listEl.children[0].querySelector('[data-download-action="settings"]');
@@ -1530,7 +1530,7 @@ test('each TinyASR model has its own row, from its events and from the snapshot 
   const { applyTinyAsrProgress } = downloadsHelpers;
   const rowOf = (state) => buildDownloadsIndicatorView(state).items[0];
   let state = applyTinyAsrProgress(null, event('tinyasr-fa'));
-  assert.deepEqual([rowOf(state).id, rowOf(state).label, rowOf(state).percentLabel, rowOf(state).canCancel, rowOf(state).settingsTarget], ['tinyasr:tinyasr-fa', 'TinyASR Persian', '40%', true, 'transcription']);
+  assert.deepEqual([rowOf(state).id, rowOf(state).label, rowOf(state).percentLabel, rowOf(state).canCancel, rowOf(state).settingsTarget], ['tinyasr:tinyasr-fa', 'Persian', '40%', true, 'transcription']);
   assert.equal(applyTinyAsrProgress(null, event('tinyasr-fa', { operation: 'validate' })).entries['tinyasr:tinyasr-fa'], undefined);
 
   const testing = applyTinyAsrProgress(state, event('tinyasr-fa', { phase: 'validating', percent: 96, downloadedBytes: 100, message: 'Testing TinyASR Persian…' }));
@@ -1542,7 +1542,7 @@ test('each TinyASR model has its own row, from its events and from the snapshot 
 
   const failed = applyTinyAsrProgress(null, event('tinyasr-fa', { phase: 'error', operation: 'repair', code: 'TINYASR_ARTIFACT_INVALID', message: 'raw' }));
   assert.deepEqual([rowOf(failed).label, rowOf(failed).detailText, rowOf(failed).errorDetails],
-    ['TinyASR Persian (Repair)', 'TinyASR was not repaired. The downloaded files failed a check and weren’t used. Try again.', 'raw']);
+    ['Persian (Repair)', 'TinyASR was not repaired. The downloaded files failed a check and weren’t used. Try again.', 'raw']);
   assert.deepEqual(applyTinyAsrProgress(failed, event('tinyasr-fa', { phase: 'completed' })).entries, {});
 
   const snapshot = { items: [{ ...event('tinyasr-ar'), id: 'tinyasr:tinyasr-ar', source: 'tinyasr', status: 'active' }] };
