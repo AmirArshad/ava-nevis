@@ -16,7 +16,7 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 
 - [ ] **Transcription speed on a slow computer.** Measured on the Omarchy laptop on `2026-12-31`: `v0.5.6` is not slower than `v0.5.4` (a clip of 14 s takes 10.5 s in both, 10 minutes about 100 s). About 7 s of every transcription go into preparing the model again. Keep the prepared model on computers where that saves at least about 2 seconds (14 s clip: 5.2 s, same text, 0.7 GB of disk), after a check on Windows, on newer processors and in several languages. Decided on `2027-01-01`.
 - [x] **A light look** beside the dark one, with System, Light and Dark in Settings; System is the default. Built and tried on Linux without a real window of the desktop. Still to try on Windows and macOS: title bar, menus, message boxes, and a start without a flash. A Linux desktop that does not tell its colour scheme probably gets the light look.
-- [ ] **Settings shows one area at a time,** with the links on the left, and at the top in a narrow window. A new area General holds Appearance, system messages and the choices for the start. Decided by the owner on `2027-01-01`; it comes right after the light look.
+- [x] **Settings shows one area at a time,** with the links on the left, and at the top in a narrow window. The new area General holds Appearance, system messages and "Run setup again". A link tells of a repair and of a running download. Built and tried on Linux without a real window of the desktop. Still to try on Windows and macOS, with a screen reader and with a real download.
 - [ ] **Plainer words on the main screens:** first set-up, Record, Library and error messages, the same as in the phone app. Decided on `2027-01-01`.
 - [x] **Echo removal for recordings made with speakers** ([design](docs/initiatives/FEATURE_ECHO_CANCELLATION.md)): tried again with gentler methods and other libraries, and left out by the owner on `2027-01-01`. On 58 fresh test recordings the best method lost fewer near words (579 instead of 727 of 1,373) and none when only the near voice speaks, but wrote more of the other side's words twice when both really talk at once (46 instead of 31).
 - [ ] **The finished Electron 46,** when it is out. `v0.5.6` ships `46.0.0-beta.8`.
@@ -30,7 +30,7 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
   - [x] **Recent recordings** on the Record page shows up to 20 rows, not 10.
   - [x] `SECURITY.md`: how to report a security problem privately.
 - [x] **Count wrong numbers, dates and times in AI summaries** of made-up talks. Done on `2027-01-01`, 304 summaries: a wrong value in 30% of those of Qwen3.5 9B and in 12% of those of Gemma 4 12B, nearly always a number spoken as a word. Talks with fewer numbers did better. Times that say where something was said are within 5 seconds in 99% up to half an hour.
-- [ ] **Better instructions to the summary model** against wrong numbers and invented years, then count again. They go in only if they clearly help. Decided on `2027-01-01`.
+- [x] **Better instructions to the summary model** against wrong numbers and invented years. On talks that were not used for tuning, summaries with a wrong value fell from 32% to 18% (Qwen3.5 9B) and from 20% to 6% (Gemma 4 12B), and no due date had an invented year. Very long recordings: a second try that repeats itself without end is now stopped, 45 of 45 gave a summary. Not tried: long recordings in Persian or Japanese.
 
 ## v0.5.8 — Flathub and the Mac App Store
 
@@ -42,6 +42,8 @@ Decided by the owner on `2026-12-31`. Each store has a first step that can end i
 - [ ] **Stronger colours for "increase contrast"** in the system's settings, in both looks. Decided on `2027-01-01`.
 - [ ] **Transcribe the microphone and the computer's sound separately:** first a test on long, realistic conversations, then the owner decides. In the echo test this lost 183 instead of 727 of 1,373 near words, because mixing two voices into one sound costs more words than the echo. It takes about twice as long. Decided on `2027-01-01`.
 - [ ] **Compare Speakrs with a newer speaker model** on the same recordings, one to three people first. Published figures disagree about which is better. Begun in `v0.5.7`, paused by the owner on `2027-01-01` until after that release.
+- [ ] **A shorter and clearer first set-up,** after the one of the iPhone and iPad app (three steps, one starting language instead of a list, "You can record now. Your text comes later.", speakers and summaries offered at the first transcript). First look at what that app settles on and how people get on with it, then a drawing for the desktop. Asked for by the owner on `2027-01-02`.
+- [ ] **More points in the second try of a long summary:** it has at most 4 a section and then leaves out some topics (87% of the main ones, before 93%). Since repeated text is stopped, 5 or 6 may be safe again.
 - [ ] **What newcomers stumble over:** two or three people who never saw the app try `v0.5.7` after it was submitted to the Microsoft Store.
 
 ## v0.6.0 — Private sync
