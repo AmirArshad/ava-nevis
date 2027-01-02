@@ -344,18 +344,23 @@ fn bounded_outbound_channel_returns_busy_without_blocking_when_helper_stalls() {
 
 #[test]
 fn control_messages_and_latest_state_still_deliver_after_requests_hit_busy() {
-    let (helper, mut heard) = Helper::start(made_up(
+    let folder = tempfile::tempdir().expect("a folder");
+    let go_on = folder.path().join("go-on");
+    let (helper, mut heard) = Helper::start(made_up(&format!(
         "process.stdin.pause();
-         send({ tell: 'started', details: {} });
-         setTimeout(() => {
+         send({{ tell: 'started', details: {{}} }});
+         const waiting = setInterval(() => {{
+           if (!require('node:fs').existsSync({})) return;
+           clearInterval(waiting);
            process.stdin.resume();
-           lines((m) => {
-             if (m.window === 'close') send({ event: 'got-close' });
-             if (m.answer === 42) send({ event: 'got-answer', payload: m.value });
-             if (m.window === 'state') send({ event: 'got-state', payload: m.details });
-           });
-         }, 300);",
-    ));
+           lines((m) => {{
+             if (m.window === 'close') send({{ event: 'got-close' }});
+             if (m.answer === 42) send({{ event: 'got-answer', payload: m.value }});
+             if (m.window === 'state') send({{ event: 'got-state', payload: m.details }});
+           }});
+         }}, 20);",
+        json!(go_on)
+    )));
     assert_eq!(block_on(heard.next()), Some(Heard::Tell(Tell::Started {})));
     let big = json!("x".repeat(128 * 1024));
     let mut saw_busy = false;
@@ -384,6 +389,7 @@ fn control_messages_and_latest_state_still_deliver_after_requests_hit_busy() {
         is_minimized: false,
     });
 
+    std::fs::write(&go_on, "").expect("the helper reads on");
     let (mut got_close, mut got_answer, mut last_state) = (false, false, None);
     while !(got_close && got_answer && last_state.is_some()) {
         match block_on(heard.next()) {
