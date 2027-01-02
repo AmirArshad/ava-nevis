@@ -14,7 +14,9 @@ const { execFile } = require('child_process');
 
 /** ps gives whole seconds, and Linux derives the time from the boot time. */
 const START_TOLERANCE_MS = 3000;
-const COMMAND_TIMEOUT_MS = 10 * 1000;
+// PowerShell alone can take more than 10 seconds to start on a busy Windows computer. Too short a limit fails the first
+// transcription after a crash; a longer one only waits when it is that slow.
+const COMMAND_TIMEOUT_MS = 30 * 1000;
 
 function runCommand(file, args, env = process.env) {
   return new Promise((resolve, reject) => {
