@@ -1,0 +1,1190 @@
+[
+ {
+  "id": "meeting-01",
+  "title": "Garden plan for the spring",
+  "date": "2026-03-17T16:40:00.000Z",
+  "durationSeconds": 2040,
+  "duration": "34:00",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "meeting",
+  "audioPath": "recordings/meeting-01.opus",
+  "transcriptPath": "transcripts/meeting-01.md",
+  "sizeBytes": 16320000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "fe248e36048cb26480b8c26a0a2888218eae01d89855e18f5ccf1bb71183f43c",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 3,
+    "sourceTranscriptHash": "fe248e36048cb26480b8c26a0a2888218eae01d89855e18f5ccf1bb71183f43c",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   },
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "meeting",
+    "tag": "meeting",
+    "language": "en",
+    "generatedAt": "2026-03-17T16:40:00.000Z",
+    "sourceTranscriptHash": "fe248e36048cb26480b8c26a0a2888218eae01d89855e18f5ccf1bb71183f43c"
+   }
+  }
+ },
+ {
+  "id": "meeting-02",
+  "title": "برنامه‌ریزی باغچه برای بهار",
+  "date": "2026-03-17T15:54:00.000Z",
+  "durationSeconds": 1087,
+  "duration": "18:07",
+  "language": "fa",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "meeting",
+  "audioPath": "recordings/meeting-02.opus",
+  "transcriptPath": "transcripts/meeting-02.md",
+  "sizeBytes": 8696000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "fa"
+  },
+  "sourceTranscriptHash": "551be01fbdeb6c8eeb5fba4a1d51d05b493714f50b0c504c519d85dde8be04ec",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "551be01fbdeb6c8eeb5fba4a1d51d05b493714f50b0c504c519d85dde8be04ec",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   },
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "meeting",
+    "tag": "meeting",
+    "language": "fa",
+    "generatedAt": "2026-03-17T15:54:00.000Z",
+    "sourceTranscriptHash": "551be01fbdeb6c8eeb5fba4a1d51d05b493714f50b0c504c519d85dde8be04ec"
+   }
+  }
+ },
+ {
+  "id": "meeting-03",
+  "title": "Seed swap at the library hall",
+  "date": "2026-03-16T15:08:00.000Z",
+  "durationSeconds": 434,
+  "duration": "7:14",
+  "language": "en",
+  "model": null,
+  "tag": "call",
+  "audioPath": "recordings/meeting-03.opus",
+  "transcriptPath": "transcripts/meeting-03.md",
+  "sizeBytes": 3472000,
+  "transcriptionStatus": "failed",
+  "sourceTranscriptHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "transcriptionError": "PARAKEET_FAILED"
+ },
+ {
+  "id": "meeting-04",
+  "title": "Interview about the old orchard",
+  "date": "2026-03-16T14:22:00.000Z",
+  "durationSeconds": 3141,
+  "duration": "52:21",
+  "language": "en",
+  "model": null,
+  "tag": "interview",
+  "audioPath": "recordings/meeting-04.opus",
+  "transcriptPath": "transcripts/meeting-04.md",
+  "sizeBytes": 25128000,
+  "transcriptionStatus": "pending",
+  "sourceTranscriptHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "id": "meeting-05",
+  "title": "Lecture on soil and compost",
+  "date": "2026-03-16T13:36:00.000Z",
+  "durationSeconds": 5308,
+  "duration": "88:28",
+  "language": "en",
+  "model": null,
+  "tag": "lecture",
+  "audioPath": "recordings/meeting-05.opus",
+  "transcriptPath": "transcripts/meeting-05.md",
+  "sizeBytes": 42464000,
+  "transcriptionStatus": "pending",
+  "sourceTranscriptHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "id": "meeting-06",
+  "title": "庭の打ち合わせ（春の準備）",
+  "date": "2026-03-13T12:50:00.000Z",
+  "durationSeconds": 1355,
+  "duration": "22:35",
+  "language": "ja",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "meeting",
+  "audioPath": "recordings/meeting-06.opus",
+  "transcriptPath": "transcripts/meeting-06.md",
+  "sizeBytes": 10840000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "ja"
+  },
+  "sourceTranscriptHash": "f544efca67c0750fea0c0b88f45781a3982ff7d496dbe0c9c2a0ce79e2dcc4c9",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "f544efca67c0750fea0c0b88f45781a3982ff7d496dbe0c9c2a0ce79e2dcc4c9",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   },
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "meeting",
+    "tag": "meeting",
+    "language": "ja",
+    "generatedAt": "2026-03-13T12:50:00.000Z",
+    "sourceTranscriptHash": "f544efca67c0750fea0c0b88f45781a3982ff7d496dbe0c9c2a0ce79e2dcc4c9"
+   }
+  }
+ },
+ {
+  "id": "meeting-07",
+  "title": "Gartenplanung für den Frühling",
+  "date": "2026-03-10T12:04:00.000Z",
+  "durationSeconds": 1662,
+  "duration": "27:42",
+  "language": "de",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "meeting",
+  "audioPath": "recordings/meeting-07.opus",
+  "transcriptPath": "transcripts/meeting-07.md",
+  "sizeBytes": 13296000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "de"
+  },
+  "sourceTranscriptHash": "7328790937d33da829f3963f83c07bd07a3b08c779071086bae15b311345578b",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "7328790937d33da829f3963f83c07bd07a3b08c779071086bae15b311345578b",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   },
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "meeting",
+    "tag": "meeting",
+    "language": "de",
+    "generatedAt": "2026-03-10T12:04:00.000Z",
+    "sourceTranscriptHash": "7328790937d33da829f3963f83c07bd07a3b08c779071086bae15b311345578b"
+   }
+  }
+ },
+ {
+  "id": "meeting-08",
+  "title": "Note on the walk home",
+  "date": "2026-03-08T11:18:00.000Z",
+  "durationSeconds": 109,
+  "duration": "1:49",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "voice-note",
+  "audioPath": "recordings/meeting-08.opus",
+  "transcriptPath": "transcripts/meeting-08.md",
+  "sizeBytes": 872000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "aad7dc7c3cf4f0457068c31897bfe69dfa464c91b8b55b9add914e6e8584b927"
+ },
+ {
+  "id": "meeting-09",
+  "title": "A very long title about the neighbourhood greenhouse, its broken window, the watering rota and everything else that came up",
+  "date": "2026-03-05T10:32:00.000Z",
+  "durationSeconds": 2516,
+  "duration": "41:56",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "brainstorm",
+  "audioPath": "recordings/meeting-09.opus",
+  "transcriptPath": "transcripts/meeting-09.md",
+  "sizeBytes": 20128000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "7c92feb9ff3129ec7f25d5020b656a5274c4bfd66e683b81461f9732879a6e99",
+  "ai": {
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "brainstorm",
+    "tag": "brainstorm",
+    "language": "en",
+    "generatedAt": "2026-03-05T10:32:00.000Z",
+    "sourceTranscriptHash": "7c92feb9ff3129ec7f25d5020b656a5274c4bfd66e683b81461f9732879a6e99"
+   }
+  }
+ },
+ {
+  "id": "meeting-10",
+  "title": "Podcast pilot: tomatoes on a balcony",
+  "date": "2026-03-03T09:46:00.000Z",
+  "durationSeconds": 3783,
+  "duration": "63:03",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "podcast",
+  "audioPath": "recordings/meeting-10.opus",
+  "transcriptPath": "transcripts/meeting-10.md",
+  "sizeBytes": 30264000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "5a336ba02914118a2cfdec4c48d4f77c18228e3a1953c66ef8d263251fde8bdf",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "5a336ba02914118a2cfdec4c48d4f77c18228e3a1953c66ef8d263251fde8bdf",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   }
+  }
+ },
+ {
+  "id": "meeting-11",
+  "title": "Video about pruning apple trees",
+  "date": "2026-03-01T09:00:00.000Z",
+  "durationSeconds": 730,
+  "duration": "12:10",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "video",
+  "audioPath": "recordings/meeting-11.opus",
+  "transcriptPath": "transcripts/meeting-11.md",
+  "sizeBytes": 5840000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "8e27fe66f63d935d38f3e0701ecf5d9742a789ffdb1f6720f96fe9e5b64c772a"
+ },
+ {
+  "id": "meeting-12",
+  "title": "Choir rehearsal",
+  "date": "2026-02-26T08:14:00.000Z",
+  "durationSeconds": 4457,
+  "duration": "74:17",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "music",
+  "audioPath": "recordings/meeting-12.opus",
+  "transcriptPath": "transcripts/meeting-12.md",
+  "sizeBytes": 35656000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "id": "meeting-13",
+  "title": "Dentist appointment",
+  "date": "2026-02-24T07:28:00.000Z",
+  "durationSeconds": 564,
+  "duration": "9:24",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "appointment",
+  "audioPath": "recordings/meeting-13.opus",
+  "transcriptPath": "transcripts/meeting-13.md",
+  "sizeBytes": 4512000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "eb9ce5b83995907e79808e7ba1bd94b169600e55136e49742dc51e284f8c94b1",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "eb9ce5b83995907e79808e7ba1bd94b169600e55136e49742dc51e284f8c94b1",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   },
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "appointment",
+    "tag": "appointment",
+    "language": "en",
+    "generatedAt": "2026-02-24T07:28:00.000Z",
+    "sourceTranscriptHash": "eb9ce5b83995907e79808e7ba1bd94b169600e55136e49742dc51e284f8c94b1"
+   }
+  }
+ },
+ {
+  "id": "meeting-14",
+  "title": "Call with the nursery",
+  "date": "2026-02-21T06:42:00.000Z",
+  "durationSeconds": 271,
+  "duration": "4:31",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "call",
+  "audioPath": "recordings/meeting-14.opus",
+  "transcriptPath": "transcripts/meeting-14.md",
+  "sizeBytes": 2168000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "768b19557ca40d9af769dbd6980bacd78d2d2bb505e9db85cc68cfe73e3f3fbc",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "768b19557ca40d9af769dbd6980bacd78d2d2bb505e9db85cc68cfe73e3f3fbc",
+    "speakerNames": {}
+   }
+  }
+ },
+ {
+  "id": "meeting-15",
+  "title": "گفت‌وگو درباره درخت انار",
+  "date": "2026-02-19T05:56:00.000Z",
+  "durationSeconds": 1898,
+  "duration": "31:38",
+  "language": "fa",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "interview",
+  "audioPath": "recordings/meeting-15.opus",
+  "transcriptPath": "transcripts/meeting-15.md",
+  "sizeBytes": 15184000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "fa"
+  },
+  "sourceTranscriptHash": "7e64af1bea6f808ae45d8631029a6278e3d91df1d0b83d99db294bb7a94813fa",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "7e64af1bea6f808ae45d8631029a6278e3d91df1d0b83d99db294bb7a94813fa",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   }
+  }
+ },
+ {
+  "id": "meeting-16",
+  "title": "種の交換会のメモ",
+  "date": "2026-02-17T05:10:00.000Z",
+  "durationSeconds": 225,
+  "duration": "3:45",
+  "language": "ja",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "voice-note",
+  "audioPath": "recordings/meeting-16.opus",
+  "transcriptPath": "transcripts/meeting-16.md",
+  "sizeBytes": 1800000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "ja"
+  },
+  "sourceTranscriptHash": "aca64b142979948b1fbbd1d0351d54fe7f309deba31bfc7c2c2687fbdb495169"
+ },
+ {
+  "id": "meeting-17",
+  "title": "Vortrag über Bienen im Garten",
+  "date": "2026-02-14T04:24:00.000Z",
+  "durationSeconds": 3472,
+  "duration": "57:52",
+  "language": "de",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "lecture",
+  "audioPath": "recordings/meeting-17.opus",
+  "transcriptPath": "transcripts/meeting-17.md",
+  "sizeBytes": 27776000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "de"
+  },
+  "sourceTranscriptHash": "e146d14b0f7fac9f50f89ab47bbe327c55858aeb0fdf9eb7e1368bdca230e990",
+  "ai": {
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "lecture",
+    "tag": "lecture",
+    "language": "de",
+    "generatedAt": "2026-02-14T04:24:00.000Z",
+    "sourceTranscriptHash": "e146d14b0f7fac9f50f89ab47bbe327c55858aeb0fdf9eb7e1368bdca230e990"
+   }
+  }
+ },
+ {
+  "id": "meeting-18",
+  "title": "Ideas for the greenhouse",
+  "date": "2026-02-12T03:38:00.000Z",
+  "durationSeconds": 959,
+  "duration": "15:59",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "brainstorm",
+  "audioPath": "recordings/meeting-18.opus",
+  "transcriptPath": "transcripts/meeting-18.md",
+  "sizeBytes": 7672000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "3a1dcfc38098aec81ff2940d666de2a89737fed1a049e7f93b7ab32f18c7b81d"
+ },
+ {
+  "id": "meeting-19",
+  "title": "Neighbours’ evening",
+  "date": "2026-02-09T02:52:00.000Z",
+  "durationSeconds": 7146,
+  "duration": "119:06",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "other",
+  "audioPath": "recordings/meeting-19.opus",
+  "transcriptPath": "transcripts/meeting-19.md",
+  "sizeBytes": 57168000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "6a01b03004042af65e55b792aa6a880255f432a622d702cbb2e6ce17fcdd6cd4",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 4,
+    "sourceTranscriptHash": "6a01b03004042af65e55b792aa6a880255f432a622d702cbb2e6ce17fcdd6cd4",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   }
+  }
+ },
+ {
+  "id": "meeting-20",
+  "title": "Untagged test of the new microphone",
+  "date": "2026-02-07T02:06:00.000Z",
+  "durationSeconds": 43,
+  "duration": "0:43",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": null,
+  "audioPath": "recordings/meeting-20.opus",
+  "transcriptPath": "transcripts/meeting-20.md",
+  "sizeBytes": 344000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "59334cc06eb8b8ce10909d1fd8d7df794286d1584059fc5e8b0c26ed05ac95b0"
+ },
+ {
+  "id": "meeting-21",
+  "title": "Watering rota",
+  "date": "2026-02-05T01:20:00.000Z",
+  "durationSeconds": 140,
+  "duration": "2:20",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "meeting",
+  "audioPath": "recordings/meeting-21.opus",
+  "transcriptPath": "transcripts/meeting-21.md",
+  "sizeBytes": 1120000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "931d737f9ed8dd91b4264be920fcc9808a992701656098d3fa6d6bceb09d5327",
+  "ai": {
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "meeting",
+    "tag": "meeting",
+    "language": "en",
+    "generatedAt": "2026-02-05T01:20:00.000Z",
+    "sourceTranscriptHash": "931d737f9ed8dd91b4264be920fcc9808a992701656098d3fa6d6bceb09d5327"
+   }
+  }
+ },
+ {
+  "id": "meeting-22",
+  "title": "Compost delivery",
+  "date": "2026-02-02T00:34:00.000Z",
+  "durationSeconds": 927,
+  "duration": "15:27",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "call",
+  "audioPath": "recordings/meeting-22.opus",
+  "transcriptPath": "transcripts/meeting-22.md",
+  "sizeBytes": 7416000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "3c42e5fff30511dcc0581c57503804302e3a8d9c4c13e507f0e9d4856b3e35c7",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "3c42e5fff30511dcc0581c57503804302e3a8d9c4c13e507f0e9d4856b3e35c7",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   }
+  }
+ },
+ {
+  "id": "meeting-23",
+  "title": "Shed repairs",
+  "date": "2026-01-30T23:48:00.000Z",
+  "durationSeconds": 1714,
+  "duration": "28:34",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "voice-note",
+  "audioPath": "recordings/meeting-23.opus",
+  "transcriptPath": "transcripts/meeting-23.md",
+  "sizeBytes": 13712000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "326c1cbb9ca693fd864784312cbd1cb75b477aed9f2286bf7527bfb01ebbae05"
+ },
+ {
+  "id": "meeting-24",
+  "title": "Autumn clear-out",
+  "date": "2026-01-27T23:02:00.000Z",
+  "durationSeconds": 2501,
+  "duration": "41:41",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "brainstorm",
+  "audioPath": "recordings/meeting-24.opus",
+  "transcriptPath": "transcripts/meeting-24.md",
+  "sizeBytes": 20008000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "1c8042c8fc57363b43f1fb45a22990a6b9accf6a3540e78e5c4f0a4427b9f6ee",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "1c8042c8fc57363b43f1fb45a22990a6b9accf6a3540e78e5c4f0a4427b9f6ee",
+    "speakerNames": {}
+   },
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "brainstorm",
+    "tag": "brainstorm",
+    "language": "en",
+    "generatedAt": "2026-01-27T23:02:00.000Z",
+    "sourceTranscriptHash": "1c8042c8fc57363b43f1fb45a22990a6b9accf6a3540e78e5c4f0a4427b9f6ee"
+   }
+  }
+ },
+ {
+  "id": "meeting-25",
+  "title": "Bulb order",
+  "date": "2026-01-25T22:16:00.000Z",
+  "durationSeconds": 468,
+  "duration": "7:48",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "interview",
+  "audioPath": "recordings/meeting-25.wav",
+  "transcriptPath": "transcripts/meeting-25.md",
+  "sizeBytes": 44928000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "02fa038400fefa5804039ef7693acc74e711298d1420bdaf7a10ceb6b93e5788"
+ },
+ {
+  "id": "meeting-26",
+  "title": "Rain barrel plans",
+  "date": "2026-01-23T21:30:00.000Z",
+  "durationSeconds": 1255,
+  "duration": "20:55",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "lecture",
+  "audioPath": "recordings/meeting-26.opus",
+  "transcriptPath": "transcripts/meeting-26.md",
+  "sizeBytes": 10040000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "6db4ee5872104330e170193f7f9a81d4b86bfa7b74a6e26132d2f37772996eb6",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "6db4ee5872104330e170193f7f9a81d4b86bfa7b74a6e26132d2f37772996eb6",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   }
+  }
+ },
+ {
+  "id": "meeting-27",
+  "title": "Path gravel",
+  "date": "2026-01-20T20:44:00.000Z",
+  "durationSeconds": 1982,
+  "duration": "33:02",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": null,
+  "audioPath": "recordings/meeting-27.opus",
+  "transcriptPath": "transcripts/meeting-27.md",
+  "sizeBytes": 15856000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "11a37d6e59802ba0d325cc0ab63d825013bd5f92908cd2fe9f498b17be7dbb27",
+  "ai": {
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "other",
+    "tag": null,
+    "language": "en",
+    "generatedAt": "2026-01-20T20:44:00.000Z",
+    "sourceTranscriptHash": "11a37d6e59802ba0d325cc0ab63d825013bd5f92908cd2fe9f498b17be7dbb27"
+   }
+  }
+ },
+ {
+  "id": "meeting-28",
+  "title": "Bird boxes",
+  "date": "2026-01-18T19:58:00.000Z",
+  "durationSeconds": 2769,
+  "duration": "46:09",
+  "language": "en",
+  "model": null,
+  "tag": "meeting",
+  "audioPath": "recordings/meeting-28.opus",
+  "transcriptPath": "transcripts/meeting-28.md",
+  "sizeBytes": 22152000,
+  "transcriptionStatus": "completed",
+  "sourceTranscriptHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+ },
+ {
+  "id": "meeting-29",
+  "title": "Herb spiral",
+  "date": "2026-01-15T19:12:00.000Z",
+  "durationSeconds": 736,
+  "duration": "12:16",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "call",
+  "audioPath": "recordings/meeting-29.opus",
+  "transcriptPath": "transcripts/meeting-29.md",
+  "sizeBytes": 5888000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "8e27fe66f63d935d38f3e0701ecf5d9742a789ffdb1f6720f96fe9e5b64c772a"
+ },
+ {
+  "id": "meeting-30",
+  "title": "Fence paint",
+  "date": "2026-01-13T18:26:00.000Z",
+  "durationSeconds": 1523,
+  "duration": "25:23",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "voice-note",
+  "audioPath": "recordings/meeting-30.wav",
+  "transcriptPath": "transcripts/meeting-30.md",
+  "sizeBytes": 146208000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "60e0055a5fd429d6d26b0a5794d906f1aae116a70bed5c14783bcd332c42da4e",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "60e0055a5fd429d6d26b0a5794d906f1aae116a70bed5c14783bcd332c42da4e",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   },
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "voice-note",
+    "tag": "voice-note",
+    "language": "en",
+    "generatedAt": "2026-01-13T18:26:00.000Z",
+    "sourceTranscriptHash": "60e0055a5fd429d6d26b0a5794d906f1aae116a70bed5c14783bcd332c42da4e"
+   }
+  }
+ },
+ {
+  "id": "meeting-31",
+  "title": "Frost warning",
+  "date": "2026-01-11T17:40:00.000Z",
+  "durationSeconds": 2310,
+  "duration": "38:30",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "brainstorm",
+  "audioPath": "recordings/meeting-31.opus",
+  "transcriptPath": "transcripts/meeting-31.md",
+  "sizeBytes": 18480000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "774a07c954087d78571e513c104534d37831b32a06498387427e6acd0f4dc981"
+ },
+ {
+  "id": "meeting-32",
+  "title": "Tool library",
+  "date": "2026-01-08T16:54:00.000Z",
+  "durationSeconds": 277,
+  "duration": "4:37",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "interview",
+  "audioPath": "recordings/meeting-32.opus",
+  "transcriptPath": "transcripts/meeting-32.md",
+  "sizeBytes": 2216000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "a3e0655b6dbf3b79ad3f2127469c07a962949b5e904340c26e5ea7396d94114b",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "a3e0655b6dbf3b79ad3f2127469c07a962949b5e904340c26e5ea7396d94114b",
+    "speakerNames": {}
+   }
+  }
+ },
+ {
+  "id": "meeting-33",
+  "title": "Bean frames",
+  "date": "2026-01-06T16:08:00.000Z",
+  "durationSeconds": 1064,
+  "duration": "17:44",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "lecture",
+  "audioPath": "recordings/meeting-33.opus",
+  "transcriptPath": "transcripts/meeting-33.md",
+  "sizeBytes": 8512000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "ce8cb2e1887eb9f3a8256e73357cc717931d50178edc332f989d0ef37d97df82",
+  "ai": {
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "lecture",
+    "tag": "lecture",
+    "language": "en",
+    "generatedAt": "2026-01-06T16:08:00.000Z",
+    "sourceTranscriptHash": "ce8cb2e1887eb9f3a8256e73357cc717931d50178edc332f989d0ef37d97df82"
+   }
+  }
+ },
+ {
+  "id": "meeting-34",
+  "title": "Pond cleaning",
+  "date": "2026-01-03T15:22:00.000Z",
+  "durationSeconds": 1851,
+  "duration": "30:51",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": null,
+  "audioPath": "recordings/meeting-34.opus",
+  "transcriptPath": "transcripts/meeting-34.md",
+  "sizeBytes": 14808000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "24842465f9355234174dc22805df72906f358a55657ddcada5f02d95603200f0",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "24842465f9355234174dc22805df72906f358a55657ddcada5f02d95603200f0",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   }
+  }
+ },
+ {
+  "id": "meeting-35",
+  "title": "Harvest supper",
+  "date": "2026-01-01T14:36:00.000Z",
+  "durationSeconds": 2638,
+  "duration": "43:58",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "meeting",
+  "audioPath": "recordings/meeting-35.wav",
+  "transcriptPath": "transcripts/meeting-35.md",
+  "sizeBytes": 253248000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "26174c7aed4a41b8b3ca96d32e90fa504e748a8a27b393e299b28679277a57cc"
+ },
+ {
+  "id": "meeting-36",
+  "title": "Key handover",
+  "date": "2025-12-30T13:50:00.000Z",
+  "durationSeconds": 545,
+  "duration": "9:05",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "call",
+  "audioPath": "recordings/meeting-36.opus",
+  "transcriptPath": "transcripts/meeting-36.md",
+  "sizeBytes": 4360000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "0d09ebba69a8bc97c5635f33648bb9445bee80e3ea799a4b74fb777a5dcdafca",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "0d09ebba69a8bc97c5635f33648bb9445bee80e3ea799a4b74fb777a5dcdafca",
+    "speakerNames": {}
+   },
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "call",
+    "tag": "call",
+    "language": "en",
+    "generatedAt": "2025-12-30T13:50:00.000Z",
+    "sourceTranscriptHash": "0d09ebba69a8bc97c5635f33648bb9445bee80e3ea799a4b74fb777a5dcdafca"
+   }
+  }
+ },
+ {
+  "id": "meeting-37",
+  "title": "Winter cover",
+  "date": "2025-12-27T13:04:00.000Z",
+  "durationSeconds": 1332,
+  "duration": "22:12",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "voice-note",
+  "audioPath": "recordings/meeting-37.opus",
+  "transcriptPath": "transcripts/meeting-37.md",
+  "sizeBytes": 10656000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cuda",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "e168223199d69f938b9a6b3b4904ed57ab233f1a0de7bba82c8a5174850e1a2f"
+ },
+ {
+  "id": "meeting-38",
+  "title": "Mulch run",
+  "date": "2025-12-25T12:18:00.000Z",
+  "durationSeconds": 2119,
+  "duration": "35:19",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "brainstorm",
+  "audioPath": "recordings/meeting-38.opus",
+  "transcriptPath": "transcripts/meeting-38.md",
+  "sizeBytes": 16952000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "10ce0067799ec0086e903c8818c6bf16a16b832f6aa74dc99a61b0dcf027c52e",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "10ce0067799ec0086e903c8818c6bf16a16b832f6aa74dc99a61b0dcf027c52e",
+    "speakerNames": {
+     "SPEAKER_00": "Juniper",
+     "SPEAKER_01": "Moss"
+    }
+   }
+  }
+ },
+ {
+  "id": "meeting-39",
+  "title": "Open day",
+  "date": "2025-12-22T11:32:00.000Z",
+  "durationSeconds": 2906,
+  "duration": "48:26",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "interview",
+  "audioPath": "recordings/meeting-39.opus",
+  "transcriptPath": "transcripts/meeting-39.md",
+  "sizeBytes": 23248000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "52d2876400602e34226d91f344170312afb608a957ba66ab965a577ea927ede4",
+  "ai": {
+   "summary": {
+    "status": "completed",
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "profile": "balanced",
+    "template": "interview",
+    "tag": "interview",
+    "language": "en",
+    "generatedAt": "2025-12-22T11:32:00.000Z",
+    "sourceTranscriptHash": "52d2876400602e34226d91f344170312afb608a957ba66ab965a577ea927ede4"
+   }
+  }
+ },
+ {
+  "id": "meeting-40",
+  "title": "Yearly review",
+  "date": "2025-12-20T10:46:00.000Z",
+  "durationSeconds": 873,
+  "duration": "14:33",
+  "language": "en",
+  "model": "parakeet-tdt-0.6b-v3",
+  "tag": "lecture",
+  "audioPath": "recordings/meeting-40.wav",
+  "transcriptPath": "transcripts/meeting-40.md",
+  "sizeBytes": 83808000,
+  "transcriptionStatus": "completed",
+  "transcriptionResult": {
+   "engine": "parakeet",
+   "modelId": "parakeet-tdt-0.6b-v3",
+   "artifactRevision": "2026-01",
+   "device": "cpu",
+   "detectedLanguage": "en"
+  },
+  "sourceTranscriptHash": "9ae565efe9bbebc18a598fc017572044105a9c387f2802fa78b232b256c96d16",
+  "ai": {
+   "diarization": {
+    "status": "completed",
+    "speakerCount": 2,
+    "sourceTranscriptHash": "9ae565efe9bbebc18a598fc017572044105a9c387f2802fa78b232b256c96d16",
+    "speakerNames": {}
+   }
+  }
+ }
+]

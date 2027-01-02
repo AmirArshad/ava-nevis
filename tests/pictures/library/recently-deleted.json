@@ -1,0 +1,42 @@
+[
+ {
+  "token": "token-1",
+  "recordingId": "deleted-1",
+  "title": "Old list of bulbs",
+  "durationSeconds": 190,
+  "sizeBytes": 2400000,
+  "daysLeft": 29,
+  "due": false,
+  "recordedAtIso": "2026-02-10T09:15:00.000Z"
+ },
+ {
+  "token": "token-2",
+  "recordingId": "deleted-2",
+  "title": "Trial recording by the shed",
+  "durationSeconds": 44,
+  "sizeBytes": 520000,
+  "daysLeft": 18,
+  "due": false,
+  "recordedAtIso": "2026-02-11T09:15:00.000Z"
+ },
+ {
+  "token": "token-3",
+  "recordingId": "deleted-3",
+  "title": "یادداشت قدیمی",
+  "durationSeconds": 75,
+  "sizeBytes": 900000,
+  "daysLeft": 6,
+  "due": false,
+  "recordedAtIso": "2026-01-12T09:15:00.000Z"
+ },
+ {
+  "token": "token-4",
+  "recordingId": "deleted-4",
+  "title": "Meeting that was recorded twice",
+  "durationSeconds": 2280,
+  "sizeBytes": 18200000,
+  "daysLeft": 0,
+  "due": false,
+  "recordedAtIso": "2026-01-13T09:15:00.000Z"
+ }
+]

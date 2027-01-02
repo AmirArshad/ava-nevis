@@ -1,0 +1,173 @@
+[
+ {
+  "id": "thread-1",
+  "title": "Who orders the plants?",
+  "createdAt": "2026-03-17T17:05:00.000Z",
+  "updatedAt": "2026-03-16T17:05:00.000Z",
+  "scope": {
+   "type": "all",
+   "meetingIds": [],
+   "dateFrom": null,
+   "dateTo": null,
+   "tags": []
+  },
+  "modelId": null,
+  "messages": [
+   {
+    "id": "q1",
+    "role": "user",
+    "content": "Who orders the plants, and when?",
+    "createdAt": "2026-03-17T17:05:00.000Z"
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "createdAt": "2026-03-17T17:05:00.000Z",
+    "status": "answered",
+    "content": "Juniper offered to order **forty plants** this week [E1]. The compost comes separately:\n\n- About two cubic metres [E2]\n- Delivery on a Thursday\n\n> The supplier delivers on Thursdays.",
+    "citations": [
+     {
+      "index": 1,
+      "evidenceId": "E1",
+      "meetingId": "meeting-01",
+      "meetingTitle": "Garden plan for the spring",
+      "meetingDate": "2026-03-17T16:40:00.000Z",
+      "startSec": 82,
+      "startSeconds": 82,
+      "timestamp": "01:22",
+      "kind": "transcript",
+      "snippet": "I can order forty plants this week if we agree on the kind."
+     },
+     {
+      "index": 2,
+      "evidenceId": "E2",
+      "meetingId": "meeting-01",
+      "meetingTitle": "Garden plan for the spring",
+      "meetingDate": "2026-03-17T16:40:00.000Z",
+      "startSec": 172,
+      "startSeconds": 172,
+      "timestamp": "02:52",
+      "kind": "transcript",
+      "snippet": "Then we need about two cubic metres of compost as well."
+     }
+    ],
+    "searchedMeetingCount": 40,
+    "evidenceCount": 2,
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "modelName": "Qwen3.5 9B"
+   },
+   {
+    "id": "q2",
+    "role": "user",
+    "content": "And what does it cost?",
+    "createdAt": "2026-03-17T17:05:00.000Z"
+   },
+   {
+    "id": "a2",
+    "role": "assistant",
+    "createdAt": "2026-03-17T17:05:00.000Z",
+    "status": "no_evidence",
+    "content": "I could not find that in your recordings.",
+    "citations": [],
+    "searchedMeetingCount": 40,
+    "evidenceCount": 0,
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "modelName": "Qwen3.5 9B"
+   }
+  ]
+ },
+ {
+  "id": "thread-2",
+  "title": "Soil for the beds",
+  "createdAt": "2026-03-17T17:05:00.000Z",
+  "updatedAt": "2026-03-15T17:05:00.000Z",
+  "scope": {
+   "type": "all",
+   "meetingIds": [],
+   "dateFrom": null,
+   "dateTo": null,
+   "tags": []
+  },
+  "modelId": null,
+  "messages": [
+   {
+    "id": "q1",
+    "role": "user",
+    "content": "What did we say about the soil?",
+    "createdAt": "2026-03-17T17:05:00.000Z"
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "createdAt": "2026-03-17T17:05:00.000Z",
+    "status": "answered",
+    "content": "The beds need compost before planting [E1].",
+    "citations": [
+     {
+      "index": 1,
+      "evidenceId": "E1",
+      "meetingId": "meeting-01",
+      "meetingTitle": "Garden plan for the spring",
+      "meetingDate": "2026-03-17T16:40:00.000Z",
+      "startSec": 172,
+      "startSeconds": 172,
+      "timestamp": "02:52",
+      "kind": "transcript",
+      "snippet": "Then we need about two cubic metres of compost as well."
+     }
+    ],
+    "searchedMeetingCount": 40,
+    "evidenceCount": 1,
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "modelName": "Qwen3.5 9B"
+   }
+  ]
+ },
+ {
+  "id": "thread-3",
+  "title": "برنامه کاشت",
+  "createdAt": "2026-03-17T17:05:00.000Z",
+  "updatedAt": "2026-03-14T17:05:00.000Z",
+  "scope": {
+   "type": "all",
+   "meetingIds": [],
+   "dateFrom": null,
+   "dateTo": null,
+   "tags": []
+  },
+  "modelId": null,
+  "messages": [
+   {
+    "id": "q1",
+    "role": "user",
+    "content": "پرچین کی کاشته می‌شود؟",
+    "createdAt": "2026-03-17T17:05:00.000Z"
+   },
+   {
+    "id": "a1",
+    "role": "assistant",
+    "createdAt": "2026-03-17T17:05:00.000Z",
+    "status": "answered",
+    "content": "پرچین در **اسفند** کاشته می‌شود [E1].",
+    "citations": [
+     {
+      "index": 1,
+      "evidenceId": "E1",
+      "meetingId": "meeting-02",
+      "meetingTitle": "برنامه‌ریزی باغچه برای بهار",
+      "meetingDate": "2026-03-17T15:54:00.000Z",
+      "startSec": 45,
+      "startSeconds": 45,
+      "timestamp": "00:45",
+      "kind": "transcript",
+      "snippet": "پرچین سمت شمال باید در اسفند کاشته شود."
+     }
+    ],
+    "searchedMeetingCount": 40,
+    "evidenceCount": 1,
+    "modelId": "qwen3.5-9b-q4-k-m",
+    "modelName": "Qwen3.5 9B"
+   }
+  ]
+ }
+]
