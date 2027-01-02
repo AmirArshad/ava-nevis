@@ -92,6 +92,7 @@ const {
 const { createKeepAwake } = require('./main/keep-awake');
 const { createWorkNotices } = require('./main/work-notices');
 const { createAppearance } = require('./main/appearance');
+const { createSettingsCopy } = require('./main/settings-copy');
 const { createGpuRuntimeService } = require('./main/gpu-runtime-service');
 const { createUpdaterWiring } = require('./main/updater-wiring');
 const { terminateProcessBestEffort } = require('./main/process-termination');
@@ -509,6 +510,7 @@ const appearance = createAppearance({
   assertTrustedRendererSender,
 });
 appearance.registerIpc(ipcMain);
+createSettingsCopy({ userDataPath: app.getPath('userData'), fs, assertTrustedRendererSender }).registerIpc(ipcMain);
 
 const historySearchService = createHistorySearchService({
   app,

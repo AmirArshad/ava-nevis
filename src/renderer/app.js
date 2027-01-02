@@ -768,15 +768,15 @@ function setupDevConsole() {
   const toggle = document.getElementById('dev-console-toggle');
   if (!consoleEl || !toggle) return;
 
-  const STORAGE_KEY = 'avanevis-devconsole-open';
   const setOpen = (open) => {
     consoleEl.classList.toggle('open', open);
     toggle.setAttribute('aria-expanded', String(open));
-    try { localStorage.setItem(STORAGE_KEY, open ? '1' : '0'); } catch (_) {}
+    try { localStorage.setItem(DEV_CONSOLE_OPEN_KEY, open ? '1' : '0'); } catch (_) {}
+    copySettingsToMain();
   };
 
   let initial = false;
-  try { initial = localStorage.getItem(STORAGE_KEY) === '1'; } catch (_) {}
+  try { initial = localStorage.getItem(DEV_CONSOLE_OPEN_KEY) === '1'; } catch (_) {}
   setOpen(initial);
 
   toggle.addEventListener('click', () => {
@@ -805,3 +805,5 @@ setupTitleEditors();
 setupHomeAiAddonCTA();
 setupDownloadsIndicator();
 setupAudioImport();
+// At every start: a profile with settled settings changes nothing by itself.
+copySettingsToMain();

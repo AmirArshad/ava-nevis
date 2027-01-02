@@ -134,6 +134,7 @@ function createAnswers(scenario) {
     'get-system-info': () => ({ app: '0.0.0', electron: '0.0.0', python: '3.14.0', systemLanguages: ['en-US'] }),
     'warm-up-audio-system': () => ({ success: true }),
     'write-settings-now': () => ({ ok: true }),
+    'save-settings-copy': () => ({ ok: true }),
     'set-work-notices': () => undefined,
     'get-appearance': () => 'system',
     'get-free-disk-space': () => ({ success: true, availableBytes: 50e9 }),

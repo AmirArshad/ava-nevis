@@ -50,6 +50,7 @@ function dismissDiarizationSetupPrompt() {
       // Ignore storage errors in restricted contexts; in-memory fallback remains active.
     }
   }
+  if (typeof copySettingsToMain === 'function') copySettingsToMain();
   if (typeof updateHomeAiAddonCTA === 'function') {
     updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
   }
@@ -172,6 +173,7 @@ function dismissSummarySetupPrompts() {
       // Ignore storage errors in restricted contexts; in-memory fallback remains active.
     }
   }
+  if (typeof copySettingsToMain === 'function') copySettingsToMain();
   if (typeof updateHomeAiAddonCTA === 'function') {
     updateHomeAiAddonCTA(typeof aiAddonStatusSnapshot !== 'undefined' ? aiAddonStatusSnapshot : null);
   }

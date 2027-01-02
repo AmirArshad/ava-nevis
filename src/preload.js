@@ -51,6 +51,7 @@ function addListener(channel, callback) {
 contextBridge.exposeInMainWorld('electronAPI', {
   // Get audio devices
   writeSettingsNow: () => ipcRenderer.invoke('write-settings-now'),
+  saveSettingsCopy: (copy) => ipcRenderer.invoke('save-settings-copy', copy),
   getFreeDiskSpace: () => ipcRenderer.invoke('get-free-disk-space'),
   getAudioDevices: (options) => ipcRenderer.invoke(
     'get-audio-devices',

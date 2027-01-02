@@ -2,6 +2,7 @@
 
 // Settings persistence
 const SETTINGS_KEY = 'avanevis-settings';
+const DEV_CONSOLE_OPEN_KEY = 'avanevis-devconsole-open';
 
 // Load settings from localStorage
 function loadSettings() {
@@ -23,6 +24,30 @@ function saveSettings(settings) {
   } catch (error) {
     console.error('Failed to save settings:', error);
   }
+  copySettingsToMain();
+}
+
+let isSettingsCopyPlanned = false;
+
+/**
+ * Hands everything that this page keeps in localStorage to main, which writes it to a file for a later version of
+ * AvaNevis. Call it after each change of localStorage. The changes of one moment are sent once.
+ */
+function copySettingsToMain() {
+  if (isSettingsCopyPlanned) return;
+  isSettingsCopyPlanned = true;
+  void Promise.resolve().then(() => {
+    isSettingsCopyPlanned = false;
+    return window.electronAPI.saveSettingsCopy({
+      // First, because it throws when localStorage cannot be read. Then nothing may be sent.
+      devConsoleOpen: localStorage.getItem(DEV_CONSOLE_OPEN_KEY) === '1',
+      settings: loadSettings(),
+      diarizationSetupPromptDismissed: isDiarizationSetupPromptDismissed(),
+      summarySetupPromptsDismissed: isSummarySetupPromptsDismissed(),
+    });
+  }).catch((error) => {
+    console.warn('The settings were not copied:', error?.message || error);
+  });
 }
 
 function saveTranscriptionEnginePreferences(preferences) {

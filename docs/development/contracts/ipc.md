@@ -133,6 +133,7 @@ Each service file wires its service and returns the public functions. The larger
 | `summary-process-slot.js` | none (no IPC) — enforces one loaded Summaries & Chat model process across Chat, summaries, and setup smoke |
 | `work-notices.js` | `set-work-notices` (boolean), plus `work-notice-opened` (event, `{ kind, id }`) |
 | `appearance.js` | `get-appearance`, `set-appearance` (`'system'`, `'light'` or `'dark'`) |
+| `settings-copy.js` | `save-settings-copy` (`{ settings, devConsoleOpen, diarizationSetupPromptDismissed, summarySetupPromptsDismissed }` → `{ ok }`) |
 | `recording-presence-service.js` | none — tray/Dock/taskbar presentation only |
 
 Phase 0 source-scan tests treat `src/main.js` + `src/main/**/*.js` as one combined surface, so channel names and payloads stay pinned across the split.
@@ -144,6 +145,22 @@ Phase 0 source-scan tests treat `src/main.js` + `src/main/**/*.js` as one combin
 ### The look (`v0.5.7`)
 
 `userData/appearance-preferences.json` holds System, Light or Dark; without the file, or with a damaged one, the app follows the system. Main reads it before the first window and sets `nativeTheme.themeSource`, which the page, menus and message boxes follow, and gives the window the ground of the look (`WINDOW_GROUND`, the same as `--surface-0`), so that it does not flash at the start. It is not part of the data export. The traces of a recording are drawn on a canvas and read the colours again when the look changes.
+
+### The copy of the settings for a later version (`v0.5.7`)
+
+The page keeps its settings in `localStorage`, which only Chromium can read. So that a later AvaNevis that is not built on Chromium can take them over, the page sends them to main at every start and after every change (`copySettingsToMain` in `settings-tab.js`), and `settings-copy.js` writes them to `userData/settings-from-electron.json`. **This app never reads the file.** A later version reads it once and then keeps its own.
+
+```json
+{ "version": 1, "settings": { "summaryLanguage": "de" }, "devConsoleOpen": false,
+  "diarizationSetupPromptDismissed": false, "summarySetupPromptsDismissed": false }
+```
+
+- **What is in it:** UTF-8 JSON. `settings` is the object under `avanevis-settings`. The three switches are the other keys of `localStorage`: `avanevis-devconsole-open`, `avanevis-diarization-setup-prompt-dismissed` and `avanevis-summary-setup-prompts-dismissed`. A setting that was never made is missing. A change that makes an older reader wrong raises `version`.
+- **What is not:** the look and the two update preferences, which have files of their own, and the language picked on Record for one recording (`sessionStorage`). Main takes only the names in `SETTING_NAMES`, so a new setting of the page is added there too (`tests/js/settings-copy.test.js` notices a missing one). No title and no text of a recording is a setting. Typed by the person is only the vocabulary for Qwen3-ASR (`qwen3Asr.contextTerms`). `savedFileGoneTold` holds names of capture folders, and the two devices have the names that the system gives them.
+- **What main refuses** with an error, before it writes: another sender, a missing or additional field, a switch that is not a boolean, and more than 64 KB.
+- **Order:** the page sends the changes of one moment as one message with the whole state. Main writes a temporary file and renames it before it takes the next message, so no writes overlap and the last state wins.
+- **A failed write** shows nothing, goes to the log without the path, and leaves the older file. The next change or start tries again.
+- **Quitting** waits for nothing here. The page sends a change in the same moment in which it is made, so it is normally written before the window closes. When the app is killed in between, the file has the state before it until the next start. Nothing is forced to the disk (`fsync`), so a power cut can leave an older, empty or damaged file; a reader must take that as no file.
 
 ### Messages when work is done (`v0.5.7`)
 

@@ -89,6 +89,7 @@ const EXPECTED_INVOKE_CHANNELS = [
   'resume-pending-transcriptions',
   'retry-transcription',
   'run-recording-preflight',
+  'save-settings-copy',
   'save-transcript-as',
   'scan-recordings',
   'search-history',
