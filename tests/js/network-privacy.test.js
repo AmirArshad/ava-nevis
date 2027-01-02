@@ -173,7 +173,7 @@ test('main.js installs the session policy before readiness and before the single
 test('every BrowserWindow in the main process takes its webPreferences from the pinned builder', () => {
   const offenders = [];
   let windowCount = 0;
-  for (const file of listJsFiles(SRC_ROOT)) {
+  for (const file of [SRC_ROOT, path.join(ROOT, 'build', 'shared')].flatMap(listJsFiles)) {
     const relativePath = path.relative(ROOT, file).split(path.sep).join('/');
     if (relativePath.startsWith('src/renderer/')) continue;
     const source = fs.readFileSync(file, 'utf8');
@@ -192,7 +192,7 @@ test('every BrowserWindow in the main process takes its webPreferences from the 
 
 test('only the network privacy module configures the spellchecker, and nothing re-enables it', () => {
   const offenders = [];
-  for (const file of listJsFiles(SRC_ROOT)) {
+  for (const file of [SRC_ROOT, path.join(ROOT, 'build', 'shared')].flatMap(listJsFiles)) {
     const relativePath = path.relative(ROOT, file).split(path.sep).join('/');
     if (relativePath === 'src/main-process/network-privacy.js') continue;
     const source = fs.readFileSync(file, 'utf8');

@@ -38,6 +38,7 @@ async function startMain(t, change = null, changed = 'src/main.js', { prepare = 
     assert.notEqual(after, before, 'the change to main.js did nothing');
     const copyRoot = path.join(home, 'copy');
     fs.cpSync(path.join(ROOT, 'src'), path.join(copyRoot, 'src'), { recursive: true });
+    fs.cpSync(path.join(ROOT, 'build/shared'), path.join(copyRoot, 'build/shared'), { recursive: true });
     // main.js reads the pins of the TinyASR models at the start. The package has them in the same place.
     fs.cpSync(path.join(ROOT, 'build/tinyasr'), path.join(copyRoot, 'build/tinyasr'), { recursive: true });
     fs.symlinkSync(path.join(ROOT, 'node_modules'), path.join(copyRoot, 'node_modules'), 'junction');

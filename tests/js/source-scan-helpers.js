@@ -13,6 +13,8 @@ const ROOT = path.resolve(__dirname, '../..');
 const SRC_ROOT = path.join(ROOT, 'src');
 const MAIN_ENTRY = path.join(SRC_ROOT, 'main.js');
 const MAIN_SERVICES_DIR = path.join(SRC_ROOT, 'main');
+/** What main shares with the build scripts. */
+const SHARED_DIR = path.join(ROOT, 'build', 'shared');
 
 function toPosix(relativePath) {
   return relativePath.split(path.sep).join('/');
@@ -44,10 +46,10 @@ function readUtf8(filePath) {
 
 /**
  * Main-process sources that may host IPC handlers / compute-queue wiring.
- * Includes src/main.js today and every .js file under src/main/ after Phase 3 moves.
+ * Includes src/main.js and every .js file under src/main/ and build/shared/.
  */
 function getMainProcessScanFiles() {
-  const files = [MAIN_ENTRY, ...collectJsFiles(MAIN_SERVICES_DIR)];
+  const files = [MAIN_ENTRY, ...collectJsFiles(MAIN_SERVICES_DIR), ...collectJsFiles(SHARED_DIR)];
   return files
     .filter((filePath) => fs.existsSync(filePath))
     .sort((a, b) => a.localeCompare(b));
@@ -209,7 +211,7 @@ const SHARED_STEP_ENGINES = [['Qwen3-ASR', 'QWEN3_ASR'], ['TinyASR', 'TINYASR']]
 const asRunBy = ([label, codePrefix], source) => source.replaceAll('${label}', label).replace(/nameCode\('([A-Z_]+)'\)/g, `'${codePrefix}_$1'`);
 
 /** The files of main that can refuse or run the transcription of a recording. Set-up and removal belong to Settings. */
-const TRANSCRIPTION_SOURCES_RE = /^src\/main\/(?:transcription\/(?!engine-setup)|parakeet\/|parakeet-runtime|qwen3-asr-(?:runtime|catalog)|transcription-engine-)/;
+const TRANSCRIPTION_SOURCES_RE = /^(?:src\/main|build\/shared)\/(?:transcription\/(?!engine-setup)|parakeet\/|parakeet-runtime|qwen3-asr-(?:runtime|catalog)|transcription-engine-)/;
 
 /**
  * Every `{ code, text }` that main can throw when it transcribes a recording, as written in its source. A code that
@@ -251,6 +253,7 @@ module.exports = {
   ROOT,
   SRC_ROOT,
   MAIN_ENTRY,
+  SHARED_DIR,
   collectJsFiles,
   readUtf8,
   getMainProcessScanFiles,

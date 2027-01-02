@@ -764,6 +764,7 @@ test('main-process sources never assign HF_TOKEN_PATH to an empty string', () =>
     collectJsFiles,
     readUtf8,
     ROOT,
+    SHARED_DIR,
     SRC_ROOT,
     toPosix,
   } = require('./source-scan-helpers');
@@ -772,6 +773,7 @@ test('main-process sources never assign HF_TOKEN_PATH to an empty string', () =>
     path.join(SRC_ROOT, 'main.js'),
     ...collectJsFiles(path.join(SRC_ROOT, 'main')),
     ...collectJsFiles(path.join(SRC_ROOT, 'main-process')),
+    ...collectJsFiles(SHARED_DIR),
   ];
   const emptyTokenPath = /HF_TOKEN_PATH\s*:\s*['"]['"]/;
   const offenders = [];

@@ -35,7 +35,7 @@ function findOtherUses(source, file) {
 
 test('the state objects are only passed on as themselves', () => {
   // app-state.js only creates appState and returns it.
-  const files = ['src/main.js', ...['src/main', 'src/ai-addon'].flatMap((folder) => collectFiles(ROOT, folder, new Set(['.js'])))]
+  const files = ['src/main.js', ...['src/main', 'src/ai-addon', 'build/shared'].flatMap((folder) => collectFiles(ROOT, folder, new Set(['.js'])))]
     .filter((file) => file !== 'src/main/app-state.js');
   const sources = files.map((file) => [file, readUtf8(path.join(ROOT, file))]);
   for (const name of STATE_OBJECTS) {

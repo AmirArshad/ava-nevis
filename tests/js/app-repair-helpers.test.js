@@ -75,11 +75,12 @@ test('no other file tells a person to install the app again', () => {
     'src/renderer/recording-controls.js': 2,
   };
   const found = {};
-  for (const name of fs.readdirSync(path.join(ROOT, 'src'), { recursive: true })) {
+  const names = ['src', 'build/shared'].flatMap((dir) => fs.readdirSync(path.join(ROOT, dir), { recursive: true }).map((name) => `${dir}/${name.replaceAll('\\', '/')}`));
+  for (const name of names) {
     if (!/\.(js|html)$/.test(name)) continue;
-    const code = fs.readFileSync(path.join(ROOT, 'src', name), 'utf8').replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, '');
+    const code = fs.readFileSync(path.join(ROOT, name), 'utf8').replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, '');
     const count = [...code.matchAll(/\b(?:re|un)install(?:ing)? (?:AvaNevis|the app|it\.)/gi)].length;
-    if (count) found[`src/${name.replaceAll('\\', '/')}`] = count;
+    if (count) found[name] = count;
   }
   assert.deepEqual(found, ALLOWED);
 });

@@ -141,7 +141,7 @@ test('the parser is a development dependency and neither it nor the checks are p
   const included = pkg.build.files.filter((pattern) => !pattern.startsWith('!'));
   assert.ok(included.includes('src/**/*'));
   assert.deepEqual(included.filter((pattern) => /^(\*|scripts|tests|node_modules)/.test(pattern)), []);
-  for (const file of collectSourceFiles(path.join(ROOT, 'src'))) {
+  for (const file of ['src', 'build/shared'].flatMap((dir) => collectSourceFiles(path.join(ROOT, dir)))) {
     assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /require\(['"](acorn|eslint-scope|[./]+\/scripts\/[^'"]*)['"]\)/, file);
   }
 });
