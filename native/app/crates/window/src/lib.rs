@@ -6,6 +6,9 @@ mod idle;
 mod mac_layer;
 mod main_window;
 mod notice;
+#[cfg(test)]
+mod stage;
+pub mod text;
 pub mod theme;
 
 pub use host::{Event, Host, Quit};
@@ -124,6 +127,7 @@ fn run_notice(build: impl FnOnce(&mut Window, &mut App) -> Entity<Notice> + 'sta
 pub fn prepare(cx: &mut App) {
     gpui_kit::init(cx);
     fonts::load(cx);
+    text::bind_keys(cx);
     Theme::show(Look::of(cx.window_appearance(), false), cx);
     // A caret that blinks for ever makes the Mac hold about 120 MB for drawing, for as long as a field has the focus.
     // It has to be this theme: the one in `base` is made anew from it at every change of the look.

@@ -711,6 +711,7 @@ dependencies = [
  "futures",
  "gpui",
  "gpui-kit",
+ "gpui_platform_apple",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
@@ -718,6 +719,9 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "raw-window-handle",
  "serde_json",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-segmentation",
 ]
 
 [[package]]

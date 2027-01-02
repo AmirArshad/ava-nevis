@@ -13,6 +13,11 @@ avanevis-core.workspace = true
 futures.workspace = true
 gpui-kit.workspace = true
 serde_json.workspace = true
+# The rules of Unicode for text in two directions, for its letters and words, and for the ends of lines. GPUI and the Kit
+# bring the same versions.
+unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
+unicode-segmentation = "1"
 
 # The same versions that GPUI brings.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -23,6 +28,8 @@ objc2-quartz-core = { version = "0.3", default-features = false, features = ["CA
 raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
+# How the Mac sets text. The whole platform can only be made on the first thread, and a test never runs there.
+gpui_platform_apple = { version = "=0.3.0", features = ["font-kit"] }
 objc2-metal = { version = "0.3", default-features = false, features = ["MTLAllocation", "MTLDevice", "MTLResource", "MTLTexture"] }
 
 [dev-dependencies]
