@@ -52,13 +52,13 @@
       id: 'languages',
       shortLabel: 'Languages',
       title: 'Welcome to AvaNevis',
-      description: 'Record audio or import a file to transcribe privately on your device. Optional add-ons add speaker labels, summaries, and Q&A.',
+      description: 'Record audio or import a file to transcribe privately on this computer. Optional add-ons add speaker labels, summaries, and Q&A.',
     }),
     downloads: Object.freeze({
       id: 'downloads',
       shortLabel: 'Downloads',
       title: 'Download transcription models',
-      description: 'Your audio stays on your device. Nothing downloads until you select Download.',
+      description: 'Your audio stays on this computer. Nothing downloads until you select Download.',
     }),
     settings: Object.freeze({
       id: 'settings',

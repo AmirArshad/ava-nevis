@@ -349,7 +349,7 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   (`language-model-setup.js`) over `languageModelRowHelpers.describeModelRow`, and its reason from
   `getModelReason`, here and in the Retranscribe window. A language goes only after its model
   went: when main refuses the removal, both stay. The box "Recording language" is there only where
-  "Make usual" does not set the start (`canChooseStart`): Auto-detect is a choice, or a fixed
+  "Set as preferred" does not set the start (`canChooseStart`): Auto-detect is a choice, or a fixed
   language is not the usual one. `openSettingsAtTranscription({ engine })` opens the line of a
   language with that engine, else "All models". `showQuestionDialog` takes an element as `body`.
 - Every model status has `modelFacts` (source, licence, size), also when installed. A set-up without
@@ -371,7 +371,7 @@ main refuses rejects `generate-summary` with a plain sentence and no `errorCode`
   no row and keeps the review open. Unticked, missing files are turned down for good
   (`declinedLanguageCheck: true`); they still come with the next set-up or Repair of a model, and
   damaged ones are offered again. Alone the row changes the
-  line on the Record page to "The language check can be downloaded."
+  line on the Record page to "Language check update available."
   *Order for a better model:* downloaded and checked, then the choice of its languages together
   with the note of the old model (`modelUpdateRemovals`) in one write, then
   `write-settings-now`, then the old model. `localStorage` reaches the disk seconds later, so

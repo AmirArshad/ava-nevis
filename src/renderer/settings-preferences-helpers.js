@@ -254,7 +254,7 @@
       {
         id: 'startCopy',
         label: 'Compiled model cache',
-        description: 'A cached copy of the speech model optimized for this device so transcription starts faster. AvaNevis deletes it when it’s no longer needed or when you remove the model.',
+        description: 'A cached copy of the speech model optimized for this computer so transcription starts faster. AvaNevis deletes it when it’s no longer needed or when you remove the model.',
         isHiddenWhenEmpty: true,
       },
       {

@@ -34,7 +34,7 @@ test('what to record, add-ons and the two ways on, by the cases of the brief', {
   assert.equal(result.addonFailed.back.boxes[0][2], false, 'the failed one can be chosen again');
 
   assert.deepEqual(unable.boxes.map((box) => box.slice(1)), [[false, true], [false, true]]);
-  assert.match(unable.text, /Unavailable on this device\. .*NVIDIA/);
+  assert.match(unable.text, /Unavailable on this computer\. .*NVIDIA/);
   assert.deepEqual(unable.buttons, ['Back', 'Continue']);
   assert.deepEqual(result.macAddons.boxes.map((box) => box.slice(1)), [[false, false], [false, false]]);
 

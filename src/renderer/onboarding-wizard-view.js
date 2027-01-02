@@ -322,7 +322,7 @@ function renderOnboardingAddonsStep(view) {
   const d = view.diarization;
   setSetupAddonMark(document.getElementById('onboarding-diarization-badge'), d);
   renderSetupAddonLine('onboarding-diarization-download-note', d.downloadNote, !d.isEligible || d.isReady);
-  renderSetupAddonLine('onboarding-diarization-requirement', `Unavailable on this device. ${d.requirementText}`, d.isEligible);
+  renderSetupAddonLine('onboarding-diarization-requirement', `Unavailable on this computer. ${d.requirementText}`, d.isEligible);
   renderSetupAddonLine('onboarding-diarization-error', d.errorText, false);
   renderSetupAddonsNote([d, view.summary]);
   announceSetupAddonEnd('diarization', 'Speaker Identification', d);
@@ -338,7 +338,7 @@ function renderOnboardingAddonsStep(view) {
   setSetupAddonMark(document.getElementById('onboarding-summary-badge'), s);
   renderSetupAddonLine('onboarding-summary-installed-note', s.isReady && s.installedModelName
     ? 'Ready to use. Manage models in Settings > AI Add-ons.' : '', false);
-  renderSetupAddonLine('onboarding-summary-requirement', `Unavailable on this device. ${s.requirementText}`, s.isEligible && !s.memoryInsufficient && !s.storageInsufficient);
+  renderSetupAddonLine('onboarding-summary-requirement', `Unavailable on this computer. ${s.requirementText}`, s.isEligible && !s.memoryInsufficient && !s.storageInsufficient);
   renderSetupModelChoice(s);
   renderSetupAddonLine('onboarding-summary-error', s.errorText, false);
   setErrorDetailsAfter(document.getElementById('onboarding-summary-error'), s.errorDetails);
