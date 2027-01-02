@@ -263,7 +263,47 @@ async function openingAPlaceInSettings() {
   return results;
 }
 
+/** A time in a summary plays its moment, by the keyboard and by the mouse, and nothing but the sound moves. */
+async function playingFromTheSummary() {
+  const point = (time) => `- Point. (Timestamp: ${time})`;
+  const text = ['## Decisions', ...Array.from({ length: 40 }, () => point('05:00')), '- Two. (Timestamps: 00:20, 00:40, 05:00)', '- כתבו. (Timestamp: 00:30)'].join('\n');
+  await change('r1', { summary: text });
+  await openRecording('r1');
+  await soundLoaded();
+  document.getElementById('history-summary-tab-btn').click();
+  const box = document.getElementById('meeting-summary');
+  const audio = document.getElementById('audio-player');
+  const times = [...box.querySelectorAll('.summary-time')];
+  times[0].focus();
+  await nextPictures();
+  const transcript = document.getElementById('meeting-transcript');
+  const places = () => [box.scrollTop, transcript.scrollTop, document.scrollingElement.scrollTop, activeHistoryDetailTab].join();
+  const before = places();
+  const results = { names: times.map((time) => time.getAttribute('aria-label')), scrolled: box.scrollTop > 0, heard: [] };
+  const look = async (from) => {
+    await until(() => !audio.paused && audio.currentTime >= from && audio.currentTime < from + 5, `the sound at ${from}`);
+    results.heard.push([from, document.activeElement?.textContent, places() === before]);
+  };
+  await realKey('Enter');
+  await look(20);
+  await realKey('Tab');
+  await realKey('Enter');
+  await look(40);
+  const middle = middleOf(times[2]);
+  await mouse('mousePressed', middle);
+  await mouse('mouseReleased', middle);
+  await look(30);
+  audio.pause();
+  const range = document.createRange();
+  range.selectNodeContents(times[0].closest('li'));
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+  results.selected = getSelection().toString();
+  return results;
+}
+
 module.exports = {
+  playingFromTheSummary,
   openingAPlaceInSettings,
   typingOnAfterARedraw, typingAsANewTranscriptComes, speakersFromTheMenuByKeyboard, narrowingWithThePanelOpen,
   rowMenuAsThePageChanges, renamingWhileItIsRead, pressingARunningRow, newRecordingThatMainSaved,

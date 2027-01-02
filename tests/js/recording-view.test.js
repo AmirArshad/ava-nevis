@@ -569,3 +569,11 @@ test('a kept transcript can be summarized once the new transcription has failed,
   const blocked = [false, 'You can make a summary after transcription finishes.', false];
   assert.deepEqual([before[0], waits, runs, after], [true, blocked, blocked, before]);
 });
+
+test('a time in a summary plays its moment by key and by click, and tab, scroll and focus stay', () => {
+  const { names, scrolled, heard, selected } = journey('playingFromTheSummary');
+  assert.deepEqual(names, ['Play from 00:20', 'Play from 00:40', 'Play from 00:30']);
+  assert.equal(scrolled, true);
+  assert.deepEqual(heard, [[20, '00:20', true], [40, '00:40', true], [30, '00:30', true]]);
+  assert.equal(selected, 'Two. (Timestamps: 00:20, 00:40, 05:00)');
+});

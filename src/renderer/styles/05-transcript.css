@@ -579,6 +579,25 @@ button.history-transcript-speaker:hover {
   border-bottom-color: var(--sky);
 }
 
+/* A time that plays its moment. It stays part of the line and of what is selected there. */
+.summary-time {
+  display: inline;
+  border: 0;
+  border-radius: var(--r-xs);
+  padding: 0;
+  background: transparent;
+  color: var(--accent-strong);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(var(--accent-rgb), 0.45);
+  text-underline-offset: 3px;
+  user-select: text;
+}
+
+.summary-time:hover {
+  text-decoration-color: currentColor;
+}
+
 .markdown-body hr {
   border: none;
   height: 1px;

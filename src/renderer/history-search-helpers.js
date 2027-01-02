@@ -39,6 +39,32 @@
     return null;
   }
 
+  // "(Timestamp: 05:10)", "(Owner: Anna; Timestamps: 05:10, 01:02:03)", "[05:10 - 05:20]": times alone in brackets or
+  // after the last label there. A time in a sentence can be a time of day, so it does not count.
+  const TIME_RE = /\d{1,3}(?::[0-5]\d){1,2}/;
+  const TIMES_IN_BRACKETS_RE = new RegExp(
+    `(?<=[([（【;；]\\s*(?:[^()[\\]（）【】;；:：]{1,40}[:：]\\s*)?)${TIME_RE.source}(?:\\s*[,،、;–—-]\\s*${TIME_RE.source})*(?=\\s*[)\\]）】])`, 'g',
+  );
+
+  /** Cuts a text at the times that start a line of the transcript: `{ text }`, and `{ text, startSec }` for such a time. */
+  function splitAtLineTimes(value, starts) {
+    const text = String(value || '');
+    const parts = [];
+    let cursor = 0;
+    for (const group of text.matchAll(TIMES_IN_BRACKETS_RE)) {
+      for (const time of group[0].matchAll(new RegExp(TIME_RE, 'g'))) {
+        const startSec = parseTimestampStringToSeconds(time[0]);
+        if (!starts.has(startSec)) continue;
+        const at = group.index + time.index;
+        if (at > cursor) parts.push({ text: text.slice(cursor, at) });
+        parts.push({ text: time[0], startSec });
+        cursor = at + time[0].length;
+      }
+    }
+    if (cursor < text.length) parts.push({ text: text.slice(cursor) });
+    return parts;
+  }
+
   function formatJumpTimestamp(seconds) {
     const num = toFiniteNonNegativeNumber(seconds);
     if (num === null) {
@@ -163,5 +189,6 @@
     mergeSearchResultsWithMeetings,
     normalizeHistorySearchQuery,
     parseTimestampStringToSeconds,
+    splitAtLineTimes,
   };
 }));

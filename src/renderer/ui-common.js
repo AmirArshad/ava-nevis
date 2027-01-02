@@ -102,6 +102,7 @@ function createSvgElement(tag, attributes = {}) {
 // - / * / 1. lists, **bold**, *italic*, _italic_, `code`, [text](url),
 // and paragraphs separated by blank lines. Does NOT support raw HTML.
 // All output goes through textContent so injection is impossible.
+// `options.drawText(text)` gives the nodes for plain text outside code and links.
 // ============================================================================
 function renderMarkdownInto(container, markdown, options = {}) {
   clearElement(container);
@@ -109,17 +110,18 @@ function renderMarkdownInto(container, markdown, options = {}) {
 
   const aiLinkPolicy = options.aiLinkPolicy === true;
   const tables = options.tables === true;
+  const drawPlainText = (text) => [document.createTextNode(text)];
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
   let i = 0;
 
   // Inline parser: returns an array of DOM nodes for a line of text.
-  function renderInline(text) {
+  function renderInline(text, drawText = options.drawText || drawPlainText) {
     const nodes = [];
     const len = text.length;
     let buf = '';
     const flushText = () => {
       if (buf) {
-        nodes.push(document.createTextNode(buf));
+        nodes.push(...drawText(buf));
         buf = '';
       }
     };
@@ -147,7 +149,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
         if (end > j + 1) {
           flushText();
           const strong = document.createElement('strong');
-          strong.append(...renderInline(text.slice(j + 2, end)));
+          strong.append(...renderInline(text.slice(j + 2, end), drawText));
           nodes.push(strong);
           j = end + 2;
           continue;
@@ -160,7 +162,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
         if (end > j) {
           flushText();
           const em = document.createElement('em');
-          em.append(...renderInline(text.slice(j + 1, end)));
+          em.append(...renderInline(text.slice(j + 1, end), drawText));
           nodes.push(em);
           j = end + 1;
           continue;
@@ -184,7 +186,7 @@ function renderMarkdownInto(container, markdown, options = {}) {
               a.href = url;
               a.target = '_blank';
               a.rel = 'noopener noreferrer';
-              a.append(...renderInline(linkText));
+              a.append(...renderInline(linkText, drawPlainText));
               nodes.push(a);
               j = closeParen + 1;
               continue;

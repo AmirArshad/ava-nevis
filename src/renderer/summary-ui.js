@@ -151,7 +151,43 @@ function offerSummarySetupInSettings(meetingId, message, { showButton = true, bu
   else summaryEl.appendChild(notice);
 }
 
+/** Plays the recording from a time in its summary. The summary stays where it is, and the focus too. */
+function playFromSummary(startSec) {
+  seekMeetingAudio(startSec);
+  // The button of the player also says why a file does not play.
+  if (document.getElementById('audio-player').paused) document.getElementById('cap-play-btn').click();
+}
+
+/** Draws the text of a summary. A time that starts a line of the present transcript is a button, any other stays text. */
+function createSummaryTextDrawer(meeting) {
+  const starts = new Set(meeting?.audioPath
+    ? parseTranscriptMarkdownSegments(meeting.transcript, {}, { withoutHeader: true }).map(({ start }) => parseTimestampStringToSeconds(start)) : []);
+  starts.delete(null);
+  return (value) => window.historySearchHelpers.splitAtLineTimes(value, starts).map(({ text, startSec }) => {
+    if (startSec === undefined) return document.createTextNode(text);
+    const time = document.createElement('button');
+    time.type = 'button';
+    time.className = 'summary-time';
+    time.textContent = text;
+    time.title = `Play from ${text}`;
+    time.setAttribute('aria-label', time.title);
+    time.addEventListener('click', () => playFromSummary(startSec));
+    return time;
+  });
+}
+
+/** Drawing a summary again must not lose the focus on a time in it. Without that time the tab gets it. */
 function renderSummaryMarkdown(markdown, options = {}) {
+  const findTimes = () => [...(document.getElementById('meeting-summary')?.querySelectorAll('.summary-time') || [])];
+  const index = findTimes().indexOf(document.activeElement);
+  const focused = document.activeElement;
+  drawSummaryMarkdown(markdown, options);
+  if (index === -1) return;
+  const time = findTimes()[index];
+  (time?.textContent === focused.textContent ? time : document.getElementById('history-summary-tab-btn')).focus({ preventScroll: true });
+}
+
+function drawSummaryMarkdown(markdown, options) {
   const summaryEl = document.getElementById('meeting-summary');
   if (!summaryEl) {
     return;
@@ -162,7 +198,9 @@ function renderSummaryMarkdown(markdown, options = {}) {
   if (markdown && markdown.trim()) {
     summaryEl.dataset.markdown = markdown;
     // Only the drawn text leaves the head out. What is copied and saved is the whole text.
-    renderMarkdownInto(summaryEl, window.summaryHeaderHelpers.stripSummaryHeader(markdown, options.meeting?.ai?.summary), { aiLinkPolicy: true, tables: true });
+    renderMarkdownInto(summaryEl, window.summaryHeaderHelpers.stripSummaryHeader(markdown, options.meeting?.ai?.summary), {
+      aiLinkPolicy: true, tables: true, drawText: createSummaryTextDrawer(options.meeting),
+    });
     const note = window.summaryLanguageHelpers.getUnsureSummaryNote(options.meeting);
     if (note) {
       const status = document.createElement('p');

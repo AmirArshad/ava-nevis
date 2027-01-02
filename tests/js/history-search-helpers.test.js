@@ -11,6 +11,7 @@ const {
   mergeSearchResultsWithMeetings,
   normalizeHistorySearchQuery,
   parseTimestampStringToSeconds,
+  splitAtLineTimes,
 } = require('../../src/renderer/history-search-helpers');
 
 test('normalizeHistorySearchQuery trims, collapses whitespace, and caps length', () => {
@@ -178,4 +179,26 @@ test('History search normalizes recording tags and filter aliases', () => {
     ['call'],
   );
   assert.deepEqual(fallbackFilterMeetingsByTitle(meetings, 'project', { tag: 'unknown' }), []);
+});
+
+test('a summary is cut at the times in brackets that start a line of the transcript', () => {
+  const starts = new Set([0, 310, 372, 3723]);
+  const show = (text) => splitAtLineTimes(text, starts).map(({ text: part, startSec }) => (startSec === undefined ? part : `<${part}=${startSec}>`)).join('');
+  for (const [text, expected] of [
+    ['Sent (Timestamp: 05:10)', 'Sent (Timestamp: <05:10=310>)'],
+    ['Sent (Timestamp: 05:11)', 'Sent (Timestamp: 05:11)'],
+    // Above one hour the app writes hours, and a model sometimes goes on with minutes.
+    ['(Timestamps: 05:10, 06:12, 07:00, 01:02:03, 1:02:03, 62:03)', '(Timestamps: <05:10=310>, <06:12=372>, 07:00, <01:02:03=3723>, <1:02:03=3723>, <62:03=3723>)'],
+    ['(Owner: Anna; Due: 06:12; Timestamp: 05:10)', '(Owner: Anna; Due: 06:12; Timestamp: <05:10=310>)'],
+    ['; Timestamp: 05:10)', '; Timestamp: <05:10=310>)'],
+    ['(timestamps: 05:10 - 06:12, 05:10)', '(timestamps: <05:10=310> - <06:12=372>, <05:10=310>)'],
+    ['[05:10] and [05:10 – 05:20]', '[<05:10=310>] and [<05:10=310> – 05:20]'],
+    ['ارسال شد (زمان: 05:10، 06:12)', 'ارسال شد (زمان: <05:10=310>، <06:12=372>)'],
+    ['已发送（时间戳：05:10）', '已发送（时间戳：<05:10=310>）'],
+    // What was said about a time of day is no place in the recording.
+    ['They meet at 05:10 (every day at 05:10)', 'They meet at 05:10 (every day at 05:10)'],
+    ['(Timestamp: 04:70) (Ratio: 05:10:3) (05:10 pm) (Timestamp: 105:10)', '(Timestamp: 04:70) (Ratio: 05:10:3) (05:10 pm) (Timestamp: 105:10)'],
+    ['', ''],
+  ]) assert.equal(show(text), expected);
+  assert.deepEqual(splitAtLineTimes('(05:10)', new Set()), [{ text: '(05:10)' }]);
 });
