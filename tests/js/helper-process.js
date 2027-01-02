@@ -13,9 +13,20 @@ const ROOT = path.join(__dirname, '../..');
 const HELPER = path.join(ROOT, 'src/helper/start.js');
 const AS_ELECTRON = path.join(ROOT, 'tests/fixtures/helper/as-electron.js');
 
+const atEnd = new WeakMap();
+
+/** As `t.after`, but the last one runs first: Windows deletes no folder that a running helper still uses. */
+function whenDone(t, job) {
+  if (!atEnd.has(t)) {
+    atEnd.set(t, []);
+    t.after(async () => { for (const next of atEnd.get(t).reverse()) await next(); });
+  }
+  atEnd.get(t).push(job);
+}
+
 function newProfile(t) {
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-helper-')));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  whenDone(t, () => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return folder;
 }
 
@@ -38,7 +49,7 @@ function startOwner(t, userData, { asElectron = false, env = {}, start = startMe
   let log = '';
   child.stderr.on('data', (data) => { log += data; });
   const ended = new Promise((resolve) => { child.once('close', (code, signal) => resolve(code ?? signal)); });
-  t.after(async () => { child.kill('SIGKILL'); await ended; });
+  whenDone(t, async () => { child.kill('SIGKILL'); await ended; });
 
   const waiting = new Map();
   const others = [];

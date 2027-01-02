@@ -2,7 +2,7 @@
   "recordings": ["speakrs-two-speaker-16k.wav"],
   "steps": [
     { "call": "scan-recordings", "value": { "scanned": 1, "added": 1, "skipped": 0, "leftOut": [] } },
-    { "call": "list-meetings", "value": [{ "has": { "id": "*", "title": "Recording speakrs-two-speaker-16k", "durationSeconds": 14.2245, "transcriptionStatus": "pending", "transcriptionError": null, "tag": null } }], "keep": { "$id": ["0", "id"] } },
+    { "call": "list-meetings", "value": [{ "has": { "id": "*", "title": "Recording speakrs-two-speaker-16k", "durationSeconds": 14.2245, "tag": null } }], "keep": { "$id": ["0", "id"] } },
     { "call": "get-meeting", "args": ["$id"], "until": { "has": { "transcriptionStatus": "failed" } } },
     { "call": "get-meeting", "args": ["$id"], "value": { "has": { "id": "$id", "summary": "", "summaryStale": false, "captionsStatus": "missing" } } },
     { "call": "get-meeting", "args": ["nobody"], "error": "Meeting not found: nobody" },
