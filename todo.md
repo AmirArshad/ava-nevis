@@ -39,7 +39,8 @@ Moved here from `v0.5.6` by the owner on `2026-12-30`. Started on `2026-12-31` o
 Decided by the owner on `2027-01-02`. The interface moves from Electron to GPUI, a Rust toolkit that draws the window itself. Same features, same look to the eye, same library files, on Windows, macOS and Linux together. **Goal: under 100 MB when idle with the window open;** `v0.5.5` used 194 MB on a Mac with an empty library. Starts after `v0.5.7` is released. The speech, speaker and summary engines stay as they are.
 
 - [ ] **Trial:** the Library page on all three systems with a large made-up library: memory, text selection, sound, tray, screen readers, older computers. It also gives the first time estimate.
-- [ ] **Ground:** the last Electron version also saves the settings to a file (today they are in the browser storage of the page); a list of everything the app can do; pictures of every screen; the current background code runs as a helper of the new window.
+- [ ] **Before it, in the last Electron version:** save the settings to a file at every start and change (today they are in the browser storage of the page), and a lock that the old and the new app both respect. Recommended for `v0.5.7`; the owner decides.
+- [ ] **Ground:** a list of everything the app can do; pictures of every screen; the current background code runs as a helper of the new window.
 - [ ] **Every screen,** compared with the picture of the old one and seen by the owner.
 - [ ] **The background code moves to Rust,** area by area, the recorder last. Then the helper goes.
 - [ ] **Installers and updates:** `v0.5.7` updates itself to `v0.6.0`, and going back to `v0.5.7` keeps the whole library.
