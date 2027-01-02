@@ -88,7 +88,7 @@ jobs:
         win_pkg_re='^(requirements-windows.*\.txt$|scripts/(verify-windows-|check-win-|build-msix|verify-msix-packaging|qualify-windows-onnx))'
         linux_pkg_re='^(requirements-linux.*\.txt$|scripts/(verify-linux-packaging|qualify-onnx-vad))'
         # The app from v0.6.0. No package holds it yet.
-        rust_app_re='^(native/app/|\.github/workflows/ci\.yml$)'
+        rust_app_re='^(native/app/|src/helper/|tests/fixtures/helper/|\.github/workflows/ci\.yml$)'
 
         saw_file=false
         docs_only=true
@@ -906,10 +906,13 @@ jobs:
         include:
           - os: Linux
             runner: ubuntu-24.04
+            python_packages: -r requirements-linux.txt -c requirements-linux-build.txt
           - os: Windows
             runner: windows-latest
+            python_packages: -r requirements-windows.txt -c requirements-windows-build.txt
           - os: macOS
             runner: macos-26 # Apple Silicon
+            python_packages: --no-deps -r requirements-macos-build.txt
     defaults:
       run:
         working-directory: native/app
@@ -924,6 +927,28 @@ jobs:
         PACKAGES: libfontconfig-dev libvulkan1 libwayland-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
         TOOLS: pkg-config
       run: *install-ubuntu-packages
+
+    # The tests start the real helper, which is Node with the Python backend.
+    - name: Set up Node.js
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
+
+    - name: Set up Python 3.14
+      # Not on the owner's Mac: it would replace the Python of the whole computer. Its runner brings a new one.
+      if: runner.environment == 'github-hosted'
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: '3.14'
+        cache: 'pip'
+        cache-dependency-path: requirements-*.txt
+
+    - name: Install what the helper needs
+      working-directory: .
+      run: |
+        npm ci --ignore-scripts
+        pip install ${{ matrix.python_packages }}
 
     - name: Install Rust toolchain
       # dtolnay/rust-toolchain master as of 2026-12-09 (adds 1.100.1 patch release)

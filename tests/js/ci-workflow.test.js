@@ -168,7 +168,7 @@ test("on the owner's Mac the macOS jobs use no cache of GitHub that brings nothi
   assert.deepEqual(cachesOn(signedBuild, 'github-hosted'), [
     'Set up Python 3.14', 'Cache cargo', 'Cache Swift helper build', 'Set up Node.js', 'Cache verified build downloads',
   ]);
-  assert.deepEqual(cachesOn(app, 'github-hosted'), ['Cache cargo']);
+  assert.deepEqual(cachesOn(app, 'github-hosted'), ['Set up Node.js', 'Set up Python 3.14', 'Cache cargo']);
   assert.deepEqual(cachesOn(tests, 'self-hosted'), []);
   assert.deepEqual(cachesOn(app, 'self-hosted'), []);
   // Without its cache the Swift helper is also built new there.
@@ -473,6 +473,14 @@ test('the new app is checked on each system like before a commit, without a rele
     'cargo clippy --workspace --all-targets --locked -- -D warnings',
     'cargo test --workspace --locked',
   ]);
+  // Without these the helper that the tests start ends at once.
+  const helper = getStep(job, 'Install what the helper needs');
+  assert.equal(helper['working-directory'], '.');
+  assert.match(helper.run, /npm ci[^]*pip install \$\{\{ matrix\.python_packages \}\}/);
+  assert.ok(job.steps.indexOf(helper) < job.steps.indexOf(getStep(job, 'Run the tests')));
+  for (const { python_packages: packages } of job.strategy.matrix.include) {
+    for (const [file] of packages.matchAll(/requirements-\S+/g)) assert.ok(fs.existsSync(path.join(ROOT, file)), file);
+  }
   const toolchain = fs.readFileSync(path.join(ROOT, 'native', 'app', 'rust-toolchain.toml'), 'utf8');
   assert.ok(toolchain.includes(`channel = "${getStep(job, 'Install Rust toolchain').with.toolchain}"`));
   // The check for leaks is a feature of GPUI, and not a variable that a job could forget.
@@ -1116,6 +1124,8 @@ test('ci.yml Classify changed files executes accurately on real git diffs and fa
       linux_packaging: 'false',
       rust_app: 'true',
     });
+    // Its tests start the real helper.
+    for (const file of ['src/helper/start.js', 'tests/fixtures/helper/with-python.js']) assert.equal(runClassifier([file]).rust_app, 'true');
     assert.deepEqual(runClassifier(['.github/workflows/ci.yml']), allTrue);
     // Fail-open cases: force-push, zero base SHA, empty diff, schedule.
     assert.deepEqual(runClassifier(['README.md'], { PUSH_FORCED: 'true' }), allTrue);
