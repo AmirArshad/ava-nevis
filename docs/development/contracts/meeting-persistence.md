@@ -11,13 +11,13 @@ Each AvaNevis believes at its start that it is alone: it ends leftover model pro
 1. **File:** `app-open.lock`, directly in the `userData` folder. If it is missing, make the folder (mode 0700) and an empty file (mode 0600, only when there is none: `O_CREAT | O_EXCL`), and close it. It stays empty. **Never delete, rename, replace or write it,** also not when the app ends: two programs could then each hold a lock on another file of this name.
 2. **Open** it with SQLite 3, as in the table. Never use WAL for it.
 
-   | | macOS and Linux | Windows |
+   | | macOS | Linux and Windows |
    |---|---|---|
-   | Name | the URI `file://<absolute path>?vfs=unix-posix` | the plain path, in UTF-8 |
+   | Name | the URI `file://<absolute path>?vfs=unix-posix` | the plain path, in UTF-8, without `SQLITE_OPEN_URI` |
    | Flags of `sqlite3_open_v2` | `SQLITE_OPEN_READWRITE \| SQLITE_OPEN_URI` | `SQLITE_OPEN_READWRITE` |
-   | VFS | `unix-posix` | the default (`win32`) |
+   | VFS | `unix-posix` | the default (`unix`, `win32`) |
 
-   In the URI every byte of the UTF-8 path is written as `%XX`, except `A-Z a-z 0-9 - . _ ~ /`. A `%`, `?` or `#` that is left as it is leads to another file. The VFS has to be named: on a disk without locks the default one of macOS makes a folder `app-open.lock.lock` instead, which a crash leaves behind and which then locks everybody out. `SQLITE_OPEN_CREATE` may be added (Node does), because the file is there.
+   In the URI every byte of the UTF-8 path is written as `%XX`, except `A-Z a-z 0-9 - . _ ~ /`. A `%`, `?` or `#` that is left as it is leads to another file. On macOS the VFS has to be named: on a disk without locks the default one there makes a folder `app-open.lock.lock` instead, which a crash leaves behind and which then locks everybody out. **On Linux it must not be named:** SQLite has `unix-posix` only in builds for macOS, and an open with an unknown name fails, which would start every app without the lock (rule 7). The default on Linux takes the same `fcntl` lock and makes no such folder. `SQLITE_OPEN_CREATE` may be added (Node does), because the file is there.
 3. **Check that it can be written.** SQLite opens a file that it may only read without an error, and `BEGIN EXCLUSIVE` then succeeds and locks nobody out. So `sqlite3_db_readonly(db, "main")` has to be 0. Node does not offer that call and asks for the right to write the file before it opens it. If it cannot be written, go on with rule 7.
 4. **Lock:** set the busy timeout to **3000 ms**, then run `PRAGMA journal_mode = MEMORY` and `BEGIN EXCLUSIVE`. Both can fail with a code of rule 6 or 7.
 5. **Success:** this program has the library. Keep the connection and its transaction open until the process ends, and never end them yourself. From the opening on, **nothing else in the process may open this file,** not even to read or copy it: on macOS and Linux closing any other handle of it drops the locks of the whole process. That also holds for a second copy of SQLite in the same process.

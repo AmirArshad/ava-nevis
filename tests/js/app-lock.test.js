@@ -23,7 +23,7 @@ const OTHER_PROGRAM = `
 import os, sqlite3, sys
 from urllib.parse import quote
 file = os.path.join(sys.argv[1], "${LOCK}")
-if os.name != "nt" and sys.argv[2] != "default":
+if sys.platform == "darwin" and sys.argv[2] != "default":
     file = "file:" + quote(file) + "?vfs=unix-posix"
 print("ready", flush=True)
 for line in sys.stdin:
@@ -36,9 +36,17 @@ for line in sys.stdin:
         print("refused" if error.sqlite_errorcode & 255 == 5 else repr(error), flush=True)
 `;
 
+/** What ends the processes of a test. Hooks run in the order in which they are made, and a folder is made first. */
+const endings = new WeakMap();
+const endingsOf = (t) => endings.get(t) || endings.set(t, []).get(t);
+
 function newFolder(t) {
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'app-lock-')));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
+  t.after(async () => {
+    // Windows removes no file that a process has open.
+    for (const end of endingsOf(t)) await end();
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
   return folder;
 }
 
@@ -49,7 +57,7 @@ async function startProcess(t, command, args, env = process.env) {
   child.stdin.on('error', () => {});
   const answers = readline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   const kill = async () => { child.kill('SIGKILL'); await ended; };
-  t.after(kill);
+  endingsOf(t).push(kill);
   const ask = async (line) => { child.stdin.write(`${line}\n`); return (await answers.next()).value; };
   assert.equal((await answers.next()).value, 'ready');
   return { child, kill, ask, take: () => ask('take') };
@@ -73,7 +81,7 @@ describe('the lock of a userData folder', { concurrency: 4 }, () => {
     assert.equal(await (await startApp(t, folder, 1)).take(), 'open');
   });
 
-  for (const vfs of ['unix-posix', 'default']) test(`a program that was written from the contract and the app refuse each other (${vfs})`, async (t) => {
+  for (const vfs of process.platform === 'darwin' ? ['unix-posix', 'default'] : ['default']) test(`a program that was written from the contract and the app refuse each other (${vfs})`, async (t) => {
     const folder = newFolder(t);
     const app = await startApp(t, folder);
     const other = await startOther(t, folder, vfs);
@@ -159,7 +167,7 @@ test('while the message of a refused start is open, a new start opens the app on
     const launch = createElectronTestLaunch(path.join(__dirname, '../fixtures/electron/app-lock-start.js'), { userDataDir: folder });
     const child = spawn(launch.electronBinary, launch.args, { env: launch.env, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     const ended = new Promise((resolve) => { child.once('close', resolve); });
-    t.after(async () => { child.kill('SIGKILL'); await ended; });
+    endingsOf(t).push(async () => { child.kill('SIGKILL'); await ended; });
     for await (const line of readline.createInterface({ input: child.stdout })) if (/^(open|message)$/.test(line)) return line;
     return 'ended without a word';
   };
@@ -225,12 +233,18 @@ test('a fresh file that cannot be made or removed changes nothing about another 
   }
 });
 
-test('on macOS and Linux SQLite takes the lock of the system and never a folder in its place', { skip: isWindows }, (t) => {
+test('SQLite takes the lock of the system without an error, and on macOS never a folder in its place', (t) => {
   const sqlite = require('node:sqlite');
   const { DatabaseSync } = sqlite;
   const opened = t.mock.method(sqlite, 'DatabaseSync', function open(...args) { return new DatabaseSync(...args); });
-  assert.equal(takeAppLock({ userDataPath: newFolder(t) }), true);
-  assert.equal(new URL(opened.mock.calls[0].arguments[0]).searchParams.get('vfs'), 'unix-posix');
+  const folder = newFolder(t);
+  endingsOf(t).push(() => opened.mock.calls[0].result.close());
+  const warn = t.mock.method(console, 'warn', () => {});
+  assert.equal(takeAppLock({ userDataPath: folder }), true);
+  assert.deepEqual(warn.mock.calls.map((call) => call.arguments), [], 'a start without the lock looks the same but for the log');
+  const [location] = opened.mock.calls[0].arguments;
+  // Other builds of SQLite do not know the name.
+  assert.equal(location instanceof URL ? location.searchParams.get('vfs') : null, process.platform === 'darwin' ? 'unix-posix' : null);
 });
 
 test('the file is empty and belongs to the person alone', { skip: isWindows && 'Windows takes the rights of the folder' }, (t) => {

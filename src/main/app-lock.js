@@ -29,7 +29,8 @@ const isBusy = (error) => error?.code === 'ERR_SQLITE_ERROR' && (error.errcode &
 function lockFile(filePath, waitMs) {
   const { DatabaseSync } = require('node:sqlite');
   // On a disk without locks the usual way of SQLite on macOS makes a folder beside the file, which a crash leaves there.
-  const location = process.platform === 'win32' ? filePath : new URL(`${pathToFileURL(filePath).href}?vfs=unix-posix`);
+  // Only the SQLite of macOS has other ways and knows this name. On Linux the usual way is the one that is meant here.
+  const location = process.platform === 'darwin' ? new URL(`${pathToFileURL(filePath).href}?vfs=unix-posix`) : filePath;
   const lock = new DatabaseSync(location, { timeout: waitMs });
   try {
     // Nothing is ever written, so no journal file has to lie beside the lock.

@@ -25,7 +25,12 @@ const MARKER = 'MAIN_STARTUP ';
 /** Starts main.js. `change` edits the text of main.js, or of `changed`, in a copy of the source folder. */
 async function startMain(t, change = null, changed = 'src/main.js', { prepare = () => {}, args = [] } = {}) {
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avanevis-main-startup-')));
-  t.after(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  let endPrepared;
+  t.after(async () => {
+    // Windows removes no file that a process has open.
+    await endPrepared?.();
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
   let mainFile = path.join(ROOT, 'src/main.js');
   if (change) {
     const before = readUtf8(path.join(ROOT, changed));
@@ -40,7 +45,7 @@ async function startMain(t, change = null, changed = 'src/main.js', { prepare = 
     mainFile = path.join(copyRoot, 'src/main.js');
     fs.writeFileSync(path.join(copyRoot, changed), after);
   }
-  await prepare(path.join(home, 'user', 'userData'));
+  endPrepared = await prepare(path.join(home, 'user', 'userData'));
   const { stdout } = await promisify(execFile)(process.execPath, [FIXTURE, mainFile, path.join(home, 'user'), ...args], {
     env: {
       ...process.env, HOME: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, XDG_CACHE_HOME: home,
@@ -132,10 +137,12 @@ test('main.js starts, registers every channel, opens the window and waits for AI
 // The rule for network sessions is set before both locks and only waits for a session.
 const NOTHING_DONE = { listeners: ['session-created'], commands: [], network: [], quitCalls: 0, services: [], left: 3 };
 
-/** Another process that has the library open, as a later version of AvaNevis would. */
+/** Another process that has the library open, as a later version of AvaNevis would. Gives what ends it. */
 async function openLibraryElsewhere(t, userData) {
   const other = spawn(process.execPath, [path.join(ROOT, 'tests/fixtures/app-lock/open-app.js'), userData], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
-  t.after(() => other.kill('SIGKILL'));
+  const ended = new Promise((resolve) => { other.once('close', resolve); });
+  const end = async () => { other.kill('SIGKILL'); await ended; };
+  t.after(end);
   other.stdin.write('take\n');
   let said = '';
   for await (const part of other.stdout) {
@@ -143,6 +150,7 @@ async function openLibraryElsewhere(t, userData) {
     if (/open|refused/.test(said)) break;
   }
   assert.match(said, /open/);
+  return end;
 }
 
 test('while another program has the library open, main.js says so, ends and touches nothing', async (t) => {
@@ -165,7 +173,7 @@ test('a second start of this app ends without a word and does not ask for the lo
 
 test('a lock that cannot be made does not stop main.js', async (t) => {
   const report = await startMain(t, null, 'src/main.js', {
-    prepare: (userData) => fs.mkdirSync(path.join(userData, 'app-open.lock'), { recursive: true }),
+    prepare: (userData) => { fs.mkdirSync(path.join(userData, 'app-open.lock'), { recursive: true }); },
   });
   checkStartup(report);
   checkStartTasks(report);
