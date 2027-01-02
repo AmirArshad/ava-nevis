@@ -31,6 +31,8 @@ pub struct Host {
     told: Option<WindowEvent>,
     /// From a Close or Quit until anything is heard.
     silence: Option<Task<()>>,
+    /// From "Start again" until the new helper says how it went.
+    starting: Option<Task<()>>,
     /// The person has ended a helper that hung, in order to leave.
     is_leaving: bool,
     _watching: [Subscription; 3],
@@ -63,6 +65,7 @@ impl Host {
                 open: HashMap::new(),
                 told: None,
                 silence: None,
+                starting: None,
                 is_leaving: false,
                 _watching: [
                     cx.observe_window_activation(window, |this, window, _| this.tell_state(window)),
@@ -121,6 +124,13 @@ impl Host {
     pub fn start_again(&mut self, cx: &mut Context<Self>) {
         if self.problem.take().is_some() {
             self.backend.start_again();
+            self.starting = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(crate::START_LIMIT).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.backend.end();
+                    this.stop(NO_ANSWER, cx);
+                });
+            }));
             cx.notify();
         }
     }
@@ -180,6 +190,12 @@ impl Host {
     fn hear(&mut self, what: Heard, cx: &mut Context<Self>) {
         // Also while the question about it is open: that one then ends nothing.
         self.silence = None;
+        if matches!(
+            what,
+            Heard::Gone { .. } | Heard::Tell(Tell::Started {} | Tell::AlreadyOpen {} | Tell::Refused { .. })
+        ) {
+            self.starting = None;
+        }
         match what {
             Heard::Event { channel, payload } => cx.emit(Event { channel, payload }),
             Heard::Tell(tell) => self.obey(tell, cx),

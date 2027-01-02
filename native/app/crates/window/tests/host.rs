@@ -484,3 +484,19 @@ fn the_first_word_decides_which_window_opens() {
         FirstWord::Failed("A part of AvaNevis has stopped. (Code 3)".into())
     );
 }
+
+#[gpui_kit::test]
+async fn starting_again_has_the_same_limit(cx: &mut TestAppContext) {
+    let opened = open(cx).await;
+    for answers in [true, false] {
+        opened.say(GONE, cx);
+        opened.act(cx, |window, cx| window.click("start-again", cx));
+        wait(START_LIMIT / 2, cx);
+        if answers {
+            opened.say(Heard::Tell(Tell::Started {}), cx);
+        }
+        wait(START_LIMIT, cx);
+        assert_eq!(opened.said(cx).contains(&Said::Ended), !answers);
+        assert_eq!(opened.problem(cx).is_some(), !answers);
+    }
+}
