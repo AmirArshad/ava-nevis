@@ -44,14 +44,14 @@
   "license": "MIT",
   "dependencies": {
     "adm-zip": "0.6.3",
-    "dompurify": "3.5.2",
+    "dompurify": "3.5.3",
     "electron-updater": "6.8.12",
     "marked": "18.4.5"
   },
   "devDependencies": {
     "@electron/asar": "4.3.4",
     "acorn": "8.19.2",
-    "electron": "46.0.0-beta.8",
+    "electron": "46.0.0-beta.9",
     "electron-builder": "^26.18.1",
     "eslint-scope": "9.1.3"
   },
@@ -64,15 +64,15 @@
     "fast-uri": "3.1.9",
     "global-agent@3": "^4.1.3",
     "http-cache-semantics": "4.3.0",
-    "js-yaml": "4.3.3",
-    "plist": "5.0.1",
+    "js-yaml": "4.4.1",
+    "plist": "5.2.2",
     "semver@7": "7.8.6",
     "tar": "8.2.3",
     "undici@6": "6.29.2",
     "undici@7": "7.30.5",
-    "minimatch@9": "11.0.31",
-    "minimatch@10": "11.0.31",
-    "glob": "15.0.20"
+    "minimatch@9": "11.0.33",
+    "minimatch@10": "11.0.33",
+    "glob": "15.0.21"
   },
   "build": {
     "appId": "com.avanevis.app",
