@@ -270,7 +270,7 @@ function getSpeechSetupOffer(modelId) {
   const engine = window.languageModelHelpers.getModelEngine(modelId);
   const row = getModelRow(modelId);
   const status = readEngineStatusOf(engine);
-  const own = engine === ENGINE_PARAKEET ? status : status?.models?.find((entry) => entry.id === modelId);
+  const own = engine === ENGINE_PARAKEET ? status : status?.models?.find((entry) => entry?.id === modelId);
   const operation = row.actions.find((item) => item.id === 'download' || item.id === 'repair')?.id === 'repair' ? 'repair' : 'install';
   // A model that works fetches only what its Repair needs.
   const repairFacts = operation === 'repair' ? own?.repairFacts : null;

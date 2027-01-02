@@ -5,28 +5,27 @@ let triggerAudioImportFromUi = null;
 
 const CHECKING_SETUP = 'Checking transcription setup…';
 const IMPORT_SETUP_GUIDANCE = Object.freeze({
-  downloading: ({ languageLabel }) => `${languageLabel || 'Transcription'} is still setting up. Close this window and import again once setup finishes.`,
+  downloading: ({ languageLabel }) => `${languageLabel || 'Transcription'} is being set up. You can import once it has finished.`,
   'repair-required': () => 'Transcription needs repair. Close this window, repair it in Settings > Transcription, then import again.',
   'device-unavailable': () => 'The device chosen for transcription isn’t available. Close this window, check Settings > Transcription, then import again.',
   unsupported: () => 'Transcription isn’t available on this computer.',
   unknown: () => 'Couldn’t check transcription. Close this window, check Settings > Transcription, then import again.',
 });
 
-/** Why an import has to wait for the engine chosen in Settings. Only a model that nobody set up has no name. */
-function getImportSetupGuidance(engineStatus) {
+/**
+ * Why an import has to wait for the engine chosen in Settings. Only a model that nobody set up has no name. `isOffered`
+ * says that the button for it stands below.
+ */
+function getImportSetupGuidance(engineStatus, isOffered) {
   const status = engineStatus.status === 'corrupt' ? 'repair-required' : engineStatus.status;
-  if (engineStatus.engine === ENGINE_TINYASR && status === 'repair-required') {
-    return `Speech files for ${engineStatus.languageLabel} need repair. Repair them here to transcribe it.`;
-  }
-  if (engineStatus.engine === ENGINE_TINYASR && status === 'downloading') {
-    return `${engineStatus.languageLabel} is being set up. You can import once it has finished.`;
+  const { languageLabel } = engineStatus;
+  if (isOffered && status === 'repair-required') {
+    return `Speech files${languageLabel ? ` for ${languageLabel}` : ''} need repair. Repair them here to transcribe this file.`;
   }
   if (Object.prototype.hasOwnProperty.call(IMPORT_SETUP_GUIDANCE, status)) return IMPORT_SETUP_GUIDANCE[status](engineStatus);
-  if (engineStatus.engine === ENGINE_TINYASR) {
-    return `${engineStatus.languageLabel} isn’t set up. Set it up here to transcribe it.`;
-  }
   const { getChosenNvidiaVersion, NVIDIA_NOT_READY_MESSAGE } = window.transcriptionEngineHelpers;
   if (engineStatus.engine === ENGINE_PARAKEET && getChosenNvidiaVersion(transcriptionEnginePreferences)) return NVIDIA_NOT_READY_MESSAGE;
+  if (isOffered) return `${languageLabel || 'Transcription'} isn’t set up. Set it up here to transcribe this file.`;
   if (!engineStatus.readyEngineLabel && engineStatus.languageLabel) {
     return `${engineStatus.languageLabel} isn’t set up. Close this window, set it up in Settings > Transcription, then import again.`;
   }
@@ -37,7 +36,7 @@ function getImportSetupGuidance(engineStatus) {
 
 /**
  * What the dialog says about the model of the chosen language, and whether an import has to wait. `download` is the
- * button for a TinyASR model that is missing or needs a repair.
+ * button for a model that is missing or needs a repair. One that cannot be set up here leads to Settings.
  */
 function getImportGuidance(languageValue) {
   const { engine } = getTranscriptionModel(languageValue);
@@ -47,12 +46,13 @@ function getImportGuidance(languageValue) {
   }
   const engineStatus = getParakeetRecordStatus(languageValue);
   if (engineStatus.status !== 'ready') {
-    const actions = engine === ENGINE_TINYASR ? { 'not-installed': 'Set up', 'repair-required': 'Repair' } : {};
-    const action = actions[engineStatus.status];
+    const { modelId } = engineStatus;
+    const canOffer = modelId && !['unavailable', 'unknown', 'downloading', 'waiting', 'removing'].includes(getModelRow(modelId).state);
+    const action = canOffer && { 'not-installed': 'Set up', notConfigured: 'Set up', 'repair-required': 'Repair', corrupt: 'Repair' }[engineStatus.status];
     return {
-      text: getImportSetupGuidance(engineStatus),
+      text: getImportSetupGuidance(engineStatus, Boolean(action)),
       blocked: true,
-      ...(action ? { download: { label: `${action} ${engineStatus.languageLabel}`, modelId: engineStatus.modelId, language: engineStatus.languageLabel } } : {}),
+      ...(action ? { download: { label: `${action} ${engineStatus.languageLabel || 'transcription'}`, modelId: engineStatus.modelId, language: engineStatus.languageLabel } } : {}),
     };
   }
   return { text: window.recordBannerHelpers.describeProcessorStandIn(engineStatus, transcriptionEnginePreferences), blocked: false };

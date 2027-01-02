@@ -64,7 +64,8 @@ and a start of recording behave as elsewhere; there is no second downloader. The
 `repairFacts` where main sends it. Too little free space leaves the window without "Download". A model that cannot run
 on this computer leads to Settings instead. Transcribe and Retry of a saved recording open the same window for a missing
 or damaged model (`offersRetryModel`), from the open recording and from its row; they start nothing by themselves, and
-"View progress" opens the list of downloads.
+"View progress" opens the list of downloads. The import window offers it for every engine in the same way, in
+place of the import, which waits until the model is ready.
 
 **The engine in use on the last step (`v0.5.5`).** While Qwen3-ASR is the active engine and its chosen model cannot run, the transcription row names that model and its state, whichever card was opened and whatever else is ready. While a Qwen3-ASR model is being set up, no button is offered, because that model becomes the engine in use when it is done. **Use Parakeet v3** stores Parakeet as the active engine only when Parakeet is ready; otherwise the button reads **Set up Parakeet v3**, opens its card and stores and downloads nothing. Opening an engine card never changes the active engine, and the row never describes an engine only because its card was opened: it names the active engine, and no engine while nothing was set up.
 

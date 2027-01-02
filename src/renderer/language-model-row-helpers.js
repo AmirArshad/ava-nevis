@@ -41,7 +41,7 @@
     if (!status || state === 'checking') return { engine, checking: true };
     if (state === 'unknown') return { engine, unknown: true };
     const isParakeet = engine === models().ENGINE_PARAKEET;
-    const own = isParakeet ? status : (status.models || []).find((model) => model.id === modelId) || {};
+    const own = isParakeet ? status : (status.models || []).find((model) => model?.id === modelId) || {};
     const ready = isParakeet ? state === 'ready' : own.ready === true;
     const needsRepair = isParakeet ? state === 'repair-required' : Boolean(own.needsRepair || own.status === 'repair-required');
     let reason = null;
