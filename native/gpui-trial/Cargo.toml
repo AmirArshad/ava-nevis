@@ -1,0 +1,38 @@
+# The trial of phase 0: one Library screen, to answer questions with figures. Thrown away afterwards.
+[package]
+name = "gpui-trial"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+# GPUI Kit draws the search field, selectable text, Markdown and scroll bars, in place of our own.
+kit = ["dep:gpui-component", "dep:gpui-base"]
+# Draws without a window, and the checks that need it.
+pictures = ["gpui/test-support", "gpui_platform/test-support", "dep:image"]
+# Kit's driver: a script presses, types and takes pictures in the real window, in a debug build.
+driver = ["kit", "dep:gpui-kit", "gpui-kit/driver"]
+runtime-shaders = ["gpui_platform/runtime_shaders"]
+
+[dependencies]
+anyhow = "1"
+cpal = "0.18.2"
+gpui = "=0.3.0"
+gpui_platform = { version = "=0.3.0", features = ["font-kit", "wayland", "x11"] }
+gpui-base = { version = "=1.2.0", optional = true }
+gpui-component = { version = "=1.2.0", optional = true }
+gpui-kit = { version = "=1.2.0", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-segmentation = "1"
+
+[profile.dev]
+debug = "line-tables-only"
+[profile.dev.package."*"]
+debug = false
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
