@@ -85,11 +85,15 @@ function buildDialogElements(onFocus) {
       add(child) { this.appendChild(child); },
       closest() { return null; },
       focus() { onFocus(id, this); },
-      classList: { add() { elements[id].hidden = true; }, remove() { elements[id].hidden = false; } },
+      classList: {
+        add() { elements[id].hidden = true; },
+        remove() { elements[id].hidden = false; },
+        contains(name) { return name === 'hidden' ? Boolean(elements[id].hidden) : false; },
+      },
       addEventListener(event, listener) { listeners.set(event, listener); },
       removeEventListener(event) { listeners.delete(event); },
       dispatch(event, options = {}) {
-        return listeners.get(event)?.({ preventDefault() {}, stopPropagation() {}, ...options });
+        return listeners.get(event)?.({ preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...options });
       },
       listeners,
     };
@@ -118,6 +122,7 @@ const prepareSummaryDialogGlobals = {
   ...require('../../src/renderer/speaker-label-helpers'),
   ...require('../../src/renderer/summary-ui-helpers'),
   ...require('../../src/renderer/history-detail-helpers'),
+  stripIpcErrorPrefix: require('../../src/renderer/error-message-helpers').stripIpcErrorPrefix,
   Option: class { constructor(label, value) { Object.assign(this, { label, value }); } },
   AbortController,
   meetingIdsEqual,
@@ -132,9 +137,20 @@ function createDialogHarness() {
     context.document.activeElement = element;
   });
   const priorFocus = { isConnected: true, focus() { focused.push('prior'); } };
+  const docListeners = new Map();
   const context = vm.createContext({
     ...prepareSummaryDialogGlobals,
-    document: { getElementById: (id) => elements[id], createElement: () => ({ children: [], appendChild(child) { this.children.push(child); } }), activeElement: priorFocus },
+    document: {
+      getElementById: (id) => elements[id],
+      createElement: () => ({ children: [], appendChild(child) { this.children.push(child); } }),
+      activeElement: priorFocus,
+      listeners: docListeners,
+      addEventListener(event, listener) { docListeners.set(event, listener); },
+      removeEventListener(event) { docListeners.delete(event); },
+      dispatch(event, options = {}) {
+        return docListeners.get(event)?.({ preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}, ...options });
+      },
+    },
     currentMeetingId: null,
     closeSummaryLanguageConfirmation: null,
   });
@@ -153,10 +169,11 @@ test('Prepare summary follows the recording and cleans up on cancellation', asyn
   assert.deepEqual(Array.from(select.children.flatMap(o => o.value || o.children.map(c => c.value))), ['recording', ...LANGUAGE_ORDER.filter((code) => policy.languages.includes(code))]);
   assert.equal(elements['summary-language-confirm'].disabled, false);
   assert.equal(elements['summary-language-message'].textContent, 'Written in Spanish.');
-  elements['summary-language-modal'].dispatch('keydown', { key: 'Escape' });
+  context.document.dispatch('keydown', { key: 'Escape' });
   assert.equal(await pending, null);
   assert.equal(elements['summary-language-modal'].hidden, true);
   assert.equal(elements['summary-language-form'].listeners.size, 0);
+  assert.equal(context.document.listeners.size, 0);
   assert.equal(context.closeSummaryLanguageConfirmation, null);
   assert.equal(focused.at(-1), 'prior');
 });
@@ -170,7 +187,7 @@ test('Prepare summary accepts an explicit language and keeps focus in the dialog
   elements['summary-transcript-language'].dispatch('change');
   assert.match(elements['summary-language-message'].textContent, /The summary will be written in Spanish/);
   elements['summary-language-confirm'].focus();
-  elements['summary-language-modal'].dispatch('keydown', { key: 'Tab' });
+  context.document.dispatch('keydown', { key: 'Tab' });
   assert.equal(context.document.activeElement, elements['summary-transcript-language']);
   elements['summary-language-form'].dispatch('submit');
   assert.deepEqual({ ...await pending }, { summaryLanguage: 'es', summaryLanguageSource: 'chosen', modelId: null, template: 'other' });
@@ -655,11 +672,16 @@ test('a deferred summary response cannot replace the selected meeting facts or t
   const savedSummaries = [];
   const context = vm.createContext({
     ...prepareSummaryDialogGlobals,
-    document: {
-      getElementById: (id) => elements[id] || null,
-      createElement: () => ({ children: [], appendChild(child) { this.children.push(child); } }),
-      activeElement: { isConnected: true, focus() {} },
-    },
+    document: (() => {
+      const listeners = new Map();
+      return {
+        getElementById: (id) => elements[id] || null,
+        createElement: () => ({ children: [], appendChild(child) { this.children.push(child); } }),
+        activeElement: { isConnected: true, focus() {} },
+        addEventListener(event, listener) { listeners.set(event, listener); },
+        removeEventListener(event) { listeners.delete(event); },
+      };
+    })(),
     window: {
       ...prepareSummaryDialogGlobals.window,
       summaryLanguageHelpers: require('../../src/renderer/summary-language-helpers'),

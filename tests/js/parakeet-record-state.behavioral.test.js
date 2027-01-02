@@ -98,11 +98,21 @@ function createApp({ status, engineStatus = status, activeDownloads = [] } = {})
     alert: (message) => assert.fail(message),
     navigator: { platform: 'Linux x86_64' },
     localStorage: { getItem: () => '1', setItem() {} },
-    document: {
-      getElementById: (id) => (/^onboarding-/.test(id) && !elements.has(id) ? null : element(id)),
-      body: { children: [] },
-      activeElement: null,
-    },
+    document: (() => {
+      const listeners = new Map();
+      return {
+        getElementById: (id) => (/^onboarding-/.test(id) && !elements.has(id) ? null : element(id)),
+        body: { children: [] },
+        activeElement: null,
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, new Set());
+          listeners.get(type).add(fn);
+        },
+        removeEventListener(type, fn) {
+          listeners.get(type)?.delete(fn);
+        },
+      };
+    })(),
     // What was started has tests on the whole page (language-page.behavioral.test.js).
     noteDownloadStep() {},
     window: {
