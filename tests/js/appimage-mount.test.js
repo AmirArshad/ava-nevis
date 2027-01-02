@@ -55,18 +55,22 @@ async function runApp(t, { hold, helperSeconds }) {
   const shell = spawn('/bin/sh', ['-c',
     '{ yes mounted 2>/dev/null; echo released >&2; } | "$0" "$1" 3<&0 </dev/null', process.execPath, path.join(appDir, 'app.js'),
   ], { stdio: ['ignore', 'pipe', 'pipe'] });
-  const released = once(shell.stderr, 'data').then(String);
+  // Some shells also write there that the app was killed.
+  const released = new Promise((resolve) => {
+    let said = '';
+    shell.stderr.on('data', (data) => { said += data; if (said.includes('released')) resolve('released'); });
+  });
   const pids = JSON.parse(String((await once(shell.stdout, 'data'))[0]));
   t.after(() => { for (const pid of Object.values(pids)) if (isRunning(pid)) process.kill(pid, 'SIGKILL'); });
   return { ...pids, released };
 }
 
-const onLinux = { skip: process.platform === 'linux' ? false : 'only Linux has AppImages' };
+const onLinux = { timeout: 30_000, skip: process.platform === 'linux' ? false : 'only Linux has AppImages' };
 
 test('without the holder the mount goes while a helper still runs', onLinux, async (t) => {
   const { app, helper, released } = await runApp(t, { hold: false, helperSeconds: 20 });
   process.kill(app, 'SIGKILL');
-  assert.match(await released, /released/);
+  assert.equal(await released, 'released');
   assert.equal(isRunning(helper), true);
 });
 
@@ -76,12 +80,12 @@ test('the mount stays until the last helper has ended, and then goes', onLinux, 
   const early = await Promise.race([released, new Promise((resolve) => { setTimeout(resolve, 1000, 'held'); })]);
   assert.equal(early, 'held');
   process.kill(helper, 'SIGKILL');
-  assert.match(await released, /released/);
+  assert.equal(await released, 'released');
 });
 
 test('a helper that ends before the app leaves nothing to wait for', onLinux, async (t) => {
   const { app, helper, released } = await runApp(t, { hold: true, helperSeconds: 20 });
   process.kill(helper, 'SIGKILL');
   process.kill(app, 'SIGTERM');
-  assert.match(await released, /released/);
+  assert.equal(await released, 'released');
 });
