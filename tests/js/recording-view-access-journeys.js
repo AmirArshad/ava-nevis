@@ -104,7 +104,7 @@ async function factsInASmallWindow() {
   const reached = document.activeElement === panel;
   const ring = hasOutline(panel);
   await realKey('End');
-  await until(() => panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1, 'the end of the facts', 1000).catch(() => {});
+  await until(() => panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1, 'the end of the facts').catch(() => {});
   const last = isInSight(panel.querySelector('dl > div:last-child'));
   await realKey('Escape');
   const closed = [panel.matches(':popover-open'), document.activeElement === button];
