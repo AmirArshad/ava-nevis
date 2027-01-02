@@ -22,7 +22,7 @@ These components are included when you build installers via
 | [adm-zip](https://github.com/cthackers/adm-zip) (`0.6.3`) | Safe ZIP archive inspection and extraction | MIT | Bundled inside `app.asar` |
 | [Node.js](https://nodejs.org/) (`24.24.0`) | Runs the helper of v0.6.0 until all of it is Rust. Not in the Electron app | MIT, with the libraries in it under their own licences | Unchanged on Windows and Linux, signed again on macOS. The full text lies beside the program, `node/LICENSE` |
 | [marked](https://marked.js.org/) (`18.4.5`) | Offline Markdown parsing for Chat responses and release notes | MIT | Bundled inside `app.asar` |
-| [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.2`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
+| [DOMPurify](https://github.com/cure53/DOMPurify) (`3.5.3`) | HTML sanitization for rendered Markdown | Apache-2.0 (or MPL-2.0) | Bundled inside `app.asar` |
 | [Cascadia Mono](https://github.com/microsoft/cascadia-code) (`v2407.24`) | Monospaced typeface of the app | SIL Open Font License 1.1 | Copyright (c) 2019 - Present, Microsoft Corporation, with Reserved Font Name Cascadia Code. Bundled inside `app.asar`, unchanged: upright SHA-256 `7d4986a68fbbd674c90cdd8cd5d4a28c698640d3472572b006d2978006049799`, italic SHA-256 `c00f68dbd1b860cd5634e7c446d6fe68fd7f64e18ce3eb8ef7e52cd27f27116a`. See [legal/cascadia-mono-LICENSE.txt](legal/cascadia-mono-LICENSE.txt) and [legal/CASCADIA-MONO.json](legal/CASCADIA-MONO.json). The program from 0.6.0 on has two files made from the upright one, each **changed** to one fixed weight (400 and 600): [native/app/fonts/CASCADIA-MONO.json](native/app/fonts/CASCADIA-MONO.json) |
 | [Vazirmatn](https://github.com/rastikerdar/vazirmatn) (`v33.003`) | Typeface of the app for text in Arabic script | SIL Open Font License 1.1 | Copyright 2015 The Vazirmatn Project Authors (https://github.com/rastikerdar/vazirmatn). Bundled inside `app.asar`, unchanged: variable font SHA-256 `696249a2c74b39ffdef55de4df2809c5b639d3ff80d618d8160a095d2fd49dca`. See [legal/vazirmatn-LICENSE.txt](legal/vazirmatn-LICENSE.txt) and [legal/VAZIRMATN.json](legal/VAZIRMATN.json). The program from 0.6.0 on has two files made from it, each **changed** to one fixed weight (400 and 600): [native/app/fonts/VAZIRMATN.json](native/app/fonts/VAZIRMATN.json) |
 | [Python](https://www.python.org/) | Embedded / standalone runtime in installer | PSF License | See python.org license page |
@@ -48,7 +48,7 @@ package's own folder there.
 | debug `4.4.3` | MIT | |
 | fs-extra `10.1.0` | MIT | |
 | graceful-fs `4.2.11` | ISC | |
-| js-yaml `4.3.3` | MIT | |
+| js-yaml `4.4.1` | MIT | |
 | jsonfile `6.2.1` | MIT | |
 | lazy-val `1.0.5` | MIT | By Vladimir Krivosheev. The package names its licence and holds no licence text |
 | lodash.escaperegexp `4.1.2` | MIT | |

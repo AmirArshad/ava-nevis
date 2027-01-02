@@ -129,40 +129,40 @@
     },
     {
       "packageName": "anyio",
-      "version": "4.16.0",
-      "fileName": "anyio-4.16.0-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/a9/16/7757fb84c819accc7d7e9af5291b261e4abb8627ee040f99e7d35ef2457a/anyio-4.16.0-py3-none-any.whl",
-      "sizeBytes": 134521,
-      "sha256": "c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026",
+      "version": "4.17.0",
+      "fileName": "anyio-4.17.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/7f/91/e3093099b1b5fc519da2d0a3c08068408f0e9693481ae7bce5ccfd444280/anyio-4.17.0-py3-none-any.whl",
+      "sizeBytes": 134670,
+      "sha256": "211f4001d0faeb9c51acbb0555f063aa074a1b19f93ae577af258c1a4b6db765",
       "license": "MIT",
       "extractedFiles": [
         {
-          "path": "anyio-4.16.0.dist-info/METADATA",
-          "sizeBytes": 4733,
-          "sha256": "b184ac9cd097e2bb7f90d42799346cc91c276095d000d95d7f7ddd407d0c887e"
+          "path": "anyio-4.17.0.dist-info/METADATA",
+          "sizeBytes": 4233,
+          "sha256": "23e29f3a48ca37430121cc1fbd41e4445c8f48b988f49434cfed95a5656f67c8"
         },
         {
-          "path": "anyio-4.16.0.dist-info/RECORD",
+          "path": "anyio-4.17.0.dist-info/RECORD",
           "sizeBytes": 4250,
-          "sha256": "5bd5cbeff904a67af967975d9a3b0881721015f1fcaa0519323b14a5605f0c81"
+          "sha256": "372debe8b9d1cb9f2163d479c5eb96d69f93cfcb27a52e935e31d348e180dcfa"
         },
         {
-          "path": "anyio-4.16.0.dist-info/WHEEL",
+          "path": "anyio-4.17.0.dist-info/WHEEL",
           "sizeBytes": 91,
           "sha256": "98e75747d0b7c0c568bfb71263c3d8f970b3a374a6996087bc642be5cb09a1aa"
         },
         {
-          "path": "anyio-4.16.0.dist-info/entry_points.txt",
+          "path": "anyio-4.17.0.dist-info/entry_points.txt",
           "sizeBytes": 39,
           "sha256": "fdde98bbaba269998d7b40b2768c22ac4f429a0ef350bda0d3cb50a684b742f7"
         },
         {
-          "path": "anyio-4.16.0.dist-info/licenses/LICENSE",
+          "path": "anyio-4.17.0.dist-info/licenses/LICENSE",
           "sizeBytes": 1081,
           "sha256": "5361ac9dc58f2ef5fd2e9b09c68297c17f04950909bbc8023bdb82eacf22c2b0"
         },
         {
-          "path": "anyio-4.16.0.dist-info/top_level.txt",
+          "path": "anyio-4.17.0.dist-info/top_level.txt",
           "sizeBytes": 6,
           "sha256": "420952322597f3fe5da685401081dd118cefa8531d4985a60a3ead630d884e44"
         },
@@ -178,13 +178,13 @@
         },
         {
           "path": "anyio/_backends/_asyncio.py",
-          "sizeBytes": 112180,
-          "sha256": "b8a895e8b5f53777ab174c8ec6faec328fd56a278b7ce78cee2fdf27727a9bb7"
+          "sizeBytes": 107930,
+          "sha256": "4172cd246a6df64928ca38ac862d1750da91f5e0c7f1435c728d2e8ad53bd6c9"
         },
         {
           "path": "anyio/_backends/_trio.py",
-          "sizeBytes": 46332,
-          "sha256": "ed8535afe6a425301a7e2e1e99e431dea5064108fafd9d989e7c9d9d2b4f0e1f"
+          "sizeBytes": 46253,
+          "sha256": "61a2d3910b9a697e78d1b30bd39657532e2272607e286528cd980c65b87895c4"
         },
         {
           "path": "anyio/_core/__init__.py",
@@ -203,23 +203,23 @@
         },
         {
           "path": "anyio/_core/_contextmanagers.py",
-          "sizeBytes": 7215,
-          "sha256": "6089c109a6e211e4be51a3ff25dc5ad426850bbd444cf5bc1d94c720cf11b1cf"
+          "sizeBytes": 7241,
+          "sha256": "02c2cc07d624c2fb73239f63c1248f28bc18cf5b8054e8927b27a17d76695dc2"
         },
         {
           "path": "anyio/_core/_eventloop.py",
-          "sizeBytes": 6823,
-          "sha256": "b3c11dc612313000717fed560dd16697101de1e795517314e1c090bb2d48165f"
+          "sizeBytes": 6689,
+          "sha256": "3e4581e182e0042c7655a0a03af1e8c249c183f0a4d34e6e6950502a8272d3f9"
         },
         {
           "path": "anyio/_core/_exceptions.py",
-          "sizeBytes": 5618,
-          "sha256": "0786612e40504f8b48eaf4a1bf8f8626e8b8f76209b282034f0d454091249802"
+          "sizeBytes": 5525,
+          "sha256": "925058a0160cd0c5255b7d97110245ea4a492d540ed8227fb8e9cb65327f268b"
         },
         {
           "path": "anyio/_core/_fileio.py",
-          "sizeBytes": 34231,
-          "sha256": "1df4f9221a3e3ad5e47f16ebfb3804e842a09933de8ff041d9e06858e7f30401"
+          "sizeBytes": 34172,
+          "sha256": "5c7474ef817a936bb3775746a70b8e02b9a580502a891364ad1aa50f02554053"
         },
         {
           "path": "anyio/_core/_futures.py",
@@ -238,8 +238,8 @@
         },
         {
           "path": "anyio/_core/_sockets.py",
-          "sizeBytes": 36032,
-          "sha256": "2553705a54d05b793693a3401d62639c0adaedc4aa2489ec6d76baea7b495d50"
+          "sizeBytes": 37604,
+          "sha256": "f557237e3a1fae162bb06f41d230fb6f2f8c962da144d50c4c7aaa61b9edcb35"
         },
         {
           "path": "anyio/_core/_streams.py",
@@ -253,13 +253,13 @@
         },
         {
           "path": "anyio/_core/_synchronization.py",
-          "sizeBytes": 21656,
-          "sha256": "814b478ed64c7ff4c13f23767e5f3b3977e676b31f6b1f0ae31ab36b06c9fb4e"
+          "sizeBytes": 21545,
+          "sha256": "28ce2a0e4ca0122c717823c6e52a951fdfdb2185fffb48bb05d1e443894b0a78"
         },
         {
           "path": "anyio/_core/_tasks.py",
-          "sizeBytes": 15391,
-          "sha256": "27676133f26adc6aec7e0fde9cd5a9473d92c5f335e6e2edfa911fbe842adee0"
+          "sizeBytes": 15383,
+          "sha256": "f38fe3475f0c9f02b68192d6ae993a24eb432c667331936ea0e5b6d911acb807"
         },
         {
           "path": "anyio/_core/_tempfile.py",
@@ -273,13 +273,13 @@
         },
         {
           "path": "anyio/_core/_typedattr.py",
-          "sizeBytes": 2818,
-          "sha256": "a14072d8d186d3ca8c4e2dc6aef3e0dcda80e0743b53f37a589d358ccc88d603"
+          "sizeBytes": 2840,
+          "sha256": "77b8c9daa721328046ba68e821e17da3242f073238cec0e6d2d366a775de16bb"
         },
         {
           "path": "anyio/_lazyimport.py",
-          "sizeBytes": 6095,
-          "sha256": "3bda498fc4ab3abd3bbe6e1b01ea22603388e9a65997cb90db9e2165f1c95189"
+          "sizeBytes": 6149,
+          "sha256": "a88f6a5b0a14a5a4a53b5794f48142a68e4e6f2699b5350c2acc8544b156f026"
         },
         {
           "path": "anyio/abc/__init__.py",
@@ -288,18 +288,18 @@
         },
         {
           "path": "anyio/abc/_eventloop.py",
-          "sizeBytes": 11520,
-          "sha256": "7081869cd4ff9838218f790529635be60ea69489afa713b32c0194e26539e97b"
+          "sizeBytes": 11377,
+          "sha256": "2d31e47905aecfc9becfeb271dedda8089a231aa560852be8db083112586498d"
         },
         {
           "path": "anyio/abc/_resources.py",
-          "sizeBytes": 900,
-          "sha256": "86b6f42d75201d2a778bc1ba5bc249721773297820d66d13f8beee7579afdb2d"
+          "sizeBytes": 789,
+          "sha256": "a0b3081d3c21dd05785be30654745bb4ea7cd28870967b4204bcd465e8fa004e"
         },
         {
           "path": "anyio/abc/_sockets.py",
-          "sizeBytes": 13162,
-          "sha256": "8d05a73d7ee20c80f2bf2bd591bb858637b3c38a08d96820cdb5ba565dbe7aab"
+          "sizeBytes": 13192,
+          "sha256": "8f6f7d65eb28b4d09b829ffd9543d4600f4d398265ae7830bf8cafe22742502b"
         },
         {
           "path": "anyio/abc/_streams.py",
@@ -313,33 +313,33 @@
         },
         {
           "path": "anyio/abc/_tasks.py",
-          "sizeBytes": 7070,
-          "sha256": "1c13e94fbd9a3b2d1bc0c0310422a69d7b11df6f30098463626de2695c367d0a"
+          "sizeBytes": 6959,
+          "sha256": "6ab3b057d6794b4705aa847d1b9e145ff3349d6b93e9191f46814f1b4c788c6e"
         },
         {
           "path": "anyio/abc/_testing.py",
-          "sizeBytes": 2145,
-          "sha256": "03d63c4400a520f9f503468d1c137c628691cbf30a3a96c51846d31c05e007a5"
+          "sizeBytes": 2034,
+          "sha256": "1e9770b746df037dd6dba5fcfb60a5831a7884909dd5094b720c13cc98d75bea"
         },
         {
           "path": "anyio/from_thread.py",
-          "sizeBytes": 23082,
-          "sha256": "7e13bb147e59d5604c8667be31266a0a70261835592bbb5b1eff82b7573657d4"
+          "sizeBytes": 23088,
+          "sha256": "e20e0f7961f7353378369291c76ab5558c084b0446e0ecd04713002a6f1a915c"
         },
         {
           "path": "anyio/functools.py",
-          "sizeBytes": 11797,
-          "sha256": "4f8252f085eafb1d52d0b6e8da8c05f25f5fcdad8aca93b5e3b40b7b2cf8723b"
+          "sizeBytes": 11820,
+          "sha256": "d7a8237e1c6cda37b96cdae4dcb07151d397eb69e0ebde72c983f5292fb06805"
         },
         {
           "path": "anyio/itertools.py",
-          "sizeBytes": 16363,
-          "sha256": "902bde51444e81ed472d45f9aedddbe4193ccc60014a53802ddb5027357deec7"
+          "sizeBytes": 16638,
+          "sha256": "fc95c4b9e19885a69e64b9a2c1a20d9688d0fbab32e9503830ec3ea17343060d"
         },
         {
           "path": "anyio/lowlevel.py",
-          "sizeBytes": 6280,
-          "sha256": "4325a4bdf7ad6c21f498792abf5cb11b039a899edfcb18696641d63973d5e495"
+          "sizeBytes": 7486,
+          "sha256": "803a5d8da30cc5bb5d5165357f2dac30293fb11fc1219182852193b83c664cfd"
         },
         {
           "path": "anyio/py.typed",
@@ -348,8 +348,8 @@
         },
         {
           "path": "anyio/pytest_plugin.py",
-          "sizeBytes": 14712,
-          "sha256": "05dc0e6e7e581a5730a88087b4e79e1a26320a5c0134620e779c8c5485fa6727"
+          "sizeBytes": 15084,
+          "sha256": "22437fde6850527d81054ac3c2fa1350e1c501018620d2108252b997df42f2de"
         },
         {
           "path": "anyio/streams/__init__.py",
@@ -358,8 +358,8 @@
         },
         {
           "path": "anyio/streams/buffered.py",
-          "sizeBytes": 7106,
-          "sha256": "062fefe4513be32c1495f9f0196ab60757f7e1faf608289a217bb53333a506cd"
+          "sizeBytes": 7117,
+          "sha256": "57fe1192862f70d91aad4a4f2105320e6a2144aa1a8c6edba957799ad40649a6"
         },
         {
           "path": "anyio/streams/file.py",
@@ -373,8 +373,8 @@
         },
         {
           "path": "anyio/streams/stapled.py",
-          "sizeBytes": 4845,
-          "sha256": "509d9182dd0d526335568bd134ea19a2273deb495c6c38dbdef85f660ddbfd9d"
+          "sizeBytes": 4966,
+          "sha256": "1aedc2cca8c3a47c90bfffe390cd64a9692d4023a02c7447ec0fc4096c74ef55"
         },
         {
           "path": "anyio/streams/text.py",
@@ -383,23 +383,23 @@
         },
         {
           "path": "anyio/streams/tls.py",
-          "sizeBytes": 16296,
-          "sha256": "5ede06cc427d23a5de7e86a16a63ef8e5414fb1d76ec0c4ba12f890f77e189d8"
+          "sizeBytes": 16173,
+          "sha256": "a726798a074f9cd3e4a39aadd651628fa2e91aadfb52f067a717937d029539ef"
         },
         {
           "path": "anyio/to_interpreter.py",
-          "sizeBytes": 7100,
-          "sha256": "0139e84fa91e8bdc0399066d5d30374ac63808aed72abf136b8ff1e62ea96d3c"
+          "sizeBytes": 6977,
+          "sha256": "0950dd6d2da631d5fcb07989dc86afdaf549b4a159378ce23778946219e0a0b0"
         },
         {
           "path": "anyio/to_process.py",
-          "sizeBytes": 9850,
-          "sha256": "a7a9fc8f49eb789525d4312447ff4f2fa291a0ab4da85c4e4539fca9906f9fde"
+          "sizeBytes": 9733,
+          "sha256": "63c8c3365e76db335cf1f37dedec600b2931c538205e44e9727f3c4c1d7c6283"
         },
         {
           "path": "anyio/to_thread.py",
-          "sizeBytes": 2750,
-          "sha256": "f0c3d5aeb42af2db46bd5db571277af2b32da396e1c49d3e8bd0aea576a0e46b"
+          "sizeBytes": 2635,
+          "sha256": "c9aab015e410967b3fb2787adfbfc059baa5ac388988dc4c7f8d6abfe9f10b89"
         }
       ]
     },
@@ -2313,47 +2313,47 @@
     },
     {
       "packageName": "huggingface_hub",
-      "version": "2.8.0",
-      "fileName": "huggingface_hub-2.8.0-py3-none-any.whl",
-      "url": "https://files.pythonhosted.org/packages/3f/46/7eaf352186f0255785a32016ea418f1f8a835b660a91c2cf14af70474ed5/huggingface_hub-2.8.0-py3-none-any.whl",
-      "sizeBytes": 874943,
-      "sha256": "e70940e7dda7b2c49d5bfe521d380501322ba9b96c33745318ffd902793c5ad6",
+      "version": "2.9.0",
+      "fileName": "huggingface_hub-2.9.0-py3-none-any.whl",
+      "url": "https://files.pythonhosted.org/packages/71/52/67a74cc89ddb5019e76c161f50a813f3d5fc77dbe173c933bc87902d8e83/huggingface_hub-2.9.0-py3-none-any.whl",
+      "sizeBytes": 880825,
+      "sha256": "ef7a99c29ce9320f07957d608362496454dfaf1700d3e924d6a663ca762b3a35",
       "license": "Apache-2.0",
       "extractedFiles": [
         {
-          "path": "huggingface_hub-2.8.0.dist-info/METADATA",
+          "path": "huggingface_hub-2.9.0.dist-info/METADATA",
           "sizeBytes": 16044,
-          "sha256": "f18a2d727d1849e834613e5216a5feca3a70d4d665ae750b27a298a573d05979"
+          "sha256": "686a2ad6b8ad50dafe3969bb5ae235b8a48c2334481178fa1b6f8419655c0c86"
         },
         {
-          "path": "huggingface_hub-2.8.0.dist-info/RECORD",
-          "sizeBytes": 17657,
-          "sha256": "013cf642cf31b49094dbe0f1939e330c368c9fd95d102b2578dd07887872bee3"
+          "path": "huggingface_hub-2.9.0.dist-info/RECORD",
+          "sizeBytes": 17658,
+          "sha256": "c690494b0322c7f4ea1abef81b8bea46b2443682ba2f561dffa73ab733ae36e1"
         },
         {
-          "path": "huggingface_hub-2.8.0.dist-info/WHEEL",
+          "path": "huggingface_hub-2.9.0.dist-info/WHEEL",
           "sizeBytes": 91,
           "sha256": "98e75747d0b7c0c568bfb71263c3d8f970b3a374a6996087bc642be5cb09a1aa"
         },
         {
-          "path": "huggingface_hub-2.8.0.dist-info/entry_points.txt",
+          "path": "huggingface_hub-2.9.0.dist-info/entry_points.txt",
           "sizeBytes": 215,
           "sha256": "112bce6d1c094305820e5830c9c815923e7f8802c0b04d7abc52ed47f5efcc9c"
         },
         {
-          "path": "huggingface_hub-2.8.0.dist-info/licenses/LICENSE",
+          "path": "huggingface_hub-2.9.0.dist-info/licenses/LICENSE",
           "sizeBytes": 11357,
           "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
         },
         {
-          "path": "huggingface_hub-2.8.0.dist-info/top_level.txt",
+          "path": "huggingface_hub-2.9.0.dist-info/top_level.txt",
           "sizeBytes": 16,
           "sha256": "f0ace5409018e26894be302cb0e009a1da8a3b0de16ab373ba2c0643da8b4929"
         },
         {
           "path": "huggingface_hub/__init__.py",
           "sizeBytes": 63135,
-          "sha256": "7858d5a82f2e42808b0b85abefa7d2d6fd8092bc451541439ebd991c3f72fa6e"
+          "sha256": "3d84e224e0abe46686219c82f863e72da8b9cc380324f21c2616edb6026797f8"
         },
         {
           "path": "huggingface_hub/_bucket_live_follow.py",
@@ -2367,8 +2367,8 @@
         },
         {
           "path": "huggingface_hub/_commit_api.py",
-          "sizeBytes": 46201,
-          "sha256": "610b32aec569df3a157e7d33aafe65ea30775e05b33aebda5bd5cba826d03c3d"
+          "sizeBytes": 51993,
+          "sha256": "edd9ccdab981f1ba2dc63e1c82ccc3a9545ccff4f3ca77181affdea271283e88"
         },
         {
           "path": "huggingface_hub/_commit_scheduler.py",
@@ -2422,8 +2422,8 @@
         },
         {
           "path": "huggingface_hub/_login.py",
-          "sizeBytes": 24157,
-          "sha256": "a653939270ba32ac3b06b193b8b5bd47167c482ab18b307b3ea9d7fa3a0089fd"
+          "sizeBytes": 25749,
+          "sha256": "df12da42f0642353fa4494156022b704285e31be4a72fc507e5d8ee66a2b70f4"
         },
         {
           "path": "huggingface_hub/_oauth.py",
@@ -2447,8 +2447,8 @@
         },
         {
           "path": "huggingface_hub/_sandbox.py",
-          "sizeBytes": 127479,
-          "sha256": "dd108b523a86a585ad49bb2db92676d4819f5f3347e8b9913e99a7e3005b34e0"
+          "sizeBytes": 130798,
+          "sha256": "0f7c33221d9bd27a2d82aefb34e2fb644e812595d7c15e34af3c04d1521039e1"
         },
         {
           "path": "huggingface_hub/_sandbox_cache.py",
@@ -2457,8 +2457,8 @@
         },
         {
           "path": "huggingface_hub/_snapshot_download.py",
-          "sizeBytes": 32105,
-          "sha256": "b5ab6f8ae325b58b4d14be68d122b6b50f49ad9a69d89cc8e5a48efb71e8c0e6"
+          "sizeBytes": 32110,
+          "sha256": "45dede9da35d29cff5d90e6d90a8308376b847dde1ccf4b0044d56007eb1c88b"
         },
         {
           "path": "huggingface_hub/_space_api.py",
@@ -2477,8 +2477,8 @@
         },
         {
           "path": "huggingface_hub/_upload_pipeline.py",
-          "sizeBytes": 33157,
-          "sha256": "aeefdc3658d03ac03734214fc0fdeb41f55e1928ed2dd5dd9998c6840f8ff56e"
+          "sizeBytes": 33477,
+          "sha256": "393cb6ca2646632de9905f673acf14d2caf0617c7e4300c8c0b168f553666ab2"
         },
         {
           "path": "huggingface_hub/_webhooks_payload.py",
@@ -2502,8 +2502,8 @@
         },
         {
           "path": "huggingface_hub/cli/_cli_utils.py",
-          "sizeBytes": 50357,
-          "sha256": "65676f6bfa7723bce7edeb46d95fd0e05b876d1b0f9e25ddc3d32f869906410f"
+          "sizeBytes": 51835,
+          "sha256": "ef7bce8ccce7a006f55f915b9d1992d01bff273e14802b9a3773d77aea210d30"
         },
         {
           "path": "huggingface_hub/cli/_completion.py",
@@ -2512,13 +2512,13 @@
         },
         {
           "path": "huggingface_hub/cli/_cp.py",
-          "sizeBytes": 10996,
-          "sha256": "6e520e01da7422fb0d752b18667ec9ed3cec8c0f6eaed18a0d03799a1328da82"
+          "sizeBytes": 11011,
+          "sha256": "f904fedb24419856c1c97d3e0832a9847a2bca6612ce4d683736eb123c26ebe4"
         },
         {
           "path": "huggingface_hub/cli/_errors.py",
-          "sizeBytes": 5989,
-          "sha256": "572605a9669c6ac601625a1a67b606343be61ae0d3919081a23ce1f483fde704"
+          "sizeBytes": 6248,
+          "sha256": "3c2211518b10d38dc2a11004c86f745d5f5aa0a7d00a25dea6d7a3487ea527e4"
         },
         {
           "path": "huggingface_hub/cli/_file_listing.py",
@@ -2552,8 +2552,8 @@
         },
         {
           "path": "huggingface_hub/cli/auth.py",
-          "sizeBytes": 7001,
-          "sha256": "2c80d94f56d1d9bef264728bc8227108086f23ce4c4a4ee67f83c51209f829f6"
+          "sizeBytes": 7909,
+          "sha256": "9e00bce6368f12f6cef815dcb63bed8e325bfbd55a1953f5bc0af97ea3ee76d7"
         },
         {
           "path": "huggingface_hub/cli/billing.py",
@@ -2582,23 +2582,23 @@
         },
         {
           "path": "huggingface_hub/cli/discussions.py",
-          "sizeBytes": 17228,
-          "sha256": "6f0221ccc4e29dbdb7da2bcdd29149b19b8a9ae2194eacad061614d8ab9f9d7a"
+          "sizeBytes": 17131,
+          "sha256": "8aca6da8b12d2ff41c49e369028f47618eca52313d668549e26256c7487fdda0"
         },
         {
           "path": "huggingface_hub/cli/download.py",
-          "sizeBytes": 9871,
-          "sha256": "8cc93927339a532d33477fd940dbd9fdc26c1b46caa88527f854e5c1d25f37db"
+          "sizeBytes": 11119,
+          "sha256": "13bb1448be8049efe8a88e94b298c79a070f6de005bd72ac340b9a4085955d03"
         },
         {
           "path": "huggingface_hub/cli/extensions.py",
-          "sizeBytes": 34000,
-          "sha256": "60e5c81229b4e8cf38c5e759173a09c861454113dfe35ea57c6b4f931677a22d"
+          "sizeBytes": 34990,
+          "sha256": "9f532a82e293dd27a8ab2c1c4f1d00c409c5b0059a7bbec8ecc475ed927be3c8"
         },
         {
           "path": "huggingface_hub/cli/hf.py",
-          "sizeBytes": 6101,
-          "sha256": "bb077637ac93e6dc22a85224688b24c4073aa5ec11ddba9c1958b99ce78bed82"
+          "sizeBytes": 6436,
+          "sha256": "5f7ceb0cc68fc85b0efd4137a7dd199a954cef50caee0d1c4c6309cf6f3f1ec6"
         },
         {
           "path": "huggingface_hub/cli/inference_endpoints.py",
@@ -2637,8 +2637,8 @@
         },
         {
           "path": "huggingface_hub/cli/sandbox.py",
-          "sizeBytes": 20513,
-          "sha256": "8ac0bcf590cd6ca5352c4c4a4e1fc9e474c96d04b59d13daffe4b8fe9981f025"
+          "sizeBytes": 21909,
+          "sha256": "740105fa2f1e8236914166d086455c36fa66c274dda344c7d8f58689a70a5ac9"
         },
         {
           "path": "huggingface_hub/cli/skills.py",
@@ -2672,8 +2672,8 @@
         },
         {
           "path": "huggingface_hub/constants.py",
-          "sizeBytes": 14400,
-          "sha256": "ffdd78f4a3e0a20193855ea56e758439c42bc667f11021751163de194d89223c"
+          "sizeBytes": 14658,
+          "sha256": "c4062761b1daa945a0fb925fd560a5778e9ceeca2231f74002e81230923225bc"
         },
         {
           "path": "huggingface_hub/dataclasses.py",
@@ -2697,13 +2697,13 @@
         },
         {
           "path": "huggingface_hub/hf_api.py",
-          "sizeBytes": 731876,
-          "sha256": "54f682caa7652b3124f7339f378f9e6d0f99ac8624fdcbb965a0bfb008a88399"
+          "sizeBytes": 733255,
+          "sha256": "13fa8d8bdf746a579c6676499183f6df61686c5671226ae21ec07b1a8f1cf718"
         },
         {
           "path": "huggingface_hub/hf_file_system.py",
-          "sizeBytes": 84589,
-          "sha256": "2f8b7a0fc66355db3fc70a56d499f34e9993f933f35fa41725c4a360056b0b37"
+          "sizeBytes": 85785,
+          "sha256": "e2de93eb73fa2128298b89d8cda584fac80a55f17842ed75dee2daa37a24a6d2"
         },
         {
           "path": "huggingface_hub/hub_mixin.py",
@@ -3052,8 +3052,8 @@
         },
         {
           "path": "huggingface_hub/utils/_auth.py",
-          "sizeBytes": 20355,
-          "sha256": "8f43ff9235a3b71e0217c6d34354d2ce9719caafce712ff959e357b5b8fa9825"
+          "sizeBytes": 22407,
+          "sha256": "2cd441a0983f4897d2ad379dfcdc43672b42bbc7b3e0e1c072c23387606edb98"
         },
         {
           "path": "huggingface_hub/utils/_cache_assets.py",
@@ -3062,8 +3062,8 @@
         },
         {
           "path": "huggingface_hub/utils/_cache_manager.py",
-          "sizeBytes": 42523,
-          "sha256": "f1b0ad6138eb77d6ff69e86d5d4b3dbc4aa11cc9021b51129b172bff2e65fc4e"
+          "sizeBytes": 43191,
+          "sha256": "e3efd4bf84ddd8c338ae07d13162fb9c58305febb20a2b3da83d04fb399d2940"
         },
         {
           "path": "huggingface_hub/utils/_chunk_utils.py",
@@ -3127,8 +3127,8 @@
         },
         {
           "path": "huggingface_hub/utils/_oauth_device.py",
-          "sizeBytes": 7988,
-          "sha256": "9676aaadf77e462139a27c1d704a306e6b4f2e321890623f9b2b771bd8f29618"
+          "sizeBytes": 8474,
+          "sha256": "374de76e706f098e8de8fd1b84bb3aa1a03d8f483ca3d36dbad7d53c46f78f04"
         },
         {
           "path": "huggingface_hub/utils/_pagination.py",
@@ -3172,8 +3172,8 @@
         },
         {
           "path": "huggingface_hub/utils/_terminal.py",
-          "sizeBytes": 9252,
-          "sha256": "b27bec0492ff5f529fb339021440b287af7176694e2da959f3f12b59351d5ecb"
+          "sizeBytes": 9279,
+          "sha256": "63bed8da637dd66d5beab6f1de30bd7536d8f0174a67d9e01762bdc65e26468f"
         },
         {
           "path": "huggingface_hub/utils/_typing.py",
@@ -3187,8 +3187,8 @@
         },
         {
           "path": "huggingface_hub/utils/_verification.py",
-          "sizeBytes": 5857,
-          "sha256": "5e7c692be2604b64eeb3302cfc2d10f11ac98ee889324ac17f29aa90fbe3f822"
+          "sizeBytes": 6204,
+          "sha256": "253000cb63265a11bec4259173b73e01adda1c556aa2afc02371ad0f23b71df4"
         },
         {
           "path": "huggingface_hub/utils/_xet.py",
@@ -3212,8 +3212,8 @@
         },
         {
           "path": "huggingface_hub/utils/logging.py",
-          "sizeBytes": 4876,
-          "sha256": "8e23f575c28e7b7efae013787ea9746042fb3cfa667a1b8a365220fac952da03"
+          "sizeBytes": 4973,
+          "sha256": "3435d6eef5e2d8f6289badd07c96c2c2819f733ad9ea01ead09092657580b55d"
         },
         {
           "path": "huggingface_hub/utils/sha.py",
@@ -3222,8 +3222,8 @@
         },
         {
           "path": "huggingface_hub/utils/tqdm.py",
-          "sizeBytes": 16725,
-          "sha256": "e07a921f53e29d8983bad2577417a6f1b35cb6c1ff688ac0bbbf80ed14430c6c"
+          "sizeBytes": 16791,
+          "sha256": "9a5e15755fa119fa4f90dc4d5a247d65b3568c0612fef5d31844435dd601fed8"
         }
       ]
     },
@@ -34209,5 +34209,5 @@
       ]
     }
   ],
-  "lockDigest": "e48542f161cec7621457647d5b90f3ac0af89f0d66e08218b2356521666c550a"
+  "lockDigest": "8527dc3f6df852961c3463079ef64f5ecaedb7112d3b8a735f8e9a133414f8e6"
 }

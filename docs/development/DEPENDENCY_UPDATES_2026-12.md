@@ -1,6 +1,6 @@
-# Dependency updates for v0.5.5 and v0.5.6 (December 2026)
+# Dependency updates for v0.5.5, v0.5.6 and v0.5.7 (December 2026 and January 2027)
 
-What moved after v0.5.4, what stayed and why. v0.5.6 has its own part [at the end](#v056). A line says "proved" only when a run is named here.
+What moved after v0.5.4, what stayed and why. [v0.5.6](#v056) and [v0.5.7](#v057) have their own parts at the end. A line says "proved" only when a run is named here.
 
 ## Moved
 
@@ -123,3 +123,33 @@ Looked up a second time on `2026-12-30`. PyPI, `npm audit` and `cargo audit` nam
 - **Windows and macOS:** an installer build with tar 8.2.3.
 - **macOS:** the packaged Parakeet runtime with the new lock, one model setup and one transcript.
 - **Windows and macOS (CI):** `speakrs-cli` and the CPU smoke tool build with Rust 1.101.0. **On real computers:** speaker names on an NVIDIA card in Windows and with Core ML on a Mac, the same as before.
+
+## v0.5.7
+
+Versions looked up on `2027-01-02`. The release no longer waits for the finished Electron 46 (owner, `2027-01-02`): it goes out with the newest beta, and the stores come only after the move to the new interface in `v0.6.0`.
+
+### Moved for v0.5.7
+
+| Part | From → to | Why, and what it means for the app |
+|---|---|---|
+| Electron | 46.0.0-beta.8 → 46.0.0-beta.9 | The newest 46. It only takes over fixes from Chromium. |
+| js-yaml | 4.3.3 → 4.4.1 | Security: some YAML took very long to read. It reads the update feed. |
+| DOMPurify | 3.5.2 → 3.5.3 | Fixes for attributes that came back after they were removed and for changed prototypes. It cleans summaries, Chat answers and release notes before they are shown. |
+| glob, minimatch | 15.0.20 → 15.0.21, 11.0.31 → 11.0.33 | Fixes. Build tools only. glob left its two security notices behind with 15.0.20 already. |
+| plist | 5.0.1 → 5.2.2 | Build tools only, for the macOS app. |
+| huggingface-hub | 2.8.0 → 2.9.0 | In the app's Python on all three systems and in the Mac Parakeet lock. The code that downloads a file is the same. |
+| anyio | 4.16.0 → 4.17.0 | The same places. Fixes, one of them for security in a part that the app does not use. |
+
+The Mac lock has a new digest; the packaged app brings that runtime, so nobody needs Repair. No engine moved.
+
+### Stayed for v0.5.7
+
+| Part | Newest | Why |
+|---|---|---|
+| numpy 2.5.5, onnx-asr 0.12.0, llama.cpp b13368 | 2.6.0, 0.14.0, newer builds | Compared and decided on `2026-12-31`: no gain that is worth a Repair. |
+| tar 8.2.3, pycparser 3.12 | 8.2.5, 3.13 | About a day old or less. pycparser takes part in recording on Linux. |
+| Python build 20261211 | 20261215 | The same Python 3.14.11; nothing in it changes for the app. |
+| adm-zip 0.6.3 | 0.7.2 | As in v0.5.6: the same security fixes, and 0.7 changes more. |
+| FFmpeg 8.1.2 | 8.1.4 | All three systems together or not at all. |
+| Rust packages of the two tools | small newer versions | No advisory, and new programs would have to be compared on a graphics card again. |
+| electron-builder, electron-updater, marked, ONNX Runtime, CrispASR, Rust, all GitHub Actions | the same | Already the newest. |

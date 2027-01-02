@@ -42,12 +42,8 @@ async function listen(server) {
   return server.address().port;
 }
 
-async function closedPort() {
-  const server = http.createServer();
-  const port = await listen(server);
-  await new Promise((resolve) => server.close(resolve));
-  return port;
-}
+// A port that was opened and closed again can be given to the next server at once. Ordinary programs never get this one.
+const CLOSED_PORT = 1;
 
 const sendWhole = (body, headers = {}) => (_request, response) => {
   response.writeHead(200, { 'content-length': body.length, ...headers });
@@ -95,7 +91,7 @@ async function setUp(t, sources) {
         server.closeAllConnections();
       }));
     } else {
-      route.port = await closedPort();
+      route.port = CLOSED_PORT;
     }
     routes.set(ownerOf(url), route);
   };

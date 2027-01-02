@@ -365,7 +365,7 @@ default. Unrelated library weights and speaker models are outside that hash scop
 
 ### Summary finalization must not be interrupted
 
-Finalization (`phase = 'metadata'`) begins **before** temp→final sidecar renames. Quit and cancel must not abort inside that region, and the immediate-quit kill loop must spare a metadata-phase `update-ai` process. After a successful `update-ai` exit, **never delete sidecars** because of a late abort. When `update-ai` fails, the library is read again: the new files are deleted only when it is certain that no recording names them. A recording that names them counts as saved, and in doubt the files stay.
+Finalization (`phase = 'metadata'`) begins **before** temp→final sidecar renames. Quit and cancel must not abort inside that region, and the immediate-quit kill loop must spare a metadata-phase `update-ai` process. In a Linux AppImage that process also needs the mount until it ends ([packaging.md](packaging.md#what-has-to-end-before-a-linux-appimage-may-go)). After a successful `update-ai` exit, **never delete sidecars** because of a late abort. When `update-ai` fails, the library is read again: the new files are deleted only when it is certain that no recording names them. A recording that names them counts as saved, and in doubt the files stay.
 
 If the outer wall clock still rejects during metadata (hung `update-ai`), clear `activeSummaryGeneration` so later generates are not sticky-locked — the sidecars are already committed. A save that answers only after that removes no older files, because a newer summary can exist by then. Cancelling a summary still in preflight or queued (no metadata phase) must clear `activeSummaryGeneration` immediately so the UI is not stuck behind a dead queue slot.
 

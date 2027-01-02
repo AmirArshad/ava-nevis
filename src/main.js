@@ -67,6 +67,7 @@ const {
 const { getOwnAppRepairAdvice, resolveDistributionMode } = require('./main/distribution-mode');
 const { createAppWindow } = require('./main/app-window');
 const { takeAppLock, showAlreadyOpenAndExit } = require('./main/app-lock');
+const { holdAppImageMount } = require('./main/appimage-mount');
 const { createAppState } = require('./main/app-state');
 const { createStorageExportService } = require('./main/storage-export-service');
 const {
@@ -136,6 +137,9 @@ installSessionNetworkPrivacy(app);
 // Stable Windows toast activator (never use Electron's per-run generated CLSID in packaged builds).
 const AVANEVIS_TOAST_ACTIVATOR_CLSID = '{A7E2C4F1-9B83-4D2E-8F61-1C0A9E5B7D33}';
 const AVANEVIS_APP_USER_MODEL_ID = 'com.avanevis.app';
+
+// Before the locks, because a refused start ends at once and has helpers too. It touches nothing in userData.
+holdAppImageMount();
 
 // Single-instance lock before readiness. Secondary instances exit immediately
 // via app.exit (does not return) so they never construct services / tray / window.
